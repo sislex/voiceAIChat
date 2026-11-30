@@ -1,7 +1,7 @@
 ---
 title: "Make: браузер ассистента"
-updated: 2026-11-30
-checked: 7868310e3
+updated: 2026-12-01
+checked: cb6bb2a5b
 areas:
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
@@ -108,7 +108,7 @@ and starts the Reader session on the server runner with
 The server runner then forwards that session's start, commands and stop there, and
 `makeBridge/machineWindowRunner.ts` relays them through the agent's loopback HTTP bridge
 (per-process relay secret; 10 s and 5 MiB agent limits). Playwright Reader and Web Reader
-keep one runner URL. Without such a machine the Make client falls back to its browser
+keep one runner URL. The Make stand header starts the window with `POST /api/browser/:id/start {window}`; Core answers that request itself through the Playwright Reader proxy `intercept` when such a machine exists, otherwise forwards it. Without such a machine the Make client falls back to its browser
 popup; Make remembers `browser_windows_disabled` for 10 minutes only.
 
 Core's session subscribes each user's sockets to the preview relay and forwards

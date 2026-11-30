@@ -1108,6 +1108,28 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     http: (agentId, request) => agentRegistry.http(agentId, request)
   })
   machineWindowRunners.register(app)
+  const startMachineWindow = async (req: import('fastify').FastifyRequest, reply: import('fastify').FastifyReply): Promise<boolean> => {
+    const match = /^\/api\/browser\/([^/?]+)\/start(?:\?|$)/.exec(req.url)
+    if (req.method !== 'POST' || !match || !req.user || !browserRunner) return false
+    let body: { window?: { url?: unknown }; viewport?: unknown }
+    try { body = JSON.parse((req.body as Buffer | undefined)?.toString('utf8') || '{}') } catch { return false }
+    const url = typeof body.window?.url === 'string' ? body.window.url : ''
+    if (!/^https?:\/\//i.test(url)) return false
+    const user = req.user.name
+    const id = decodeURIComponent(match[1]!)
+    const conversation = await db.chat.getConversation(user, id)
+    if (conversation?.assistantKind !== 'playwright-reader' || !await userHasCapability(db, user, 'playwright-reader.use')) return false
+    const machine = await machineWindowRunners.find(user)
+    if (!machine) return false
+    try {
+      reply.send(await browserRunner.start({ sessionId: id, userKey: user, conversationKey: id, profileMode: 'persistent', window: { url },
+        upstream: machineWindowRunners.upstreamFor(machine, runnerFacingBase) } as Parameters<typeof browserRunner.start>[0]))
+    } catch (error) {
+      const status = typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 502
+      reply.code(status).send({ error: 'browser_runner', message: error instanceof Error ? error.message : 'machine window failed' })
+    }
+    return true
+  }
   const makeCore = new LocalMakeCore({
     db,
     git: gitWorkspaces,
@@ -1963,7 +1985,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   } else if (opts.config.playwrightReaderMode === 'remote') {
     if (!(opts.config.playwrightReaderUrl && (managedPlaywright || opts.config.internalToken))) throw new Error('VC_PLAYWRIGHT_READER_MODE=remote требует VC_PLAYWRIGHT_READER_URL и VC_INTERNAL_TOKEN')
     playwrightReader = createRemotePlaywrightReader({ baseUrl: opts.config.playwrightReaderUrl, token: managedPlaywright?.token ?? opts.config.internalToken!, fetchImpl: managedPlaywright?.fetchImpl })
-    registerPlaywrightReaderProxy(app, { baseUrl: opts.config.playwrightReaderUrl, fetchImpl: managedPlaywright?.publicFetchImpl })
+    registerPlaywrightReaderProxy(app, { baseUrl: opts.config.playwrightReaderUrl, fetchImpl: managedPlaywright?.publicFetchImpl,
+      // A stand window (`start` with `window`) opens on the user's machine when it runs a headed runner;
+      // the Reader service only knows the server runner (see makeBridge/machineWindowRunner.ts).
+      intercept: (req, reply) => startMachineWindow(req, reply) })
   } else {
     const module = createPlaywrightReaderModule({ core: playwrightReaderCore, runner: browserRunner, runnerFacingBase })
     module.register(app)

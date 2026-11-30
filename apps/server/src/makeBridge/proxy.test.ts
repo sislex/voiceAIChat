@@ -80,3 +80,24 @@ describe('registerMakeProxy', () => {
     expect(res.json()).toEqual({ error: 'make_unavailable' })
   })
 })
+
+describe('registerServiceProxy intercept', () => {
+  it('lets Core answer a request itself and forwards the rest', async () => {
+    const { registerServiceProxy } = await import('./proxy.js')
+    const forwarded: string[] = []
+    const fetchImpl = (async (url: string) => { forwarded.push(url); return new Response('upstream', { status: 200 }) }) as unknown as typeof fetch
+    const app = Fastify()
+    registerServiceProxy(app, { name: 'svc', baseUrl: 'http://svc', prefixes: ['/api/browser'], fetchImpl,
+      intercept: async (req, reply) => {
+        if (!req.url.endsWith('/start')) return false
+        reply.send({ local: JSON.parse((req.body as Buffer).toString()).window.url })
+        return true
+      } })
+    const local = await app.inject({ method: 'POST', url: '/api/browser/c1/start', payload: { window: { url: 'https://www.booking.com/' } } })
+    expect(local.json()).toEqual({ local: 'https://www.booking.com/' })
+    const remote = await app.inject({ method: 'POST', url: '/api/browser/c1/command', payload: {} })
+    expect(remote.body).toBe('upstream')
+    expect(forwarded).toEqual(['http://svc/api/browser/c1/command'])
+    await app.close()
+  })
+})
