@@ -73,6 +73,9 @@ describe('Caddyfile', () => {
   it('routes Playwright Reader through its configurable upstream on both hosts', () => {
     expect(caddyfile.match(/reverse_proxy \{\$VC_CADDY_PLAYWRIGHT_READER_UPSTREAM:playwright-reader:8797\}/g)).toHaveLength(2)
     expect(caddyfile.match(/@playwright_reader path \/api\/browser \/api\/browser\/\*/g)).toHaveLength(2)
+    // Window starts go through Core first: it may open the window on the user's machine.
+    expect(caddyfile.match(/@browser_start path_regexp browser_start \^\/api\/browser\/\[\^\/\]\+\/start\$\n\thandle @browser_start \{\n\t\treverse_proxy voicechat:8787/g)).toHaveLength(2)
+    expect(caddyfile.indexOf('@browser_start')).toBeLessThan(caddyfile.indexOf('@playwright_reader'))
     expect(compose).toMatch(/^  playwright-reader:\n/m)
     expect(compose).toContain('VC_PLAYWRIGHT_READER_MODE: ${VC_PLAYWRIGHT_READER_MODE:-remote}')
     // Stands may override the address (environments-v3 placement); production keeps the default.

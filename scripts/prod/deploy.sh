@@ -494,6 +494,12 @@ fi
 log 'docker compose up -d --build'
 if app_compose up -d --build; then
   [[ -z $operation_id ]] || operation_record composed >/dev/null
+  # Caddyfile is a bind mount: `up` keeps the container when only the file changed, so its
+  # routes would stay stale. A graceful reload applies them; an invalid file keeps the old config.
+  if app_compose ps --status running --services 2>/dev/null | grep -qx caddy; then
+    app_compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 &&
+      log 'Caddy: конфигурация перечитана' || log 'Caddy: reload не выполнен, действует прежняя конфигурация'
+  fi
 else
   code=$?
   if [[ -n $operation_id ]]; then
