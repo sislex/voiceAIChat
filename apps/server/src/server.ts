@@ -200,6 +200,7 @@ import { createPlaywrightReaderModule, createRemotePlaywrightReader, type Playwr
 import { createLocalPlaywrightReaderCore } from './playwrightReaderBridge/localCore.js'
 import { registerPlaywrightReaderProxy } from './playwrightReaderBridge/proxy.js'
 import { createBrowserRunnerClient, type BrowserRunnerClient } from '@sislexa/playwright-reader/browser-runner/client'
+import { MachineWindowRunners } from './makeBridge/machineWindowRunner.js'
 import { PreviewRunKeys } from './browser/machinePreview.js'
 import { UnixDeployClient, type DeployTrigger } from './routes/admin.js'
 import { AuthStatusState } from './auth/statusState.js'
@@ -1098,6 +1099,15 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     db, git: gitWorkspaces, stands: makeProjectAdapters, machines: agentRegistry,
     coordinator: new StandDeliveryCoordinator(opts.standDeliveryIntegration, opts.standDeliveryFetch)
   }))
+  // Headed «Открыть в отдельном окне» on the user's own machine (see makeBridge/machineWindowRunner.ts).
+  const machineWindowRunners = new MachineWindowRunners({
+    listOwnedAgentIds: async (userId) => (await db.machines.listAgents(userId)).map((agent) => agent.id),
+    isOnline: (agentId) => agentRegistry.isOnline(agentId),
+    telemetryOf: (agentId) => agentRegistry.telemetryOf(agentId),
+    fsRead: (agentId, path) => agentRegistry.fsRead(agentId, path),
+    http: (agentId, request) => agentRegistry.http(agentId, request)
+  })
+  machineWindowRunners.register(app)
   const makeCore = new LocalMakeCore({
     db,
     git: gitWorkspaces,
@@ -1127,7 +1137,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       }
       if (!reader || !browserRunner)
         throw Object.assign(new Error('playwright_reader_unavailable'), { statusCode: 503 })
-      await browserRunner.start({ sessionId: reader.id, userKey: user, conversationKey: reader.id, window: { url } })
+      const machineRunner = await machineWindowRunners.find(user)
+      await browserRunner.start({ sessionId: reader.id, userKey: user, conversationKey: reader.id, window: { url },
+        ...(machineRunner ? { upstream: machineWindowRunners.upstreamFor(machineRunner, runnerFacingBase) } : {}) } as Parameters<typeof browserRunner.start>[0])
       await db.chat.setConversationMakeBrowserSession(user, conversationId, reader.id)
       return {
         standId, url, sessionId: reader.id,
