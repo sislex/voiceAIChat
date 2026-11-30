@@ -5,15 +5,15 @@
       "package": "@sislexa/make",
       "workspace": "apps/make",
       "repository": "https://github.com/sislex/make",
-      "version": "1.8.32",
-      "commit": "f2eb3077e52bb14cae7cc707faf44a90ff257ba5"
+      "version": "1.8.33",
+      "commit": "d36540d74cd0c64ddb3725eb81da4b3281e00e94"
     },
     "playwright-reader": {
       "package": "@sislexa/playwright-reader",
       "workspace": "apps/playwright-reader",
       "repository": "https://github.com/sislex/playwrightreader",
-      "version": "1.2.8",
-      "commit": "f70c70d5294bd09882867dcace00a756a85e405f"
+      "version": "1.2.9",
+      "commit": "1907bb79245e5b8b91aa622b43a49c6e10df6fe9"
     },
     "web-reader": {
       "package": "@sislexa/web-reader",

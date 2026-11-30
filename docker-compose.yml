@@ -229,7 +229,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:f2eb3077e52bb14cae7cc707faf44a90ff257ba5}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:d36540d74cd0c64ddb3725eb81da4b3281e00e94}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -253,7 +253,7 @@ services:
   # разговоры и авторизация приходят от ядра, профили Chromium остаются в browser-runner.
   playwright-reader:
     profiles: ["playwright-reader"]
-    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:f70c70d5294bd09882867dcace00a756a85e405f}
+    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:1907bb79245e5b8b91aa622b43a49c6e10df6fe9}
     mem_limit: 256m
     depends_on:
       browser-runner: {condition: service_started, required: false}
@@ -479,7 +479,7 @@ services:
   # публикуется — ходит к нему только сервер по внутренней сети compose.
   browser-runner:
     profiles: ["browser-runner"]
-    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:f70c70d5294bd09882867dcace00a756a85e405f}
+    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:1907bb79245e5b8b91aa622b43a49c6e10df6fe9}
     environment:
       HOST: 0.0.0.0
       PORT: "8792"
