@@ -1,7 +1,7 @@
 ---
 title: "Make: браузер ассистента"
-updated: 2026-11-17
-checked: 6850d93b1
+updated: 2026-11-30
+checked: 7868310e3
 areas:
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
@@ -95,6 +95,21 @@ still end in `make_preview_closed`. While the window role exists, Make reports n
 embedded browser target, so Core issues the Reader conversation token and uses
 `previewSurface: 'chromium'`. An explicit `stand_roles` test change clears the
 window role and returns subsequent turns to the embedded Make preview.
+
+### Headed windows on the user's machine
+
+A hosted server runner has no display (`browser_windows_disabled`). When one of the
+user's own online machines runs a headed browser-runner (`VC_BROWSER_HEADED_WINDOWS=1`,
+Playwright's Chrome for Testing), that runner writes `{port, token}` to
+`~/.sislexa/browser-window-runner.json` (mode 600). `openStandWindow` reads the file
+through the agent (`telemetry.os.homePath`), checks `/v1/health` reports `windows: true`,
+and starts the Reader session on the server runner with
+`upstream: {baseUrl: <runnerFacingBase>/internal/browser-window/<agentId>, token}`.
+The server runner then forwards that session's start, commands and stop there, and
+`makeBridge/machineWindowRunner.ts` relays them through the agent's loopback HTTP bridge
+(per-process relay secret; 10 s and 5 MiB agent limits). Playwright Reader and Web Reader
+keep one runner URL. Without such a machine the Make client falls back to its browser
+popup; Make remembers `browser_windows_disabled` for 10 minutes only.
 
 Core's session subscribes each user's sockets to the preview relay and forwards
 `preview.result` with its conversation ID. The Reader Core bridge preserves
