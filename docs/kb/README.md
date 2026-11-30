@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-11-14 | ⚠ 25 коммит(ов) в areas после проверенного SHA: c0792e392 chore: pin Make 1.8.33 packages (headed window retry) … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-11-13 | ⚠ 20 коммит(ов) в areas после проверенного SHA: c65d88954 feat(test-plan): browser test plan per library and an admin route … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-11-19 | ⚠ 9 коммит(ов) в areas после проверенного SHA: de2ce1c46 fix(make): open the stand window on the user's machine from the Make header … |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-11-30 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 5937205f8 fix(deploy): route stand window starts through Core and reload Caddy on deploy … |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-11-30 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 3a85f466b fix(deploy): restart Caddy when its mounted Caddyfile is stale … |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-11-14 | ⚠ 36 коммит(ов) в areas после проверенного SHA: de2ce1c46 fix(make): open the stand window on the user's machine from the Make header … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-11-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 3ae3d0648 fix(db): retry Postgres schema init on deadlock and skip a needless exclusive DROP INDEX |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-11-14 | ⚠ 16 коммит(ов) в areas после проверенного SHA: de2ce1c46 fix(make): open the stand window on the user's machine from the Make header … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-11-13 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-11-14 | ⚠ 36 коммит(ов) в areas после проверенного SHA: 5937205f8 fix(deploy): route stand window starts through Core and reload Caddy on deploy … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-11-14 | ⚠ 37 коммит(ов) в areas после проверенного SHA: 3a85f466b fix(deploy): restart Caddy when its mounted Caddyfile is stale … |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-11-13 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 3ae3d0648 fix(db): retry Postgres schema init on deadlock and skip a needless exclusive DROP INDEX … |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-11-14 | ⚠ 17 коммит(ов) в areas после проверенного SHA: de2ce1c46 fix(make): open the stand window on the user's machine from the Make header … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-11-17 | ⚠ 13 коммит(ов) в areas после проверенного SHA: a57d091a4 feat(model-api): a stopped answer gets its actual cost once the run is settled … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-11-14 | ⚠ 33 коммит(ов) в areas после проверенного SHA: de2ce1c46 fix(make): open the stand window on the user's machine from the Make header … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-11-21 | ⚠ 25 коммит(ов) в areas после проверенного SHA: 5937205f8 fix(deploy): route stand window starts through Core and reload Caddy on deploy … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-11-21 | ⚠ 26 коммит(ов) в areas после проверенного SHA: 3a85f466b fix(deploy): restart Caddy when its mounted Caddyfile is stale … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-11-14 | ⚠ 33 коммит(ов) в areas после проверенного SHA: de2ce1c46 fix(make): open the stand window on the user's machine from the Make header … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-11-17 | ⚠ 35 коммит(ов) в areas после проверенного SHA: de2ce1c46 fix(make): open the stand window on the user's machine from the Make header … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
