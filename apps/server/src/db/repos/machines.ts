@@ -97,6 +97,30 @@ export class MachinesRepo extends BaseRepo {
     }))
   }
 
+  /**
+   * Removes a storage record of the user's machine when nothing uses it. Files on the
+   * machine are untouched. Returns the users of the storage instead of deleting it.
+   */
+  async deleteUnusedMachineStorage(userId: string, machineId: string, storageId: string): Promise<{ deleted: boolean; usedBy: string[] } | null> {
+    const owned = await this.sql.get(`SELECT s.id FROM machine_storages s JOIN agents a ON a.id = s.machine_id
+       WHERE s.id = ? AND s.machine_id = ? AND a.user_id = ?`, [storageId, machineId, userId])
+    if (!owned) return null
+    const usage: Array<[string, string]> = [
+      ['projects', `SELECT COUNT(*) AS n FROM project_machines WHERE storage_id = ?`],
+      ['chats', `SELECT COUNT(*) AS n FROM chat_storage_bindings WHERE storage_id = ?`],
+      ['workspaces', `SELECT COUNT(*) AS n FROM conversation_workspaces WHERE storage_id = ?`],
+      ['environments', `SELECT COUNT(*) AS n FROM environments WHERE storage_id = ?`]
+    ]
+    const usedBy: string[] = []
+    for (const [name, query] of usage) {
+      const row = (await this.sql.get(query, [storageId])) as { n: number | string } | undefined
+      if (Number(row?.n ?? 0) > 0) usedBy.push(name)
+    }
+    if (usedBy.length) return { deleted: false, usedBy }
+    await this.sql.run(`DELETE FROM machine_storages WHERE id = ?`, [storageId])
+    return { deleted: true, usedBy }
+  }
+
   async saveMachineStorage(userId: string, machineId: string, rootPath: string, formatVersion: number, preferredId?: string): Promise<MachineStorage> {
     if (!(await this.sql.get(`SELECT 1 FROM agents WHERE id = ? AND user_id = ?`, [machineId, userId]))) {
       throw new Error('Машина не найдена')

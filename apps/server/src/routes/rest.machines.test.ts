@@ -173,6 +173,23 @@ describe('REST: хранилище машины', () => {
     expect(written.some((p) => p.endsWith('/project.json'))).toBe(true)
   })
 
+  it('deletes only an unused storage record and reports what still uses one', async () => {
+    const machine = await db.machines.createAgent(U, 'Мак')
+    await connectFs(machine.id)
+    const stale = (await inj({ method: 'POST', url: `/api/agents/${machine.id}/storages`, payload: { rootPath: '/Users/old/ChatAI' } })).json()
+    const used = (await inj({ method: 'POST', url: `/api/agents/${machine.id}/storages`, payload: { rootPath: '/Users/me/ChatAI' } })).json()
+    const project = await db.projects.createProject(U, { name: 'ChatAI', gitUrl: 'https://example.com/repo.git' })
+    const conv = await db.chat.createConversation(U, 'C')
+    await db.chat.setConversationProject(U, conv.id, project.id)
+    expect((await inj({ method: 'PUT', url: `/api/conversations/${conv.id}/storage`, payload: { machineId: machine.id, storageId: used.id } })).statusCode).toBe(200)
+    const refused = await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${used.id}` })
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json().usedBy).toContain('chats')
+    expect((await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${stale.id}` })).statusCode).toBe(200)
+    expect((await db.machines.listMachineStorages(U, machine.id)).map((s) => s.id)).toEqual([used.id])
+    expect((await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${stale.id}` })).statusCode).toBe(404)
+  })
+
   it('copy-to копирует файл на другую машину: в указанный каталог или в ChatAI/incoming цели', async () => {
     const source = await db.machines.createAgent(U, 'Мак')
     const target = await db.machines.createAgent(U, 'Прод')
