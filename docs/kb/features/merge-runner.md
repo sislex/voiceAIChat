@@ -1,7 +1,7 @@
 ---
 title: Merge-ран задачи: безопасное слияние в main
-updated: 2026-11-09
-checked: 5ceebde17
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - packages/shared/src/merge.ts
   - packages/shared/src/projects.ts

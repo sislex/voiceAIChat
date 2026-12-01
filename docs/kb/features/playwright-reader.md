@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-11-04
-checked: b17b67409
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -13,6 +13,16 @@ areas:
 ---
 
 # Playwright Reader и browser-runner
+
+## Make window recovery target
+
+`playwrightReaderBridge/localCore.ts` adds optional `window: { url }` to an
+authorized browser model target. Core derives it from an owned Make conversation
+whose browser binding and persisted window role both match the Reader session.
+It reads the roles through `makeRequests`; unavailable roles fail explicitly
+instead of silently discarding window intent. Ordinary Reader targets remain
+unchanged. The paired Reader/runner implementation owns liveness probes and
+recovery; see [Make browser integration](make-browser.md#stand-window-recovery).
 
 ## Development preview evidence
 

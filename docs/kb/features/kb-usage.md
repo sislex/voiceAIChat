@@ -2,8 +2,8 @@
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - apps/server/src/kb/usage.ts
   - apps/server/src/kb/kbMcp.ts
@@ -83,8 +83,10 @@ definitions now live in `packages/knowledge/src`; Core's `kb/autoContext.ts` and
 `kb/taskQuery.ts` are compatibility re-exports. `kb/usage.ts` remains the concrete
 Core telemetry writer. The package defines a 3500-character chat budget and a
 separate `CI_KB_AUTO_CONTEXT_BUDGET` of 1600 characters; both include navigation
-and formatting. `db/repos/kb.ts` owns persisted reports and
-`db/repos/kbHit.ts` owns the hit calculation used by the CI repository.
+and formatting. `db/repos/kb.ts` owns persisted reports. The former Core
+`db/repos/kbHit.ts` and its CI workflow calculation were removed with the
+Kanban repository writers; the historical CI references below describe the
+extracted Kanban implementation.
 Kanban model hooks run in `sislexa-kanban`; UI paths below belong to Core UI.
 
 ## Два источника обращений
@@ -96,6 +98,14 @@ Kanban model hooks run in `sislexa-kanban`; UI paths below belong to Core UI.
 Чат (`turns.ts`) и работа модели в CI-ране (`ci/modelHooks.ts`) ходят в базу знаний одинаково — и намеренно одной реализацией. Сборку блока контекста (порог `autoInjectAllowed`, формат разделов, точные символы каждого) делает `kb/autoContext.ts`: вторая копия логики означала бы, что на один и тот же запрос чат и ран показывают в панели разные числа, и объяснить это нечем. Разбор запроса на дорожки тоже общий: чат отдаёт `buildKbAutoContext` сырой текст реплики, и та же `prepareKbQuery` снимает с него ```блоки кода``` и вытаскивает пути с символами. В телеметрию чата пишется исходная реплика, а не разобранный запрос.
 
 Разница ровно одна — откуда берётся режим. У чата это его собственная настройка (`conversations.kb_context_mode`), у рана — настройка ПРОЕКТА `ci_kb_context_mode`, снятая в `ci_runs.kb_context_mode` на момент старта. Ран исследует проект по задаче, и зависеть от настроек конкретного чата это не должно; фиксация снимка означает, что смена настройки действует со следующего рана, а идущий доживает в своём режиме.
+
+## Conversation configuration
+
+`turns.ts` applies the effective assistant configuration before attaching KB
+context or tools. Chat mode disables KB assembly. Individual disabled
+`search`, `document` and `topics` tools are recorded in the turn broker
+entry; `packages/knowledge/src/mcp.ts` rejects those calls before opening a
+telemetry record. Required context inheritance is resolved before this filtering.
 
 ## Режимы `kbContextMode`
 

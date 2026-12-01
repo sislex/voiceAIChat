@@ -1,7 +1,7 @@
 ---
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
-updated: 2026-11-09
-checked: 5ceebde17
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - packages/shared/src/widgetAssistant.ts
   - packages/shared/src/kanbanSimilarity.ts
@@ -22,6 +22,13 @@ areas:
 ---
 
 # Канбан-ассистент
+
+## Assistant tool configuration
+
+`turns.ts` checks `mcp-kanban-board` in the effective disabled context before
+attaching either local or external Kanban MCP. Disabling the surface also removes
+its tool prompt and widget-context registration; the existing proposal fallback
+remains. Workspace-style modes still apply the normal authority checks.
 
 ## Current Core boundary
 

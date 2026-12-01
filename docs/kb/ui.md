@@ -1,7 +1,7 @@
 ---
 title: Интерфейс: React, store, remote-мосты и голосовой UX
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts
@@ -30,6 +30,18 @@ Module details: `make:README.md`
 Module details: `ui:README.md`
 Module details: `kanban:README.md`
 Module details: `image-studio:README.md`
+
+## Active chat branches and Make windows
+
+Core publishes `chat.history` with the complete active message path after an
+edit/retry/select branch mutation; consumers replace that conversation's displayed
+history. Alternatives carry `Message.branch` navigation metadata. Core strips
+service-only metadata from the broadcast.
+
+Make's window controls live in its owner UI. Core provides authorized lifecycle
+RPCs and recovery intent, described in
+[Make browser integration](features/make-browser.md#stand-window-recovery);
+a saved window role alone is not a live-session signal.
 
 ## Admin storage quota consumer boundary
 

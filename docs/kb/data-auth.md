@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-01
+checked: 9613229e
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -32,6 +32,25 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## Make window ownership
+
+Window status and close validate both the Make conversation and the Playwright
+Reader conversation for the caller. Close rejects a changed browser binding with
+`stand_window_binding_changed`, validates ownership and kind of a non-null
+previous Reader, then restores that binding before stopping the current window.
+Window intent is read from the matching owned Make conversation's saved roles;
+see [the contract](protocol.md#make-stand-window-rpc).
+
+## Message branch persistence
+
+`messages.parent_message_id` and `branch_selected` retain alternatives while
+`published` identifies the active path and `branched` hides inactive rows.
+The one-time `message_branches_v1` migration links legacy histories.
+System reset notes and promoted queued messages attach to the active leaf;
+deletion reconnects children to the deleted message's parent. Branch changes
+reset the engine session and return the active history. See
+[the client protocol](protocol.md).
 
 ## File storage metadata and quotas
 

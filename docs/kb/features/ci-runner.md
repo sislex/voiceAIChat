@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-11-09
-checked: bc7d4930c
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts

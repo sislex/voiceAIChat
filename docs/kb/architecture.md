@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-09
-checked: 5ceebde17
+updated: 2026-12-01
+checked: 9613229e
 title: Архитектура: кто с кем разговаривает
 areas:
   - packages/file-storage
@@ -23,6 +23,14 @@ Module details: `voice:README.md`
 
 Module details: `playwright-reader:README.md`
 Module details: `core-ui:README.md`
+
+## Make window lifecycle boundary
+
+Core owns window authorization, browser binding and the authorized Reader model
+target. Make owns the persisted stand role and assistant lifecycle tool; Reader
+and browser-runner own the live Chromium session and recovery. A stored binding
+does not establish session readiness. See
+[Make window recovery](features/make-browser.md#stand-window-recovery).
 
 ## Core frontend ownership
 

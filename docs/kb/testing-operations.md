@@ -1,7 +1,7 @@
 ---
 title: Разработка, тестирование, диагностика и эксплуатация
-updated: 2026-11-09
-checked: c5fd9ebe4
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - scripts
   - apps/server/vitest.config.ts
@@ -18,6 +18,15 @@ areas:
 
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`
+
+## Make window recovery checks
+
+`apps/server/src/makeBridge/coreRpc.test.ts` covers window status/close RPC,
+conversation ownership, previous-binding validation and binding changes.
+`apps/server/src/playwrightReaderBridge/readerEngine.test.ts` covers passing
+authorized window intent to Reader. These Core checks do not replace the paired
+Make/Reader tests or local acceptance with an actual browser-runner restart.
+See [window recovery](features/make-browser.md#stand-window-recovery).
 
 ## Deployment failure regression checks
 

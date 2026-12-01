@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-11
-checked: 92494505
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,16 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## Make stand window wiring
+
+`buildServer` supplies live status and stop callbacks to `LocalMakeCore`.
+Status uses a read-only runner command with an empty incarnation and returns
+`ready: false` on runner failure. Open binds the Reader only after start
+returns `state: ready`. Close restores the previous binding before stopping the
+window; stop failures are tolerated. Reader model targets recover the saved
+window URL through the matching Make conversation and its authenticated stands
+route. See [the RPC contract](protocol.md#make-stand-window-rpc).
 
 ## Operator handoff integration (SK-115)
 
@@ -501,7 +511,7 @@ projection's `serviceData` marker and reduced request never replace stored diagn
 ### Серверный снимок контекста разговора
 
 `conversations.assistant_mode` defaults to `workspace`, including migrated rows.
-The Shared modes are `chat`, `workspace` and `make`. Both the context snapshot
+The Shared modes are `chat`, `workspace`, `make` and `console`. Both the context snapshot
 and `turns.ts` use `isWorkspaceAssistantMode`: Chat excludes workspace context,
 KB, skills, machine execution and MCP tools and sends `textOnly: true` to the
 runner. Workspace and Make retain extended context with the existing authority

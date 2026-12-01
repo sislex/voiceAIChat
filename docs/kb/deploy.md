@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-09
-checked: 694e6cbdf
+updated: 2026-12-01
+checked: 9613229e
 title: Деплой: Docker, HTTPS, прод-сервер, env
 areas:
   - scripts/dev-stand-local.mjs
@@ -46,6 +46,15 @@ areas:
   - apps/server/src/routes/admin.ts
   - packages/shared/src/kb.ts
 ---
+
+## Make window recovery rollout
+
+Deploy matching Make, Core and Playwright Reader/browser-runner implementations
+for [stand window recovery](features/make-browser.md#stand-window-recovery).
+Core's liveness callback sends a status command with an empty incarnation; the
+runner must support that read-only probe. The new Core wiring adds no environment
+setting. Verify the paired release locally by restarting browser-runner with a
+stand window open and asking Make to continue a browser action.
 
 ## File storage node example
 

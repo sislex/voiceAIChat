@@ -1,7 +1,7 @@
 ---
 title: Контракт клиент↔сервер (REST, WS, мосты)
-updated: 2026-11-13
-checked: d676c82e
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
@@ -24,6 +24,17 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## Make stand window RPC
+
+Core's Make dispatcher accepts `standWindowStatus` and `closeStandWindow`
+with `[userId, conversationId, window]`, validating the window against
+`makeStandWindowSchema`. Missing implementations return 503
+`stand_window_unavailable`; malformed arguments return 400.
+Both operations require owned Make and Playwright Reader conversations.
+Close additionally verifies the current binding and the previous Reader before
+restoring it. The authorized Reader model target may carry `window: { url }`;
+see [window recovery](features/make-browser.md#stand-window-recovery).
 
 ## Admin storage quota contract
 

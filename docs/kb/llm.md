@@ -1,7 +1,7 @@
 ---
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-01
+checked: 9613229e
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
@@ -33,6 +33,15 @@ areas:
 ---
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
+
+## Make window browser routing
+
+A selected embedded Make target uses the Make preview surface. When Make reports
+no embedded target for a separate stand window, the turn retains the bound
+Reader conversation route. Core supplies the saved window URL to the authorized
+Reader model target so the paired Reader can recover after a runner restart;
+see [window recovery](features/make-browser.md#stand-window-recovery).
+The `mcp-browser-preview` configuration still gates both routes.
 
 ## Storage-backed chat attachments
 
