@@ -1,3 +1,4 @@
+import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
 import type { VpnService, VpnEnvironment } from '../machines/vpn/service.js'
 import { vpnAddress } from '../machines/vpn/telemetry.js'
@@ -182,6 +183,32 @@ export class AgentRegistry {
   private readonly pending = new Map<string, PendingExec>()
   private readonly pendingFs = new Map<string, PendingFs>()
   private readonly pendingHttp = new Map<string, PendingHttp>()
+  private readonly pendingWindows = new Map<string, { agentId: string; timer: NodeJS.Timeout; finish: (status: AgentWindowStatus) => void }>()
+  private readonly windowListeners = new Set<(agentId: string, status: AgentWindowStatus) => void>()
+  onBrowserWindowStatus(cb: (agentId: string, status: AgentWindowStatus) => void): () => void {
+    this.windowListeners.add(cb)
+    return () => { this.windowListeners.delete(cb) }
+  }
+  async ensureBrowserWindow(agentId: string, release: WindowRunnerRelease): Promise<AgentWindowStatus> {
+    const agent = this.online.get(agentId)
+    if (!agent || !supportsWindowEnsure(agent.version, agent.policy)) throw new Error('browser_window_unsupported')
+    return new Promise(resolve => {
+      const requestId = this.newId()
+      const finish = (status: AgentWindowStatus) => {
+        if (status.state === 'ready' || status.state === 'error') {
+          clearTimeout(timer)
+          this.pendingWindows.delete(requestId)
+          resolve(status)
+        }
+        for (const listener of this.windowListeners) { try { listener(agentId, status) } catch { /* isolate subscribers */ } }
+      }
+      const timer = setTimeout(() => finish({ state: 'error', message: 'browser_window_timeout' }), 10 * 60_000)
+      timer.unref?.()
+      this.pendingWindows.set(requestId, { agentId, timer, finish })
+      try { agent.socket.send(JSON.stringify({ t: 'browserWindow.ensure', requestId, ...release })) }
+      catch { finish({ state: 'error', message: 'machine_unavailable' }) }
+    })
+  }
   private readonly pendingGitAccess = new Map<string, PendingGitAccess>()
   // Dev stand processes (dev-lane-v1): start waits for dependencies and readiness on the agent.
   private readonly pendingDev = new Map<string, { agentId: string; method: DevProcessMethod; timer: NodeJS.Timeout; resolve: (v: unknown) => void; reject: (e: Error) => void }>()
@@ -322,6 +349,7 @@ export class AgentRegistry {
   /** Убирает агента из онлайна и отклоняет все его незавершённые команды. */
   unregister(agentId: string): void {
     for (const tunnel of this.coreTunnels.values()) if (tunnel.agentId === agentId) tunnel.stream.destroy(new Error('Machine disconnected'))
+    for (const pending of this.pendingWindows.values()) if (pending.agentId === agentId) pending.finish({ state: 'error', message: 'machine_disconnected' })
     const had = this.online.delete(agentId)
     this.telemetry.delete(agentId)
     for (const tunnel of [...this.tunnels.values()]) if (tunnel.sourceAgentId === agentId || tunnel.targetAgentId === agentId) this.closeTunnel(tunnel.id)
@@ -1018,7 +1046,13 @@ export class AgentRegistry {
   }
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
-  async handleMessage(agentId: string, msg: AgentToServer | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+  async handleMessage(agentId: string, msg: AgentToServer | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+    if (msg.t === 'browserWindow.status') {
+      const pending = this.pendingWindows.get(msg.requestId)
+      const status = parseWindowStatus(msg)
+      if (pending?.agentId === agentId && status) pending.finish(status)
+      return
+    }
     if(msg.t==='agent.switchOperatorResult'){
       const pending=this.handoffs.get(msg.requestId)
       if(pending?.agentId===agentId && ['switched','failed'].includes(msg.status)) pending.resolve(msg.status)

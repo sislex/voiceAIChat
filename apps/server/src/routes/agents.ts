@@ -293,6 +293,26 @@ export async function registerAgentRoutes(
     }))
   })
 
+  // `?moveTo=<storageId>` first re-points every user of the storage to another storage of the
+  // same machine (paths under the old root are rebased), then deletes the record.
+  app.delete<{ Params: { id: string; storageId: string }; Querystring: { moveTo?: string } }>('/api/agents/:id/storages/:storageId', async (req, reply) => {
+    const moveTo = req.query.moveTo
+    if (moveTo) {
+      const moved = await db.machines.moveMachineStorageUsers(uid(req), req.params.id, req.params.storageId, moveTo)
+      if (!moved) return reply.code(404).send({ error: 'not found' })
+      await db.chat.moveWorkspacesStorage(req.params.storageId, moveTo, moved.fromRoot, moved.toRoot)
+      await db.environments.moveStorage(req.params.storageId, moveTo, moved.fromRoot, moved.toRoot)
+    }
+    const otherUsers = [
+      ...(await db.chat.countWorkspacesInStorage(req.params.storageId) ? ['workspaces'] : []),
+      ...(await db.environments.countInStorage(req.params.storageId) ? ['environments'] : [])
+    ]
+    const result = await db.machines.deleteUnusedMachineStorage(uid(req), req.params.id, req.params.storageId, otherUsers)
+    if (!result) return reply.code(404).send({ error: 'not found' })
+    if (!result.deleted) return reply.code(409).send({ error: 'storage_in_use', usedBy: result.usedBy })
+    return { ok: true }
+  })
+
   app.post<{ Params: { id: string }; Body: { rootPath?: string } }>(
     '/api/agents/:id/storages',
     async (req, reply) => {

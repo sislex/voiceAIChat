@@ -1,8 +1,9 @@
 import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
-import { describe, it, expect, vi } from 'vitest'
-import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread } from './turns.js'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
+import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
 import { imageBlock, parseApplications } from '@voicechat/shared'
 import { DEFAULT_AGENT_POLICY } from '@sislexa/agent-contracts'
 import type { LlmClient, LlmRequest, LlmStreamHandlers } from './claude/types.js'
@@ -16,6 +17,7 @@ import { REMOTE_BASH_MCP_PATH } from './mcp/remoteBashMcp.js'
 import { KB_MCP_PATH } from './kb/kbMcp.js'
 import type { ChatAccounting } from './billing/chatAccounting.js'
 import { ACCOUNTING_PENDING_MESSAGE } from './billing/chatAccounting.js'
+import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
 import * as dbSeed from './test/seed.js'
 // Карантин Postgres (docs/plans/db-postgres.md, круг 2): тесты опираются на порядок событий синхронного
 // драйвера; на Postgres между шагами есть сетевые await — аудит параллелизма менеджеров вынесен отдельно.
@@ -23,6 +25,136 @@ import * as dbSeed from './test/seed.js'
 const fixtureCredential1 = randomUUID()
 
 const U = 'admin'
+
+it('model API stands disable workspace MCP even when a conversation requests it', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Workspace', 'make', null, 'make')
+    await db.chat.setConversationAssistantMode(U, conv.id, 'workspace')
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client, chatModelApi: true,
+      mcpBaseUrl: 'http://stand/mcp?token=test', makeMcpBaseUrl: 'http://stand/make?token=test',
+      kanbanMcpBaseUrl: 'http://stand/kanban?token=test', kbMcpBaseUrl: 'http://stand/kb?token=test' })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Hello' }] })
+    await turns.idle()
+    expect(rec.last()).toMatchObject({ textOnly: true, executionDisabled: true })
+    for (const key of ['makeMcpUrl', 'kbMcpUrl', 'kanbanMcpUrl', 'remote', 'toolOnly']) {
+      expect(rec.last()).not.toHaveProperty(key, expect.anything())
+    }
+  } finally { await db.close() }
+})
+
+it('a model API stand keeps its own MCP tools while the provider relays them', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Workspace', 'make', null, 'make')
+    await db.chat.setConversationAssistantMode(U, conv.id, 'workspace')
+    const rec = recorder()
+    let relayed = true
+    const makeToolFetch = vi.fn<typeof fetch>(async (_url, init) => {
+      const name = (JSON.parse(String(init?.body)) as { params: { name: string } }).params.name
+      return Response.json({ result: { content: [{ type: 'text', text: name === 'make_list_files' ? 'index.html (10 байт)' : '<h1>Hi</h1>' }] } })
+    })
+    const turns = createTurnManager({ db, claude: rec.client, chatModelApi: true, modelApiTools: () => relayed,
+      makeMcpBaseUrl: 'http://stand/make?token=test', kbMcpBaseUrl: 'http://stand/kb?token=test', makeToolFetch })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Hello' }] })
+    await turns.idle()
+    // The stand's own endpoints go on the wire; the transit client replaces them with placeholders.
+    expect(rec.last()).toMatchObject({ toolOnly: true, makeMcpUrl: expect.stringContaining('http://stand/make?token=test') })
+    expect(rec.last()).not.toHaveProperty('textOnly', true)
+    // The text protocol for Make files belongs to the tool-free stand only: a turn with tools reads
+    // the project snapshot (list and read) and never writes through Core.
+    const called = makeToolFetch.mock.calls.map(([, init]) => (JSON.parse(String(init?.body)) as { params: { name: string } }).params.name)
+    expect(called).toEqual(['make_list_files', 'make_read_file'])
+    expect(rec.last()?.prompt).toContain('<make-current-file path="index.html">\n<h1>Hi</h1>\n</make-current-file>')
+    expect(rec.last()?.prompt).not.toContain('<make-file path=')
+    relayed = false
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Again' }] })
+    await turns.idle()
+    expect(rec.last()).toMatchObject({ textOnly: true, executionDisabled: true })
+    expect(rec.last()).not.toHaveProperty('makeMcpUrl', expect.anything())
+  } finally { await db.close() }
+})
+
+it('a text-only model API stand keeps the Make text protocol even when the provider relays tools', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Make', 'make', null, 'make')
+    const rec = recorder()
+    const makeToolFetch = vi.fn<typeof fetch>(async () => Response.json({ result: { content: [{ type: 'text', text: 'index.html (10 байт)' }] } }))
+    const turns = createTurnManager({ db, claude: rec.client, chatModelApi: true, chatTextOnly: true, modelApiTools: () => true,
+      makeMcpBaseUrl: 'http://stand/make?token=test', makeToolFetch })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Hello' }] })
+    await turns.idle()
+    expect(rec.last()).toMatchObject({ textOnly: true })
+    expect(rec.last()).not.toHaveProperty('makeMcpUrl', expect.anything())
+    expect(rec.last()).not.toHaveProperty('toolOnly', true)
+    // The project files travel as text: without that the model has neither tools nor files.
+    expect(makeToolFetch).toHaveBeenCalled()
+  } finally { await db.close() }
+})
+
+it('a text-only Claude turn never resumes a runner session and rebuilds the prompt from history', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Chat')
+    await db.chat.setClaudeSession(U, conv.id, 'claude:d2a85602-62e1-4348-838c-47e78d74f229')
+    await db.chat.addMessage(U, conv.id, 'u1', 'Remember 61', '10:00')
+    await db.chat.addMessage(U, conv.id, 'ai', 'Accepted', '10:00')
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client, chatModelApi: true })
+    const question = await db.chat.addMessage(U, conv.id, 'u1', 'Which number?', '10:01')
+    await turns.start({ userId: U, conversationId: conv.id, messageId: question.id, segments: [{ speakerId: 1, text: question.text }] })
+    await turns.idle()
+    expect(rec.last()).toMatchObject({ textOnly: true })
+    expect(rec.last()?.sessionId ?? null).toBeNull()
+    expect(rec.last()?.prompt).toContain('Remember 61')
+    expect(rec.last()?.prompt).toContain('Which number?')
+    expect(rec.last()?.prompt).not.toContain('```questions')
+    expect(rec.last()?.systemPrompt).toContain('```questions')
+    expect(rec.last()?.systemPrompt).not.toContain('Remember 61')
+    expect(rec.last()?.systemPrompt).not.toContain('Which number?')
+    // Without tools the model is told so, otherwise it answers with made-up tool calls.
+    expect(rec.last()?.systemPrompt).toContain(TOOL_FREE_TURN_HINT)
+  } finally { await db.close() }
+})
+
+it('model API stands carry Make files as text: project files go into the prompt and answer blocks are written', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Site', 'make', null, 'make')
+    const calls: { url: string; name: string; args: Record<string, unknown> }[] = []
+    const makeToolFetch = (async (url: string, init: RequestInit) => {
+      const { params } = JSON.parse(String(init.body)) as { params: { name: string; arguments: Record<string, unknown> } }
+      calls.push({ url, name: params.name, args: params.arguments })
+      const text = params.name === 'make_list_files' ? 'index.html (12 байт)' : params.name === 'make_read_file' ? '<h1>Old</h1>' : 'Записано файлов: 1. Файлов в проекте: 1.'
+      return Response.json({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text }] } })
+    }) as typeof fetch
+    const reply = 'Готово.\n<make-file path="index.html">\n<h1>New</h1>\n</make-file>'
+    let request: LlmRequest | undefined
+    const claude: LlmClient = { send(req, h) { request = req; void h.onDelta(reply); void h.onDone(reply); return { cancel: () => {} } } }
+    const turns = createTurnManager({ db, claude, chatModelApi: true, makeMcpBaseUrl: 'http://stand/mcp/make?k=test', makeToolFetch })
+    const tokens: string[] = []
+    const done = new Promise<void>(resolve => turns.subscribe(message => {
+      if (message.t === 'claude.token') tokens.push(message.delta)
+      if (message.t === 'claude.done') resolve()
+    }))
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Сделай заголовок' }] })
+    await done
+    expect(request).toMatchObject({ textOnly: true, executionDisabled: true })
+    expect(request).not.toHaveProperty('makeMcpUrl', expect.anything())
+    expect(request!.systemPrompt).toContain('<make-file path="css/app.css">')
+    expect(request!.systemPrompt).not.toContain('<h1>Old</h1>')
+    expect(request!.systemPrompt).not.toContain(TOOL_FREE_TURN_HINT)
+    expect(request!.prompt).toContain('<make-current-file path="index.html">\n<h1>Old</h1>\n</make-current-file>')
+    expect(tokens.join('')).toBe('Готово.\n\n📄 index.html…\n')
+    const write = calls.at(-1)!
+    expect(write).toMatchObject({ name: 'make_apply_changes', args: { files: [{ path: 'index.html', content: '<h1>New</h1>' }] } })
+    expect(write.url).toContain(`&conv=${conv.id}&turn=`)
+    expect(write.url).toContain('&note=' + encodeURIComponent('Сделай заголовок'))
+    expect((await db.chat.listMessages(U, conv.id)).at(-1)!.text).toBe('Готово.\n\nФайлы проекта обновлены: `index.html`.')
+  } finally { await db.close() }
+})
 
 it('refuses a client message id that is not stored in the conversation, before the model or the queue', async () => {
   const db = await freshDb()
@@ -1208,6 +1340,43 @@ describe('turns: вложения для удалённого исполните
     db.close()
   })
 
+  it('a tool-free turn gets a text attachment inside the prompt and sends no file to the executor', async () => {
+    const db = new VoiceChatDb(':memory:')
+    await db.identity.createUser(U, '', 'admin')
+    const conv = await db.chat.createConversation(U, 'Чат')
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client, chatTextOnly: true, resolveUpload: (id) => id === 'a1'
+      ? { serverPath: 'storage:space/2026-11-18/notes.txt', runnerName: 'notes.txt', dataBase64: Buffer.from('Секретное слово: ромашка').toString('base64'), preserveServerPath: true }
+      : { serverPath: 'storage:space/2026-11-18/photo.png', runnerName: 'photo.png', dataBase64: Buffer.from([0x89, 0x50, 0, 1]).toString('base64'), preserveServerPath: true } })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'что в файле?' }], attachments: ['a1', 'a2'] })
+
+    const sent = rec.last()
+    expect(sent?.prompt).toContain('<attached-file name="notes.txt">\nСекретное слово: ромашка\n</attached-file>')
+    expect(sent?.prompt).toContain('- photo.png (4 Б): изображение')
+    expect(sent?.prompt).not.toContain('storage:space')
+    expect(sent?.prompt).not.toContain('прочитай их')
+    expect(sent?.attachments).toBeUndefined()
+    db.close()
+  })
+
+  it('a turn with tools does not send attachments that exceed one executor request', async () => {
+    const db = new VoiceChatDb(':memory:')
+    await db.identity.createUser(U, '', 'admin')
+    const conv = await db.chat.createConversation(U, 'Чат')
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client, resolveUpload: (id) => id === 'a1'
+      ? { serverPath: '/srv/uploads/notes.txt', runnerName: 'notes.txt', dataBase64: Buffer.from('Кодовое слово: клён').toString('base64') }
+      : { serverPath: '/srv/uploads/archive.bin', runnerName: 'archive.bin', dataBase64: 'A'.repeat(24 * 1024 * 1024 + 4) } })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'разбери вложения' }], attachments: ['a1', 'a2'] })
+
+    const sent = rec.last()
+    expect(sent?.attachments).toBeUndefined()
+    expect(sent?.prompt).toContain('<attached-file name="notes.txt">\nКодовое слово: клён\n</attached-file>')
+    expect(sent?.prompt).toContain('- archive.bin (18.0 МБ): не передан из-за общего размера вложений')
+    expect(sent?.prompt).not.toContain('/srv/uploads/archive.bin')
+    db.close()
+  })
+
   it('принимает уже прочитанное с пользовательской машины вложение', async () => {
     const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
@@ -1790,6 +1959,7 @@ describe('turns: MCP-инструменты веб-превью (mcp__browser__*
     expect(rec.last()?.prompt).toContain('Пользователь видит каждое действие')
     expect(rec.last()?.prompt).toContain('browser_capabilities')
     expect(rec.last()?.prompt).toContain('make_preview_closed')
+    expect(rec.last()?.prompt).toContain('make_stand_proxy_off')
     expect(rec.last()?.prompt).toContain('screenshot')
     expect(rec.last()?.prompt).toContain('иначе read')
     await turns.idle()
@@ -1924,6 +2094,42 @@ describe('turns: управляемая персистентная очеред�
     return { client, handlers, requests, cancels: () => cancels }
   }
 
+  it('continues a public queue held by the unsettled previous turn once its subject is settled', async () => {
+    const db = await freshDb()
+    try {
+      const conversation = await db.chat.createConversation(U, 'Public queue')
+      const first = await db.chat.addMessage(U, conversation.id, 'u0', 'First', '10:00')
+      const second = await db.chat.addMessage(U, conversation.id, 'u0', 'Second', '10:01')
+      const llm = controlled()
+      let pending = false
+      const subject = (await db.identity.getAccountAccess(U))!.userId
+      const wrap = vi.fn((client: LlmClient) => ({ send: (req: LlmRequest, handlers: LlmStreamHandlers) => {
+        pending = true
+        return client.send(req, handlers)
+      } }))
+      const turns = createTurnManager({ db, claude: llm.client, chatTextOnly: true,
+        accounting: { wrap, hasPendingUser: (id: string) => id === subject && pending, stopsInBackground: () => true } as unknown as ChatAccounting })
+      const queueEvents: Array<{ paused: boolean; pauseReason?: string }> = []
+      turns.subscribe((m) => { if (m.t === 'claude.queue') queueEvents.push({ paused: m.paused, pauseReason: (m as { pauseReason?: string }).pauseReason }) })
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: second.id, segments: [{ speakerId: 1, text: second.text }] })
+      // The runner receipt lags behind the reply: the queue waits for settlement instead of failing.
+      await llm.handlers[0].onDone('Reply 1')
+      await turns.idle()
+      expect(wrap).toHaveBeenCalledTimes(1)
+      expect(await db.chat.isTurnQueuePaused(U, conversation.id)).toBe(true)
+      // The UI must tell a wait for settlement from a queue stopped by an error.
+      expect(queueEvents.filter(e => e.paused).at(-1)).toEqual({ paused: true, pauseReason: 'accounting' })
+      pending = false
+      await turns.resumeAfterAccounting('another-subject')
+      expect(await db.chat.isTurnQueuePaused(U, conversation.id)).toBe(true)
+      await turns.resumeAfterAccounting(subject!)
+      await vi.waitFor(() => expect(wrap).toHaveBeenCalledTimes(2))
+      expect(await db.chat.isTurnQueuePaused(U, conversation.id)).toBe(false)
+      expect(await db.chat.listQueuedTurns(U, conversation.id)).toEqual([])
+    } finally { await db.close() }
+  })
+
   it('preserves a stopped public queue and rejects resume/send-now across conversations until stable-user settlement', async () => {
     const db = await freshDb()
     try {
@@ -1957,7 +2163,11 @@ describe('turns: управляемая персистентная очеред�
       expect(hasPendingUser).toHaveBeenCalledWith(stableUserId)
       expect(await db.chat.isTurnQueuePaused(U, conversation.id)).toBe(true)
       expect(await db.chat.listQueuedTurns(U, conversation.id)).toEqual([expect.objectContaining({ id: queueId, messageId: queued.id, status: 'queued', text: queued.text })])
-      expect(events.filter(event => event.t === 'claude.error')).toEqual(expect.arrayContaining([expect.objectContaining({ conversationId: other.id, message: expect.stringContaining('учёта его стоимости') })]))
+      // A question sent while the stopped answer is still settling waits in the paused queue instead of failing.
+      expect(events.filter(event => event.t === 'claude.error' && event.conversationId === other.id)).toEqual([])
+      expect(await db.chat.isTurnQueuePaused(U, other.id)).toBe(true)
+      expect(await db.chat.listQueuedTurns(U, other.id)).toEqual([expect.objectContaining({ messageId: elsewhere.id, status: 'queued' })])
+      expect(events).toContainEqual(expect.objectContaining({ t: 'claude.queue', conversationId: other.id, pauseReason: 'accounting' }))
       llm.handlers[0].onDelta('Hidden'); llm.handlers[0].onDone('Hidden complete'); llm.handlers[0].onError('Hidden failure')
       await turns.idle()
       const answers = (await db.chat.listMessages(U, conversation.id)).filter(message => message.role === 'ai')
@@ -2031,6 +2241,22 @@ describe('turns: управляемая персистентная очеред�
       expect((await db.chat.queuedTurnPayload(U, conversation.id, queue[0].id))?.segments).toEqual([
         { speakerId: 1, text: 'First' }, { speakerId: 1, text: 'Second' }
       ])
+    } finally { await db.close() }
+  })
+
+  it('starts the next public turn on a fresh thread after a background Stop', async () => {
+    const db = await freshDb()
+    try {
+      const conversation = await db.chat.createConversation(U, 'Stop then ask')
+      const question = await db.chat.addMessage(U, conversation.id, 'u0', 'Long answer', '10:00')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client, chatTextOnly: true,
+        accounting: { wrap: (client: LlmClient) => client, hasPendingUser: () => false, stopsInBackground: () => true } as unknown as ChatAccounting })
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: question.id, segments: [{ speakerId: 1, text: 'Long answer' }] })
+      await llm.handlers[0].onSession('thread-1')
+      expect((await db.chat.getConversation(U, conversation.id))?.claudeSessionId).toContain('thread-1')
+      await turns.cancel(conversation.id)
+      expect((await db.chat.getConversation(U, conversation.id))?.claudeSessionId ?? null).toBeNull()
     } finally { await db.close() }
   })
 
@@ -2160,6 +2386,261 @@ describe('turns: управляемая персистентная очеред�
     db.close()
   })
 
+  it('a model API stand forgets a Claude session of a previous provider and retries on a fresh one', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'make')
+    await db.chat.setClaudeSession(U, conversation.id, 'claude:11111111-2222-3333-4444-555555555555')
+    const message = await db.chat.addMessage(U, conversation.id, 'u1', 'Сделай кнопку', '10:00')
+    const llm = controlled()
+    const errors: string[] = []
+    const turns = createTurnManager({ db: await db, claude: llm.client, codex: llm.client, chatModelApi: true, modelApiTools: () => true })
+    turns.subscribe((m) => { if (m.t === 'claude.error') errors.push(m.message) })
+
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 1, text: message.text }] })
+    expect(llm.requests[0]?.sessionId).toBe('11111111-2222-3333-4444-555555555555')
+    await llm.handlers[0]!.onError('No conversation found with session ID: 11111111-2222-3333-4444-555555555555')
+    await turns.idle()
+
+    expect(llm.handlers).toHaveLength(2)
+    expect(llm.requests[1]?.sessionId ?? null).toBeNull()
+    expect(llm.requests[1]?.prompt).toContain('Сделай кнопку')
+    expect(errors).toEqual([])
+    db.close()
+  })
+
+  it('Stop on a model API stand frees the conversation: the stopped answer is kept and the next message starts a fresh thread', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'stop')
+    const first = await db.chat.addMessage(U, conversation.id, 'u1', 'Напиши статью', '10:00')
+    const llm = controlled()
+    const turns = createTurnManager({ db, claude: llm.client, chatModelApi: true })
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+    await llm.handlers[0]!.onSession('thread-one')
+    await llm.handlers[0]!.onDelta('Начало статьи')
+    await turns.cancel(conversation.id)
+
+    const stopped = (await db.chat.listMessages(U, conversation.id)).find((m) => m.role === 'ai')
+    expect(stopped).toMatchObject({ text: 'Начало статьи', meta: { interrupted: true, stopped: true, costPending: true } })
+    expect((await db.chat.getConversation(U, conversation.id))?.claudeSessionId ?? null).toBeNull()
+
+    const second = await db.chat.addMessage(U, conversation.id, 'u1', 'Короче', '10:01')
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: second.id, segments: [{ speakerId: 1, text: second.text }] })
+    expect(llm.requests[1]?.sessionId ?? null).toBeNull()
+    expect(llm.requests[1]?.prompt).toContain('Начало статьи')
+    expect(llm.requests[1]?.prompt).toContain('Короче')
+    await llm.handlers[1]!.onDone('Готово')
+    await turns.idle()
+    db.close()
+  })
+
+  it('Stop before the first text on a model API stand keeps an empty stopped answer that stays out of the next prompt', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'stop-empty')
+    const first = await db.chat.addMessage(U, conversation.id, 'u1', 'Напиши статью', '10:00')
+    const llm = controlled()
+    const done: unknown[] = []
+    const turns = createTurnManager({ db, claude: llm.client, chatModelApi: true })
+    turns.subscribe((m) => { if (m.t === 'claude.done') done.push(m.message) })
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+    await turns.cancel(conversation.id)
+
+    const stopped = (await db.chat.listMessages(U, conversation.id)).find((m) => m.role === 'ai')
+    expect(stopped).toMatchObject({ text: '', meta: { interrupted: true, stopped: true, costPending: true } })
+    expect(done).toEqual([expect.objectContaining({ id: stopped!.id })])
+    expect(await db.chat.historyText(U, conversation.id)).toEqual([{ role: 'u1', text: 'Напиши статью' }, { role: 'ai', text: STOPPED_EMPTY_NOTE }])
+
+    const second = await db.chat.addMessage(U, conversation.id, 'u1', 'Короче', '10:01')
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: second.id, segments: [{ speakerId: 1, text: second.text }] })
+    expect(llm.requests[1]?.prompt).toContain('Короче')
+    // The stopped request stays in the prompt as cancelled, so the model does not carry it out again.
+    expect(llm.requests[1]?.prompt).toContain(STOPPED_EMPTY_NOTE)
+    await llm.handlers[1]!.onDone('Готово')
+    await turns.idle()
+    db.close()
+  })
+
+  it('a cold start ends at the message of its turn, not at a message queued behind it', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'queued-behind')
+    const first = await db.chat.addMessage(U, conversation.id, 'u1', 'Напиши три предложения про лес', '10:00')
+    const queued = await db.chat.addMessage(U, conversation.id, 'u1', 'Ответь одним словом: очередь', '10:00')
+    expect(await db.chat.historyText(U, conversation.id, first.id)).toEqual([{ role: 'u1', text: first.text }])
+    expect(await db.chat.historyText(U, conversation.id, queued.id)).toHaveLength(2)
+    expect(await db.chat.historyText(U, conversation.id, 'missing')).toHaveLength(2)
+    const llm = controlled()
+    const turns = createTurnManager({ db, claude: llm.client, chatModelApi: true })
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+    expect(llm.requests[0]?.prompt).toContain('про лес')
+    expect(llm.requests[0]?.prompt).not.toContain('очередь')
+    await llm.handlers[0]!.onDone('Лес шумит.')
+    await turns.idle()
+    db.close()
+  })
+
+  it('a partly written stopped answer is closed with a note in the next cold start', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'stopped-partial')
+    await db.chat.addMessage(U, conversation.id, 'u1', 'Выполни sleep 40', '10:00')
+    await db.chat.addMessage(U, conversation.id, 'ai', 'Запускаю', '10:00', 'claude', { interrupted: true, stopped: true })
+    await db.chat.addMessage(U, conversation.id, 'ai', 'Обрыв', '10:00', 'claude', { interrupted: true })
+    expect(await db.chat.historyText(U, conversation.id)).toEqual([
+      { role: 'u1', text: 'Выполни sleep 40' },
+      { role: 'ai', text: `Запускаю\n\n${STOPPED_PARTIAL_NOTE}` },
+      { role: 'ai', text: 'Обрыв' }
+    ])
+    db.close()
+  })
+
+  it('a stopped model API answer gets its actual cost once the provider has settled the run', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'stop-cost')
+    const first = await db.chat.addMessage(U, conversation.id, 'u1', 'Напиши статью', '10:00')
+    const statuses: Array<{ state: 'running' | 'settling' | 'done'; costUsd?: number }> = [{ state: 'settling' }, { state: 'done', costUsd: 0.0123 }]
+    const llm = controlled()
+    const client: LlmClient = { send(req, h) { const handle = llm.client.send(req, h); return { ...handle, outcome: async () => statuses.shift() } } }
+    const updates: Array<{ id: string; meta?: unknown }> = []
+    const turns = createTurnManager({ db, claude: client, chatModelApi: true, stoppedCostPollMs: 5 })
+    turns.subscribe((m) => { if (m.t === 'chat.message') updates.push(m.message) })
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+    await turns.cancel(conversation.id)
+    const stopped = (await db.chat.listMessages(U, conversation.id)).find((m) => m.role === 'ai')!
+    expect(stopped.meta).toMatchObject({ costPending: true })
+
+    await vi.waitFor(() => expect(updates).toEqual([expect.objectContaining({ id: stopped.id, meta: expect.objectContaining({ costPending: false, costUsd: 0.0123, stopped: true }) })]))
+    expect((await db.chat.listMessages(U, conversation.id)).find((m) => m.id === stopped.id)?.meta).toMatchObject({ costPending: false, costUsd: 0.0123 })
+    expect(statuses).toEqual([])
+    await turns.idle()
+    db.close()
+  })
+
+  it('a stopped model API answer the provider does not know clears the pending cost note', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'stop-unknown-run')
+    const first = await db.chat.addMessage(U, conversation.id, 'u1', 'Привет', '10:00')
+    const llm = controlled()
+    const client: LlmClient = { send(req, h) { const handle = llm.client.send(req, h); return { ...handle, outcome: async () => undefined } } }
+    const updates: Array<{ id: string; meta?: unknown }> = []
+    const turns = createTurnManager({ db, claude: client, chatModelApi: true, stoppedCostPollMs: 5 })
+    turns.subscribe((m) => { if (m.t === 'chat.message') updates.push(m.message) })
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: first!.id, segments: [{ speakerId: 1, text: first!.text }] })
+    await turns.cancel(conversation.id)
+    const stopped = (await db.chat.listMessages(U, conversation.id)).find((m) => m.role === 'ai')!
+    await vi.waitFor(() => expect(updates).toEqual([expect.objectContaining({ id: stopped.id, meta: expect.objectContaining({ costPending: false, stopped: true }) })]))
+    expect((await db.chat.listMessages(U, conversation.id)).find((m) => m.id === stopped.id)?.meta).not.toHaveProperty('costUsd')
+    await turns.idle()
+    db.close()
+  })
+
+  it('Stop before the first text on a runner keeps an empty stopped answer without a tool-free permission mode', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'stop-local')
+    const llm = controlled()
+    const done: unknown[] = []
+    const turns = createTurnManager({ db, claude: llm.client })
+    turns.subscribe((m) => { if (m.t === 'claude.done') done.push(m.message) })
+    await turns.start({ userId: U, conversationId: conversation.id, segments: [{ speakerId: 1, text: 'Привет' }] })
+    await turns.cancel(conversation.id)
+    const answers = (await db.chat.listMessages(U, conversation.id)).filter((m) => m.role === 'ai')
+    expect(answers).toHaveLength(1)
+    expect(answers[0]).toMatchObject({ text: '', meta: { interrupted: true, stopped: true } })
+    expect(answers[0]!.meta?.costPending).toBeUndefined()
+    expect(done).toEqual([expect.objectContaining({ id: answers[0]!.id })])
+    expect(await db.chat.historyText(U, conversation.id)).toEqual([{ role: 'ai', text: STOPPED_EMPTY_NOTE }])
+    await turns.idle()
+    db.close()
+  })
+
+  it('a thread still held by a stopped model API run is forgotten and the message is retried at once', async () => {
+    const db = await freshDb()
+    await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex' })
+    const conversation = await db.chat.createConversation(U, 'busy')
+    await db.chat.setClaudeSession(U, conversation.id, 'codex:thread-held')
+    const message = await db.chat.addMessage(U, conversation.id, 'u1', 'Следующий вопрос', '10:00')
+    const llm = controlled()
+    const errors: string[] = []
+    const turns = createTurnManager({ db, claude: llm.client, codex: llm.client, chatModelApi: true })
+    turns.subscribe((m) => { if (m.t === 'claude.error') errors.push(m.message) })
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 1, text: message.text }] })
+    expect(llm.requests[0]?.sessionId).toBe('thread-held')
+    await llm.handlers[0]!.onError(THREAD_BUSY_MESSAGE)
+    await turns.idle()
+
+    expect(llm.handlers).toHaveLength(2)
+    expect(llm.requests[1]?.sessionId ?? null).toBeNull()
+    expect(llm.requests[1]?.prompt).toContain('Следующий вопрос')
+    expect(errors).toEqual([])
+    expect((await db.chat.listQueuedTurns(U, conversation.id)).filter((item) => item.status === 'failed')).toEqual([])
+    await llm.handlers[1]!.onDone('Ответ')
+    await turns.idle()
+    db.close()
+  })
+
+  describe('Make thread rollover', () => {
+    async function twoTurns(kind: 'make' | 'chat', firstContextTokens: number) {
+      const db = await freshDb()
+      const conversation = kind === 'make'
+        ? await db.chat.createConversation(U, 'Make', 'make', null, 'make')
+        : await db.chat.createConversation(U, 'Chat')
+      const first = await db.chat.addMessage(U, conversation.id, 'u1', 'Сделай страницу', '10:00')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+      await llm.handlers[0]!.onSession('thread-one')
+      await llm.handlers[0]!.onDone('Страница готова', { model: 'claude-haiku-5-5', inputTokens: 10, contextInputTokens: firstContextTokens })
+      await turns.idle()
+      const next = await db.chat.addMessage(U, conversation.id, 'u1', 'Перекрась кнопку', '10:01')
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: next.id, segments: [{ speakerId: 1, text: next.text }] })
+      return { db, conversation, llm, turns }
+    }
+    afterEach(() => { delete process.env.VC_MAKE_THREAD_ROLLOVER_TOKENS })
+
+    it('keeps the session while the Make context stays below the threshold', async () => {
+      const { db, llm } = await twoTurns('make', 89_999)
+      expect(llm.requests[1]?.sessionId).toBe('thread-one')
+      db.close()
+    })
+
+    it('starts a fresh thread with the summary once the Make context reaches the threshold', async () => {
+      const { db, conversation, llm } = await twoTurns('make', 90_000)
+      expect(llm.requests[1]?.sessionId ?? null).toBeNull()
+      expect(llm.requests[1]?.prompt).toContain('Перекрась кнопку')
+      const after = await db.chat.getConversation(U, conversation.id)
+      expect(after?.summary?.text).toContain('Сделай страницу')
+      const texts = (await db.chat.listMessages(U, conversation.id)).map(m => m.text)
+      expect(texts).toContain('Начат новый тред: контекст беседы превысил 90 тыс. токенов, предыдущее сохранено в сводке.')
+      db.close()
+    })
+
+    it('follows the configured threshold and turns off at zero', async () => {
+      process.env.VC_MAKE_THREAD_ROLLOVER_TOKENS = '20000'
+      const low = await twoTurns('make', 25_000)
+      expect(low.llm.requests[1]?.sessionId ?? null).toBeNull()
+      low.db.close()
+      process.env.VC_MAKE_THREAD_ROLLOVER_TOKENS = '0'
+      const off = await twoTurns('make', 500_000)
+      expect(off.llm.requests[1]?.sessionId).toBe('thread-one')
+      off.db.close()
+    })
+
+    it('a restarted Make thread takes the history after the summary with a short verbatim tail', async () => {
+      const db = await freshDb()
+      const conversation = await db.chat.createConversation(U, 'Make', 'make', null, 'make')
+      const ids: string[] = []
+      for (let i = 1; i <= 8; i++) ids.push((await db.chat.addMessage(U, conversation.id, i % 2 ? 'u1' : 'ai', `M${i}`, '10:00')).id)
+      const after = await db.chat.historyText(U, conversation.id, undefined, { afterMessageId: ids[3]!, minMessages: 2 })
+      expect(after.map(m => m.text)).toEqual(['M5', 'M6', 'M7', 'M8'])
+      const tail = await db.chat.historyText(U, conversation.id, undefined, { afterMessageId: ids[6]!, minMessages: 4 })
+      expect(tail.map(m => m.text)).toEqual(['M5', 'M6', 'M7', 'M8'])
+      db.close()
+    })
+
+    it('leaves conversations other than Make on their session', async () => {
+      const { db, llm } = await twoTurns('chat', 150_000)
+      expect(llm.requests[1]?.sessionId).toBe('thread-one')
+      db.close()
+    })
+  })
+
   it('persists latest context fill and clears it when the provider starts another thread', async () => {
     const db = await freshDb()
     const conversation = await db.chat.createConversation(U, 'context fill')
@@ -2182,9 +2663,112 @@ describe('turns: управляемая персистентная очеред�
     db.close()
   })
 
+  it('saves the real Claude model next to the picked alias; Codex leaves it unset', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'resolved model')
+    await db.chat.setConversationExecTarget(U, conversation.id, undefined, undefined, undefined, 'claude', 'haiku')
+    const llm = controlled()
+    const done: Array<Record<string, unknown> | undefined> = []
+    const turns = createTurnManager({ db, claude: llm.client, codex: llm.client })
+    turns.subscribe((m) => { if (m.t === 'claude.done') done.push(m.message?.meta as Record<string, unknown> | undefined) })
+    const ask = async (text: string): Promise<void> => {
+      const message = await db.chat.addMessage(U, conversation.id, 'u1', text, '10:00')
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 1, text }] })
+    }
+    const replies = async () => (await db.chat.listMessages(U, conversation.id)).filter((m) => m.role === 'ai').map((m) => m.meta)
+
+    // The init event names the model the alias resolved to.
+    await ask('One')
+    await llm.handlers[0]!.onSession('s-1')
+    llm.handlers[0]!.onInit?.({ model: 'claude-haiku-5-5' })
+    await llm.handlers[0]!.onDone('First', { inputTokens: 10 })
+    await turns.idle()
+    expect((await replies())[0]).toMatchObject({ model: 'haiku', resolvedModel: 'claude-haiku-5-5' })
+    expect(done[0]).toMatchObject({ model: 'haiku', resolvedModel: 'claude-haiku-5-5' })
+
+    // The result's modelUsage wins: a "haiku" turn answered and billed as Sonnet is visible.
+    await ask('Two')
+    await llm.handlers[1]!.onSession('s-2')
+    llm.handlers[1]!.onInit?.({ model: 'claude-haiku-5-5' })
+    await llm.handlers[1]!.onDone('Second', { inputTokens: 10, resolvedModel: 'claude-sonnet-5-5' })
+    await turns.idle()
+    expect((await replies())[1]).toMatchObject({ model: 'haiku', resolvedModel: 'claude-sonnet-5-5' })
+
+    // A stopped turn keeps what init reported.
+    await ask('Three')
+    await llm.handlers[2]!.onSession('s-3')
+    llm.handlers[2]!.onInit?.({ model: 'claude-haiku-5-5' })
+    await llm.handlers[2]!.onDelta('Partial')
+    await turns.cancel(conversation.id)
+    expect((await replies())[2]).toMatchObject({ model: 'haiku', resolvedModel: 'claude-haiku-5-5', stopped: true })
+
+    await db.chat.setConversationExecTarget(U, conversation.id, undefined, undefined, undefined, 'codex', 'gpt-5.6-luna')
+    await ask('Four')
+    await llm.handlers[3]!.onSession('thread-1')
+    await llm.handlers[3]!.onDone('Fourth', { inputTokens: 10 })
+    await turns.idle()
+    const codexReply = (await replies())[3]!
+    expect(codexReply.model).toBe('gpt-5.6-luna')
+    expect(codexReply).not.toHaveProperty('resolvedModel')
+    db.close()
+  })
+
+  // Decision record (docs/kb/llm.md, "Provider switch and thread resume"): one conversation keeps one
+  // session slot. A Codex thread that missed a Claude turn must not be resumed — it would answer
+  // without that turn — so the turn after a provider switch starts a fresh thread from the full history.
+  it.each([
+    ['model API stand', true],
+    ['direct runner', false]
+  ])('a Codex turn after a Claude turn starts a fresh thread with the whole history (%s)', async (_name, chatModelApi) => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'alternating models')
+    const llm = controlled()
+    const turns = createTurnManager({ db, claude: llm.client, codex: llm.client, chatModelApi })
+    let n = 0
+    const turn = async (provider: 'claude' | 'codex', model: string, text: string, sessionId: string, answer: string): Promise<LlmRequest> => {
+      await db.chat.setConversationExecTarget(U, conversation.id, undefined, undefined, undefined, provider, model)
+      const message = await db.chat.addMessage(U, conversation.id, 'u1', text, '10:00')
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 1, text }] })
+      const index = n++
+      await llm.handlers[index]!.onSession(sessionId)
+      await llm.handlers[index]!.onDone(answer, { inputTokens: 10 })
+      await turns.idle()
+      return llm.requests[index]!
+    }
+    await turn('claude', 'haiku', 'Remember 61', 'claude-1', 'Haiku noted 61')
+    const luna = await turn('codex', 'gpt-5.6-luna', 'Add 1', 'thread-luna', 'Luna says 62')
+    expect(luna.sessionId ?? null).toBeNull()
+    expect(luna.prompt).toContain('Haiku noted 61')
+    await turn('claude', 'sonnet', 'Double it', 'claude-2', 'Sonnet says 124')
+    const terra = await turn('codex', 'gpt-5.6-terra', 'Subtract 4', 'thread-terra', 'Terra says 120')
+    // `thread-luna` never saw "Sonnet says 124": resuming it would lose that turn.
+    expect(terra.sessionId ?? null).toBeNull()
+    expect(terra.prompt).toContain('Luna says 62')
+    expect(terra.prompt).toContain('Sonnet says 124')
+    // Consecutive Codex turns do resume, also across Codex models.
+    const again = await turn('codex', 'gpt-5.6-luna', 'And now?', 'thread-terra', 'Still 120')
+    expect(again.sessionId).toBe('thread-terra')
+    expect(again.prompt).not.toContain('Sonnet says 124')
+    db.close()
+  })
+
   it('isLostCodexThread recognises only the missing rollout error', () => {
     expect(isLostCodexThread('Error: thread/resume: thread/resume failed: no rollout found for thread id abc (code -32600)')).toBe(true)
     expect(isLostCodexThread('runner failed')).toBe(false)
+  })
+
+  it('a turn that fails after its conversation was deleted does not reject the error handler', async () => {
+    const db = await freshDb()
+    const conversation = await db.chat.createConversation(U, 'deleted while failing')
+    const message = await db.chat.addMessage(U, conversation.id, 'u1', 'Вопрос', '10:00')
+    const llm = controlled()
+    const turns = createTurnManager({ db: await db, claude: llm.client })
+
+    await turns.start({ userId: U, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 1, text: message.text }] })
+    await db.chat.deleteConversation(U, conversation.id)
+    // The LLM client calls onError without awaiting it: a rejection here is an unhandled rejection.
+    await expect(llm.handlers[0]!.onError('runner failed')).resolves.toBeUndefined()
+    await turns.idle()
   })
 
   it('ошибка активного хода фиксируется и однократно продвигает следующий элемент', async () => {
@@ -2341,6 +2925,26 @@ describe('turns: управляемая персистентная очеред�
     await llm.handlers[1]!.onDone('Ответ')
     await turns.idle()
     db.close()
+  })
+
+  it('restores a failed queue item of a non-chat conversation in the connect snapshot', async () => {
+    const db = await freshDb()
+    try {
+      const make = await db.chat.createConversation(U, 'Project', 'make')
+      expect(make.scope).toBe('make')
+      const message = await db.chat.addMessage(U, make.id, 'u0', 'Rejected', '10:00')
+      await db.chat.enqueueTurn(U, make.id, message.id, { segments: [{ speakerId: 1, text: message.text }] }, false)
+      await db.chat.markQueuedTurnFailed(U, make.id, message.id)
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const events: import('@voicechat/shared').ServerMessage[] = []
+      turns.subscribe(event => events.push(event))
+      await turns.resumeQueues(U); await turns.idle()
+      expect(events).toEqual([expect.objectContaining({ t: 'claude.queue', conversationId: make.id,
+        items: [expect.objectContaining({ messageId: message.id, status: 'failed' })] })])
+      // A failed item waits for the user's decision; the reload must not rerun it.
+      expect(llm.requests).toHaveLength(0)
+    } finally { await db.close() }
   })
 })
 

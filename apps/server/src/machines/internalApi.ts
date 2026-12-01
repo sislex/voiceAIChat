@@ -47,6 +47,8 @@ export function registerMachinesInternalApi(app: FastifyInstance, deps: Machines
   })
   registry.onPtyChange(() => push({ kind: 'ptys', ptys: registry.ptySnapshot() }))
   registry.onAgentReady(async (agentId) => push({ kind: 'agentReady', agentId }))
+  const unsubscribeWindow = registry.onBrowserWindowStatus((agentId, status) => push({ kind: 'browserWindow', agentId, status }))
+  app.addHook('onClose', async () => unsubscribeWindow())
   registry.onCommand(async (report) => push({ kind: 'command', report }))
   app.addHook('onClose', async () => { if (machinesTimer) clearTimeout(machinesTimer); for (const client of clients) client.close() })
 

@@ -12,7 +12,8 @@ import { integrationBearer, registerIntegrationTokenGuard } from './auth/integra
 import { registerIntegrationTokenRoutes } from './routes/integrationTokens.js'
 import { registerProjectStandPreviewRoutes } from './routes/projectStandPreview.js'
 import { ProjectPreviews } from './makeBridge/projectPreview.js'
-import { UserStands } from './makeBridge/userStand.js'
+import { UserStands, parseUserStandId } from './makeBridge/userStand.js'
+import { WindowPreparation } from './makeBridge/windowPreparation.js'
 import { StandResearch, type StandResearchRunner } from './makeBridge/standResearch.js'
 import { ApplicationTickets, applicationTicketOptions, registerApplicationTickets, type ApplicationTicketOptions } from './routes/applicationTickets.js'
 import { registerIntegrationIngress } from './routes/integrationIngress.js'
@@ -22,7 +23,7 @@ import type { DelegationIntrospectionClient } from '@sislexa/identity/contracts/
 import { ChatDelegation, DELEGATION_HEADER, DelegationDenied, registerChatDelegation, rejectsAttribution } from './auth/delegation.js'
 import type { ChatDelegationReference } from '@voicechat/shared'
 import { registerBrowserUi } from './browserUi/routes.js'
-import { registerAccountAccess, commandAccessError, TARIFF_DENIED, userHasCapability } from './accountAccess.js'
+import { registerAccountAccess, commandAccessError, CONVERSATION_GONE, TARIFF_DENIED, userHasCapability } from './accountAccess.js'
 import { registerHttpDiagnostics, requestIdOf, REQUEST_ID_HEADER } from './httpDiagnostics.js'
 import { sameAccountContext, accountContext } from '@sislexa/identity/server/users/productPolicy'
 import { registerBillingProxy } from './billingBridge.js'
@@ -30,6 +31,8 @@ import { registerAnalyticsProxy } from './analyticsBridge.js'
 import { AccountingStore } from './billing/accountingStore.js'
 import { BillingSessions } from './billing/sessions.js'
 import { ChatAccounting } from './billing/chatAccounting.js'
+import { modelTokenAuthority } from './auth/modelTokens.js'
+import { registerModelRunner } from './routes/modelRunner.js'
 import { hasProductCapability } from '@sislexa/identity/contracts/accountAccess'
 import {createIdentityStoreClient} from '@sislexa/identity/client/rpc'
 import {registerRemoteIdentity} from '@sislexa/identity/client/server'
@@ -54,6 +57,7 @@ import { VoiceChatDb } from './db/database.js'
 import { registerRest } from './routes/rest.js'
 import { createConversationSummaryService, type ConversationSummaryService } from './conversationSummary.js'
 import { registerAdminRoutes } from './routes/admin.js'
+import { registerTestPlanRoute } from './routes/testPlan.js'
 import { registerUiPerformanceRoutes } from './routes/uiPerformance.js'
 
 
@@ -78,6 +82,7 @@ import { syncProjectWithRetry } from './projectSync.js'
 
 import { registerAuth, registerAuthGuard, type AuthenticateFn, requireAdmin, uid } from "@sislexa/identity/server/users/auth"
 import { createManagedChatStorage } from './chatStorage.js'
+import { chatFilesUseStorage, chatUploadPath, openChatSpace } from './fileStorage/chatSpace.js'
 import { GitWorkspaceService } from './git/workspaceService.js'
 import { registerProjectGitRoutes } from './routes/projectGit.js'
 import { registerProjectComponentsRoutes } from './routes/projectComponents.js'
@@ -146,8 +151,12 @@ import { registerMakeProxy } from './makeBridge/proxy.js'
 import { registerInternalRoutes } from './routes/internal.js'
 import { buildPublicMcpUrl } from './mcp/publicBase.js'
 import { createSession } from './session.js'
-import { createTurnManager } from './turns.js'
-import { RemoteLlmClient } from './llm/remoteClient.js'
+import { createTurnManager, type TurnManager } from './turns.js'
+import { MODEL_TOOL_TRANSIT_LIMITS } from '@voicechat/shared'
+import { ToolTransitHub } from './llm/toolTransit.js'
+import { registerToolTransit } from './llm/toolTransitRoutes.js'
+import { ToolTransitClient } from './llm/toolTransitClient.js'
+import { RemoteLlmClient, MODEL_API_RUN_BODY_LIMIT_BYTES } from './llm/remoteClient.js'
 import { RunnerFsClient } from './llm/runnerFsClient.js'
 // CLI spawning and profiles belong to the independent LLM Runner. Core
 // requires configured HTTP endpoints instead of silently starting a local CLI.
@@ -159,7 +168,8 @@ import type { SttClient } from './stt/client.js'
 import { RemoteSttClient } from './stt/remoteClient.js'
 import { ModelDownloadManager } from './stt/downloadManager.js'
 import { StubDiarizationEngine } from './diarization/stubDiarization.js'
-import { UploadStore, machineManagedFilePath, machineUploadDir, machineUploadPath } from './uploads.js'
+import { DEFAULT_DRAFT_UPLOAD_MAX_AGE_MS, conversationDraftUploads, removeConversationUploads, startDraftUploadSweep, sweepDraftUploads, type DraftUploadDeps, type DraftUploadReport } from './draftUploads.js'
+import { UploadStore, type StoredUpload, attachmentUsesUpload, machineManagedFilePath, machineUploadDir, machineUploadPath } from './uploads.js'
 import type { UploadInfo } from '@voicechat/shared'
 import { RemoteTtsClient } from './tts/client/remoteTtsClient.js'
 import type { TtsClient } from './tts/client/types.js'
@@ -192,6 +202,7 @@ import { createPlaywrightReaderModule, createRemotePlaywrightReader, type Playwr
 import { createLocalPlaywrightReaderCore } from './playwrightReaderBridge/localCore.js'
 import { registerPlaywrightReaderProxy } from './playwrightReaderBridge/proxy.js'
 import { createBrowserRunnerClient, type BrowserRunnerClient } from '@sislexa/playwright-reader/browser-runner/client'
+import { MachineWindowRunners } from './makeBridge/machineWindowRunner.js'
 import { PreviewRunKeys } from './browser/machinePreview.js'
 import { UnixDeployClient, type DeployTrigger } from './routes/admin.js'
 import { AuthStatusState } from './auth/statusState.js'
@@ -208,7 +219,7 @@ import { HistoricalEvidence, type HistoricalEvidencePort } from './mcp/historica
 
 import { createStorageRuntime } from './fileStorage/runtime.js'
 import { createRemoteStorageRuntime } from './fileStorage/remote.js'
-import { registerUploadParsers, readUpload, bufferUpload } from './uploadBody.js'
+import { registerUploadParsers, readUpload, bufferUpload, declaredUploadTooLarge } from './uploadBody.js'
 import { registerFileStorageRoutes, storageError } from './fileStorage/routes.js'
 import type { StorageNodeClient } from '../../../packages/file-storage/src/client.js'
 
@@ -338,7 +349,16 @@ if [ -n "$worktree_status" ]; then
   }
   notice="незакоммиченные изменения ($dirty_count зап.: $dirty_head) спрятаны в stash «\${stash_name}»; вернуть их: git -C $repo stash apply 'stash^{/$stash_name}'"
 fi
-git -C "$repo" fetch --no-tags origin "refs/heads/\${base}:refs/remotes/origin/\${base}"
+# The fetch is the only network step and it runs before every project turn: on a slow link it
+# added 8–9 s to each answer. A fetch that succeeded less than two minutes ago is reused; the
+# local checks above and below still run on every turn.
+fetch_stamp="$(git -C "$repo" rev-parse --absolute-git-dir)/vc-autosync-fetch-$(printf '%s' "$base" | tr -c 'A-Za-z0-9._-' '_')"
+if [ -n "$(find "$fetch_stamp" -mmin -2 2>/dev/null)" ] && git -C "$repo" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null 2>&1; then
+  :
+else
+  git -C "$repo" fetch --no-tags origin "refs/heads/\${base}:refs/remotes/origin/\${base}"
+  : > "$fetch_stamp"
+fi
 current="$(git -C "$repo" branch --show-current)"
 if [ "$current" != "$base" ]; then
   # Ветку задачи в общей копии оставляет чат задачи или Git-панель. Дерево здесь
@@ -640,8 +660,19 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       return { ok: true, user }
     } catch { return { ok: false, status: 403, error: 'delegation_denied' } }
   }
+  const modelTokens = modelTokenAuthority(authenticateRaw, async req => {
+    const parsed = verifyToken(req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie), sessionSecret)
+    if (!parsed?.sid) return undefined
+    const session = await db.identity.getSession(parsed.sid)
+    return { sid: parsed.sid, ...(session ? { access: session.access,
+      tenantId: (session as typeof session & { tenantId?: string }).tenantId } : {}) }
+  }, async (user, tenantId) => {
+    const access = await db.identity.getAccountAccess(user.name, tenantId)
+    return access && access.tenant.id === tenantId ? { ...user, role: access.systemRole, account: accountContext(access) } : undefined
+  })
+  modelTokens.register(app)
   const authenticate: AuthenticateFn = async req => {
-    const verdict = await authenticateRaw(req)
+    const verdict = await modelTokens.authenticate(req)
     return verdict.ok ? { ...verdict, user: effectiveUser(verdict.user, deployment) } : verdict
   }
   registerAuthGuard(app, db, authenticate, req => req.headers[DELEGATION_HEADER] === undefined
@@ -808,11 +839,18 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     : opts.config.fileStorage?.mode === 'remote' ? await createRemoteStorageRuntime(opts.config.fileStorage, oauth?.storageToken) : undefined
   const fileStorage = storageRuntime?.service
   if (storageRuntime) app.addHook('onClose', async () => storageRuntime.close())
-  registerFileStorageRoutes(app, fileStorage)
+  registerFileStorageRoutes(app, fileStorage, async (userId, conversationId) => (await db.chat.getConversation(userId, conversationId))?.title)
+  // The upload registry is created further down; the admin route reaches the sweep through this holder.
+  let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
+  let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
   await registerRest(app, db, opts.config.dataDir, {
+    draftUploads: options => draftUploadSweep ? draftUploadSweep(options) : Promise.resolve(null),
+    conversationDeleted: async (userId, conversationId) => { await conversationUploadsRemoved?.(userId, conversationId) },
+    modelTokenUsage: (login, from, to) => accountingStore?.modelUsage(login, from, to) ?? [],
     fileStorage,
     chatModels: opts.config.chatModels,
     chatTextOnly: opts.config.chatTextOnly,
+    defaultAssistantMode: opts.config.defaultAssistantMode,
     deployment,
     browserMcpEnabled: opts.config.readerMode !== 'off',
     runnerFs: runnerFs ?? undefined,
@@ -863,15 +901,36 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       )
     }
   })
+  // A model API stand keeps its own tools: the provider relays the runner's MCP calls back over
+  // this outgoing connection. An older provider refuses the upgrade and the stand stays text-only.
+  const toolTransitClient = opts.config.chatModelApi && opts.config.llmRunnerClaudeUrl && !opts.claude
+    ? new ToolTransitClient({
+        baseUrl: opts.config.llmRunnerClaudeUrl,
+        ...(opts.config.llmRunnerToken ? { token: opts.config.llmRunnerToken } : {}),
+        log: (event, detail) => {
+          app.log.info({ event, ...detail })
+          // The Fastify logger is off on stands; the trace must reach the process log.
+          if (process.env.VC_TOOL_TRANSIT_TRACE === '1') console.log('[tool-transit]', JSON.stringify({ event, ...detail }))
+        },
+        trace: process.env.VC_TOOL_TRANSIT_TRACE === '1'
+      })
+    : undefined
+  if (toolTransitClient) {
+    toolTransitClient.start()
+    app.addHook('onClose', async () => toolTransitClient.stop())
+  }
   // Core orchestrates HTTP clients; CLI profiles and spawning belong to the runner.
   const runner = async (kind: 'claude' | 'codex', baseUrl: string): Promise<LlmClient> =>
     new RemoteLlmClient({
+      ...(toolTransitClient ? { transit: toolTransitClient } : {}),
       kind,
       baseUrl,
       ...(opts.config.llmRunnerToken ? { token: opts.config.llmRunnerToken } : {}),
       ...(opts.config.llmRunnerConnectTimeoutMs
         ? { connectTimeoutMs: opts.config.llmRunnerConnectTimeoutMs }
-        : {})
+        : {}),
+      // A model API stand talks to another Core, whose run route accepts a much smaller body.
+      ...(opts.config.chatModelApi ? { maxBodyBytes: MODEL_API_RUN_BODY_LIMIT_BYTES } : {})
     })
   const claude =
     await (opts.claude ??
@@ -1042,6 +1101,77 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     db, git: gitWorkspaces, stands: makeProjectAdapters, machines: agentRegistry,
     coordinator: new StandDeliveryCoordinator(opts.standDeliveryIntegration, opts.standDeliveryFetch)
   }))
+  // Headed «Открыть в отдельном окне» on the user's own machine (see makeBridge/machineWindowRunner.ts).
+  const machineWindowRunners = new MachineWindowRunners({
+    listOwnedAgentIds: async (userId) => (await db.machines.listAgents(userId)).map((agent) => agent.id),
+    isOnline: (agentId) => agentRegistry.isOnline(agentId),
+    telemetryOf: (agentId) => agentRegistry.telemetryOf(agentId),
+    fsRead: (agentId, path) => agentRegistry.fsRead(agentId, path),
+    http: (agentId, request) => agentRegistry.http(agentId, request)
+  })
+  machineWindowRunners.register(app)
+  const windowPreparation = new WindowPreparation({
+    machines: agentRegistry,
+    owned: async user => (await db.machines.listAgents(user)).map(agent => agent.id),
+    defaultId: async user => (await db.settings.getSettings(user)).defaultAgentId,
+    release: opts.config.browserWindowRunnerVersion && opts.config.browserWindowRunnerArchiveUrl
+      ? { version: opts.config.browserWindowRunnerVersion, url: opts.config.browserWindowRunnerArchiveUrl } : undefined,
+    publish: (user, status) => frames.publish({ t: 'browser.window.status', ...status }, user),
+  })
+  const pendingWindowStarts = new Map<string, symbol>()
+  app.addHook('onClose', async () => { pendingWindowStarts.clear(); windowPreparation.close() })
+  app.get<{ Querystring: { machineId?: string } }>('/api/browser/window-status', async (req, reply) => {
+    const id = req.query.machineId
+    if (!req.user) return reply.code(401).send({ error: 'unauthorized' })
+    if (!id) return reply.code(400).send({ error: 'machine_id_required' })
+    if (!(await db.machines.listAgents(req.user.name)).some(agent => agent.id === id))
+      return reply.code(404).send({ error: 'machine_not_found' })
+    return windowPreparation.status(req.user.name, id) ?? { status: 'idle', machineId: id }
+  })
+  const startMachineWindow = async (req: import('fastify').FastifyRequest, reply: import('fastify').FastifyReply): Promise<boolean> => {
+    const closing = /^\/api\/browser\/([^/?]+)(?:\?|$)/.exec(req.url)
+    if (req.method === 'DELETE' && closing && req.user) pendingWindowStarts.delete(req.user.name + ':' + decodeURIComponent(closing[1]!))
+    const match = /^\/api\/browser\/([^/?]+)\/start(?:\?|$)/.exec(req.url)
+    if (req.method !== 'POST' || !match || !req.user || !browserRunner) return false
+    let body: { window?: { url?: unknown; machineId?: string }; viewport?: unknown }
+    try { body = Buffer.isBuffer(req.body) ? JSON.parse(req.body.toString('utf8') || '{}') : (req.body ?? {}) as typeof body } catch { return false }
+    if (!body || typeof body !== 'object') return false
+    const url = typeof body.window?.url === 'string' ? body.window.url : ''
+    if (!/^https?:\/\//i.test(url)) return false
+    const user = req.user.name
+    const id = decodeURIComponent(match[1]!)
+    const conversation = await db.chat.getConversation(user, id)
+    if (conversation?.assistantKind !== 'playwright-reader' || !await userHasCapability(db, user, 'playwright-reader.use')) return false
+    const machine = await machineWindowRunners.find(user)
+    if (!machine) {
+      const preparation = await windowPreparation.prepare(user, typeof body.window?.machineId === 'string' ? body.window.machineId : undefined)
+      if (!preparation) return false
+      const key = user + ':' + id
+      const pending = Symbol()
+      pendingWindowStarts.set(key, pending)
+      void preparation.completion.then(async ready => {
+        if (pendingWindowStarts.get(key) !== pending) return
+        pendingWindowStarts.delete(key)
+        if (!ready || !await db.chat.getConversation(user, id) || !await userHasCapability(db, user, 'playwright-reader.use')) return
+        const runner = await machineWindowRunners.find(user, preparation.status.machineId)
+        if (!runner) throw new Error('machine_window_runner_unavailable')
+        await browserRunner.start({ sessionId: id, userKey: user, conversationKey: id, profileMode: 'persistent', window: { url },
+          upstream: machineWindowRunners.upstreamFor(runner, runnerFacingBase) } as Parameters<typeof browserRunner.start>[0])
+      }).catch(() => frames.publish({ t: 'browser.window.status', status: 'error', machineId: preparation.status.machineId,
+        machineName: preparation.status.machineName, phase: 'error', percent: 100, message: 'machine_window_open_failed' }, user))
+      reply.code(202).send(preparation.status)
+      return true
+    }
+    pendingWindowStarts.delete(user + ':' + id)
+    try {
+      reply.send(await browserRunner.start({ sessionId: id, userKey: user, conversationKey: id, profileMode: 'persistent', window: { url },
+        upstream: machineWindowRunners.upstreamFor(machine, runnerFacingBase) } as Parameters<typeof browserRunner.start>[0]))
+    } catch (error) {
+      const status = typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 502
+      reply.code(status).send({ error: 'browser_runner', message: error instanceof Error ? error.message : 'machine window failed' })
+    }
+    return true
+  }
   const makeCore = new LocalMakeCore({
     db,
     git: gitWorkspaces,
@@ -1078,7 +1208,17 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       }
       if (!reader || !browserRunner)
         throw Object.assign(new Error('playwright_reader_unavailable'), { statusCode: 503 })
-      const started = await browserRunner.start({ sessionId: reader.id, userKey: user, conversationKey: reader.id, window: { url } })
+      let machineRunner = await machineWindowRunners.find(user)
+      if (!machineRunner) {
+        let standMachine = parseUserStandId(standId)?.machineId ?? ProjectPreviews.agentOf(standId)
+        if (!standMachine && makeConversation.projectId) {
+          standMachine = (await makeProjectAdapters.getStand(user, makeConversation.projectId, standId).catch(() => null))?.machineId ?? null
+        }
+        const preparation = await windowPreparation.prepare(user, standMachine)
+        if (preparation && await preparation.completion) machineRunner = await machineWindowRunners.find(user, preparation.status.machineId)
+      }
+      const started = await browserRunner.start({ sessionId: reader.id, userKey: user, conversationKey: reader.id, window: { url },
+        ...(machineRunner ? { upstream: machineWindowRunners.upstreamFor(machineRunner, runnerFacingBase) } : {}) } as Parameters<typeof browserRunner.start>[0])
       if (started.state !== 'ready') throw Object.assign(new Error('browser_window_not_ready'), { statusCode: 503 })
       await db.chat.setConversationMakeBrowserSession(user, conversationId, reader.id)
       return {
@@ -1247,6 +1387,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     } } : {}) })
   else registerAdminRoutes(app, db, agentRegistry, deployTrigger, make.service, mailer, opts.config.publicUrl, sessionHub, fileStorage, opts.config.oauth ? opts.config.fileStorage?.url : undefined)
 
+  registerTestPlanRoute(app, { defaultBuild: localApplication(deployment, 'make') ? 'full' : 'minimal' })
+
   // Проекты + канбан-доска (членство в проекте) + живой board.changed по WS.
   // Модель Whisper — общий машинный ресурс (файлы моделей одни на сервер), поэтому
   // её выбор берём у канонического пользователя (admin), а не per-user.
@@ -1313,7 +1455,42 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // Вложения разговора с выбранной машиной постоянно хранятся на ней. Сервер
   // только принимает байты запроса и пересылает агенту; без машины сохраняется
   // совместимый локальный режим.
-  const uploads = new UploadStore(join(opts.config.dataDir, 'uploads'))
+  const uploads = new UploadStore(join(opts.config.dataDir, 'uploads'), {
+    save: upload => db.chat.saveUploadRecord({ id: upload.id, userId: upload.ownerId, conversationId: upload.conversationId, record: JSON.stringify(upload), createdAt: upload.createdAt }),
+    remove: id => db.chat.deleteUploadRecord(id)
+  })
+  // Records of conversation uploads outlive a restart: a draft attachment can still be sent or removed.
+  try {
+    uploads.hydrate((await db.chat.listUploadRecords()).flatMap(row => {
+      try { return [{ ...(JSON.parse(row.record) as StoredUpload), id: row.id, ownerId: row.userId, conversationId: row.conversationId, createdAt: row.createdAt }] } catch { return [] }
+    }))
+  } catch (error) { console.error('[uploads] stored records not loaded:', error instanceof Error ? error.message : error) }
+  const draftUploadDeps: DraftUploadDeps = {
+    uploads,
+    conversationExists: async (userId, conversationId) => Boolean(await db.chat.getConversation(userId, conversationId)),
+    conversationAttachments: (userId, conversationId) => db.chat.conversationAttachments(userId, conversationId),
+    ...(fileStorage ? { deleteStorageFile: async (userId: string, spaceId: string, path: string) => {
+      try { await fileStorage.deleteFile(userId, spaceId, path) } catch (error) {
+        // A file or a space that is already gone is the wanted result.
+        if ((error as { code?: unknown } | null)?.code !== 'not_found') throw error
+      }
+    } } : {}),
+    log: message => app.log.warn(message)
+  }
+  draftUploadSweep = options => sweepDraftUploads(draftUploadDeps, options)
+  conversationUploadsRemoved = async (userId, conversationId) => {
+    // Machine calls are bounded: an offline or slow machine must not hold the deletion.
+    const deleteMachineFile = (agentId: string, path: string) => Promise.race([
+      agentRegistry.fsDeleteFileSafe(agentId, path),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('machine timeout')), 5_000).unref?.())
+    ])
+    // Records are removed before this returns; files on machines are removed in the background.
+    void removeConversationUploads({ uploads, deleteMachineFile, log: message => app.log.warn(message) }, userId, conversationId)
+      .catch(error => app.log.warn({ err: error, conversationId }, 'uploads of a deleted conversation were not removed'))
+  }
+  const draftUploadMaxAgeMs = opts.config.draftUploadMaxAgeMs ?? DEFAULT_DRAFT_UPLOAD_MAX_AGE_MS
+  if (draftUploadMaxAgeMs > 0) app.addHook('onClose', async () => stopDraftUploadSweep())
+  const stopDraftUploadSweep = draftUploadMaxAgeMs > 0 ? startDraftUploadSweep(draftUploadDeps, draftUploadMaxAgeMs) : () => {}
   // Каталог ChatAI по умолчанию: при подключении машины и перед первой записью файлов чата.
   // Хранилище разговора на машине — общий helper ядра и модуля машин (полный лог долгой команды из чата).
   const { ensureChatStorage, managedChatStorage } = createManagedChatStorage({ db, machines: agentRegistry, log: (m, extra) => app.log.info(extra ?? {}, m) })
@@ -1372,7 +1549,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   await registerUploadParsers(uploadScope)
   uploadScope.post(
     REST.uploads,
-    { bodyLimit: 64 * 1024 * 1024, preHandler: async (req, reply) => {
+    { bodyLimit: 64 * 1024 * 1024, onRequest: async (req, reply) => {
+      // Refuse an oversized upload by its declared length, before the body is read, and close the
+      // connection: without it the server would still drain the whole body before the client reads
+      // the answer. Runs after the global auth guard.
+      const tooLarge = declaredUploadTooLarge(req.headers)
+      if (tooLarge) { reply.header('connection', 'close'); return storageError(reply, tooLarge) }
+    }, preHandler: async (req, reply) => {
       // The auth guard runs first; sessions and IP changes share the same user budget.
       const total = uploadTotal.hit('uploads')
       const verdict = total.ok ? uploadByUser.hit(uid(req)) : total
@@ -1380,7 +1563,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         .send({ error: 'upload_rate_limit', retryAfterSec: verdict.retryAfterSec })
     } }, // до 64 МБ на вложение (base64 раздувает ~на треть)
     async (req, reply): Promise<UploadInfo> => {
-      const upload = await readUpload(req)
+      let upload: Awaited<ReturnType<typeof readUpload>>
+      try { upload = await readUpload(req) } catch (error) { return storageError(reply, error) as never }
       const { name, agentId: requestedAgentId, conversationId, mimeType } = upload.metadata
       const userId = uid(req)
       if (browserSessions.requests.has(req) && !conversationId) return reply.code(400).send({ error: 'conversation required' }) as never
@@ -1396,21 +1580,21 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       const agentId = requestedAgentId ?? (resolvedMachine?.source === 'disabled' ? undefined : resolvedMachine?.agentId ?? undefined)
       const uploadName = name ?? 'file'
       const safeMime = typeof mimeType === 'string' && /^[a-z]+\/[a-z0-9.+-]+$/i.test(mimeType) ? mimeType : 'application/octet-stream'
-      if (fileStorage && (oauth || (await db.settings.getSettings(userId)).chatFilesBackend === 'storage')) {
+      if (fileStorage && chatFilesUseStorage({ storage: true, oauth: Boolean(oauth), setting: (await db.settings.getSettings(userId)).chatFilesBackend, capabilities: req.user?.account?.capabilities })) {
         if (!conversationId) return reply.code(400).send({ error: 'conversation required' }) as never
         try {
-          const space = await fileStorage.createSpace(userId, {
-            kind: 'chat', title: 'Chat files', ref: conversationId,
-          })
-          const path = randomBytes(16).toString('hex') + '/' + uploadName.replace(/[/\\\\]/g, '_')
+          const space = await openChatSpace(fileStorage, userId, conversationId, (await db.chat.getConversation(userId, conversationId))?.title)
+          const path = await chatUploadPath(fileStorage, userId, space.id, uploadName)
           const entry = await fileStorage.writeFile(userId, space.id, path, upload.bytes, { mimeType: safeMime, createOnly: true })
           const thumbnailAvailable = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(entry.mimeType.toLowerCase())
           const rec = uploads.saveStorage(uploadName, {spaceId: space.id, path, thumbnailAvailable}, entry.size, entry.mimeType, userId, conversationId)
           rec.tenantId = req.user?.account?.tenantId
+          uploads.track(rec)
           return { id: rec.id, name: rec.name, path: rec.path, size: rec.size, mimeType: rec.mimeType, storage: rec.storage, thumbnailAvailable }
         } catch (error) { return storageError(reply, error) as never }
       }
-      const bytes = await bufferUpload(upload.bytes)
+      let bytes: Buffer
+      try { bytes = await bufferUpload(upload.bytes) } catch (error) { return storageError(reply, error) as never }
       let managed: Awaited<ReturnType<typeof managedChatStorage>> = null
       if (conversationId) {
         try {
@@ -1438,6 +1622,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
           const rec = uploads.saveRemote(uploadName, target, writeAgentId, bytes.byteLength, safeMime, userId)
           rec.tenantId = req.user?.account?.tenantId
           rec.conversationId = conversationId
+          uploads.track(rec)
           return { id: rec.id, name: rec.name, path: rec.path, mimeType: rec.mimeType, size: rec.size, agentId: rec.agentId }
         } catch (err) {
           return reply.code(503).send({ error: err instanceof Error ? err.message : String(err) }) as never
@@ -1446,9 +1631,56 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       const rec = uploads.save(uploadName, bytes, safeMime, userId)
       rec.tenantId = req.user?.account?.tenantId
       rec.conversationId = conversationId
+      uploads.track(rec)
       return { id: rec.id, name: rec.name, path: rec.path, mimeType: rec.mimeType, size: rec.size }
     }
   )
+  })
+
+  // An attachment removed from an unsent draft: the stored file must not stay in the chat space
+  // and in the quota. Only the owner, and only while no message of the conversation uses it.
+  app.delete<{ Params: { id: string } }>(`${REST.uploads}/:id`, async (req, reply) => {
+    const userId = uid(req)
+    const upload = uploads.get(req.params.id)
+    if (!upload || upload.ownerId !== userId || (upload.tenantId && upload.tenantId !== req.user?.account?.tenantId)) {
+      return reply.code(404).send({ error: 'not_found' })
+    }
+    if (upload.conversationId) {
+      const used = await db.chat.conversationAttachments(userId, upload.conversationId)
+      if (used.some(attachment => attachmentUsesUpload(attachment, upload))) {
+        return reply.code(409).send({ error: 'upload_in_use', message: 'Вложение уже отправлено в сообщении.' })
+      }
+    }
+    try {
+      if (upload.storage) {
+        if (!fileStorage) return reply.code(404).send({ error: 'storage_disabled' })
+        await fileStorage.deleteFile(userId, upload.storage.spaceId, upload.storage.path)
+      } else if (upload.agentId) {
+        // The machine may be offline; the record still goes away so the draft stays consistent.
+        await agentRegistry.fsDeleteFileSafe(upload.agentId, upload.path).catch(() => undefined)
+      }
+    } catch (error) {
+      // A file that is already gone is the wanted result.
+      if (!(error instanceof Error) || !/not_found/.test(String((error as { code?: unknown }).code ?? error.message))) return storageError(reply, error)
+    }
+    uploads.remove(upload.id)
+    return { ok: true }
+  })
+
+  // Attachments of the unsent draft of a conversation. Upload records outlive a reload and a
+  // restart, so the composer can show them again and let the user send or remove them.
+  app.get<{ Params: { id: string } }>('/api/conversations/:id/draft-uploads', async (req, reply) => {
+    const userId = uid(req)
+    const conversation = await db.chat.getConversation(userId, req.params.id)
+    if (!conversation || conversation.tenantId && conversation.tenantId !== req.user?.account?.tenantId) {
+      return reply.code(404).send({ error: 'conversation_not_found', message: CONVERSATION_GONE })
+    }
+    const drafts = await conversationDraftUploads(draftUploadDeps, userId, req.params.id)
+    return { uploads: drafts.map(upload => ({
+      id: upload.id, name: upload.name, path: upload.path, mimeType: upload.mimeType, size: upload.size,
+      ...(upload.agentId ? { agentId: upload.agentId } : {}),
+      ...(upload.storage ? { storage: upload.storage, thumbnailAvailable: upload.storage.thumbnailAvailable === true } : {})
+    })) }
   })
 
   app.post<{ Body: ImageRetouchRequest }>(
@@ -1623,14 +1855,18 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let accounting: ChatAccounting | undefined
   let accountingStore: AccountingStore | undefined
   let accountingTimer: NodeJS.Timeout | undefined
+  let settledTurns: TurnManager | undefined
   const billingTransport = opts.billingTransport ?? (managedBilling && component
     ? { ...managedBilling, environmentId: component.config.environmentId } : undefined)
-  if (billingTransport) {
+  // Model API upstream owns admission and settlement using the workspace token.
+  if (billingTransport && !opts.config.chatModelApi) {
     mkdirSync(opts.config.dataDir, { recursive: true })
     accountingStore = new AccountingStore(join(opts.config.dataDir, 'chat-accounting.sqlite'))
     accounting = new ChatAccounting({ store: accountingStore, sessions: billingSessions,
       billing: billingTransport, environmentId: billingTransport.environmentId,
       finishStoppedChatInBackground: opts.config.chatTextOnly,
+      // Assigned below; a settlement needs network round trips, so it never fires before that.
+      onUserSettled: userId => { void settledTurns?.resumeAfterAccounting(userId).catch(() => {}) },
       resolveRunner: async target => {
         if (target.engineId) {
           const resolved = await db.llm.resolveLlmEngine(target.engineId, target.kind, 'admin')
@@ -1650,8 +1886,31 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     accountingTimer.unref()
     void reconcile()
   }
-  const turnManager = createTurnManager({
+  const toolTransitHub = opts.config.modelApiToolTransit
+    ? new ToolTransitHub(opts.config.mcpPublicBase ?? `http://127.0.0.1:${opts.config.port}`)
+    : undefined
+  if (toolTransitHub) {
+    registerToolTransit(app, {
+      hub: toolTransitHub,
+      requestBytes: MODEL_TOOL_TRANSIT_LIMITS.requestBytes,
+      authorize: async (req) => {
+        const verdict = await modelTokens.authenticate(req)
+        if (!verdict.ok || !verdict.user.account?.capabilities.includes('chat.use') || verdict.user.role === 'observer') return undefined
+        const token = modelTokens.token(req)
+        // The transit is a separate right of the token, granted by an administrator.
+        return token && await db.llm.modelTokenToolTransit(token.sid) ? token : undefined
+      }
+    })
+  }
+  registerModelRunner(app, { db, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
+    ...(toolTransitHub ? { transit: toolTransitHub, transitAllowed: (sid: string) => db.llm.modelTokenToolTransit(sid) } : {}),
+    claude, codex, chatModels: opts.config.chatModels,
+    concurrency: opts.config.modelApiConcurrency,
+    requestsPerMinute: opts.config.modelApiRequestsPerMinute })
+  const turnManager: TurnManager = settledTurns = createTurnManager({
     chatTextOnly: opts.config.chatTextOnly,
+    chatModelApi: opts.config.chatModelApi,
+    ...(toolTransitClient ? { modelApiTools: () => toolTransitClient.available() } : {}),
     chatModels: opts.config.chatModels,
     deployment,
     delegation,
@@ -1798,8 +2057,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   } else if (opts.config.playwrightReaderMode === 'remote') {
     if (!(opts.config.playwrightReaderUrl && (managedPlaywright || opts.config.internalToken))) throw new Error('VC_PLAYWRIGHT_READER_MODE=remote требует VC_PLAYWRIGHT_READER_URL и VC_INTERNAL_TOKEN')
     playwrightReader = createRemotePlaywrightReader({ baseUrl: opts.config.playwrightReaderUrl, token: managedPlaywright?.token ?? opts.config.internalToken!, fetchImpl: managedPlaywright?.fetchImpl })
-    registerPlaywrightReaderProxy(app, { baseUrl: opts.config.playwrightReaderUrl, fetchImpl: managedPlaywright?.publicFetchImpl })
+    registerPlaywrightReaderProxy(app, { baseUrl: opts.config.playwrightReaderUrl, fetchImpl: managedPlaywright?.publicFetchImpl,
+      // A stand window (`start` with `window`) opens on the user's machine when it runs a headed runner;
+      // the Reader service only knows the server runner (see makeBridge/machineWindowRunner.ts).
+      intercept: (req, reply) => startMachineWindow(req, reply) })
   } else {
+    app.addHook('preHandler', async (req, reply) => { if (await startMachineWindow(req, reply)) return reply })
     const module = createPlaywrightReaderModule({ core: playwrightReaderCore, runner: browserRunner, runnerFacingBase })
     module.register(app)
     playwrightReader = module.service

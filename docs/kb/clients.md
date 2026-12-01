@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
 updated: 2026-12-01
-checked: 9613229e
+checked: bcf33d616
 areas:
   - apps/server/src/config.ts
   - apps/server/src/server.ts
@@ -12,6 +12,30 @@ areas:
 ---
 
 # Клиенты и упаковка: web, desktop и agent-tray
+
+## Browser window preparation contract
+
+The Make window REST start can return HTTP 202 while Core asks the user's agent to install its headed runner. Clients can read `REST.browserWindowStatus(machineId)` and receive `browser.window.status`; the original REST request also schedules opening after ready. These Core contracts do not publish a new UI archive. The existing Make `openStandWindow` RPC still waits for preparation to preserve its owner response contract. See [headed windows](features/make-browser.md#headed-windows-on-the-users-machine).
+
+## Portable stand model warning
+
+The portable launcher passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
+when both model API settings are present. The warning rendering belongs to the
+Core UI owner; this does not upgrade the pinned browser artifact. The stand Core
+uses upstream billing. The portable launcher's `VC_CHAT_TEXT_ONLY=true` disables
+workspace model tools; a consumer with text-only disabled and an available tool
+transit can retain its own workspace tools. See
+[consumer mode](llm.md#local-stand-consumer-mode).
+
+## Core as a model provider
+
+A server-side client can set both `VC_LLM_RUNNER_CLAUDE_URL` and
+`VC_LLM_RUNNER_CODEX_URL` to `<provider-core>/api/model-runner`, with
+`VC_LLM_RUNNER_TOKEN` holding the user's token. The provider Core authenticates
+and bills the token owner. By default execution is tool-free; the provider's
+opt-in tool transit and per-token grant can relay the application's own MCP tools.
+Its `models` token cannot be used for browser sessions, conversations or
+other Core APIs. See [API models](llm.md#api-моделей).
 
 Module details: `web-reader:README.md`
 Module details: `core-ui:README.md`

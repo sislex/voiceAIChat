@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-01
+checked: d09aad7a
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -27,6 +27,24 @@ areas:
 ---
 
 # Машины: компаньон-агент, политика, PTY, проводник
+
+## Browser window ensure transport
+
+`AgentRegistry.ensureBrowserWindow` sends `{t:'browserWindow.ensure', requestId, version, url}` to agents >= 0.26.0 unless `browserWindows` is `off`. It accepts validated `browserWindow.status` only for the matching request and agent. Ready/error settles the promise; timeout is ten minutes, and disconnect settles pending requests with `machine_disconnected`. `MachinesService` exposes the operation and subscription; the separate machines process forwards progress as `kind:'browserWindow'`, and `HttpMachines` mirrors it. Core's owner-scoped preparation and selection are documented in [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+## Model API stand execution
+
+Before resolving or writing chat image storage, `turns.ts` calls
+`hasImagesToRelocate`. Plain answers and images already associated with an agent
+skip relocation, so an offline storage machine does not append an error to an
+unrelated text answer. The separate text-only `systemPrompt` does not grant
+machine or remote-tool access.
+
+With `VC_CHAT_MODEL_API=true`, turn assembly disables workspace mode and does
+not resolve a conversation machine or attach remote execution tools. Saved machine
+bindings, agent connections, PTY/file APIs and their authorization are unchanged.
+The exception is a provider with the tool transit: while `modelApiTools()` is true the stand resolves
+its machine and attaches its own remote tools as usual (see `llm.md`, tool transit).
 
 ## Operator handoff (SK-115)
 
@@ -915,6 +933,15 @@ marker. Первое хранилище помечается основным. �
 машин и вручную действием «Повторить проверку»; write-probe сервер удаляет после
 успешной проверки.
 
+`DELETE /api/agents/:id/storages/:storageId` removes a storage record of the owner's
+machine (files on the machine stay). It refuses with `409 storage_in_use` and
+`usedBy` (`projects`, `chats`, `workspaces`, `environments`) while anything still
+references the storage, so a stale record (for example a deleted home directory)
+can be cleaned without unbinding a project. With `?moveTo=<storageId>` (another storage of
+the same machine) the route first re-points project machines, chat bindings, conversation
+workspaces and environments to that storage, rebasing absolute paths under the old root,
+and then deletes the record.
+
 ### Каталог ChatAI по умолчанию (`agents/defaultStorage.ts`)
 
 Хранилище больше не обязано создаваться руками. При первой телеметрии подключившейся
@@ -1215,3 +1242,7 @@ self-update survives an APK upgrade. The same runtime restores
 90 seconds, then clears the pending marker. Consequently the self-updated JS bundle
 remains the delivery path for new Agent behavior on upgraded Android installs while
 APK bundle replacement is intentionally suppressed.
+
+The `read` machine tool resolves attachments of the current turn first (by upload id, printed path
+such as `storage:<space>/<path>`, or file name), the same way `image` does; such a file lives in file
+storage and has no machine cwd.

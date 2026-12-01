@@ -1,7 +1,7 @@
 ---
-title: Интерфейс: React, store, remote-мосты и голосовой UX
 updated: 2026-12-01
-checked: 9613229e
+checked: d09aad7a
+title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts
@@ -22,6 +22,35 @@ areas:
 ---
 
 # Интерфейс: React, store, remote-мосты и голосовой UX
+
+## Model API stand warning
+
+`dev-stand-local.mjs` passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
+for the portable model API configuration. The owner renders the warning about
+disabled Make/KB/Kanban MCP and spending from the token owner's balance.
+Core enforces tool suppression when model API transit is unavailable or
+`chatTextOnly` is enabled. With available transit and text-only disabled, the
+consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
+
+## Current Core consumer contracts
+
+Core sends `stopped` and `costPending` in assistant message metadata. On a
+model API stand it also persists an empty stopped answer when Stop precedes the
+first text delta; prompt history ignores that empty row. Reconnect restores
+queued/failed turns for Make, Kanban and Reader scopes as well as ordinary Chat.
+The text-only instruction split preserves combined prompt diagnostics and their
+character count; these backend contracts do not publish a new UI archive.
+
+Core now exposes the [model API](llm.md#api-моделей), but token creation UI is
+owned by Identity/Core UI. This backend change does not publish a new UI artifact.
+The personal usage response includes a per-token settlement breakdown; models
+tokens themselves cannot access that endpoint.
+
+The chat REST branch action returns the active message history and broadcasts
+`chat.history`. Core projects each message through `clientMessage` before
+delivery. Assistant configuration includes Required inheritance and Chat versus
+Workspace/Make/Console modes; disabled MCP families are omitted from turn
+assembly, and individual KB tools are checked at invocation.
 
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`

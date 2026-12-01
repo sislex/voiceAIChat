@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
 updated: 2026-12-01
-checked: 9613229e
+checked: bcf33d616
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -23,6 +23,10 @@ It reads the roles through `makeRequests`; unavailable roles fail explicitly
 instead of silently discarding window intent. Ordinary Reader targets remain
 unchanged. The paired Reader/runner implementation owns liveness probes and
 recovery; see [Make browser integration](make-browser.md#stand-window-recovery).
+
+## Core-managed headed windows
+
+Core intercepts headed REST starts in both embedded and remote Reader modes. When no healthy user-machine runner exists, supported agents receive ensure and REST responds 202; after ready Core discovers the announcement again and starts upstream to that machine. Reader's configured server runner URL stays unchanged. `remote.integration.test.ts` checks preparing/ready, foreign-owner polling rejection, automatic opening and a subsequent ordinary start across the three Reader/Web Reader mode combinations. See [Make browser](make-browser.md#headed-windows-on-the-users-machine).
 
 ## Development preview evidence
 

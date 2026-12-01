@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: 9613229e
+checked: d09aad7a
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -51,6 +51,30 @@ System reset notes and promoted queued messages attach to the active leaf;
 deletion reconnects children to the deleted message's parent. Branch changes
 reset the engine session and return the active history. See
 [the client protocol](protocol.md).
+
+## Model API stand billing
+
+`VC_CHAT_MODEL_API=true` makes the consuming stand skip local ChatAccounting
+initialization, including its local accounting store and reconciliation timer.
+Admission and settlement belong to the upstream Core and token owner. This flag
+is set by the portable stand launcher; ordinary provider Core accounting remains
+unchanged. Disabling `VC_CHAT_REQUIRE_BILLING` alone does not skip local accounting.
+
+## Model API authority and spend
+
+`auth/modelTokens.ts` consumes verified Identity metadata (`access`, `sid`,
+`tenantId`) or the verified legacy session row. Missing access means `full`.
+The global scope hook rejects `models` outside `/api/model-runner/v1/` with
+403 `token_scope_denied`, including otherwise public routes. Model API
+authentication ignores the caller's tenant header and requires a Bearer token;
+the request body cannot select the CLI user or payer.
+
+`routes/modelRunner.ts` reuses ChatAccounting admission and durable settlement.
+The outbox stores the session's token SID and tenant plus `modelApi` and
+`createdAt`; completed settlements feed the personal usage token breakdown.
+Cancellation and disconnect cancel the underlying operation, whose actual usage
+is reconciled through the existing receipt path. Billing remains the monetary
+authority. See [API models](agent-api-access.md#api-моделей).
 
 ## File storage metadata and quotas
 
@@ -689,6 +713,11 @@ managed Identity dependency, development/tests use the same external implementat
 embedded in Core. Historical SQLite migrations stay in Core; current identity DDL
 is imported from its owner. PostgreSQL initializers share the schema advisory lock.
 
+The advisory lock does not cover a sibling process that is already running on the same database (two
+stands sharing `sislexa_dev`): its writes can deadlock with schema DDL. `VoiceChatDb.init` therefore
+retries the whole Postgres init transaction on `40P01` (`retryOnDeadlock`, 5 attempts) and skips
+`DROP INDEX idx_environment_active_operation` once the index is gone, since the drop takes an exclusive table lock.
+
 Remote user deletion blocks the account/revokes sessions before idempotent Core
 cleanup callbacks. A failed callback leaves a blocked, retryable account; credentials
 are removed last. This is not a cross-service SQL transaction. Embedded mode retains
@@ -771,8 +800,10 @@ the hidden answer never replaces the saved partial. The selected model's hidden
 continuation can remain in the runner's thread history. New requests remain
 blocked for the same stable user across conversations and tenants until settlement.
 The queue stays paused after Stop and requires an explicit resume after settlement;
-attempts to resume early preserve its messages. Missing final usage keeps the
-uncertain hold. Graceful Core shutdown waits for these executions and their
+attempts to resume early preserve its messages. A run whose process ended on its own
+without final usage (rejected model, failed turn; receipt `finished`, `finalUsage: false`)
+settles as a zero charge (`no-usage:<id>`); only a receipt the runner itself marks
+`uncertain` (restart mid-run) keeps the hold. Graceful Core shutdown waits for these executions and their
 reconciliation before closing its outbox. A stop before dispatch reconciles the
 authoritative no-spawn zero charge. Other server modes, internal modules and
 delegated application turns retain hard cancellation; a request's `textOnly`

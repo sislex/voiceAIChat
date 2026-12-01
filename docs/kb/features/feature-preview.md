@@ -1,7 +1,7 @@
 ---
 title: Feature-preview окружения задач
-updated: 2026-11-09
-checked: bc7d4930c
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - packages/shared/src/projects.ts
   - packages/shared/src/agentProtocol.ts

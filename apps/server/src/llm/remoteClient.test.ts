@@ -5,6 +5,55 @@ import { RemoteLlmClient } from './remoteClient.js'
 import type { RunnerRunBody } from './protocol.js'
 import type { LlmStreamHandlers } from '../claude/types.js'
 
+it('health retains the model API base path and token', async () => {
+  const client = new RemoteLlmClient({ kind: 'claude', baseUrl: 'https://core.test/api/model-runner/', token: 'workspace-token',
+    fetchImpl: async (url, options) => {
+      expect(String(url)).toBe('https://core.test/api/model-runner/v1/health?userId=stand-user')
+      expect(options?.headers).toMatchObject({ authorization: 'Bearer workspace-token' })
+      return Response.json({ ok: true })
+    } })
+  expect(await client.health('stand-user')).toEqual({ ok: true })
+})
+
+it.each([true, false, 'unavailable'])('negotiates system instructions without retrying a run (%s)', async support => {
+  const posts: RunnerRunBody[] = []
+  const client = new RemoteLlmClient({ kind: 'claude', baseUrl: 'https://core.test/api/model-runner', token: 'token',
+    fetchImpl: async (url, options) => {
+      if (String(url).endsWith('/v1/health')) {
+        expect(options?.headers).toMatchObject({ authorization: 'Bearer token' })
+        if (support === 'unavailable') throw Error('offline')
+        return Response.json(support ? { capabilities: { systemPrompt: true } } : { ok: true })
+      }
+      posts.push(JSON.parse(String(options?.body)))
+      return new Response(JSON.stringify({ t: 'exit', code: 0 }) + '\n')
+    } })
+  const collected = collect()
+  client.send({ prompt: 'User history', systemPrompt: '\n\nCore instructions', model: 'haiku', sessionId: null }, collected.handlers)
+  await collected.finished
+  expect(posts).toHaveLength(1)
+  expect(posts[0].prompt).toBe(support === true ? 'User history' : 'User history\n\nCore instructions')
+  expect(posts[0].systemPrompt).toBe(support === true ? '\n\nCore instructions' : undefined)
+})
+
+it('refuses an oversize run before dispatch and words an executor 413 the same way', async () => {
+  let posts = 0
+  const fetchImpl: typeof fetch = async () => { posts++; return new Response('{"code":"FST_ERR_CTP_BODY_TOO_LARGE"}', { status: 413 }) }
+  const attachment = { serverPath: '/tmp/a.bin', runnerName: 'a.bin', dataBase64: 'A'.repeat(3 * 1024 * 1024) }
+  const limited = collect()
+  new RemoteLlmClient({ kind: 'claude', baseUrl: 'https://core.test/api/model-runner', fetchImpl, maxBodyBytes: 1024 * 1024 })
+    .send({ prompt: 'q', model: 'haiku', sessionId: null, attachments: [attachment] }, limited.handlers)
+  await limited.finished
+  expect(posts).toBe(0)
+  expect(limited.events).toEqual([{ t: 'error', message: 'Вложения слишком велики для этого режима: 3,0 МБ при лимите 1,0 МБ. Уберите или уменьшите вложения и отправьте сообщение снова.' }])
+
+  const rejected = collect()
+  new RemoteLlmClient({ kind: 'claude', baseUrl: 'https://core.test/api/model-runner', fetchImpl })
+    .send({ prompt: 'q', model: 'haiku', sessionId: null }, rejected.handlers)
+  await rejected.finished
+  expect(posts).toBe(1)
+  expect((rejected.events[0] as { message: string }).message).toMatch(/^Запрос слишком велик для этого режима: 0,0 МБ\. Сократите сообщение/)
+})
+
 // --- фейковый исполнитель на 127.0.0.1 ------------------------------------
 
 interface FakeRunner {
@@ -154,7 +203,7 @@ describe('RemoteLlmClient: ход через исполнителя по HTTP', 
         {
           t: 'done',
           text: 'Привет',
-          meta: { durationMs: 42, inputTokens: 12, outputTokens: 5 }
+          meta: { durationMs: 42, inputTokens: 12, outputTokens: 5, contextInputTokens: 12 }
         }
       ])
     } finally {

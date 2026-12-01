@@ -48,6 +48,8 @@ export interface LlmRequest {
   userId?: string
   /** Готовый текст промпта (сборка — на стороне вызывающего: см. session.ts). */
   prompt: string
+  /** Optional system instructions; at most 100,000 UTF-16 code units. */
+  systemPrompt?: string
   /** session-id Claude для продолжения разговора (null — новый/сброшенный). */
   sessionId: string | null
   /** Модель для CLI (алиас, напр. 'sonnet' | 'opus'). */
@@ -72,6 +74,11 @@ export interface LlmRequest {
   textOnly?: boolean
   /** only MCP tools; no shell, file or web tools */
   toolOnly?: boolean
+  /**
+   * Model API only: the application's live tool transit. Its MCP addresses in this request are
+   * `transit:<slot>` placeholders, resolved by the application itself.
+   */
+  transit?: { id: string }
   /**
    * true — remote-инструменты доступны, но только для чтения (фаза плана CI):
    * модель исследует рабочую копию на машине, но ничего в ней не меняет.
@@ -170,6 +177,18 @@ export interface LlmStreamHandlers {
 export interface LlmHandle {
   /** Прервать текущий запрос (barge-in/смена разговора). */
   cancel(): void
+  /**
+   * Model API only: state of this run at the provider after Stop. A stopped run keeps finishing in the
+   * background and is charged by actual usage; `undefined` when the provider does not know the run.
+   */
+  outcome?(): Promise<ModelApiRunStatus | undefined>
+}
+
+/** `GET /api/model-runner/v1/run/:id`: a stopped run is `settling` until its actual cost is known. */
+export interface ModelApiRunStatus {
+  state: 'running' | 'settling' | 'done'
+  /** Actual charged cost, USD; present when `state` is `done`. */
+  costUsd?: number
 }
 
 /** Клиент к LLM. Потоковый: результаты приходят через handlers. */
@@ -247,6 +266,8 @@ export interface LlmRunnerBinStatus {
 
 /** Ответ `GET /v1/health` исполнителя. */
 export interface LlmRunnerHealth {
+  /** `toolTransit`: the model API relays tool calls back to the application (modelToolTransit.ts). */
+  capabilities?: { systemPrompt?: boolean; toolTransit?: boolean }
   ok: boolean
   bins: Record<LlmRunKind, LlmRunnerBinStatus>
   /** Статус входа обоих CLI в общем профиле исполнителя. */

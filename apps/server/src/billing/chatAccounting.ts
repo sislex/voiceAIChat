@@ -16,9 +16,17 @@ export interface ChatAccountingOptions {
   /** Public chat Stop hides output while the dispatched executor finishes its paid work. */
   finishStoppedChatInBackground?: boolean
   resolveRunner(target: AccountingJob['target']): Promise<RemoteLlmClient | undefined>
+  /** The user has no unsettled operation left (a held public chat queue may continue). */
+  onUserSettled?: (userId: string) => void
   now?: () => number
 }
 export interface AccountingTurn {
+  modelApi?: boolean
+  /** Public run id of a model API call; lets the caller ask for the run's actual cost later. */
+  modelApiRunId?: string
+  onOperation?: (operationId: string) => void
+  onDispatch?: (operationId: string) => void
+  onAdmissionError?: (status: number, reason: string) => void
   application?: import('@voicechat/shared').ChatApplicationAttribution
   authorize?: () => Promise<void>
   delegatedAuthorization?: () => Promise<{ authorization: string; principal: { userId: string; tenantId: string; delegationId: string } }>
@@ -70,7 +78,10 @@ export class ChatAccounting {
     const r = job.reservation!
     return { operationId: job.id, reservationId: r.id, userId: job.session.userId,
       tenantId: job.session.tenantId, environmentId: this.opts.environmentId, originModuleId: job.originModuleId,
-      ...(job.application ? { application: job.application } : {}) }
+      // The runner accepts application attribution only from a managed service token of Core. The model API
+      // must also work over a master runner token, and its token attribution already lives in the Billing
+      // reservation and the Core outbox, so the runner context of a model API run stays unattributed.
+      ...(job.application && !job.modelApi ? { application: job.application } : {}) }
   }
   private assertReservation(job: AccountingJob, r: BillingReservation): void {
     if (r.operationId !== job.id || r.userId !== job.session.userId || r.tenantId !== job.session.tenantId ||
@@ -83,7 +94,10 @@ export class ChatAccounting {
   wrap(client: LlmClient, turn: AccountingTurn): LlmClient {
     return { send: (request, handlers) => {
       let cancelled = false, inner: ReturnType<LlmClient['send']> | undefined, job: AccountingJob | undefined
-      const backgroundStop = this.stopsInBackground(turn.originModuleId, !!turn.application || !!turn.delegatedAuthorization)
+      // A model API run is always text-only, so it is safe to let it finish after its caller left. Killing the
+      // CLI instead leaves a receipt without final usage: the reservation turns `uncertain` and the unsettled
+      // job occupies the token's concurrency slot forever.
+      const backgroundStop = turn.modelApi === true || this.stopsInBackground(turn.originModuleId, !!turn.application || !!turn.delegatedAuthorization)
       let terminal = false
       let finishExecution: (() => void) | undefined
       let execution: Promise<void> | undefined
@@ -115,16 +129,18 @@ export class ChatAccounting {
             throw Error('billing_principal_mismatch')
           }
           if (!authorization || !principal) {
+            turn.onAdmissionError?.(401, 'user_session_required')
             error('Для запуска очереди нужно восстановить исходную сессию входа. Откройте чат в ней или отправьте запрос заново.'); return
           }
           if (cancelled) return
           await turn.authorize?.()
           const id = randomUUID()
-          job = { id, application: turn.application, login: turn.login, session: { ...principal }, originModuleId: turn.originModuleId,
+          job = { id, modelApi: turn.modelApi, ...(turn.modelApiRunId ? { modelApiRunId: turn.modelApiRunId } : {}), createdAt: this.now(), application: turn.application, login: turn.login, session: { ...principal }, originModuleId: turn.originModuleId,
             input: { operationId: id, maxMicroUsd: 0, executionBound: 'unbounded', expiresAt: this.now()+60_000 },
             target: { ...client.accountingTarget, ...(turn.engineId ? { engineId: turn.engineId } : {}) },
             model: request.model, prices: estimatePrices(request.model), state: 'admitting' }
           this.active.add(id); this.opts.store.save(job)
+          turn.onOperation?.(id)
           const admitted = await this.call<BillingReservation>('reservations', { ...job.input, application: job.application, originModuleId: turn.originModuleId }, authorization, !!delegated)
           this.assertReservation(job, admitted)
           job.reservation = admitted; job.state = 'reserved'; this.opts.store.save(job)
@@ -155,8 +171,11 @@ export class ChatAccounting {
             onUsage: usage => { if (!cancelled) handlers.onUsage?.(usage) },
             onDone: (text, meta) => { void complete(() => handlers.onDone(text, meta)) },
             onError: message => { void complete(() => handlers.onError(message)) } }
+          turn.onDispatch?.(job.id)
           inner = client.send({ ...request, accounting: this.context(job) }, forwarded)
         } catch (failure) {
+          turn.onAdmissionError?.(failure instanceof AdmissionError ? failure.status : 503,
+            failure instanceof AdmissionError ? failure.reason : 'accounting_unavailable')
           if (job && job.state === 'admitting' && failure instanceof AdmissionError && failure.status >= 400 && failure.status < 500) {
             job.state = 'done'; this.opts.store.save(job)
           }
@@ -206,7 +225,10 @@ export class ChatAccounting {
     if (this.active.has(id)) return Promise.resolve()
     const pending = this.reconciling.get(id)
     if (pending) return pending
-    const work = this.reconcileInside(id).finally(() => { this.reconciling.delete(id) })
+    const work = this.reconcileInside(id).finally(() => { this.reconciling.delete(id) }).then(() => {
+      const job = this.opts.store.get(id)
+      if (job?.state === 'done' && !this.hasPendingUser(job.session.userId)) this.opts.onUserSettled?.(job.session.userId)
+    })
     this.reconciling.set(id, work)
     return work
   }
@@ -229,18 +251,29 @@ export class ChatAccounting {
       else await this.call(path+'/settle', { eventId: 'no-spawn:'+job.id, actualMicroUsd: 0 })
       job.state = 'done'; this.opts.store.save(job); return
     }
+    if (!job.settlement && this.opts.store.predatesSettlement(job)) {
+      job.settlement = { eventId: 'unsettled-before-accounting:'+job.id, actualMicroUsd: 0 }
+      job.state = 'settling'; this.opts.store.save(job)
+    }
     if (!job.settlement) {
       const runner = await this.opts.resolveRunner(job.target)
       if (!runner || runner.accountingTarget.baseUrl !== job.target.baseUrl || runner.accountingTarget.kind !== job.target.kind) return
       const context = this.context(job), receipt = await runner.executionReceipt(context)
       if (receipt.version !== 1 || receipt.runId !== job.id || receipt.kind !== job.target.kind ||
-        receipt.context?.originModuleId !== 'core' ||
+        // The runner returns a receipt only to the credential that started the run and rebinds
+        // `originModuleId` to that credential (`master`, or the application of a managed service token such as
+        // `core` or `chat-production`). Its value therefore names Core's own credential, not the product module.
+        !receipt.context?.originModuleId ||
         Object.entries(context).some(([key, value]) => key !== 'originModuleId' &&
           !isDeepStrictEqual(receipt.context?.[key as keyof LlmAccountingContext], value))) throw Error('execution_receipt_mismatch')
       if (receipt.state === 'not_started') job.settlement = { eventId: 'no-spawn:'+job.id, actualMicroUsd: 0 }
       else {
         const settlement = receiptSettlement(receipt, job.model, job.prices)
         if (settlement) job.settlement = { eventId: 'usage:'+job.id, ...settlement }
+        // The executor process ended on its own and reported no final usage (a rejected model, a failed turn).
+        // Nothing can ever price it, and an eternal hold blocks the user and the token slot; close it free.
+        // A receipt that is `uncertain` (the runner restarted mid-run) still keeps its hold.
+        else if (receipt.state === 'finished' && receipt.finalUsage === false) job.settlement = { eventId: 'no-usage:'+job.id, actualMicroUsd: 0 }
         else {
           if ((receipt.state === 'uncertain' || receipt.state === 'finished') && current.state === 'running') await this.call(path+'/uncertain', {})
           return

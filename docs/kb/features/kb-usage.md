@@ -1,9 +1,9 @@
 ---
+updated: 2026-12-01
+checked: bcf33d616
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
-updated: 2026-12-01
-checked: 9613229e
 areas:
   - apps/server/src/kb/usage.ts
   - apps/server/src/kb/kbMcp.ts
@@ -76,7 +76,19 @@ related:
 
 Панель использования БЗ открывается из вкладки «Общее» настроек активного разговора и сохраняет историческую статистику: какие разделы базы знаний получила модель, сколько раз, сколько это дало символов и токенов (оценка), а также агрегат по всем чатам проекта. Считается только то, что видела модель: авто-инъекция контекста сервером и вызовы инструментов `mcp__kb__*`. Ручной поиск человека на странице «База знаний» в телеметрию не попадает — иначе метрика «сколько раз модель обращалась» врала бы.
 
+## Model API stand restriction
+
+For a model API consumer, `turns.ts` suppresses workspace mode and KB when
+`modelApiTools()` is unavailable or `chatTextOnly` is enabled. With an available
+tool transit and text-only disabled, the application's own Workspace/Make turns
+can retain their KB context and tools under the ordinary context policy. Stored
+usage reports and the KB HTTP API are independent of this turn-level decision.
+
 ## Current implementation map
+
+Automatic context uses lexical-only retrieval in `packages/knowledge/src/autoContext.ts`;
+explicit tool search can still invoke the reranker. Usage accounting remains tied
+to delivered sections and injected text, not the presence of a reranker call.
 
 Auto-context, task-query parsing, the turn-token broker and read-only MCP tool
 definitions now live in `packages/knowledge/src`; Core's `kb/autoContext.ts` and
@@ -112,6 +124,12 @@ telemetry record. Required context inheritance is resolved before this filtering
 `auto` — авто-инъекция ДА, инструменты ДА, системный хинт «БЗ в первую очередь» плюс уже вставленный блок контекста. `manual` — авто-инъекции НЕТ, инструменты ДА, хинт усиленный (инструменты — единственный путь к базе). `off` — ничего. До этой фичи `manual` был эквивалентен `off`: `turns.ts` проверял только `'auto'`. Комбинация `manual` + `VC_KB_TOOL=off` вырождается в `off`, и панель показывает это чипом «инструмент БЗ отключён администратором».
 
 ## Инструменты модели (`kb/kbMcp.ts`)
+
+Effective assistant configuration also gates individual KB calls.
+`turns.ts` supplies `disabledTools` for search/document/topics after Required
+inheritance; `packages/knowledge/src/mcp.ts` rejects a disabled call before
+opening its usage tracker. Chat mode supplies no KB tool context. Model API
+requests are tool-free and do not relay the caller's KB MCP URL.
 
 Stateless MCP-эндпоинт `/mcp/kb`: доступ по секрету процесса `?k=`, ход адресуется токеном `?turn=` через in-memory `kbToolBroker`. Токен выдаёт `TurnManager` и снимает во всех выходах хода (готово, ошибка, отмена, `flushInterrupted`) — иначе каждый отменённый ход оставлял бы живой токен. `mcp__kb__document` режет раздел чистой функцией `sectionOf` и обрезает его на 8000 символах: без капа один вызов вливает в контекст всю базу.
 

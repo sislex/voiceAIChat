@@ -1,4 +1,5 @@
 import { buildUnixInstallScript } from '@sislexa/agent/installers'
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 // Беседы, сообщения, настройки и полнотекстовый поиск.
@@ -713,6 +714,78 @@ describe('REST: conversations/messages/settings', () => {
     expect(body.name).toBe('заметка.txt')
   })
 
+  it('removes a draft upload for its owner and keeps one that a message already uses', async () => {
+    const c = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Черновик' } })).json()
+    const add = async (name: string) => (await inj({ method: 'POST', url: '/api/uploads',
+      payload: { name, dataBase64: Buffer.from('привет').toString('base64'), conversationId: c.id } })).json() as { id: string; path: string; name: string; mimeType: string; size: number }
+    const draft = await add('draft.txt')
+    // The record is durable: a restarted Core still knows the draft attachment.
+    await vi.waitFor(async () => expect((await db.chat.listUploadRecords()).map(row => [row.id, row.userId, row.conversationId])).toEqual([[draft.id, U, c.id]]))
+    expect((await app.inject({ method: 'DELETE', url: `/api/uploads/${draft.id}` })).statusCode).toBe(401)
+    expect((await inj({ method: 'DELETE', url: `/api/uploads/${draft.id}` })).json()).toEqual({ ok: true })
+    await vi.waitFor(async () => expect(await db.chat.listUploadRecords()).toEqual([]))
+    expect((await inj({ method: 'DELETE', url: `/api/uploads/${draft.id}` })).statusCode).toBe(404)
+
+    const sent = await add('sent.txt')
+    await db.chat.addMessage(U, c.id, 'u1', 'с файлом', '10:00', undefined, undefined, undefined,
+      [{ uploadId: sent.id, path: sent.path, name: sent.name, mimeType: sent.mimeType, size: sent.size }])
+    const refused = await inj({ method: 'DELETE', url: `/api/uploads/${sent.id}` })
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json().error).toBe('upload_in_use')
+  })
+
+  it('restores the draft of a conversation, drops upload records with the conversation and names a deleted conversation', async () => {
+    const c = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Черновик 2' } })).json()
+    const add = async (name: string) => (await inj({ method: 'POST', url: '/api/uploads',
+      payload: { name, dataBase64: Buffer.from('привет').toString('base64'), conversationId: c.id } })).json() as { id: string; path: string; name: string; mimeType: string; size: number }
+    const draft = await add('draft.txt')
+    const sent = await add('sent.txt')
+    await db.chat.addMessage(U, c.id, 'u1', 'с файлом', '10:00', undefined, undefined, undefined,
+      [{ uploadId: sent.id, path: sent.path, name: sent.name, mimeType: sent.mimeType, size: sent.size }])
+    expect((await app.inject({ method: 'GET', url: `/api/conversations/${c.id}/draft-uploads` })).statusCode).toBe(401)
+    const listed = (await inj({ method: 'GET', url: `/api/conversations/${c.id}/draft-uploads` })).json()
+    // Only the attachment no message uses yet belongs to the draft.
+    expect(listed.uploads).toEqual([{ id: draft.id, name: 'draft.txt', path: draft.path, mimeType: draft.mimeType, size: draft.size }])
+    await vi.waitFor(async () => expect((await db.chat.listUploadRecords()).length).toBe(2))
+
+    expect((await inj({ method: 'DELETE', url: `/api/conversations/${c.id}` })).json()).toEqual({ ok: true })
+    await vi.waitFor(async () => expect(await db.chat.listUploadRecords()).toEqual([]))
+    expect(existsSync(draft.path)).toBe(false)
+    expect(existsSync(sent.path)).toBe(false)
+
+    const gone = await inj({ method: 'GET', url: `/api/conversations/${c.id}/draft-uploads` })
+    expect(gone.statusCode).toBe(404)
+    const message = await inj({ method: 'POST', url: `/api/conversations/${c.id}/messages`, payload: { role: 'u1', text: 'в удалённую', time: '10:01' } })
+    expect(message.statusCode).toBe(404)
+    expect(message.json()).toEqual({ error: 'Беседа не найдена или удалена.', code: 'conversation_not_found', message: 'Беседа не найдена или удалена.' })
+  })
+
+  it('keeps binary bytes unchanged through every upload form', async () => {
+    // Every byte value, repeated: periodic binary content must survive JSON, raw and multipart bodies.
+    const source = Buffer.from(Array.from({ length: 4096 }, (_, index) => index % 256))
+    const boundary = '----probe'
+    const multipartBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="blue.png"\r\nContent-Type: image/png\r\n\r\n`),
+      source, Buffer.from(`\r\n--${boundary}--\r\n`)])
+    const forms = {
+      json: await inj({ method: 'POST', url: '/api/uploads', payload: { name: 'blue.png', dataBase64: source.toString('base64') } }),
+      raw: await inj({ method: 'POST', url: '/api/uploads?name=blue.png', headers: { 'content-type': 'image/png' }, payload: source }),
+      multipart: await inj({ method: 'POST', url: '/api/uploads', headers: { 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: multipartBody })
+    }
+    for (const [form, res] of Object.entries(forms)) {
+      expect([form, res.statusCode]).toEqual([form, 200])
+      expect([form, readFileSync(res.json().path).equals(source)]).toEqual([form, true])
+    }
+  })
+
+  it('refuses an upload by its declared length before the body arrives and closes the connection', async () => {
+    const res = await inj({ method: 'POST', url: '/api/uploads?name=big.bin',
+      headers: { 'content-type': 'application/octet-stream', 'content-length': String(40 * 1024 * 1024) } })
+    expect(res.statusCode).toBe(413)
+    expect(res.json()).toMatchObject({ error: 'file_too_large', message: 'Файл больше допустимого размера вложения: 32 МБ', limitBytes: 32 * 1024 * 1024 })
+    expect(res.headers.connection).toBe('close')
+  })
+
   it('rename и delete', async () => {
     const c = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Старое' } })).json()
     await inj({ method: 'PATCH', url: `/api/conversations/${c.id}`, payload: { title: 'Новое' } })
@@ -1369,6 +1442,83 @@ describe('REST: conversations/messages/settings', () => {
     // Сам себе источником быть не может, чужой разговор — 404.
     expect((await inj({ method: 'POST', url: `/api/conversations/${target.id}/context-copy`, payload: { fromConversationId: target.id } })).statusCode).toBe(400)
     expect((await inj({ method: 'POST', url: `/api/conversations/${target.id}/context-copy`, payload: { fromConversationId: 'нет-такого' } })).statusCode).toBe(404)
+  })
+
+  it('applies a mode in one request, so a quick switch back is not undone by the first one', async () => {
+    const created = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Atomic mode' } })).json()
+    const configure = (payload: Record<string, unknown>) =>
+      inj({ method: 'POST', url: `/api/conversations/${created.id}/context-configuration`, payload })
+    const stored = async (): Promise<{ assistantMode?: string; disabledContext?: string[] }> =>
+      ((await inj({ method: 'GET', url: '/api/conversations' })).json() as Array<{ id: string; assistantMode?: string; disabledContext?: string[] }>)
+        .find((entry) => entry.id === created.id) ?? {}
+    const disabledOf = (response: { json: () => { groups: Array<{ items: Array<{ id: string; enabled: boolean; configurable?: boolean }> }> } }) =>
+      response.json().groups.flatMap((group) => group.items).filter((item) => item.configurable && !item.enabled).map((item) => item.id)
+
+    const required = await configure({ requiredOnly: true })
+    expect(required.statusCode).toBe(200)
+    const requiredState = await stored()
+    expect(requiredState.assistantMode).toBe('chat')
+    expect(requiredState.disabledContext).toContain('required-only')
+    expect(requiredState.disabledContext!.length).toBeGreaterThan(1)
+    expect(disabledOf(required).length).toBeGreaterThan(0)
+    // Repeating what Required already holds is not an error; enabling a block still is.
+    const off = requiredState.disabledContext!.find((itemId) => itemId !== 'required-only')!
+    expect((await inj({ method: 'POST', url: `/api/conversations/${created.id}/context/${off}`, payload: { enabled: false } })).statusCode).toBe(200)
+    expect((await inj({ method: 'POST', url: `/api/conversations/${created.id}/context/${off}`, payload: { enabled: true } })).statusCode).toBe(400)
+
+    const chat = await configure({ assistantMode: 'chat' })
+    expect(chat.statusCode).toBe(200)
+    expect((await stored()).disabledContext ?? []).toEqual([])
+    expect(disabledOf(chat)).toEqual([])
+
+    const preset = await configure({ assistantMode: 'workspace', disabled: ['personalization', 'mcp-history'] })
+    expect(preset.statusCode).toBe(200)
+    expect(await stored()).toMatchObject({ assistantMode: 'workspace', disabledContext: ['personalization', 'mcp-history'] })
+
+    expect((await configure({ assistantMode: 'make' })).statusCode).toBe(400)
+    expect((await configure({ assistantMode: 'nope' })).statusCode).toBe(400)
+    expect((await configure({ assistantMode: 'chat', disabled: ['current-message'] })).statusCode).toBe(400)
+    expect((await inj({ method: 'POST', url: '/api/conversations/нет-такого/context-configuration', payload: { assistantMode: 'chat' } })).statusCode).toBe(404)
+  })
+
+  it('leaving Required restores a conversation with nothing disabled, like a fresh Chat', async () => {
+    const created = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Required and back' } })).json()
+    const toggle = (itemId: string, enabled: boolean) =>
+      inj({ method: 'POST', url: `/api/conversations/${created.id}/context/${itemId}`, payload: { enabled } })
+    const stored = async (): Promise<string[]> =>
+      ((await inj({ method: 'GET', url: '/api/conversations' })).json() as Array<{ id: string; disabledContext?: string[] }>)
+        .find((entry) => entry.id === created.id)?.disabledContext ?? []
+    expect(await stored()).toEqual([])
+
+    // The client applies Required by disabling every configurable block and then setting the marker.
+    // Some of those blocks (MCP families, skills) are not listed by the Chat snapshot afterwards.
+    const blocks = ['personalization', 'knowledge-mode', 'mcp-kb-search', 'mcp-history', 'mcp-remote-bash', 'skill-review']
+    for (const itemId of blocks) expect((await toggle(itemId, false)).statusCode).toBe(200)
+    expect((await toggle('required-only', false)).statusCode).toBe(200)
+    expect((await stored()).sort()).toEqual([...blocks, 'required-only'].sort())
+
+    // Back to Chat: the client only removes the marker and re-enables what its snapshot lists.
+    const left = await toggle('required-only', true)
+    expect(left.statusCode).toBe(200)
+    expect(await stored()).toEqual([])
+    const stillDisabled = (left.json().groups as Array<{ items: Array<{ id: string; enabled: boolean }> }>)
+      .flatMap((group) => group.items).filter((item) => !item.enabled).map((item) => item.id)
+    expect(stillDisabled).toEqual([])
+  })
+
+  it('copying the context of a plain conversation into a Required one keeps exactly the source list', async () => {
+    const source = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Source' } })).json()
+    const target = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Required target' } })).json()
+    const toggle = (id: string, itemId: string) =>
+      inj({ method: 'POST', url: `/api/conversations/${id}/context/${itemId}`, payload: { enabled: false } })
+    await toggle(source.id, 'personalization')
+    for (const itemId of ['personalization', 'knowledge-mode', 'mcp-history', 'required-only']) await toggle(target.id, itemId)
+
+    const copied = await inj({ method: 'POST', url: `/api/conversations/${target.id}/context-copy`, payload: { fromConversationId: source.id } })
+    expect(copied.statusCode).toBe(200)
+    const list = ((await inj({ method: 'GET', url: '/api/conversations' })).json() as Array<{ id: string; disabledContext?: string[] }>)
+      .find((entry) => entry.id === target.id)?.disabledContext
+    expect(list).toEqual(['personalization'])
   })
 
   it('снимок отдаёт имена вложений, историю размеров и оценку стоимости', async () => {

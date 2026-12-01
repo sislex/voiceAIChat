@@ -1,7 +1,7 @@
 ---
 title: Контракт клиент↔сервер (REST, WS, мосты)
 updated: 2026-12-01
-checked: 9613229e
+checked: d09aad7a
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
@@ -35,6 +35,36 @@ Both operations require owned Make and Playwright Reader conversations.
 Close additionally verifies the current binding and the previous Reader before
 restoring it. The authorized Reader model target may carry `window: { url }`;
 see [window recovery](features/make-browser.md#stand-window-recovery).
+
+## Browser window preparation
+
+`POST /api/browser/:id/start {window}` may return HTTP 202 with `BrowserWindowPreparing`: `status`, `machineId`, `machineName`, `phase`, and `percent`. `REST.browserWindowStatus(machineId)` encodes the machine id for authenticated GET `/api/browser/window-status`; foreign machines return 404 and owned machines without preparation return `idle`. `BrowserWindowStatusFrame` is server-to-client only and is registered in `ServerMessage` and `SERVER_MESSAGE_TYPES`. These credential-free types live in `packages/shared/src/browserWindow.ts`. See [state transitions and fallback](features/make-browser.md#headed-windows-on-the-users-machine).
+
+## Model runner API
+
+POST `run` accepts optional `systemPrompt`: a string of at most 100,000
+UTF-16 code units, rejected with HTTP 400 when malformed or oversized.
+GET `health` advertises `capabilities.systemPrompt: true`. Consumers negotiate
+this capability and retain a combined prompt with older endpoints. This adds no
+tool or filesystem authority and does not change the NDJSON frame shapes.
+
+A busy Codex thread is conveyed with `{t:"err",s:"model_api_thread_busy"}` before
+the exit frame. Chat `TurnMeta` additionally has optional `stopped` and
+`costPending` flags. A model API Stop can persist an empty assistant message for
+these flags; cold-start history excludes empty messages.
+
+Shared exports `MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'`.
+Core publishes POST `run`, DELETE `run/:id`, GET `health` and GET `models`.
+The run response preserves runner NDJSON frames and `x-run-id`; filesystem,
+lifecycle, preview grants and MCP inventory are not public routes.
+Bearer `models` tokens cannot access the other Core APIs; `full` tokens can
+use this subset with their user's active tenant. See [the complete transport
+and accounting boundary](llm.md#api-моделей).
+
+The existing personal usage response adds `tokens`, grouped by `sid` and
+`tenantId`, with `actualMicroUsd` and `requests` from completed model API
+settlements. A conversation filter returns an empty token breakdown.
+The usage endpoint itself requires ordinary/full authority.
 
 ## Admin storage quota contract
 

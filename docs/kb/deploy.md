@@ -1,8 +1,12 @@
 ---
 updated: 2026-12-01
-checked: 9613229e
+checked: bcf33d616
 title: Деплой: Docker, HTTPS, прод-сервер, env
+aliases:
+  - core:deploy.md#стенд-за-3-шага
 areas:
+  - scripts/stand.mjs
+  - scripts/stand.test.mjs
   - scripts/dev-stand-local.mjs
   - scripts/dev-stand-local.test.mjs
   - scripts/application-frontend-server.mjs
@@ -55,6 +59,115 @@ Core's liveness callback sends a status command with an empty incarnation; the
 runner must support that read-only probe. The new Core wiring adds no environment
 setting. Verify the paired release locally by restarting browser-runner with a
 stand window open and asking Make to continue a browser action.
+
+## Headed runner release configuration
+
+`docker-compose.yml` forwards `VC_BROWSER_WINDOW_RUNNER_VERSION` and `VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL` to Core. Both are required to send `browserWindow.ensure`; missing configuration retains the Reader fallback. Caddy routes window start, `/api/browser/window-status`, and browser-session DELETE to Core on both public and internal hosts. It does not expose `/internal/browser-window` publicly. The user-machine runner installation belongs to the Agent; see [headed windows](features/make-browser.md#headed-windows-on-the-users-machine).
+
+## Стенд за 3 шага
+
+1. Install Node 22+, Git, GitHub CLI and PostgreSQL client tools on macOS,
+   Linux or WSL. Run `gh auth login && gh auth setup-git` for private repositories.
+2. Run `npm run stand:create` once to generate `.stand/.env` (mode 600).
+   Fill/review that file: PostgreSQL server URL without a database, UI/service
+   ports, and optional model credentials. Leave `SISLEXA_STAND_PG` empty to use
+   Docker `postgres:17`, bound to loopback at port base + 899. An unreachable
+   configured server also falls back to Docker; its private connection is then
+   remembered in `.stand/private/postgres.json` until destruction.
+3. Run `npm run stand:create` again. It installs Core dependencies and clones
+   missing owner repositories from `dev` into `.stand/repos` using GitHub CLI,
+   installs their locked dependencies and Playwright Chromium, and starts services.
+   Core runs directly from the current checkout. No `~/sislexa-dev` is needed.
+
+A fresh Identity clone has no built login and account pages, and its server refuses to start without them. `stand:create` therefore runs the owner build step from `ownerPrebuilds` in `scripts/stand.mjs` (Identity: `npm run build:ui`) after installing dependencies, after `stand:update`, and whenever the built pages are missing. Core's model API logs the reason of a failed run as `[model-api] run failed`; the caller only receives an exit frame. A stand without model settings still starts: `portableRunner` gives its services a closed local runner address (`UNCONFIGURED_RUNNER_URL`), because Kanban refuses to boot without one; a model call then fails at once and the launcher prints «модели не настроены».
+
+`package.json` maps `npm run stand:create` to `node scripts/stand.mjs create`.
+The first invocation only creates `.stand/.env` and returns; after the operator
+fills that file, the second invocation validates the configuration and starts the
+stand. In particular, a configured `SISLEXA_MODEL_API_URL`/`SISLEXA_MODEL_API_TOKEN`
+pair is checked against `<url>/v1/models` before any stand service starts.
+
+Repeated `stand:create` runs reuse existing `dev` clones and reinstall a repository
+only when its `package-lock.json` digest changed or `node_modules` is absent. The
+current Core checkout is never cloned; its own dependency stamp follows the same
+rule. Thus the second and later runs are the normal idempotent start path, while
+`stand:update` is the explicit fast-forward-and-restart operation.
+
+The default profile runs Identity, Core, Core UI, Kanban, Make and its frontend,
+plus Billing and Analytics (managed component dependencies). `--full` or
+`SISLEXA_STAND_FULL=1` adds the remaining `dev:stand` services. The profile and
+database name are remembered in `.stand/settings.json`; explicit
+`SISLEXA_STAND_FULL=0` selects the basic profile again. The default database name
+includes a hash of the checkout path to keep separate checkouts isolated.
+
+`stand:start` prepares/reuses the stand, `stand:status` reports its processes,
+and `stand:stop` stops its processes and managed Postgres container.
+`stand:update` stops services, fast-forwards every checkout from `origin/dev`
+(refusing checkouts on another branch), refreshes changed dependencies and starts
+again. `stand:destroy -- --yes` stops services, drops only this stand's database,
+removes its Docker container and deletes `.stand/` contents except `.env`.
+Without `--yes`, it fails before reading configuration or changing files.
+
+The optional `fixtures/stand/seed.sql` is restored using `psql` with error-stop
+and a transaction. Without it, services migrate an empty database. Identity
+bootstraps `admin`; stand users receive `SISLEXA_STAND_USERS_PASSWORD` (default
+`123`). Generated credentials, logs, data and process records stay in `.stand/`.
+Do not reuse production credentials or a production database.
+
+Set both `SISLEXA_MODEL_API_URL=https://<production-core>/api/model-runner`
+(without `/v1`) and `SISLEXA_MODEL_API_TOKEN` in `.stand/.env` to use a
+production workspace model token. The stand maps them to both
+`VC_LLM_RUNNER_CLAUDE_URL` / `VC_LLM_RUNNER_CODEX_URL` and
+`VC_LLM_RUNNER_TOKEN`, overriding direct runner settings. No local runner is
+needed. Startup doctor requests `GET <base>/v1/models` with Bearer authorization,
+a ten-second timeout and no redirects before starting services; 401 explains
+token replacement, 402 explains replenishing the token user's production balance.
+An invalid or empty catalog also stops startup. The catalog does not reserve
+funds: a later run can still fail with 402.
+
+This mode sets `VC_CHAT_MODEL_API=true`, `VC_CHAT_TEXT_ONLY=true` and
+`VC_CHAT_REQUIRE_BILLING=false`. Core suppresses workspace MCP (Make, KB,
+Kanban and other tools), even for saved workspace conversations, and skips its
+local Billing accounting wrapper. Production Core alone admits and settles the
+run using the token owner's balance and token sid. The two-Core WebSocket test in
+`routes/modelRunner.test.ts` verifies a reply and upstream token usage even when
+the stand has a local Billing transport configured. It uses a fake runner and
+does not constitute a live production smoke test.
+
+Startup/status print an explicit tools-disabled and billing warning. Core UI's
+dev server receives only `SISLEXA_STAND_MODEL_API=1` for its warning banner;
+the banner contains no API URL or token. Both the Core and Core UI changes must
+be present in their dev checkouts. Direct runner URLs/token remain supported
+without this mode. Without either kind of endpoint, startup/status report
+“модели не настроены”; other services can still run.
+Existing `dev:stand` shared mode, source overrides and foreground `run`
+retain their existing behavior. `.stand/` is excluded from Git, test selection,
+TypeScript, Core's watcher and KB traversal.
+
+## Production file storage (sislex/storage)
+
+`deploy/compose.storage.yml` is an optional production overlay: the published `ghcr.io/sislex/storage`
+service (legacy auth, metadata in its own database `storage` of the shared Postgres) and one blob node
+(`file-storage-node` target, volume `vc-storage-blobs`, hard capacity `VC_STORAGE_CAPACITY_BYTES`,
+default 3 GiB, so file data cannot consume the release headroom of the host). Core runs in
+`VC_FILE_STORAGE_MODE=remote` and gets `storage=<https://host:8799>` in `VC_APPLICATIONS`; the browser
+opens the service on Caddy port 8799 and the blob node is reachable on 8795 (`tls internal`, same local CA as the stand ports; the node answers 401 without its bearer token), so Core installations on other hosts such as the dev stands can use this storage with `VC_FILE_STORAGE_NODES` pointing at `https://host:8795` (node id `node-1`) and the node and core-service tokens of `/etc/voicechat/storage/`. The overlay is
+inert until provisioned: its secrets and paths use `${VAR:?}`.
+
+The published `ghcr.io/sislex/storage` image is arm64-only; an amd64 host builds its own with
+`scripts/prod/storage-image-build.sh` (clones sislex/storage with `VC_GITHUB_TOKEN`, builds the pinned commit,
+prints `sislexa-storage:<sha12>`) and passes it to `storage-provision.sh --storage-image`. The overlay has no
+`depends_on` on Postgres: that service sits behind a profile, and an undefined dependency invalidates the
+whole chain.
+
+`scripts/prod/storage-provision.sh [--dry-run]` (root, idempotent, restart-free) creates the private
+directory with the node, core-service and app tokens (uid 1000), the database, an environment block between
+`# >>> storage` markers in `/etc/voicechat/production.env` (variable `VC_APPLICATIONS_WITH_STORAGE`, never
+`VC_APPLICATIONS`, because `compose_env.py` validates the latter and does not know `storage`) and appends the
+overlay to `COMPOSE_FILE`. It prints the final command: build `storage-node`, then
+`docker compose up -d storage storage-node voicechat caddy`. Release deploys rewrite the checkout prefix of
+`COMPOSE_FILE`, so the overlay follows each new checkout. The storage service reads Core's Identity token from
+Core's `outgoing` directory; the daily rotation restarts it together with Core.
 
 ## File storage node example
 
@@ -375,6 +488,28 @@ by C01's sandbox worker (deployment is prohibited in that task).
 
 # Деплой: Docker, HTTPS, прод-сервер, env
 
+## Public model API configuration
+
+Core's `VC_MODEL_API_CONCURRENCY` defaults to 4 concurrent operations per token
+(one token usually serves a whole stand: chat turns plus titles and summaries);
+`VC_MODEL_API_REQUESTS_PER_MINUTE` defaults to 60 run requests per token.
+Both use positive integer configuration. Unsettled model API outbox jobs retain
+concurrency slots. The public adapter requires configured Billing and a remote
+runner; it does not expose the private runner service directly.
+A consuming Core uses `<provider-core>/api/model-runner` as its runner base URL
+and a user Bearer token as `VC_LLM_RUNNER_TOKEN`. See
+[execution and authorization](llm.md#api-моделей).
+
+## Core process reaping
+
+The `voicechat` Compose service runs with `init: true`. Core is otherwise PID 1 and does not wait for
+processes it did not spawn: helpers that git detached during the module knowledge base refresh were adopted
+by it and stayed zombies (72 every 10 minutes on production) until the container's process limit (`pids.max`,
+about 9400) was exhausted after roughly 43 hours. From then on Core could not spawn anything and
+`docker exec` failed with `procReady not received`, while HTTP kept answering. The refresh also runs git with
+`gc.auto=0` and `maintenance.auto=false`. Diagnose with `docker stats --no-stream` (PIDs column) and
+`ps -eo stat,ppid,comm | grep '^Z'` on the host; a container restart clears the zombies.
+
 ## Core memory diagnostics
 
 The Compose `voicechat` service keeps its `mem_limit: 1g` and starts Node with
@@ -471,6 +606,10 @@ test these adapters without contacting real owners.
 ## Release train execution (C01)
 
 `node scripts/release-train.mjs run [--apps a,b] [--deploy] [--from-dev]` executes the plan.
+
+A `--from-dev` build also bundles the Identity UI (login page, profile, admin user card) from the
+Identity working copy: the Core UI build temporarily replaces its pinned `@sislexa/identity`
+package with an `npm pack` of the dev checkout and restores the pinned copies afterwards.
 
 Selected owner repositories release concurrently in separate checkouts; applications
 sharing a repository use one owner release. Commands run asynchronously, with isolated
@@ -691,6 +830,39 @@ them. Core's own `scripts/application-frontend-server.mjs` is a different server
 it has no `VC_APPLICATION_DEV` exception, rejects any version/commit/apiVersion
 mismatch and returns startup runtime metadata from `/v1/health`. Do not infer Make
 behavior from this same-named Core file.
+
+### Clean stand database fixture
+
+`fixtures/stand/seed.sql` is a plain PostgreSQL dump built from a new empty
+database, never a copy of production or `sislexa_dev`. After changing Core
+migrations or seed defaults, run
+`SISLEXA_STAND_PG=postgres://USER@127.0.0.1:5432 npm run stand:seed:refresh`
+with PostgreSQL client tools on PATH and a role allowed to create databases.
+The generator connects to the maintenance database `postgres`, creates a
+random `stand_seed_*` database from `template0`, initializes `VoiceChatDb`,
+provisions users through Identity and removes only that temporary database in
+a finally block. The URL's database path is ignored. No existing application
+database is migrated. Use a pg_dump client compatible with the server.
+
+The fixture contains `admin/123` (admin) and `user/123` (developer), no 2FA
+or mandatory password change, onboarded default settings, the default tariff
+including `chat.use`, and one team space named `Stand` owned by admin.
+Identity also requires and automatically provisions one personal tenant per
+user; these must not be removed to force the total tenant count to one.
+All Core-created service tables are included, without conversations, agents,
+sessions or access tokens. The deliberately public test password uses fixed
+fixture-only scrypt salts. Fixed IDs/times, sorted COPY rows and stripped
+pg_dump version/timestamp/restrict headers make repeated refreshes byte-identical
+with the same code and PostgreSQL toolchain.
+
+Restore into an empty database with
+`psql -X -v ON_ERROR_STOP=1 -d "$STAND_DB_URL" -f fixtures/stand/seed.sql`.
+The launcher contract is this path and plain SQL; the launcher is maintained
+separately. Validate with
+`VC_TEST_DB_URL=postgres://USER@127.0.0.1:5432/postgres node --import tsx --test scripts/stand-seed.test.mjs`.
+Database tests create and remove their own temporary databases, check psql
+restore and Core reopening, roles, passwords, settings and reproducibility.
+Without `VC_TEST_DB_URL`, only the offline fixture checks run.
 
 ### Isolated local stand without Docker (`npm run dev:stand`)
 
@@ -2213,17 +2385,28 @@ The private `.rotation-lock` directory excludes concurrent rotations. After a
 killed process, verify no rotation is running before removing a stale lock.
 The CLI prints only provider/consumer IDs, expiry and actions; never secrets.
 
-`deploy/voicechat-component-rotation.timer` runs hourly with up to five minutes
-of jitter and catches missed runs after boot. Its service reads
-`VC_REPO_DIR` and `SISLEXA_COMPONENTS_DIR` from
-`/etc/voicechat/production.env` before switching to UID 1000. The host must expose
-Node 22 on systemd's PATH, and that UID must be able to read the checkout and own
-the private installation. A successful `voicechat-deploy` installs/enables the
-timer when `SISLEXA_COMPONENTS_DIR` is configured. For an existing installation,
-root can run `bash scripts/prod/component-rotation.sh --install` from the verified
-release checkout; this preserves the operator environment and does not rerun the
-production installer. Inspect `systemctl status voicechat-component-rotation.timer`
-and `journalctl -u voicechat-component-rotation.service`.
+`deploy/voicechat-component-rotation.timer` runs daily at 03:30 UTC (up to five minutes of
+jitter, missed runs caught after boot) because a renewal restarts the affected consumers. Its
+service runs `scripts/prod/component-rotation.sh` as root: the production host has no Node on
+systemd's PATH, the release checkout lives under `/root` without dependencies, and the
+installation mixes directories with symlinks into an older components directory, which
+`scripts/component-rotation.mjs` rejects. The shell rotation therefore works through the running
+containers: it maps each container to its application by the `/run/sislexa/config.json` mount,
+lists the provider registry as the registry owner, and for every consumer whose newest active
+token from that provider expires within `--days` (7) it issues a replacement inside the provider
+container into `/run/sislexa/provider` (outgoing mounts are read-only), moves it into the
+consumer's outgoing file with the original owner and mode (previous file kept as `.previous`),
+and restarts the renewed consumers. `--dry-run` lists pairs; `--pair consumer->provider` limits a
+run (quote it: `>` is a shell redirect). Token values are never printed; a host lock excludes
+concurrent runs. A successful `voicechat-deploy` installs/enables the timer when
+`SISLEXA_COMPONENTS_DIR` is configured; root can also run `bash scripts/prod/component-rotation.sh
+--install` from a verified release checkout. Inspect
+`systemctl list-timers voicechat-component-rotation.timer` and
+`journalctl -u voicechat-component-rotation.service`.
+
+On 2026-11-19 every token issued on 2026-10-20 expired because the previous hourly service, run
+as UID 1000, could not enter the checkout under `/root`; the model API answered
+`503 accounting_unavailable` until all pairs were renewed by hand (new expiry 2026-12-19).
 
 `GET /v1/ready` reports `nearestExpiresAt` and each dependency's
 `expiresAt` plus `warning: "component_token_expiring"` at seven days or less.
@@ -3227,6 +3410,11 @@ Core's database ownership manifest also assigns the provider's three new
 application registry tables to Identity so SQLite and PostgreSQL schema checks
 agree after the archive update.
 
+Identity and Billing are outside the automated release train for this reason: release them from
+the owner repository, publish with `scripts/owner-release-publish.mjs --source <clean clone>`, then
+run `scripts/release-composition.mjs apply --dir <downloaded releases>` and update this inventory and
+the `requiredSources` allowlist by hand (Identity 1.6.2 and Billing 1.2.6 on 2026-11-21).
+
 These are development dependencies for A04 and do not deploy the S3 services.
 The S2 browser/desktop release snapshot in `dependency-snapshots.json` remains
 unchanged; publish and verify S3 service images separately when releasing S3.
@@ -3662,3 +3850,130 @@ The subsequent train releases the remaining owners without republishing Make.
 
 <!-- release-train:88f3b8d7-adad-496a-8bf0-aa4eb0cad550 -->
 - sislex/make: 1.8.13
+
+<!-- release-train:5436e4fd-d581-44d2-97a1-77ea3518b8cd -->
+- sislex/make: 1.8.20
+
+<!-- release-train:e7555569-5dfd-48ed-b1e6-75f3b1a96be4 -->
+- sislex/make: 1.8.21
+
+<!-- release-train:503e21c3-673d-44dd-a5e8-9c75761c5912 -->
+- sislex/make: 1.8.22
+
+<!-- release-train:6139415b-cb52-44ed-8c8d-e2ac58c4b28e -->
+- sislex/image-studio: 1.1.6
+
+<!-- release-train:34a4cd09-cb9c-4096-a532-1b00863b4297 -->
+- sislex/make: 1.8.23
+
+
+## Public minimal build (sislexa.by)
+
+`deploy/public/` is a separate, self-contained installation for open registration: Core with
+`VC_APPLICATIONS=chat,identity,storage=<public files host>`, `VC_CHAT_TEXT_ONLY=true` and
+`VC_CHAT_REQUIRE_BILLING=true`, Identity and Billing from pinned owner images, the
+`sislex/storage` service plus one `file-storage-node`, one Postgres for Core and Identity, and Caddy
+with automatic certificates for `PUBLIC_DOMAIN`, `www.` and `files.`. `scripts/public-build.mjs`
+holds the shared defaults (Codex `gpt-5.6-terra`/`gpt-5.6-luna`, $0.10 daily limit per user in
+`Europe/Minsk`, 50 MB storage quota) and four commands: `npm run public:install` (state directory
+with secrets, component tokens for `core,identity,billing` only — `component-installation.mjs
+--applications` — and storage credentials), `public:docker` (Compose project, then `app_config`
+`signup.enabled=1`, `signup.role=developer` and the `standard` tariff narrowed to `chat.use`),
+`public:docker:down` (removes volumes) and `public:dev` (the same services from working copies on
+ports 29787/29273/29798/29800/29899/29895 with SQLite).
+
+Live stand (default of `public:docker -- --from-dev`): Core, Identity, Billing, storage and the storage
+node keep their images and run the sources of the working copies mounted read-only from the
+generated `<state>/compose.live.yml` (`src` directories only) under `<state>/live-run.sh`, a small
+supervisor that polls the sources and restarts the process after the old one exited (`tsx watch` and
+`node --watch` restart before the old process is gone, and Core/Identity then fail on the SQLite
+component token registry with «Component credentials require private owner-controlled storage»).
+A source change restarts a service in about 1-3 s. Images are rebuilt only when the `package-lock.json`
+baked into an image differs from the working copy's. `npm run public:update` fast-forwards the five
+copies (Core, Core UI, Identity, Billing, storage) to `origin/dev`, runs `npm install` where the lock moved,
+rebuilds the Core UI bundle (about 50 s, `tsc` + Vite) only when the Core UI or Identity commit moved,
+and waits for `/healthz` (no-change run about 12 s). `--from-dev --build` keeps the earlier behaviour
+(images built from the copies, minutes). The probe path is `/healthz`; `/api/health` answers 404 on the
+public stand.
+
+Test stand variants: `public:docker -- --from-dev --build` builds the Core UI bundle (`npm run -w
+@voicechat/web build`) and the Identity, Billing and storage images from the dev working copies under
+`--workspace` (default `~/sislexa-dev`) and adds `deploy/public/compose.from-dev.yml` (Core serves the
+bundle through `VC_WEB_DIR`); the choice is stored in `<state>/from-dev.json` and kept by later runs
+until `--pinned`. `public:dev -- --detach` starts the dev supervisor in its own session (pid in
+`<state>/dev.pid`, log `dev-supervisor.log`) and `public:dev:stop` stops it with all service process
+groups; a foreground `public:dev` dies with its terminal.
+
+Facts this build depends on:
+- Identity signs the sessions Core verifies, so Core's `session.secret` must equal Identity's
+  `IDENTITY_SESSION_SECRET_FILE`; otherwise billing has no session for the user and every turn
+  stops with «Для запуска очереди нужно восстановить исходную сессию входа».
+- Component peers check each other's release metadata: Core must report its release version
+  (newest `release/0.1.*` branch) and a 40-hex commit, Identity needs Core ≥ 0.1.315.
+- External application URLs must be HTTPS or loopback HTTP, so the storage application gets its own
+  `files.` host.
+- Chat attachments go to file storage when the user's plan has no `machines.use`
+  (`chatFilesUseStorage`).
+- Billing saves the daily policy on first start. `npm run public:limit -- --usd <dollars>`
+  (`--mode dev`, `--time-zone`) changes the saved `.env` and Billing's stored
+  `daily_admission_policy` together and restarts Billing; Billing #15 adds
+  `BILLING_DAILY_POLICY_REPLACE=1` (set by the public build) so newer images replace the policy
+  from the setting on their own.
+- Storage reads Core's Identity credential straight from Core's outgoing directory, and the
+  rotation restarts every container of the project that mounts a renewed outgoing directory,
+  so a rotated token reaches storage without a copy. Mount sources are compared as resolved host
+  paths without Docker Desktop's `/host_mnt` prefix.
+- A storage failure the service does not classify reaches the browser as `storage_unavailable`
+  with the service message; `node_unavailable` is only the service's own node report. A queue
+  held for the previous answer's cost carries `pauseReason: 'accounting'` in `claude.queue`.
+- `scripts/prod/component-rotation.sh --project <compose project>` keeps two installations on one
+  host apart.
+- The storage service needs its own Postgres database (`storage`, created by
+  `deploy/public/postgres-init.sql`): Core creates its embedded `storage_spaces` and related tables
+  even with `VC_FILE_STORAGE_MODE=remote`, and the service's tables of the same name have another
+  layout (`column "kind" does not exist`).
+- A public chat turn is settled after the reply; while its operation is pending the next queued turn
+  waits (queue paused). `ChatAccounting` reports `onUserSettled`, and the turn manager resumes only
+  queues it held for that billed subject (`resumeAfterAccounting`); a queue paused by «Стоп» or an
+  error still needs an explicit resume.
+
+The public build starts new ordinary conversations in Chat (`VC_DEFAULT_ASSISTANT_MODE=chat`; Make and
+reader conversations keep their own mode) and points `VC_KB_ROOT` at the empty `deploy/public/kb`, so the
+internal Sislexa knowledge base is neither listed nor injected for public users.
+
+<!-- release-train:bc72462c-a9d0-44c4-98e9-0cb48bfcf07d -->
+- sislex/make: 1.8.24
+
+<!-- release-train:c5b1b253-262c-40e1-b9ea-d274fe7a952f -->
+- sislex/make: 1.8.25
+
+<!-- release-train:935a5895-b79c-4b15-a38c-7df0980412f5 -->
+- sislex/make: 1.8.26
+
+<!-- release-train:afaf1ffa-fe02-49c9-be1e-c7bbc838f08d -->
+- sislex/make: 1.8.27
+
+<!-- release-train:490da406-8410-4a21-8870-dd5e779a1d1e -->
+- sislex/make: 1.8.28
+
+<!-- release-train:bd7f5707-527b-41d0-94a0-3dd30c9e65fe -->
+- sislex/make: 1.8.29
+
+<!-- release-train:f6beff01-5e02-4525-b260-da89e2b50500 -->
+- sislex/make: 1.8.30
+
+<!-- release-train:39ead8f0-85fb-470f-ab02-abc8bce400cc -->
+- sislex/make: 1.8.31
+
+<!-- release-train:6e5bc18d-9f24-4097-b957-8d65a0265bda -->
+- sislex/make: 1.8.32
+
+<!-- release-train:8bd1a198-43c0-4846-9525-7bc7eaf259db -->
+- sislex/make: 1.8.33
+- sislex/playwrightreader: 1.2.9
+
+<!-- release-train:1f0e6139-d294-4398-8008-cddbe838ae5a -->
+- sislex/sislexa-kanban: 0.2.65
+
+<!-- release-train:b5384519-0253-472a-afcc-807115300364 -->
+- sislex/sislexa-kanban: 0.2.66

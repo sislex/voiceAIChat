@@ -15,6 +15,10 @@ export interface ServerConfig {
   fileStorage?: FileStorageConfig
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
+  /** Assistant mode of new ordinary conversations; a chat-only deployment uses `chat` (VC_DEFAULT_ASSISTANT_MODE). */
+  defaultAssistantMode?: 'chat' | 'workspace'
+  /** Use upstream model API billing and disable workspace tools on the stand. */
+  chatModelApi?: boolean
   chatRequireBilling?: boolean
   deployment?: DeploymentManifest
   /** Explicit opt-in for delegated external applications; disabled until S3 acceptance. */
@@ -76,6 +80,8 @@ export interface ServerConfig {
   kbRoot: string
   /** CLI для выборочного semantic reranking; disabled оставляет чистый BM25. */
   kbRerankProvider: 'disabled' | 'claude' | 'codex'
+  /** Age after which the stored file of an unsent draft attachment is removed; 0 turns the sweep off. */
+  draftUploadMaxAgeMs?: number
   /** Студия картинок: встроенный модуль для dev/desktop или отдельный процесс. */
   imageStudioMode: 'embedded' | 'remote' | 'off'
   imageStudioUrl?: string
@@ -165,9 +171,18 @@ export interface ServerConfig {
   llmRunnerCodexUrl?: string
   /** Bearer-токен исполнителей (пусто — закрытая сеть без авторизации). */
   llmRunnerToken?: string
+  /**
+   * Provider side of the model API tool transit: applications may declare their own MCP tools and
+   * this Core relays the runner's calls back to them (llm/toolTransit.ts). Off unless enabled.
+   */
+  modelApiToolTransit?: boolean
+  modelApiConcurrency?: number
+  modelApiRequestsPerMinute?: number
   /** Таймаут ожидания заголовков /v1/run, мс (сам ход не ограничен). */
   llmRunnerConnectTimeoutMs?: number
   /** Browser Runner (Playwright Reader): изолированный Chromium; сервер сам его не запускает. */
+  browserWindowRunnerVersion?: string
+  browserWindowRunnerArchiveUrl?: string
   browserRunnerUrl?: string
   /** Service-токен browser-runner (обязателен, если задан URL). */
   browserRunnerToken?: string
@@ -282,6 +297,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     smtpUrl: env.VC_SMTP_URL ?? null,
     chatModels: parseChatModelPolicy(env.VC_CHAT_MODELS || undefined),
     chatTextOnly: env.VC_CHAT_TEXT_ONLY === 'true',
+    defaultAssistantMode: env.VC_DEFAULT_ASSISTANT_MODE === 'chat' ? 'chat' : 'workspace',
+    chatModelApi: env.VC_CHAT_MODEL_API === 'true',
     chatRequireBilling: env.VC_CHAT_REQUIRE_BILLING === 'true',
     mailFrom: env.VC_MAIL_FROM ?? null,
     publicUrl: env.PUBLIC_URL ?? env.VC_PUBLIC_URL ?? null,
@@ -312,6 +329,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     kbOwnerModules: env.VC_KB_OWNER_MODULES === '1',
     kbRoot: env.VC_KB_ROOT ?? join(REPO_ROOT, 'docs/kb'),
     kbRerankProvider: env.VC_KB_RERANK_PROVIDER === 'disabled' || env.VC_KB_RERANK_PROVIDER === 'claude' ? env.VC_KB_RERANK_PROVIDER : 'codex',
+    draftUploadMaxAgeMs: env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS !== undefined && Number.isFinite(Number(env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS)) && Number(env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS) >= 0
+      ? Math.round(Number(env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS) * 60 * 60_000)
+      : undefined,
     mcpPublicBase: env.VC_MCP_PUBLIC_BASE,
     applicationFrontends: env.VC_APPLICATION_FRONTENDS ? JSON.parse(env.VC_APPLICATION_FRONTENDS) as Record<string, string> : undefined,
     applicationFrontendsOverride: env.NODE_ENV !== 'production' || env.VC_APPLICATION_FRONTENDS_OVERRIDE === '1',
@@ -349,6 +369,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmRunnerClaudeUrl: env.VC_LLM_RUNNER_CLAUDE_URL ?? env.VC_LLM_RUNNER_URL,
     llmRunnerCodexUrl: env.VC_LLM_RUNNER_CODEX_URL ?? env.VC_LLM_RUNNER_URL,
     llmRunnerToken: env.VC_LLM_RUNNER_TOKEN,
+    modelApiToolTransit: env.VC_MODEL_API_TOOL_TRANSIT === 'true',
+    modelApiConcurrency: parsePositiveInt(env.VC_MODEL_API_CONCURRENCY) ?? 4,
+    modelApiRequestsPerMinute: parsePositiveInt(env.VC_MODEL_API_REQUESTS_PER_MINUTE) ?? 60,
+    browserWindowRunnerVersion: env.VC_BROWSER_WINDOW_RUNNER_VERSION,
+    browserWindowRunnerArchiveUrl: env.VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL,
     browserRunnerUrl: env.VC_BROWSER_RUNNER_URL,
     browserRunnerToken: env.VC_BROWSER_RUNNER_TOKEN,
     llmRunnerConnectTimeoutMs: parsePositiveInt(env.VC_LLM_RUNNER_TIMEOUT_MS),

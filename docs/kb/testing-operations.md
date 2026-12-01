@@ -1,9 +1,11 @@
 ---
-title: Разработка, тестирование, диагностика и эксплуатация
 updated: 2026-12-01
-checked: 9613229e
+checked: d09aad7a
+title: Разработка, тестирование, диагностика и эксплуатация
+
 areas:
   - scripts
+  - .npmrc
   - apps/server/vitest.config.ts
   - apps/server/src/server.test.ts
   - apps/server/src/playwrightReaderBridge
@@ -16,6 +18,14 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+## npm network retries
+
+The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed downloads up to five times, with retry delays bounded from 2 to 30 seconds. The canonical values are maintained in `.npmrc`; Docker or workflow-specific retry loops are separate from this npm client policy.
+
+## Browser window preparation checks
+
+Focused regression files are `apps/server/src/makeBridge/windowPreparation.test.ts` (selection, deduplication and terminal fallback), `agents/browserWindowProtocol.test.ts` under the same server source root (validation, correlation and disconnect), `makeBridge/machineWindowRunner.test.ts` (health/relay), `playwrightReaderBridge/remote.integration.test.ts` (202, polling, owner isolation and automatic start), and `infra.caddy.test.ts` (both Caddy hosts and Compose release settings). `packages/shared/src/protocol.test.ts` checks the transport registry. These tests use injected agent/runner behavior; they do not prove a real Chrome installation on an unprepared desktop.
+
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`
 
@@ -27,6 +37,36 @@ conversation ownership, previous-binding validation and binding changes.
 authorized window intent to Reader. These Core checks do not replace the paired
 Make/Reader tests or local acceptance with an actual browser-runner restart.
 See [window recovery](features/make-browser.md#stand-window-recovery).
+
+## Stand model API regression checks
+
+`node --test scripts/stand.test.mjs` checks model API configuration precedence,
+mandatory URL/token pairing, catalog doctor errors (including 401/402), and
+status warning/credential forwarding without a network probe. The runner client
+health test preserves the API base path and bearer token. `turns.test.ts` checks
+that explicit workspace mode cannot enable MCP in model API mode.
+
+`npm run test:files -- apps/server/src/routes/modelRunner.test.ts` includes a
+two-Core WebSocket test with a local Billing transport that must never be called,
+a fake upstream runner reply, and an upstream token-attributed usage assertion.
+It does not establish a live production-token smoke test.
+
+## Clean stand fixture checks
+
+Run `node --import tsx --test scripts/stand-seed.test.mjs` for offline
+credential/address checks and dump normalization. PostgreSQL restore and
+reproducibility cases skip unless `VC_TEST_DB_URL` is set. To execute all four,
+use `VC_TEST_DB_URL=postgres://USER@127.0.0.1:5432/postgres node --import tsx --test scripts/stand-seed.test.mjs`
+with PostgreSQL client tools on PATH and database-creation permission.
+
+The tests restore the committed dump through `psql -X -v ON_ERROR_STOP=1`,
+open `VoiceChatDb`, compare schema columns, verify both logins/roles,
+onboarding and tariff access, and check empty conversations and one team space.
+They also regenerate the fixture twice and check cleanup after an exception.
+Only generated `stand_seed_*` databases are created and removed; the URL's
+database path is replaced by the maintenance database `postgres`.
+The fixture hashes are intentionally public test credentials, not secrets.
+See [generation and restore](deploy.md#clean-stand-database-fixture).
 
 ## Deployment failure regression checks
 
@@ -133,6 +173,21 @@ An Identity task-gate failure can print `tests=0` even after Vitest executed
 tests: the counter is updated only after a successful Vitest exit, and the
 temporary JSON report is removed in `finally`. Inspect the preceding test
 output; zero in that summary does not establish that discovery found no tests.
+
+## Portable stand focused checks
+
+`node --test scripts/stand.test.mjs scripts/dev-stand-local.test.mjs` covers the
+portable CLI and the existing shared/source/run launcher behavior. The CLI tests
+inject process and port probes: they exercise actionable doctor failures, dotenv
+parsing, model format checks, service profiles, clone planning, repeated creation,
+updates and the `destroy --yes` guard without GitHub or a real Postgres service.
+The tree-walk regression creates `.stand/repos/x/a.test.ts` in a temporary root
+and verifies that discovery and affected-package selection omit it.
+
+Core TypeScript/Vitest configs, application/quick planners and test/task tree
+walks exclude `.stand`; Core's watcher ignores `**/.stand/**`. These checks do not
+prove live multi-repository startup or browser login. Commissioning requires
+separate ports and a database; preserve existing user stands during validation.
 
 ## Dev stand focused checks (C02)
 
@@ -1720,3 +1775,17 @@ implementations from Core. The original files match Runner's contract tests
 verbatim; Core retains five conversation-resume mapping cases using runner DTOs.
 Two account-store lifecycle cases move from Core's mixed database suite to
 Identity's store suite; cross-domain deletion remains a Core integration check.
+
+## Browser test plan
+
+Manual click-through checks of every component live in `docs/test-plan/<library>.json`, one file
+per library (`core-ui`, `chat`, `identity`, `billing`, `storage`, `core`, `llm-runner`, `make`,
+`kanban`, `image-studio`, `web-reader`, `playwright-reader`, `voice`, `analytics`). Each check has
+`id` (`<library>.<area>.<name>`), `title`, click `steps`, `expected`, `role`
+(`guest`/`user`/`admin`), `builds` (`minimal` — the sislexa.by build with Identity, Billing,
+Chat/Required and storage; `full` — the complete production), `needsModel` (spends model turns)
+and `priority` (`smoke`/`core`/`extended`). The schema is `TestPlanLibrary` in
+`packages/shared/src/testPlan.ts`; `apps/server/src/routes/testPlan.test.ts` validates every file,
+so a malformed plan fails the gate. Admins read it through `GET /api/admin/test-plan`
+(`defaultBuild` is `minimal` when the deployment has no Make) and the Core UI page `#/test-plan`.
+Whoever changes user-visible behaviour adds or updates the matching checks in the same change.
