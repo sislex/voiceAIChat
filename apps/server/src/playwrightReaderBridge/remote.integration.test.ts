@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildPlaywrightReaderServer } from '@sislexa/playwright-reader/standalone'
 import type { BrowserRunnerClient } from '@sislexa/playwright-reader/browser-runner/client'
 import { INTERNAL_PLAYWRIGHT_READER_CORE_PATH, INTERNAL_PLAYWRIGHT_READER_SERVICE_PATH } from '@voicechat/browser-contracts/playwrightReader'
+import { AgentRegistry } from '../agents/registry.js'
 import { loadConfig } from '../config.js'
 import { VoiceChatDb } from '../db/database.js'
 import { buildServer } from '../server.js'
@@ -39,6 +40,7 @@ describe.each([
   let conversationId: string
   let foreignId: string
   let ordinaryId: string
+  const agentRegistry = new AgentRegistry()
   const runner: BrowserRunnerClient = {
     start: vi.fn(async (input) => ({ id: input.sessionId, conversationId: input.conversationKey, incarnation: 'inc', state: 'ready' as const, activeTabId: 'tab', tabs: [], viewport: { width: 1280, height: 800, deviceScaleFactor: 1 }, currentUrl: 'https://example.com', title: 'Chromium' })),
     command: vi.fn(async () => ({ ok: true, text: 'Текст страницы из отдельного приложения' })),
@@ -73,8 +75,9 @@ describe.each([
     core = await buildServer({
       config: loadConfig({ PORT: '0', VC_DATA_DIR: dataDir, VC_MODELS_DIR: join(dataDir, 'models'), VC_PIPER_VOICES_DIR: join(dataDir, 'voices'),
         VC_PLAYWRIGHT_READER_MODE: playwrightMode, VC_PLAYWRIGHT_READER_URL: browserUrl,
+        VC_BROWSER_WINDOW_RUNNER_VERSION: '1.0.0', VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL: 'https://example.test/runner.tgz',
         VC_READER_MODE: webMode, VC_READER_URL: readerUrl, VC_INTERNAL_TOKEN: INTERNAL, VC_MCP_SECRET: MCP }),
-      db, sessionSecret: SECRET, ...(playwrightMode === 'embedded' ? { browserRunner: runner } : {})
+      db, sessionSecret: SECRET, browserRunner: runner, agentRegistry
     })
     coreUrl = await core.listen({ host: '127.0.0.1', port: 0 })
     if (playwrightMode === 'embedded') browserUrl = coreUrl
@@ -109,6 +112,47 @@ describe.each([
       expect(await stop.json()).toEqual({ stopped: true })
     }
     expect(runner.start).toHaveBeenCalledWith(expect.objectContaining({ sessionId: conversationId, userKey: 'ann', conversationKey: conversationId, profileMode: 'persistent' }))
+  })
+
+  it('prepares an owned desktop once, reports 202 and opens automatically after ready', async () => {
+    const machine = await db.machines.createAgent('ann', 'Window Mac')
+    agentRegistry.register(machine.id, 'Window Mac', { send() {}, close() {} }, undefined, '0.26.0')
+    const platform = vi.spyOn(agentRegistry, 'platformOf').mockReturnValue('darwin')
+    const telemetry = vi.spyOn(agentRegistry, 'telemetryOf').mockReturnValue({ os: { homePath: '/Users/ann' } } as never)
+    let ready = false
+    const fs = vi.spyOn(agentRegistry, 'fsRead').mockImplementation(async () => {
+      if (!ready) throw new Error('ENOENT')
+      return { root: '/', cwd: '', dataBase64: Buffer.from(JSON.stringify({ port: 23456, token: 'secret' })).toString('base64') }
+    })
+    const http = vi.spyOn(agentRegistry, 'http').mockResolvedValue({
+      status: 200, headers: {}, bodyBase64: Buffer.from('{"windows":true}').toString('base64'),
+    })
+    let finish!: (value: { state: 'ready' }) => void
+    const ensure = vi.spyOn(agentRegistry, 'ensureBrowserWindow').mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    try {
+      const starts = vi.mocked(runner.start).mock.calls.length
+      const response = await post(coreUrl, `/api/browser/${conversationId}/start`, { window: { url: 'https://example.test', machineId: machine.id } })
+      expect(response.status).toBe(202)
+      expect(await response.json()).toMatchObject({ status: 'preparing', machineId: machine.id, machineName: 'Window Mac' })
+      expect(ensure).toHaveBeenCalledOnce()
+      const status = () => fetch(`${coreUrl}/api/browser/window-status?machineId=${machine.id}`, { headers: auth })
+      expect(await (await status()).json()).toMatchObject({ status: 'preparing' })
+      const foreign = { authorization: `Bearer ${signToken({ name: 'bob', role: 'developer' }, SECRET)}` }
+      expect((await fetch(`${coreUrl}/api/browser/window-status?machineId=${machine.id}`, { headers: foreign })).status).toBe(404)
+      expect(vi.mocked(runner.start).mock.calls.length).toBe(starts)
+      ready = true
+      finish({ state: 'ready' })
+      await vi.waitFor(() => expect(runner.start).toHaveBeenCalledWith(expect.objectContaining({
+        sessionId: conversationId, window: { url: 'https://example.test' },
+        upstream: expect.objectContaining({ baseUrl: expect.stringContaining('/internal/browser-window/' + machine.id) }),
+      })))
+      expect(await (await status()).json()).toMatchObject({ status: 'ready' })
+      expect((await post(coreUrl, `/api/browser/${conversationId}/start`, { window: { url: 'https://example.test' } })).status).toBe(200)
+      expect(ensure).toHaveBeenCalledOnce()
+    } finally {
+      platform.mockRestore(); telemetry.mockRestore(); fs.mockRestore(); http.mockRestore(); ensure.mockRestore()
+      agentRegistry.unregister(machine.id)
+    }
   })
 
   it('cookie ядра действует в приложении, а мутация требует CSRF при каждом вызове', async () => {

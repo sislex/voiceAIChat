@@ -1133,7 +1133,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const match = /^\/api\/browser\/([^/?]+)\/start(?:\?|$)/.exec(req.url)
     if (req.method !== 'POST' || !match || !req.user || !browserRunner) return false
     let body: { window?: { url?: unknown; machineId?: string }; viewport?: unknown }
-    try { body = JSON.parse((req.body as Buffer | undefined)?.toString('utf8') || '{}') } catch { return false }
+    try { body = Buffer.isBuffer(req.body) ? JSON.parse(req.body.toString('utf8') || '{}') : (req.body ?? {}) as typeof body } catch { return false }
+    if (!body || typeof body !== 'object') return false
     const url = typeof body.window?.url === 'string' ? body.window.url : ''
     if (!/^https?:\/\//i.test(url)) return false
     const user = req.user.name
@@ -1142,7 +1143,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     if (conversation?.assistantKind !== 'playwright-reader' || !await userHasCapability(db, user, 'playwright-reader.use')) return false
     const machine = await machineWindowRunners.find(user)
     if (!machine) {
-      const preparation = await windowPreparation.prepare(user, body.window?.machineId)
+      const preparation = await windowPreparation.prepare(user, typeof body.window?.machineId === 'string' ? body.window.machineId : undefined)
       if (!preparation) return false
       const key = user + ':' + id
       const pending = Symbol()
@@ -2038,6 +2039,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       // the Reader service only knows the server runner (see makeBridge/machineWindowRunner.ts).
       intercept: (req, reply) => startMachineWindow(req, reply) })
   } else {
+    app.addHook('preHandler', async (req, reply) => { if (await startMachineWindow(req, reply)) return reply })
     const module = createPlaywrightReaderModule({ core: playwrightReaderCore, runner: browserRunner, runnerFacingBase })
     module.register(app)
     playwrightReader = module.service

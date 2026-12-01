@@ -40,8 +40,8 @@ export class WindowPreparation {
       ? { ...base, status: 'ready', phase: 'ready', percent: 100 }
       : status.state === 'error'
       ? { ...base, status: 'error', phase: 'error', percent: entry.status.percent, message: status.message }
-      : { ...base, status: 'preparing', phase: status.state === 'starting' ? 'starting' : status.phase,
-          percent: status.state === 'starting' ? 100 : status.percent }
+      : { ...base, status: 'preparing', phase: status.state === 'installing' ? status.phase : 'starting',
+          percent: status.state === 'installing' ? status.percent : 100 }
     if (JSON.stringify(next) === JSON.stringify(entry.status)) return
     entry.status = next
     this.deps.publish(entry.user, next)
@@ -52,7 +52,8 @@ export class WindowPreparation {
     const owned = await this.deps.owned(user)
     const id = selectWindowMachine(owned.map(id => ({ id, online: machines.isOnline(id), platform: machines.platformOf(id) })),
       standMachine, await this.deps.defaultId(user))
-    if (!id || !supportsWindowEnsure(machines.versionOf(id), machines.policyOf(id))) return null
+    if (!id || !['darwin', 'win32', 'linux'].includes(machines.platformOf(id) ?? '')
+      || !supportsWindowEnsure(machines.versionOf(id), machines.policyOf(id))) return null
     const existing = this.entries.get(id)
     if (existing) return existing.user === user && existing.status.status === 'preparing'
       ? { status: existing.status, completion: existing.completion } : null
