@@ -1,7 +1,7 @@
 ---
 title: "Make: браузер ассистента"
-updated: 2026-11-09
-checked: 2dfd7992
+updated: 2026-12-01
+checked: 533f8e70
 areas:
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
@@ -98,6 +98,18 @@ separate reference list/read tools derive the donor project and subproject from 
 saved conversation pair and never expose a donor write operation. Attachment bytes are not forwarded as ordinary runner
 attachments in Make turns. `makeBrowserSession` still verifies the linked chat's
 owner, Reader kind and required capability before exposing browser tools.
+
+### Stand window recovery
+
+The Make bridge implements standWindowStatus and closeStandWindow RPCs. Both
+validate the Make and Reader conversations for the caller; close also checks the
+current binding and ownership of the previous Reader before restoring it.
+Core passes persisted Make window intent as `window: { url }` in the authorized
+Playwright model target. Reader uses it to restore headed mode after a runner
+restart. This requires the paired Reader recovery implementation and runner
+status probes; existing ordinary Reader targets remain unchanged.
+Make's make_stand_window tool saves role changes and emits make.changed, allowing
+open panels to observe assistant transitions.
 
 ### Stand preview executor authentication
 

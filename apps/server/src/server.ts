@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { registerCoreOAuth } from "./auth/oauth.js"
 import { effectiveUser, enabledMcp, localApplication, registerDeploymentApplications } from './deploymentApplications.js'
 import { disabledMake, disabledImageStudio, disabledPlaywrightReader } from './disabledApplications.js'
@@ -1047,6 +1048,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     standPreview: (user, project, operation) => makeProjectAdapters.standPreview(user, project, operation),
     makeStand: (user, conversation, operation) => makeProjectAdapters.makeStand(user, conversation, operation),
     userStand: (user, operation) => userStands.userStand(user, operation),
+    standWindowStatus: async window => {
+      try {
+        const status = await browserRunner?.command(window.sessionId, { requestId: randomUUID(), incarnation: '', actor: 'assistant', command: { type: 'status' } })
+        return { ready: !!status && 'state' in status && status.state === 'ready' }
+      } catch { return { ready: false } }
+    },
+    closeStandWindow: async window => { await browserRunner?.stop(window.sessionId).catch(() => undefined) },
     openStandWindow: async (user, conversationId, standId, url, current) => {
       if (!await userHasCapability(db, user, 'playwright-reader.use'))
         throw Object.assign(new Error('playwright_reader_forbidden'), { statusCode: 403 })
@@ -1070,7 +1078,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       }
       if (!reader || !browserRunner)
         throw Object.assign(new Error('playwright_reader_unavailable'), { statusCode: 503 })
-      await browserRunner.start({ sessionId: reader.id, userKey: user, conversationKey: reader.id, window: { url } })
+      const started = await browserRunner.start({ sessionId: reader.id, userKey: user, conversationKey: reader.id, window: { url } })
+      if (started.state !== 'ready') throw Object.assign(new Error('browser_window_not_ready'), { statusCode: 503 })
       await db.chat.setConversationMakeBrowserSession(user, conversationId, reader.id)
       return {
         standId, url, sessionId: reader.id,
@@ -1766,6 +1775,20 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     previews: () => kanban.service.previews.list()
   })
   const playwrightReaderCore = createLocalPlaywrightReaderCore({
+    standWindow: async (userId, sessionId) => {
+      const conversations = await db.chat.listConversations(userId, { scope: 'make' })
+      for (const conversation of conversations) {
+        if (conversation.makeBrowserSessionId !== sessionId) continue
+        const url = `/api/make/${encodeURIComponent(conversation.id)}/stands`
+        const window = await makeRequests.run(userId, 'GET', url, async authorization => {
+          const response = await app.inject({ method: 'GET', url, headers: { authorization } })
+          if (response.statusCode !== 200) throw new Error('make_stand_window_closed: Call make_stand_window open; stand roles unavailable')
+          return (response.json() as { roles?: { window?: { sessionId: string; url: string } } }).roles?.window
+        })
+        if (window?.sessionId === sessionId) return { url: window.url }
+      }
+      return null
+    },
     db, issuePreviewRunKey: (...args) => readerCore.issuePreviewRunKey(...args),
     logBrowserShot: (...args) => readerCore.logBrowserShot(...args)
   })

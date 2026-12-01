@@ -111,6 +111,13 @@ export function createMakeCoreDispatcher(core: MakeCore) {
         if (typeof fn !== 'function') throw new RpcError(409, 'Project mode is unavailable on this Core')
         return userStandResultSchema.parse(await fn.call(core, parsed.data[0], parsed.data[1] as UserStandOperation))
       }
+      if (request.method === 'standWindowStatus' || request.method === 'closeStandWindow') {
+        const parsed = z.tuple([z.string().min(1), z.string().min(1), makeStandWindowSchema]).safeParse(request.args)
+        if (!parsed.success) throw new RpcError(400, 'Invalid stand window arguments')
+        const fn = (core as MakeCore & Partial<Record<'standWindowStatus' | 'closeStandWindow', (user: string, conversation: string, window: z.infer<typeof makeStandWindowSchema>) => Promise<unknown>>>)[request.method]
+        if (typeof fn !== 'function') throw new RpcError(503, 'stand_window_unavailable')
+        return await fn.call(core, ...parsed.data)
+      }
       if (request.method === 'openStandWindow') {
         const parsed = standWindowArgs.safeParse(request.args)
         if (!parsed.success) throw new RpcError(400, 'Invalid stand window arguments')
