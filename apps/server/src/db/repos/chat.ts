@@ -2407,4 +2407,11 @@ export class ChatRepo extends BaseRepo {
     const row = (await this.sql.get(`SELECT COUNT(*) AS n FROM conversation_workspaces WHERE storage_id = ?`, [storageId])) as { n: number | string } | undefined
     return Number(row?.n ?? 0)
   }
+
+  /** Moves git workspaces to another machine storage, rewriting paths under the old root. */
+  async moveWorkspacesStorage(fromId: string, toId: string, fromRoot: string, toRoot: string): Promise<void> {
+    await this.sql.run(`UPDATE conversation_workspaces SET storage_id = ?,
+       repository_path = CASE WHEN substr(repository_path, 1, ?) = ? THEN ? || substr(repository_path, ?) ELSE repository_path END
+       WHERE storage_id = ?`, [toId, fromRoot.length + 1, fromRoot + '/', toRoot, fromRoot.length + 1, fromId])
+  }
 }

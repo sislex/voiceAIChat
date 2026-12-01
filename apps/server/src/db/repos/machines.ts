@@ -120,6 +120,33 @@ export class MachinesRepo extends BaseRepo {
     return { deleted: true, usedBy }
   }
 
+  /**
+   * Re-points machine-domain references (project machines, chat storage bindings) from one
+   * storage of the user's machine to another, rewriting absolute paths under the old root.
+   * Returns both roots, or null when either storage is not the user's storage of that machine.
+   */
+  async moveMachineStorageUsers(userId: string, machineId: string, fromId: string, toId: string): Promise<{ fromRoot: string; toRoot: string } | null> {
+    const roots = (await this.sql.all(`SELECT s.id, s.root_path FROM machine_storages s JOIN agents a ON a.id = s.machine_id
+       WHERE s.machine_id = ? AND a.user_id = ? AND s.id IN (?, ?)`, [machineId, userId, fromId, toId])) as Array<{ id: string; root_path: string }>
+    const fromRoot = roots.find((row) => row.id === fromId)?.root_path
+    const toRoot = roots.find((row) => row.id === toId)?.root_path
+    if (!fromRoot || !toRoot || fromId === toId) return null
+    const rebase = (value: string): string => value === fromRoot ? toRoot : value.startsWith(fromRoot + '/') ? toRoot + value.slice(fromRoot.length) : value
+    await this.sql.transaction(async () => {
+      const rows = (await this.sql.all(`SELECT project_id, agent_id, path, repos_root, directories_json FROM project_machines WHERE storage_id = ?`, [fromId])) as Array<{ project_id: string; agent_id: string; path: string; repos_root: string; directories_json: string }>
+      for (const row of rows) {
+        const quoted = (root: string, tail: string): string => JSON.stringify(root + tail).slice(0, -1)
+        const directories = row.directories_json
+          .split(quoted(fromRoot, '/')).join(quoted(toRoot, '/'))
+          .split(JSON.stringify(fromRoot)).join(JSON.stringify(toRoot))
+        await this.sql.run(`UPDATE project_machines SET storage_id = ?, path = ?, repos_root = ?, directories_json = ? WHERE project_id = ? AND agent_id = ?`,
+          [toId, rebase(row.path), rebase(row.repos_root), directories, row.project_id, row.agent_id])
+      }
+      await this.sql.run(`UPDATE chat_storage_bindings SET storage_id = ? WHERE storage_id = ?`, [toId, fromId])
+    })
+    return { fromRoot, toRoot }
+  }
+
   async saveMachineStorage(userId: string, machineId: string, rootPath: string, formatVersion: number, preferredId?: string): Promise<MachineStorage> {
     if (!(await this.sql.get(`SELECT 1 FROM agents WHERE id = ? AND user_id = ?`, [machineId, userId]))) {
       throw new Error('Машина не найдена')

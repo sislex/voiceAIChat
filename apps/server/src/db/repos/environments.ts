@@ -120,4 +120,11 @@ export class EnvironmentsRepo extends BaseRepo {
     const row = (await this.sql.get(`SELECT COUNT(*) AS n FROM environments WHERE storage_id = ?`, [storageId])) as { n: number | string } | undefined
     return Number(row?.n ?? 0)
   }
+
+  /** Moves managed environments to another machine storage, rewriting checkout paths under the old root. */
+  async moveStorage(fromId: string, toId: string, fromRoot: string, toRoot: string): Promise<void> {
+    await this.sql.run(`UPDATE environments SET storage_id = ?,
+       checkout_path = CASE WHEN substr(checkout_path, 1, ?) = ? THEN ? || substr(checkout_path, ?) ELSE checkout_path END
+       WHERE storage_id = ?`, [toId, fromRoot.length + 1, fromRoot + '/', toRoot, fromRoot.length + 1, fromId])
+  }
 }

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: 0ef862227
+checked: 8fd22c416
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -933,7 +933,10 @@ marker. Первое хранилище помечается основным. �
 machine (files on the machine stay). It refuses with `409 storage_in_use` and
 `usedBy` (`projects`, `chats`, `workspaces`, `environments`) while anything still
 references the storage, so a stale record (for example a deleted home directory)
-can be cleaned without unbinding a project.
+can be cleaned without unbinding a project. With `?moveTo=<storageId>` (another storage of
+the same machine) the route first re-points project machines, chat bindings, conversation
+workspaces and environments to that storage, rebasing absolute paths under the old root,
+and then deletes the record.
 
 ### Каталог ChatAI по умолчанию (`agents/defaultStorage.ts`)
 
