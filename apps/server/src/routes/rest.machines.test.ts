@@ -190,6 +190,26 @@ describe('REST: хранилище машины', () => {
     expect((await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${stale.id}` })).statusCode).toBe(404)
   })
 
+  it('moves every user of a stale storage to another storage and deletes it', async () => {
+    const machine = await db.machines.createAgent(U, 'Мак')
+    await connectFs(machine.id)
+    const stale = (await inj({ method: 'POST', url: `/api/agents/${machine.id}/storages`, payload: { rootPath: '/Users/old/ChatAI' } })).json()
+    const target = (await inj({ method: 'POST', url: `/api/agents/${machine.id}/storages`, payload: { rootPath: '/Users/me/ChatAI' } })).json()
+    const project = await db.projects.createProject(U, { name: 'ChatAI', gitUrl: 'https://example.com/repo.git' })
+    await db.machines.linkMachine(U, project.id, machine.id, stale.id)
+    const conv = await db.chat.createConversation(U, 'C')
+    await db.chat.setConversationProject(U, conv.id, project.id)
+    expect((await inj({ method: 'PUT', url: `/api/conversations/${conv.id}/storage`, payload: { machineId: machine.id, storageId: stale.id } })).statusCode).toBe(200)
+    expect((await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${stale.id}?moveTo=missing` })).statusCode).toBe(404)
+    const moved = await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${stale.id}?moveTo=${target.id}` })
+    expect(moved.statusCode).toBe(200)
+    expect((await db.machines.listMachineStorages(U, machine.id)).map((s) => s.id)).toEqual([target.id])
+    const link = await db.machines.getProjectMachine(project.id, machine.id)
+    expect(link?.storageId).toBe(target.id)
+    expect(link?.path.startsWith('/Users/me/ChatAI/')).toBe(true)
+    expect(JSON.stringify(link?.directories)).not.toContain('/Users/old/ChatAI')
+  })
+
   it('copy-to копирует файл на другую машину: в указанный каталог или в ChatAI/incoming цели', async () => {
     const source = await db.machines.createAgent(U, 'Мак')
     const target = await db.machines.createAgent(U, 'Прод')
