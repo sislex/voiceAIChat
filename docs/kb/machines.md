@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-19
-checked: 5ab41b195
+updated: 2026-12-01
+checked: 0ef862227
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -928,6 +928,12 @@ id и версией marker, `read-only` — marker читается, но ко�
 marker. Первое хранилище помечается основным. Проверка выполняется при загрузке списка
 машин и вручную действием «Повторить проверку»; write-probe сервер удаляет после
 успешной проверки.
+
+`DELETE /api/agents/:id/storages/:storageId` removes a storage record of the owner's
+machine (files on the machine stay). It refuses with `409 storage_in_use` and
+`usedBy` (`projects`, `chats`, `workspaces`, `environments`) while anything still
+references the storage, so a stale record (for example a deleted home directory)
+can be cleaned without unbinding a project.
 
 ### Каталог ChatAI по умолчанию (`agents/defaultStorage.ts`)
 
