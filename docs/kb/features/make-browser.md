@@ -1,7 +1,10 @@
 ---
 title: "Make: браузер ассистента"
+aliases:
+  - headed-windows-on-the-users-machine
+  - browserWindow.ensure
 updated: 2026-12-01
-checked: bcf33d616
+checked: d09aad7a
 areas:
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
@@ -97,6 +100,8 @@ embedded browser target, so Core issues the Reader conversation token and uses
 `previewSurface: 'chromium'`. An explicit `stand_roles` test change clears the
 window role and returns subsequent turns to the embedded Make preview.
 
+<a id="headed-windows-on-the-users-machine"></a>
+
 ### Headed windows on the user's machine
 
 A hosted server runner has no display (`browser_windows_disabled`). When one of the
@@ -113,7 +118,11 @@ keep one runner URL. The Make stand header starts the window with `POST /api/bro
 popup; Make remembers `browser_windows_disabled` for 10 minutes only.
 
 Core's `WindowPreparation` asks agents >= 0.26.0 for `browserWindow.ensure`
-when discovery finds no healthy runner. The release is configured centrally with
+when discovery finds no healthy runner. `AgentRegistry` sends the correlated
+`{t:'browserWindow.ensure', requestId, version, url}` command and accepts
+`browserWindow.status` progress only from that request's machine; install phases,
+ready/error, disconnect and the ten-minute timeout feed the same preparation state.
+The release is configured centrally with
 `VC_BROWSER_WINDOW_RUNNER_VERSION` and `VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL`;
 without both values Core keeps the legacy Reader path. The agent owns installation,
 Chrome for Testing and supervision; Core does not install through shell commands.

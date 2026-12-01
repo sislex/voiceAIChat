@@ -1,7 +1,7 @@
 ---
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 updated: 2026-12-01
-checked: bcf33d616
+checked: d09aad7a
 areas:
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts

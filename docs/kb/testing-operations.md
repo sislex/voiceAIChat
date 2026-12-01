@@ -1,9 +1,10 @@
 ---
 updated: 2026-12-01
-checked: bcf33d616
+checked: d09aad7a
 title: Разработка, тестирование, диагностика и эксплуатация
 areas:
   - scripts
+  - .npmrc
   - apps/server/vitest.config.ts
   - apps/server/src/server.test.ts
   - apps/server/src/playwrightReaderBridge
@@ -15,6 +16,10 @@ areas:
 ---
 
 # Разработка, тестирование, диагностика и эксплуатация
+
+## npm network retries
+
+The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed downloads up to five times, with retry delays bounded from 2 to 30 seconds. The canonical values are maintained in `.npmrc`; Docker or workflow-specific retry loops are separate from this npm client policy.
 
 ## Browser window preparation checks
 

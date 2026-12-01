@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: bcf33d616
+checked: d09aad7a
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts

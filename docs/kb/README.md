@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1566. Последние:
+Всего записей: 1567. Последние:
 
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md) — release-train-b5384519-0253-472a-afcc-807115300364
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-1f0e6139-d294-4398-8008-cddbe838ae5a.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-1f0e6139-d294-4398-8008-cddbe838ae5a.md) — release-train-1f0e6139-d294-4398-8008-cddbe838ae5a
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-delete-machine-storage.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-delete-machine-storage.md) — delete-machine-storage
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-preparation.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-preparation.md) — browser-window-preparation
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-reconciliation.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-reconciliation.md) — browser-window-kb-reconciliation
+- [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-gaps.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-gaps.md) — browser-window-kb-gaps
 - [2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-release-train-8bd1a198-43c0-4846-9525-7bc7eaf259db.md](log/2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-release-train-8bd1a198-43c0-4846-9525-7bc7eaf259db.md) — release-train-8bd1a198-43c0-4846-9525-7bc7eaf259db
 - [2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-machine-window-runner.md](log/2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-machine-window-runner.md) — machine-window-runner
 - [2026-11-28-alexeys-macbook-air-tailae39a6-ts-net-release-train-6e5bc18d-9f24-4097-b957-8d65a0265bda.md](log/2026-11-28-alexeys-macbook-air-tailae39a6-ts-net-release-train-6e5bc18d-9f24-4097-b957-8d65a0265bda.md) — release-train-6e5bc18d-9f24-4097-b957-8d65a0265bda
 - [2026-11-28-alexeys-macbook-air-tailae39a6-ts-net-release-train-39ead8f0-85fb-470f-ab02-abc8bce400cc.md](log/2026-11-28-alexeys-macbook-air-tailae39a6-ts-net-release-train-39ead8f0-85fb-470f-ab02-abc8bce400cc.md) — release-train-39ead8f0-85fb-470f-ab02-abc8bce400cc
-- [2026-11-26-alexeys-macbook-air-tailae39a6-ts-net-release-train-490da406-8410-4a21-8870-dd5e779a1d1e.md](log/2026-11-26-alexeys-macbook-air-tailae39a6-ts-net-release-train-490da406-8410-4a21-8870-dd5e779a1d1e.md) — release-train-490da406-8410-4a21-8870-dd5e779a1d1e
 
 ## Исторические планы
 
