@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1569. Последние:
+Всего записей: 1570. Последние:
 
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md) — release-train-b5384519-0253-472a-afcc-807115300364
+- [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-4a7035ad-f2ac-469c-9922-a714aee2b5e9.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-4a7035ad-f2ac-469c-9922-a714aee2b5e9.md) — release-train-4a7035ad-f2ac-469c-9922-a714aee2b5e9
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-1f0e6139-d294-4398-8008-cddbe838ae5a.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-1f0e6139-d294-4398-8008-cddbe838ae5a.md) — release-train-1f0e6139-d294-4398-8008-cddbe838ae5a
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-make-window-merge-reconciliation.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-make-window-merge-reconciliation.md) — make-window-merge-reconciliation
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-make-stand-window-recovery.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-make-stand-window-recovery.md) — make-stand-window-recovery
@@ -76,7 +77,6 @@
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-reconciliation.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-reconciliation.md) — browser-window-kb-reconciliation
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-gaps.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-browser-window-kb-gaps.md) — browser-window-kb-gaps
 - [2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-release-train-8bd1a198-43c0-4846-9525-7bc7eaf259db.md](log/2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-release-train-8bd1a198-43c0-4846-9525-7bc7eaf259db.md) — release-train-8bd1a198-43c0-4846-9525-7bc7eaf259db
-- [2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-machine-window-runner.md](log/2026-11-30-alexeys-macbook-air-tailae39a6-ts-net-machine-window-runner.md) — machine-window-runner
 
 ## Исторические планы
 
