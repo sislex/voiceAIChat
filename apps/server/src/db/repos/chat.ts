@@ -2410,8 +2410,12 @@ export class ChatRepo extends BaseRepo {
 
   /** Moves git workspaces to another machine storage, rewriting paths under the old root. */
   async moveWorkspacesStorage(fromId: string, toId: string, fromRoot: string, toRoot: string): Promise<void> {
-    await this.sql.run(`UPDATE conversation_workspaces SET storage_id = ?,
-       repository_path = CASE WHEN substr(repository_path, 1, ?) = ? THEN ? || substr(repository_path, ?) ELSE repository_path END
-       WHERE storage_id = ?`, [toId, fromRoot.length + 1, fromRoot + '/', toRoot, fromRoot.length + 1, fromId])
+    // Paths are rebased in code: Postgres has no substr(text, bigint) for bound integers.
+    const rows = (await this.sql.all(`SELECT conversation_id, repository_path AS path FROM conversation_workspaces WHERE storage_id = ?`, [fromId])) as Array<{ conversation_id: string; path: string }>
+    for (const row of rows) {
+      const path = row.path.startsWith(fromRoot + '/') ? toRoot + row.path.slice(fromRoot.length) : row.path
+      await this.sql.run(`UPDATE conversation_workspaces SET storage_id = ?, repository_path = ? WHERE conversation_id = ?`, [toId, path, row.conversation_id])
+    }
   }
+
 }

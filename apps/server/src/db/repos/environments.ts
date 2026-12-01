@@ -123,8 +123,12 @@ export class EnvironmentsRepo extends BaseRepo {
 
   /** Moves managed environments to another machine storage, rewriting checkout paths under the old root. */
   async moveStorage(fromId: string, toId: string, fromRoot: string, toRoot: string): Promise<void> {
-    await this.sql.run(`UPDATE environments SET storage_id = ?,
-       checkout_path = CASE WHEN substr(checkout_path, 1, ?) = ? THEN ? || substr(checkout_path, ?) ELSE checkout_path END
-       WHERE storage_id = ?`, [toId, fromRoot.length + 1, fromRoot + '/', toRoot, fromRoot.length + 1, fromId])
+    // Paths are rebased in code: Postgres has no substr(text, bigint) for bound integers.
+    const rows = (await this.sql.all(`SELECT project_id, id, checkout_path AS path FROM environments WHERE storage_id = ?`, [fromId])) as Array<{ project_id: string; id: string; path: string }>
+    for (const row of rows) {
+      const path = row.path.startsWith(fromRoot + '/') ? toRoot + row.path.slice(fromRoot.length) : row.path
+      await this.sql.run(`UPDATE environments SET storage_id = ?, checkout_path = ? WHERE project_id = ? AND id = ?`, [toId, path, row.project_id, row.id])
+    }
   }
+
 }

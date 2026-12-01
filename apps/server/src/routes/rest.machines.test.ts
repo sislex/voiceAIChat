@@ -200,6 +200,10 @@ describe('REST: хранилище машины', () => {
     const conv = await db.chat.createConversation(U, 'C')
     await db.chat.setConversationProject(U, conv.id, project.id)
     expect((await inj({ method: 'PUT', url: `/api/conversations/${conv.id}/storage`, payload: { machineId: machine.id, storageId: stale.id } })).statusCode).toBe(200)
+    const other = await db.chat.createConversation(U, 'W')
+    await db.chat.setConversationProject(U, other.id, project.id)
+    await db.chat.saveConversationWorkspace({ conversationId: other.id, projectId: project.id, machineId: machine.id, storageId: stale.id,
+      mode: 'chat_workspace', baseSha: 'a'.repeat(40), branch: 'make/w', repositoryPath: '/Users/old/ChatAI/projects/p/w', state: 'ready' })
     expect((await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${stale.id}?moveTo=missing` })).statusCode).toBe(404)
     const moved = await inj({ method: 'DELETE', url: `/api/agents/${machine.id}/storages/${stale.id}?moveTo=${target.id}` })
     expect(moved.statusCode).toBe(200)
@@ -208,6 +212,7 @@ describe('REST: хранилище машины', () => {
     expect(link?.storageId).toBe(target.id)
     expect(link?.path.startsWith('/Users/me/ChatAI/')).toBe(true)
     expect(JSON.stringify(link?.directories)).not.toContain('/Users/old/ChatAI')
+    expect((await db.chat.getConversationWorkspace(other.id))?.path).toBe('/Users/me/ChatAI/projects/p/w')
   })
 
   it('copy-to копирует файл на другую машину: в указанный каталог или в ChatAI/incoming цели', async () => {
