@@ -15,7 +15,7 @@
     "component-contract.json"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit --preserveSymlinks false -p tsconfig.json",
     "test": "vitest run --silent",
     "start": "node --import tsx src/node/main.ts"
   },

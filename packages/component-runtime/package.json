@@ -13,7 +13,7 @@
     "src"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit --preserveSymlinks false -p tsconfig.json",
     "test": "vitest run --silent"
   },
   "peerDependencies": {
