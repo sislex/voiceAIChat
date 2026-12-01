@@ -114,4 +114,10 @@ export class EnvironmentsRepo extends BaseRepo {
     const row = await this.sql.get(`SELECT * FROM environment_operations WHERE project_id = ? AND environment_id = ? AND ${active}`, [projectId, environmentId]) as OperationRow | undefined
     return row ? operation(row) : null
   }
+
+  /** Number of managed environments placed in the machine storage. */
+  async countInStorage(storageId: string): Promise<number> {
+    const row = (await this.sql.get(`SELECT COUNT(*) AS n FROM environments WHERE storage_id = ?`, [storageId])) as { n: number | string } | undefined
+    return Number(row?.n ?? 0)
+  }
 }
