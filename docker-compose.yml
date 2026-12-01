@@ -157,6 +157,8 @@ services:
       # 501, а панель показывает «изолированный Chromium недоступен».
       VC_BROWSER_RUNNER_URL: ${VC_BROWSER_RUNNER_URL:-http://browser-runner:8792}
       VC_BROWSER_RUNNER_TOKEN: ${VC_BROWSER_RUNNER_TOKEN:-voicechat-browser-local-token}
+      VC_BROWSER_WINDOW_RUNNER_VERSION: ${VC_BROWSER_WINDOW_RUNNER_VERSION:-}
+      VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL: ${VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL:-}
       # Host-side deploy API доступен только через примонтированный Unix-сокет.
       VC_DEPLOY_API_SOCKET: /run/voicechat/deploy-api.sock
       # Адрес, по которому MCP-эндпоинты сервера (remote-bash, kb, ci-commands)
