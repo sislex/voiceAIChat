@@ -294,7 +294,11 @@ export async function registerAgentRoutes(
   })
 
   app.delete<{ Params: { id: string; storageId: string } }>('/api/agents/:id/storages/:storageId', async (req, reply) => {
-    const result = await db.machines.deleteUnusedMachineStorage(uid(req), req.params.id, req.params.storageId)
+    const otherUsers = [
+      ...(await db.chat.countWorkspacesInStorage(req.params.storageId) ? ['workspaces'] : []),
+      ...(await db.environments.countInStorage(req.params.storageId) ? ['environments'] : [])
+    ]
+    const result = await db.machines.deleteUnusedMachineStorage(uid(req), req.params.id, req.params.storageId, otherUsers)
     if (!result) return reply.code(404).send({ error: 'not found' })
     if (!result.deleted) return reply.code(409).send({ error: 'storage_in_use', usedBy: result.usedBy })
     return { ok: true }

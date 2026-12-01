@@ -99,19 +99,18 @@ export class MachinesRepo extends BaseRepo {
 
   /**
    * Removes a storage record of the user's machine when nothing uses it. Files on the
-   * machine are untouched. Returns the users of the storage instead of deleting it.
+   * machine are untouched. `otherUsers` lists references owned by other domains
+   * (chat workspaces, environments), checked by the caller.
    */
-  async deleteUnusedMachineStorage(userId: string, machineId: string, storageId: string): Promise<{ deleted: boolean; usedBy: string[] } | null> {
+  async deleteUnusedMachineStorage(userId: string, machineId: string, storageId: string, otherUsers: string[] = []): Promise<{ deleted: boolean; usedBy: string[] } | null> {
     const owned = await this.sql.get(`SELECT s.id FROM machine_storages s JOIN agents a ON a.id = s.machine_id
        WHERE s.id = ? AND s.machine_id = ? AND a.user_id = ?`, [storageId, machineId, userId])
     if (!owned) return null
     const usage: Array<[string, string]> = [
       ['projects', `SELECT COUNT(*) AS n FROM project_machines WHERE storage_id = ?`],
-      ['chats', `SELECT COUNT(*) AS n FROM chat_storage_bindings WHERE storage_id = ?`],
-      ['workspaces', `SELECT COUNT(*) AS n FROM conversation_workspaces WHERE storage_id = ?`],
-      ['environments', `SELECT COUNT(*) AS n FROM environments WHERE storage_id = ?`]
+      ['chats', `SELECT COUNT(*) AS n FROM chat_storage_bindings WHERE storage_id = ?`]
     ]
-    const usedBy: string[] = []
+    const usedBy: string[] = [...otherUsers]
     for (const [name, query] of usage) {
       const row = (await this.sql.get(query, [storageId])) as { n: number | string } | undefined
       if (Number(row?.n ?? 0) > 0) usedBy.push(name)

@@ -2401,4 +2401,10 @@ export class ChatRepo extends BaseRepo {
   async clearConversationWorkspacesOfMachine(machineId: string): Promise<void> {
     await this.sql.run(`DELETE FROM conversation_workspaces WHERE machine_id = ?`, [machineId])
   }
+
+  /** Number of git workspaces placed in the machine storage. */
+  async countWorkspacesInStorage(storageId: string): Promise<number> {
+    const row = (await this.sql.get(`SELECT COUNT(*) AS n FROM conversation_workspaces WHERE storage_id = ?`, [storageId])) as { n: number | string } | undefined
+    return Number(row?.n ?? 0)
+  }
 }
