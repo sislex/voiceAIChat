@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-21
-checked: 80d927c1d
+updated: 2026-12-01
+checked: bcf33d616
 title: Разработка, тестирование, диагностика и эксплуатация
 areas:
   - scripts
@@ -15,6 +15,10 @@ areas:
 ---
 
 # Разработка, тестирование, диагностика и эксплуатация
+
+## Browser window preparation checks
+
+Focused regression files are `apps/server/src/makeBridge/windowPreparation.test.ts` (selection, deduplication and terminal fallback), `agents/browserWindowProtocol.test.ts` under the same server source root (validation, correlation and disconnect), `makeBridge/machineWindowRunner.test.ts` (health/relay), `playwrightReaderBridge/remote.integration.test.ts` (202, polling, owner isolation and automatic start), and `infra.caddy.test.ts` (both Caddy hosts and Compose release settings). `packages/shared/src/protocol.test.ts` checks the transport registry. These tests use injected agent/runner behavior; they do not prove a real Chrome installation on an unprepared desktop.
 
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`

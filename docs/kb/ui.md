@@ -1,7 +1,7 @@
 ---
 title: Интерфейс: React, store, remote-мосты и голосовой UX
-updated: 2026-11-17
-checked: 6850d93b1
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts
@@ -28,8 +28,9 @@ areas:
 `dev-stand-local.mjs` passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
 for the portable model API configuration. The owner renders the warning about
 disabled Make/KB/Kanban MCP and spending from the token owner's balance.
-Core enforces tool suppression through `chatModelApi`; this change publishes no
-new UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
+Core enforces tool suppression when model API transit is unavailable or
+`chatTextOnly` is enabled. With available transit and text-only disabled, the
+consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
 
 ## Current Core consumer contracts
 

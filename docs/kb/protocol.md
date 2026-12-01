@@ -1,7 +1,7 @@
 ---
 title: Контракт клиент↔сервер (REST, WS, мосты)
-updated: 2026-11-18
-checked: e9d5ca5b1
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
@@ -24,6 +24,10 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## Browser window preparation
+
+`POST /api/browser/:id/start {window}` may return HTTP 202 with `BrowserWindowPreparing`: `status`, `machineId`, `machineName`, `phase`, and `percent`. `REST.browserWindowStatus(machineId)` encodes the machine id for authenticated GET `/api/browser/window-status`; foreign machines return 404 and owned machines without preparation return `idle`. `BrowserWindowStatusFrame` is server-to-client only and is registered in `ServerMessage` and `SERVER_MESSAGE_TYPES`. These credential-free types live in `packages/shared/src/browserWindow.ts`. See [state transitions and fallback](features/make-browser.md#headed-windows-on-the-users-machine).
 
 ## Model runner API
 

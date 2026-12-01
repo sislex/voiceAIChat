@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-22
-checked: 465026819
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,10 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## Headed browser window orchestration
+
+`buildServer` creates `WindowPreparation` with owned-machine lookup, `defaultAgentId`, configured runner release and user-frame publishing. The REST intercept returns 202 and queues one opening per user/session; a newer start or DELETE cancels that pending opening. Ready rechecks ownership, capability and runner health before upstream start. The status route verifies machine ownership. Embedded Reader uses a preHandler and remote Reader uses the proxy intercept. The Make RPC uses the same preparation but awaits it before binding its Reader. See [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
 
 ## Consuming models from another Core
 
@@ -26,7 +30,9 @@ This differs from the paid local Chat queue pause described below.
 `loadConfig` reads `VC_CHAT_MODEL_API=true` into `chatModelApi`. `buildServer`
 passes it to turn assembly and skips local ChatAccounting initialization when
 it is enabled, even with a Billing transport. Turn assembly disables workspace
-tools. The upstream Core remains responsible for admission and settlement.
+tools if tool transit is unavailable or `chatTextOnly` is enabled. Available transit
+with text-only disabled retains the consumer's own workspace tools. The upstream
+Core remains responsible for admission and settlement.
 See [consumer configuration](llm.md#local-stand-consumer-mode).
 
 ## Model API registration

@@ -1,12 +1,16 @@
 ---
-updated: 2026-11-17
-checked: 6850d93b1
+updated: 2026-12-01
+checked: bcf33d616
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Browser window preparation types
+
+`browserWindow.ts`, exported by `index.ts`, defines `BrowserWindowPreparing`, `BrowserWindowStatus`, `BrowserWindowStatusResponse` and `BrowserWindowStatusFrame`. Preparing phases are download/dependencies/browser/starting; terminal states are ready/error. The GET response additionally permits idle. `protocol.ts` owns `REST.browserWindowStatus` and the server-frame registration. See [the transport contract](protocol.md#browser-window-preparation).
 
 ## Public model API prefix
 

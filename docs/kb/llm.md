@@ -2,8 +2,8 @@
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
-updated: 2026-11-22
-checked: b583320e0
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
@@ -39,8 +39,9 @@ areas:
 ## Local stand consumer mode
 
 With `VC_CHAT_MODEL_API=true`, `server.ts` skips local ChatAccounting even when
-Billing is configured, and `turns.ts` disables workspace context/tools regardless
-of the conversation's assistant mode. The upstream Core admits and settles the
+Billing is configured. `turns.ts` disables workspace context/tools when the
+consumer's tool transit is unavailable or `chatTextOnly` is enabled; otherwise
+its own workspace tool policy still applies. The upstream Core admits and settles the
 request against the API token owner. `scripts/stand.mjs` sets this flag together
 with `VC_CHAT_TEXT_ONLY=true` and `VC_CHAT_REQUIRE_BILLING=false` when the
 `SISLEXA_MODEL_API_URL`/`SISLEXA_MODEL_API_TOKEN` pair is configured. Setting only
@@ -78,9 +79,11 @@ cancellation.
 
 `routes/modelRunner.ts` selects the authenticated login's CLI profile and
 Identity tenant; request `userId`, accounting context, cwd, permission overrides
-and all caller MCP URLs are discarded. An allowlist forwards prompt, model,
-session ID and reasoning preferences. Every request enforces `textOnly` and
-`executionDisabled`; caller tools and attachments are not forwarded in v1.
+and direct caller MCP URLs are discarded. An allowlist forwards prompt, model,
+session ID and reasoning preferences. Without an authorized transit, the request
+enforces `textOnly` and `executionDisabled`. With transit, declared placeholders
+are replaced by per-run provider relay URLs for the application's own tools;
+see the tool-transit section below.
 The catalog applies the same user/deployment model restrictions and engine role
 rules as chat, without exposing engine URLs or credentials.
 
@@ -131,7 +134,7 @@ not forwarded to the caller.
 The calling Core (`VC_CHAT_MODEL_API=true`) does not wait for that run. On Stop it forgets the conversation's
 provider thread, so the next message starts at once on a fresh thread whose prompt is rebuilt from the saved
 history (the stopped part included). The stopped answer is saved with `meta.interrupted`, `meta.stopped` and
-`meta.costPending` (the cost is settled later by the model API owner and is not copied back into the message).
+`meta.costPending`; the model API owner settles the cost later and Core reconciles the message through the polling described below.
 A model API answer often arrives in one piece at the end, so Stop usually comes before any text: the stopped
 answer is then saved with an empty text (for its note) and is left out of the rebuilt prompt.
 `GET /api/model-runner/v1/run/:id` (same token sid) reports a run as `running`, `settling` (stopped, still
@@ -166,7 +169,7 @@ uses the legacy combined prompt.
 
 #### Make on a model API stand: files as text
 
-A model API run has no tools, so a Make conversation of a stand with `VC_CHAT_MODEL_API=true` carries project
+A tool-free model API run carries Make project
 files as text (`apps/server/src/makeTextFiles.ts`). Before the turn Core itself calls the Make MCP endpoint
 (`make_list_files`, `make_read_file`; stateless JSON-RPC `tools/call` with the same `k`/`conv`/`turn`/`note`
 address a model would get) and appends the protocol and the current text files (60 KB per file, 150 KB in

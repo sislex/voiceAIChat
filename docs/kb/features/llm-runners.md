@@ -2,8 +2,8 @@
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
-updated: 2026-11-17
-checked: eea57dc6a
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - apps/server/src/llm
   - apps/server/src/config.ts
@@ -76,7 +76,9 @@ and the token from its model API pair; see [stand setup](../deploy.md#стенд
 A second Core can use another Core's `/api/model-runner` URL with a user API
 token through the existing RemoteLlmClient. The public adapter preserves raw
 runner frames while deriving the user and tenant from authentication, performing
-Billing admission, and forcing tool-free execution. It exposes no runner
+Billing admission, and defaulting to tool-free execution. An explicitly enabled
+provider transit with a per-token grant can relay the application's declared MCP
+endpoints; it grants no access to the provider's own tools. It exposes no runner
 filesystem, administration or receipt endpoint. The health response deliberately
 does not advertise the private accounting protocol. See
 [API models](../llm.md#api-моделей).

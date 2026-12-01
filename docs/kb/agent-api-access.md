@@ -1,7 +1,7 @@
 ---
 title: External agent access through API tokens
-updated: 2026-11-14
-checked: f30e2a6c0
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - packages/shared/src/protocol.ts
   - apps/server/src/routes/rest.apiTokens.test.ts
@@ -37,7 +37,9 @@ headers cannot change this selection. The body cannot select the billed user or
 CLI profile. The private runner credential never leaves Core.
 
 See [API models transport and accounting](llm.md#api-моделей) for endpoints,
-limits, HTTP errors and the no-tools v1 policy. Full-token transport is covered
+limits, HTTP errors and the default tool-free policy. An opt-in provider transit
+and per-token grant can relay the application's own MCP tools; it does not grant
+access to the provider's machines or bypass the token's REST scope. Full-token transport is covered
 against the pinned Identity package; models metadata is covered by a simulated
 Identity response/session until its issuing release is installed.
 

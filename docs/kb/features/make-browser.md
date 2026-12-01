@@ -1,7 +1,7 @@
 ---
 title: "Make: браузер ассистента"
 updated: 2026-12-01
-checked: 777cfd698
+checked: bcf33d616
 areas:
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
@@ -55,9 +55,10 @@ the completed blocks through Make. An explicit Plan request forbids writes.
 This text path does not give the model browser, shell or Make MCP tools.
 
 The Make browser/tool assembly described below requires effective workspace
-mode. `VC_CHAT_MODEL_API=true` disables that mode even for a Make conversation;
-the model request omits Make MCP, browser/remote tools and `toolOnly`. This does
-not change the stored browser binding or its HTTP management contract.
+mode. With `VC_CHAT_MODEL_API=true`, Core disables it when tool transit is unavailable
+or `VC_CHAT_TEXT_ONLY=true`; then the request omits Make MCP, browser/remote tools
+and `toolOnly`. Authorized tool transit can preserve the consumer's own workspace
+tools. This does not change the stored browser binding or its HTTP management contract.
 
 ## Scoped Make execution
 

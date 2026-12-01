@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
-updated: 2026-11-17
-checked: 6850d93b1
+updated: 2026-12-01
+checked: bcf33d616
 
 areas:
   - packages/shared/src/projects.ts
@@ -31,8 +31,10 @@ Queue restoration includes every conversation with queued or failed turns throug
 Prompt separation is confined to tool-free turns; project/task context and Kanban
 tool authority remain governed by effective workspace mode.
 
-`VC_CHAT_MODEL_API=true` disables workspace context assembly in `turns.ts`,
-including project/task context and Kanban MCP even for saved Workspace mode.
+A model API consumer disables workspace context assembly in `turns.ts` when
+transit is unavailable or `chatTextOnly` is enabled, including project/task context
+and Kanban MCP. Available transit with text-only disabled preserves the consumer's
+own workspace policy.
 Project bindings and board APIs remain stored and available independently.
 See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
 

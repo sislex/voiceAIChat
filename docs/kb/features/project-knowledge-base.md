@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-14
-checked: 2267228d
+updated: 2026-12-01
+checked: bcf33d616
 id: project-knowledge-base
 title: База знаний проекта
 kind: feature
@@ -190,6 +190,12 @@ from `/etc/voicechat/production.env`; `docker-compose.yml` passes it to the `voi
 (before 0.1.413 only the `kanban` service received it, so private modules such as Make failed).
 
 ## Implementation ownership and freshness
+
+`buildKbAutoContext` forces `KbView.lexicalOnly=true` before retrieval so automatic
+injection does not wait for an LLM reranker. `ScopedKnowledgeBase` propagates this
+view to the base service and skips its fusion reranker; the file service also
+omits its reranker. Explicit search keeps reranking unless lexical-only was
+requested. This changes latency and ranking for automatic context, not visibility.
 
 The effective conversation configuration can disable search, document and
 topics individually. `KbToolEntry.disabledTools` is enforced by

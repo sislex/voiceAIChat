@@ -2,8 +2,8 @@
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
-updated: 2026-11-17
-checked: 6850d93b1
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - apps/server/src/kb/usage.ts
   - apps/server/src/kb/kbMcp.ts
@@ -78,12 +78,17 @@ related:
 
 ## Model API stand restriction
 
-With `VC_CHAT_MODEL_API=true`, `turns.ts` forces workspace mode off and effective
-KB mode to `off`. Model turns receive neither automatic KB context nor KB MCP,
-regardless of the saved conversation mode. This does not remove stored usage
-reports or change the KB HTTP API.
+For a model API consumer, `turns.ts` suppresses workspace mode and KB when
+`modelApiTools()` is unavailable or `chatTextOnly` is enabled. With an available
+tool transit and text-only disabled, the application's own Workspace/Make turns
+can retain their KB context and tools under the ordinary context policy. Stored
+usage reports and the KB HTTP API are independent of this turn-level decision.
 
 ## Current implementation map
+
+Automatic context uses lexical-only retrieval in `packages/knowledge/src/autoContext.ts`;
+explicit tool search can still invoke the reranker. Usage accounting remains tied
+to delivered sections and injected text, not the presence of a reranker call.
 
 Auto-context, task-query parsing, the turn-token broker and read-only MCP tool
 definitions now live in `packages/knowledge/src`; Core's `kb/autoContext.ts` and

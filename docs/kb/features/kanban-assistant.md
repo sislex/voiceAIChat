@@ -1,7 +1,7 @@
 ---
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
-updated: 2026-11-17
-checked: 6850d93b1
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - packages/shared/src/widgetAssistant.ts
   - packages/shared/src/kanbanSimilarity.ts
@@ -30,10 +30,11 @@ Chat: `resumeQueues` unions the chat list with `listTurnQueueConversationIds`.
 The model API stand restriction below still applies; splitting text-only instructions
 into `systemPrompt` does not enable Kanban MCP or widget authority.
 
-When `VC_CHAT_MODEL_API=true`, turn assembly disables workspace mode even for a
-Workspace or Make conversation. It does not attach Kanban MCP or widget context
-to the model request. The ordinary Kanban HTTP proxy and board contracts are
-unchanged; this restriction concerns the stand's model turns.
+A model API consumer suppresses workspace mode when tool transit is unavailable
+or `chatTextOnly` is enabled; those turns attach neither Kanban MCP nor widget
+context. With available transit and text-only disabled, ordinary workspace policy
+allows the application's own tools. The Kanban HTTP proxy and board contracts
+remain independent of this turn-level restriction.
 
 ## Current Core boundary
 

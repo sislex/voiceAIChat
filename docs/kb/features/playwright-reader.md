@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-11-13
-checked: 059901fdf
+updated: 2026-12-01
+checked: bcf33d616
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -13,6 +13,10 @@ areas:
 ---
 
 # Playwright Reader и browser-runner
+
+## Core-managed headed windows
+
+Core intercepts headed REST starts in both embedded and remote Reader modes. When no healthy user-machine runner exists, supported agents receive ensure and REST responds 202; after ready Core discovers the announcement again and starts upstream to that machine. Reader's configured server runner URL stays unchanged. `remote.integration.test.ts` checks preparing/ready, foreign-owner polling rejection, automatic opening and a subsequent ordinary start across the three Reader/Web Reader mode combinations. See [Make browser](make-browser.md#headed-windows-on-the-users-machine).
 
 ## Development preview evidence
 

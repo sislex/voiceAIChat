@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: 8fd22c416
+checked: bcf33d616
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -27,6 +27,10 @@ areas:
 ---
 
 # Машины: компаньон-агент, политика, PTY, проводник
+
+## Browser window ensure transport
+
+`AgentRegistry.ensureBrowserWindow` sends `{t:'browserWindow.ensure', requestId, version, url}` to agents >= 0.26.0 unless `browserWindows` is `off`. It accepts validated `browserWindow.status` only for the matching request and agent. Ready/error settles the promise; timeout is ten minutes, and disconnect settles pending requests with `machine_disconnected`. `MachinesService` exposes the operation and subscription; the separate machines process forwards progress as `kind:'browserWindow'`, and `HttpMachines` mirrors it. Core's owner-scoped preparation and selection are documented in [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
 
 ## Model API stand execution
 

@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-19
-checked: dd013f623
+updated: 2026-12-01
+checked: bcf33d616
 title: Архитектура: кто с кем разговаривает
 areas:
   - packages/file-storage
@@ -19,6 +19,10 @@ areas:
 
 # Архитектура: кто с кем разговаривает
 
+## User-machine browser windows
+
+Core owns headed-window preparation and relay routing; the Agent owns runner installation and supervision. `server.ts` composes `WindowPreparation`, the machine service and `MachineWindowRunners`; Playwright Reader still talks to its server runner, which delegates the session upstream to the selected machine. See [the complete lifecycle](features/make-browser.md#headed-windows-on-the-users-machine).
+
 ## Model API stand boundary
 
 Tool-free turns separate Core instructions into `LlmRequest.systemPrompt` while
@@ -28,8 +32,9 @@ stand/upstream ownership boundary; see
 [instruction transport](llm.md#text-only-claude-turns-never-resume).
 
 A portable stand can consume the production Core model API without a local LLM
-Runner. The stand's `VC_CHAT_MODEL_API` mode disables workspace tool assembly
-and local chat accounting; the upstream Core bills the API token owner.
+Runner. The stand's `VC_CHAT_MODEL_API` mode disables local chat accounting;
+the upstream Core bills the API token owner. Workspace tools are suppressed when
+tool transit is unavailable or `VC_CHAT_TEXT_ONLY` is enabled.
 See [consumer configuration](llm.md#local-stand-consumer-mode).
 
 While the provider relays tool calls (`VC_MODEL_API_TOOL_TRANSIT` there), the stand keeps workspace

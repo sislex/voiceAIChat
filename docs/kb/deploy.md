@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: 80962d7d
+checked: bcf33d616
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -50,6 +50,10 @@ areas:
   - apps/server/src/routes/admin.ts
   - packages/shared/src/kb.ts
 ---
+
+## Headed runner release configuration
+
+`docker-compose.yml` forwards `VC_BROWSER_WINDOW_RUNNER_VERSION` and `VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL` to Core. Both are required to send `browserWindow.ensure`; missing configuration retains the Reader fallback. Caddy routes window start, `/api/browser/window-status`, and browser-session DELETE to Core on both public and internal hosts. It does not expose `/internal/browser-window` publicly. The user-machine runner installation belongs to the Agent; see [headed windows](features/make-browser.md#headed-windows-on-the-users-machine).
 
 ## Стенд за 3 шага
 
