@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
 updated: 2026-12-01
-checked: bcf33d616
+checked: a8b37746
 areas:
   - apps/server/src/config.ts
   - apps/server/src/server.ts

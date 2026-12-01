@@ -3,7 +3,7 @@ id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
 updated: 2026-12-01
-checked: bcf33d616
+checked: a8b37746
 areas:
   - apps/server/src/llm
   - apps/server/src/config.ts

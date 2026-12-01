@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
 updated: 2026-12-01
-checked: bcf33d616
+checked: a8b37746
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -23,6 +23,26 @@ It reads the roles through `makeRequests`; unavailable roles fail explicitly
 instead of silently discarding window intent. Ordinary Reader targets remain
 unchanged. The paired Reader/runner implementation owns liveness probes and
 recovery; see [Make browser integration](make-browser.md#stand-window-recovery).
+
+### shared-service
+
+For “How does Reader check and restore a Make window after runner restart?”,
+the confirmed Core entry is `playwrightReaderBridge/localCore.ts`: capability
+and owned-conversation checks precede window lookup. `server.ts` finds an owned
+Make conversation bound to this Reader, reads its stands with `makeRequests`,
+and requires `roles.window.sessionId` to match before returning `window: { url }`.
+A non-200 stands response throws `make_stand_window_closed` with
+`Call make_stand_window open; stand roles unavailable`; no matching saved role
+leaves the ordinary target unchanged.
+
+The installed Reader 1.2.8 (`f70c70d5`) spreads this target into `runner.start`
+in `apps/playwright-reader/src/module.ts`, before control, execute or screenshot.
+It has no one-retry loop and its `routes.ts` does not register
+`GET /api/browser/:id`. Thus the reported non-starting REST status probe,
+one recovery per command and recovery-error normalization require verification
+against the paired owner release; they are not established by this installed
+artifact. Core's separate status callback does use an empty-incarnation runner
+probe. Owner details belong to `playwright-reader:shared-service.md`.
 
 ## Core-managed headed windows
 

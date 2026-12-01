@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: d09aad7a
+checked: a8b37746
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - apps/server/src/browserUi
@@ -71,6 +71,19 @@ Make's window controls live in its owner UI. Core provides authorized lifecycle
 RPCs and recovery intent, described in
 [Make browser integration](features/make-browser.md#stand-window-recovery);
 a saved window role alone is not a live-session signal.
+
+### editor-preview-ui
+
+For “How does a Make window recover after browser-runner restarts?”, distinguish
+persisted `roles.window` and `makeBrowserSessionId` from a live session. Core's
+status callback returns false unless the runner reports `state: ready`, including
+connection errors. Core passes the saved URL into the authorized Reader target;
+see [Reader recovery and release boundary](features/playwright-reader.md#shared-service).
+The Make owner UI owns panel-open checks, command-error refresh and reacting to
+assistant role changes. Those UI triggers and the “window closed” rendering are
+not verified in this Core merge or its installed Make 1.8.33 artifact. Consult
+`make:editor-preview-ui.md` before asserting their exact behavior; this Core RPC
+change does not itself publish an updated frontend.
 
 ## Admin storage quota consumer boundary
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: bcf33d616
+checked: a8b37746
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -59,6 +59,12 @@ Core's liveness callback sends a status command with an empty incarnation; the
 runner must support that read-only probe. The new Core wiring adds no environment
 setting. Verify the paired release locally by restarting browser-runner with a
 stand window open and asking Make to continue a browser action.
+
+The Core merge does not upgrade the installed Make 1.8.33 / Reader 1.2.8
+archives. Their `release-source.json` identifies `d36540d7` / `f70c70d5`;
+the installed Reader has no one-retry recovery loop or GET session-status route.
+Keep Core contract readiness separate from acceptance of the paired owner
+release, including Make's assistant tool and UI refresh.
 
 ## Headed runner release configuration
 

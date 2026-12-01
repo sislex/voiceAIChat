@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: d09aad7a
+checked: a8b37746
 title: "Make: браузер ассистента"
 aliases:
   - headed-windows-on-the-users-machine
@@ -172,8 +172,20 @@ Core passes persisted Make window intent as `window: { url }` in the authorized
 Playwright model target. Reader uses it to restore headed mode after a runner
 restart. This requires the paired Reader recovery implementation and runner
 status probes; existing ordinary Reader targets remain unchanged.
-Make's make_stand_window tool saves role changes and emits make.changed, allowing
-open panels to observe assistant transitions.
+Core's `standWindowStatus` sends a runner `status` command with an empty
+incarnation and never starts a session. Only `state: ready` counts as live;
+missing runner, missing state and command failures become `{ ready: false }`.
+Opening updates `makeBrowserSessionId` only after a ready start; otherwise it
+raises `browser_window_not_ready`. Closing first restores `previousSessionId`,
+then tolerates a failed runner stop. A saved `roles.window` is therefore intent,
+not proof that Chrome is still open.
+
+For the `editor-preview-ui` lookup, see [the UI boundary](../ui.md#editor-preview-ui).
+For the `shared-service` lookup, see [Reader recovery](playwright-reader.md#shared-service).
+The installed Make 1.8.33 (`d36540d7`) and Reader 1.2.8 (`f70c70d5`), identified
+by their `release-source.json`, do not establish the paired lifecycle-tool,
+UI-liveness and one-retry behavior. Do not infer that behavior from this Core
+merge alone; the Make owner must supply the tool and role-change notifications.
 
 ### Stand preview executor authentication
 

@@ -1,7 +1,7 @@
 ---
 title: Контракт клиент↔сервер (REST, WS, мосты)
 updated: 2026-12-01
-checked: d09aad7a
+checked: a8b37746
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
@@ -35,6 +35,16 @@ Both operations require owned Make and Playwright Reader conversations.
 Close additionally verifies the current binding and the previous Reader before
 restoring it. The authorized Reader model target may carry `window: { url }`;
 see [window recovery](features/make-browser.md#stand-window-recovery).
+
+The local status fallback is `{ ready: false }` if no status callback is wired;
+this differs from the dispatcher's 503 for a missing method. Status checks owned
+conversation kinds but does not check the current Make binding. Close checks
+that binding and returns 409 `stand_window_binding_changed` on mismatch; an
+invalid owner/kind (including a previous Reader) returns 404
+`conversation_not_found`. A valid previous kind is `web-reader` or
+`playwright-reader`. Close restores the binding before stopping the runner.
+Open fails with 503 `browser_window_not_ready` unless start returns ready,
+and does not write the new binding in that case.
 
 ## Browser window preparation
 

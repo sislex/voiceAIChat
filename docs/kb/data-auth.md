@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-01
-checked: d09aad7a
+checked: a8b37746
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -41,6 +41,14 @@ Reader conversation for the caller. Close rejects a changed browser binding with
 previous Reader, then restores that binding before stopping the current window.
 Window intent is read from the matching owned Make conversation's saved roles;
 see [the contract](protocol.md#make-stand-window-rpc).
+
+Reader window lookup uses `MakeRequestAuthority.run` for the exact
+`GET /api/make/:conversationId/stands` request. Its random in-memory bearer is
+bound to user, method and canonical URL, expires after 30 seconds and is removed
+in `finally`; authentication resolves the current user. This is not a persisted
+browser session or a replacement for Make service Storage credentials.
+The saved role must name the same Reader session as the Make binding before
+Core exposes its URL in `modelTarget`.
 
 ## Message branch persistence
 
