@@ -353,6 +353,7 @@ export const REST = {
   /** Same-origin прокси внешнего сайта для iframe-превью. */
   preview: (url: string) => `/api/preview?url=${encodeURIComponent(url)}`,
   /** Playwright Reader: оркестрация изолированной Chromium-сессии разговора. */
+  browserWindowStatus: (machineId: string) => `/api/browser/window-status?machineId=${encodeURIComponent(machineId)}`,
   browserSessionStart: (id: string) => `/api/browser/${encodeURIComponent(id)}/start`,
   browserSessionCommand: (id: string) => `/api/browser/${encodeURIComponent(id)}/command`,
   browserSessionScreenshot: (id: string) => `/api/browser/${encodeURIComponent(id)}/screenshot`,
@@ -875,6 +876,7 @@ export type ClientMessage =
 
 /** server → client. */
 export type ServerMessage =
+  | import('./browserWindow').BrowserWindowStatusFrame
   | { t: 'chat.ready'; snapshot: import('./chatContract').ChatConnectionSnapshot }
   | { t: 'chat.settings.updated'; settings: import('./chatContract').ChatSettingsSnapshot }
   | { t: 'auth.status'; v: 1; status: LoginStatusMap }
@@ -1046,6 +1048,7 @@ export const CLIENT_MESSAGE_TYPES: ClientMessageType[] = [
 ]
 
 export const SERVER_MESSAGE_TYPES: ServerMessageType[] = [
+  'browser.window.status',
   'chat.ready',
   'chat.settings.updated',
   'auth.status',

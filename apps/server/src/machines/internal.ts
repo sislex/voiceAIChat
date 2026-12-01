@@ -35,6 +35,7 @@ export type MachinesEvent =
   | { kind: 'ptys'; ptys: PtyState[] }
   | { kind: 'pty'; event: PtyEvent }
   | { kind: 'frame'; message: ServerMessage; userId: string }
+  | { kind: 'browserWindow'; agentId: string; status: import('../agents/browserWindowProtocol.js').AgentWindowStatus }
   | { kind: 'agentReady'; agentId: string }
   | { kind: 'command'; report: MachineCommandReport }
   | { kind: 'tunnelAuthorize'; requestId: string; id: string }
@@ -45,7 +46,7 @@ export type MachinesClientMessage = { kind: 'tunnelAuthorizeResult'; requestId: 
 /** Методы порта по RPC; `exec`/`execStream` — потоковым эндпоинтом, синхронные чтения — из зеркала. */
 export const MACHINES_RPC_METHODS = [
   'ensureEnvironmentGrant', 'removeEnvironmentGrant', 'environmentGrantState', 'vpnAddressOf',
-  'waitForOnline', 'updatePolicy', 'disconnect', 'cancelAll', 'gitAccess', 'devProcess',
+  'ensureBrowserWindow', 'waitForOnline', 'updatePolicy', 'disconnect', 'cancelAll', 'gitAccess', 'devProcess',
   'fsList', 'fsRead', 'fsWrite', 'fsMkdir', 'fsDelete', 'fsDeleteFileSafe', 'fsTrash', 'fsRename', 'http',
   'ptyStart', 'ptyInput', 'ptyResize', 'ptyDetach', 'ptyKill', 'ptyBufferText',
   'ensureLink', 'deleteLink', 'listLinks', 'createTunnel', 'closeTunnel', 'closeTunnelsForTarget', 'snapshot'

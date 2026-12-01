@@ -11,7 +11,8 @@ import { integrationBearer, registerIntegrationTokenGuard } from './auth/integra
 import { registerIntegrationTokenRoutes } from './routes/integrationTokens.js'
 import { registerProjectStandPreviewRoutes } from './routes/projectStandPreview.js'
 import { ProjectPreviews } from './makeBridge/projectPreview.js'
-import { UserStands } from './makeBridge/userStand.js'
+import { UserStands, parseUserStandId } from './makeBridge/userStand.js'
+import { WindowPreparation } from './makeBridge/windowPreparation.js'
 import { StandResearch, type StandResearchRunner } from './makeBridge/standResearch.js'
 import { ApplicationTickets, applicationTicketOptions, registerApplicationTickets, type ApplicationTicketOptions } from './routes/applicationTickets.js'
 import { registerIntegrationIngress } from './routes/integrationIngress.js'
@@ -1108,10 +1109,30 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     http: (agentId, request) => agentRegistry.http(agentId, request)
   })
   machineWindowRunners.register(app)
+  const windowPreparation = new WindowPreparation({
+    machines: agentRegistry,
+    owned: async user => (await db.machines.listAgents(user)).map(agent => agent.id),
+    defaultId: async user => (await db.settings.getSettings(user)).defaultAgentId,
+    release: opts.config.browserWindowRunnerVersion && opts.config.browserWindowRunnerArchiveUrl
+      ? { version: opts.config.browserWindowRunnerVersion, url: opts.config.browserWindowRunnerArchiveUrl } : undefined,
+    publish: (user, status) => frames.publish({ t: 'browser.window.status', ...status }, user),
+  })
+  const pendingWindowStarts = new Map<string, symbol>()
+  app.addHook('onClose', async () => { pendingWindowStarts.clear(); windowPreparation.close() })
+  app.get<{ Querystring: { machineId?: string } }>('/api/browser/window-status', async (req, reply) => {
+    const id = req.query.machineId
+    if (!req.user) return reply.code(401).send({ error: 'unauthorized' })
+    if (!id) return reply.code(400).send({ error: 'machine_id_required' })
+    if (!(await db.machines.listAgents(req.user.name)).some(agent => agent.id === id))
+      return reply.code(404).send({ error: 'machine_not_found' })
+    return windowPreparation.status(req.user.name, id) ?? { status: 'idle', machineId: id }
+  })
   const startMachineWindow = async (req: import('fastify').FastifyRequest, reply: import('fastify').FastifyReply): Promise<boolean> => {
+    const closing = /^\/api\/browser\/([^/?]+)(?:\?|$)/.exec(req.url)
+    if (req.method === 'DELETE' && closing && req.user) pendingWindowStarts.delete(req.user.name + ':' + decodeURIComponent(closing[1]!))
     const match = /^\/api\/browser\/([^/?]+)\/start(?:\?|$)/.exec(req.url)
     if (req.method !== 'POST' || !match || !req.user || !browserRunner) return false
-    let body: { window?: { url?: unknown }; viewport?: unknown }
+    let body: { window?: { url?: unknown; machineId?: string }; viewport?: unknown }
     try { body = JSON.parse((req.body as Buffer | undefined)?.toString('utf8') || '{}') } catch { return false }
     const url = typeof body.window?.url === 'string' ? body.window.url : ''
     if (!/^https?:\/\//i.test(url)) return false
@@ -1120,7 +1141,26 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const conversation = await db.chat.getConversation(user, id)
     if (conversation?.assistantKind !== 'playwright-reader' || !await userHasCapability(db, user, 'playwright-reader.use')) return false
     const machine = await machineWindowRunners.find(user)
-    if (!machine) return false
+    if (!machine) {
+      const preparation = await windowPreparation.prepare(user, body.window?.machineId)
+      if (!preparation) return false
+      const key = user + ':' + id
+      const pending = Symbol()
+      pendingWindowStarts.set(key, pending)
+      void preparation.completion.then(async ready => {
+        if (pendingWindowStarts.get(key) !== pending) return
+        pendingWindowStarts.delete(key)
+        if (!ready || !await db.chat.getConversation(user, id) || !await userHasCapability(db, user, 'playwright-reader.use')) return
+        const runner = await machineWindowRunners.find(user, preparation.status.machineId)
+        if (!runner) throw new Error('machine_window_runner_unavailable')
+        await browserRunner.start({ sessionId: id, userKey: user, conversationKey: id, profileMode: 'persistent', window: { url },
+          upstream: machineWindowRunners.upstreamFor(runner, runnerFacingBase) } as Parameters<typeof browserRunner.start>[0])
+      }).catch(() => frames.publish({ t: 'browser.window.status', status: 'error', machineId: preparation.status.machineId,
+        machineName: preparation.status.machineName, phase: 'error', percent: 100, message: 'machine_window_open_failed' }, user))
+      reply.code(202).send(preparation.status)
+      return true
+    }
+    pendingWindowStarts.delete(user + ':' + id)
     try {
       reply.send(await browserRunner.start({ sessionId: id, userKey: user, conversationKey: id, profileMode: 'persistent', window: { url },
         upstream: machineWindowRunners.upstreamFor(machine, runnerFacingBase) } as Parameters<typeof browserRunner.start>[0]))
@@ -1159,7 +1199,15 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       }
       if (!reader || !browserRunner)
         throw Object.assign(new Error('playwright_reader_unavailable'), { statusCode: 503 })
-      const machineRunner = await machineWindowRunners.find(user)
+      let machineRunner = await machineWindowRunners.find(user)
+      if (!machineRunner) {
+        let standMachine = parseUserStandId(standId)?.machineId ?? ProjectPreviews.agentOf(standId)
+        if (!standMachine && makeConversation.projectId) {
+          standMachine = (await makeProjectAdapters.getStand(user, makeConversation.projectId, standId).catch(() => null))?.machineId ?? null
+        }
+        const preparation = await windowPreparation.prepare(user, standMachine)
+        if (preparation && await preparation.completion) machineRunner = await machineWindowRunners.find(user, preparation.status.machineId)
+      }
       await browserRunner.start({ sessionId: reader.id, userKey: user, conversationKey: reader.id, window: { url },
         ...(machineRunner ? { upstream: machineWindowRunners.upstreamFor(machineRunner, runnerFacingBase) } : {}) } as Parameters<typeof browserRunner.start>[0])
       await db.chat.setConversationMakeBrowserSession(user, conversationId, reader.id)

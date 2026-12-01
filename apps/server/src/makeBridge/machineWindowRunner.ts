@@ -53,9 +53,9 @@ export class MachineWindowRunners {
   constructor(private readonly deps: MachineWindowDeps) {}
 
   /** First online machine of the user whose headed runner answers its health check. */
-  async find(userId: string): Promise<MachineWindowRunner | null> {
+  async find(userId: string, machineId?: string): Promise<MachineWindowRunner | null> {
     for (const agentId of await this.deps.listOwnedAgentIds(userId)) {
-      if (!this.deps.isOnline(agentId)) continue
+      if ((machineId && machineId !== agentId) || !this.deps.isOnline(agentId)) continue
       const home = this.deps.telemetryOf(agentId)?.os.homePath
       if (!home) continue
       try {

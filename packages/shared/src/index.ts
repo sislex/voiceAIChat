@@ -12,6 +12,7 @@ export * from './releaseComposition'
 export * from './types'
 export * from './serviceData'
 
+export * from './browserWindow'
 export * from './protocol'
 export * from './chatContract'
 export * from './stateMachine'

@@ -181,6 +181,8 @@ export interface ServerConfig {
   /** Таймаут ожидания заголовков /v1/run, мс (сам ход не ограничен). */
   llmRunnerConnectTimeoutMs?: number
   /** Browser Runner (Playwright Reader): изолированный Chromium; сервер сам его не запускает. */
+  browserWindowRunnerVersion?: string
+  browserWindowRunnerArchiveUrl?: string
   browserRunnerUrl?: string
   /** Service-токен browser-runner (обязателен, если задан URL). */
   browserRunnerToken?: string
@@ -370,6 +372,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     modelApiToolTransit: env.VC_MODEL_API_TOOL_TRANSIT === 'true',
     modelApiConcurrency: parsePositiveInt(env.VC_MODEL_API_CONCURRENCY) ?? 4,
     modelApiRequestsPerMinute: parsePositiveInt(env.VC_MODEL_API_REQUESTS_PER_MINUTE) ?? 60,
+    browserWindowRunnerVersion: env.VC_BROWSER_WINDOW_RUNNER_VERSION,
+    browserWindowRunnerArchiveUrl: env.VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL,
     browserRunnerUrl: env.VC_BROWSER_RUNNER_URL,
     browserRunnerToken: env.VC_BROWSER_RUNNER_TOKEN,
     llmRunnerConnectTimeoutMs: parsePositiveInt(env.VC_LLM_RUNNER_TIMEOUT_MS),
