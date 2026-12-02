@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-01 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-03 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-01 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 392a82d0 chore: pin agent 0.26.2 (connection survives large outgoing streams) … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-01 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ✓ |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-01 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 392a82d0 chore: pin agent 0.26.2 (connection survives large outgoing streams) … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-01 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-03 | ✓ |
@@ -27,11 +27,11 @@
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-01 | ✓ |
 | [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-01 | ✓ |
 | [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-01 | ✓ |
-| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-01 | ⚠ 1 коммит(ов) в areas после проверенного SHA: aa6ddcaf5 docs(kb): update after merge 9d829199-3162-48df-a917-c311d9d50d8a |
+| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-01 | ⚠ 1 коммит(ов) в areas после проверенного SHA: aa6ddcaf docs(kb): update after merge 9d829199-3162-48df-a917-c311d9d50d8a |
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-01 | ✓ |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-11-13 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-03 | ✓ |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-01 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 0b7ecc6b Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-01 | ✓ |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-01 | ✓ |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
@@ -45,10 +45,10 @@
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-01 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-03 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-03 | ✓ |
+| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-01 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 0b7ecc6b Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ✓ |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-03 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-01 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 0b7ecc6b Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
+| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-01 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 0b7ecc6b Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-01 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
@@ -67,7 +67,7 @@
 
 Всего записей: 1584. Последние:
 
-- [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md) — release-train-workspace-cleanup
+- [2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md](log/2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md) — release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1
 - [2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md](log/2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md) — agent-heartbeat-reconnect-kb
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md) — window-preparation-retry
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md) — window-preparation-retry-reconciliation

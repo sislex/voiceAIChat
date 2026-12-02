@@ -127,7 +127,7 @@
     "@voicechat/voice-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-voice-contracts-1.0.0-0e65038616a6.tgz",
     "@voicechat/web-reader-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-web-reader-contracts-1.3.0-35c57a4fd913.tgz",
     "@sislexa/agent-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-contracts-1.5.0-3117b819912f.tgz",
-    "@sislexa/agent": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-0.26.2-acdcb5c68a80.tgz",
+    "@sislexa/agent": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-0.26.2-ab57777376c6.tgz",
     "electron": "33.4.11",
     "@sislexa/desktop": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-desktop-1.0.41-963bc96aef9e.tgz",
     "@sislexa/core-ui": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-core-ui-1.5.69-6532f6d8edb0.tgz",
