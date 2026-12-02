@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-02 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-03 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-03 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 976a841b chore(ui): pin Core UI 1.5.70 |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-02 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ✓ |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 976a841b chore(ui): pin Core UI 1.5.70 |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-02 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-03 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-03 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 976a841b chore(ui): pin Core UI 1.5.70 |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-03 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-02 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1592. Последние:
+Всего записей: 1593. Последние:
 
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md) — sisl-890-exec-memory
@@ -73,10 +73,10 @@
 - [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md) — release-train-workspace-cleanup
 - [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md) — release-train-workspace-cleanup-merge-review
 - [2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md](log/2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md) — release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1
+- [2026-12-03-alexeys-macbook-air-2-release-train-56bf2af4-9cb6-4017-a56c-fe7832675468.md](log/2026-12-03-alexeys-macbook-air-2-release-train-56bf2af4-9cb6-4017-a56c-fe7832675468.md) — release-train-56bf2af4-9cb6-4017-a56c-fe7832675468
 - [2026-12-03-alexeys-macbook-air-2-pin-identity-1-6-3.md](log/2026-12-03-alexeys-macbook-air-2-pin-identity-1-6-3.md) — pin-identity-1.6.3
 - [2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md](log/2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md) — agent-heartbeat-reconnect-kb
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md) — window-preparation-retry
-- [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md) — window-preparation-retry-reconciliation
 
 ## Исторические планы
 
