@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-02
-checked: af34333a4
+checked: 0b905016e
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1891,6 +1891,18 @@ MachinesService port also supports remote Machines through the authenticated
 `/internal/machines/core-tunnel` WebSocket byte stream.
 
 ## Automatic agent bundle offers
+
+The same agent WS handler uses `monitorAgentSocket` for liveness: a ping every
+15 seconds requires its matching pong within 10 seconds. Missing replies or a
+ping failure unregister the machine and reject pending work before terminating
+the socket. `machinesBridge/proxy.ts` monitors each leg independently, since
+automatic proxy pong replies do not establish companion reachability.
+`AgentRegistry.unregister(agentId, socket)` checks socket identity, and
+`attachAgentWs` drops application messages from replaced connections.
+Late events therefore cannot remove or affect a successor connection.
+The WS tests cover bounded eviction, matching pong, replacement races and
+exec after automatic recovery of the published companion; proxy tests cover
+either leg becoming silent. See [agent lifecycle](machines.md#подключение-и-жизненный-цикл).
 
 `agents/wsAgent.ts` catches message and pong dependency failures, logs them and
 closes the affected socket with retryable code 1013. This includes a failed

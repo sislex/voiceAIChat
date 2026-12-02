@@ -3,7 +3,7 @@ id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
 updated: 2026-12-02
-checked: af34333a4
+checked: 0b905016e
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -79,6 +79,20 @@ The shared protocol sends optional `expiresAt` on confirmation requests and
 `widget.action.expired` on timeout; a timeout is not user rejection.
 
 ## Current Core boundary
+
+CI machine commands use the same live registry as interactive exec. Registered
+agent sockets are probed every 15 seconds and must return the matching pong
+within 10 seconds. A heartbeat failure removes the machine from the registry
+and rejects its pending work before terminating the socket. The remote-machines
+proxy monitors both legs. A delayed close from a replaced socket cannot
+unregister its successor or reject the successor's commands.
+This transport recovery does not itself retry a CI command or choose a workflow
+stage; those decisions remain in Kanban. See
+[agent lifecycle](../machines.md#подключение-и-жизненный-цикл).
+
+The area review from `af34333a4` also includes the Kanban Compose image pin in
+`475f8264d`. That diff changes only the default image reference; owner workflow
+behavior cannot be inferred from the image hash alone.
 
 Core's shared `AgentRegistry.onChange` boundary logs both synchronous subscriber
 exceptions and rejected promises. A failing async machine-list subscriber no
