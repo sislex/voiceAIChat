@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-12-02
-checked: e12a4c121
+updated: 2026-12-03
+checked: d3d5f550e
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -53,6 +53,15 @@ descriptor, then replaces it with the installed release's version/path and marke
 It verifies that the dev announcement cannot bypass Core preparation. Runner
 discovery requirements are documented in
 [Make browser](make-browser.md#headed-windows-on-the-users-machine).
+
+The standalone browser-runner archive does not publish the user-wide descriptor
+when started from an arbitrary extraction directory. `machineMode.ts` requires the
+real working directory to be `~/.sislexa/browser-runner/<version>` and requires
+matching versions in `.installed.json` and the runner `package.json`. The archive
+startup test moves the extracted package into that layout and writes the marker
+itself; this proves archive startup and announcement behavior, not the Agent
+installer. Agent provisioning remains the owner boundary described in the linked
+Make browser lifecycle.
 
 ## Development preview evidence
 
