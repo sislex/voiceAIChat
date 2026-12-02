@@ -78,6 +78,7 @@ export class AgentFsError extends Error {
 }
 
 interface PendingExec {
+  reconnectTimer?: NodeJS.Timeout
   agentId: string
   chunks: string[]
   bytes: number
@@ -264,7 +265,7 @@ export class AgentRegistry {
     // Повторное подключение с тем же токеном вытесняет старое соединение.
     const prev = this.online.get(agentId)
     if (prev) {
-      this.unregister(agentId)
+      this.unregister(agentId, prev.socket)
       try {
         prev.socket.close()
       } catch {
@@ -272,6 +273,11 @@ export class AgentRegistry {
       }
     }
     this.online.set(agentId, { name, socket, policy, version, imageHost })
+    for (const p of this.pending.values()) {
+      if (p.agentId !== agentId) continue
+      clearTimeout(p.reconnectTimer)
+      p.reconnectTimer = undefined
+    }
     for (const done of this.onlineWaiters.get(agentId) ?? []) done()
     this.emitChange()
   }
@@ -346,8 +352,14 @@ export class AgentRegistry {
     )
   }
 
-  /** Убирает агента из онлайна и отклоняет все его незавершённые команды. */
-  unregister(agentId: string): void {
+  isCurrentSocket(agentId: string, socket: AgentSocket): boolean {
+    return this.online.get(agentId)?.socket === socket
+  }
+
+  /** Remove online state; transport loss preserves exec IDs briefly, explicit removal fails immediately. */
+  unregister(agentId: string, socket?: AgentSocket): void {
+    // A delayed close from a replaced connection must not evict its successor.
+    if (socket && !this.isCurrentSocket(agentId, socket)) return
     for (const tunnel of this.coreTunnels.values()) if (tunnel.agentId === agentId) tunnel.stream.destroy(new Error('Machine disconnected'))
     for (const pending of this.pendingWindows.values()) if (pending.agentId === agentId) pending.finish({ state: 'error', message: 'machine_disconnected' })
     const had = this.online.delete(agentId)
@@ -355,9 +367,22 @@ export class AgentRegistry {
     for (const tunnel of [...this.tunnels.values()]) if (tunnel.sourceAgentId === agentId || tunnel.targetAgentId === agentId) this.closeTunnel(tunnel.id)
     for (const [execId, p] of this.pending) {
       if (p.agentId !== agentId) continue
-      this.pending.delete(execId)
-      clearTimeout(p.timer)
-      p.reject(new Error('Машина отключилась во время выполнения команды'))
+      const fail = (): void => {
+        this.pending.delete(execId)
+        clearTimeout(p.timer)
+        p.reject(new Error('Машина отключилась во время выполнения команды'))
+      }
+      if (socket) {
+        const configured = Number(process.env.VC_AGENT_EXEC_RECONNECT_GRACE_MS)
+        const graceMs = Number.isFinite(configured) && configured >= 0 && configured <= 2_147_483_647 ? configured : 30_000
+        // Never resend exec.start: a command may already have caused side effects.
+        if (graceMs > 0) {
+          p.reconnectTimer = setTimeout(fail, graceMs)
+          p.reconnectTimer.unref?.()
+          continue
+        }
+      }
+      fail()
     }
     for (const [requestId, p] of this.pendingDev) {
       if (p.agentId !== agentId) continue
@@ -532,6 +557,7 @@ export class AgentRegistry {
       const timer = setTimeout(() => {
         // Агент не ответил даже со своим таймаутом — считаем команду зависшей.
         this.pending.delete(execId)
+        clearTimeout(entryRef.reconnectTimer)
         signal?.removeEventListener('abort', onAbort)
         this.send(agentId, { t: 'exec.cancel', execId })
         resolve({ exitCode: null, output: this.output(entryRef), timedOut: true })
@@ -539,6 +565,7 @@ export class AgentRegistry {
       // Отмена только этой команды (без затрагивания других на той же машине).
       const onAbort = (): void => {
         if (!this.pending.delete(execId)) return
+        clearTimeout(entryRef.reconnectTimer)
         clearTimeout(timer)
         this.send(agentId, { t: 'exec.cancel', execId })
         reject(new Error('Команда отменена'))
@@ -550,10 +577,12 @@ export class AgentRegistry {
         truncated: false,
         timer,
         resolve: (r) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           resolve(r)
         },
         reject: (e) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           reject(e)
         }
@@ -590,12 +619,14 @@ export class AgentRegistry {
     return new Promise<ExecResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(execId)
+        clearTimeout(entryRef.reconnectTimer)
         signal?.removeEventListener('abort', onAbort)
         this.send(agentId, { t: 'exec.cancel', execId })
         resolve({ exitCode: null, output: '', timedOut: true })
       }, timeoutMs + GUARD_EXTRA_MS)
       const onAbort = (): void => {
         if (!this.pending.delete(execId)) return
+        clearTimeout(entryRef.reconnectTimer)
         clearTimeout(timer)
         this.send(agentId, { t: 'exec.cancel', execId })
         reject(new Error('Команда отменена'))
@@ -608,10 +639,12 @@ export class AgentRegistry {
         timer,
         onChunk,
         resolve: (r) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           resolve(r)
         },
         reject: (e) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           reject(e)
         }

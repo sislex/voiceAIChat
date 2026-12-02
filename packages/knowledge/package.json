@@ -10,8 +10,8 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit --preserveSymlinks false -p tsconfig.json",
-    "build": "tsc --noEmit --preserveSymlinks false -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --silent"
   },
   "dependencies": {

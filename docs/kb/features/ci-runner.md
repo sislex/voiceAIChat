@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-12-02
-checked: e12a4c121
+updated: 2026-12-03
+checked: 364513ffa
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -80,6 +80,25 @@ The shared protocol sends optional `expiresAt` on confirmation requests and
 
 ## Current Core boundary
 
+CI machine commands use the same live registry as interactive exec. Registered
+agent sockets are probed every 15 seconds with a 45-second pong deadline
+(`VC_AGENT_PONG_TIMEOUT_MS`); incoming messages refresh that deadline.
+A heartbeat failure removes the machine from the registry before terminating
+the socket. Running commands retain their execId for 30 seconds
+(`VC_AGENT_EXEC_RECONNECT_GRACE_MS`) so a returning agent can continue their
+stream; Core does not resend exec.start or replay lost output. The remote-machines
+proxy monitors both legs. A delayed close from a replaced socket cannot
+unregister its successor or reject the successor's commands.
+This transport recovery does not replay a rejected CI command, choose a workflow
+stage or recreate a preview/tunnel after reconnect. Those orchestration decisions
+remain in Kanban; the socket-identity guard only prevents an older connection's
+late close or messages from disrupting work already assigned to its successor.
+See [agent lifecycle](../machines.md#подключение-и-жизненный-цикл).
+
+The area review from `af34333a4` also includes the Kanban Compose image pin in
+`475f8264d`. That diff changes only the default image reference; owner workflow
+behavior cannot be inferred from the image hash alone.
+
 Core's shared `AgentRegistry.onChange` boundary logs both synchronous subscriber
 exceptions and rejected promises. A failing async machine-list subscriber no
 longer escapes as an unhandled rejection. This change does not modify CI stage
@@ -124,6 +143,14 @@ former fake-success fixture created no checkout, so the following
 `ENOENT`. The call chain is Kanban `ci/runManager.ts` → `ci/remoteRuntime.ts` →
 `@sislexa/task-runtime` `warm-workspace.ts`. Owner details live in
 `kanban:ci-qa-merge.md`; Core retains only this integration boundary.
+
+For supervised remote execution, Core's machine MCP adapter passes the command
+through `processCommand` before `registry.exec`; the helper serializes the original
+script, working directory, environment, timeout and process scope into the process
+supervisor request. Repository preparation chooses the checkout operation in the
+Kanban-owned `remoteRuntimeCommand('checkout')` layer described above. The
+additional dependency-runtime loader and its compression budget are owner
+implementation details and cannot be established from the extracted Core source.
 
 ## Portable stand and Core check selection
 

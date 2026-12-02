@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-02
-checked: e12a4c121
+updated: 2026-12-03
+checked: 364513ffa
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -76,6 +76,11 @@ See [generation and restore](deploy.md#clean-stand-database-fixture).
 
 ## Deployment failure regression checks
 
+`scripts/application-frontend.test.mjs` copies pinned owner frontend packages
+into its temporary fixture and recursively adds owner-write permission to those
+copies. Installed packages may come from a read-only shared dependency store;
+fixture mutations must not depend on the source package's permission bits.
+
 `scripts/application-build.test.mjs` exercises the Dockerfile npm retry flags
 against a local HTTP server that resets the first vendor-archive connection.
 `scripts/affected-check.test.mjs` verifies recovery after a known Compose failure
@@ -85,6 +90,14 @@ admission of the next operation, and continued blocking after unknown completion
 build error returns its output and exit status without detaching the launcher.
 
 ## Browser temporary paths and release verification
+
+`scripts/release-train-run.test.mjs` checks that failure retains the workspace,
+successful resume removes it while preserving the completed JSON journal, and
+a successful train removes only unlocked failed workspaces older than 48 hours.
+The test fixes the clock and covers the exact 48-hour boundary, recent failures,
+running/locked trains and malformed/missing journals. Concrete-adapter tests
+inspect clone contents before the final step returns because completion deletes
+the workspace. See [release train execution](deploy.md#release-train-execution-c01).
 
 `browser-gate.mjs` replaces a TMPDIR longer than 40 characters with a unique
 `/tmp/vc-e2e-*` directory for child processes, then removes it in `finally`.

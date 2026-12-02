@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-02
-checked: e12a4c121
+updated: 2026-12-03
+checked: c86aa5617
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -690,8 +690,15 @@ Rewritten dev history requires a new plan. Completed prepare and published
 owners keep their recorded commits. The read-only planner also reports a missing
 `node_modules/.bin/tsx` as a blocked dependencies prerequisite. Do not edit journals or run the same journal concurrently. A `.json.lock`
 file excludes competing runners; after a hard process/host crash, confirm the
-runner is no longer active before removing its stale lock and resuming. Clone
-directories remain available for diagnosis. Failures identify the journal and failed
+runner is no longer active before removing its stale lock and resuming.
+After saving `completed`, `executeJournal` removes the train's workspace
+`<id>/` while retaining `<id>.json` for history. Failed trains retain their
+workspace for diagnosis and resume. Each successful execution also removes
+unlocked failed workspaces whose journal's last-modified time is more than
+48 hours old, including legacy journals without timestamp fields. Cleanup
+acquires the same exclusive journal lock before checking status and age;
+running, locked, malformed and missing journals are not eligible.
+Failures identify the journal and failed
 step and exit nonzero. The error and journal include the failed command, exit code,
 and last 40 output lines, with environment credentials, bearer tokens and recognized
 token formats redacted. Successful resume clears the saved error.
@@ -3425,7 +3432,8 @@ agree after the archive update.
 Identity and Billing are outside the automated release train for this reason: release them from
 the owner repository, publish with `scripts/owner-release-publish.mjs --source <clean clone>`, then
 run `scripts/release-composition.mjs apply --dir <downloaded releases>` and update this inventory and
-the `requiredSources` allowlist by hand (Identity 1.6.2 and Billing 1.2.6 on 2026-11-21).
+the `requiredSources` allowlist by hand (Billing 1.2.6 on 2026-11-21, Identity 1.6.3 on 2026-12-03;
+also the public compose image `deploy/public/docker-compose.yml`).
 
 These are development dependencies for A04 and do not deploy the S3 services.
 The S2 browser/desktop release snapshot in `dependency-snapshots.json` remains
@@ -4000,3 +4008,21 @@ internal Sislexa knowledge base is neither listed nor injected for public users.
 
 <!-- release-train:53f7fb21-84c5-4d6b-9c08-a4ae4b1b4bb2 -->
 - sislex/sislexa-kanban: 0.2.69
+
+<!-- release-train:0bdfc945-df3d-4f36-8283-aa67035a9311 -->
+- sislex/sislexa-kanban: 0.2.70
+
+<!-- release-train:594944b4-f1b0-4714-b6c7-6a2de51fc860 -->
+- sislex/sislexa-kanban: 0.2.71
+
+<!-- release-train:5a798b73-766c-4fb1-a64b-bb0419182977 -->
+- sislex/sislexa-kanban: 0.2.72
+
+<!-- release-train:8996345c-2dbe-462e-abc3-691aaf9d4ad1 -->
+- sislex/sislexa-kanban: 0.2.73
+
+<!-- release-train:2f118884-8ce3-4635-9283-487513bf9d38 -->
+- sislex/sislexa-kanban: 0.2.74
+
+<!-- release-train:65f46bf0-8584-4e19-90fa-b06cd08838f1 -->
+- sislex/sislexa-kanban: 0.2.75

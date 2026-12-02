@@ -14,7 +14,9 @@ interface Entry {
   user: string
   status: BrowserWindowStatus
   completion: Promise<boolean>
+  failedAt?: number
 }
+const RETRY_DELAY_MS = 30_000
 export class WindowPreparation {
   private entries = new Map<string, Entry>()
   private readonly unsubscribe: () => void
@@ -44,6 +46,7 @@ export class WindowPreparation {
           percent: status.state === 'installing' ? status.percent : 100 }
     if (JSON.stringify(next) === JSON.stringify(entry.status)) return
     entry.status = next
+    if (next.status === 'error') entry.failedAt = Date.now()
     this.deps.publish(entry.user, next)
   }
   async prepare(user: string, standMachine?: string | null): Promise<{ status: BrowserWindowPreparing; completion: Promise<boolean> } | null> {
@@ -55,19 +58,24 @@ export class WindowPreparation {
     if (!id || !['darwin', 'win32', 'linux'].includes(machines.platformOf(id) ?? '')
       || !supportsWindowEnsure(machines.versionOf(id), machines.policyOf(id))) return null
     const existing = this.entries.get(id)
-    if (existing) return existing.user === user && existing.status.status === 'preparing'
-      ? { status: existing.status, completion: existing.completion } : null
+    if (existing) {
+      if (existing.user !== user) return null
+      if (existing.status.status === 'preparing') return { status: existing.status, completion: existing.completion }
+      if (existing.status.status !== 'error' || existing.failedAt === undefined
+        || Date.now() - existing.failedAt < RETRY_DELAY_MS) return null
+    }
     const status: BrowserWindowPreparing = { status: 'preparing', machineId: id, machineName: machines.nameOf(id) ?? id, phase: 'download', percent: 0 }
     // Reserve before sending: the agent may respond synchronously in embedded transports.
     let complete!: (ready: boolean) => void
     const completion = new Promise<boolean>(resolve => { complete = resolve })
-    this.entries.set(id, { user, status, completion })
+    const entry: Entry = { user, status, completion }
+    this.entries.set(id, entry)
     this.deps.publish(user, status)
     void machines.ensureBrowserWindow(id, release).then(result => {
-      this.update(id, result)
+      if (this.entries.get(id) === entry) this.update(id, result)
       complete(result.state === 'ready')
     }, () => {
-      this.update(id, { state: 'error', message: 'machine_unavailable' })
+      if (this.entries.get(id) === entry) this.update(id, { state: 'error', message: 'machine_unavailable' })
       complete(false)
     })
     return { status, completion }
