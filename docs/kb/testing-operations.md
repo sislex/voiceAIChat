@@ -1,11 +1,12 @@
 ---
 updated: 2026-12-03
-checked: d3d5f550e
+checked: 5a2d5a143
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
   - scripts
   - .npmrc
+  - package-lock.json
   - apps/server/vitest.config.ts
   - apps/server/src/server.test.ts
   - apps/server/src/playwrightReaderBridge
@@ -21,6 +22,10 @@ areas:
 ## npm network retries
 
 The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed downloads up to five times, with retry delays bounded from 2 to 30 seconds. The canonical values are maintained in `.npmrc`; Docker or workflow-specific retry loops are separate from this npm client policy.
+
+## TypeScript runner platform pin
+
+The root `package-lock.json` resolves `tsx` to 4.23.0. That package requests `esbuild ~0.28.0`; its nested `esbuild` and the optional `@esbuild/darwin-arm64` binary are both locked to 0.28.1. The Darwin package is restricted to `cpu: arm64` and `os: darwin`, so diagnostics for an Apple Silicon runner must compare this nested platform package rather than an unrelated top-level esbuild installation.
 
 ## Browser window preparation checks
 

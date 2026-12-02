@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: d09aad7a
+updated: 2026-12-03
+checked: 5a2d5a143
 id: project-knowledge-base
 title: База знаний проекта
 kind: feature
@@ -179,7 +179,7 @@ Kanban registers repository knowledge bases through the Core RPC methods
 returns the existing module when the same repository, ref and path is already
 registered), `kb.removeModule(id)` and `kb.modules()`. Registration validates
 the source like the file configuration, persists the list atomically to
-`<VC_DATA_DIR>/kb-modules.json` and starts indexing in the background. When
+`<VC_DATA_DIR>/kb-modules.json` and starts indexing in the background. Core owns the repository fetch after this RPC boundary; a Kanban consumer registers the source rather than cloning it into Kanban's project workspace. An `ensureModule` response may still have `status: indexing`, so callers must not treat a returned module ID as proof that its documents are ready; inspect module status/indexed SHA before using it. When
 `VC_KB_MODULES` is set, the list is managed by the environment and registration
 fails with `kb_modules_managed_by_env`; module `core` cannot be removed.
 

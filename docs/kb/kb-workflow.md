@@ -1,7 +1,7 @@
 ---
 title: Как устроена и ведётся база знаний
-updated: 2026-11-13
-checked: 5b4b7837
+updated: 2026-12-03
+checked: 5a2d5a143
 areas:
   - scripts/kb.mjs
   - scripts/kb-search.mjs
@@ -214,6 +214,8 @@ in `checked..HEAD` touching `areas`, excluding commits that also modify the
 same topic file. When `checked` is unavailable, it falls back to commit dates.
 `touch` records the current HEAD, so it can run before a combined code/topic
 commit without making that commit invalidate its own topic.
+
+This same-commit exclusion was added in KB CLI 0.1.1. The pinned 0.1.0 implementation collected every `areas` commit in `checked..HEAD`, including a commit that changed the topic itself; a topic reconciled in the same commit could therefore still appear stale. For a repository that remains on 0.1.0, verify the committed code first, then run `touch` and commit that metadata-only documentation change separately. Do not apply that workaround to the current in-tree CLI, which already excludes the topic's own commits.
 
 Compare each topic with its tracked implementation before touching it. For moved
 code, verify the current consumer port and replace deleted area paths with the
