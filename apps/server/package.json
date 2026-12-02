@@ -17,7 +17,7 @@
     "@fastify/static": "^10.1.2",
     "@fastify/websocket": "^11.0.1",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@sislexa/agent": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-0.26.0-4e8f6f32516a.tgz",
+    "@sislexa/agent": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-0.26.1-b6746750860a.tgz",
     "@sislexa/agent-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-contracts-1.5.0-3117b819912f.tgz",
     "@sislexa/auth-client": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-auth-client-1.0.0-244df6cf1646.tgz",
     "@sislexa/component-runtime": "*",
