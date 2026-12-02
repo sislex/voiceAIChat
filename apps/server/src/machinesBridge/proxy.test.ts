@@ -2,8 +2,11 @@
 // должен попадать под один из `MACHINES_PROXY_PREFIXES` — иначе в режиме `remote` запрос у ядра получит 404.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { MACHINES_PROXY_PREFIXES } from './proxy.js'
+import { describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
+import type { FastifyInstance } from 'fastify'
+import type { WebSocket } from 'ws'
+import { MACHINES_PROXY_PREFIXES, registerAgentWsProxy } from './proxy.js'
 
 const srcDir = join(__dirname, '..')
 const FILES = ['routes/agents.ts', 'storageMigration/routes.ts']
@@ -24,6 +27,34 @@ function covered(path: string): boolean {
     return p.length <= segs.length && p.every((seg, i) => seg.startsWith(':') || seg === segs[i])
   })
 }
+
+describe('agent proxy liveness', () => {
+  it.each(['upstream', 'downstream'])('terminates both legs when %s stops answering', async silent => {
+    vi.useFakeTimers()
+    const makeSocket = () => Object.assign(new EventEmitter(), {
+      OPEN: 1, readyState: 1, send: vi.fn(), ping: vi.fn(), terminate: vi.fn()
+    })
+    const upstream = makeSocket()
+    const downstream = makeSocket()
+    const route = vi.fn()
+    const app = { register: (setup: (scope: unknown) => void) => setup({ get: route }) }
+    try {
+      registerAgentWsProxy(app as unknown as FastifyInstance, {
+        machinesUrl: 'http://machines',
+        connect: () => upstream as unknown as WebSocket
+      })
+      route.mock.calls[0]![2](downstream, { headers: {}, socket: {}, log: { warn: vi.fn() } })
+      upstream.emit('open')
+      await vi.advanceTimersByTimeAsync(15_000)
+      const healthy = silent === 'upstream' ? downstream : upstream
+      healthy.emit('pong', Buffer.from(healthy.ping.mock.calls[0]![0]))
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(upstream.terminate).toHaveBeenCalledTimes(1)
+      expect(downstream.terminate).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+})
 
 describe('MACHINES_PROXY_PREFIXES', () => {
   it('покрывает каждый роут машин и переноса хранилищ', () => {

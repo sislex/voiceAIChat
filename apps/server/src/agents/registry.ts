@@ -346,8 +346,14 @@ export class AgentRegistry {
     )
   }
 
+  isCurrentSocket(agentId: string, socket: AgentSocket): boolean {
+    return this.online.get(agentId)?.socket === socket
+  }
+
   /** Убирает агента из онлайна и отклоняет все его незавершённые команды. */
-  unregister(agentId: string): void {
+  unregister(agentId: string, socket?: AgentSocket): void {
+    // A delayed close from a replaced connection must not evict its successor.
+    if (socket && !this.isCurrentSocket(agentId, socket)) return
     for (const tunnel of this.coreTunnels.values()) if (tunnel.agentId === agentId) tunnel.stream.destroy(new Error('Machine disconnected'))
     for (const pending of this.pendingWindows.values()) if (pending.agentId === agentId) pending.finish({ state: 'error', message: 'machine_disconnected' })
     const had = this.online.delete(agentId)

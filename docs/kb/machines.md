@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: d09aad7a
+updated: 2026-12-02
+checked: 783e6fa9f
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -10,6 +10,7 @@ areas:
   - apps/server/src/mcp
   - apps/server/src/manifests.ts
   - apps/server/src/machines
+  - apps/server/src/machinesBridge
   - apps/server/src/routes/agents.ts
   - apps/server/src/routes/projects.ts
   - apps/server/src/routes/rest.ts
@@ -106,6 +107,23 @@ folders are never an installer discovery dependency.
 терминал и телеметрию.
 
 ## Подключение и жизненный цикл
+
+Core probes registered sockets every 15 seconds and requires the matching pong
+within 10 seconds (`monitorAgentSocket` in `agents/wsAgent.ts`). A missed reply
+or ping failure synchronously unregisters the connection, rejects pending work
+and terminates the socket; no close handshake is required to remove online state.
+The remote-machines proxy monitors both its companion and upstream sockets:
+automatic WS pong replies from the proxy must not hide a dead leg.
+Cleanup passes the socket identity to `AgentRegistry.unregister`; delayed close
+events and messages from a replaced socket cannot evict or affect its successor.
+
+The pinned companion already has a client-side heartbeat: ping every 15 seconds,
+terminate after 30 seconds without inbound frames, then reconnect with backoff
+starting at one second after successful registration. Core's
+`wsAgent.test.ts` exercises the published companion against a silent server,
+then verifies exec after automatic reconnect; server tests use fake time to
+verify the 25-second eviction bound, matching pong and replacement races.
+`machinesBridge/proxy.test.ts` covers silent upstream and downstream legs.
 
 Agent messages are serialized in `agents/wsAgent.ts`. An Identity audit RPC
 failure during registration, rejection or an update offer is logged and closes

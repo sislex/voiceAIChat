@@ -1,6 +1,6 @@
 // WS-маршрут /agent: подключение компаньон-агента с машины пользователя.
 // Первое сообщение — agent.register {token}; после успешной авторизации
-// сообщения exec.* уходят в реестр. Ping каждые 30с поддерживает last_seen.
+// сообщения exec.* уходят в реестр. Heartbeat evicts silent connections within 25 seconds.
 
 import type { WebSocket } from 'ws'
 import { compareVersions, type ServerToAgent } from '@sislexa/agent-contracts'
@@ -9,7 +9,35 @@ import { servedAgent } from './agentScript.js'
 import { hashAgentToken, type VoiceChatDb } from '../db/database.js'
 import type { AgentRegistry } from './registry.js'
 
-const PING_INTERVAL_MS = 30_000
+/** Check both directions; outgoing traffic alone is not evidence of liveness. */
+export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void): () => void {
+  let pending: string | null = null
+  let sequence = 0
+  let deadline: ReturnType<typeof setTimeout> | null = null
+  const stop = (): void => {
+    clearInterval(interval)
+    if (deadline) clearTimeout(deadline)
+    deadline = null
+    socket.off('pong', pong)
+    socket.off('close', stop)
+  }
+  const fail = (): void => { stop(); onTimeout() }
+  const pong = (data: Buffer): void => {
+    if (pending === null || data.toString() !== pending) return
+    pending = null
+    if (deadline) clearTimeout(deadline)
+    deadline = null
+  }
+  const interval = setInterval(() => {
+    if (pending !== null) return
+    pending = String(++sequence)
+    deadline = setTimeout(fail, 10_000)
+    try { socket.ping(pending) } catch { fail() }
+  }, 15_000)
+  socket.on('pong', pong)
+  socket.on('close', stop)
+  return stop
+}
 
 export interface AgentWsMeta {
   /** IP подключения (x-forwarded-for / remoteAddress) — для привязки токена и журнала безопасности. */
@@ -19,7 +47,7 @@ export interface AgentWsMeta {
 export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: AgentRegistry, meta: AgentWsMeta = {}): void {
   let agentId: string | null = null
   let owner: string | null = null
-  let pingTimer: NodeJS.Timeout | null = null
+  let stopHeartbeat = (): void => {}
   let updateOffered = false
 
   const send = (msg: ServerToAgent): void => {
@@ -30,11 +58,10 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
   let registered = false
   const cleanup = (): void => {
     stopped = true
-    if (pingTimer) clearInterval(pingTimer)
-    pingTimer = null
+    stopHeartbeat()
     if (registered && agentId) {
       registered = false
-      registry.unregister(agentId)
+      registry.unregister(agentId, socket)
     }
   }
   const failed = (event: string, error: unknown): void => {
@@ -84,13 +111,11 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
       await db.machines.touchAgent(rec.id)
       if (stopped) return
       send({ t: 'agent.registered', id: rec.id, name: rec.name, policy: rec.policy })
-      pingTimer = setInterval(() => {
-        try {
-          socket.ping()
-        } catch {
-          /* закрывается */
-        }
-      }, PING_INTERVAL_MS)
+      stopHeartbeat = monitorAgentSocket(socket, () => {
+        // Remove online state and reject pending work before waiting for a close event.
+        cleanup()
+        socket.terminate()
+      })
       // Self-update (stand-https-v1 C01): only a supervised agent (systemd/launchd/Android restarts it) older
       // than the served bundle gets agent.update, once per connection. Unsupervised and legacy agents
       // keep the agent.updateAvailable hint sent by the registry version checks.
@@ -105,6 +130,8 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
       }
       return
     }
+
+    if (!registry.isCurrentSocket(agentId, socket)) return
 
     // Registration is handled only once per connection.
     if (msg.t === 'agent.register') return
