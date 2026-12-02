@@ -11,15 +11,15 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-01 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-01 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 0158f56cd chore: pin agent 0.26.1 (managed browser runner machine mode) … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-01 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 392a82d0a chore: pin agent 0.26.2 (connection survives large outgoing streams) … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-01 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-01 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 0158f56cd chore: pin agent 0.26.1 (managed browser runner machine mode) … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-01 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 392a82d0a chore: pin agent 0.26.2 (connection survives large outgoing streams) … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-01 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-02 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-02 | ✓ |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-03 | ✓ |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
-| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-02 | ✓ |
+| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-03 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-01 | ✓ |
 | [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-01 | ✓ |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-01 | ✓ |
@@ -38,12 +38,12 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-01 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-11-13 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-01 | ✓ |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-02 | ✓ |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-03 | ✓ |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-01 | ✓ |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-01 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-02 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-03 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-01 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 0b7ecc6b4 Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1582. Последние:
+Всего записей: 1583. Последние:
 
+- [2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md](log/2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md) — agent-heartbeat-reconnect-kb
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md) — window-preparation-retry
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md) — window-preparation-retry-reconciliation
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-594944b4-f1b0-4714-b6c7-6a2de51fc860.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-594944b4-f1b0-4714-b6c7-6a2de51fc860.md) — release-train-594944b4-f1b0-4714-b6c7-6a2de51fc860
@@ -76,7 +77,6 @@
 - [2026-12-02-alexeys-macbook-air-2-release-train-2f118884-8ce3-4635-9283-487513bf9d38.md](log/2026-12-02-alexeys-macbook-air-2-release-train-2f118884-8ce3-4635-9283-487513bf9d38.md) — release-train-2f118884-8ce3-4635-9283-487513bf9d38
 - [2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md](log/2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md) — release-train-0bdfc945-df3d-4f36-8283-aa67035a9311
 - [2026-12-02-alexeys-macbook-air-2-agent-stream-heartbeat-grace.md](log/2026-12-02-alexeys-macbook-air-2-agent-stream-heartbeat-grace.md) — agent-stream-heartbeat-grace
-- [2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery.md](log/2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery.md) — agent-heartbeat-recovery
 
 ## Исторические планы
 
