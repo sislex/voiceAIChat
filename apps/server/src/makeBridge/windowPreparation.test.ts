@@ -42,7 +42,7 @@ function setup(overrides: Partial<MachinesService> = {}) {
   })
   return { preparation, ensure, publish, unsubscribe,
     emit: (status: AgentWindowStatus) => listener('a', status),
-    finish: (status: AgentWindowStatus) => resolve(status), fail: () => reject(new Error('offline')) }
+    get finish() { return resolve }, fail: () => reject(new Error('offline')) }
 }
 describe('WindowPreparation', () => {
   it('deduplicates concurrent starts and exposes progress only to the owner', async () => {
@@ -75,6 +75,45 @@ describe('WindowPreparation', () => {
     expect(s.preparation.status('ann', 'a')).toMatchObject({ status: 'error' })
     expect(await s.preparation.prepare('ann')).toBeNull()
     s.preparation.close()
+  })
+  it.each(['error', 'disconnect', 'event'] as const)('retries %s after the cooldown and deduplicates the retry', async mode => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0)
+    const s = setup()
+    try {
+      const first = await s.preparation.prepare('ann')
+      const finishFirst = s.finish
+      // The cooldown starts at failure, even for a slow preparation.
+      clock.mockReturnValue(60_000)
+      if (mode === 'error') s.finish({ state: 'error', message: 'runner exited before ready' })
+      else if (mode === 'disconnect') s.fail()
+      else s.emit({ state: 'error', message: 'runner exited before ready' })
+      if (mode !== 'event') expect(await first!.completion).toBe(false)
+      clock.mockReturnValue(89_999)
+      expect(await s.preparation.prepare('ann')).toBeNull()
+      expect(s.ensure).toHaveBeenCalledOnce()
+      clock.mockReturnValue(90_000)
+      expect(await s.preparation.prepare('bob')).toBeNull()
+      const [retry, duplicate] = await Promise.all([
+        s.preparation.prepare('ann'), s.preparation.prepare('ann'),
+      ])
+      expect(s.ensure).toHaveBeenCalledTimes(2)
+      expect(s.ensure).toHaveBeenLastCalledWith('a', release)
+      expect(retry!.completion).not.toBe(first!.completion)
+      expect(duplicate!.completion).toBe(retry!.completion)
+      expect(s.preparation.status('ann', 'a')).toMatchObject({ status: 'preparing', percent: 0 })
+      if (mode === 'event') {
+        finishFirst({ state: 'error', message: 'late result' })
+        expect(await first!.completion).toBe(false)
+        expect(s.preparation.status('ann', 'a')?.status).toBe('preparing')
+      }
+      s.finish({ state: 'ready' })
+      expect(await retry!.completion).toBe(true)
+      expect(s.preparation.status('ann', 'a')?.status).toBe('ready')
+      expect(await s.preparation.prepare('ann')).toBeNull()
+    } finally {
+      s.preparation.close()
+      clock.mockRestore()
+    }
   })
   it.each([
     { versionOf: () => '0.25.0' },
