@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 8541a176f
+checked: c86aa5617
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3426,7 +3426,8 @@ agree after the archive update.
 Identity and Billing are outside the automated release train for this reason: release them from
 the owner repository, publish with `scripts/owner-release-publish.mjs --source <clean clone>`, then
 run `scripts/release-composition.mjs apply --dir <downloaded releases>` and update this inventory and
-the `requiredSources` allowlist by hand (Identity 1.6.2 and Billing 1.2.6 on 2026-11-21).
+the `requiredSources` allowlist by hand (Billing 1.2.6 on 2026-11-21, Identity 1.6.3 on 2026-12-03;
+also the public compose image `deploy/public/docker-compose.yml`).
 
 These are development dependencies for A04 and do not deploy the S3 services.
 The S2 browser/desktop release snapshot in `dependency-snapshots.json` remains
