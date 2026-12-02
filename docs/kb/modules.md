@@ -1,7 +1,7 @@
 ---
 title: Module ownership map
-updated: 2026-11-14
-checked: 2267228d
+updated: 2026-12-02
+checked: 49236ad74
 areas: []
 ---
 
@@ -56,7 +56,10 @@ The same rule applies to the exact root identifiers `agent:README.md` and
 `kanban:README.md`. `agent:README.md` resolves to the generated
 `sislex/agent` owner entry point at `docs/kb/README.md`; a literal file named
 `agent:README.md` is not expected in either checkout. It indexes the Agent
-runtime, connection, installation, Git-access and tunnel topics. The Kanban root
+runtime, connection, installation, Git-access and tunnel topics. It must be
+resolved through the repository-module KB registration for `sislex/agent`; a
+Core-local file search, including the pinned `@sislexa/agent` package, can verify
+consumed runtime source but cannot return that owner index. The Kanban root
 indexes board, task, CI/QA/merge, release and environment topics. Query a topic
 linked by that root for implementation detail, for example
 `kanban:ci-qa-merge.md`; absence of either identifier from a Core-local file

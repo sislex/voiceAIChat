@@ -3,7 +3,7 @@ id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
 updated: 2026-12-02
-checked: 0b905016e
+checked: 49236ad74
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -86,9 +86,11 @@ within 10 seconds. A heartbeat failure removes the machine from the registry
 and rejects its pending work before terminating the socket. The remote-machines
 proxy monitors both legs. A delayed close from a replaced socket cannot
 unregister its successor or reject the successor's commands.
-This transport recovery does not itself retry a CI command or choose a workflow
-stage; those decisions remain in Kanban. See
-[agent lifecycle](../machines.md#подключение-и-жизненный-цикл).
+This transport recovery does not replay a rejected CI command, choose a workflow
+stage or recreate a preview/tunnel after reconnect. Those orchestration decisions
+remain in Kanban; the socket-identity guard only prevents an older connection's
+late close or messages from disrupting work already assigned to its successor.
+See [agent lifecycle](../machines.md#подключение-и-жизненный-цикл).
 
 The area review from `af34333a4` also includes the Kanban Compose image pin in
 `475f8264d`. That diff changes only the default image reference; owner workflow

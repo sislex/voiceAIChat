@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-02
-checked: 783e6fa9f
+checked: 49236ad74
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -109,11 +109,15 @@ folders are never an installer discovery dependency.
 ## Подключение и жизненный цикл
 
 Core probes registered sockets every 15 seconds and requires the matching pong
-within 10 seconds (`monitorAgentSocket` in `agents/wsAgent.ts`). A missed reply
-or ping failure synchronously unregisters the connection, rejects pending work
-and terminates the socket; no close handshake is required to remove online state.
-The remote-machines proxy monitors both its companion and upstream sockets:
-automatic WS pong replies from the proxy must not hide a dead leg.
+within 10 seconds (`monitorAgentSocket` in `agents/wsAgent.ts`). Before this
+monitor existed, Core sent ping without a pong deadline, so a half-open socket
+could remain in the online registry even though exec no longer reached the agent.
+A missed reply or ping failure now synchronously unregisters the connection,
+rejects pending work and terminates the socket; no close handshake is required
+to remove online state. The remote-machines proxy monitors both its companion
+and upstream sockets because `ws` answers control frames on each local leg:
+an automatic pong from a healthy proxy is not evidence that the companion is
+reachable.
 Cleanup passes the socket identity to `AgentRegistry.unregister`; delayed close
 events and messages from a replaced socket cannot evict or affect its successor.
 

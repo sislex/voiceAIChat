@@ -39,7 +39,7 @@
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-11-13 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-01 | ✓ |
 | [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-02 | ✓ |
-| [modules.md](modules.md) | Module ownership map | 2026-11-14 | ✓ |
+| [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-01 | ✓ |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-01 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1577. Последние:
+Всего записей: 1578. Последние:
 
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md) — window-preparation-retry
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md) — window-preparation-retry-reconciliation
@@ -73,10 +73,10 @@
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-53f7fb21-84c5-4d6b-9c08-a4ae4b1b4bb2.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-53f7fb21-84c5-4d6b-9c08-a4ae4b1b4bb2.md) — release-train-53f7fb21-84c5-4d6b-9c08-a4ae4b1b4bb2
 - [2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md](log/2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md) — release-train-0bdfc945-df3d-4f36-8283-aa67035a9311
 - [2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery.md](log/2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery.md) — agent-heartbeat-recovery
+- [2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery-kb-gaps.md](log/2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery-kb-gaps.md) — agent-heartbeat-recovery-kb-gaps
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-bd003895-b406-4f6b-bfda-ff8aff8fbc28.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-bd003895-b406-4f6b-bfda-ff8aff8fbc28.md) — release-train-bd003895-b406-4f6b-bfda-ff8aff8fbc28
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md) — release-train-b5384519-0253-472a-afcc-807115300364
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-4a7035ad-f2ac-469c-9922-a714aee2b5e9.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-4a7035ad-f2ac-469c-9922-a714aee2b5e9.md) — release-train-4a7035ad-f2ac-469c-9922-a714aee2b5e9
-- [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-1f0e6139-d294-4398-8008-cddbe838ae5a.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-1f0e6139-d294-4398-8008-cddbe838ae5a.md) — release-train-1f0e6139-d294-4398-8008-cddbe838ae5a
 
 ## Исторические планы
 
