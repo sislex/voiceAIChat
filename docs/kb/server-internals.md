@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-02
-checked: 0b905016e
+updated: 2026-12-03
+checked: 75cc5491d
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -481,6 +481,22 @@ Fastify's `onClose` clears it and waits for bounded in-flight operations.
 the scoped engine without changing `kb/access.ts`. File IDs are namespaced by
 module and relative Markdown path; legacy Core IDs remain read aliases.
 See [repository module configuration](features/project-knowledge-base.md#repository-modules).
+
+### Exec stream memory limits
+
+`internal/execStream.ts` splits output into at most 64 Ki UTF-16 code units
+without splitting surrogate pairs before JSON serialization. Slow HTTP consumers
+have an 8 MiB high-water / 1 MiB low-water queue; excess output is counted and
+reported with a drop marker, and terminal results wait for capacity.
+This is bounded load shedding, not lossless producer pause/resume.
+`AgentRegistry.execStream` forwards chunks without accumulating output.
+
+The HTTP client rejects NDJSON records above 2 MiB (including unfinished records),
+retains at most 200 characters of an HTTP error body and closes the producer on
+oversized records or invalid JSON. Normal exec output is capped at 200 KiB in
+the registry; the record limit allows worst-case JSON escaping.
+Tests cover slow consumers, a single 50 MiB chunk, endless error responses,
+malformed/oversized records, cancellation and terminal result delivery.
 
 ### HTTP response compression
 

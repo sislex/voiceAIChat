@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: bcf33d616
+updated: 2026-12-03
+checked: 75cc5491d
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -221,6 +221,17 @@ appendCiLog(...)` без ожидания — это тысячи записей
 интервала и держит не больше одной записи в полёте; в конце — `await sink.flush()`. Живой лог, который
 переписывается целиком (`setProjectReleaseStep`), — только через сток с интервалом ≥ 1 с, и событие
 таймлайна — на смену статуса, а не на каждое обновление лога.
+
+Serializing writes alone does not bound retained output. The current Kanban
+`ReleaseManager` uses a reusable 256 KiB UTF-8 tail, a bounded combined step
+log and coalesced snapshot notifications (one pending notification). Full
+regression stdout/stderr is written by `tee` on the execution machine outside
+the temporary worktree. SISL-890 reproduces the former unbounded stage output
+and database materialization; the owner repository contains before/after
+allocation profiles and RSS reports in `docs/evidence/SISL-890`.
+Core transport limits and slow-consumer behavior are documented in
+[server internals](server-internals.md#exec-stream-memory-limits).
+
 
 ## Репозитории асинхронны внутри — правила слоя данных (2026-09-07)
 

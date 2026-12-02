@@ -33,17 +33,17 @@ async function start(execStream: MachinesService['execStream'], inspect?: (raw: 
   return { baseUrl: `http://127.0.0.1:${port}`, token: randomUUID(), path: '/' }
 }
 
-it('bounds 50 MiB with a paused socket, then sends the drop count and final result', async () => {
+it.each([64 * 1024, 50 * 1024 ** 2])('bounds 50 MiB with a paused socket and %i-byte chunks, preserving the result', async (size) => {
   let produce!: () => void
   const ready = new Promise<void>((resolve) => { produce = resolve })
   let produced!: () => void
   const production = new Promise<void>((resolve) => { produced = resolve })
   let maximum = 0
   let raw!: ServerResponse
-  const chunk = 'x'.repeat(64 * 1024)
+  const chunk = 'x'.repeat(size)
   const opts = await start(async (_id, _cmd, _timeout, onChunk) => {
     await ready
-    for (let i = 0; i < 800; i++) {
+    for (let i = 0; i < 50 * 1024 ** 2 / size; i++) {
       onChunk(chunk)
       maximum = Math.max(maximum, raw.writableLength)
     }
@@ -56,7 +56,7 @@ it('bounds 50 MiB with a paused socket, then sends the drop count and final resu
   response.pause()
   produce()
   await production
-  expect(maximum).toBeLessThanOrEqual(EXEC_STREAM_HIGH_WATER + Buffer.byteLength(JSON.stringify({ chunk })) + 32)
+  expect(maximum).toBeLessThanOrEqual(EXEC_STREAM_HIGH_WATER + 64 * 1024 + 64)
   expect(maximum).toBeGreaterThanOrEqual(EXEC_STREAM_HIGH_WATER)
   let text = ''
   response.setEncoding('utf8')
