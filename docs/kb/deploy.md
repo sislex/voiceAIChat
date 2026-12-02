@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-02
-checked: 432a3757
+updated: 2026-12-03
+checked: 8541a176f
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -684,8 +684,15 @@ Rewritten dev history requires a new plan. Completed prepare and published
 owners keep their recorded commits. The read-only planner also reports a missing
 `node_modules/.bin/tsx` as a blocked dependencies prerequisite. Do not edit journals or run the same journal concurrently. A `.json.lock`
 file excludes competing runners; after a hard process/host crash, confirm the
-runner is no longer active before removing its stale lock and resuming. Clone
-directories remain available for diagnosis. Failures identify the journal and failed
+runner is no longer active before removing its stale lock and resuming.
+After saving `completed`, `executeJournal` removes the train's workspace
+`<id>/` while retaining `<id>.json` for history. Failed trains retain their
+workspace for diagnosis and resume. Each successful execution also removes
+unlocked failed workspaces whose journal's last-modified time is more than
+48 hours old, including legacy journals without timestamp fields. Cleanup
+acquires the same exclusive journal lock before checking status and age;
+running, locked, malformed and missing journals are not eligible.
+Failures identify the journal and failed
 step and exit nonzero. The error and journal include the failed command, exit code,
 and last 40 output lines, with environment credentials, bearer tokens and recognized
 token formats redacted. Successful resume clears the saved error.

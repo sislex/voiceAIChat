@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-01 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 392a82d0a chore: pin agent 0.26.2 (connection survives large outgoing streams) … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-01 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-02 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-03 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-03 | ✓ |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-03 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-01 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 0b7ecc6b4 Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-01 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 0b7ecc6b4 Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-01 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 0b7ecc6b4 Pin release train 2f118884-8ce3-4635-9283-487513bf9d38 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-01 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1583. Последние:
+Всего записей: 1584. Последние:
 
+- [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md) — release-train-workspace-cleanup
 - [2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md](log/2026-12-03-alexeys-macbook-air-2-agent-heartbeat-reconnect-kb.md) — agent-heartbeat-reconnect-kb
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md) — window-preparation-retry
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md) — window-preparation-retry-reconciliation
@@ -76,7 +77,6 @@
 - [2026-12-02-alexeys-macbook-air-2-release-train-5a798b73-766c-4fb1-a64b-bb0419182977.md](log/2026-12-02-alexeys-macbook-air-2-release-train-5a798b73-766c-4fb1-a64b-bb0419182977.md) — release-train-5a798b73-766c-4fb1-a64b-bb0419182977
 - [2026-12-02-alexeys-macbook-air-2-release-train-2f118884-8ce3-4635-9283-487513bf9d38.md](log/2026-12-02-alexeys-macbook-air-2-release-train-2f118884-8ce3-4635-9283-487513bf9d38.md) — release-train-2f118884-8ce3-4635-9283-487513bf9d38
 - [2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md](log/2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md) — release-train-0bdfc945-df3d-4f36-8283-aa67035a9311
-- [2026-12-02-alexeys-macbook-air-2-agent-stream-heartbeat-grace.md](log/2026-12-02-alexeys-macbook-air-2-agent-stream-heartbeat-grace.md) — agent-stream-heartbeat-grace
 
 ## Исторические планы
 
