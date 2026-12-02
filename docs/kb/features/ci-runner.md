@@ -3,7 +3,7 @@ id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
 updated: 2026-12-02
-checked: 49236ad74
+checked: 9eb57a713
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -81,9 +81,12 @@ The shared protocol sends optional `expiresAt` on confirmation requests and
 ## Current Core boundary
 
 CI machine commands use the same live registry as interactive exec. Registered
-agent sockets are probed every 15 seconds and must return the matching pong
-within 10 seconds. A heartbeat failure removes the machine from the registry
-and rejects its pending work before terminating the socket. The remote-machines
+agent sockets are probed every 15 seconds with a 45-second pong deadline
+(`VC_AGENT_PONG_TIMEOUT_MS`); incoming messages refresh that deadline.
+A heartbeat failure removes the machine from the registry before terminating
+the socket. Running commands retain their execId for 30 seconds
+(`VC_AGENT_EXEC_RECONNECT_GRACE_MS`) so a returning agent can continue their
+stream; Core does not resend exec.start or replay lost output. The remote-machines
 proxy monitors both legs. A delayed close from a replaced socket cannot
 unregister its successor or reject the successor's commands.
 This transport recovery does not replay a rejected CI command, choose a workflow

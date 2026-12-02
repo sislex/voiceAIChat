@@ -1,7 +1,7 @@
 ---
 title: Feature-preview окружения задач
 updated: 2026-12-02
-checked: 0b905016e
+checked: 9eb57a713
 areas:
   - packages/shared/src/projects.ts
   - packages/shared/src/agentProtocol.ts
@@ -37,7 +37,8 @@ sources and verifies the removed local paths explicitly.
 
 ## Current Core boundary
 
-The shared machine transport detects missing heartbeat replies within 25 seconds
+The shared machine transport detects silent connections within 60 seconds by default
+(15-second ping interval plus a configurable 45-second deadline, refreshed by inbound messages)
 and invokes registry disconnect cleanup, including closing tunnels involving
 the disconnected agent. Registry cleanup is scoped to the socket being removed:
 a delayed close from an older connection cannot remove the reconnected machine

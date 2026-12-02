@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-02
-checked: 49236ad74
+checked: 9eb57a713
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -108,13 +108,23 @@ folders are never an installer discovery dependency.
 
 ## Подключение и жизненный цикл
 
-Core probes registered sockets every 15 seconds and requires the matching pong
-within 10 seconds (`monitorAgentSocket` in `agents/wsAgent.ts`). Before this
-monitor existed, Core sent ping without a pong deadline, so a half-open socket
-could remain in the online registry even though exec no longer reached the agent.
-A missed reply or ping failure now synchronously unregisters the connection,
-rejects pending work and terminates the socket; no close handshake is required
-to remove online state. The remote-machines proxy monitors both its companion
+Core probes registered sockets every 15 seconds (`monitorAgentSocket` in
+`agents/wsAgent.ts`). The pong deadline defaults to 45 seconds and is configured
+by `VC_AGENT_PONG_TIMEOUT_MS` (positive milliseconds; invalid values use the default).
+Every inbound application message refreshes a pending deadline synchronously,
+before queued application processing, so output cannot starve the pong behind it.
+Outgoing data and unmatched pong frames do not refresh it. A silent connection
+is removed within 60 seconds by default; ping failure also unregisters immediately.
+
+Transport disconnect preserves pending exec and execStream entries for
+`VC_AGENT_EXEC_RECONNECT_GRACE_MS` (default 30000 ms, zero disables grace).
+Registration of the same authenticated agent cancels the grace timers: subsequent
+chunks and completion use the original execId. Core never resends exec.start.
+Explicit disconnect/removal rejects immediately, including while already offline.
+Command guard deadlines and cancellation still apply during grace. This is a
+Core-side grace period, not a replay protocol: output/completion lost by the
+companion is not recovered, and an agent that cannot resume still reaches the
+original command timeout. Other RPCs and tunnels retain immediate cleanup. The remote-machines proxy monitors both its companion
 and upstream sockets because `ws` answers control frames on each local leg:
 an automatic pong from a healthy proxy is not evidence that the companion is
 reachable.
@@ -126,7 +136,7 @@ terminate after 30 seconds without inbound frames, then reconnect with backoff
 starting at one second after successful registration. Core's
 `wsAgent.test.ts` exercises the published companion against a silent server,
 then verifies exec after automatic reconnect; server tests use fake time to
-verify the 25-second eviction bound, matching pong and replacement races.
+verify silent eviction, delayed pong with continuous data, reconnect grace and replacement races.
 `machinesBridge/proxy.test.ts` covers silent upstream and downstream legs.
 
 Agent messages are serialized in `agents/wsAgent.ts`. An Identity audit RPC
