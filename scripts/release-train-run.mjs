@@ -1,7 +1,7 @@
 // @ts-check
 import { execFile, spawnSync } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -120,9 +120,30 @@ export function createJournal(plan, options, repository) {
     core: plan.core, owners, results: Object.fromEntries(owners.flatMap((owner, index) => owner.reuseRelease ? [[`owner-${index}-publish`, owner.source]] : [])), status: 'running', pending: null }
 }
 
+// Use the last checkpoint's age, including legacy journals without timestamps.
+// Acquire the runner's lock before inspecting status: a failed train may be resuming.
+function cleanupFailedWorkspaces(directory, now = Date.now()) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^[a-zA-Z0-9-]+$/.test(entry.name)) continue
+    const file = join(directory, entry.name + '.json'), lock = file + '.lock'
+    let fd
+    try { fd = openSync(lock, 'wx', 0o600) } catch (error) {
+      if (error.code === 'EEXIST') continue
+      throw error
+    }
+    try {
+      let saved, modified
+      try { saved = json(file); modified = statSync(file).mtimeMs } catch { continue }
+      if (saved?.id === entry.name && saved.status === 'failed' && now - modified > 2 * 24 * 60 * 60 * 1000)
+        rmSync(join(directory, entry.name), { recursive: true, force: true })
+    } finally { closeSync(fd); rmSync(lock, { force: true }) }
+  }
+}
+
 // Atomic checkpoints plus an exclusive process lock. In-flight operations must reconcile
 // their external result before retrying (PRs, pushes, release branches and deployments).
 export async function executeJournal(journal, directory, adapter) {
+  if (!/^[a-zA-Z0-9-]+$/.test(journal.id)) throw Error('Invalid journal id')
   if (journal.owners.some(owner => owner.repository === 'sislex/desktop' || owner.applications.includes('desktop')))
     throw Error('Desktop is frozen and excluded from release trains')
   mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -178,6 +199,8 @@ export async function executeJournal(journal, directory, adapter) {
         ...(journal.deploy ? ['deploy', 'health'] : [])]) await step(action, null)
     }
     journal.status = 'completed'; save()
+    rmSync(join(directory, journal.id), { recursive: true, force: true })
+    cleanupFailedWorkspaces(directory)
     return journal
   } finally { closeSync(fd); rmSync(lock, { force: true }) }
 }

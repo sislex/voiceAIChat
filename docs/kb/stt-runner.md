@@ -1,7 +1,7 @@
 ---
 title: STT Runner: внутренний протокол, ресурсы и lifecycle
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-03
+checked: d3d5f550e
 areas:
   - apps/server/src/stt
   - apps/server/src/session.ts

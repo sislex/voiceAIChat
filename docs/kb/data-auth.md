@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -49,6 +49,11 @@ in `finally`; authentication resolves the current user. This is not a persisted
 browser session or a replacement for Make service Storage credentials.
 The saved role must name the same Reader session as the Make binding before
 Core exposes its URL in `modelTarget`.
+
+Machine runner discovery additionally checks the versioned installation path and
+marker under the owned agent's reported home before health probing. Descriptor
+metadata does not grant machine ownership or replace request authorization; see
+[discovery validation](architecture.md#user-machine-browser-windows).
 
 ## Message branch persistence
 

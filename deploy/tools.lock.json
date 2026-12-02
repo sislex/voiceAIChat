@@ -47,8 +47,8 @@
       "package": "@sislexa/identity",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/identity",
-      "version": "1.6.2",
-      "commit": "b1cecb5c6cf2d71beff57f570aa03f6e2c3a8c88"
+      "version": "1.6.3",
+      "commit": "e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d"
     },
     "billing": {
       "package": "@sislexa/billing",
@@ -75,8 +75,8 @@
       "package": "@sislexa/kanban",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/sislexa-kanban",
-      "version": "0.2.74",
-      "commit": "2f5c6418b2b2479ab79fd7d61a3c8e5fff579faa"
+      "version": "0.2.75",
+      "commit": "68b6f83983efb8dd63a25ee66c4e3aecf56d3f33"
     }
   }
 }

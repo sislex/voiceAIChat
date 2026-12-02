@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 75cc5491d
+checked: d3d5f550e
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -24,6 +24,12 @@ route. See [the RPC contract](protocol.md#make-stand-window-rpc).
 `WindowPreparation` retains error status for 30 seconds from the failure. The next eligible window preparation request then sends `ensureBrowserWindow` again and publishes fresh preparing status; status reads alone do not retry. Concurrent requests share the active attempt. Completed results from an older attempt cannot overwrite its replacement.
 
 `buildServer` creates `WindowPreparation` with owned-machine lookup, `defaultAgentId`, configured runner release and user-frame publishing. The REST intercept returns 202 and queues one opening per user/session; a newer start or DELETE cancels that pending opening. Ready rechecks ownership, capability and runner health before upstream start. The status route verifies machine ownership. Embedded Reader uses a preHandler and remote Reader uses the proxy intercept. The Make RPC uses the same preparation but awaits it before binding its Reader. See [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+`buildServer` passes `browserWindowRunnerVersion` to `MachineWindowRunners`.
+Discovery rejects legacy/dev descriptors and mismatched versions or installation
+markers before probing health. The matching path is derived from agent telemetry,
+not accepted as an arbitrary announcement path. See
+[descriptor ownership and rollout](architecture.md#user-machine-browser-windows).
 
 ## Consuming models from another Core
 
@@ -1909,9 +1915,10 @@ MachinesService port also supports remote Machines through the authenticated
 ## Automatic agent bundle offers
 
 The same agent WS handler uses `monitorAgentSocket` for liveness: a ping every
-15 seconds requires its matching pong within 10 seconds. Missing replies or a
-ping failure unregister the machine and reject pending work before terminating
-the socket. `machinesBridge/proxy.ts` monitors each leg independently, since
+15 seconds has a 45-second deadline (`VC_AGENT_PONG_TIMEOUT_MS`), refreshed by
+every inbound message. A silent timeout or ping failure unregisters the machine
+before terminating the socket. Running execs retain their IDs for a 30-second
+reconnect grace (`VC_AGENT_EXEC_RECONNECT_GRACE_MS`); other work fails immediately. `machinesBridge/proxy.ts` monitors each leg independently, since
 automatic proxy pong replies do not establish companion reachability.
 `AgentRegistry.unregister(agentId, socket)` checks socket identity, and
 `attachAgentWs` drops application messages from replaced connections.

@@ -44,7 +44,7 @@ describe('attachAgentWs heartbeat and replacement', () => {
     return s
   }
 
-  it('evicts a half-open socket within 25 seconds, rejects work and executes after reconnect', async () => {
+  it('evicts a silent socket after 60 seconds and rejects work after reconnect grace', async () => {
     vi.useFakeTimers()
     try {
       const registry = new AgentRegistry({ newId: () => 'command' })
@@ -54,15 +54,62 @@ describe('attachAgentWs heartbeat and replacement', () => {
       expect(first.socket.ping).toHaveBeenCalledTimes(1)
       // Outbound commands and an unrelated pong must not hide a missing heartbeat reply.
       await first.emit('pong', Buffer.from('unrelated'))
-      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.advanceTimersByTimeAsync(45_000)
       expect(first.socket.terminate).toHaveBeenCalledTimes(1)
       expect(registry.isOnline('m2')).toBe(false)
+      await vi.advanceTimersByTimeAsync(30_000)
       expect(await pending).toBeInstanceOf(Error)
       const second = await connect(registry)
       const result = registry.exec('m2', 'pwd', 120_000)
       await second.message({ t: 'exec.chunk', execId: 'command', data: '/workspace' })
       await second.message({ t: 'exec.done', execId: 'command', exitCode: 0, timedOut: false })
       expect(await result).toMatchObject({ exitCode: 0, output: '/workspace', timedOut: false })
+      await second.emit('close')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  it.each([undefined, '12000', 'invalid'])('keeps incoming data alive with delayed pong (timeout %s)', async timeout => {
+    vi.useFakeTimers()
+    if (timeout !== undefined) vi.stubEnv('VC_AGENT_PONG_TIMEOUT_MS', timeout)
+    try {
+      const registry = new AgentRegistry()
+      const s = await connect(registry)
+      await vi.advanceTimersByTimeAsync(15_000)
+      for (let i = 0; i < 12; i++) {
+        await vi.advanceTimersByTimeAsync(10_000)
+        await s.emit('message', Buffer.from('{}'), false)
+      }
+      expect(s.socket.terminate).not.toHaveBeenCalled()
+      await s.emit('pong', Buffer.from(String(vi.mocked(s.socket.ping).mock.calls[0]![0])))
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(s.socket.terminate).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(timeout === '12000' ? 12_000 : 45_000)
+      expect(s.socket.terminate).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.unstubAllEnvs(); vi.useRealTimers() }
+  })
+
+  it.each(['close', 'replacement'])('preserves a running stream through %s without restarting it', async mode => {
+    vi.useFakeTimers()
+    try {
+      const registry = new AgentRegistry({ newId: () => 'command' })
+      const first = await connect(registry)
+      const chunks: string[] = []
+      const result = registry.execStream('m2', 'pwd', 120_000, chunk => chunks.push(chunk))
+      await first.message({ t: 'exec.chunk', execId: 'command', data: 'before' })
+      if (mode === 'close') {
+        await first.emit('close')
+        await vi.advanceTimersByTimeAsync(20_000)
+      }
+      const second = await connect(registry)
+      await first.emit('close')
+      await first.message({ t: 'exec.error', execId: 'command', message: 'stale' })
+      await second.message({ t: 'exec.chunk', execId: 'command', data: 'after' })
+      await second.message({ t: 'exec.done', execId: 'command', exitCode: 0 })
+      expect(await result).toMatchObject({ exitCode: 0, timedOut: false })
+      expect(chunks).toEqual(['before', 'after'])
+      expect(second.sent.some(msg => msg.t === 'exec.start')).toBe(false)
       await second.emit('close')
       expect(vi.getTimerCount()).toBe(0)
     } finally { vi.useRealTimers() }

@@ -1,7 +1,7 @@
 ---
 title: External agent access through API tokens
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - packages/shared/src/protocol.ts
   - apps/server/src/routes/rest.apiTokens.test.ts

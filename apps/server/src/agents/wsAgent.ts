@@ -1,6 +1,6 @@
 // WS-маршрут /agent: подключение компаньон-агента с машины пользователя.
 // Первое сообщение — agent.register {token}; после успешной авторизации
-// сообщения exec.* уходят в реестр. Heartbeat evicts silent connections within 25 seconds.
+// сообщения exec.* уходят в реестр. Heartbeat tolerates backlogged pong frames.
 
 import type { WebSocket } from 'ws'
 import { compareVersions, type ServerToAgent } from '@sislexa/agent-contracts'
@@ -11,6 +11,8 @@ import type { AgentRegistry } from './registry.js'
 
 /** Check both directions; outgoing traffic alone is not evidence of liveness. */
 export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void): () => void {
+  const configured = Number(process.env.VC_AGENT_PONG_TIMEOUT_MS)
+  const timeoutMs = Number.isFinite(configured) && configured > 0 && configured <= 2_147_483_647 ? configured : 45_000
   let pending: string | null = null
   let sequence = 0
   let deadline: ReturnType<typeof setTimeout> | null = null
@@ -18,10 +20,15 @@ export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void): ()
     clearInterval(interval)
     if (deadline) clearTimeout(deadline)
     deadline = null
+    socket.off('message', activity)
     socket.off('pong', pong)
     socket.off('close', stop)
   }
   const fail = (): void => { stop(); onTimeout() }
+  // Run directly on receipt, before asynchronous application-message processing.
+  const activity = (): void => {
+    if (pending !== null) deadline?.refresh()
+  }
   const pong = (data: Buffer): void => {
     if (pending === null || data.toString() !== pending) return
     pending = null
@@ -31,9 +38,10 @@ export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void): ()
   const interval = setInterval(() => {
     if (pending !== null) return
     pending = String(++sequence)
-    deadline = setTimeout(fail, 10_000)
+    deadline = setTimeout(fail, timeoutMs)
     try { socket.ping(pending) } catch { fail() }
   }, 15_000)
+  socket.on('message', activity)
   socket.on('pong', pong)
   socket.on('close', stop)
   return stop
@@ -112,7 +120,7 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
       if (stopped) return
       send({ t: 'agent.registered', id: rec.id, name: rec.name, policy: rec.policy })
       stopHeartbeat = monitorAgentSocket(socket, () => {
-        // Remove online state and reject pending work before waiting for a close event.
+        // Remove online state immediately; running execs get a reconnect grace period.
         cleanup()
         socket.terminate()
       })

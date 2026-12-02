@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - apps/server/src/config.ts
   - apps/server/src/server.ts
@@ -16,6 +16,10 @@ areas:
 ## Browser window preparation contract
 
 The Make window REST start can return HTTP 202 while Core asks the user's agent to install its headed runner. Clients can read `REST.browserWindowStatus(machineId)` and receive `browser.window.status`; the original REST request also schedules opening after ready. These Core contracts do not publish a new UI archive. The existing Make `openStandWindow` RPC still waits for preparation to preserve its owner response contract. See [headed windows](features/make-browser.md#headed-windows-on-the-users-machine).
+
+Discovery first validates the agent installation path, version and marker; a
+legacy or dev descriptor does not bypass preparation. This changes runner selection,
+not the client response shapes. See [descriptor validation](architecture.md#user-machine-browser-windows).
 
 ## Portable stand model warning
 

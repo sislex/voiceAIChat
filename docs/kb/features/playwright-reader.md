@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-03
+checked: d3d5f550e
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -47,6 +47,21 @@ probe. Owner details belong to `playwright-reader:shared-service.md`.
 ## Core-managed headed windows
 
 Core intercepts headed REST starts in both embedded and remote Reader modes. When no healthy user-machine runner exists, supported agents receive ensure and REST responds 202; after ready Core discovers the announcement again and starts upstream to that machine. Reader's configured server runner URL stays unchanged. `remote.integration.test.ts` checks preparing/ready, foreign-owner polling rejection, automatic opening and a subsequent ordinary start across the three Reader/Web Reader mode combinations. See [Make browser](make-browser.md#headed-windows-on-the-users-machine).
+
+The preparing/ready fixture starts with a live-looking port/token-only dev
+descriptor, then replaces it with the installed release's version/path and marker.
+It verifies that the dev announcement cannot bypass Core preparation. Runner
+discovery requirements are documented in
+[Make browser](make-browser.md#headed-windows-on-the-users-machine).
+
+The standalone browser-runner archive does not publish the user-wide descriptor
+when started from an arbitrary extraction directory. `machineMode.ts` requires the
+real working directory to be `~/.sislexa/browser-runner/<version>` and requires
+matching versions in `.installed.json` and the runner `package.json`. The archive
+startup test moves the extracted package into that layout and writes the marker
+itself; this proves archive startup and announcement behavior, not the Agent
+installer. Agent provisioning remains the owner boundary described in the linked
+Make browser lifecycle.
 
 ## Development preview evidence
 

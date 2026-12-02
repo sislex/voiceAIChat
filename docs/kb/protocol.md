@@ -1,7 +1,7 @@
 ---
 title: Контракт клиент↔сервер (REST, WS, мосты)
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
@@ -49,6 +49,11 @@ and does not write the new binding in that case.
 ## Browser window preparation
 
 `POST /api/browser/:id/start {window}` may return HTTP 202 with `BrowserWindowPreparing`: `status`, `machineId`, `machineName`, `phase`, and `percent`. `REST.browserWindowStatus(machineId)` encodes the machine id for authenticated GET `/api/browser/window-status`; foreign machines return 404 and owned machines without preparation return `idle`. `BrowserWindowStatusFrame` is server-to-client only and is registered in `ServerMessage` and `SERVER_MESSAGE_TYPES`. These credential-free types live in `packages/shared/src/browserWindow.ts`. See [state transitions and fallback](features/make-browser.md#headed-windows-on-the-users-machine).
+
+Runner discovery uses a private agent-read descriptor and installation marker.
+Its version/path validation adds no fields or credentials to the public preparation
+REST/WS contract. A rejected dev descriptor follows the same preparation path.
+See [discovery validation](architecture.md#user-machine-browser-windows).
 
 ## Model runner API
 

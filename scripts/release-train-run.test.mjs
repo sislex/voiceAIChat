@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { executeAsync, execute, parseRunArgs, createJournal, executeJournal, concreteAdapter, topicsCoveringFiles, requireDependencies, ownerVersionCommand, recordFullKnowledgeCommit } from './release-train-run.mjs'
@@ -16,6 +16,46 @@ function apiFixture(t) {
   return { ...f, env: { GH_TOKEN: randomUUID() }, now: () => time,
     sleep: async ms => { time += ms }, run: () => '' }
 }
+
+test('successful resume removes its workspace and only expired unlocked failed workspaces', async t => {
+  const f = fixture(t, false), journal = createJournal(f.plan, { apps: [] }, f.repository)
+  const now = 1800000000000, day = 24 * 60 * 60 * 1000
+  t.mock.method(Date, 'now', () => now)
+  const cases = [
+    ['expired', 'failed', now - 2 * day - 1, false],
+    ['boundary', 'failed', now - 2 * day, true],
+    ['recent', 'failed', now - day, true],
+    ['running', 'running', now - 3 * day, true],
+    ['locked', 'failed', now - 3 * day, true],
+    ['malformed', 'failed', now - 3 * day, true],
+    ['orphan', 'failed', now - 3 * day, true]
+  ]
+  for (const [id, status, modified] of cases) {
+    mkdirSync(join(f.directory, id, 'build'), { recursive: true })
+    const file = join(f.directory, id + '.json')
+    if (id === 'orphan') continue
+    put(file, { id, status })
+    if (id === 'malformed') writeFileSync(file, '{')
+    utimesSync(file, new Date(modified), new Date(modified))
+    if (id === 'locked') writeFileSync(file + '.lock', '')
+  }
+  mkdirSync(join(f.directory, journal.id, 'clone', 'build'), { recursive: true })
+  writeFileSync(join(f.directory, journal.id, 'clone', 'build', 'artifact'), 'build')
+  await assert.rejects(executeJournal(journal, f.directory, () => { throw Error('failed build') }), /failed build/)
+  assert.equal(existsSync(join(f.directory, journal.id)), true)
+  assert.equal(existsSync(join(f.directory, 'expired')), true)
+  const resumed = read(join(f.directory, journal.id + '.json'))
+  await executeJournal(resumed, f.directory, () => null)
+  assert.equal(read(join(f.directory, journal.id + '.json')).status, 'completed')
+  assert.equal(existsSync(join(f.directory, journal.id)), false)
+  assert.equal(existsSync(join(f.directory, journal.id + '.json.lock')), false)
+  for (const [id, , , retained] of cases) {
+    assert.equal(existsSync(join(f.directory, id)), retained, id)
+    if (id !== 'orphan') assert.equal(existsSync(join(f.directory, id + '.json')), true, id)
+    assert.equal(existsSync(join(f.directory, id + '.json.lock')), id === 'locked', id)
+  }
+  await executeJournal(resumed, f.directory, () => assert.fail('completed steps must not repeat'))
+})
 
 test('Core dependencies are required before release execution', t => {
   const f = fixture(t, false)
@@ -424,16 +464,22 @@ for (const mode of ['advance', 'rewritten', 'unrelated', 'unchanged', 'full']) {
       assert.equal(messages.length, 0)
       return
     }
-    await executeJournal(resumed, f.directory, adapter)
+    await executeJournal(resumed, f.directory, async (...args) => {
+      const result = await adapter(...args)
+      if (args[0] === 'branch') {
+        assert.equal(existsSync(join(cwd, 'stale-build')), false)
+        assert.equal(existsSync(join(cwd, 'node_modules/keep')), true)
+        assert.equal(f.git(cwd, 'merge-base', fixed, resumed.results['owner-0-prepare']), fixed)
+      }
+      return result
+    })
     assert.equal(resumed.status, 'completed')
-    assert.equal(existsSync(join(cwd, 'stale-build')), false)
-    assert.equal(existsSync(join(cwd, 'node_modules/keep')), true)
+    assert.equal(existsSync(cwd), false)
     assert.equal(resumed.owners[0].source, fixed)
     assert.deepEqual(resumed.owners[0].sourceAdvances, [{ from: planned, to: fixed }])
     assert.equal(messages[0], `owner sislex/identity: source advanced ${planned} → ${fixed}`)
     assert.match(messages[1], /^Core refresh: dev [a-f0-9]{40}; pin already current; dependencies unchanged; vendor archives removed 0$/)
     assert.equal(read(join(f.directory, journal.id + '.json')).owners[0].source, fixed)
-    assert.equal(f.git(cwd, 'merge-base', fixed, resumed.results['owner-0-prepare']), fixed)
     assert.ok(f.calls.some(c => c.binary === 'npm' && c.cwd === cwd && c.args.join(' ') === `run gate:quick -- --base ${resumed.owners[0].pinnedCommit}`))
     const calls = f.calls.length
     await executeJournal(resumed, f.directory, adapter)
@@ -597,16 +643,22 @@ test('run arguments, owner selection, shared aliases and pinned-only publication
 test('concrete adapters execute fixture owner and Core repositories, APIs, pins and deploy', async t => {
   const f = fixture(t), journal = createJournal(f.plan, { apps: [], deploy: true }, f.repository)
   const adapter = concreteAdapter(f)
-  await executeJournal(journal, f.directory, adapter)
+  await executeJournal(journal, f.directory, async (...args) => {
+    const result = await adapter(...args)
+    if (args[0] === 'health') {
+      const ownerDir = join(f.directory, journal.id, 'owner-0'), coreDir = join(f.directory, journal.id, 'core')
+      assert.equal(read(join(ownerDir, 'package.json')).version, '1.0.1')
+      assert.equal(read(join(ownerDir, 'apps/server/package.json')).version, '1.0.1')
+      assert.equal(f.git(f.owner, 'rev-parse', 'dev'), f.git(f.owner, 'rev-parse', 'main'))
+      const pin = read(join(coreDir, 'deploy/tools.lock.json')).tools.identity
+      assert.equal(pin.commit, journal.results['owner-0-verify'].commit)
+      assert.match(readFileSync(join(coreDir, 'docker-compose.yml'), 'utf8'), new RegExp(pin.commit))
+      assert.match(readFileSync(join(coreDir, 'docs/kb/deploy.md'), 'utf8'), /1.0.1/)
+    }
+    return result
+  })
   assert.equal(journal.status, 'completed')
-  const ownerDir = join(f.directory, journal.id, 'owner-0'), coreDir = join(f.directory, journal.id, 'core')
-  assert.equal(read(join(ownerDir, 'package.json')).version, '1.0.1')
-  assert.equal(read(join(ownerDir, 'apps/server/package.json')).version, '1.0.1')
-  assert.equal(f.git(f.owner, 'rev-parse', 'dev'), f.git(f.owner, 'rev-parse', 'main'))
-  const pin = read(join(coreDir, 'deploy/tools.lock.json')).tools.identity
-  assert.equal(pin.commit, journal.results['owner-0-verify'].commit)
-  assert.match(readFileSync(join(coreDir, 'docker-compose.yml'), 'utf8'), new RegExp(pin.commit))
-  assert.match(readFileSync(join(coreDir, 'docs/kb/deploy.md'), 'utf8'), /1.0.1/)
+  assert.equal(existsSync(join(f.directory, journal.id)), false)
   assert.ok(f.calls.some(call => call.args?.includes('--package-lock-only')))
   assert.ok(!f.calls.some(call => call.args?.includes('--workspaces')))
   assert.ok(f.calls.some(call => call.args?.join(' ') === 'run gate'))
@@ -668,11 +720,16 @@ test('resume refreshes the Core pin onto current dev and removes unreferenced un
   mkdirSync(join(core, 'vendor'), { recursive: true })
   writeFileSync(join(core, 'vendor/obsolete.tgz'), 'old archive')
   const resumed = read(join(f.directory, journal.id + '.json'))
-  await executeJournal(resumed, f.directory, adapter)
+  await executeJournal(resumed, f.directory, async (...args) => {
+    const result = await adapter(...args)
+    if (args[0] === 'branch') {
+      assert.equal(f.git(core, 'merge-base', '--is-ancestor', currentDev, resumed.results.pin), '')
+      assert.equal(existsSync(join(core, 'vendor/obsolete.tgz')), false)
+    }
+    return result
+  })
 
   assert.notEqual(resumed.results.pin, oldPin)
-  assert.equal(f.git(core, 'merge-base', '--is-ancestor', currentDev, resumed.results.pin), '')
-  assert.equal(existsSync(join(core, 'vendor/obsolete.tgz')), false)
   assert.ok(logs.some(message => message.includes('dependencies reinstall required') && message.includes('vendor archives removed 1')))
   assert.ok(f.calls.some(call => call.binary === 'npm' && call.cwd === core && call.args.join(' ') === 'ci'))
 })
@@ -832,7 +889,15 @@ for (const fail of [false, true]) test(`parallel owner releases combine Core pin
       failOnce = false
       throw Error('make verification unavailable')
     }
-    return adapter(action, owner, state, context)
+    const result = await adapter(action, owner, state, context)
+    if (action === 'branch') {
+      const core = join(f.directory, journal.id, 'core')
+      const updated = read(join(core, 'deploy/tools.lock.json')).tools
+      assert.equal(updated['core-ui'].commit, journal.results['owner-0-publish'])
+      assert.equal(updated.make.commit, journal.results['owner-1-publish'])
+      assert.equal(f.git(core, 'rev-list', '--count', `${f.plan.core.dev}..HEAD`), '1')
+    }
+    return result
   }
   if (fail) {
     await assert.rejects(executeJournal(journal, f.directory, checked), /make verification unavailable/)
@@ -847,11 +912,6 @@ for (const fail of [false, true]) test(`parallel owner releases combine Core pin
     assert.equal(calls.filter(([name]) => name === action).length, 1)
   assert.equal(calls.filter(([action, owner]) => action === 'publish' && owner === 'sislex/core-ui').length, 1)
   if (fail) assert.ok(calls.some(([action, owner, retry]) => action === 'verify' && owner === 'sislex/make' && retry))
-  const core = join(f.directory, journal.id, 'core')
-  const updated = read(join(core, 'deploy/tools.lock.json')).tools
-  assert.equal(updated['core-ui'].commit, journal.results['owner-0-publish'])
-  assert.equal(updated.make.commit, journal.results['owner-1-publish'])
-  assert.equal(f.git(core, 'rev-list', '--count', `${f.plan.core.dev}..HEAD`), '1')
   assert.equal(f.calls.filter(c => c.binary === 'npm' && c.cwd.endsWith('/core') && c.args.includes('gate:quick')).length, 1)
 })
 

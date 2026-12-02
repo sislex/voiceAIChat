@@ -25,7 +25,7 @@ root=request['root']
 if not os.path.isabs(root) or os.path.realpath(root)!=root or '/tasks/' not in root:
     raise RuntimeError('process_root_not_canonical')
 def command(args):
-    p=subprocess.run(args,capture_output=True,text=True,timeout=15,env=dict(os.environ,LC_ALL='C'))
+    p=subprocess.run(args,capture_output=True,text=True,timeout=30,env=dict(os.environ,LC_ALL='C'))
     if p.returncode not in (0,1): raise RuntimeError('process_scan_failed: '+p.stderr)
     return p.stdout
 def table():

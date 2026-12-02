@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-12-02
-checked: 49236ad74
+updated: 2026-12-03
+checked: d3d5f550e
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -81,9 +81,12 @@ The shared protocol sends optional `expiresAt` on confirmation requests and
 ## Current Core boundary
 
 CI machine commands use the same live registry as interactive exec. Registered
-agent sockets are probed every 15 seconds and must return the matching pong
-within 10 seconds. A heartbeat failure removes the machine from the registry
-and rejects its pending work before terminating the socket. The remote-machines
+agent sockets are probed every 15 seconds with a 45-second pong deadline
+(`VC_AGENT_PONG_TIMEOUT_MS`); incoming messages refresh that deadline.
+A heartbeat failure removes the machine from the registry before terminating
+the socket. Running commands retain their execId for 30 seconds
+(`VC_AGENT_EXEC_RECONNECT_GRACE_MS`) so a returning agent can continue their
+stream; Core does not resend exec.start or replay lost output. The remote-machines
 proxy monitors both legs. A delayed close from a replaced socket cannot
 unregister its successor or reject the successor's commands.
 This transport recovery does not replay a rejected CI command, choose a workflow
@@ -148,6 +151,20 @@ supervisor request. Repository preparation chooses the checkout operation in the
 Kanban-owned `remoteRuntimeCommand('checkout')` layer described above. The
 additional dependency-runtime loader and its compression budget are owner
 implementation details and cannot be established from the extracted Core source.
+
+Kanban CI command slots use a separate streaming path. `AgentCommandExecutor` in
+Kanban's `ci/executor.ts` calls `buildShellCommand` to include the requested working
+directory and exported environment, then passes that complete shell command,
+`agentId` and `timeoutMs` to `machines.execStream`. The standalone `HttpKanbanCore`
+adapter sends the same values with `stream: true` to Core's
+`INTERNAL_KANBAN_EXEC_STREAM_PATH` through `execOverHttp`; command output arrives as
+NDJSON chunks followed by one result record.
+
+An `exec-stream: HTTP 413` message is a transport rejection, not command output or
+a test/KB-check result. Core's `internal/execStream.ts` creates the error when the
+HTTP response status is not 200, before parsing the NDJSON result. Diagnose the
+HTTP request/body limit on the Core boundary separately from the shell command's
+exit status.
 
 ## Portable stand and Core check selection
 

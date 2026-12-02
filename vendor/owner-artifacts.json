@@ -3,13 +3,13 @@
   "packages": [
     {
       "name": "@sislexa/identity",
-      "version": "1.6.2",
-      "filename": "sislexa-identity-1.6.2.tgz",
-      "integrity": "sha512-vcTCQXANz1dziR8s9xBfhE3snLH9hNnKP1r7r5vTx3UlZwdXNdbrd8QVSL6aI6f5d/QGItKlrgbQie36g1sIrg==",
-      "sha256": "9e33b990c11c33c811a01efa02ab67b51c6451e194afdcf0532510533da2eabd",
+      "version": "1.6.3",
+      "filename": "sislexa-identity-1.6.3.tgz",
+      "integrity": "sha512-TQ1/INJybA9CUVX1rs94ydVXDwf7NW9i572hU6curU9LhsmUxT/zuWAZkzsF1fh12YzVJRap7mxL7GnVUX2QOA==",
+      "sha256": "85df5218e2e915f1982d3447fc72cedd34c3a8a46fdc9962e7bded6e7995fa48",
       "repository": "https://github.com/sislex/identity",
-      "commit": "b1cecb5c6cf2d71beff57f570aa03f6e2c3a8c88",
-      "asset": "sislexa-identity-1.6.2-9e33b990c11c.tgz"
+      "commit": "e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d",
+      "asset": "sislexa-identity-1.6.3-85df5218e2e9.tgz"
     },
     {
       "name": "@sislexa/make",
