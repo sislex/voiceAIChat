@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: af34333a4
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -124,6 +124,14 @@ former fake-success fixture created no checkout, so the following
 `ENOENT`. The call chain is Kanban `ci/runManager.ts` → `ci/remoteRuntime.ts` →
 `@sislexa/task-runtime` `warm-workspace.ts`. Owner details live in
 `kanban:ci-qa-merge.md`; Core retains only this integration boundary.
+
+For supervised remote execution, Core's machine MCP adapter passes the command
+through `processCommand` before `registry.exec`; the helper serializes the original
+script, working directory, environment, timeout and process scope into the process
+supervisor request. Repository preparation chooses the checkout operation in the
+Kanban-owned `remoteRuntimeCommand('checkout')` layer described above. The
+additional dependency-runtime loader and its compression budget are owner
+implementation details and cannot be established from the extracted Core source.
 
 ## Portable stand and Core check selection
 
