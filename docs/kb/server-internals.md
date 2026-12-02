@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -22,6 +22,12 @@ route. See [the RPC contract](protocol.md#make-stand-window-rpc).
 ## Headed browser window orchestration
 
 `buildServer` creates `WindowPreparation` with owned-machine lookup, `defaultAgentId`, configured runner release and user-frame publishing. The REST intercept returns 202 and queues one opening per user/session; a newer start or DELETE cancels that pending opening. Ready rechecks ownership, capability and runner health before upstream start. The status route verifies machine ownership. Embedded Reader uses a preHandler and remote Reader uses the proxy intercept. The Make RPC uses the same preparation but awaits it before binding its Reader. See [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+`buildServer` passes `browserWindowRunnerVersion` to `MachineWindowRunners`.
+Discovery rejects legacy/dev descriptors and mismatched versions or installation
+markers before probing health. The matching path is derived from agent telemetry,
+not accepted as an arbitrary announcement path. See
+[descriptor ownership and rollout](architecture.md#user-machine-browser-windows).
 
 ## Consuming models from another Core
 

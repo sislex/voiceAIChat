@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -28,6 +28,12 @@ Focused regression files are `apps/server/src/makeBridge/windowPreparation.test.
 
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`
+
+The runner discovery tests also reject missing metadata, foreign installation
+paths, wrong versions and missing installation markers before HTTP health calls.
+The Reader integration fixture begins with an existing dev descriptor, verifies
+that preparation still runs, then supplies the official descriptor/marker and
+checks automatic opening in all three Reader/Web Reader mode combinations.
 
 ## Make window recovery checks
 

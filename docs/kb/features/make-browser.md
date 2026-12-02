@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 title: "Make: браузер ассистента"
 aliases:
   - headed-windows-on-the-users-machine
@@ -104,12 +104,17 @@ window role and returns subsequent turns to the embedded Make preview.
 
 ### Headed windows on the user's machine
 
-A hosted server runner has no display (`browser_windows_disabled`). When one of the
-user's own online machines runs a headed browser-runner (`VC_BROWSER_HEADED_WINDOWS=1`,
-Playwright's Chrome for Testing), that runner writes `{port, token}` to
-`~/.sislexa/browser-window-runner.json` (mode 600). `openStandWindow` reads the file
-through the agent (`telemetry.os.homePath`), checks `/v1/health` reports `windows: true`,
-and starts the Reader session on the server runner with
+A hosted server runner has no display (`browser_windows_disabled`). The
+agent-installed browser-runner publishes its port, token, version and installationPath
+in `~/.sislexa/browser-window-runner.json` (mode 600). Headed dev/stand
+processes do not publish this user-wide descriptor. Core's `MachineWindowRunners`
+reads it through the agent using `telemetry.os.homePath`, requires the versioned
+`~/.sislexa/browser-runner/<version>` path and a matching `.installed.json`,
+and compares the version with `VC_BROWSER_WINDOW_RUNNER_VERSION` when configured.
+Only then does it check authenticated `/v1/health` for `windows: true`.
+Legacy port/token-only and dev descriptors are ignored, so they cannot suppress
+official-runner preparation. See [descriptor ownership](../architecture.md#user-machine-browser-windows).
+Core starts the Reader session on the server runner with
 `upstream: {baseUrl: <runnerFacingBase>/internal/browser-window/<agentId>, token}`.
 The server runner then forwards that session's start, commands and stop there, and
 `makeBridge/machineWindowRunner.ts` relays them through the agent's loopback HTTP bridge

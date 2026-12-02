@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -47,6 +47,12 @@ probe. Owner details belong to `playwright-reader:shared-service.md`.
 ## Core-managed headed windows
 
 Core intercepts headed REST starts in both embedded and remote Reader modes. When no healthy user-machine runner exists, supported agents receive ensure and REST responds 202; after ready Core discovers the announcement again and starts upstream to that machine. Reader's configured server runner URL stays unchanged. `remote.integration.test.ts` checks preparing/ready, foreign-owner polling rejection, automatic opening and a subsequent ordinary start across the three Reader/Web Reader mode combinations. See [Make browser](make-browser.md#headed-windows-on-the-users-machine).
+
+The preparing/ready fixture starts with a live-looking port/token-only dev
+descriptor, then replaces it with the installed release's version/path and marker.
+It verifies that the dev announcement cannot bypass Core preparation. Runner
+discovery requirements are documented in
+[Make browser](make-browser.md#headed-windows-on-the-users-machine).
 
 ## Development preview evidence
 
