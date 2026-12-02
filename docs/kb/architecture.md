@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-03
+checked: 71d378264
 title: Архитектура: кто с кем разговаривает
 areas:
   - packages/file-storage

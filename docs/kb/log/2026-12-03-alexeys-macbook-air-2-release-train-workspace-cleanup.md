@@ -30,10 +30,25 @@ the boundary and locked, running, malformed and missing journals.
 - docs/kb/testing-operations.md#browser-temporary-paths-and-release-verification
 - docs/kb/testing-operations.md#deployment-failure-regression-checks
 
+## Follow-up review after origin/dev advanced
+
+The scoped check no longer exempted architecture, conventions, releases, STT and
+TTS because the newer origin/dev pins differ from this task's pinned base.
+Reviewed every affected area since a8b37746 (architecture/releases/STT/TTS) and
+bcf33d616 (conventions). The complete net source diff is limited to package.json
+(Agent 0.25.0 to 0.26.2 and Core UI 1.5.67 to 1.5.69 immutable archive pins) and
+docker-compose.yml (Make, Playwright Reader/browser-runner and Kanban image SHAs).
+No gate settings, TypeScript settings, Core contracts, Voice clients or Voice
+Compose settings changed. The Dockerfile still configures three npm fetch
+retries with 10–60 second backoff as documented. Existing topic behavior remains
+accurate; their review markers were refreshed after this comparison.
+
 ## Validation
 
 The focused cleanup test passed (1/1). The supervisor's supplied task-gate
 receipt passed all 81 tests with exit code 0. KB index generation and diff
 whitespace checks passed. The strict KB check no longer lists either affected
-topic; it still lists the six pre-existing topics already exempted by the
-supervisor's scoped check. The workflow will rerun that authoritative check.
+topic. After the follow-up review, it lists only
+features/project-knowledge-base.md, which the latest supervisor output explicitly
+exempts as pre-existing. The five newly blocking topics are no longer stale.
+The workflow will rerun the authoritative scoped check.
