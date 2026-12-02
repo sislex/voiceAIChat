@@ -17,7 +17,7 @@
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-01 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-02 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-02 | ✓ |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-02 | ⚠ 1 коммит(ов) в areas после проверенного SHA: afa18b7e Pin release train 5a798b73-766c-4fb1-a64b-bb0419182977 |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-02 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-01 | ✓ |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-01 | ✓ |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-11-13 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-01 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 475f8264 Pin release train 594944b4-f1b0-4714-b6c7-6a2de51fc860 … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-01 | ⚠ 6 коммит(ов) в areas после проверенного SHA: afa18b7e Pin release train 5a798b73-766c-4fb1-a64b-bb0419182977 … |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-01 | ✓ |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-01 | ✓ |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
@@ -45,10 +45,10 @@
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-01 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-02 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-01 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 475f8264 Pin release train 594944b4-f1b0-4714-b6c7-6a2de51fc860 … |
+| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-01 | ⚠ 6 коммит(ов) в areas после проверенного SHA: afa18b7e Pin release train 5a798b73-766c-4fb1-a64b-bb0419182977 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-01 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 475f8264 Pin release train 594944b4-f1b0-4714-b6c7-6a2de51fc860 … |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-01 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 475f8264 Pin release train 594944b4-f1b0-4714-b6c7-6a2de51fc860 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-01 | ⚠ 8 коммит(ов) в areas после проверенного SHA: afa18b7e Pin release train 5a798b73-766c-4fb1-a64b-bb0419182977 … |
+| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-01 | ⚠ 6 коммит(ов) в areas после проверенного SHA: afa18b7e Pin release train 5a798b73-766c-4fb1-a64b-bb0419182977 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-01 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1579. Последние:
+Всего записей: 1580. Последние:
 
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry.md) — window-preparation-retry
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-window-preparation-retry-reconciliation.md) — window-preparation-retry-reconciliation
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-594944b4-f1b0-4714-b6c7-6a2de51fc860.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-594944b4-f1b0-4714-b6c7-6a2de51fc860.md) — release-train-594944b4-f1b0-4714-b6c7-6a2de51fc860
 - [2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-53f7fb21-84c5-4d6b-9c08-a4ae4b1b4bb2.md](log/2026-12-02-alexeys-macbook-air-tailae39a6-ts-net-release-train-53f7fb21-84c5-4d6b-9c08-a4ae4b1b4bb2.md) — release-train-53f7fb21-84c5-4d6b-9c08-a4ae4b1b4bb2
+- [2026-12-02-alexeys-macbook-air-2-release-train-8996345c-2dbe-462e-abc3-691aaf9d4ad1.md](log/2026-12-02-alexeys-macbook-air-2-release-train-8996345c-2dbe-462e-abc3-691aaf9d4ad1.md) — release-train-8996345c-2dbe-462e-abc3-691aaf9d4ad1
 - [2026-12-02-alexeys-macbook-air-2-release-train-5a798b73-766c-4fb1-a64b-bb0419182977.md](log/2026-12-02-alexeys-macbook-air-2-release-train-5a798b73-766c-4fb1-a64b-bb0419182977.md) — release-train-5a798b73-766c-4fb1-a64b-bb0419182977
 - [2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md](log/2026-12-02-alexeys-macbook-air-2-release-train-0bdfc945-df3d-4f36-8283-aa67035a9311.md) — release-train-0bdfc945-df3d-4f36-8283-aa67035a9311
 - [2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery.md](log/2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery.md) — agent-heartbeat-recovery
 - [2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery-kb-gaps.md](log/2026-12-02-alexeys-macbook-air-2-agent-heartbeat-recovery-kb-gaps.md) — agent-heartbeat-recovery-kb-gaps
 - [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-bd003895-b406-4f6b-bfda-ff8aff8fbc28.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-bd003895-b406-4f6b-bfda-ff8aff8fbc28.md) — release-train-bd003895-b406-4f6b-bfda-ff8aff8fbc28
-- [2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md](log/2026-12-01-alexeys-macbook-air-tailae39a6-ts-net-release-train-b5384519-0253-472a-afcc-807115300364.md) — release-train-b5384519-0253-472a-afcc-807115300364
 
 ## Исторические планы
 
