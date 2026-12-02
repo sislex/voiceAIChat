@@ -1,7 +1,7 @@
 ---
-title: Версионные release-ветки и публикация в production
 updated: 2026-12-03
-checked: ab910ddad
+checked: 5a2d5a143
+title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
   - packages/shared/src/applicationRelease.ts
@@ -61,7 +61,10 @@ and own their API/UI release metadata. Core pins the archive integrity and sourc
 commit through direct immutable archives. Owner repositories run complete checks
 and publish service/frontend images; Core verifies installed frontend artifacts
 without rebuilding source. Core build requests for an external owner fail with
-the owner URL. Release Center source preparation must use the owner build flow;
+the owner URL. Agent archives must include the prebuilt export
+`@sislexa/agent/voicechat-agent.cjs`: `agents/agentScript.ts` reads it for
+script download and hashes those same bytes for version metadata. Core does
+not compile missing Agent source artifacts during installation or tests. Release Center source preparation must use the owner build flow;
 its remaining integration is tracked in the extraction completion plan. The operator flow in
 [deployment](../deploy.md#independent-tool-source-releases) builds the exact pinned
 repository revisions and uses installed `voicechat-deploy` for replacement while

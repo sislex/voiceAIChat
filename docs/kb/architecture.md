@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-03
+checked: d3d5f550e
 title: Архитектура: кто с кем разговаривает
 areas:
   - packages/file-storage
@@ -9,6 +9,7 @@ areas:
   - deploy/compose.file-storage.example.yml
   - apps/server/src/playwrightReaderBridge
   - apps/server/src/server.ts
+  - apps/server/src/makeBridge/machineWindowRunner.ts
   - apps/server/src/llm
   - apps/server/src/kanban
   - apps/server/src/kanbanBridge
@@ -22,6 +23,23 @@ areas:
 ## User-machine browser windows
 
 Core owns headed-window preparation and relay routing; the Agent owns runner installation and supervision. `server.ts` composes `WindowPreparation`, the machine service and `MachineWindowRunners`; Playwright Reader still talks to its server runner, which delegates the session upstream to the selected machine. See [the complete lifecycle](features/make-browser.md#headed-windows-on-the-users-machine).
+
+The descriptor originates in Playwright Reader's browser-runner
+`apps/browser-runner/src/machineMode.ts`, not in Core. Only a release running
+from `~/.sislexa/browser-runner/<version>` with matching `.installed.json`
+and `package.json` versions publishes `~/.sislexa/browser-window-runner.json`.
+The Agent creates that installation marker after dependency/browser installation.
+Headed dev and stand processes do not publish a user-wide descriptor.
+
+Core's `makeBridge/machineWindowRunner.ts` requires the announced version and
+installationPath to match that directory under the agent-reported home, reads
+the matching installation marker through the agent, and checks authenticated
+health. When VC_BROWSER_WINDOW_RUNNER_VERSION is configured, it must also match.
+Legacy port/token-only announcements are ignored, allowing normal preparation
+to run. Rollout requires a new runner version/archive in Core's release configuration:
+the Agent reuses an installed version and does not reinstall it from a replaced URL.
+These checks identify an installation; they are not a cryptographic
+signature against processes running as the same OS user.
 
 ## Model API stand boundary
 

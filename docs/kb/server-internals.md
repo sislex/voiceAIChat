@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: e227d8d53
+checked: 5a2d5a143
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -24,6 +24,12 @@ route. See [the RPC contract](protocol.md#make-stand-window-rpc).
 `WindowPreparation` retains error status for 30 seconds from the failure. The next eligible window preparation request then sends `ensureBrowserWindow` again and publishes fresh preparing status; status reads alone do not retry. Concurrent requests share the active attempt. Completed results from an older attempt cannot overwrite its replacement.
 
 `buildServer` creates `WindowPreparation` with owned-machine lookup, `defaultAgentId`, configured runner release and user-frame publishing. The REST intercept returns 202 and queues one opening per user/session; a newer start or DELETE cancels that pending opening. Ready rechecks ownership, capability and runner health before upstream start. The status route verifies machine ownership. Embedded Reader uses a preHandler and remote Reader uses the proxy intercept. The Make RPC uses the same preparation but awaits it before binding its Reader. See [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+`buildServer` passes `browserWindowRunnerVersion` to `MachineWindowRunners`.
+Discovery rejects legacy/dev descriptors and mismatched versions or installation
+markers before probing health. The matching path is derived from agent telemetry,
+not accepted as an arbitrary announcement path. See
+[descriptor ownership and rollout](architecture.md#user-machine-browser-windows).
 
 ## Consuming models from another Core
 
@@ -481,6 +487,22 @@ Fastify's `onClose` clears it and waits for bounded in-flight operations.
 the scoped engine without changing `kb/access.ts`. File IDs are namespaced by
 module and relative Markdown path; legacy Core IDs remain read aliases.
 See [repository module configuration](features/project-knowledge-base.md#repository-modules).
+
+### Exec stream memory limits
+
+`internal/execStream.ts` splits output into at most 64 Ki UTF-16 code units
+without splitting surrogate pairs before JSON serialization. Slow HTTP consumers
+have an 8 MiB high-water / 1 MiB low-water queue; excess output is counted and
+reported with a drop marker, and terminal results wait for capacity.
+This is bounded load shedding, not lossless producer pause/resume.
+`AgentRegistry.execStream` forwards chunks without accumulating output.
+
+The HTTP client rejects NDJSON records above 2 MiB (including unfinished records),
+retains at most 200 characters of an HTTP error body and closes the producer on
+oversized records or invalid JSON. Normal exec output is capped at 200 KiB in
+the registry; the record limit allows worst-case JSON escaping.
+Tests cover slow consumers, a single 50 MiB chunk, endless error responses,
+malformed/oversized records, cancellation and terminal result delivery.
 
 ### HTTP response compression
 

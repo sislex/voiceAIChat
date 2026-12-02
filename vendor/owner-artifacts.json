@@ -3,13 +3,13 @@
   "packages": [
     {
       "name": "@sislexa/identity",
-      "version": "1.6.2",
-      "filename": "sislexa-identity-1.6.2.tgz",
-      "integrity": "sha512-vcTCQXANz1dziR8s9xBfhE3snLH9hNnKP1r7r5vTx3UlZwdXNdbrd8QVSL6aI6f5d/QGItKlrgbQie36g1sIrg==",
-      "sha256": "9e33b990c11c33c811a01efa02ab67b51c6451e194afdcf0532510533da2eabd",
+      "version": "1.6.3",
+      "filename": "sislexa-identity-1.6.3.tgz",
+      "integrity": "sha512-TQ1/INJybA9CUVX1rs94ydVXDwf7NW9i572hU6curU9LhsmUxT/zuWAZkzsF1fh12YzVJRap7mxL7GnVUX2QOA==",
+      "sha256": "85df5218e2e915f1982d3447fc72cedd34c3a8a46fdc9962e7bded6e7995fa48",
       "repository": "https://github.com/sislex/identity",
-      "commit": "b1cecb5c6cf2d71beff57f570aa03f6e2c3a8c88",
-      "asset": "sislexa-identity-1.6.2-9e33b990c11c.tgz"
+      "commit": "e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d",
+      "asset": "sislexa-identity-1.6.3-85df5218e2e9.tgz"
     },
     {
       "name": "@sislexa/make",
@@ -208,17 +208,17 @@
     },
     {
       "name": "@sislexa/core-ui",
-      "version": "1.5.69",
-      "filename": "sislexa-core-ui-1.5.69.tgz",
-      "asset": "sislexa-core-ui-1.5.69-6532f6d8edb0.tgz",
-      "sha256": "6532f6d8edb063a01bdbde462e93028eb32cd174a1a5c1d883501a0e3e0de65b",
-      "integrity": "sha512-PJoVE1bGBOS1QaGUivQ43Son9//2vRosgYM+om/WZspKluZI70hQQHJmb/5y+P0BCMlW+ustXY8F7wYmHjVTwA==",
+      "version": "1.5.70",
+      "filename": "sislexa-core-ui-1.5.70.tgz",
+      "asset": "sislexa-core-ui-1.5.70-2132037713cb.tgz",
+      "sha256": "2132037713cb1eeb38e9a6831c4f748e4d94f795070456f8469a58f420405985",
+      "integrity": "sha512-sBfxrrd1NB9lHKo9cYT9ryPoYlDpnejVedlqcIODXYT+6mv6SXEs635zLKLBmchWP17i8hRbWAgCFyG7Kr8vgQ==",
       "repository": "https://github.com/sislex/sislexa-core-ui",
-      "commit": "fd7b89548251dfce207d911f70f21f7d49f6a097",
+      "commit": "31b1d6a89efc81599d5227894e3bcb126ec9d59d",
       "provenance": {
         "repository": "https://github.com/sislex/sislexa-core-ui",
-        "version": "1.5.69",
-        "commit": "fd7b89548251dfce207d911f70f21f7d49f6a097",
+        "version": "1.5.70",
+        "commit": "31b1d6a89efc81599d5227894e3bcb126ec9d59d",
         "dirty": false,
         "requires": {
           "coreApi": "^1.0.0",

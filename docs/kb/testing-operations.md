@@ -1,11 +1,12 @@
 ---
-updated: 2026-12-01
-checked: a8b37746
+updated: 2026-12-03
+checked: 5a2d5a143
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
   - scripts
   - .npmrc
+  - package-lock.json
   - apps/server/vitest.config.ts
   - apps/server/src/server.test.ts
   - apps/server/src/playwrightReaderBridge
@@ -22,12 +23,22 @@ areas:
 
 The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed downloads up to five times, with retry delays bounded from 2 to 30 seconds. The canonical values are maintained in `.npmrc`; Docker or workflow-specific retry loops are separate from this npm client policy.
 
+## TypeScript runner platform pin
+
+The root `package-lock.json` resolves `tsx` to 4.23.0. That package requests `esbuild ~0.28.0`; its nested `esbuild` and the optional `@esbuild/darwin-arm64` binary are both locked to 0.28.1. The Darwin package is restricted to `cpu: arm64` and `os: darwin`, so diagnostics for an Apple Silicon runner must compare this nested platform package rather than an unrelated top-level esbuild installation.
+
 ## Browser window preparation checks
 
 Focused regression files are `apps/server/src/makeBridge/windowPreparation.test.ts` (selection, deduplication and terminal fallback), `agents/browserWindowProtocol.test.ts` under the same server source root (validation, correlation and disconnect), `makeBridge/machineWindowRunner.test.ts` (health/relay), `playwrightReaderBridge/remote.integration.test.ts` (202, polling, owner isolation and automatic start), and `infra.caddy.test.ts` (both Caddy hosts and Compose release settings). `packages/shared/src/protocol.test.ts` checks the transport registry. These tests use injected agent/runner behavior; they do not prove a real Chrome installation on an unprepared desktop.
 
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`
+
+The runner discovery tests also reject missing metadata, foreign installation
+paths, wrong versions and missing installation markers before HTTP health calls.
+The Reader integration fixture begins with an existing dev descriptor, verifies
+that preparation still runs, then supplies the official descriptor/marker and
+checks automatic opening in all three Reader/Web Reader mode combinations.
 
 ## Make window recovery checks
 
@@ -70,6 +81,11 @@ See [generation and restore](deploy.md#clean-stand-database-fixture).
 
 ## Deployment failure regression checks
 
+`scripts/application-frontend.test.mjs` copies pinned owner frontend packages
+into its temporary fixture and recursively adds owner-write permission to those
+copies. Installed packages may come from a read-only shared dependency store;
+fixture mutations must not depend on the source package's permission bits.
+
 `scripts/application-build.test.mjs` exercises the Dockerfile npm retry flags
 against a local HTTP server that resets the first vendor-archive connection.
 `scripts/affected-check.test.mjs` verifies recovery after a known Compose failure
@@ -79,6 +95,14 @@ admission of the next operation, and continued blocking after unknown completion
 build error returns its output and exit status without detaching the launcher.
 
 ## Browser temporary paths and release verification
+
+`scripts/release-train-run.test.mjs` checks that failure retains the workspace,
+successful resume removes it while preserving the completed JSON journal, and
+a successful train removes only unlocked failed workspaces older than 48 hours.
+The test fixes the clock and covers the exact 48-hour boundary, recent failures,
+running/locked trains and malformed/missing journals. Concrete-adapter tests
+inspect clone contents before the final step returns because completion deletes
+the workspace. See [release train execution](deploy.md#release-train-execution-c01).
 
 `browser-gate.mjs` replaces a TMPDIR longer than 40 characters with a unique
 `/tmp/vc-e2e-*` directory for child processes, then removes it in `finally`.

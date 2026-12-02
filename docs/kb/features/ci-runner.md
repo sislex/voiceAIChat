@@ -3,7 +3,7 @@ id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
 updated: 2026-12-03
-checked: e227d8d53
+checked: d3d5f550e
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -151,6 +151,20 @@ supervisor request. Repository preparation chooses the checkout operation in the
 Kanban-owned `remoteRuntimeCommand('checkout')` layer described above. The
 additional dependency-runtime loader and its compression budget are owner
 implementation details and cannot be established from the extracted Core source.
+
+Kanban CI command slots use a separate streaming path. `AgentCommandExecutor` in
+Kanban's `ci/executor.ts` calls `buildShellCommand` to include the requested working
+directory and exported environment, then passes that complete shell command,
+`agentId` and `timeoutMs` to `machines.execStream`. The standalone `HttpKanbanCore`
+adapter sends the same values with `stream: true` to Core's
+`INTERNAL_KANBAN_EXEC_STREAM_PATH` through `execOverHttp`; command output arrives as
+NDJSON chunks followed by one result record.
+
+An `exec-stream: HTTP 413` message is a transport rejection, not command output or
+a test/KB-check result. Core's `internal/execStream.ts` creates the error when the
+HTTP response status is not 200, before parsing the NDJSON result. Diagnose the
+HTTP request/body limit on the Core boundary separately from the shell command's
+exit status.
 
 ## Portable stand and Core check selection
 

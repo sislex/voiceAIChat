@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: d60d0213
+checked: 1fbda6de
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -69,6 +69,12 @@ release, including Make's assistant tool and UI refresh.
 ## Headed runner release configuration
 
 `docker-compose.yml` forwards `VC_BROWSER_WINDOW_RUNNER_VERSION` and `VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL` to Core. Both are required to send `browserWindow.ensure`; missing configuration retains the Reader fallback. Caddy routes window start, `/api/browser/window-status`, and browser-session DELETE to Core on both public and internal hosts. It does not expose `/internal/browser-window` publicly. The user-machine runner installation belongs to the Agent; see [headed windows](features/make-browser.md#headed-windows-on-the-users-machine).
+
+The selected runner descriptor must match `VC_BROWSER_WINDOW_RUNNER_VERSION`
+and the agent's versioned installation directory/marker. Release the updated
+browser-runner with a new version and configure its archive URL: replacing an
+archive under an already installed version does not force the Agent to reinstall.
+The Compose server-side browser image is separate from this user-machine archive.
 
 ## Стенд за 3 шага
 
@@ -684,8 +690,15 @@ Rewritten dev history requires a new plan. Completed prepare and published
 owners keep their recorded commits. The read-only planner also reports a missing
 `node_modules/.bin/tsx` as a blocked dependencies prerequisite. Do not edit journals or run the same journal concurrently. A `.json.lock`
 file excludes competing runners; after a hard process/host crash, confirm the
-runner is no longer active before removing its stale lock and resuming. Clone
-directories remain available for diagnosis. Failures identify the journal and failed
+runner is no longer active before removing its stale lock and resuming.
+After saving `completed`, `executeJournal` removes the train's workspace
+`<id>/` while retaining `<id>.json` for history. Failed trains retain their
+workspace for diagnosis and resume. Each successful execution also removes
+unlocked failed workspaces whose journal's last-modified time is more than
+48 hours old, including legacy journals without timestamp fields. Cleanup
+acquires the same exclusive journal lock before checking status and age;
+running, locked, malformed and missing journals are not eligible.
+Failures identify the journal and failed
 step and exit nonzero. The error and journal include the failed command, exit code,
 and last 40 output lines, with environment credentials, bearer tokens and recognized
 token formats redacted. Successful resume clears the saved error.
@@ -3419,7 +3432,8 @@ agree after the archive update.
 Identity and Billing are outside the automated release train for this reason: release them from
 the owner repository, publish with `scripts/owner-release-publish.mjs --source <clean clone>`, then
 run `scripts/release-composition.mjs apply --dir <downloaded releases>` and update this inventory and
-the `requiredSources` allowlist by hand (Identity 1.6.2 and Billing 1.2.6 on 2026-11-21).
+the `requiredSources` allowlist by hand (Billing 1.2.6 on 2026-11-21, Identity 1.6.3 on 2026-12-03;
+also the public compose image `deploy/public/docker-compose.yml`).
 
 These are development dependencies for A04 and do not deploy the S3 services.
 The S2 browser/desktop release snapshot in `dependency-snapshots.json` remains
@@ -4012,3 +4026,6 @@ internal Sislexa knowledge base is neither listed nor injected for public users.
 
 <!-- release-train:65f46bf0-8584-4e19-90fa-b06cd08838f1 -->
 - sislex/sislexa-kanban: 0.2.75
+
+<!-- release-train:56bf2af4-9cb6-4017-a56c-fe7832675468 -->
+- sislex/sislexa-kanban: 0.2.76

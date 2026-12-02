@@ -1103,6 +1103,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   }))
   // Headed «Открыть в отдельном окне» on the user's own machine (see makeBridge/machineWindowRunner.ts).
   const machineWindowRunners = new MachineWindowRunners({
+    expectedVersion: opts.config.browserWindowRunnerVersion,
     listOwnedAgentIds: async (userId) => (await db.machines.listAgents(userId)).map((agent) => agent.id),
     isOnline: (agentId) => agentRegistry.isOnline(agentId),
     telemetryOf: (agentId) => agentRegistry.telemetryOf(agentId),
