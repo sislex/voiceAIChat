@@ -120,9 +120,11 @@ describe.each([
     const platform = vi.spyOn(agentRegistry, 'platformOf').mockReturnValue('darwin')
     const telemetry = vi.spyOn(agentRegistry, 'telemetryOf').mockReturnValue({ os: { homePath: '/Users/ann' } } as never)
     let ready = false
-    const fs = vi.spyOn(agentRegistry, 'fsRead').mockImplementation(async () => {
-      if (!ready) throw new Error('ENOENT')
-      return { root: '/', cwd: '', dataBase64: Buffer.from(JSON.stringify({ port: 23456, token: 'secret' })).toString('base64') }
+    const fs = vi.spyOn(agentRegistry, 'fsRead').mockImplementation(async (_id, path) => {
+      const record = !ready ? { port: 32793, token: 'dev-stand' }
+        : path.endsWith('.installed.json') ? { version: '1.0.0' }
+        : { port: 23456, token: 'secret', version: '1.0.0', installationPath: '/Users/ann/.sislexa/browser-runner/1.0.0' }
+      return { root: '/', cwd: '', dataBase64: Buffer.from(JSON.stringify(record)).toString('base64') }
     })
     const http = vi.spyOn(agentRegistry, 'http').mockResolvedValue({
       status: 200, headers: {}, bodyBase64: Buffer.from('{"windows":true}').toString('base64'),

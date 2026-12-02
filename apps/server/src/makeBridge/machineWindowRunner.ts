@@ -1,9 +1,9 @@
 // Headed stand windows on the user's own machine.
 //
 // The server browser-runner has no display, so «Открыть в отдельном окне» used to fall back to a
-// plain browser popup. When one of the user's online machines runs a headed browser-runner
-// (Playwright's Chrome for Testing), that runner announces its loopback port and token in
-// `~/.sislexa/browser-window-runner.json`. Core reads the file through the machine's agent and
+// plain browser popup. An agent-installed headed browser-runner announces its loopback port,
+// token, version and installation path in `~/.sislexa/browser-window-runner.json`.
+// Core validates the descriptor and installation marker through the machine's agent and
 // starts the window session on the server runner with an `upstream` pointing at
 // `/internal/browser-window/:agentId`; that route relays each runner call to the machine through
 // the agent's loopback HTTP bridge. Core and Playwright Reader keep one runner URL.
@@ -22,6 +22,7 @@ export interface MachineWindowRunner {
 }
 
 export interface MachineWindowDeps {
+  expectedVersion?: string
   listOwnedAgentIds(userId: string): Promise<string[]>
   isOnline(agentId: string): boolean
   telemetryOf(agentId: string): AgentTelemetry | undefined
@@ -30,12 +31,16 @@ export interface MachineWindowDeps {
 }
 
 /** Parses the runner announcement; anything else means "no headed runner here". */
-export function parseWindowRunnerAnnouncement(text: string): { port: number; token: string } | null {
+export function parseWindowRunnerAnnouncement(text: string, home: string, expectedVersion?: string) {
   try {
-    const value = JSON.parse(text) as { port?: unknown; token?: unknown }
+    const value = JSON.parse(text) as { port?: unknown; token?: unknown; version?: unknown; installationPath?: unknown }
+    if (typeof value.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(value.version)) return null
+    if (expectedVersion && value.version !== expectedVersion) return null
+    const installationPath = home.replace(/\\/g, '/').replace(/\/+$/, '') + '/.sislexa/browser-runner/' + value.version
+    if (typeof value.installationPath !== 'string' || value.installationPath.replace(/\\/g, '/') !== installationPath) return null
     if (!Number.isInteger(value.port) || (value.port as number) < 1 || (value.port as number) > 65_535) return null
     if (typeof value.token !== 'string' || !value.token) return null
-    return { port: value.port as number, token: value.token }
+    return { port: value.port as number, token: value.token, version: value.version, installationPath }
   } catch {
     return null
   }
@@ -59,9 +64,11 @@ export class MachineWindowRunners {
       const home = this.deps.telemetryOf(agentId)?.os.homePath
       if (!home) continue
       try {
-        const announced = parseWindowRunnerAnnouncement(fileText(await this.deps.fsRead(agentId, `${home.replace(/\/+$/, '')}/${MACHINE_WINDOW_RUNNER_FILE}`)) ?? '')
+        const announced = parseWindowRunnerAnnouncement(fileText(await this.deps.fsRead(agentId, `${home.replace(/\/+$/, '')}/${MACHINE_WINDOW_RUNNER_FILE}`)) ?? '', home, this.deps.expectedVersion)
         if (!announced) continue
-        const runner = { agentId, ...announced }
+        const marker = JSON.parse(fileText(await this.deps.fsRead(agentId, `${announced.installationPath}/.installed.json`)) ?? '{}')
+        if (marker.version !== announced.version) continue
+        const runner = { agentId, port: announced.port, token: announced.token }
         const health = await this.call(runner, 'GET', '/v1/health')
         const body = JSON.parse(Buffer.from(health.bodyBase64, 'base64').toString('utf8') || '{}') as { windows?: unknown }
         if (health.status !== 200 || body.windows !== true) continue

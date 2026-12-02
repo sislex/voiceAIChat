@@ -6,6 +6,9 @@ import { MachineWindowRunners, parseWindowRunnerAnnouncement, type MachineWindow
 const json = (status: number, body: unknown): AgentHttpResponse =>
   ({ status, headers: { 'content-type': 'application/json' }, bodyBase64: Buffer.from(JSON.stringify(body)).toString('base64') })
 
+const installation = { version: '1.0.0', installationPath: '/Users/me/.sislexa/browser-runner/1.0.0' }
+const announcement = { port: 28793, token: 'local', ...installation }
+
 function deps(overrides: Partial<MachineWindowDeps> = {}) {
   const http = vi.fn(async (_agentId: string, request: AgentHttpRequest): Promise<AgentHttpResponse> =>
     request.path === '/v1/health' ? json(200, { ok: true, windows: true }) : json(200, { sessionId: 's1' }))
@@ -13,7 +16,7 @@ function deps(overrides: Partial<MachineWindowDeps> = {}) {
     listOwnedAgentIds: async () => ['offline', 'm2'],
     isOnline: (agentId) => agentId === 'm2',
     telemetryOf: () => ({ os: { homePath: '/Users/me' } }) as unknown as AgentTelemetry,
-    fsRead: vi.fn(async () => ({ root: '/', cwd: '', dataBase64: Buffer.from(JSON.stringify({ port: 28793, token: 'local' })).toString('base64') })),
+    fsRead: vi.fn(async (_id, path) => ({ root: '/', cwd: '', dataBase64: Buffer.from(JSON.stringify(path.endsWith('.installed.json') ? { version: '1.0.0' } : announcement)).toString('base64') })),
     http,
     ...overrides,
   }
@@ -21,11 +24,19 @@ function deps(overrides: Partial<MachineWindowDeps> = {}) {
 }
 
 describe('parseWindowRunnerAnnouncement', () => {
-  it('accepts a port and a token only', () => {
-    expect(parseWindowRunnerAnnouncement('{"port":28793,"token":"t","pid":1}')).toEqual({ port: 28793, token: 't' })
-    expect(parseWindowRunnerAnnouncement('{"port":0,"token":"t"}')).toBeNull()
-    expect(parseWindowRunnerAnnouncement('{"port":1}')).toBeNull()
-    expect(parseWindowRunnerAnnouncement('nope')).toBeNull()
+  it('requires an installed release path and the configured version', () => {
+    const parse = (value: unknown) => parseWindowRunnerAnnouncement(JSON.stringify(value), '/Users/me', '1.0.0')
+    expect(parse(announcement)).toEqual(announcement)
+    for (const invalid of [
+      { port: 28793, token: 't' }, { ...announcement, port: 0 },
+      { ...announcement, token: '' }, { ...announcement, version: '2.0.0' },
+      { ...announcement, version: '../dev' },
+      { ...announcement, installationPath: '/stand/playwright-reader' },
+      { ...announcement, installationPath: installation.installationPath + '/../1.0.0' },
+      null,
+    ]) expect(parse(invalid)).toBeNull()
+    expect(parseWindowRunnerAnnouncement('nope', '/Users/me')).toBeNull()
+    expect(parseWindowRunnerAnnouncement(JSON.stringify({ ...announcement, installationPath: 'C:\\Users\\me\\.sislexa\\browser-runner\\1.0.0' }), 'C:\\Users\\me')).toBeTruthy()
   })
 })
 
@@ -36,6 +47,16 @@ describe('MachineWindowRunners', () => {
     expect(await runners.find('admin')).toEqual({ agentId: 'm2', port: 28793, token: 'local' })
     expect(d.fsRead).toHaveBeenCalledWith('m2', '/Users/me/.sislexa/browser-window-runner.json')
     expect(d.http).toHaveBeenCalledWith('m2', expect.objectContaining({ port: 28793, path: '/v1/health', headers: { authorization: 'Bearer local' } }))
+  })
+
+  it('rejects dev announcements and missing installation markers before probing health', async () => {
+    for (const value of [{ port: 32793, token: 'dev' }, announcement]) {
+      const d = deps({ fsRead: vi.fn(async (_id, path) => ({
+        root: '/', cwd: '', dataBase64: Buffer.from(JSON.stringify(path.endsWith('.installed.json') ? {} : value)).toString('base64'),
+      })) })
+      expect(await new MachineWindowRunners(d).find('admin')).toBeNull()
+      expect(d.http).not.toHaveBeenCalled()
+    }
   })
 
   it('ignores a headless runner and a missing announcement', async () => {
