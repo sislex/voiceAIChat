@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 5a2d5a143
+checked: 37aae936b
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -87,7 +87,8 @@ Regression worktree cleanup is owned by Kanban's
 exact `<checkout>.voicechat-regression-<releaseId>` with `git worktree remove --force`
 and `git worktree prune`. Failed preparations retain it until the next preparation
 or deploy request in that project, or two hours after the last finished step,
-whichever comes first. The shared `voicechat-regression-deps` checkout is excluded.
+whichever comes first; request-triggered cleanup runs before the disk-space
+preflight. The shared `voicechat-regression-deps` checkout is excluded.
 Cleanup uses the recorded machine and checkout, including archived/deleted
 preparations. Startup reconciliation reclaims ready/released worktrees and restores
 the remaining failed-retention deadline; active releases are excluded. Nonzero

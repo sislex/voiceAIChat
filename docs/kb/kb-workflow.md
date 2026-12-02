@@ -1,7 +1,7 @@
 ---
 title: Как устроена и ведётся база знаний
 updated: 2026-12-03
-checked: 5a2d5a143
+checked: 37aae936b
 areas:
   - scripts/kb.mjs
   - scripts/kb-search.mjs
@@ -25,9 +25,11 @@ The footer retains `после сверки:`. The pinned KB CLI 0.1.1 used `п�
 both inside every commit-based diagnostic row and in the footer; owner/merge
 workflows split the stale section at the first occurrence, so the supplied owner
 gate lost the topic list instead of reporting the pre-existing stale topics.
-The row wording was changed without changing that workflow parser. Its regression
-test feeds real strict CLI output with three stale topics, including a nested path,
-through the same delimiter logic in `packages/kb-tools/cli.test.mjs`. All nine
+The compatibility fix is at the CLI producer: row wording changed while the
+workflow parser keeps the footer delimiter. Its regression test feeds real strict
+CLI output with three stale topics, including a nested path, through the same
+delimiter logic in `packages/kb-tools/cli.test.mjs`; it must retain the complete
+topic list while strict failures remain failures. All nine
 topics hidden in the affected run were reconciled with their source before the
 strict check passed. Strict mode still exits 1 for stale topics, missing package
 instructions or broken links.
