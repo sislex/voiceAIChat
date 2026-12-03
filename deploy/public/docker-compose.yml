@@ -78,6 +78,9 @@ services:
       VC_LLM_RUNNER_CLAUDE_URL: ${PUBLIC_RUNNER_URL}
       VC_LLM_RUNNER_CODEX_URL: ${PUBLIC_RUNNER_URL}
       VC_LLM_RUNNER_TOKEN: ${PUBLIC_RUNNER_TOKEN}
+      # Production Core's model API instead of a runner (npm run minimal:* -- --model-api-token-file FILE).
+      VC_CHAT_MODEL_API: ${PUBLIC_CHAT_MODEL_API:-false}
+      NODE_EXTRA_CA_CERTS: ${PUBLIC_MODEL_API_CA_PATH:-}
       VC_INTERNAL_TOKEN: ${PUBLIC_INTERNAL_TOKEN}
       VC_MCP_SECRET: ${PUBLIC_MCP_SECRET}
       VC_MCP_PUBLIC_BASE: http://voicechat:8787
@@ -92,6 +95,7 @@ services:
       - ${PUBLIC_STATE_DIR}/components/core/outgoing:/run/sislexa/outgoing:ro
       - ${PUBLIC_STATE_DIR}/components/core/provider:/run/sislexa/provider
       - ${PUBLIC_STATE_DIR}/storage:/run/public/storage:ro
+      - ${PUBLIC_STATE_DIR}/model-api-ca.crt:/run/public/model-api-ca.crt:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     mem_limit: 1g
