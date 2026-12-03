@@ -9,7 +9,12 @@
 // Storage and Core UI working copies (cloned from the dev branch into --workspace, default
 // ~/sislexa-dev) with their dependencies. Extra options are passed to scripts/public-build.mjs,
 // e.g. `npm run minimal:dev -- --detach` keeps dev running in the background.
-import { existsSync, mkdirSync } from 'node:fs'
+//
+// Dev always runs from the `dev` branch: this repository and every component working copy are
+// switched to `dev` and fast-forwarded to origin/dev before the start (dependencies are reinstalled
+// when the lock file changed). A copy with uncommitted changes outside `dev` stops the start;
+// `--keep-branches` skips the switch and runs whatever is checked out.
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -34,6 +39,39 @@ function sh(cmd, args, cwd, { quiet = false } = {}) {
 function need(cmd, args, hint) {
   if (!sh(cmd, args, repository, { quiet: true })) { console.error(`minimal: ${hint}`); process.exit(1) }
 }
+function git(dir, args) {
+  const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true })
+  return { ok: result.status === 0, out: (result.stdout ?? '').trim(), err: (result.stderr ?? '').trim() }
+}
+const lockOf = dir => existsSync(join(dir, 'package-lock.json')) ? readFileSync(join(dir, 'package-lock.json'), 'utf8') : ''
+/**
+ * Puts a working copy on origin/dev. Returns null when done, otherwise the reason it cannot be
+ * switched safely (local changes on another branch, or a local dev that diverged from origin/dev).
+ */
+export function syncToDev(dir, run = git) {
+  if (!run(dir, ['fetch', '--quiet', 'origin', 'dev']).ok) return 'git fetch origin dev failed (check GitHub access)'
+  const branch = run(dir, ['symbolic-ref', '--quiet', '--short', 'HEAD']).out
+  const dirty = run(dir, ['status', '--porcelain', '--untracked-files=no']).out !== ''
+  if (branch === 'dev') {
+    if (dirty) { console.warn(`[minimal] ${dir}: uncommitted changes on dev, not updated`); return null }
+    return run(dir, ['merge', '--ff-only', '--quiet', 'origin/dev']).ok ? null : 'local dev diverged from origin/dev'
+  }
+  if (dirty) return `uncommitted changes on ${branch || 'a detached HEAD'}; commit or stash them, or pass --keep-branches`
+  // A dev branch checked out in another worktree cannot be checked out here: use a detached origin/dev.
+  if (run(dir, ['checkout', '--quiet', 'dev']).ok) return run(dir, ['merge', '--ff-only', '--quiet', 'origin/dev']).ok ? null : 'local dev diverged from origin/dev'
+  return run(dir, ['checkout', '--quiet', '--detach', 'origin/dev']).ok ? null : 'git checkout origin/dev failed'
+}
+function onDev(dir) {
+  const before = lockOf(dir)
+  const problem = syncToDev(dir)
+  if (problem) { console.error(`minimal: ${dir}: ${problem}`); process.exit(1) }
+  console.log(`[minimal] ${dir} at origin/dev ${git(dir, ['rev-parse', '--short', 'HEAD']).out}`)
+  if (before !== lockOf(dir) && existsSync(join(dir, 'node_modules'))) reinstall(dir)
+}
+function reinstall(dir) {
+  console.log(`[minimal] lock file changed, reinstalling dependencies in ${dir}`)
+  if (!sh('npm', ['ci', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
+}
 function install(dir) {
   if (existsSync(join(dir, 'node_modules'))) return
   console.log(`[minimal] installing dependencies in ${dir}`)
@@ -45,14 +83,14 @@ export function workspaceOf(args, home = homedir()) {
   if (index < 0) return join(home, 'sislexa-dev')
   return resolve(args[index].includes('=') ? args[index].split('=').slice(1).join('=') : args[index + 1])
 }
-function prepareWorkspace(root) {
+function prepareWorkspace(root, toDev) {
   mkdirSync(root, { recursive: true })
   for (const [name, url] of Object.entries(COMPONENTS)) {
     const dir = join(root, name)
     if (!existsSync(join(dir, 'package.json'))) {
       console.log(`[minimal] cloning ${name} (dev) into ${dir}`)
       if (!sh('git', ['clone', '--branch', 'dev', url, dir], root)) { console.error(`minimal: git clone ${url} failed (check GitHub access)`); process.exit(1) }
-    }
+    } else if (toDev) onDev(dir)
     install(dir)
   }
 }
@@ -68,10 +106,13 @@ export function main(argv = process.argv.slice(2)) {
     return 2
   }
   need('git', ['--version'], 'Git is required (https://git-scm.com)')
+  const toDev = mode === 'dev' && !args.includes('--keep-branches')
+  const forwarded = args.filter(arg => arg !== '--keep-branches')
+  if (toDev) onDev(repository)
   install(repository)
   if (mode === 'dev') {
-    prepareWorkspace(workspaceOf(args))
-    return build('dev', args)
+    prepareWorkspace(workspaceOf(forwarded), toDev)
+    return build('dev', forwarded)
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')

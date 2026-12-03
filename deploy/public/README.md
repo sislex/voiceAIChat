@@ -50,6 +50,13 @@ npm run minimal:prod -- --model-api-token-file <path to .env> --model-api-ca <ro
 Omit `--model-api-ca` when Core has a publicly trusted certificate. On Windows use Windows paths,
 e.g. `--model-api-token-file C:\Users\me\sislexa\thin.env`.
 
+Dev always runs from the `dev` branch: before the start this repository and every working copy in
+`~/sislexa-dev` are switched to `dev` and fast-forwarded to `origin/dev` (a `dev` branch checked out in
+another worktree is replaced by a detached `origin/dev`), and dependencies are reinstalled when the
+lock file changed. Uncommitted changes on another branch stop the start — commit or stash them;
+`--keep-branches` runs whatever is checked out. Docker uses the published releases (`--from-dev`
+builds the dev branches instead).
+
 The first run installs Core dependencies; dev also clones the Identity, Billing, Storage and Core UI
 working copies from their `dev` branches into `~/sislexa-dev` (`--workspace DIR` changes it) and
 installs them, which takes several minutes. Dev runs in the foreground (Ctrl+C stops it); add
@@ -72,8 +79,7 @@ npm run minimal:prod -- --pinned  # Docker back to the published releases after 
 npm run public:docker:down        # removes the Docker stand with its volumes (all data)
 ```
 
-To update dev, pull the working copies (`git pull` in this repository and in `~/sislexa-dev/*`) and
-start again; to update Docker, pull this repository and run `npm run minimal:prod` again.
+To update dev, start it again (it pulls `origin/dev` itself); to update Docker, pull this repository and run `npm run minimal:prod` again.
 
 ### Troubleshooting
 
