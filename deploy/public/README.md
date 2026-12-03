@@ -52,8 +52,9 @@ e.g. `--model-api-token-file C:\Users\me\sislexa\thin.env`.
 
 Dev always runs from the `dev` branch: before the start this repository and every working copy in
 `~/sislexa-dev` are switched to `dev` and fast-forwarded to `origin/dev` (a `dev` branch checked out in
-another worktree is replaced by a detached `origin/dev`), and dependencies are reinstalled when the
-lock file changed. Uncommitted changes on another branch stop the start — commit or stash them;
+another worktree is replaced by a detached `origin/dev`), and dependencies are reinstalled (`npm ci`)
+whenever `package-lock.json` differs from the last install by `minimal` — also for `node_modules` left
+from another branch. A service that exits during start-up stops the start and prints its log tail. Uncommitted changes on another branch stop the start — commit or stash them;
 `--keep-branches` runs whatever is checked out. Docker uses the published releases (`--from-dev`
 builds the dev branches instead).
 
