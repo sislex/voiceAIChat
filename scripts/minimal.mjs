@@ -14,6 +14,11 @@
 // switched to `dev` and fast-forwarded to origin/dev before the start. Dependencies are (re)installed
 // whenever package-lock.json differs from the one of the last install by this script. A copy with uncommitted changes outside `dev` stops the start;
 // `--keep-branches` skips the switch and runs whatever is checked out.
+//
+// Models go through production Core with the thin client's full-access token by default: when no
+// --model-api-* option or SISLEXA_MODEL_API_* variable is given, the token comes from
+// <workspace>/sislexa-core-ui/apps/thin-client/server/.env and the private Core certificate from
+// <workspace>/env/prod-caddy-root.crt (when those files exist).
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -99,6 +104,21 @@ function prepareWorkspace(root, toDev) {
     install(dir)
   }
 }
+/** Default model API options: the thin client token of the workspace instead of an LLM runner. */
+export function modelApiDefaults(args, root, environment = process.env, exists = existsSync) {
+  const given = args.some(arg => arg.startsWith('--model-api-')) || Object.keys(environment).some(key => key.startsWith('SISLEXA_MODEL_API_'))
+  if (given) return []
+  const tokenFile = join(root, 'sislexa-core-ui', 'apps', 'thin-client', 'server', '.env')
+  if (!exists(tokenFile)) return []
+  const ca = join(root, 'env', 'prod-caddy-root.crt')
+  return ['--model-api-token-file', tokenFile, ...(exists(ca) ? ['--model-api-ca', ca] : [])]
+}
+function withModelApi(args) {
+  const extra = modelApiDefaults(args, workspaceOf(args))
+  if (extra.length) console.log(`[minimal] models through the thin client token: ${extra[1]}`)
+  else if (!args.some(arg => arg.startsWith('--model-api-'))) console.log('[minimal] no thin client token found; models use the configured runner (see deploy/public/README.md)')
+  return [...args, ...extra]
+}
 function build(command, args) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })
   return result.status ?? 1
@@ -117,11 +137,11 @@ export function main(argv = process.argv.slice(2)) {
   install(repository)
   if (mode === 'dev') {
     prepareWorkspace(workspaceOf(forwarded), toDev)
-    return build('dev', forwarded)
+    return build('dev', withModelApi(forwarded))
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
-    return build('docker', args)
+    return build('docker', withModelApi(args))
   }
   const dev = build('dev-stop', args)
   const docker = sh('docker', ['info'], repository, { quiet: true }) ? build('docker-stop', args) : 0
