@@ -6,37 +6,89 @@ turns, cheap models) and file storage for chat attachments and the «Файлы�
 machines, Make, projects, studio or Kanban.
 
 
-## One command (macOS, Linux, Windows)
+## Quick start (macOS, Linux, Windows)
 
-From the repository root (Node 22+, Git; Docker Desktop/Engine for prod):
+### 1. Requirements
+
+- Node 22 or newer and Git; GitHub access to the private `sislex` repositories.
+- For the Docker mode: Docker Desktop (macOS/Windows) or Docker Engine (Linux), running.
+- A clone of this repository. All commands run from its root, in Terminal, PowerShell or cmd.
+
+### 2. Token for the models
+
+Chat models are taken from production Core with a **full-access API token** of a Core user, so no
+LLM runner is needed. Use one of:
+
+- the `.env` of an existing thin client (`sislexa-core-ui/apps/thin-client/server/.env` with
+  `SISLEXA_CORE_URL` and `SISLEXA_TOKEN`); or
+- a new token: production → Account → Spaces → API tokens → access «full»; save it to a file in
+  the same format:
+
+  ```sh
+  SISLEXA_CORE_URL=https://89.125.68.35
+  SISLEXA_TOKEN=<full-access API token>
+  ```
+
+Keep the file outside the repository. For a Core with a private certificate (production Caddy's
+internal CA) also have its root certificate file (for example `~/sislexa-dev/env/prod-caddy-root.crt`).
+Usage is charged to the token's user on production.
+
+### 3. Start
+
+Development (working copies, no Docker, http://127.0.0.1:29273):
 
 ```sh
-npm run minimal:dev    # working copies, no Docker: http://127.0.0.1:29273 (Ctrl+C stops; add -- --detach for background)
-npm run minimal:prod   # published releases in Docker: http://localhost:29080
-npm run minimal:stop   # stops both and keeps the data (npm run public:docker:down also removes the Docker volumes)
+npm run minimal:dev -- --model-api-token-file <path to .env> --model-api-ca <root.crt>
 ```
 
-The first run installs Core dependencies and, for dev, clones the Identity, Billing, Storage and
-Core UI working copies from their `dev` branches into `~/sislexa-dev` (`-- --workspace DIR` changes
-it) and installs their dependencies; GitHub access to the private repositories is required. The
-admin password and other secrets are generated into `.public/<mode>/.env`. All other options of
-`scripts/public-build.mjs` pass through, e.g. `npm run minimal:prod -- --from-dev`.
-
-### Models through a full-access token (no LLM runner)
+Docker with published releases (http://localhost:29080):
 
 ```sh
-npm run minimal:dev  -- --model-api-token-file path/to/thin-client/server/.env --model-api-ca core-root.crt
-npm run minimal:prod -- --model-api-token-file path/to/thin-client/server/.env --model-api-ca core-root.crt
+npm run minimal:prod -- --model-api-token-file <path to .env> --model-api-ca <root.crt>
 ```
 
-Chat models then go through the production Core model API (`<Core>/api/model-runner`, the LLM runner
-contract) with a full-access API token of a Core user instead of an LLM runner. The token file is either
-the bare token or a thin client `.env`: `SISLEXA_TOKEN` is the token and `SISLEXA_CORE_URL` gives the
-Core address (otherwise `--model-api-url`, default `https://89.125.68.35/api/model-runner`).
-`--model-api-ca` trusts a private Core certificate (Caddy internal CA); omit it for a public one.
-Environment alternatives: `SISLEXA_MODEL_API_TOKEN(_FILE)`, `SISLEXA_MODEL_API_URL`, `SISLEXA_MODEL_API_CA`.
-The values are stored in `.public/<mode>/.env` (mode 600) and stay in effect on later starts; usage is
-charged to the token's user on production.
+Omit `--model-api-ca` when Core has a publicly trusted certificate. On Windows use Windows paths,
+e.g. `--model-api-token-file C:\Users\me\sislexa\thin.env`.
+
+The first run installs Core dependencies; dev also clones the Identity, Billing, Storage and Core UI
+working copies from their `dev` branches into `~/sislexa-dev` (`--workspace DIR` changes it) and
+installs them, which takes several minutes. Dev runs in the foreground (Ctrl+C stops it); add
+`--detach` to keep it in the background.
+
+The token settings are saved into `.public/<dev|docker>/.env` (mode 600), so later starts need
+only `npm run minimal:dev` or `npm run minimal:prod`. Pass the options again after the token changes.
+
+### 4. Sign in
+
+Open the URL from step 3 and sign in as `admin`; the password is `PUBLIC_ADMIN_PASSWORD` in
+`.public/dev/.env` (dev) or `.public/docker/.env` (Docker). Open sign-up is enabled, so other users
+can register on the sign-in page.
+
+### 5. Stop, update, remove
+
+```sh
+npm run minimal:stop              # stops dev and Docker, keeps all data
+npm run minimal:prod -- --pinned  # Docker back to the published releases after a --from-dev build
+npm run public:docker:down        # removes the Docker stand with its volumes (all data)
+```
+
+To update dev, pull the working copies (`git pull` in this repository and in `~/sislexa-dev/*`) and
+start again; to update Docker, pull this repository and run `npm run minimal:prod` again.
+
+### Troubleshooting
+
+- `ENOENT` or `… has no SISLEXA_TOKEN` — check the token file path and its `SISLEXA_TOKEN` line.
+- Chat answers fail with a certificate error — pass `--model-api-ca` with the Core root certificate.
+- `token_scope_denied` — the token is not full-access; create one with access «full».
+- A port is busy — another stand is running; `npm run minimal:stop` or free ports 29273/29787
+  (dev) and 29080 (Docker).
+- Other options of `scripts/public-build.mjs` pass through unchanged (for example
+  `npm run minimal:prod -- --from-dev`). Option details: `--model-api-url` overrides the address taken
+  from `SISLEXA_CORE_URL` (default `https://89.125.68.35/api/model-runner`); environment alternatives
+  are `SISLEXA_MODEL_API_TOKEN(_FILE)`, `SISLEXA_MODEL_API_URL` and `SISLEXA_MODEL_API_CA`; without a
+  token the configured LLM runner is used.
+
+## Services
 
 | Service | Source | Notes |
 |---|---|---|
