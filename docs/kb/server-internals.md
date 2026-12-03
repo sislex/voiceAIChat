@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-12
-checked: 5592d5709
+updated: 2026-12-03
+checked: 5a2d5a143
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,66 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## Make stand window wiring
+
+`buildServer` supplies live status and stop callbacks to `LocalMakeCore`.
+Status uses a read-only runner command with an empty incarnation and returns
+`ready: false` on runner failure. Open binds the Reader only after start
+returns `state: ready`. Close restores the previous binding before stopping the
+window; stop failures are tolerated. Reader model targets recover the saved
+window URL through the matching Make conversation and its authenticated stands
+route. See [the RPC contract](protocol.md#make-stand-window-rpc).
+
+## Headed browser window orchestration
+
+`WindowPreparation` retains error status for 30 seconds from the failure. The next eligible window preparation request then sends `ensureBrowserWindow` again and publishes fresh preparing status; status reads alone do not retry. Concurrent requests share the active attempt. Completed results from an older attempt cannot overwrite its replacement.
+
+`buildServer` creates `WindowPreparation` with owned-machine lookup, `defaultAgentId`, configured runner release and user-frame publishing. The REST intercept returns 202 and queues one opening per user/session; a newer start or DELETE cancels that pending opening. Ready rechecks ownership, capability and runner health before upstream start. The status route verifies machine ownership. Embedded Reader uses a preHandler and remote Reader uses the proxy intercept. The Make RPC uses the same preparation but awaits it before binding its Reader. See [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+`buildServer` passes `browserWindowRunnerVersion` to `MachineWindowRunners`.
+Discovery rejects legacy/dev descriptors and mismatched versions or installation
+markers before probing health. The matching path is derived from agent telemetry,
+not accepted as an arbitrary announcement path. See
+[descriptor ownership and rollout](architecture.md#user-machine-browser-windows).
+
+## Consuming models from another Core
+
+Text-only turn assembly keeps history in `prompt` and Core instructions in
+`systemPrompt`; request diagnostics retain their combined text and character
+count. Make file snapshots remain user data, while Core applies the text output
+protocol through its own Make calls. See [transport](llm.md#text-only-claude-turns-never-resume)
+and [Make text execution](features/make-browser.md#model-api-stand-restriction).
+
+Model API Stop clears the saved runner session so the next message can start with
+rebuilt history while the upstream run finishes. It records `stopped` and
+`costPending`, even before the first text delta. Empty stopped messages are
+excluded by `historyText` and `coldStartPrompt` and do not trigger summarization.
+This differs from the paid local Chat queue pause described below.
+
+`loadConfig` reads `VC_CHAT_MODEL_API=true` into `chatModelApi`. `buildServer`
+passes it to turn assembly and skips local ChatAccounting initialization when
+it is enabled, even with a Billing transport. Turn assembly disables workspace
+tools if tool transit is unavailable or `chatTextOnly` is enabled. Available transit
+with text-only disabled retains the consumer's own workspace tools. The upstream
+Core remains responsible for admission and settlement.
+See [consumer configuration](llm.md#local-stand-consumer-mode).
+
+## Model API registration
+
+`buildServer` installs `modelTokenAuthority` before `registerAuthGuard` and
+passes its verified token metadata to `registerModelRunner` after accounting
+initialization. Only the explicit run/cancel/health/models routes are registered.
+The existing REST usage callback reads completed model-token settlements from
+`AccountingStore`. Raw runner frame observation waits for the transport exit
+before invoking terminal handlers; ordinary chat keeps its existing early
+semantic-result behavior. See [model API](llm.md#api-моделей).
+
+The adjacent chat changes publish projected `chat.history` after branch
+edit/retry/select and strip service data from each message. Make's Core RPC
+dispatcher validates `currentContext`, `projectUsage` and
+`conversationAttachments` explicitly for compatibility with the pinned owner
+contract. These are separate authenticated APIs, unavailable to models tokens.
 
 ## Operator handoff integration (SK-115)
 
@@ -216,6 +276,48 @@ transaction. Chat and Make project identities use the same uniquely indexed
 SQL mapping, while legacy duplicate spaces remain listable. See
 [idempotent spaces and cleanup](data-auth.md#idempotent-chat-and-make-spaces-sisl-808).
 The default backend remains `machine`.
+
+Chat space lifecycle (`fileStorage/chatSpace.ts`): the space title equals the
+conversation title (synced on upload and on rename; legacy spaces still titled
+«Chat files» are renamed to their conversation title the first time
+`GET /api/storage/spaces` lists them), a new attachment is stored
+as `YYYY-MM-DD/<name>` — the date in the server time zone (`TZ`; the public stack
+sets it from `PUBLIC_TIME_ZONE`, default Europe/Minsk), not UTC — with ` (2)`, ` (3)`… for a repeated name (recently issued
+paths are reserved in memory, because parallel upload bodies are streams), and
+`DELETE /api/conversations/:id` removes the owner's `chat` spaces of that
+conversation so the files stop counting against the quota. A storage failure is
+logged and never undoes the deletion. Older attachments keep their
+`<hash>/<name>` paths; an upload record stores the path, so both layouts resolve.
+Spaces left by earlier deletions are found by `orphanChatSpaces` and removed with
+`POST /api/admin/storage/orphan-chat-spaces` (admin; body `{ userId?, apply?, draftMaxAgeMs? }`,
+a dry run that only lists the spaces unless `apply` is `true`). The answer also carries `draftUploads`:
+unbound attachment uploads of that user older than `draftMaxAgeMs` (default — the sweep threshold), removed
+with `apply`.
+
+The space list never fails on the title sync: a storage answer that is not an array (or holds empty entries) is returned unchanged, and a failed conversation lookup or rename keeps the old title.
+
+Remote adapter (`fileStorage/remote.ts`): the user's `admin` role travels as
+`x-sislexa-role` (cluster and quota administration are authorized by the
+service); a streamed upload dropped by the service is reported as 413
+`quota_exceeded` with used/limit text when the sent bytes exceed the free quota,
+and stays `storage_unavailable` otherwise; a failed preview falls back to the
+original for PNG/JPEG/WebP/GIF up to 2 MB and answers 501
+`preview_unavailable` for anything else.
+
+A chat attachment is limited to `MAX_CHAT_UPLOAD_BYTES` (32 MB; the 64 MB body
+limit of `POST /api/uploads` only covers base64 inflation). Every over-limit
+path answers 413 `file_too_large` with `limitBytes` (`uploadTooLarge` in
+`uploadBody.ts`). The limit is enforced inside the streamed body, so the remote
+adapter rethrows a failure of the source instead of reporting a storage outage.
+
+Tool-free turns (Chat, Required, `VC_CHAT_TEXT_ONLY`, a model API stand) cannot
+open attachment paths. `prompt/inlineAttachments.ts` puts UTF-8 text attachments
+(64 KB each, 200 KB per turn) into the prompt, lists images, binary and larger
+files with the reason they are unreadable, and the files are not sent to the
+executor at all. Make conversations keep their own attachment labels.
+The system part of such a turn starts with `TOOL_FREE_TURN_HINT` (`turns.ts`):
+no tools, files or shell, answer with text only. Without it a model asked for
+something only a tool could do printed made-up tool calls. Make turns are exempt.
 Image uploads additionally expose `thumbnailAvailable`; consumers construct the
 preview URL from the storage reference rather than routing preview bytes through
 the transient upload map.
@@ -310,6 +412,50 @@ The explicit host ports are:
 | `KbRpcPorts.usage` | `kb/rpc.ts` | Authorized conversation/project/run/task usage reports |
 | `KbUsageTracker` | `kb/usage.ts` | MCP delivery telemetry and Core event publication |
 
+`DELETE /api/uploads/:id` removes an attachment that was taken out of an unsent draft: only the owner,
+and only while no message of the conversation (any state or branch, `conversationAttachments`) uses the
+file; otherwise 409 `upload_in_use`. A storage-backed upload deletes the file from the chat space, so the
+quota is released at once.
+
+Records of conversation uploads are durable (`chat_uploads`, written by `UploadStore.track`, loaded at start
+by `hydrate`), so a draft attachment can be sent or removed after a Core restart. `draftUploads.ts` sweeps
+attachments of abandoned drafts 30 s after start and then hourly: an upload older than
+`VC_DRAFT_UPLOAD_MAX_AGE_HOURS` (default 24, `0` turns the sweep off) that no message of its conversation
+uses is deleted from the chat space together with its record. Whether an upload is bound is derived from
+the messages at sweep time (queued turns, edits and branches included), not stored as a flag. Only files
+with an upload record are touched, so files put into a chat space through the storage panel are safe; a
+upload whose conversation is gone only loses its record, a bound upload keeps it. Machine and server
+uploads are reported but not deleted. Storage errors are logged and retried by the next sweep.
+
+`GET /api/conversations/:id/draft-uploads` returns `{ uploads }` — the uploads of the conversation that no
+message uses yet (`conversationDraftUploads`), so the composer can restore a draft after a page reload.
+Deleting a conversation (`conversationDeleted` → `removeConversationUploads`) removes its upload records
+at once and, in the background, the files Core stored for them on the server or on a machine (5 s per
+machine call; an offline machine keeps the file). Only files with an upload record are removed; records of
+bound uploads are kept by the sweep for exactly this purpose.
+
+`POST /api/uploads` refuses a body whose declared `Content-Length` already exceeds the attachment limit
+in `onRequest` (`declaredUploadTooLarge`: 413 `file_too_large`, `connection: close`). Without the early
+refusal the server drains the whole oversized body before the client reads the answer. A message or a
+command addressed to a missing conversation answers `CONVERSATION_GONE` («Беседа не найдена или удалена.»):
+404 on `POST /api/conversations/:id/messages` (`code: conversation_not_found`; `error` carries the text, because
+clients pinned to older contracts print `error` as it is), `claude.error` over WebSocket.
+
+The note about unreadable attachments of a tool-free turn (`inlineAttachmentsPrompt`) depends on why the
+turn has no tools: `no-tools` (the user chose Chat or Required) may advise Workspace; `server-no-tools`
+(`VC_CHAT_TEXT_ONLY`, model API stand) says the server cannot read such files and forbids that advice.
+
+Turn attachments and the executor body: a turn with tools sends files inside the run request (runner body
+limit 32 MiB). When the attachments of a turn exceed `EXECUTOR_ATTACHMENT_BASE64_BUDGET` (24 MiB of
+base64) they degrade to the prompt form of tool-free turns (`inlineAttachmentsPrompt(…, 'oversize')`):
+small text files inline, the rest named with the reason. `RemoteLlmClient` refuses a body above
+`maxBodyBytes` before dispatch (30 MiB for a runner, just under 1 MiB for a model API stand) and words an
+executor 413 the same way («Вложения слишком велики для этого режима: X МБ при лимите Y МБ»).
+
+Automatic context injection (`buildKbAutoContext`, chat turns and CI runs) sets `KbView.lexicalOnly`
+and never calls the reranker: it is a separate model run of 3.5–5 s in front of every Workspace and
+Make turn, and on production it lowered the share of injected turns. Explicit `kb:search` calls keep it.
+
 `createInProcessKbRpc` implements every method in Shared's B01
 `KB_SERVICE_RPC` registry. `createLocalKbRpc` binds concrete database/access
 adapters and `server.ts` exposes it as the `kbRpc` Fastify decorator. The host
@@ -341,6 +487,22 @@ Fastify's `onClose` clears it and waits for bounded in-flight operations.
 the scoped engine without changing `kb/access.ts`. File IDs are namespaced by
 module and relative Markdown path; legacy Core IDs remain read aliases.
 See [repository module configuration](features/project-knowledge-base.md#repository-modules).
+
+### Exec stream memory limits
+
+`internal/execStream.ts` splits output into at most 64 Ki UTF-16 code units
+without splitting surrogate pairs before JSON serialization. Slow HTTP consumers
+have an 8 MiB high-water / 1 MiB low-water queue; excess output is counted and
+reported with a drop marker, and terminal results wait for capacity.
+This is bounded load shedding, not lossless producer pause/resume.
+`AgentRegistry.execStream` forwards chunks without accumulating output.
+
+The HTTP client rejects NDJSON records above 2 MiB (including unfinished records),
+retains at most 200 characters of an HTTP error body and closes the producer on
+oversized records or invalid JSON. Normal exec output is capped at 200 KiB in
+the registry; the record limit allows worst-case JSON escaping.
+Tests cover slow consumers, a single 50 MiB chunk, endless error responses,
+malformed/oversized records, cancellation and terminal result delivery.
 
 ### HTTP response compression
 
@@ -501,7 +663,7 @@ projection's `serviceData` marker and reduced request never replace stored diagn
 ### Серверный снимок контекста разговора
 
 `conversations.assistant_mode` defaults to `workspace`, including migrated rows.
-The Shared modes are `chat`, `workspace` and `make`. Both the context snapshot
+The Shared modes are `chat`, `workspace`, `make` and `console`. Both the context snapshot
 and `turns.ts` use `isWorkspaceAssistantMode`: Chat excludes workspace context,
 KB, skills, machine execution and MCP tools and sends `textOnly: true` to the
 runner. Workspace and Make retain extended context with the existing authority
@@ -517,6 +679,20 @@ other configurable source dynamically; non-toggleable platform/application
 instructions, history and the current message remain. Settings presets may carry
 a mode and description; Make conversation creation selects Make mode independently
 of the ordinary-chat default and does not inherit the required-only marker.
+
+`POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
+mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The
+assistant mode and the whole disabled list (`replaceConversationDisabledContext`, one `UPDATE`) are
+written together, so the last request wins. A client that applies Required with one
+`context/:itemId` request per block needs about 12 s on production, and a switch back during that
+time interleaves with it and leaves the marker with every block disabled; clients must use the
+single request. While the marker is set, `context/:itemId` with `enabled: false` returns the snapshot
+(the block is already off); enabling a block is still rejected.
+
+Stop keeps the stopped answer even when no text arrived (`cancelTurn` in `turns.ts`): the empty
+message carries `meta.stopped` and stays out of the next prompt. A tool-free turn (Chat, Required,
+model API) does not record `permissionMode` in its request details; the runner still receives it
+because Codex uses it as the sandbox.
 
 Защищённый `GET /api/conversations/:id/context-snapshot` в `apps/server/src/routes/rest.ts` формирует preview сохранённого контекста следующего хода. Effective LLM разрешается атомарно по цепочке: явные provider/model разговора → собственная `ci_llm_config` привязанного проекта → пользовательские настройки. Проектная конфигурация читается только при отсутствии override provider разговора; если выбранный уровень не задаёт модель, fallback берётся из пользовательской модели соответствующего provider.
 
@@ -546,7 +722,7 @@ close. Regression tests cover ordering, initialization failure and early close.
 
 A Codex turn that fails with `no rollout found for thread id` (the runner lost the thread, for example after its volume was recreated) clears the conversation's stored `codex:` session and re-queues the same message without marking it failed, so it runs once more in a fresh thread; a second failure follows the normal error path (`isLostCodexThread` in `turns.ts`).
 
-`TurnManager` также публикует весь lifecycle хода и авторитетные снимки очереди всем сессиям владельца через подписку с `ownerUserId`. В `createSession.onOpen` подписка на ходы устанавливается до отправки `claude.active`, затем сессия подписывается на `UserFrameHub` до первого ожидания БД и вызывает `resumeQueues(userId)`. Поэтому reconnect получает накопленный active-turn, восстановленные из SQLite очереди и последующие `start/token/log/usage/done/error`; история сообщений остаётся авторитетным REST-снимком `conversations:get`, который клиент сливает с уже увиденными realtime-кадрами.
+`TurnManager` также публикует весь lifecycle хода и авторитетные снимки очереди всем сессиям владельца через подписку с `ownerUserId`. В `createSession.onOpen` подписка на ходы устанавливается до отправки `claude.active`, затем сессия подписывается на `UserFrameHub` до первого ожидания БД и вызывает `resumeQueues(userId)`. Поэтому reconnect получает накопленный active-turn, восстановленные из SQLite очереди и последующие `start/token/log/usage/done/error`; история сообщений остаётся авторитетным REST-снимком `conversations:get`, который клиент сливает с уже увиденными realtime-кадрами. `resumeQueues` обходит беседы области `chat` и, сверх них, все беседы пользователя с ожидающими или неудачными элементами очереди (`listTurnQueueConversationIds`): у бесед Make, Kanban и ридеров своя область, и без этого их очередь после перезагрузки страницы не приходила — неудачное сообщение выглядело отправленным без ответа.
 
 При подключении сервер отправляет активные LLM turns. Обрыв сокета закрывает микрофон, TTS, observer-tail и PTY подписки, но не модельный turn. Все callback-и должны быть сняты в одном cleanup, иначе reconnect удвоит события. В интеграционных тестах `ws.close()` только начинает closing handshake: перед `app.close()` нужно дождаться события `close`, поскольку именно оно запускает session cleanup. Локальные Fastify, WebSocket и SQLite ресурсы регистрируются в `afterEach`, чтобы assertion или timeout не оставляли worker с живым listener.
 
@@ -635,6 +811,10 @@ unused workflow writers on production ports.
 `POST /api/conversations/:id/thread/reset` атомарно очищает session и usage и
 оставляет заметку в ленте; следующий ход поэтому проходит через `coldStartPrompt`
 со свежим ограниченным хвостом и серверным резюме, а не через resume.
+
+For Claude the fill is the input of the last model call of the turn (`TurnMeta.contextInputTokens`, set by
+`createClaudeSink` from the per-message usage events). The result line carries the sum over all calls, so a
+turn with four tool calls used to show about four times the real fill (`197 453 / 128 000` in Make).
 
 ## LLM и MCP
 
@@ -1439,6 +1619,8 @@ start or probe the command and return the inspector lease URL; files/git act on
 the machine root; detach only unbinds. Without a config, options report
 `preview_command_missing`; `preview_*` error codes pass through to Make.
 
+Local URL stands (`us-<machine>-<port>`) may carry the stand URL host (`preview.host`, only `localhost`/`127.0.0.1` with the same port). The proxy then sends that Host and Origin to the lease root instead of `127.0.0.1:<port>`, and rewrites absolute redirects to that host into the lease origin. Servers that route by Host (Caddy virtual hosts, Vite `allowedHosts`) otherwise serve another site: the minimal sislexa.by build answered with its storage UI on `127.0.0.1`, which redirected to `localhost` outside the lease, and login in the frame failed.
+
 ### User stands (Make stands library)
 
 Make conversations without a project use user-scoped stands (name, URL, optional
@@ -1747,6 +1929,19 @@ MachinesService port also supports remote Machines through the authenticated
 
 ## Automatic agent bundle offers
 
+The same agent WS handler uses `monitorAgentSocket` for liveness: a ping every
+15 seconds has a 45-second deadline (`VC_AGENT_PONG_TIMEOUT_MS`), refreshed by
+every inbound message. A silent timeout or ping failure unregisters the machine
+before terminating the socket. Running execs retain their IDs for a 30-second
+reconnect grace (`VC_AGENT_EXEC_RECONNECT_GRACE_MS`); other work fails immediately. `machinesBridge/proxy.ts` monitors each leg independently, since
+automatic proxy pong replies do not establish companion reachability.
+`AgentRegistry.unregister(agentId, socket)` checks socket identity, and
+`attachAgentWs` drops application messages from replaced connections.
+Late events therefore cannot remove or affect a successor connection.
+The WS tests cover bounded eviction, matching pong, replacement races and
+exec after automatic recovery of the published companion; proxy tests cover
+either leg becoming silent. See [agent lifecycle](machines.md#подключение-и-жизненный-цикл).
+
 `agents/wsAgent.ts` catches message and pong dependency failures, logs them and
 closes the affected socket with retryable code 1013. This includes a failed
 Identity `agent_update_sent` audit after the update offer was sent. Close cleanup
@@ -1770,3 +1965,33 @@ only the registration message's optional `supervisor` to include `android`, beca
 the pinned `@sislexa/agent-contracts` archive predates that owner-side extension.
 The server consumes this widened `AgentToServer` type; the remaining owner protocol
 and the dev-process extensions keep their existing sources.
+
+### Project copy sync before a turn: the fetch is throttled (2026-11-18)
+
+`ensureProjectMainCurrent` (`server.ts`, script `projectMainRefreshScript`) runs on the project machine
+before every Workspace turn of a Git project. Its only network step, `git fetch origin <base>`, used
+to run on every turn; over a slow link it added 8–9 s to each answer (measured on production: two
+`/internal/kanban/exec-stream` calls of 6.3 s and 2.3 s inside one turn while the CLI itself took
+1.7 s). The script now keeps a stamp `<git-dir>/vc-autosync-fetch-<branch>` and reuses a fetch that
+succeeded less than two minutes ago. Everything local still runs on each turn: the status check,
+the automatic stash, the return to the base branch and the fast-forward to the already fetched ref.
+A copy without the remote ref always fetches.
+
+The turn `onError` handler runs without an awaiting caller. A conversation deleted while its turn
+is failing rejects the queue writes (`conversation not found`); the handler catches that, logs
+`[turns] failed turn could not be queued` and still broadcasts `claude.error`. An escaping
+rejection there terminated the whole server process.
+
+### Cold-start history boundaries
+
+`ChatRepo.historyText(userId, conversationId, untilMessageId)` feeds every turn that has no engine
+session (Chat and Required, tool-free servers, model API applications). It stops at the message
+the turn answers: a message queued behind a running turn is stored after it, and an unbounded
+prompt made the model answer the queued question. A user-stopped answer (`meta.stopped`) stays in
+the prompt as a note (`STOPPED_EMPTY_NOTE`, or the partial text closed with
+`STOPPED_PARTIAL_NOTE`); without it the next turn saw an unanswered request and carried it out
+again.
+
+A question sent while a stopped public answer is still being settled (`hasPendingUser`) is no longer
+rejected with `ACCOUNTING_PENDING_MESSAGE`: a stored message (new, edited or retried) goes into the
+conversation queue, which is paused with `pauseReason: 'accounting'` and resumes after settlement.

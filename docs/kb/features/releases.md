@@ -1,7 +1,7 @@
 ---
+updated: 2026-12-03
+checked: 37aae936b
 title: Версионные release-ветки и публикация в production
-updated: 2026-11-09
-checked: bc7d4930c
 areas:
   - packages/shared/src/applicationCatalog.ts
   - packages/shared/src/applicationRelease.ts
@@ -43,6 +43,15 @@ The [ownership map](../projects.md#kanban-implementation-ownership) explains
 extracted paths in the retained detailed sections below. Manager and UI paths
 are owner migration references, not local Core implementations.
 
+## Portable development stands
+
+`stand:create` and `stand:update` operate on local `dev` checkouts; they do not
+publish owner archives or deploy a release. `.stand/repos` stays outside Core's
+workspace and artifact ownership. The application planner and Core change summary
+ignore `.stand` path components; the compatibility affected-package planner ignores
+root `.stand/` paths. Release verification continues to use pinned artifacts and
+the release-mode checks described in [release gate selection](release-gate-plan.md).
+
 ## Source-owned tool releases
 
 Keep only referenced archives in `vendor/`: pin replacement removes an old archive after its last package manifest, lockfile, artifact inventory or script reference disappears, and `scripts/vendor-archives.test.mjs` enforces this rule in `test:tooling`.
@@ -52,7 +61,10 @@ and own their API/UI release metadata. Core pins the archive integrity and sourc
 commit through direct immutable archives. Owner repositories run complete checks
 and publish service/frontend images; Core verifies installed frontend artifacts
 without rebuilding source. Core build requests for an external owner fail with
-the owner URL. Release Center source preparation must use the owner build flow;
+the owner URL. Agent archives must include the prebuilt export
+`@sislexa/agent/voicechat-agent.cjs`: `agents/agentScript.ts` reads it for
+script download and hashes those same bytes for version metadata. Core does
+not compile missing Agent source artifacts during installation or tests. Release Center source preparation must use the owner build flow;
 its remaining integration is tracked in the extraction completion plan. The operator flow in
 [deployment](../deploy.md#independent-tool-source-releases) builds the exact pinned
 repository revisions and uses installed `voicechat-deploy` for replacement while
@@ -68,7 +80,22 @@ Legacy-вкладка центра релизов работает с удалё
 
 Создание ветки сразу запускает самостоятельную подготовку. Первый шаг `checkout` («Подготовка checkout») выполняется под общим замком подготовки проекта: для настроенного `path` он `skipped` с логом «Используется существующий checkout», а для release checkout идемпотентно клонирует `project.gitUrl` в `<repos_root>/.release_repo`. Существующий каталог переиспользуется только при точном совпадении `remote.origin.url`; каталог с чужим origin не удаляется и завершает шаг ошибкой. Список веток использует `git ls-remote`, поэтому доступен до первого клона. Создание/удаление веток и проверки deploy используют один и тот же разрешённый target.
 
-После подготовки checkout `ReleaseManager` переводит запись через `preparing` и `checking`, запускает release-preflight базы знаний, повторно читает origin и сохраняет получившийся точный SHA. Preflight fetch-ит ветку в собственный ref `refs/voicechat/preflight/<release-branch>` и выполняет `kb:index` в отдельном временном Git worktree на его SHA, поэтому параллельный fetch, подготовка или production checkout не могут изменить исходную ревизию либо переключить рабочее дерево. Если изменился только `docs/kb/README.md`, индекс коммитится и отправляется в release-ветку с `--force-with-lease` на исходный SHA: конкурентное изменение remote останавливает шаг, но не перезаписывается. Лимит шага берётся из `releaseTimeouts.knowledgeBaseMs` проекта (`knowledgeBaseTimeoutMs`), а не из константы: жёсткие 120 с убивали шаг с объявленным лимитом 10 минут ровно на 121-й секунде, посреди `git push`, и в логе оставался обрыв без причины. Identity коммита задаётся флагами `-c user.name`/`-c user.email`: на машине агента глобальный `user.email` может быть не настроен, и git отказывался угадывать его по хосту («unable to auto-detect email address»), роняя сборку релиза на шаге БЗ. Временные worktree и ref удаляются при выходе; глобальный `FETCH_HEAD` preflight не читает. Затем на зафиксированном SHA целиком выполняется настроенный `project.testCommand` (fallback — `npm run gate:all`). Regression создаёт отдельный временный detached worktree рядом с checkout, устанавливает в нём зависимости воспроизводимой командой `npm ci` по lock-файлу, затем использует его для всех настроенных стадий и удаляет в `finally` после успеха, ошибки или таймаута; общий checkout, его `node_modules`, текущая ветка и локальные изменения не затрагиваются. Установка выполняется через тот же потоковый executor до первой стадии: её вывод попадает в лог Regression, а ошибка или таймаут останавливают подготовку со статусом `failed`, после чего временный worktree всё равно удаляется. Обычная строка — одна команда; JSON-массив непустых строк — последовательные стадии с отдельным 600-секундным лимитом и общим fail-fast результатом. Каждая стадия целиком группируется после `cd` во временный worktree: фоновые операторы `&` и последующие `wait` не могут вернуть часть составной команды в исходный каталог агента. Команды regression выполняются через потоковый exec; heartbeat и диагностические строки сразу обновляют лог running-шага, а при завершении сохраняется полный накопленный вывод. Это позволяет крупным полным наборам не упираться в лимит одной агентской команды и оставаться видимыми в ленте. `affected-check` для release-gate не используется: даже docs-only индекс обязан пройти фактические проектные проверки. Только успешные результаты обоих шагов дают статус `ready`; ошибки БЗ и regression дают `failed`.
+После подготовки checkout `ReleaseManager` переводит запись через `preparing` и `checking`, запускает release-preflight базы знаний, повторно читает origin и сохраняет получившийся точный SHA. Preflight fetch-ит ветку в собственный ref `refs/voicechat/preflight/<release-branch>` и выполняет `kb:index` в отдельном временном Git worktree на его SHA, поэтому параллельный fetch, подготовка или production checkout не могут изменить исходную ревизию либо переключить рабочее дерево. Если изменился только `docs/kb/README.md`, индекс коммитится и отправляется в release-ветку с `--force-with-lease` на исходный SHA: конкурентное изменение remote останавливает шаг, но не перезаписывается. Лимит шага берётся из `releaseTimeouts.knowledgeBaseMs` проекта (`knowledgeBaseTimeoutMs`), а не из константы: жёсткие 120 с убивали шаг с объявленным лимитом 10 минут ровно на 121-й секунде, посреди `git push`, и в логе оставался обрыв без причины. Identity коммита задаётся флагами `-c user.name`/`-c user.email`: на машине агента глобальный `user.email` может быть не настроен, и git отказывался угадывать его по хосту («unable to auto-detect email address»), роняя сборку релиза на шаге БЗ. Временные worktree и ref удаляются при выходе; глобальный `FETCH_HEAD` preflight не читает. Затем на зафиксированном SHA целиком выполняется настроенный `project.testCommand` (fallback — `npm run gate:all`). Regression создаёт отдельный временный detached worktree рядом с checkout, устанавливает в нём зависимости воспроизводимой командой `npm ci` по lock-файлу, затем использует его для всех настроенных стадий; общий checkout, его `node_modules`, текущая ветка и локальные изменения не затрагиваются. Установка выполняется через тот же потоковый executor до первой стадии: её вывод попадает в лог Regression, а ошибка или таймаут останавливают подготовку со статусом `failed`, после чего применяется срок хранения failed-worktree, описанный ниже. Обычная строка — одна команда; JSON-массив непустых строк — последовательные стадии с отдельным 600-секундным лимитом и общим fail-fast результатом. Каждая стадия целиком группируется после `cd` во временный worktree: фоновые операторы `&` и последующие `wait` не могут вернуть часть составной команды в исходный каталог агента. Команды regression выполняются через потоковый exec; heartbeat и диагностические строки сразу обновляют лог running-шага, а при завершении сохраняется полный накопленный вывод. Это позволяет крупным полным наборам не упираться в лимит одной агентской команды и оставаться видимыми в ленте. `affected-check` для release-gate не используется: даже docs-only индекс обязан пройти фактические проектные проверки. Только успешные результаты обоих шагов дают статус `ready`; ошибки БЗ и regression дают `failed`.
+
+Regression worktree cleanup is owned by Kanban's
+`apps/server/src/releases/releaseManager.ts`. Successful preparation removes its
+exact `<checkout>.voicechat-regression-<releaseId>` with `git worktree remove --force`
+and `git worktree prune`. Failed preparations retain it until the next preparation
+or deploy request in that project, or two hours after the last finished step,
+whichever comes first; request-triggered cleanup runs before the disk-space
+preflight. The shared `voicechat-regression-deps` checkout is excluded.
+Cleanup uses the recorded machine and checkout, including archived/deleted
+preparations. Startup reconciliation reclaims ready/released worktrees and restores
+the remaining failed-retention deadline; active releases are excluded. Nonzero
+exit, timeout and transport failures are logged and retried after one minute,
+without changing the release result. An unavailable machine can delay actual
+removal beyond the retention deadline. Tests cover real Git removal/pruning,
+dependency checkout protection, restart, deadlines and retries.
 
 ## Защищённая публикация
 

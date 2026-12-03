@@ -104,6 +104,8 @@ CREATE TABLE IF NOT EXISTS messages (
   attachments     TEXT,
   state           TEXT NOT NULL DEFAULT 'published',
   history_position INTEGER,
+  parent_message_id TEXT,
+  branch_selected INTEGER NOT NULL DEFAULT 1,
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
 
@@ -147,6 +149,17 @@ CREATE TABLE IF NOT EXISTS conversation_turn_control (
   paused           INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
+
+-- Uploaded chat attachments. The record outlives a Core restart, so an attachment of an unsent
+-- draft can still be sent, removed, or swept together with its stored file when it is abandoned.
+CREATE TABLE IF NOT EXISTS chat_uploads (
+  id               TEXT PRIMARY KEY,
+  user_id          TEXT NOT NULL,
+  conversation_id  TEXT NOT NULL,
+  record           TEXT NOT NULL,
+  created_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_uploads_created ON chat_uploads(created_at);
 
 -- Редактируемый прайс моделей: USD за 1M токенов. Начальные строки Codex/OpenAI
 -- зафиксированы по developers.openai.com/api/docs/pricing (Standard, short context,
@@ -385,6 +398,15 @@ CREATE TABLE IF NOT EXISTS llm_engines (
   allowed_roles TEXT NOT NULL DEFAULT '["admin","developer","tester","observer"]',
   is_default    INTEGER NOT NULL DEFAULT 0,
   created_at    INTEGER NOT NULL
+);
+
+-- Rights of model API tokens that Identity does not model. A row exists only after an explicit
+-- administrator grant; \`sid\` is the Identity session id of the token.
+CREATE TABLE IF NOT EXISTS model_token_grants (
+  sid          TEXT PRIMARY KEY,
+  tool_transit INTEGER NOT NULL DEFAULT 0,
+  granted_by   TEXT NOT NULL DEFAULT '',
+  granted_at   INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_llm_engines_kind_enabled

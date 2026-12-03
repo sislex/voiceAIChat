@@ -19,6 +19,9 @@ export type ExecStreamLine = { chunk: string } | { result: ExecResult } | { erro
 
 export const EXEC_STREAM_HIGH_WATER = 8 * 1024 * 1024
 export const EXEC_STREAM_LOW_WATER = 1024 * 1024
+// A normal exec result is capped at 200 KiB; allow worst-case JSON escaping.
+export const EXEC_STREAM_MAX_RECORD_BYTES = 2 * 1024 * 1024
+const EXEC_STREAM_CHUNK_CHARS = 64 * 1024
 // Fetch-based clients (undici) drop a response body after 5 minutes without data, so a silent command
 // such as a production snapshot ended with `terminated`. An empty line keeps the body alive; both
 // clients skip blank lines.
@@ -44,11 +47,18 @@ export async function serveExecStream(reply: FastifyReply, body: ExecStreamReque
   const onChunk = (chunk: string): void => {
     if (!writable()) return
     flushDropped()
-    if (dropped || raw.writableLength >= EXEC_STREAM_HIGH_WATER) {
-      dropped += Buffer.byteLength(chunk)
-      return
+    // Split before serialization: one oversized agent chunk must not bypass the queue limit.
+    for (let offset = 0; offset < chunk.length;) {
+      if (dropped || raw.writableLength >= EXEC_STREAM_HIGH_WATER) {
+        dropped += Buffer.byteLength(chunk.slice(offset))
+        return
+      }
+      let end = Math.min(chunk.length, offset + EXEC_STREAM_CHUNK_CHARS)
+      const last = chunk.charCodeAt(end - 1)
+      if (end < chunk.length && last >= 0xd800 && last <= 0xdbff) end--
+      write({ chunk: chunk.slice(offset, end) })
+      offset = end
     }
-    write({ chunk })
   }
   // Keep terminal records without retaining output or destroying the socket.
   const waitForCapacity = async (): Promise<void> => {
@@ -104,10 +114,15 @@ export function execOverHttp(opts: ExecStreamClientOptions, body: ExecStreamRequ
     signal?.addEventListener('abort', onAbort, { once: true })
     req.on('error', (error) => finish(() => reject(error)))
     req.on('response', (res) => {
+      const fail = (error: unknown): void => { finish(() => reject(error)); res.destroy(); req.destroy() }
+      res.on('error', fail)
       if (res.statusCode !== 200) {
         let text = ''
         res.setEncoding('utf8')
-        res.on('data', (d: string) => { text += d })
+        res.on('data', (d: string) => {
+          text += d.slice(0, Math.max(0, 200 - text.length))
+          if (text.length >= 200) fail(new Error(`exec-stream: HTTP ${res.statusCode} ${text}`))
+        })
         res.on('end', () => finish(() => reject(new Error(`exec-stream: HTTP ${res.statusCode} ${text.slice(0, 200)}`))))
         return
       }
@@ -120,14 +135,26 @@ export function execOverHttp(opts: ExecStreamClientOptions, body: ExecStreamRequ
         else if ('result' in line) finish(() => resolve(line.result))
         else finish(() => reject(new Error(line.error)))
       }
+      let bufferBytes = 0
       res.on('data', (data: string) => {
-        buffer += data
-        let nl = buffer.indexOf('\n')
-        while (nl >= 0) {
-          const raw = buffer.slice(0, nl)
-          buffer = buffer.slice(nl + 1)
-          try { handle(raw) } catch (error) { finish(() => reject(error)) }
-          nl = buffer.indexOf('\n')
+        if (settled) return
+        let offset = 0
+        while (offset < data.length) {
+          const nl = data.indexOf('\n', offset)
+          const part = data.slice(offset, nl < 0 ? data.length : nl)
+          bufferBytes += Buffer.byteLength(part)
+          if (bufferBytes > EXEC_STREAM_MAX_RECORD_BYTES) {
+            buffer = ''
+            fail(new Error('exec-stream: record exceeds memory limit'))
+            return
+          }
+          buffer += part
+          if (nl < 0) return
+          const raw = buffer
+          buffer = ''; bufferBytes = 0
+          try { handle(raw) } catch (error) { fail(error); return }
+          if (settled) { res.destroy(); req.destroy(); return }
+          offset = nl + 1
         }
       })
       res.on('end', () => {

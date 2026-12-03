@@ -1,6 +1,8 @@
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from '../chatModelPolicy.js'
+import { CONVERSATION_GONE } from '../accountAccess.js'
 import { effectiveCapabilities } from '../deploymentApplications.js'
 import { storageError } from '../fileStorage/routes.js'
+import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileStorage/chatSpace.js'
 import { coldStartPrompt } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel } from '@voicechat/shared'
 import { turnChatInstructions } from '../prompt/chatInstructionFilter.js'
@@ -854,8 +856,11 @@ export async function registerRest(
   db: VoiceChatDb,
   dataDir: string,
   opts: {
+    modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
     chatModels?: ChatModelPolicy
     chatTextOnly?: boolean
+    /** Mode of new ordinary conversations (not Make/readers); defaults to the schema value `workspace`. */
+    defaultAssistantMode?: 'chat' | 'workspace'
     runnerFs?: RunnerFsClient
     authStatus?: AuthStatusState
     isAgentOnline?: (agentId: string) => boolean
@@ -881,10 +886,16 @@ export async function registerRest(
      * offline-машины.
      */
     refreshProjectMain?: (userId: string, projectId: string) => void
+    /** Uploads of abandoned drafts (see draftUploads.ts); null while the upload registry is not ready. */
+    /** A conversation was deleted for good: drop its upload records and the files stored for them. */
+    conversationDeleted?: (userId: string, conversationId: string) => Promise<void>
+    draftUploads?: (options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<import('../draftUploads.js').DraftUploadReport | null>
     /** Conversation kind a ticket-delegated application may create (`x-sislexa-delegation`), or undefined to refuse. */
     delegatedAssistantKind?: (grant: string) => string | undefined
     /** Publish a persisted message to every authenticated connection of its owner. */
     publishChatMessage?: (userId: string, conversationId: string, message: import('@voicechat/shared').Message) => void | Promise<void>
+    /** Publish a complete active branch after a branch mutation. */
+    publishChatHistory?: (userId: string, conversationId: string, messages: import('@voicechat/shared').Message[]) => void | Promise<void>
     fileStorage?: import('../../../../packages/file-storage/src/service.js').FileStorageService
     conversationSummary?: () => ConversationSummaryService | undefined
     resetThread?: import('../turns.js').TurnManager['resetThread']
@@ -1038,6 +1049,9 @@ export async function registerRest(
     }
     try {
       const conversation = await db.chat.createConversation(uid(req), req.body?.title, kind === 'web-recorder' || kind === 'playwright-reader' || kind === 'console-reader' || kind === 'make' || kind === 'images' ? kind : null, req.body?.projectId ?? null, scope, req.user!.account!.tenantId)
+      if (conversation && !kind && opts.defaultAssistantMode === 'chat') {
+        return await db.chat.setConversationAssistantMode(uid(req), conversation.id, 'chat') ?? conversation
+      }
       // Новый Make-чат стартует от актуального main: копию обновляет сервер один
       // раз здесь, потому что сама модель Make к репозиторию доступа не имеет.
       if (kind === 'make' && conversation?.projectId) opts.refreshProjectMain?.(uid(req), conversation.projectId)
@@ -1099,6 +1113,9 @@ export async function registerRest(
     try {
       const userId = uid(req)
       const result = await db.chat.createConversationDraft(userId, idempotencyKey, title, projectId ?? null, message, req.user!.account!.tenantId, assistantKind ?? null)
+      if (result.created && !assistantKind && opts.defaultAssistantMode === 'chat') {
+        result.conversation = await db.chat.setConversationAssistantMode(userId, result.conversation.id, 'chat') ?? result.conversation
+      }
       const persisted = result.messages[0]
       if (persisted) await opts.publishChatMessage?.(userId, result.conversation.id, persisted)
       if (result.created && assistantKind === 'make' && result.conversation.projectId) {
@@ -1285,6 +1302,13 @@ export async function registerRest(
     const conversation = await db.chat.getConversation(owner, req.params.id)
     if (!conversation) return reply.code(404).send({ error: 'not found' })
     if (conversation.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID) && req.params.itemId !== REQUIRED_ONLY_CONTEXT_ID) {
+      // Turning off what Required already keeps off changes nothing: a client that applies a mode
+      // item by item, or repeats its last request, gets the snapshot instead of an error toast.
+      const settings = await db.settings.getSettings(owner)
+      if (req.body?.enabled === false && !(settings.requiredContextItems ?? []).includes(req.params.itemId)) {
+        const snapshot = await contextSnapshot(db, owner, req.params.id, { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
+        return snapshot ?? reply.code(404).send({ error: 'not found' })
+      }
       return reply.code(400).send({ error: 'Источники базового мода Required меняются в редакторе мода' })
     }
     const settings = await db.settings.getSettings(owner)
@@ -1294,6 +1318,44 @@ export async function registerRest(
     const updated = await db.chat.setConversationContextEnabled(owner, req.params.id, req.params.itemId, req.body?.enabled !== false, uid(req))
     if (!updated) return reply.code(404).send({ error: 'not found' })
     const snapshot = await contextSnapshot(db, owner, req.params.id, { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
+    return snapshot ?? reply.code(404).send({ error: 'not found' })
+  })
+
+  /**
+   * Applies an assistant mode or a context preset in one request: the assistant mode and the whole
+   * disabled list are written together, so the last request wins and a quick second switch cannot
+   * interleave with the first. `requiredOnly` builds the Required list on the server (the marker
+   * plus every configurable item outside the base mode), `disabled` is a preset's own list.
+   */
+  app.post<{ Params: { id: string }; Body: { assistantMode?: string; requiredOnly?: boolean; disabled?: string[] } }>('/api/conversations/:id/context-configuration', async (req, reply) => {
+    const owner = await contextOwnerFor(req, req.params.id)
+    if (!owner) return reply.code(404).send({ error: 'not found' })
+    const conversation = await db.chat.getConversation(owner, req.params.id)
+    if (!conversation) return reply.code(404).send({ error: 'not found' })
+    const requiredOnly = req.body?.requiredOnly === true
+    const mode = requiredOnly ? 'chat' : req.body?.assistantMode
+    if (mode !== 'chat' && mode !== 'workspace' && mode !== 'make' && mode !== 'console') return reply.code(400).send({ error: 'Неизвестный режим ассистента' })
+    if (mode === 'make' && conversation.assistantKind !== 'make') return reply.code(400).send({ error: 'Make mode belongs to a Make conversation' })
+    if (mode === 'console' && conversation.assistantKind !== 'console-reader') return reply.code(400).send({ error: 'Console mode belongs to a Console Assistant conversation' })
+    const requested = Array.isArray(req.body?.disabled) ? req.body.disabled.filter((item): item is string => typeof item === 'string') : []
+    if (requested.some((item) => !isContextToggleable(item))) return reply.code(400).send({ error: 'Этот пункт нельзя выключить' })
+    const snapshotOptions = { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) }
+    const required = new Set((await db.settings.getSettings(owner)).requiredContextItems ?? [])
+    await db.chat.setConversationAssistantMode(owner, req.params.id, mode)
+    let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && !required.has(item))
+    if (requiredOnly) {
+      // The list of the target mode with nothing disabled: the same items a client used to turn off one by one.
+      const clean = await contextSnapshot(db, owner, req.params.id, {
+        ...snapshotOptions, preview: { assistantMode: 'chat', assistantKind: conversation.assistantKind ?? null, disabledContext: [] }
+      })
+      disabled = [
+        REQUIRED_ONLY_CONTEXT_ID,
+        ...(clean?.groups.flatMap((group) => group.items) ?? []).filter((item) => (item.configurable ?? item.toggleable) && !required.has(item.id)).map((item) => item.id)
+      ]
+    }
+    const updated = await db.chat.replaceConversationDisabledContext(owner, req.params.id, disabled, uid(req))
+    if (!updated) return reply.code(404).send({ error: 'not found' })
+    const snapshot = await contextSnapshot(db, owner, req.params.id, snapshotOptions)
     return snapshot ?? reply.code(404).send({ error: 'not found' })
   })
 
@@ -1347,7 +1409,12 @@ export async function registerRest(
     if (!target || !source) return reply.code(404).send({ error: 'not found' })
     if (source.id === target.id) return reply.code(400).send({ error: 'Разговор-источник совпадает с текущим' })
     const wanted = new Set((source.disabledContext ?? []).filter(isContextToggleable))
-    const current = new Set((target.disabledContext ?? []).filter(isContextToggleable))
+    // Removing the Required marker clears every other disabled item of the target, so it is
+    // applied first and the remaining items are compared with the list left after it.
+    const leftRequired = !wanted.has(REQUIRED_ONLY_CONTEXT_ID) && target.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
+      ? await db.chat.setConversationContextEnabled(userId, target.id, REQUIRED_ONLY_CONTEXT_ID, true, userId)
+      : null
+    const current = new Set(((leftRequired ?? target).disabledContext ?? []).filter(isContextToggleable))
     for (const itemId of new Set([...wanted, ...current])) {
       const shouldBeEnabled = !wanted.has(itemId)
       const enabledNow = !current.has(itemId)
@@ -1471,7 +1538,11 @@ export async function registerRest(
       ) {
         return reply.code(403).send({ error: 'machine is not available for this conversation' })
       }
-      if (typeof req.body.title === 'string') await db.chat.renameConversation(userId, req.params.id, req.body.title)
+      if (typeof req.body.title === 'string') {
+        await db.chat.renameConversation(userId, req.params.id, req.body.title)
+        if (opts.fileStorage) await renameChatSpaces(opts.fileStorage, userId, req.params.id, req.body.title)
+          .catch(error => req.log.warn({ err: error, conversationId: req.params.id }, 'chat storage space was not renamed'))
+      }
       if (req.body.kbContextMode === 'auto' || req.body.kbContextMode === 'manual' || req.body.kbContextMode === 'off') await db.chat.setConversationKbContextMode(uid(req), req.params.id, req.body.kbContextMode)
       if (req.body.assistantMode === 'make' && current.assistantKind !== 'make') {
         return reply.code(400).send({ error: 'Make mode belongs to a Make conversation' })
@@ -1649,9 +1720,57 @@ export async function registerRest(
     }
   )
 
+  // The tool transit right of a model API token (sid of its Identity session). Identity knows only
+  // the access class of a token, so the right lives in Core and is granted explicitly by an admin.
+  app.get<{ Params: { sid: string } }>('/api/admin/model-tokens/:sid/tool-transit', async (req, reply) => {
+    if (req.user?.role !== 'admin') return reply.code(403).send({ error: 'forbidden' })
+    return { sid: req.params.sid, enabled: await db.llm.modelTokenToolTransit(req.params.sid) }
+  })
+  app.put<{ Params: { sid: string }; Body: { enabled?: unknown } }>('/api/admin/model-tokens/:sid/tool-transit', async (req, reply) => {
+    if (req.user?.role !== 'admin') return reply.code(403).send({ error: 'forbidden' })
+    const sid = req.params.sid
+    if (!/^[A-Za-z0-9_.:-]{6,128}$/.test(sid) || typeof req.body?.enabled !== 'boolean') return reply.code(400).send({ error: 'invalid_request' })
+    await db.llm.setModelTokenToolTransit(sid, req.body.enabled, uid(req))
+    return { sid, enabled: req.body.enabled }
+  })
+
+  // Admin maintenance: chat spaces of conversations that no longer exist. A dry run unless `apply`.
+  app.post<{ Body: { userId?: string; apply?: boolean; draftMaxAgeMs?: number } }>('/api/admin/storage/orphan-chat-spaces', async (req, reply) => {
+    if (req.user?.role !== 'admin') return reply.code(403).send({ error: 'forbidden' })
+    if (!opts.fileStorage) return reply.code(404).send({ error: 'storage_disabled' })
+    const body = req.body ?? {}
+    if ((body.userId !== undefined && typeof body.userId !== 'string') || (body.apply !== undefined && typeof body.apply !== 'boolean')
+      || (body.draftMaxAgeMs !== undefined && (typeof body.draftMaxAgeMs !== 'number' || !Number.isFinite(body.draftMaxAgeMs) || body.draftMaxAgeMs < 0))) return reply.code(400).send({ error: 'invalid request' })
+    const owner = body.userId?.trim() || uid(req)
+    try {
+      const orphans = await orphanChatSpaces(opts.fileStorage, owner, async id => Boolean(await db.chat.getConversation(owner, id)))
+      const removed: string[] = []
+      if (body.apply === true) for (const space of orphans) { await opts.fileStorage.deleteSpace(owner, space.id); removed.push(space.id) }
+      // Attachments of abandoned drafts: uploaded, never sent. `draftMaxAgeMs` overrides the age threshold.
+      const drafts = await opts.draftUploads?.({ userId: owner, apply: body.apply === true, ...(body.draftMaxAgeMs !== undefined ? { maxAgeMs: body.draftMaxAgeMs } : {}) }) ?? null
+      return {
+        userId: owner, applied: body.apply === true, removed: removed.length,
+        freedBytes: body.apply === true ? orphans.reduce((sum, space) => sum + space.usedBytes, 0) : 0,
+        spaces: orphans.map(space => ({ id: space.id, title: space.title, conversationId: space.ref, usedBytes: space.usedBytes, fileCount: space.fileCount })),
+        ...(drafts ? { draftUploads: { maxAgeMs: drafts.maxAgeMs, removed: drafts.removed, freedBytes: drafts.freedBytes, failed: drafts.failed, uploads: drafts.drafts } } : {})
+      }
+    } catch (error) { return storageError(reply, error) }
+  })
+
   app.delete<{ Params: { id: string } }>('/api/conversations/:id', async (req, reply) => {
     try {
-      await db.chat.deleteConversation(uid(req), req.params.id)
+      const userId = uid(req)
+      const existed = opts.fileStorage ? await db.chat.getConversation(userId, req.params.id) : null
+      await db.chat.deleteConversation(userId, req.params.id)
+      // Upload records and the attachment files Core stored for them go with the conversation.
+      await opts.conversationDeleted?.(userId, req.params.id)
+        .catch(error => req.log.warn({ err: error, conversationId: req.params.id }, 'uploads of a deleted conversation were not removed'))
+      // The conversation is gone for good, so its files must stop counting against the quota.
+      // A storage outage must not undo the deletion; the leftover space stays visible in «Файлы».
+      if (existed && opts.fileStorage) {
+        await deleteChatSpaces(opts.fileStorage, userId, req.params.id)
+          .catch(error => req.log.warn({ err: error, conversationId: req.params.id }, 'chat storage space was not removed with its conversation'))
+      }
       return { ok: true }
     } catch (err) {
       return reply.code(409).send({ error: err instanceof Error ? err.message : String(err) })
@@ -1660,9 +1779,14 @@ export async function registerRest(
 
   app.post<{ Params: { id: string }; Body: AddMessageArgs }>(
     '/api/conversations/:id/messages',
-    async (req) => {
+    async (req, reply) => {
       const { messageId, role, text, time, engine, meta, execTarget, attachments } = req.body
       const userId = uid(req)
+      // The conversation may have been deleted in another tab: say so instead of a bare 500.
+      if (!(await db.chat.getConversation(userId, req.params.id))) {
+        // `error` carries the text: clients pinned to older contracts print `error` as it is.
+        return reply.code(404).send({ error: CONVERSATION_GONE, code: 'conversation_not_found', message: CONVERSATION_GONE }) as never
+      }
       // Ответ без движка/машины (самодиагностика пишет текст сама) получает
       // эффективные значения разговора: проектное наследование знает только сервер.
       let effectiveEngine = engine
@@ -1702,6 +1826,25 @@ export async function registerRest(
       }
     }
   )
+
+  app.post<{
+    Params: { id: string; messageId: string }
+    Body: { action: 'edit' | 'retry' | 'select'; text?: string }
+  }>(REST.messageBranch(':id', ':messageId').replace('%3Aid', ':id').replace('%3AmessageId', ':messageId'), async (req, reply) => {
+    if (!req.body || !['edit', 'retry', 'select'].includes(req.body.action)) {
+      return reply.code(400).send({ error: 'invalid branch action' })
+    }
+    try {
+      const userId = uid(req)
+      const messages = await db.chat.branchMessage(userId, req.params.id, req.params.messageId, req.body.action, req.body.text)
+      const projected = await clientMessages(db, userId, req.params.id, messages)
+      await opts.publishChatHistory?.(userId, req.params.id, projected)
+      opts.conversationSummary?.()?.consider(userId, req.params.id)
+      return projected
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) })
+    }
+  })
 
   app.delete<{ Params: { id: string; messageId: string } }>(
     '/api/conversations/:id/messages/:messageId',
@@ -1878,7 +2021,8 @@ export async function registerRest(
     const from = number(query.from)
     const to = number(query.to)
     if ((query.from && from === undefined) || (query.to && to === undefined)) return reply.code(400).send({ error: 'from and to must be timestamps' })
-    return await db.chat.usageReport(userId, unit as UsageUnit, from, to, query.conversationId || undefined)
+    return { ...await db.chat.usageReport(userId, unit as UsageUnit, from, to, query.conversationId || undefined),
+      tokens: query.conversationId ? [] : opts.modelTokenUsage?.(userId, from, to) ?? [] }
   }
   app.get<{ Querystring: { unit?: string; from?: string; to?: string; conversationId?: string } }>(REST.usage, async (req, reply) => usageForMe(uid(req), req.query, reply))
   app.get<{ Querystring: { unit?: string; from?: string; to?: string; conversationId?: string } }>(REST.meUsage, async (req, reply) => usageForMe(uid(req), req.query, reply))

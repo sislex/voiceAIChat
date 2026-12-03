@@ -1,7 +1,7 @@
 ---
+updated: 2026-12-03
+checked: 5a2d5a143
 title: Конвенции: код, тесты, гейты, коммиты
-updated: 2026-11-09
-checked: 2d771f92
 areas:
   - package.json
   - packages/shared/tsconfig.json
@@ -55,6 +55,19 @@ step through promotion or a pull request.
   packages; its logic remains free of DOM/network/filesystem/process access.
   Core uses npm workspaces without turbo/nx/lerna.
 
+## Stand fixture conventions
+
+The stand seed is reviewable plain SQL at `fixtures/stand/seed.sql`.
+Regenerate it with `npm run stand:seed:refresh` after migrations or default-data
+changes. The script uses a new temporary database, fixed fixture IDs/times and
+public test-password salts, sorted COPY rows and normalized dump headers.
+Create users through Identity rather than hand-maintained INSERT statements;
+only the short deterministic fixture password is set with SQL.
+Never use production or an existing development database as the source.
+The Node test `scripts/stand-seed.test.mjs` is included in `test:tooling`;
+its PostgreSQL cases require `VC_TEST_DB_URL`. See
+[fixture operations](deploy.md#clean-stand-database-fixture).
+
 ## Тесты
 
 Core unit tests live beside source as `*.test.ts` and use Vitest. Renderer DOM
@@ -105,6 +118,15 @@ Development tooling uses `test:tooling:dev` plus related changed-script tests;
 release plans select complete tooling. Kanban stand browser suites are retained
 in `releaseE2eFiles` and run in development only when explicitly changed.
 `gate:release:full` passes `--release` to the full gate.
+
+## Portable stand exclusions
+
+`.stand/` contains independent development clones and generated state. Core's
+TypeScript and Vitest configurations exclude it, and the Core `tsx watch` command
+ignores `**/.stand/**`. Application/quick planners filter `.stand` path components;
+the legacy affected-package selector treats root `.stand/` paths as harmless.
+Test-file and task-test tree walks skip `.stand` directories. This prevents an
+owner test such as `.stand/repos/x/a.test.ts` from entering Core's test selection.
 
 ## Покрытие: пороги по каталогам, когда пакет считать целиком бессмысленно
 
@@ -199,6 +221,17 @@ appendCiLog(...)` без ожидания — это тысячи записей
 интервала и держит не больше одной записи в полёте; в конце — `await sink.flush()`. Живой лог, который
 переписывается целиком (`setProjectReleaseStep`), — только через сток с интервалом ≥ 1 с, и событие
 таймлайна — на смену статуса, а не на каждое обновление лога.
+
+Serializing writes alone does not bound retained output. The current Kanban
+`ReleaseManager` uses a reusable 256 KiB UTF-8 tail, a bounded combined step
+log and coalesced snapshot notifications (one pending notification). Full
+regression stdout/stderr is written by `tee` on the execution machine outside
+the temporary worktree. SISL-890 reproduces the former unbounded stage output
+and database materialization; the owner repository contains before/after
+allocation profiles and RSS reports in `docs/evidence/SISL-890`.
+Core transport limits and slow-consumer behavior are documented in
+[server internals](server-internals.md#exec-stream-memory-limits).
+
 
 ## Репозитории асинхронны внутри — правила слоя данных (2026-09-07)
 

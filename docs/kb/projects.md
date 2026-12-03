@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
-updated: 2026-11-09
-checked: 2d771f92
+updated: 2026-12-01
+checked: bcf33d616
 
 areas:
   - packages/shared/src/projects.ts
@@ -23,6 +23,20 @@ areas:
 ---
 
 # Проекты и канбан-доска
+
+## Model API stand conversations
+
+Queue restoration includes every conversation with queued or failed turns through
+`ChatRepo.listTurnQueueConversationIds`, including Kanban and Make scopes.
+Prompt separation is confined to tool-free turns; project/task context and Kanban
+tool authority remain governed by effective workspace mode.
+
+A model API consumer disables workspace context assembly in `turns.ts` when
+transit is unavailable or `chatTextOnly` is enabled, including project/task context
+and Kanban MCP. Available transit with text-only disabled preserves the consumer's
+own workspace policy.
+Project bindings and board APIs remain stored and available independently.
+See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
 
 ## Kanban implementation ownership
 
@@ -46,7 +60,10 @@ paths describe the extracted Kanban implementation. `packages/ui` paths belong
 to `sislexa-core-ui`; Agent and LLM Runner source paths belong to their owners.
 Detailed migration notes are retained until owner KB coverage is available;
 Core freshness verifies Core contracts and integration, not every owner release.
-Owner document identifiers are listed in [modules.md](modules.md). The identifier
+`VC_KANBAN_BACKGROUND` controls Kanban's run restoration and related background
+timers; disabling it does not skip database initialization,
+`projectKnowledge.reconcile()`, or handlers for explicit requests. Owner document
+identifiers are listed in [modules.md](modules.md). The identifier
 `kanban:README.md` is not a path in the Core checkout: it resolves to the indexed
 `docs/kb/README.md` of the registered `sislex/sislexa-kanban` module. Inspect the
 module status and indexed SHA through the KB module API when that document is not

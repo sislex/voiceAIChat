@@ -73,8 +73,16 @@ describe('Caddyfile', () => {
   it('routes Playwright Reader through its configurable upstream on both hosts', () => {
     expect(caddyfile.match(/reverse_proxy \{\$VC_CADDY_PLAYWRIGHT_READER_UPSTREAM:playwright-reader:8797\}/g)).toHaveLength(2)
     expect(caddyfile.match(/@playwright_reader path \/api\/browser \/api\/browser\/\*/g)).toHaveLength(2)
+    // Window starts go through Core first: it may open the window on the user's machine.
+    expect(caddyfile.match(/@browser_start path_regexp browser_start \^\/api\/browser\/\[\^\/\]\+\/start\$\n\thandle @browser_start \{\n\t\treverse_proxy voicechat:8787/g)).toHaveLength(2)
+    expect(caddyfile.indexOf('@browser_start')).toBeLessThan(caddyfile.indexOf('@playwright_reader'))
+    expect(caddyfile.match(/handle \/api\/browser\/window-status \{\s*reverse_proxy voicechat:8787/g)).toHaveLength(2)
+    expect(caddyfile.match(/@browser_stop \{\s*method DELETE/g)).toHaveLength(2)
+    expect(caddyfile.match(/handle @browser_stop \{\s*reverse_proxy voicechat:8787/g)).toHaveLength(2)
     expect(compose).toMatch(/^  playwright-reader:\n/m)
     expect(compose).toContain('VC_PLAYWRIGHT_READER_MODE: ${VC_PLAYWRIGHT_READER_MODE:-remote}')
+    expect(compose).toContain('VC_BROWSER_WINDOW_RUNNER_VERSION: ${VC_BROWSER_WINDOW_RUNNER_VERSION:-}')
+    expect(compose).toContain('VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL: ${VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL:-}')
     // Stands may override the address (environments-v3 placement); production keeps the default.
     expect(compose).toContain('VC_PLAYWRIGHT_READER_URL: ${VC_PLAYWRIGHT_READER_URL:-http://playwright-reader:8797}')
   })

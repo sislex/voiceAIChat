@@ -1,3 +1,4 @@
+import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
 import type { VpnService, VpnEnvironment } from '../machines/vpn/service.js'
 import { vpnAddress } from '../machines/vpn/telemetry.js'
@@ -77,6 +78,7 @@ export class AgentFsError extends Error {
 }
 
 interface PendingExec {
+  reconnectTimer?: NodeJS.Timeout
   agentId: string
   chunks: string[]
   bytes: number
@@ -182,6 +184,32 @@ export class AgentRegistry {
   private readonly pending = new Map<string, PendingExec>()
   private readonly pendingFs = new Map<string, PendingFs>()
   private readonly pendingHttp = new Map<string, PendingHttp>()
+  private readonly pendingWindows = new Map<string, { agentId: string; timer: NodeJS.Timeout; finish: (status: AgentWindowStatus) => void }>()
+  private readonly windowListeners = new Set<(agentId: string, status: AgentWindowStatus) => void>()
+  onBrowserWindowStatus(cb: (agentId: string, status: AgentWindowStatus) => void): () => void {
+    this.windowListeners.add(cb)
+    return () => { this.windowListeners.delete(cb) }
+  }
+  async ensureBrowserWindow(agentId: string, release: WindowRunnerRelease): Promise<AgentWindowStatus> {
+    const agent = this.online.get(agentId)
+    if (!agent || !supportsWindowEnsure(agent.version, agent.policy)) throw new Error('browser_window_unsupported')
+    return new Promise(resolve => {
+      const requestId = this.newId()
+      const finish = (status: AgentWindowStatus) => {
+        if (status.state === 'ready' || status.state === 'error') {
+          clearTimeout(timer)
+          this.pendingWindows.delete(requestId)
+          resolve(status)
+        }
+        for (const listener of this.windowListeners) { try { listener(agentId, status) } catch { /* isolate subscribers */ } }
+      }
+      const timer = setTimeout(() => finish({ state: 'error', message: 'browser_window_timeout' }), 10 * 60_000)
+      timer.unref?.()
+      this.pendingWindows.set(requestId, { agentId, timer, finish })
+      try { agent.socket.send(JSON.stringify({ t: 'browserWindow.ensure', requestId, ...release })) }
+      catch { finish({ state: 'error', message: 'machine_unavailable' }) }
+    })
+  }
   private readonly pendingGitAccess = new Map<string, PendingGitAccess>()
   // Dev stand processes (dev-lane-v1): start waits for dependencies and readiness on the agent.
   private readonly pendingDev = new Map<string, { agentId: string; method: DevProcessMethod; timer: NodeJS.Timeout; resolve: (v: unknown) => void; reject: (e: Error) => void }>()
@@ -237,7 +265,7 @@ export class AgentRegistry {
     // Повторное подключение с тем же токеном вытесняет старое соединение.
     const prev = this.online.get(agentId)
     if (prev) {
-      this.unregister(agentId)
+      this.unregister(agentId, prev.socket)
       try {
         prev.socket.close()
       } catch {
@@ -245,6 +273,11 @@ export class AgentRegistry {
       }
     }
     this.online.set(agentId, { name, socket, policy, version, imageHost })
+    for (const p of this.pending.values()) {
+      if (p.agentId !== agentId) continue
+      clearTimeout(p.reconnectTimer)
+      p.reconnectTimer = undefined
+    }
     for (const done of this.onlineWaiters.get(agentId) ?? []) done()
     this.emitChange()
   }
@@ -319,17 +352,37 @@ export class AgentRegistry {
     )
   }
 
-  /** Убирает агента из онлайна и отклоняет все его незавершённые команды. */
-  unregister(agentId: string): void {
+  isCurrentSocket(agentId: string, socket: AgentSocket): boolean {
+    return this.online.get(agentId)?.socket === socket
+  }
+
+  /** Remove online state; transport loss preserves exec IDs briefly, explicit removal fails immediately. */
+  unregister(agentId: string, socket?: AgentSocket): void {
+    // A delayed close from a replaced connection must not evict its successor.
+    if (socket && !this.isCurrentSocket(agentId, socket)) return
     for (const tunnel of this.coreTunnels.values()) if (tunnel.agentId === agentId) tunnel.stream.destroy(new Error('Machine disconnected'))
+    for (const pending of this.pendingWindows.values()) if (pending.agentId === agentId) pending.finish({ state: 'error', message: 'machine_disconnected' })
     const had = this.online.delete(agentId)
     this.telemetry.delete(agentId)
     for (const tunnel of [...this.tunnels.values()]) if (tunnel.sourceAgentId === agentId || tunnel.targetAgentId === agentId) this.closeTunnel(tunnel.id)
     for (const [execId, p] of this.pending) {
       if (p.agentId !== agentId) continue
-      this.pending.delete(execId)
-      clearTimeout(p.timer)
-      p.reject(new Error('Машина отключилась во время выполнения команды'))
+      const fail = (): void => {
+        this.pending.delete(execId)
+        clearTimeout(p.timer)
+        p.reject(new Error('Машина отключилась во время выполнения команды'))
+      }
+      if (socket) {
+        const configured = Number(process.env.VC_AGENT_EXEC_RECONNECT_GRACE_MS)
+        const graceMs = Number.isFinite(configured) && configured >= 0 && configured <= 2_147_483_647 ? configured : 30_000
+        // Never resend exec.start: a command may already have caused side effects.
+        if (graceMs > 0) {
+          p.reconnectTimer = setTimeout(fail, graceMs)
+          p.reconnectTimer.unref?.()
+          continue
+        }
+      }
+      fail()
     }
     for (const [requestId, p] of this.pendingDev) {
       if (p.agentId !== agentId) continue
@@ -504,6 +557,7 @@ export class AgentRegistry {
       const timer = setTimeout(() => {
         // Агент не ответил даже со своим таймаутом — считаем команду зависшей.
         this.pending.delete(execId)
+        clearTimeout(entryRef.reconnectTimer)
         signal?.removeEventListener('abort', onAbort)
         this.send(agentId, { t: 'exec.cancel', execId })
         resolve({ exitCode: null, output: this.output(entryRef), timedOut: true })
@@ -511,6 +565,7 @@ export class AgentRegistry {
       // Отмена только этой команды (без затрагивания других на той же машине).
       const onAbort = (): void => {
         if (!this.pending.delete(execId)) return
+        clearTimeout(entryRef.reconnectTimer)
         clearTimeout(timer)
         this.send(agentId, { t: 'exec.cancel', execId })
         reject(new Error('Команда отменена'))
@@ -522,10 +577,12 @@ export class AgentRegistry {
         truncated: false,
         timer,
         resolve: (r) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           resolve(r)
         },
         reject: (e) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           reject(e)
         }
@@ -562,12 +619,14 @@ export class AgentRegistry {
     return new Promise<ExecResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(execId)
+        clearTimeout(entryRef.reconnectTimer)
         signal?.removeEventListener('abort', onAbort)
         this.send(agentId, { t: 'exec.cancel', execId })
         resolve({ exitCode: null, output: '', timedOut: true })
       }, timeoutMs + GUARD_EXTRA_MS)
       const onAbort = (): void => {
         if (!this.pending.delete(execId)) return
+        clearTimeout(entryRef.reconnectTimer)
         clearTimeout(timer)
         this.send(agentId, { t: 'exec.cancel', execId })
         reject(new Error('Команда отменена'))
@@ -580,10 +639,12 @@ export class AgentRegistry {
         timer,
         onChunk,
         resolve: (r) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           resolve(r)
         },
         reject: (e) => {
+          clearTimeout(entryRef.reconnectTimer)
           signal?.removeEventListener('abort', onAbort)
           reject(e)
         }
@@ -1018,7 +1079,13 @@ export class AgentRegistry {
   }
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
-  async handleMessage(agentId: string, msg: AgentToServer | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+  async handleMessage(agentId: string, msg: AgentToServer | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+    if (msg.t === 'browserWindow.status') {
+      const pending = this.pendingWindows.get(msg.requestId)
+      const status = parseWindowStatus(msg)
+      if (pending?.agentId === agentId && status) pending.finish(status)
+      return
+    }
     if(msg.t==='agent.switchOperatorResult'){
       const pending=this.handoffs.get(msg.requestId)
       if(pending?.agentId===agentId && ['switched','failed'].includes(msg.status)) pending.resolve(msg.status)

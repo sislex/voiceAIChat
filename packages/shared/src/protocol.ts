@@ -1,3 +1,6 @@
+/** Public, user-authenticated subset of the private LLM Runner v1 contract. */
+export const MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'
+
 import type { BoardRequestOptions } from './projects'
 import type { MakePresenceClient } from '@voicechat/make-contracts/make'
 // Контракт клиент↔сервер (Ф1). HTTP REST — запрос/ответ; WebSocket — стриминг.
@@ -326,6 +329,7 @@ export const REST = {
    * POST с телом `{ fromConversationId }`: разговор-источник — не параметр
    * адреса, а данные операции, и в URL ему не место.
    */
+  conversationContextConfiguration: (id: string) => `/api/conversations/${encodeURIComponent(id)}/context-configuration`,
   conversationContextCopy: (id: string) => `/api/conversations/${encodeURIComponent(id)}/context-copy`,
   /** Чем контекст этого разговора отличается от другого (без изменений). */
   conversationContextDiff: (id: string, otherId: string) =>
@@ -335,6 +339,7 @@ export const REST = {
   messages: (id: string) => `/api/conversations/${id}/messages`,
   desktopMigration: '/api/migrations/desktop',
   message: (id: string, messageId: string) => `/api/conversations/${id}/messages/${messageId}`,
+  messageBranch: (id: string, messageId: string) => `/api/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/branch`,
   messageServiceData: (conversationId: string, messageId: string) =>
     `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/service-data`,
   /** JSON base64, raw bytes or one multipart file; see ChatUploadMetadata in fileStorage.ts. Returns UploadInfo; auth/CSRF required. */
@@ -348,6 +353,7 @@ export const REST = {
   /** Same-origin прокси внешнего сайта для iframe-превью. */
   preview: (url: string) => `/api/preview?url=${encodeURIComponent(url)}`,
   /** Playwright Reader: оркестрация изолированной Chromium-сессии разговора. */
+  browserWindowStatus: (machineId: string) => `/api/browser/window-status?machineId=${encodeURIComponent(machineId)}`,
   browserSessionStart: (id: string) => `/api/browser/${encodeURIComponent(id)}/start`,
   browserSessionCommand: (id: string) => `/api/browser/${encodeURIComponent(id)}/command`,
   browserSessionScreenshot: (id: string) => `/api/browser/${encodeURIComponent(id)}/screenshot`,
@@ -433,6 +439,8 @@ export const REST = {
   // --- Админ-страница пользователей (только admin) ---
   adminUsers: '/api/admin/users',
   adminStorage: '/api/admin/storage',
+  /** Browser test plan grouped by library (admin only). */
+  adminTestPlan: '/api/admin/test-plan',
   adminUsersUsageSummary: '/api/admin/users/usage-summary',
   /** Машины одного человека: список людей их не отдаёт, карточка грузит по требованию. */
   adminUserMachines: (name: string) => `/api/admin/users/${encodeURIComponent(name)}/machines`,
@@ -868,6 +876,7 @@ export type ClientMessage =
 
 /** server → client. */
 export type ServerMessage =
+  | import('./browserWindow').BrowserWindowStatusFrame
   | { t: 'chat.ready'; snapshot: import('./chatContract').ChatConnectionSnapshot }
   | { t: 'chat.settings.updated'; settings: import('./chatContract').ChatSettingsSnapshot }
   | { t: 'auth.status'; v: 1; status: LoginStatusMap }
@@ -900,7 +909,7 @@ export type ServerMessage =
   | { t: 'claude.log'; conversationId: string; entry: ClaudeLogEntry }
   | { t: 'claude.usage'; conversationId: string; usage: TurnUsage }
   | { t: 'claude.active'; turns: ActiveTurn[] }
-  | { t: 'claude.queue'; conversationId: string; items: QueuedTurn[]; paused: boolean; published?: Message; removedMessageIds?: string[] }
+  | { t: 'claude.queue'; conversationId: string; items: QueuedTurn[]; paused: boolean; pauseReason?: QueuePauseReason; published?: Message; removedMessageIds?: string[] }
   | { t: 'tts.audio'; audio: string } // base64 WAV (или бинарный кадр — см. реализацию)
   | { t: 'tts.error'; message: string }
   | { t: 'tts.voiceProgress'; id: string; percent: number }
@@ -970,6 +979,8 @@ export type ServerMessage =
    * чём — поэтому это не `claude.done`.
    */
   | { t: 'chat.message'; conversationId: string; message: Message }
+  /** Активная цепочка сменилась при редактировании, повторе или выборе ветки. */
+  | { t: 'chat.history'; conversationId: string; messages: Message[] }
   | { t: 'chat.conversation'; conversation: Conversation }
   /**
    * Обращение к базе знаний (авто-инъекция сервером или вызов mcp__kb__*
@@ -1037,6 +1048,7 @@ export const CLIENT_MESSAGE_TYPES: ClientMessageType[] = [
 ]
 
 export const SERVER_MESSAGE_TYPES: ServerMessageType[] = [
+  'browser.window.status',
   'chat.ready',
   'chat.settings.updated',
   'auth.status',
@@ -1088,6 +1100,7 @@ export const SERVER_MESSAGE_TYPES: ServerMessageType[] = [
   'ci.interaction',
   'merge.snapshot',
   'chat.message',
+  'chat.history',
   'chat.conversation',
   'kb.usage',
   'preview.action',
@@ -1107,3 +1120,6 @@ export const SERVER_MESSAGE_TYPES: ServerMessageType[] = [
 export function makeDesignPreviewUrl(conversationId: string, path: string): string {
   return `${REST.makePreview(conversationId)}${path.replace(/^\/+/, '')}`
 }
+
+/** Why a queue is paused: `accounting` waits for the cost of the previous answer; absent means an error stopped it. */
+export type QueuePauseReason = 'accounting'

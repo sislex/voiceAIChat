@@ -32,6 +32,10 @@ services:
         VC_APPLICATION_DATA_VERSION: ${VC_APPLICATION_DATA_VERSION:-}
         VC_APPLICATION_COMMIT: ${VC_APPLICATION_COMMIT:-}
     image: voicechat-server
+    # Core is PID 1 and never waits for processes it did not spawn. Helpers that git detaches during the
+    # knowledge base refresh were adopted by it and stayed zombies until the container's process limit was
+    # exhausted (about 43 hours): no spawn and no `docker exec` after that. The init process reaps them.
+    init: true
     command:
       - sh
       - -c
@@ -153,6 +157,8 @@ services:
       # 501, а панель показывает «изолированный Chromium недоступен».
       VC_BROWSER_RUNNER_URL: ${VC_BROWSER_RUNNER_URL:-http://browser-runner:8792}
       VC_BROWSER_RUNNER_TOKEN: ${VC_BROWSER_RUNNER_TOKEN:-voicechat-browser-local-token}
+      VC_BROWSER_WINDOW_RUNNER_VERSION: ${VC_BROWSER_WINDOW_RUNNER_VERSION:-}
+      VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL: ${VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL:-}
       # Host-side deploy API доступен только через примонтированный Unix-сокет.
       VC_DEPLOY_API_SOCKET: /run/voicechat/deploy-api.sock
       # Адрес, по которому MCP-эндпоинты сервера (remote-bash, kb, ci-commands)
@@ -160,6 +166,9 @@ services:
       # loopback, а в контейнере исполнителя на 127.0.0.1:8787 никого нет —
       # инструменты mcp__remote__*/mcp__kb__* тогда молча пропадают у модели.
       VC_MCP_PUBLIC_BASE: ${VC_MCP_PUBLIC_BASE:-http://voicechat:8787}
+      # Tool transit for applications that reach models through this Core's model API: the
+      # application keeps its own MCP tools, Core only relays the calls. Off unless set to true.
+      VC_MODEL_API_TOOL_TRANSIT: ${VC_MODEL_API_TOOL_TRANSIT:-false}
       # Адрес сервера для изолированного Chromium: по нему он открывает прокси
       # превью в браузерных проверках задач. Должен совпадать с
       # VC_BROWSER_PREVIEW_ORIGIN у browser-runner — иначе SSRF-гейт раннера
@@ -222,7 +231,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:f48a6c6433820bcc6b6ac0e1355e69e020de7d2e}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:43deaba0e9ff27c61e55eb9ab0826fd4b344f141}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -246,7 +255,7 @@ services:
   # разговоры и авторизация приходят от ядра, профили Chromium остаются в browser-runner.
   playwright-reader:
     profiles: ["playwright-reader"]
-    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:f70c70d5294bd09882867dcace00a756a85e405f}
+    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:78840b8a76f161fc8f320a40e83905ee37f97431}
     mem_limit: 256m
     depends_on:
       browser-runner: {condition: service_started, required: false}
@@ -270,7 +279,7 @@ services:
   # Студия картинок владеет /data/image-studio; авторизация и LLM остаются у ядра.
   image-studio:
     profiles: ["image-studio"]
-    image: ${SISLEXA_IMAGE_STUDIO_IMAGE:-ghcr.io/sislex/image-studio-api:9dca9c9357617d52754d32d480952f1ac9f3aa30}
+    image: ${SISLEXA_IMAGE_STUDIO_IMAGE:-ghcr.io/sislex/image-studio-api:f073759869d8c5c01a85ee42ab6932cc3c2fdfa3}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -294,7 +303,7 @@ services:
   # (docs/plans/kanban-service.md). Профиль `kanban`: включается вместе с VC_KANBAN_MODE=remote
   # у ядра. Том данных общий — скриншоты QA и вложения читаются с /data напрямую, как у Make.
   kanban:
-    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:e096f39d4885b5eb074219cc9a8d6a246724bfee}
+    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:1b2071ee249793e29d98ec37b78dafa36a0d2c59}
     profiles: ["kanban"]
     mem_limit: 1g
     depends_on:
@@ -472,7 +481,7 @@ services:
   # публикуется — ходит к нему только сервер по внутренней сети compose.
   browser-runner:
     profiles: ["browser-runner"]
-    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:f70c70d5294bd09882867dcace00a756a85e405f}
+    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:78840b8a76f161fc8f320a40e83905ee37f97431}
     environment:
       HOST: 0.0.0.0
       PORT: "8792"

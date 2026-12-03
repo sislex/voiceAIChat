@@ -1,7 +1,7 @@
 ---
 title: Module ownership map
-updated: 2026-10-31
-checked: 47b29314
+updated: 2026-12-02
+checked: 49236ad74
 areas: []
 ---
 
@@ -51,6 +51,20 @@ integration against the registered Make repository and its `docs/kb` root; it
 is not expected to exist as a local file in the Core checkout. If that owner
 document cannot be queried, Core source can establish only the shared contract
 and integration boundary, not Make's internal lookup, import or UI behavior.
+
+The same rule applies to the exact root identifiers `agent:README.md` and
+`kanban:README.md`. `agent:README.md` resolves to the generated
+`sislex/agent` owner entry point at `docs/kb/README.md`; a literal file named
+`agent:README.md` is not expected in either checkout. It indexes the Agent
+runtime, connection, installation, Git-access and tunnel topics. It must be
+resolved through the repository-module KB registration for `sislex/agent`; a
+Core-local file search, including the pinned `@sislexa/agent` package, can verify
+consumed runtime source but cannot return that owner index. The Kanban root
+indexes board, task, CI/QA/merge, release and environment topics. Query a topic
+linked by that root for implementation detail, for example
+`kanban:ci-qa-merge.md`; absence of either identifier from a Core-local file
+search does not mean the module has no KB. Registration and reconciliation derive
+both repositories and root documents from the table above.
 
 The exact artifact versions and source commits consumed by Core are operational
 state and therefore remain in [deploy.md](deploy.md), not in owner topics.

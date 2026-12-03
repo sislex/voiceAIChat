@@ -1,7 +1,7 @@
 ---
 title: Контракт клиент↔сервер (REST, WS, мосты)
-updated: 2026-11-05
-checked: 29ee2a0e8
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
@@ -24,6 +24,62 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## Make stand window RPC
+
+Core's Make dispatcher accepts `standWindowStatus` and `closeStandWindow`
+with `[userId, conversationId, window]`, validating the window against
+`makeStandWindowSchema`. Missing implementations return 503
+`stand_window_unavailable`; malformed arguments return 400.
+Both operations require owned Make and Playwright Reader conversations.
+Close additionally verifies the current binding and the previous Reader before
+restoring it. The authorized Reader model target may carry `window: { url }`;
+see [window recovery](features/make-browser.md#stand-window-recovery).
+
+The local status fallback is `{ ready: false }` if no status callback is wired;
+this differs from the dispatcher's 503 for a missing method. Status checks owned
+conversation kinds but does not check the current Make binding. Close checks
+that binding and returns 409 `stand_window_binding_changed` on mismatch; an
+invalid owner/kind (including a previous Reader) returns 404
+`conversation_not_found`. A valid previous kind is `web-reader` or
+`playwright-reader`. Close restores the binding before stopping the runner.
+Open fails with 503 `browser_window_not_ready` unless start returns ready,
+and does not write the new binding in that case.
+
+## Browser window preparation
+
+`POST /api/browser/:id/start {window}` may return HTTP 202 with `BrowserWindowPreparing`: `status`, `machineId`, `machineName`, `phase`, and `percent`. `REST.browserWindowStatus(machineId)` encodes the machine id for authenticated GET `/api/browser/window-status`; foreign machines return 404 and owned machines without preparation return `idle`. `BrowserWindowStatusFrame` is server-to-client only and is registered in `ServerMessage` and `SERVER_MESSAGE_TYPES`. These credential-free types live in `packages/shared/src/browserWindow.ts`. See [state transitions and fallback](features/make-browser.md#headed-windows-on-the-users-machine).
+
+Runner discovery uses a private agent-read descriptor and installation marker.
+Its version/path validation adds no fields or credentials to the public preparation
+REST/WS contract. A rejected dev descriptor follows the same preparation path.
+See [discovery validation](architecture.md#user-machine-browser-windows).
+
+## Model runner API
+
+POST `run` accepts optional `systemPrompt`: a string of at most 100,000
+UTF-16 code units, rejected with HTTP 400 when malformed or oversized.
+GET `health` advertises `capabilities.systemPrompt: true`. Consumers negotiate
+this capability and retain a combined prompt with older endpoints. This adds no
+tool or filesystem authority and does not change the NDJSON frame shapes.
+
+A busy Codex thread is conveyed with `{t:"err",s:"model_api_thread_busy"}` before
+the exit frame. Chat `TurnMeta` additionally has optional `stopped` and
+`costPending` flags. A model API Stop can persist an empty assistant message for
+these flags; cold-start history excludes empty messages.
+
+Shared exports `MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'`.
+Core publishes POST `run`, DELETE `run/:id`, GET `health` and GET `models`.
+The run response preserves runner NDJSON frames and `x-run-id`; filesystem,
+lifecycle, preview grants and MCP inventory are not public routes.
+Bearer `models` tokens cannot access the other Core APIs; `full` tokens can
+use this subset with their user's active tenant. See [the complete transport
+and accounting boundary](llm.md#api-моделей).
+
+The existing personal usage response adds `tokens`, grouped by `sid` and
+`tenantId`, with `actualMicroUsd` and `requests` from completed model API
+settlements. A conversation filter returns an empty token breakdown.
+The usage endpoint itself requires ordinary/full authority.
 
 ## Admin storage quota contract
 
@@ -1437,3 +1493,12 @@ to the space owner), spaces (`personal`, `chat`, `make-project`) and shares with
 history references stored files through `MessageAttachment.storage` /
 `UploadInfo.storage`. The rollout plan and task split are in
 [file-storage-service](../plans/file-storage-service.md).
+
+## Conversation message branches
+
+Messages form a server-side tree through messages.parent_message_id. Siblings with the same parent and role are alternatives; branch_selected records the selected child. Only the selected root-to-leaf path has state = published, so all existing history/context queries continue to send only the active path to the model. Other variants use state = branched and remain stored. Startup migration message_branches_v1 links legacy linear histories without changing their visible order. A message is active when it and every stored ancestor are selected; a missing parent ends the walk, so deleted rows reparent their children and system notes or dequeued turns attach to the current active leaf instead of disappearing. Ordinary appends only deselect siblings below the leaf and do not rescan the conversation.
+
+POST /api/conversations/:id/messages/:messageId/branch accepts { action: edit | retry | select, text? } and returns the complete active message path. edit is allowed for a user message and creates a sibling with copied attachments, metadata and execution target; retry is allowed for an AI message and temporarily ends the active path at its parent; the next saved AI reply becomes the selected sibling. select selects an existing sibling and restores its previously selected descendants. Every mutation clears the resumable model session.
+
+Active messages with alternatives carry Message.branch { index, count, previousId, nextId }. Core emits chat.history { conversationId, messages } to all authenticated connections of the owner after a mutation; service-only message metadata is stripped from this frame like chat.message.
+

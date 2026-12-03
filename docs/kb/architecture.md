@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-09
-checked: 5ceebde17
+updated: 2026-12-03
+checked: d3d5f550e
 title: Архитектура: кто с кем разговаривает
 areas:
   - packages/file-storage
@@ -9,6 +9,7 @@ areas:
   - deploy/compose.file-storage.example.yml
   - apps/server/src/playwrightReaderBridge
   - apps/server/src/server.ts
+  - apps/server/src/makeBridge/machineWindowRunner.ts
   - apps/server/src/llm
   - apps/server/src/kanban
   - apps/server/src/kanbanBridge
@@ -19,10 +20,98 @@ areas:
 
 # Архитектура: кто с кем разговаривает
 
+## User-machine browser windows
+
+Core owns headed-window preparation and relay routing; the Agent owns runner installation and supervision. `server.ts` composes `WindowPreparation`, the machine service and `MachineWindowRunners`; Playwright Reader still talks to its server runner, which delegates the session upstream to the selected machine. See [the complete lifecycle](features/make-browser.md#headed-windows-on-the-users-machine).
+
+The descriptor originates in Playwright Reader's browser-runner
+`apps/browser-runner/src/machineMode.ts`, not in Core. Only a release running
+from `~/.sislexa/browser-runner/<version>` with matching `.installed.json`
+and `package.json` versions publishes `~/.sislexa/browser-window-runner.json`.
+The Agent creates that installation marker after dependency/browser installation.
+Headed dev and stand processes do not publish a user-wide descriptor.
+
+Core's `makeBridge/machineWindowRunner.ts` requires the announced version and
+installationPath to match that directory under the agent-reported home, reads
+the matching installation marker through the agent, and checks authenticated
+health. When VC_BROWSER_WINDOW_RUNNER_VERSION is configured, it must also match.
+Legacy port/token-only announcements are ignored, allowing normal preparation
+to run. Rollout requires a new runner version/archive in Core's release configuration:
+the Agent reuses an installed version and does not reinstall it from a replaced URL.
+These checks identify an installation; they are not a cryptographic
+signature against processes running as the same OS user.
+
+## Model API stand boundary
+
+Tool-free turns separate Core instructions into `LlmRequest.systemPrompt` while
+conversation history stays in `prompt`. The HTTP client negotiates support and
+falls back to the combined prompt for older endpoints. This preserves the
+stand/upstream ownership boundary; see
+[instruction transport](llm.md#text-only-claude-turns-never-resume).
+
+A portable stand can consume the production Core model API without a local LLM
+Runner. The stand's `VC_CHAT_MODEL_API` mode disables local chat accounting;
+the upstream Core bills the API token owner. Workspace tools are suppressed when
+tool transit is unavailable or `VC_CHAT_TEXT_ONLY` is enabled.
+See [consumer configuration](llm.md#local-stand-consumer-mode).
+
+While the provider relays tool calls (`VC_MODEL_API_TOOL_TRANSIT` there), the stand keeps workspace
+tool assembly: its own MCP endpoints and machines serve the model through the
+[tool transit](llm.md#tool-transit-the-application-keeps-its-own-tools).
+
+## Public model execution boundary
+
+Core exposes the authenticated, billed runner subset at `/api/model-runner/v1/`.
+`server.ts` registers its scope guard before the generic Identity guard and wires
+the routes to the existing remote LLM clients and ChatAccounting. The private
+runner remains behind Core; callers cannot supply machine or MCP authority of the provider. With the
+tool transit enabled a caller may declare its own MCP endpoints, which the provider only relays.
+See [model API](llm.md#api-моделей) and [token authority](agent-api-access.md#api-моделей).
+
 Module details: `voice:README.md`
 
 Module details: `playwright-reader:README.md`
 Module details: `core-ui:README.md`
+
+## Make window lifecycle boundary
+
+Core owns window authorization, browser binding and the authorized Reader model
+target. Make owns the persisted stand role and assistant lifecycle tool; Reader
+and browser-runner own the live Chromium session and recovery. A stored binding
+does not establish session readiness. See
+[Make window recovery](features/make-browser.md#stand-window-recovery).
+
+## Clean stand database ownership
+
+Core owns `fixtures/stand/seed.sql` and the `stand:seed:refresh` command.
+The generator initializes `VoiceChatDb` in a new temporary PostgreSQL database,
+including service tables created by Core, then provisions users through Identity.
+It does not copy production data or initialize separate owner-service databases.
+Identity creates the required personal tenants; the fixture adds one team space.
+The launcher consumes plain SQL at this path and is maintained separately.
+See [refresh and restore instructions](deploy.md#clean-stand-database-fixture).
+
+## Portable development checkout
+
+`npm run stand:create` uses the current Core checkout and keeps independent
+owner repositories on `dev` under `.stand/repos`. Billing and Analytics support
+the basic Identity/Core/Core UI/Kanban/Make profile; `--full` adds the other local
+services. These clones are runtime development state, not Core workspaces or
+release artifacts. The affected-package planner ignores `.stand/` paths. See
+[stand setup](deploy.md#стенд-за-3-шага) for configuration and lifecycle commands.
+
+## Turn context and Make browser composition
+
+`turns.ts` applies required-only context selection to personalization,
+knowledge mode, MCP surfaces and custom instructions. Disabled browser, console,
+Make and Kanban surfaces are not connected or advertised; individual KB tools
+are passed as disabled tools. A selected embedded Make stand takes precedence
+over a bound reader conversation. A separate stand window uses the bound
+Playwright Reader route. Core's `openStandWindow` callback checks the reader
+capability and Make conversation ownership, reuses or creates a reader
+conversation, starts its browser window and persists the binding.
+Core also supplies the deployment and browser-MCP availability to turn handling
+and publishes branch-history updates through the user-scoped frame channel.
 
 ## Core frontend ownership
 

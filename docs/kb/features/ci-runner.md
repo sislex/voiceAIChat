@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-11-09
-checked: bc7d4930c
+updated: 2026-12-03
+checked: d3d5f550e
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -80,6 +80,25 @@ The shared protocol sends optional `expiresAt` on confirmation requests and
 
 ## Current Core boundary
 
+CI machine commands use the same live registry as interactive exec. Registered
+agent sockets are probed every 15 seconds with a 45-second pong deadline
+(`VC_AGENT_PONG_TIMEOUT_MS`); incoming messages refresh that deadline.
+A heartbeat failure removes the machine from the registry before terminating
+the socket. Running commands retain their execId for 30 seconds
+(`VC_AGENT_EXEC_RECONNECT_GRACE_MS`) so a returning agent can continue their
+stream; Core does not resend exec.start or replay lost output. The remote-machines
+proxy monitors both legs. A delayed close from a replaced socket cannot
+unregister its successor or reject the successor's commands.
+This transport recovery does not replay a rejected CI command, choose a workflow
+stage or recreate a preview/tunnel after reconnect. Those orchestration decisions
+remain in Kanban; the socket-identity guard only prevents an older connection's
+late close or messages from disrupting work already assigned to its successor.
+See [agent lifecycle](../machines.md#подключение-и-жизненный-цикл).
+
+The area review from `af34333a4` also includes the Kanban Compose image pin in
+`475f8264d`. That diff changes only the default image reference; owner workflow
+behavior cannot be inferred from the image hash alone.
+
 Core's shared `AgentRegistry.onChange` boundary logs both synchronous subscriber
 exceptions and rejected promises. A failing async machine-list subscriber no
 longer escapes as an unhandled rejection. This change does not modify CI stage
@@ -99,6 +118,61 @@ run in Kanban; `/api/ci` and `/mcp/ci-commands` are proxied through Core.
 The [ownership map](../projects.md#kanban-implementation-ownership) explains
 extracted paths in the retained detailed sections below. Manager and UI paths
 are owner migration references, not local Core implementations.
+
+## Remote task-runtime mirror diagnostics
+
+Kanban's `apps/server/src/ci/remoteRuntime.ts` bundles the pinned
+`@sislexa/task-runtime` 0.1.1 and supplies `checkoutWithMirror` with a process
+runner. For Git children the runner streams stderr, retains its last 16,000
+characters, and rejects on `close` with both `exitCode` and `gitOutput`.
+`networkGit` classifies retryable clone/fetch failures from that `gitOutput`;
+an error containing only `command_exit_<code>` loses the diagnostic phrase and
+therefore cannot trigger the bounded network retry.
+
+The package emits `mirror_lock_wait` after lock acquisition finds an existing
+mirror lock. The shared `checkoutWithMirror` default can wait up to 15 minutes,
+but Kanban's `remoteRuntimeCommand('checkout')` adapter passes `waitMs: 0`.
+Therefore a live foreign lock is left intact and the checkout immediately falls
+back to a full-history clone from origin instead of holding the preparation step.
+The marker establishes contention only; it is not evidence of a leaked lock.
+
+The owner regression injects one Git disconnect, then delegates the successful
+attempt to a real local Git clone and verifies the checkout and released lock. A
+former fake-success fixture created no checkout, so the following
+`git remote set-url` ran with a nonexistent working directory and failed with
+`ENOENT`. The call chain is Kanban `ci/runManager.ts` → `ci/remoteRuntime.ts` →
+`@sislexa/task-runtime` `warm-workspace.ts`. Owner details live in
+`kanban:ci-qa-merge.md`; Core retains only this integration boundary.
+
+For supervised remote execution, Core's machine MCP adapter passes the command
+through `processCommand` before `registry.exec`; the helper serializes the original
+script, working directory, environment, timeout and process scope into the process
+supervisor request. Repository preparation chooses the checkout operation in the
+Kanban-owned `remoteRuntimeCommand('checkout')` layer described above. The
+additional dependency-runtime loader and its compression budget are owner
+implementation details and cannot be established from the extracted Core source.
+
+Kanban CI command slots use a separate streaming path. `AgentCommandExecutor` in
+Kanban's `ci/executor.ts` calls `buildShellCommand` to include the requested working
+directory and exported environment, then passes that complete shell command,
+`agentId` and `timeoutMs` to `machines.execStream`. The standalone `HttpKanbanCore`
+adapter sends the same values with `stream: true` to Core's
+`INTERNAL_KANBAN_EXEC_STREAM_PATH` through `execOverHttp`; command output arrives as
+NDJSON chunks followed by one result record.
+
+An `exec-stream: HTTP 413` message is a transport rejection, not command output or
+a test/KB-check result. Core's `internal/execStream.ts` creates the error when the
+HTTP response status is not 200, before parsing the NDJSON result. Diagnose the
+HTTP request/body limit on the Core boundary separately from the shell command's
+exit status.
+
+## Portable stand and Core check selection
+
+The Core compatibility planner in `scripts/affected-check.mjs` treats `.stand/`
+paths as local state with no affected packages. The portable stand lifecycle is
+implemented by `scripts/stand.mjs`; it is separate from Kanban's task workspace
+preparation and workflow execution. Core keeps the existing CI readers and ports;
+this exclusion does not change stage selection or retry policy in Kanban.
 
 ## Development preview (CHAT-447)
 

@@ -1,7 +1,10 @@
 ---
+updated: 2026-12-02
+checked: e12a4c121
 title: "Make: браузер ассистента"
-updated: 2026-11-09
-checked: 2dfd7992
+aliases:
+  - headed-windows-on-the-users-machine
+  - browserWindow.ensure
 areas:
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
@@ -45,6 +48,21 @@ Chromium, иначе `panel`. Движок меняется переключен
 Режим `panel` выполняет действия только в клиенте, где открыт этот чат Web Reader.
 Для работы без открытой панели нужен движок Chromium.
 
+## Model API stand restriction
+
+On a model API stand, Core can still edit Make files through its own configured
+Make MCP endpoint. `makeTextFilesContext` reads a bounded file snapshot into
+the user prompt and places the `<make-file>`/`<make-delete>` output protocol
+in `systemPrompt`. Core filters file bodies from live chat output and applies
+the completed blocks through Make. An explicit Plan request forbids writes.
+This text path does not give the model browser, shell or Make MCP tools.
+
+The Make browser/tool assembly described below requires effective workspace
+mode. With `VC_CHAT_MODEL_API=true`, Core disables it when tool transit is unavailable
+or `VC_CHAT_TEXT_ONLY=true`; then the request omits Make MCP, browser/remote tools
+and `toolOnly`. Authorized tool transit can preserve the consumer's own workspace
+tools. This does not change the stored browser binding or its HTTP management contract.
+
 ## Scoped Make execution
 
 Make file tools use a separate Storage authority from browser/preview execution.
@@ -82,6 +100,57 @@ embedded browser target, so Core issues the Reader conversation token and uses
 `previewSurface: 'chromium'`. An explicit `stand_roles` test change clears the
 window role and returns subsequent turns to the embedded Make preview.
 
+<a id="headed-windows-on-the-users-machine"></a>
+
+### Headed windows on the user's machine
+
+A hosted server runner has no display (`browser_windows_disabled`). The
+agent-installed browser-runner publishes its port, token, version and installationPath
+in `~/.sislexa/browser-window-runner.json` (mode 600). Headed dev/stand
+processes do not publish this user-wide descriptor. Core's `MachineWindowRunners`
+reads it through the agent using `telemetry.os.homePath`, requires the versioned
+`~/.sislexa/browser-runner/<version>` path and a matching `.installed.json`,
+and compares the version with `VC_BROWSER_WINDOW_RUNNER_VERSION` when configured.
+Only then does it check authenticated `/v1/health` for `windows: true`.
+Legacy port/token-only and dev descriptors are ignored, so they cannot suppress
+official-runner preparation. See [descriptor ownership](../architecture.md#user-machine-browser-windows).
+Core starts the Reader session on the server runner with
+`upstream: {baseUrl: <runnerFacingBase>/internal/browser-window/<agentId>, token}`.
+The server runner then forwards that session's start, commands and stop there, and
+`makeBridge/machineWindowRunner.ts` relays them through the agent's loopback HTTP bridge
+(per-process relay secret; 10 s and 5 MiB agent limits). Playwright Reader and Web Reader
+keep one runner URL. The Make stand header starts the window with `POST /api/browser/:id/start {window}`; Core answers that request itself through the Playwright Reader proxy `intercept` when such a machine exists, otherwise forwards it. Caddy routes `/api/browser/<id>/start` to Core (`@browser_start`) before the direct Playwright Reader upstream, and `scripts/prod/deploy.sh` restarts Caddy after `compose up` when the mounted Caddyfile differs from the checkout: it is a single-file bind mount, `git checkout` replaces the inode, so neither `up` nor `caddy reload` sees the new file. Without such a machine the Make client falls back to its browser
+popup; Make remembers `browser_windows_disabled` for 10 minutes only.
+
+Core's `WindowPreparation` asks agents >= 0.26.0 for `browserWindow.ensure`
+when discovery finds no healthy runner. `AgentRegistry` sends the correlated
+`{t:'browserWindow.ensure', requestId, version, url}` command and accepts
+`browserWindow.status` progress only from that request's machine; install phases,
+ready/error, disconnect and the ten-minute timeout feed the same preparation state.
+The release is configured centrally with
+`VC_BROWSER_WINDOW_RUNNER_VERSION` and `VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL`;
+without both values Core keeps the legacy Reader path. The agent owns installation,
+Chrome for Testing and supervision; Core does not install through shell commands.
+Selection prefers the stand machine (the REST caller can pass `window.machineId`),
+then the user's `defaultAgentId`, then their single online desktop
+(`darwin`, `win32` or `linux`). Explicit offline/foreign targets are never
+silently redirected; unsupported agents/OS and `browserWindows: off` fall back.
+
+Concurrent requests share one preparation per machine. Core retains its status in
+memory and publishes owner-scoped `browser.window.status` frames. Authenticated
+`GET /api/browser/window-status?machineId=...` returns the same status, or `idle`;
+foreign machines return 404. REST start returns 202 with
+`{status:'preparing',machineId,machineName,phase,percent}` and opens the requested
+session automatically after ready, after rechecking ownership, capability and the
+machine's announcement/health. A newer start or DELETE cancels the queued opening.
+Both embedded and remote Reader modes use this flow. Caddy sends status polling
+and DELETE to Core as well as start. Terminal preparation errors leave the next
+start on the legacy Reader path. The existing `openStandWindow` Make RPC waits
+for the same preparation before starting and binding its Reader session, preserving
+its published `MakeStandWindow` response contract. Progress remains available via
+WS/GET while that RPC waits. The REST/WS preparation types live in
+`packages/shared/src/browserWindow.ts`.
+
 Core's session subscribes each user's sockets to the preview relay and forwards
 `preview.result` with its conversation ID. The Reader Core bridge preserves
 the Make conversation ID on actions and translates relay disconnect/timeout
@@ -98,6 +167,30 @@ separate reference list/read tools derive the donor project and subproject from 
 saved conversation pair and never expose a donor write operation. Attachment bytes are not forwarded as ordinary runner
 attachments in Make turns. `makeBrowserSession` still verifies the linked chat's
 owner, Reader kind and required capability before exposing browser tools.
+
+### Stand window recovery
+
+The Make bridge implements standWindowStatus and closeStandWindow RPCs. Both
+validate the Make and Reader conversations for the caller; close also checks the
+current binding and ownership of the previous Reader before restoring it.
+Core passes persisted Make window intent as `window: { url }` in the authorized
+Playwright model target. Reader uses it to restore headed mode after a runner
+restart. This requires the paired Reader recovery implementation and runner
+status probes; existing ordinary Reader targets remain unchanged.
+Core's `standWindowStatus` sends a runner `status` command with an empty
+incarnation and never starts a session. Only `state: ready` counts as live;
+missing runner, missing state and command failures become `{ ready: false }`.
+Opening updates `makeBrowserSessionId` only after a ready start; otherwise it
+raises `browser_window_not_ready`. Closing first restores `previousSessionId`,
+then tolerates a failed runner stop. A saved `roles.window` is therefore intent,
+not proof that Chrome is still open.
+
+For the `editor-preview-ui` lookup, see [the UI boundary](../ui.md#editor-preview-ui).
+For the `shared-service` lookup, see [Reader recovery](playwright-reader.md#shared-service).
+The installed Make 1.8.33 (`d36540d7`) and Reader 1.2.8 (`f70c70d5`), identified
+by their `release-source.json`, do not establish the paired lifecycle-tool,
+UI-liveness and one-retry behavior. Do not infer that behavior from this Core
+merge alone; the Make owner must supply the tool and role-change notifications.
 
 ### Stand preview executor authentication
 

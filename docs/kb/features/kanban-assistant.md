@@ -1,7 +1,7 @@
 ---
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
-updated: 2026-11-09
-checked: 5ceebde17
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - packages/shared/src/widgetAssistant.ts
   - packages/shared/src/kanbanSimilarity.ts
@@ -22,6 +22,26 @@ areas:
 ---
 
 # Канбан-ассистент
+
+## Assistant tool configuration
+
+`turns.ts` checks `mcp-kanban-board` in the effective disabled context before
+attaching either local or external Kanban MCP. Disabling the surface also removes
+its tool prompt and widget-context registration; the existing proposal fallback
+remains. Workspace-style modes still apply the normal authority checks.
+
+## Model API stand restriction
+
+Reconnect restores queued/failed turns for Kanban conversations as well as ordinary
+Chat: `resumeQueues` unions the chat list with `listTurnQueueConversationIds`.
+The model API stand restriction below still applies; splitting text-only instructions
+into `systemPrompt` does not enable Kanban MCP or widget authority.
+
+A model API consumer suppresses workspace mode when tool transit is unavailable
+or `chatTextOnly` is enabled; those turns attach neither Kanban MCP nor widget
+context. With available transit and text-only disabled, ordinary workspace policy
+allows the application's own tools. The Kanban HTTP proxy and board contracts
+remain independent of this turn-level restriction.
 
 ## Current Core boundary
 

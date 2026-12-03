@@ -22,6 +22,8 @@ artifacts/
 # Окружение
 .env
 .env.*
+!.env.stand.example
+.stand/
 
 # Python-венв Piper
 .venv-piper/
@@ -65,3 +67,4 @@ storybook-static/
 # Owner archives live in the GitHub release `vendor` (see vendor/README.md); never commit them.
 vendor/*.tgz
 vendor/android/*.apk
+/.public/
