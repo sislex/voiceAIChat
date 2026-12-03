@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { applyModelApi, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL } from './public-build.mjs'
+import { applyModelApi, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, testUsersScript } from './public-build.mjs'
 
 test('the daily limit script writes and then replaces Billing\'s saved policy', () => {
   const dir = mkdtempSync(join(tmpdir(), 'public-limit-'))
@@ -93,4 +93,13 @@ test('the model API takes the token and Core URL from a thin client .env instead
     assert.match(readFileSync(join(state, '.env'), 'utf8'), new RegExp(`PUBLIC_RUNNER_URL=${DEFAULT_MODEL_API_URL.replace(/[.]/g, '\\.')}`))
     assert.equal(applyModelApi(mkdtempSync(join(state, 'none-')), {}, {}), false)
   } finally { rmSync(state, { recursive: true, force: true }) }
+})
+
+test('the test users script ensures admin and user through the Identity store and resets their access', () => {
+  const script = testUsersScript('file:///identity/apps/server/src/store/open.ts')
+  assert.match(script, /import\("file:\/\/\/identity\/apps\/server\/src\/store\/open\.ts"\)/)
+  assert.match(script, /ensureAdmin\(password\)/)
+  assert.match(script, /createUser\('user', password, 'developer'\)/)
+  for (const call of ['setUserPassword', 'setUserBlocked', 'resetLoginFailures']) assert.match(script, new RegExp(call))
+  assert.doesNotThrow(() => new Function(`return async () => {${script.replace(/await import\([^)]*\)/, '({})')}}`))
 })

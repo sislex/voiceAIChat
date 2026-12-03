@@ -19,6 +19,9 @@
 // --model-api-* option or SISLEXA_MODEL_API_* variable is given, the token comes from
 // <workspace>/sislexa-core-ui/apps/thin-client/server/.env and the private Core certificate from
 // <workspace>/env/prod-caddy-root.crt (when those files exist).
+//
+// Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
+// volume), never production. Every start ensures the users admin/123 and user/123.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -113,6 +116,8 @@ export function modelApiDefaults(args, root, environment = process.env, exists =
   const ca = join(root, 'env', 'prod-caddy-root.crt')
   return ['--model-api-token-file', tokenFile, ...(exists(ca) ? ['--model-api-ca', ca] : [])]
 }
+/** Local stands always get the test users admin/123 and user/123 (--test-users-password changes it). */
+const withTestUsers = args => args.includes('--test-users') ? args : [...args, '--test-users']
 function withModelApi(args) {
   const extra = modelApiDefaults(args, workspaceOf(args))
   if (extra.length) console.log(`[minimal] models through the thin client token: ${extra[1]}`)
@@ -137,11 +142,11 @@ export function main(argv = process.argv.slice(2)) {
   install(repository)
   if (mode === 'dev') {
     prepareWorkspace(workspaceOf(forwarded), toDev)
-    return build('dev', withModelApi(forwarded))
+    return build('dev', withTestUsers(withModelApi(forwarded)))
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
-    return build('docker', withModelApi(args))
+    return build('docker', withTestUsers(withModelApi(args)))
   }
   const dev = build('dev-stop', args)
   const docker = sh('docker', ['info'], repository, { quiet: true }) ? build('docker-stop', args) : 0

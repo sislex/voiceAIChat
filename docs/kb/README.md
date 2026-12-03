@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: ffe112d91 Pin release train 6223b5c7-c143-4cbe-b489-820236dd7953 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 3dc73e4e0 fix(public): minimal reinstalls stale node_modules and fails fast when a service exits … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ⚠ 13 коммит(ов) в areas после проверенного SHA: dc1313fa5 feat(public): minimal uses the thin client token for models by default … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: ffe112d91 Pin release train 6223b5c7-c143-4cbe-b489-820236dd7953 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-02 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1606. Последние:
+Всего записей: 1607. Последние:
 
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md) — sisl-890-exec-memory
