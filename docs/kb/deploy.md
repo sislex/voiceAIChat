@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 9c2c2997
+updated: 2026-12-04
+checked: 8b7249394
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -75,6 +75,12 @@ and the agent's versioned installation directory/marker. Release the updated
 browser-runner with a new version and configure its archive URL: replacing an
 archive under an already installed version does not force the Agent to reinstall.
 The Compose server-side browser image is separate from this user-machine archive.
+
+The descriptor must carry `version` and `installationPath`; runner 1.2.5 wrote
+only `{port, token, pid}`, so Core skipped it and window starts fell through to the
+server runner (`503 browser_windows_disabled`). Production uses 1.2.6 or newer
+(`sislex/browser-runner-releases`, set in the production `.env` on 2026-12-04).
+Diagnose with `cat ~/.sislexa/browser-window-runner.json` on the user's machine.
 
 ## Стенд за 3 шага
 

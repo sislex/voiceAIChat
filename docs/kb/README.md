@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 4c9d0fa51 feat(public): minimal Sislexa in one command on macOS, Linux and Windows … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-02 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-03 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-04 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-03 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 866b6fa4c Pin release train d40d7e1a-4f17-4b87-8f04-52c1abce57d8 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-03 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1610. Последние:
+Всего записей: 1611. Последние:
 
+- [2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md](log/2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md) — window-runner-1-2-6
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md) — stand-proxy-tunnel-pool
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-pool-retry.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-pool-retry.md) — stand-proxy-pool-retry
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
@@ -76,7 +77,6 @@
 - [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md) — release-train-workspace-cleanup-merge-review
 - [2026-12-03-alexeys-macbook-air-2-release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9.md](log/2026-12-03-alexeys-macbook-air-2-release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9.md) — release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9
 - [2026-12-03-alexeys-macbook-air-2-release-train-d40d7e1a-4f17-4b87-8f04-52c1abce57d8.md](log/2026-12-03-alexeys-macbook-air-2-release-train-d40d7e1a-4f17-4b87-8f04-52c1abce57d8.md) — release-train-d40d7e1a-4f17-4b87-8f04-52c1abce57d8
-- [2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md](log/2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md) — release-train-c4e49614-92b9-462b-9611-1006a47c0844
 
 ## Исторические планы
 
