@@ -33,6 +33,11 @@ Keep the file outside the repository. For a Core with a private certificate (pro
 internal CA) also have its root certificate file (for example `~/sislexa-dev/env/prod-caddy-root.crt`).
 Usage is charged to the token's user on production.
 
+**Default (no options):** when `~/sislexa-dev/sislexa-core-ui/apps/thin-client/server/.env` (the
+thin client of the workspace) exists, `minimal:dev` and `minimal:prod` use its token, and
+`~/sislexa-dev/env/prod-caddy-root.crt` as the Core certificate when present. So with a configured
+thin client both modes work through the token without extra options; the options below override it.
+
 ### 3. Start
 
 Development (working copies, no Docker, http://127.0.0.1:29273):

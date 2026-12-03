@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { COMPONENTS, installedFromLock, main, syncToDev, workspaceOf } from './minimal.mjs'
+import { COMPONENTS, installedFromLock, main, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
 test('workspace defaults to ~/sislexa-dev and follows --workspace in both forms', () => {
   assert.equal(workspaceOf([], '/home/u'), join('/home/u', 'sislexa-dev'))
@@ -60,4 +60,16 @@ test('node_modules from another branch or an older lock file is reinstalled', ()
     writeFileSync(join(dir, 'package-lock.json'), '{"v":3}')
     assert.equal(installedFromLock(dir), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('models default to the thin client token of the workspace unless model API options are given', () => {
+  const root = '/ws'
+  const token = join(root, 'sislexa-core-ui', 'apps', 'thin-client', 'server', '.env')
+  const ca = join(root, 'env', 'prod-caddy-root.crt')
+  const all = () => true
+  assert.deepEqual(modelApiDefaults([], root, {}, all), ['--model-api-token-file', token, '--model-api-ca', ca])
+  assert.deepEqual(modelApiDefaults([], root, {}, file => file === token), ['--model-api-token-file', token])
+  assert.deepEqual(modelApiDefaults([], root, {}, () => false), [])
+  assert.deepEqual(modelApiDefaults(['--model-api-token-file', 'x'], root, {}, all), [])
+  assert.deepEqual(modelApiDefaults([], root, { SISLEXA_MODEL_API_TOKEN: 't' }, all), [])
 })

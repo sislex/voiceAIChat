@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: d2fbee70b
+checked: cbddc4761
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3895,7 +3895,7 @@ into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (c
 `public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). `minimal:dev` always runs from the `dev`
 branch: `syncToDev` switches this repository and each component copy to `dev` (or a detached
 `origin/dev` when `dev` is checked out in another worktree), fast-forwards it, reinstalls on a lock
-change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. Models can use a production
+change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. Without `--model-api-*` options or `SISLEXA_MODEL_API_*` variables, `minimal` passes the workspace thin client `.env` (`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`) and `<workspace>/env/prod-caddy-root.crt` as model API defaults. Models can use a production
 full-access token instead of an LLM runner: `--model-api-token-file` (bare token or a thin client `.env`
 with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
 `PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and
