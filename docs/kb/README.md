@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: ffe112d91 Pin release train 6223b5c7-c143-4cbe-b489-820236dd7953 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ⚠ 14 коммит(ов) в areas после проверенного SHA: 768c23c29 feat(public): minimal stands get admin/123 and user/123 on their own database … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 18b0c0736 fix(minimal): build Identity UI before dev startup … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: ffe112d91 Pin release train 6223b5c7-c143-4cbe-b489-820236dd7953 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-02 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
