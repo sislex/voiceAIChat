@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { COMPONENTS, main, syncToDev, workspaceOf } from './minimal.mjs'
+import { createHash } from 'node:crypto'
+import { COMPONENTS, installedFromLock, main, syncToDev, workspaceOf } from './minimal.mjs'
 
 test('workspace defaults to ~/sislexa-dev and follows --workspace in both forms', () => {
   assert.equal(workspaceOf([], '/home/u'), join('/home/u', 'sislexa-dev'))
@@ -46,4 +47,17 @@ test('dev puts a working copy on origin/dev and refuses to drop local changes of
     assert.equal(syncToDev(copy), null)
     assert.equal(git(copy, 'rev-parse', 'HEAD'), head)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('node_modules from another branch or an older lock file is reinstalled', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'minimal-lock-'))
+  try {
+    writeFileSync(join(dir, 'package-lock.json'), '{"v":2}')
+    mkdirSync(join(dir, 'node_modules'))
+    assert.equal(installedFromLock(dir), false, 'existing node_modules without a stamp is not trusted')
+    writeFileSync(join(dir, 'node_modules', '.minimal-lock'), createHash('sha256').update('{"v":2}').digest('hex'))
+    assert.equal(installedFromLock(dir), true)
+    writeFileSync(join(dir, 'package-lock.json'), '{"v":3}')
+    assert.equal(installedFromLock(dir), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

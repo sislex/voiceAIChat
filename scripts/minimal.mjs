@@ -11,10 +11,11 @@
 // e.g. `npm run minimal:dev -- --detach` keeps dev running in the background.
 //
 // Dev always runs from the `dev` branch: this repository and every component working copy are
-// switched to `dev` and fast-forwarded to origin/dev before the start (dependencies are reinstalled
-// when the lock file changed). A copy with uncommitted changes outside `dev` stops the start;
+// switched to `dev` and fast-forwarded to origin/dev before the start. Dependencies are (re)installed
+// whenever package-lock.json differs from the one of the last install by this script. A copy with uncommitted changes outside `dev` stops the start;
 // `--keep-branches` skips the switch and runs whatever is checked out.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -62,22 +63,24 @@ export function syncToDev(dir, run = git) {
   return run(dir, ['checkout', '--quiet', '--detach', 'origin/dev']).ok ? null : 'git checkout origin/dev failed'
 }
 function onDev(dir) {
-  const before = lockOf(dir)
   const problem = syncToDev(dir)
   if (problem) { console.error(`minimal: ${dir}: ${problem}`); process.exit(1) }
   const head = git(dir, ['rev-parse', '--short', 'HEAD']).out
   const latest = head === git(dir, ['rev-parse', '--short', 'origin/dev']).out
   console.log(`[minimal] ${dir}: ${head}${latest ? ' (origin/dev)' : ' (behind origin/dev)'}`)
-  if (before !== lockOf(dir) && existsSync(join(dir, 'node_modules'))) reinstall(dir)
 }
-function reinstall(dir) {
-  console.log(`[minimal] lock file changed, reinstalling dependencies in ${dir}`)
-  if (!sh('npm', ['ci', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
+const STAMP = join('node_modules', '.minimal-lock')
+/** Whether node_modules was installed by this script from the current package-lock.json. */
+export function installedFromLock(dir) {
+  const stamp = join(dir, STAMP)
+  return existsSync(stamp) && readFileSync(stamp, 'utf8') === createHash('sha256').update(lockOf(dir)).digest('hex')
 }
 function install(dir) {
-  if (existsSync(join(dir, 'node_modules'))) return
-  console.log(`[minimal] installing dependencies in ${dir}`)
+  if (installedFromLock(dir)) return
+  // A missing stamp also covers node_modules left from another branch or an older lock file.
+  console.log(`[minimal] installing dependencies in ${dir} (package-lock.json changed or not installed by minimal)`)
   if (!sh('npm', ['ci', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
+  writeFileSync(join(dir, STAMP), createHash('sha256').update(lockOf(dir)).digest('hex'))
 }
 /** Reads --workspace from the forwarded options (the same option public-build.mjs uses). */
 export function workspaceOf(args, home = homedir()) {

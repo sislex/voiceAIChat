@@ -588,8 +588,14 @@ async function dev(opts) {
     child.stdout.pipe(sink); child.stderr.pipe(sink)
     child.on('exit', code => console.log(`[public:dev] ${service.name} exited with ${code}; log ${log}`))
     children.push(child)
-    if (service.name === 'core') await waitHealthy(`http://127.0.0.1:${p.core}/api/health`)
-    if (service.name === 'identity') await waitHealthy(`http://127.0.0.1:${p.identity}/v1/health`)
+    const health = { core: `http://127.0.0.1:${p.core}/api/health`, identity: `http://127.0.0.1:${p.identity}/v1/health` }[service.name]
+    if (health) {
+      // A service that exits during start-up fails the start at once, with the end of its log.
+      const exited = new Promise((_, reject) => child.once('exit', code => setTimeout(() => reject(Error(
+        `${service.name} exited with ${code} during start-up; log ${log}:\n${readFileSync(log, 'utf8').split('\n').slice(-15).join('\n')}`)), 300)))
+      exited.catch(() => {})
+      try { await Promise.race([waitHealthy(health), exited]) } catch (error) { stop(); throw error }
+    }
   }
   configureDev(join(data, 'core'))
   console.log(`Public build (dev) is up: ${env.PUBLIC_URL}; logs ${logs}; Ctrl+C stops it`)
