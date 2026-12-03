@@ -15,6 +15,10 @@ export const IDLE_MS = 60 * 60 * 1000
 export const TUNNEL_POOL_SIZE = 16
 /** How long a positive session and access check of a lease is reused before it is asked again. */
 export const ACCESS_CACHE_MS = 15_000
+/** Idle pooled tunnels are dropped before the stand closes them (Node and Vite close idle keep-alive after 5 s). */
+export const TUNNEL_IDLE_MS = 3_000
+/** A pooled GET/HEAD without response headers by then is retried once on a fresh tunnel. */
+export const POOLED_RESPONSE_TIMEOUT_MS = 20_000
 export function proxyPorts(value = ''): number[] {
   if (!value.trim()) return []
   const match = /^(\d+)(?:-(\d+))?$/.exec(value.trim())
@@ -268,6 +272,7 @@ export class StandProxy {
     const upstreamPath = route ? proxyRoutePath(req.url, route) : req.url
     const touch = () => { lease.expiresAt = this.now() + IDLE_MS }
     let upstream: ClientRequest
+    let retry: (() => ClientRequest) | undefined
     let tunnel: Duplex | undefined
     let responseHeaders: (headers: IncomingHttpHeaders) => IncomingHttpHeaders
     if (isExternal(target)) {
@@ -298,7 +303,10 @@ export class StandProxy {
         pipe.on('data', touch)
       } else {
         delete headers.connection
-        upstream = request({ hostname: '127.0.0.1', port: machine.gatewayPort, method: req.method, path: upstreamPath, headers, agent: this.pool(lease, machine.machineId, machine.gatewayPort) })
+        const pooled = () => request({ hostname: '127.0.0.1', port: machine.gatewayPort, method: req.method, path: upstreamPath, headers, agent: this.pool(lease, machine.machineId, machine.gatewayPort) })
+        upstream = pooled()
+        // A body-less request is safe to repeat when its pooled tunnel fails before a response.
+        if (req.method === 'GET' || req.method === 'HEAD') retry = pooled
       }
       responseHeaders = headers => {
         let result = standFrameHeaders(headers, lease.parentOrigin, lease.origin)
@@ -310,68 +318,83 @@ export class StandProxy {
         return result
       }
     }
-    const destroyTunnel = () => { tunnel?.destroy(); upstream.destroy() }
-    req.on('data', touch)
-    upstream.on('error', () => { destroyTunnel(); if (res && !res.headersSent) deny(502); else { res?.destroy(); socket?.destroy() } })
-    upstream.on('response', response => {
-      const tunnel = { destroy: destroyTunnel }
-      response.on('error', () => { res?.destroy(); socket?.destroy(); tunnel.destroy() })
-      const headers = responseHeaders(response.headers)
-      if (res) {
-        response.on('data', touch)
-        // A finished response leaves a pooled tunnel for the next request; only an interrupted one is torn down.
-        res.on('close', () => { if (!res.writableFinished || !response.complete) { response.destroy(); tunnel.destroy() } })
-        const scriptUrl = lease.origin + INSPECTOR_SCRIPT_PATH
-        const hasBody = req.method !== 'HEAD' && response.statusCode !== 204 && response.statusCode !== 304
-        const inject = lease.inject === 'make-inspector' && hasBody && canInjectInspector(headers, scriptUrl)
-        // External upstreams embed their own absolute origin (config.json API URLs, bundles); point it at the lease.
-        const upstreamOrigin = isExternal(target) ? target.origin : undefined
-        const rewrite = upstreamOrigin !== undefined && hasBody && canRewriteOrigin(headers)
-        if (inject || rewrite) {
-          void (async () => {
-            const chunks: Buffer[] = []
-            let size = 0
-            for await (const chunk of response) {
-              chunks.push(Buffer.from(chunk)); size += chunk.length
-              if (size > REWRITE_MAX_BYTES) {
-                // Too large to buffer: stream the original bytes and headers as they are.
-                if (res.destroyed) return
-                res.writeHead(response.statusCode ?? 502, headers)
-                for (const buffered of chunks) res.write(buffered)
-                response.pipe(res)
-                return
+    const wire = (current: ClientRequest): void => {
+      upstream = current
+      const destroyTunnel = () => { tunnel?.destroy(); upstream.destroy() }
+      req.on('data', touch)
+      let responded = false
+      const timer = retry ? setTimeout(() => { if (!responded) upstream.destroy(new Error('stand response timeout')) }, POOLED_RESPONSE_TIMEOUT_MS) : undefined
+      timer?.unref()
+      upstream.on('error', () => {
+        clearTimeout(timer)
+        if (!responded && retry && res && !res.headersSent && !res.destroyed) {
+          const next = retry(); retry = undefined
+          wire(next); next.end(); return
+        }
+        destroyTunnel(); if (res && !res.headersSent) deny(502); else { res?.destroy(); socket?.destroy() }
+      })
+      upstream.on('response', response => {
+        responded = true; clearTimeout(timer)
+        const tunnel = { destroy: destroyTunnel }
+        response.on('error', () => { res?.destroy(); socket?.destroy(); tunnel.destroy() })
+        const headers = responseHeaders(response.headers)
+        if (res) {
+          response.on('data', touch)
+          // A finished response leaves a pooled tunnel for the next request; only an interrupted one is torn down.
+          res.on('close', () => { if (!res.writableFinished || !response.complete) { response.destroy(); tunnel.destroy() } })
+          const scriptUrl = lease.origin + INSPECTOR_SCRIPT_PATH
+          const hasBody = req.method !== 'HEAD' && response.statusCode !== 204 && response.statusCode !== 304
+          const inject = lease.inject === 'make-inspector' && hasBody && canInjectInspector(headers, scriptUrl)
+          // External upstreams embed their own absolute origin (config.json API URLs, bundles); point it at the lease.
+          const upstreamOrigin = isExternal(target) ? target.origin : undefined
+          const rewrite = upstreamOrigin !== undefined && hasBody && canRewriteOrigin(headers)
+          if (inject || rewrite) {
+            void (async () => {
+              const chunks: Buffer[] = []
+              let size = 0
+              for await (const chunk of response) {
+                chunks.push(Buffer.from(chunk)); size += chunk.length
+                if (size > REWRITE_MAX_BYTES) {
+                  // Too large to buffer: stream the original bytes and headers as they are.
+                  if (res.destroyed) return
+                  res.writeHead(response.statusCode ?? 502, headers)
+                  for (const buffered of chunks) res.write(buffered)
+                  response.pipe(res)
+                  return
+                }
               }
-            }
-            let body: Buffer = Buffer.concat(chunks)
-            if (rewrite && upstreamOrigin) {
-              const rewritten = await rewriteOriginBody(body, headers, upstreamOrigin, lease.origin)
-              if (rewritten) { body = rewritten; rewrittenBodyHeaders(headers, body.length) }
-            }
-            if (inject) {
-              const injected = await injectInspectorHtml(body, headers, scriptUrl, [lease.origin + PREVIEW_INSPECTOR_SCRIPT_PATH])
-              if (injected) { body = injected; rewrittenBodyHeaders(headers, body.length); delete headers.etag }
-            }
-            if (res.destroyed) return
-            res.writeHead(response.statusCode ?? 502, headers)
-            res.end(body)
-          })().catch(() => { res.destroy(); tunnel.destroy() })
-        } else { res.writeHead(response.statusCode ?? 502, headers); response.pipe(res) }
-      }
-      else { response.destroy(); socket?.destroy(); tunnel.destroy() }
-    })
-    upstream.on('upgrade', (response, remote, remoteHead) => {
-      if (!socket) { remote.destroy(); return }
-      const headers = responseHeaders(response.headers)
-      socket.write('HTTP/1.1 101 Switching Protocols\r\n' + Object.entries(headers).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).filter(v => v !== undefined).map(v => k + ': ' + v + '\r\n')).join('') + '\r\n')
-      if (remoteHead.length) socket.write(remoteHead)
-      if (head?.length) remote.write(head)
-      socket.on('data', touch)
-      socket.on('error', () => remote.destroy()); remote.on('error', () => socket.destroy())
-      socket.on('close', () => remote.destroy()); remote.on('close', () => socket.destroy())
-      remote.pipe(socket).pipe(remote)
-    })
-    req.on('aborted', () => upstream.destroy())
-    socket?.once('close', () => upstream.destroy())
+              let body: Buffer = Buffer.concat(chunks)
+              if (rewrite && upstreamOrigin) {
+                const rewritten = await rewriteOriginBody(body, headers, upstreamOrigin, lease.origin)
+                if (rewritten) { body = rewritten; rewrittenBodyHeaders(headers, body.length) }
+              }
+              if (inject) {
+                const injected = await injectInspectorHtml(body, headers, scriptUrl, [lease.origin + PREVIEW_INSPECTOR_SCRIPT_PATH])
+                if (injected) { body = injected; rewrittenBodyHeaders(headers, body.length); delete headers.etag }
+              }
+              if (res.destroyed) return
+              res.writeHead(response.statusCode ?? 502, headers)
+              res.end(body)
+            })().catch(() => { res.destroy(); tunnel.destroy() })
+          } else { res.writeHead(response.statusCode ?? 502, headers); response.pipe(res) }
+        }
+        else { response.destroy(); socket?.destroy(); tunnel.destroy() }
+      })
+      upstream.on('upgrade', (response, remote, remoteHead) => {
+        if (!socket) { remote.destroy(); return }
+        const headers = responseHeaders(response.headers)
+        socket.write('HTTP/1.1 101 Switching Protocols\r\n' + Object.entries(headers).flatMap(([k, v]) => (Array.isArray(v) ? v : [v]).filter(v => v !== undefined).map(v => k + ': ' + v + '\r\n')).join('') + '\r\n')
+        if (remoteHead.length) socket.write(remoteHead)
+        if (head?.length) remote.write(head)
+        socket.on('data', touch)
+        socket.on('error', () => remote.destroy()); remote.on('error', () => socket.destroy())
+        socket.on('close', () => remote.destroy()); remote.on('close', () => socket.destroy())
+        remote.pipe(socket).pipe(remote)
+      })
+      req.on('aborted', () => upstream.destroy())
+      socket?.once('close', () => upstream.destroy())
+    }
+    wire(upstream)
     if (socket) upstream.end()
     else req.pipe(upstream)
   }
@@ -385,13 +408,22 @@ export class StandProxy {
     lease.pools ??= new Map()
     let agent = lease.pools.get(key)
     if (!agent) {
-      agent = new Agent({ keepAlive: true, maxSockets: TUNNEL_POOL_SIZE, maxFreeSockets: TUNNEL_POOL_SIZE, scheduling: 'lifo' })
+      agent = new Agent({ keepAlive: true, maxSockets: TUNNEL_POOL_SIZE, maxFreeSockets: TUNNEL_POOL_SIZE, scheduling: 'lifo', timeout: TUNNEL_IDLE_MS })
       ;(agent as unknown as { createConnection: (options: unknown, callback: (error: Error | null, socket?: Duplex) => void) => Duplex | undefined }).createConnection = (_options, callback) => {
         let tunnel: Duplex
         try { tunnel = this.deps.connect(machineId, port) } catch (error) { callback(error as Error); return undefined }
         // http.Agent treats pooled connections as sockets; a tunnel has no TCP options to set.
         const socketLike = tunnel as Duplex & Record<string, unknown>
-        for (const name of ['setKeepAlive', 'setNoDelay', 'setTimeout', 'ref', 'unref']) if (typeof socketLike[name] !== 'function') socketLike[name] = () => tunnel
+        for (const name of ['setKeepAlive', 'setNoDelay', 'ref', 'unref']) if (typeof socketLike[name] !== 'function') socketLike[name] = () => tunnel
+        // The agent arms this on free tunnels only (its 'timeout' handler destroys free sockets, ignores busy ones).
+        let idle: NodeJS.Timeout | undefined
+        socketLike.setTimeout = (ms: number, callback?: () => void) => {
+          clearTimeout(idle)
+          if (callback) tunnel.once('timeout', callback)
+          if (ms > 0) { idle = setTimeout(() => tunnel.emit('timeout'), ms); idle.unref() }
+          return tunnel
+        }
+        tunnel.once('close', () => clearTimeout(idle))
         lease.sockets.add(tunnel); tunnel.once('close', () => lease.sockets.delete(tunnel))
         // Like a TCP socket without half-open: when the stand closes an idle keep-alive connection the tunnel
         // goes away and leaves the pool instead of failing the next request written into it.

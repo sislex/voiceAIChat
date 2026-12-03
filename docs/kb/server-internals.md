@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 97f57683f
+checked: 866b6fa4c
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1848,6 +1848,10 @@ modules hit the 15 s `CoreTunnel` connect deadline (`Tunnel connection timed out
 opened its own tunnel. Extra requests wait for a free pooled tunnel; a tunnel ended by the stand (idle
 keep-alive close) is destroyed and leaves the pool; `connection`/`keep-alive` response headers of the
 pooled upstream are not passed to the browser; an interrupted response still destroys its tunnel.
+Idle pooled tunnels are dropped after `TUNNEL_IDLE_MS` (3 s), before the stand closes idle keep-alive
+connections (Node/Vite: 5 s), and a GET/HEAD whose pooled tunnel fails or gives no response headers
+within `POOLED_RESPONSE_TIMEOUT_MS` (20 s) is retried once on a fresh tunnel (prod 2026-12-03: two of
+~320 Vite modules got 502 and two hung, so the stand app never started).
 WebSocket upgrades keep one dedicated tunnel each. Tests: `standProxyPool.test.ts`.
 
 Lease cookie keys are the first 32 hex characters of HMAC-SHA256 using Core's

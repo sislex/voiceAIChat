@@ -53,4 +53,26 @@ describe('stand proxy tunnel pool', () => {
     expect(session).toHaveBeenCalledTimes(1)
     expect(member).toHaveBeenCalledTimes(1)
   })
+
+  it('retries a GET once when its pooled tunnel fails before a response', async () => {
+    let first = true
+    const gateway = createServer((req, res) => {
+      if (req.url === '/flaky' && first) { first = false; req.socket.destroy(); return }
+      res.end(req.url)
+    })
+    gateway.listen(0, '127.0.0.1'); await new Promise(r => gateway.once('listening', r))
+    const gatewayPort = (gateway.address() as AddressInfo).port
+    cleanup.push(() => { gateway.closeAllConnections(); return new Promise(r => gateway.close(r)) })
+    const leasePort = await freePort()
+    const proxy = new StandProxy({ secret: 's', ports: [leasePort], member: async () => true, session: async () => 'alice', stand: async () => ({ machineId: 'm', gatewayPort }) as never, connect: () => connect(gatewayPort, '127.0.0.1') })
+    cleanup.push(() => proxy.close())
+    await proxy.access('alice', 'p', 's', '127.0.0.1')
+    const result = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = request({ hostname: '127.0.0.1', port: leasePort, path: '/flaky', headers: { cookie: 'vc_session=alice' } }, res => {
+        let body = ''; res.on('data', c => { body += c }); res.on('end', () => resolve({ status: res.statusCode!, body }))
+      })
+      req.on('error', reject); req.end()
+    })
+    expect(result).toEqual({ status: 200, body: '/flaky' })
+  })
 })
