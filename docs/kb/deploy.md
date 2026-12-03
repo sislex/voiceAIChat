@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: b362a08fd
+checked: fb4afc90f
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3892,7 +3892,11 @@ The subsequent train releases the remaining owners without republishing Make.
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
 into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (checks Docker, then
-`public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes).
+`public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). Models can use a production
+full-access token instead of an LLM runner: `--model-api-token-file` (bare token or a thin client `.env`
+with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
+`PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and
+`PUBLIC_MODEL_API_CA_PATH` into the state `.env`; Core gets `VC_CHAT_MODEL_API` and `NODE_EXTRA_CA_CERTS`.
 `public-build.mjs` is cross-platform: npm/npx run through a shell on Windows, service trees stop through
 `taskkill /T` there instead of POSIX process groups, and child windows are hidden.
 

@@ -22,6 +22,22 @@ it) and installs their dependencies; GitHub access to the private repositories i
 admin password and other secrets are generated into `.public/<mode>/.env`. All other options of
 `scripts/public-build.mjs` pass through, e.g. `npm run minimal:prod -- --from-dev`.
 
+### Models through a full-access token (no LLM runner)
+
+```sh
+npm run minimal:dev  -- --model-api-token-file path/to/thin-client/server/.env --model-api-ca core-root.crt
+npm run minimal:prod -- --model-api-token-file path/to/thin-client/server/.env --model-api-ca core-root.crt
+```
+
+Chat models then go through the production Core model API (`<Core>/api/model-runner`, the LLM runner
+contract) with a full-access API token of a Core user instead of an LLM runner. The token file is either
+the bare token or a thin client `.env`: `SISLEXA_TOKEN` is the token and `SISLEXA_CORE_URL` gives the
+Core address (otherwise `--model-api-url`, default `https://89.125.68.35/api/model-runner`).
+`--model-api-ca` trusts a private Core certificate (Caddy internal CA); omit it for a public one.
+Environment alternatives: `SISLEXA_MODEL_API_TOKEN(_FILE)`, `SISLEXA_MODEL_API_URL`, `SISLEXA_MODEL_API_CA`.
+The values are stored in `.public/<mode>/.env` (mode 600) and stay in effect on later starts; usage is
+charged to the token's user on production.
+
 | Service | Source | Notes |
 |---|---|---|
 | `voicechat` (Core) | this repository, `server-runtime` target | `VC_APPLICATIONS=chat,identity,storage=…`, `VC_CHAT_TEXT_ONLY=true`, `VC_CHAT_REQUIRE_BILLING=true` |

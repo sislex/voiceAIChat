@@ -147,6 +147,47 @@ export async function install(opts = {}) {
 }
 
 const load = state => parseEnv(readFileSync(join(state, '.env'), 'utf8'))
+/** Production Core's model API (same contract as an LLM runner), used instead of a runner. */
+export const DEFAULT_MODEL_API_URL = 'https://89.125.68.35/api/model-runner'
+/**
+ * Reads a model API token file: either the bare token, or a thin client `.env`
+ * (SISLEXA_TOKEN plus SISLEXA_CORE_URL, whose /api/model-runner becomes the model API URL).
+ */
+export function readModelApiTokenFile(file) {
+  const text = readFileSync(file, 'utf8')
+  if (!/^\s*SISLEXA_[A-Z_]+\s*=/m.test(text)) return { token: text.trim() }
+  const values = Object.fromEntries(text.split(/\r?\n/).map(line => line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/)).filter(Boolean)
+    .map(([, key, value]) => [key, value.replace(/^(['"])(.*)\1$/, '$2')]))
+  const token = values.SISLEXA_MODEL_API_TOKEN || values.SISLEXA_TOKEN
+  if (!token) throw Error(`${file} has no SISLEXA_TOKEN`)
+  const core = values.SISLEXA_CORE_URL?.replace(/\/+$/, '')
+  return { token, ...(core ? { url: `${core}/api/model-runner` } : {}) }
+}
+/**
+ * Chat models through a production Core API token instead of an LLM runner. The token (full access or
+ * a workspace model token) comes from --model-api-token-file / --model-api-token or SISLEXA_MODEL_API_TOKEN(_FILE);
+ * --model-api-ca (SISLEXA_MODEL_API_CA) trusts a private Core certificate. Values are written to the
+ * private state and apply on every start; without a token the configured runner stays in use.
+ */
+export function applyModelApi(state, opts = {}, environment = process.env) {
+  const caFile = join(state, 'model-api-ca.crt')
+  if (!existsSync(caFile)) writePrivate(caFile, '')
+  const ca = opts['model-api-ca'] ?? environment.SISLEXA_MODEL_API_CA
+  if (ca) { writeFileSync(caFile, readFileSync(ca)); chmodSync(caFile, 0o600) }
+  const tokenFile = opts['model-api-token-file'] ?? environment.SISLEXA_MODEL_API_TOKEN_FILE
+  const fromFile = tokenFile ? readModelApiTokenFile(tokenFile) : {}
+  const token = fromFile.token ?? opts['model-api-token'] ?? environment.SISLEXA_MODEL_API_TOKEN ?? ''
+  const url = opts['model-api-url'] ?? environment.SISLEXA_MODEL_API_URL ?? fromFile.url ?? (token ? DEFAULT_MODEL_API_URL : '')
+  if (!token && !url) return false
+  if (!token) throw Error('Model API needs a token: --model-api-token-file FILE or SISLEXA_MODEL_API_TOKEN')
+  const parsed = new URL(url)
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash) throw Error('Model API URL must be an HTTP(S) URL without query')
+  const trusted = readFileSync(caFile, 'utf8').trim() ? '/run/public/model-api-ca.crt' : ''
+  const values = { ...load(state), PUBLIC_RUNNER_URL: url.replace(/\/+$/, ''), PUBLIC_RUNNER_TOKEN: token, PUBLIC_CHAT_MODEL_API: 'true', PUBLIC_MODEL_API_CA_PATH: trusted }
+  writeFileSync(join(state, '.env'), renderEnv(values), { mode: 0o600 })
+  chmodSync(join(state, '.env'), 0o600)
+  return true
+}
 const composeFromDev = join(dirname(composeFile), 'compose.from-dev.yml')
 /** Compose for one installation; a --from-dev stand adds the overlay and its environment overrides. */
 const compose = (state, project, args, extra = {}) => {
@@ -326,6 +367,7 @@ async function docker(opts) {
   const state = resolve(opts.state ?? defaultState('docker'))
   const project = opts.project ?? 'sislexa-public'
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'docker', state })
+  applyModelApi(state, opts)
   const env = load(state)
   if (opts.pinned) rmSync(join(state, 'from-dev.json'), { force: true })
   const prepared = opts['from-dev'] ? prepareFromDev(state, opts) : null
@@ -464,6 +506,7 @@ async function dev(opts) {
   if (opts.detach) return devDetached(opts)
   const state = resolve(opts.state ?? defaultState('dev'))
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
+  applyModelApi(state, opts)
   const env = load(state)
   const root = resolve(opts.workspace ?? join(homedir(), 'sislexa-dev'))
   const dirs = {
@@ -514,6 +557,8 @@ async function dev(opts) {
       VC_FILE_STORAGE_SERVICE_TOKEN_FILE: join(storage, 'core-service.token'), VC_FILE_STORAGE_NODES: nodes,
       VC_FILE_STORAGE_DEFAULT_QUOTA_BYTES: env.PUBLIC_STORAGE_QUOTA_BYTES,
       VC_LLM_RUNNER_CLAUDE_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_CODEX_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_TOKEN: env.PUBLIC_RUNNER_TOKEN,
+      VC_CHAT_MODEL_API: env.PUBLIC_CHAT_MODEL_API === 'true' ? 'true' : 'false',
+      ...(readFileSync(join(state, 'model-api-ca.crt'), 'utf8').trim() ? { NODE_EXTRA_CA_CERTS: join(state, 'model-api-ca.crt') } : {}),
       VC_INTERNAL_TOKEN: env.PUBLIC_INTERNAL_TOKEN, VC_MCP_SECRET: env.PUBLIC_MCP_SECRET, VC_MCP_PUBLIC_BASE: `http://127.0.0.1:${p.core}`,
       VC_SMTP_URL: env.PUBLIC_SMTP_URL ?? '', VC_MAIL_FROM: env.PUBLIC_MAIL_FROM ?? '' } },
     { name: 'core-ui', cwd: dirs.ui, cmd: ['npm', 'run', 'dev'], env: { VC_API_PORT: String(p.core), VC_WEB_PORT: String(p.ui) } }

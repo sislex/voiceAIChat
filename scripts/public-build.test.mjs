@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { dailyLimitPolicyScript } from './public-build.mjs'
+import { applyModelApi, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL } from './public-build.mjs'
 
 test('the daily limit script writes and then replaces Billing\'s saved policy', () => {
   const dir = mkdtempSync(join(tmpdir(), 'public-limit-'))
@@ -71,4 +71,26 @@ test('the live supervisor script is valid shell and restarts only after the old 
     execFileSync('sh', ['-n', file])
     assert.match(LIVE_RUN_SCRIPT, /kill "\$pid"; break[\s\S]*wait "\$pid"/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the model API takes the token and Core URL from a thin client .env instead of a runner', () => {
+  const state = mkdtempSync(join(tmpdir(), 'public-model-api-'))
+  try {
+    writeFileSync(join(state, '.env'), 'PUBLIC_RUNNER_URL=http://runner:9000\nPUBLIC_RUNNER_TOKEN=old\nPUBLIC_KEEP=1\n')
+    const thin = join(state, 'thin.env')
+    writeFileSync(thin, '# thin client\nSISLEXA_CORE_URL=https://core.example/\nSISLEXA_TOKEN="full-token"\n')
+    assert.equal(applyModelApi(state, { 'model-api-token-file': thin }, {}), true)
+    const env = readFileSync(join(state, '.env'), 'utf8')
+    assert.match(env, /PUBLIC_RUNNER_URL=https:\/\/core\.example\/api\/model-runner/)
+    assert.match(env, /PUBLIC_RUNNER_TOKEN=full-token/)
+    assert.match(env, /PUBLIC_CHAT_MODEL_API=true/)
+    assert.match(env, /PUBLIC_KEEP=1/)
+    assert.equal(readFileSync(join(state, 'model-api-ca.crt'), 'utf8'), '')
+
+    const bare = join(state, 'token')
+    writeFileSync(bare, 'bare-token\n')
+    applyModelApi(state, { 'model-api-token-file': bare }, {})
+    assert.match(readFileSync(join(state, '.env'), 'utf8'), new RegExp(`PUBLIC_RUNNER_URL=${DEFAULT_MODEL_API_URL.replace(/[.]/g, '\\.')}`))
+    assert.equal(applyModelApi(mkdtempSync(join(state, 'none-')), {}, {}), false)
+  } finally { rmSync(state, { recursive: true, force: true }) }
 })
