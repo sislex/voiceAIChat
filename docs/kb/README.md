@@ -15,7 +15,7 @@
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-02 | ✓ |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 4c9d0fa51 feat(public): minimal Sislexa in one command on macOS, Linux and Windows … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-02 | ✓ |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-03 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-03 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: ffe112d91 Pin release train 6223b5c7-c143-4cbe-b489-820236dd7953 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1609. Последние:
+Всего записей: 1610. Последние:
 
 - [2026-12-03-desktop-g140ki3-minimal-identity-ui.md](log/2026-12-03-desktop-g140ki3-minimal-identity-ui.md) — minimal-identity-ui
+- [2026-12-03-desktop-g140ki3-minimal-cross-platform.md](log/2026-12-03-desktop-g140ki3-minimal-cross-platform.md) — Cross-platform minimal dev bootstrap
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md) — stand-proxy-tunnel-pool
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md) — sisl-890-exec-memory
@@ -76,7 +77,6 @@
 - [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md) — release-train-workspace-cleanup-merge-review
 - [2026-12-03-alexeys-macbook-air-2-release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9.md](log/2026-12-03-alexeys-macbook-air-2-release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9.md) — release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9
 - [2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md](log/2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md) — release-train-c4e49614-92b9-462b-9611-1006a47c0844
-- [2026-12-03-alexeys-macbook-air-2-release-train-b2f69eef-076f-4576-b895-458fa50ea63d.md](log/2026-12-03-alexeys-macbook-air-2-release-train-b2f69eef-076f-4576-b895-458fa50ea63d.md) — release-train-b2f69eef-076f-4576-b895-458fa50ea63d
 
 ## Исторические планы
 

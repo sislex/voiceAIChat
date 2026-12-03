@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 18b0c0736
+checked: a6b4e9cf8
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3889,13 +3889,45 @@ The subsequent train releases the remaining owners without republishing Make.
 
 ## Public minimal build (sislexa.by)
 
+
+Dev preparation is exclusive: an atomic `.dev-start.lock` protects each state, and
+TCP probes plus temporary port reservations reject an already running stand.
+A stale lock after forced termination requires checking that the old supervisor
+and its services are stopped before removing the lock directory. Core's
+`VoiceChatDb` initializes/migrates its schema and sets registration defaults
+through its own connection; Identity's store initializes its schema, configures
+the Standard tariff and optionally seeds test users. Both stores close before
+any service starts. Every preparation exit status is checked. Unexpected service
+exit or spawn/logging failure stops the service process groups and exits nonzero.
+The success message follows every HTTP service health check and Core/Identity/Billing
+component readiness checks; it is never printed after a failed preparation.
+
+This ordering avoids the reproducible WSL 1 multi-process SQLite WAL failure:
+an open connection plus a writer in a second process returned `SQLITE_PROTOCOL`
+on both drvfs and wslfs; sequential access succeeded. Moving the database to the
+Linux home directory alone did not fix that failure. No global WAL downgrade is used.
+Fresh dev states default to `~/.sislexa/minimal/<checkout-and-platform-hash>/dev`;
+an existing `.public/dev/.env` remains in use, and `--state` overrides either.
+Use a host-native state directory: existing absolute credential paths are not
+silently rewritten when switching OS. New Windows installation roots receive a
+private ACL inherited by their files.
+
+The dependency stamp includes the lock contents, OS, CPU architecture and Node ABI.
+Changing these invalidates `node_modules/.minimal-lock` and triggers `npm ci`.
+Do not run Windows and WSL installs concurrently against the same node_modules.
+Dev Identity and Billing load this checkout's Component Runtime through
+`scripts/minimal-runtime-loader.mjs`, before the tsx loader; this uses the current
+runtime and its Shared contracts without modifying owner checkouts or installed
+packages. Docker/published deployments retain their pinned packages.
+
+
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
 into the workspace, installs them, builds Identity login/account UI, then `public:dev`), `npm run minimal:prod` (checks Docker, then
 `public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). `minimal:dev` always runs from the `dev`
 branch: `syncToDev` switches this repository and each component copy to `dev` (or a detached
 `origin/dev` when `dev` is checked out in another worktree), fast-forwards it, reinstalls on a lock
-change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. Without `--model-api-*` options or `SISLEXA_MODEL_API_*` variables, `minimal` passes the workspace thin client `.env` (`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`) and `<workspace>/env/prod-caddy-root.crt` as model API defaults. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
+change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. Without `--model-api-*` options or `SISLEXA_MODEL_API_*` variables, `minimal` passes the workspace thin client `.env` (`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`) and `<workspace>/env/prod-caddy-root.crt` as model API defaults. `minimal` also passes `--test-users`: before service start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `<state>/data/identity/identity.db`; Docker: after start via `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
 full-access token instead of an LLM runner: `--model-api-token-file` (bare token or a thin client `.env`
 with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
 `PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and

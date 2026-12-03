@@ -14,6 +14,7 @@
 //
 // Both modes use the same defaults (models, daily limit, storage quota) from DEFAULTS below.
 // Secrets live only in the private state directory and are never printed.
+import { spawnLoggedService, corePreparationScript, requireSuccess, lockDevState, assertDevPortsFree } from './public-dev-bootstrap.mjs'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
@@ -60,7 +61,13 @@ function options(args) {
   }
   return result
 }
-const defaultState = mode => join(repository, '.public', mode)
+export const defaultState = mode => {
+  const legacy = join(repository, '.public', mode)
+  if (mode !== 'dev' || existsSync(join(legacy, '.env'))) return legacy
+  // Native home storage has usable permissions on WSL and avoids shared Windows node/data state.
+  const key = createHash('sha256').update(repository + process.platform).digest('hex').slice(0, 12)
+  return join(homedir(), '.sislexa', 'minimal', key, 'dev')
+}
 // Windows runs npm/npx as .cmd shims (they need a shell) and has no POSIX process groups.
 export const WINDOWS = process.platform === 'win32'
 const shellFor = cmd => WINDOWS && ['npm', 'npx'].includes(cmd)
@@ -83,6 +90,7 @@ export async function install(opts = {}) {
   if (!['docker', 'dev'].includes(mode)) throw Error('Mode is docker or dev')
   const state = resolve(opts.state ?? defaultState(mode))
   if (existsSync(join(state, '.env'))) throw Error(`State already exists: ${state}`)
+  if (existsSync(state) && readdirSync(state).length) throw Error('State directory must be empty for installation: ' + state)
   const domain = opts.domain ?? 'localhost'
   // A real domain is served over HTTPS with Let's Encrypt; a local Docker test uses plain HTTP on
   // localhost (Core) and 127.0.0.1 (storage UI), which Core accepts as loopback application URLs. Dev mode follows the
@@ -98,6 +106,8 @@ export async function install(opts = {}) {
   const runnerToken = opts['runner-token-file'] ? readFileSync(opts['runner-token-file'], 'utf8').trim() : (opts['runner-token'] ?? '')
   mkdirSync(state, { recursive: true, mode: 0o700 })
   chmodSync(state, 0o700)
+  const { protectWindowsDirectory } = await import('@sislexa/component-runtime')
+  protectWindowsDirectory(state)
   const { initializeComponents } = await import(pathToFileURL(join(repository, 'scripts/component-installation.mjs')).href)
   const origins = mode === 'docker'
     ? { core: 'http://voicechat:8787', identity: 'http://identity:8798', billing: 'http://billing:8800' }
@@ -194,13 +204,15 @@ export function applyModelApi(state, opts = {}, environment = process.env) {
  * forced password change. Runs inside Identity with its own store code, so personal tenants are created
  * exactly as on sign-up; idempotent, applied on every start.
  */
-export function testUsersScript(storeModule) {
+export function testUsersScript(storeModule, { capabilities, seed = true } = {}) {
   return `
 const { openIdentityStore } = await import(${JSON.stringify(storeModule)})
 const password = process.env.PUBLIC_TEST_USERS_PASSWORD
 const storage = await openIdentityStore({ filename: process.env.PUBLIC_TEST_USERS_DB, databaseUrl: process.env.IDENTITY_DATABASE_URL || undefined, cleanup: {} })
 try {
   const store = storage.store
+  ${capabilities ? `await storage.sql.run('UPDATE tariff_plans SET capabilities = ? WHERE id = ?', [${JSON.stringify(JSON.stringify(capabilities))}, 'standard'])` : ''}
+  if (${JSON.stringify(seed)}) {
   await store.ensureAdmin(password)
   if (!(await store.getUser('user'))) await store.createUser('user', password, 'developer')
   for (const name of ['admin', 'user']) {
@@ -209,6 +221,7 @@ try {
     await store.resetLoginFailures(name)
   }
   console.log('[public] test users: admin, user')
+  }
 } finally { await storage.close() }
 `
 }
@@ -380,9 +393,9 @@ export const CONFIGURE_SQL = [
   `UPDATE tariff_plans SET capabilities = '${JSON.stringify(TARIFF_CAPABILITIES)}' WHERE id = 'standard'`
 ]
 
-async function waitHealthy(url, attempts = 90) {
+async function waitHealthy(url, attempts = 90, request = {}) {
   for (let i = 0; i < attempts; i++) {
-    try { if ((await fetch(url, { signal: AbortSignal.timeout(3000) })).ok) return } catch { /* starting */ }
+    try { if ((await fetch(url, { ...request, signal: AbortSignal.timeout(3000) })).ok) return } catch { /* starting */ }
     await new Promise(r => setTimeout(r, 2000))
   }
   throw Error(`Not healthy: ${url}`)
@@ -536,6 +549,30 @@ async function dev(opts) {
   if (opts.detach) return devDetached(opts)
   const state = resolve(opts.state ?? defaultState('dev'))
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
+  const unlock = lockDevState(state)
+  const release = () => unlock()
+  process.once('exit', release)
+  const interrupted = () => { unlock(); process.exit(130) }
+  const preparing = () => {
+    process.removeListener('SIGINT', interrupted)
+    process.removeListener('SIGTERM', interrupted)
+  }
+  process.once('SIGINT', interrupted)
+  process.once('SIGTERM', interrupted)
+  try {
+    await assertDevPortsFree(Object.values(DEV_PORTS))
+    await devUnlocked(opts, preparing)
+  } catch (error) {
+    preparing()
+    unlock()
+    process.removeListener('exit', release)
+    throw error
+  }
+}
+async function devUnlocked(opts, onSupervising) {
+  if (opts.detach) return devDetached(opts)
+  const state = resolve(opts.state ?? defaultState('dev'))
+  if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
   applyModelApi(state, opts)
   const env = load(state)
   const root = resolve(opts.workspace ?? join(homedir(), 'sislexa-dev'))
@@ -557,12 +594,12 @@ async function dev(opts) {
     { name: 'storage-node', cwd: repository, cmd: ['npm', 'run', 'start', '-w', '@sislexa/file-storage'], env: {
       HOST: '127.0.0.1', PORT: String(p.node), VC_FILE_STORAGE_NODE_ID: 'node-1', VC_FILE_STORAGE_DIR: join(data, 'blobs'),
       VC_FILE_STORAGE_CAPACITY_BYTES: env.PUBLIC_STORAGE_CAPACITY_BYTES, VC_FILE_STORAGE_TOKEN_FILE: join(storage, 'node.token') } },
-    { name: 'identity', cwd: dirs.identity, cmd: ['npx', 'tsx', 'apps/server/src/index.ts'], env: {
+    { name: 'identity', cwd: dirs.identity, cmd: [process.execPath, '--import', pathToFileURL(join(repository, 'scripts/minimal-runtime-loader.mjs')).href, '--import', 'tsx', 'apps/server/src/index.ts'], env: {
       HOST: '127.0.0.1', PORT: String(p.identity), SISLEXA_COMPONENT_CONFIG: join(components, 'identity/config.json'),
       IDENTITY_DATA_DIR: join(data, 'identity'), IDENTITY_SESSION_SECRET_FILE: join(state, 'identity-session.secret'),
       IDENTITY_PUBLIC_URL: env.PUBLIC_URL, IDENTITY_ADMIN_PASSWORD: env.PUBLIC_ADMIN_PASSWORD, VC_HIBP_CHECK: '0',
       VC_SMTP_URL: env.PUBLIC_SMTP_URL ?? '', VC_MAIL_FROM: env.PUBLIC_MAIL_FROM ?? '' } },
-    { name: 'billing', cwd: dirs.billing, cmd: ['npx', 'tsx', 'src/main.ts'], env: {
+    { name: 'billing', cwd: dirs.billing, cmd: [process.execPath, '--import', pathToFileURL(join(repository, 'scripts/minimal-runtime-loader.mjs')).href, '--import', 'tsx', 'src/main.ts'], env: {
       HOST: '127.0.0.1', PORT: String(p.billing), BILLING_DATA_DIR: join(data, 'billing'),
       BILLING_DAILY_USER_MICRO_USD: env.PUBLIC_DAILY_USER_MICRO_USD, BILLING_DAILY_USER_TIME_ZONE: env.PUBLIC_TIME_ZONE,
       BILLING_DAILY_POLICY_REPLACE: '1', SISLEXA_COMPONENT_CONFIG: join(components, 'billing/config.json') } },
@@ -608,52 +645,59 @@ async function dev(opts) {
   }
   const children = []
   // Each service runs in its own process group, so npm and the servers it starts stop together.
-  const stop = () => { for (const child of children) killTree(child.pid) }
+  let stopping = false
+  const stop = () => { stopping = true; for (const child of children) killTree(child.pid) }
+  const failed = message => {
+    if (stopping) return
+    console.error(message)
+    stop()
+    process.exit(1)
+  }
   process.on('SIGINT', () => { stop(); process.exit(0) })
   process.on('SIGTERM', () => { stop(); process.exit(0) })
+  onSupervising()
+  // All database owners finish preparation and close before any service is spawned.
+  mkdirSync(join(data, 'identity'), { recursive: true })
+  requireSuccess(spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+    corePreparationScript(pathToFileURL(join(repository, 'apps/server/src/db/database.ts')).href, SIGNUP_ROLE)], {
+    cwd: repository, stdio: 'inherit', windowsHide: true,
+    env: { ...process.env, PUBLIC_CORE_DB: join(data, 'core', 'voicechat.db') }
+  }), 'Core database preparation')
+  requireSuccess(spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+    testUsersScript(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href,
+      { capabilities: TARIFF_CAPABILITIES, seed: Boolean(opts['test-users']) })], {
+    cwd: dirs.identity, stdio: 'inherit', windowsHide: true,
+    env: { ...process.env, PUBLIC_TEST_USERS_PASSWORD: testUsersPassword(opts),
+      PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'), IDENTITY_DATABASE_URL: '' }
+  }), 'Identity database preparation')
   for (const service of services) {
     const log = join(logs, service.name + '.log')
-    const child = spawn(service.cmd[0], service.cmd.slice(1), { cwd: service.cwd, env: { ...process.env, ...service.env }, stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, shell: shellFor(service.cmd[0]), windowsHide: true })
-    const sink = (await import('node:fs')).createWriteStream(log, { flags: 'a' })
-    child.stdout.pipe(sink); child.stderr.pipe(sink)
-    child.on('exit', code => console.log(`[public:dev] ${service.name} exited with ${code}; log ${log}`))
+    const child = spawnLoggedService(service, log, failed)
     children.push(child)
-    const health = { core: `http://127.0.0.1:${p.core}/api/health`, identity: `http://127.0.0.1:${p.identity}/v1/health` }[service.name]
+    const health = {
+      core: 'http://127.0.0.1:' + p.core + '/api/health',
+      identity: 'http://127.0.0.1:' + p.identity + '/v1/health',
+      billing: 'http://127.0.0.1:' + p.billing + '/api/health',
+      storage: 'http://127.0.0.1:' + p.storage + '/healthz',
+      'storage-node': 'http://127.0.0.1:' + p.node + '/v1/health',
+      'core-ui': 'http://127.0.0.1:' + p.ui + '/'
+    }[service.name]
+    const request = service.name === 'storage-node'
+      ? { headers: { authorization: 'Bearer ' + readFileSync(join(storage, 'node.token'), 'utf8').trim() } }
+      : {}
     if (health) {
       // A service that exits during start-up fails the start at once, with the end of its log.
       const exited = new Promise((_, reject) => child.once('exit', code => setTimeout(() => reject(Error(
         `${service.name} exited with ${code} during start-up; log ${log}:\n${readFileSync(log, 'utf8').split('\n').slice(-15).join('\n')}`)), 300)))
       exited.catch(() => {})
-      try { await Promise.race([waitHealthy(health), exited]) } catch (error) { stop(); throw error }
+      try { await Promise.race([waitHealthy(health, 90, request), exited]) } catch (error) { stop(); throw error }
     }
   }
-  configureDev(join(data, 'core'))
-  if (opts['test-users']) {
-    const seeded = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', testUsersScript(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)], {
-      cwd: dirs.identity, stdio: 'inherit', windowsHide: true,
-      env: { ...process.env, PUBLIC_TEST_USERS_PASSWORD: testUsersPassword(opts), PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'), IDENTITY_DATABASE_URL: '' } })
-    if (seeded.status !== 0) { stop(); throw Error('Test users failed') }
-  }
+  try {
+    await Promise.all(['core', 'identity', 'billing'].map(name =>
+      waitHealthy('http://127.0.0.1:' + p[name] + '/v1/ready')))
+  } catch (error) { stop(); throw error }
   console.log(`Public build (dev) is up: ${env.PUBLIC_URL}; logs ${logs}; Ctrl+C stops it`)
-}
-
-/** Dev mode keeps Core and Identity on SQLite files in the state directory. */
-function configureDev(coreData) {
-  const script = `
-const { DatabaseSync } = require('node:sqlite')
-const { readdirSync, existsSync } = require('node:fs')
-const sql = JSON.parse(process.argv[1])
-const db = new DatabaseSync(process.argv[2] + '/voicechat.db')
-for (const s of sql.slice(0, 2)) db.exec(s)
-const identityDir = process.argv[3]
-for (const f of existsSync(identityDir) ? readdirSync(identityDir).filter(f => f.endsWith('.db') || f.endsWith('.sqlite')) : []) {
-  const idb = new DatabaseSync(identityDir + '/' + f)
-  try { idb.exec(sql[2]) } catch {}
-  idb.close()
-}
-try { db.exec(sql[2]) } catch {}
-db.close()`
-  spawnSync(process.execPath, ['-e', script, JSON.stringify(CONFIGURE_SQL), coreData, join(coreData, '..', 'identity')], { stdio: 'inherit' })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

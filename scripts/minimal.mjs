@@ -20,7 +20,7 @@
 // <workspace>/sislexa-core-ui/apps/thin-client/server/.env and the private Core certificate from
 // <workspace>/env/prod-caddy-root.crt (when those files exist).
 //
-// Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
+// Each mode has its own database (dev: SQLite files in the private state directory, Docker: its own Postgres
 // volume), never production. Every start ensures the users admin/123 and user/123.
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -79,16 +79,19 @@ function onDev(dir) {
 }
 const STAMP = join('node_modules', '.minimal-lock')
 /** Whether node_modules was installed by this script from the current package-lock.json. */
+export function dependencyFingerprint(dir, platform = process.platform, arch = process.arch, abi = process.versions.modules) {
+  return createHash('sha256').update(JSON.stringify({ lock: lockOf(dir), platform, arch, abi })).digest('hex')
+}
 export function installedFromLock(dir) {
   const stamp = join(dir, STAMP)
-  return existsSync(stamp) && readFileSync(stamp, 'utf8') === createHash('sha256').update(lockOf(dir)).digest('hex')
+  return existsSync(stamp) && readFileSync(stamp, 'utf8') === dependencyFingerprint(dir)
 }
 function install(dir) {
   if (installedFromLock(dir)) return
   // A missing stamp also covers node_modules left from another branch or an older lock file.
-  console.log(`[minimal] installing dependencies in ${dir} (package-lock.json changed or not installed by minimal)`)
+  console.log(`[minimal] installing dependencies in ${dir} (lock, platform or Node ABI changed, or not installed by minimal)`)
   if (!sh('npm', ['ci', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
-  writeFileSync(join(dir, STAMP), createHash('sha256').update(lockOf(dir)).digest('hex'))
+  writeFileSync(join(dir, STAMP), dependencyFingerprint(dir))
 }
 /** Reads --workspace from the forwarded options (the same option public-build.mjs uses). */
 export function workspaceOf(args, home = homedir()) {

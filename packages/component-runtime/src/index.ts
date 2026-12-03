@@ -116,3 +116,5 @@ export class ComponentRuntime {
   close(): void { this.registry?.close() }
 }
 export * from './sharedServices.js'
+
+export { protectWindowsDirectory } from './windowsPrivate.js'

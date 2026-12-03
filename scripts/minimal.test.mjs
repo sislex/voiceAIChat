@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { COMPONENTS, installedFromLock, main, modelApiDefaults, startDev, syncToDev, workspaceOf } from './minimal.mjs'
+import { COMPONENTS, dependencyFingerprint, installedFromLock, main, modelApiDefaults, startDev, syncToDev, workspaceOf } from './minimal.mjs'
 
 test('workspace defaults to ~/sislexa-dev and follows --workspace in both forms', () => {
   assert.equal(workspaceOf([], '/home/u'), join('/home/u', 'sislexa-dev'))
@@ -55,8 +55,15 @@ test('node_modules from another branch or an older lock file is reinstalled', ()
     writeFileSync(join(dir, 'package-lock.json'), '{"v":2}')
     mkdirSync(join(dir, 'node_modules'))
     assert.equal(installedFromLock(dir), false, 'existing node_modules without a stamp is not trusted')
-    writeFileSync(join(dir, 'node_modules', '.minimal-lock'), createHash('sha256').update('{"v":2}').digest('hex'))
+    writeFileSync(join(dir, 'node_modules', '.minimal-lock'), dependencyFingerprint(dir))
     assert.equal(installedFromLock(dir), true)
+    for (const [platform, arch, abi] of [['win32', 'x64', '1'], ['linux', 'arm64', '2'], ['darwin', 'arm64', '3']]) {
+      const other = dependencyFingerprint(dir, platform, arch, abi)
+      assert.notEqual(other, dependencyFingerprint(dir))
+      writeFileSync(join(dir, 'node_modules', '.minimal-lock'), other)
+      assert.equal(installedFromLock(dir), false)
+    }
+    writeFileSync(join(dir, 'node_modules', '.minimal-lock'), dependencyFingerprint(dir))
     writeFileSync(join(dir, 'package-lock.json'), '{"v":3}')
     assert.equal(installedFromLock(dir), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }

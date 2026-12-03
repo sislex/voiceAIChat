@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createComponentRuntime } from '@sislexa/component-runtime'
+import { createComponentRuntime, protectWindowsDirectory } from '@sislexa/component-runtime'
 import { parseComponentContract, parseComponentConfig } from '@voicechat/shared'
 const require = createRequire(import.meta.url)
 const repository = fileURLToPath(new URL('../', import.meta.url))
@@ -30,6 +30,7 @@ export async function initializeComponents({ directory, environmentId, origins =
   }))
   if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 60 || Object.values(configs).some(c => c.grants.some(g => ttlSeconds > g.maxTtlSeconds))) throw Error('Token lifetime exceeds installation grants')
   mkdirSync(root, { mode: 0o700 })
+  protectWindowsDirectory(root)
   const issued = []
   try {
     for (const id of selected) {
