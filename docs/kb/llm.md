@@ -1,7 +1,7 @@
 ---
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-03
+checked: 393984a3
 areas:
   - apps/server/src/claude
   - apps/server/src/codex

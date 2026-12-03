@@ -1,7 +1,7 @@
 ---
 title: External agent access through API tokens
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-03
+checked: 393984a3
 areas:
   - packages/shared/src/protocol.ts
   - apps/server/src/routes/rest.apiTokens.test.ts
@@ -30,6 +30,13 @@ same `?user=` selector for another user. API tokens cannot create or revoke
 API tokens (403); use an ordinary authenticated session for management.
 
 ## REST and WebSocket access
+
+Stand leases also accept `Authorization: Bearer <token>` on HTTP requests and
+WebSocket upgrades, using full-access API tokens or session credentials. The
+lease owner and project membership are checked for every protected request.
+Read-only API tokens cannot access an interactive stand, including its GETs.
+Core strips Authorization before opening the stand tunnel and preserves isolated
+`sxs_<leaseKey>_` cookies. See [stand access](server-internals.md#dev-stand-access-proxy).
 
 Send `Authorization: Bearer <token>` on Core REST requests. No cookie or
 `x-vc-csrf` is needed for this bearer authentication, including write requests.

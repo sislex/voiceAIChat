@@ -1,7 +1,7 @@
 ---
 title: "Make: браузер ассистента"
-updated: 2026-11-09
-checked: 2dfd7992
+updated: 2026-12-03
+checked: 393984a3
 areas:
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
@@ -104,8 +104,12 @@ owner, Reader kind and required capability before exposing browser tools.
 On inspector-enabled stand leases, Core serves
 `/__sislexa/preview-inspector.js` through its authenticated Reader proxy.
 After checking the lease owner and project membership, `StandProxy.forward`
-passes the saved parent origin and the request cookie to
-`previewInspectorScript`; `server.ts` forwards that cookie in `app.inject`.
+passes the saved parent origin, request cookie and optional Authorization header
+to `previewInspectorScript`; `server.ts` forwards those credentials in `app.inject`.
+Lease HTTP and WebSocket admission accepts a Core session cookie or a full-access
+API/session Bearer credential. Read-only API tokens are rejected even for GET
+and upgrades. A thin-client backend can therefore authenticate without giving
+the browser a Core token; stand cookies retain their lease namespace.
 A non-2xx script response becomes an empty HTTP 502 instead of a JavaScript
 response carrying an authorization error. See
 [Dev stand access proxy](../server-internals.md#dev-stand-access-proxy)

@@ -1,7 +1,7 @@
 ---
 title: Интерфейс: React, store, remote-мосты и голосовой UX
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-03
+checked: 393984a3
 areas:
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts
@@ -52,6 +52,13 @@ Core принимает настройку `chatFilesBackend: machine | storage`
 UI owner. Изменение FS-2 не обновляет закреплённый UI-артефакт.
 
 ## Core UI owner and consumer boundary
+
+Core exposes message branching through `REST.messageBranch` and the
+`messages:branch` IPC contract (`edit | retry | select`). The REST handler
+returns the projected active history and publishes `chat.history`; service data
+is stripped from every returned message. `ChatRepo.branchMessage` checks
+ownership, changes sibling selection transactionally and clears the saved
+Claude session before returning history. UI rendering remains owner code.
 
 The browser client, Desktop renderer, shell, chat, projects, operations and administration views are owned by [`sislex/sislexa-core-ui`](https://github.com/sislex/sislexa-core-ui). Core has no UI source workspaces or internal frontend unit tests. Historical `packages/ui`, feature-package and `apps/web` paths below refer to that owner repository.
 

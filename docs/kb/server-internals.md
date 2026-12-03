@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-11
-checked: 92494505
+updated: 2026-12-03
+checked: 393984a3
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1611,7 +1611,8 @@ metadata, and exercise the Make push → delivery → sync flow on a real stand.
 ## Dev stand access proxy
 
 `standProxy.ts` registers `POST /api/dev-stand-access {projectId, standId}`
-outside Kanban's `/api/projects` proxy. It requires a Core session cookie and
+outside Kanban's `/api/projects` proxy. It accepts a Core session cookie or
+`Authorization: Bearer` with a full-access API token or session, and requires
 project membership, then reads `GET /api/projects/:id/dev-stands/:standId` from
 Kanban with an exact-request user capability. Only the returned `machineId`
 and validated `gateway.port` select the upstream; clients cannot supply a
@@ -1640,8 +1641,13 @@ segments:
 
 These requests forward no cookies, including lease-prefixed stand cookies.
 This supports credential-free manifest and SRI asset loading inside stand previews.
-Every other HTTP request and every WebSocket upgrade checks the current cookie
-session against the lease owner and rechecks project membership before opening a tunnel.
+Every other HTTP request and every WebSocket upgrade authenticates the cookie
+or Bearer credential against the lease owner and rechecks project membership
+before opening a tunnel. Bearer admission uses the mutating-method auth policy
+even for GET and upgrades, so read-only API tokens cannot enter an interactive
+stand. An explicit invalid Bearer does not fall back to a cookie. The credential
+is consumed by Core and stripped before forwarding to the stand; the existing
+`sxs_<leaseKey>_` stand cookie namespace remains independent.
 
 Lease cookie keys are the first 32 hex characters of HMAC-SHA256 using Core's
 persistent session signing secret and
@@ -1682,14 +1688,14 @@ responses, decodes gzip/Brotli/deflate, and inserts the external inspector befor
 `</head>` (or after the opening `<body>`). Its URL uses the lease's configured origin and the path
 `/api/make/inspector.js`, including behind TLS termination. On injected leases the proxy answers
 `GET /api/make/inspector.js` itself through `deps.inspectorScript` (Core injects its own
-route with the caller's cookie), so the stand's Core version never has to serve it;
+route with the caller's cookie and optional Authorization header), so the stand's Core version never has to serve it;
 ordinary leases forward that path to the stand. Inspector-enabled leases also
 inject `<script src="<lease origin>/__sislexa/preview-inspector.js"></script>`.
 Core serves that path through its Reader proxy at
 `/api/preview/inspector.js?parentOrigin=<encoded lease parent origin>` and forces
 `Cache-Control: no-store`. After authenticating the lease owner, the proxy passes
-both the saved parent origin and the request cookie to `previewInspectorScript`.
-Core forwards that cookie to `app.inject`, because its `/api/preview*` routes
+the saved parent origin, request cookie and optional Authorization header to
+`previewInspectorScript`. Core forwards those credentials to `app.inject`, because its `/api/preview*` routes
 require a session even when Web Reader serves the script publicly. Non-2xx
 script responses and retrieval exceptions become an empty HTTP 502 response,
 so upstream authorization errors are never served as JavaScript.

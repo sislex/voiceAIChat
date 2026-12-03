@@ -1,7 +1,7 @@
 ---
 title: Контракт клиент↔сервер (REST, WS, мосты)
-updated: 2026-11-13
-checked: d676c82e
+updated: 2026-12-03
+checked: 393984a3
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
@@ -362,6 +362,13 @@ C02 owns preflight display and opening the cleanup chat. Building the shared
 archive and commissioning those integrations belong to the integrator.
 
 ## Dev stands (dev-lane-v1 B01)
+
+`REST.devStandAccess` (`POST /api/dev-stand-access`) and protected lease HTTP/WS
+requests accept a Core cookie session or a full-access API/session Bearer
+credential. The response remains `{url, expiresAt}`; credentials are not added
+to that URL. Read-only API tokens are rejected at admission, while project
+membership and lease ownership checks remain mandatory. See
+[stand proxy authentication](server-internals.md#dev-stand-access-proxy).
 
 The agent-facing Core gateway CLI and health contract are versioned separately
 as `DEV_GATEWAY_VERSION` in Shared. `scripts/dev-gateway.mjs --version` (run with

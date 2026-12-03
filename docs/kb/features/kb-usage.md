@@ -2,8 +2,8 @@
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-03
+checked: 393984a3
 areas:
   - apps/server/src/kb/usage.ts
   - apps/server/src/kb/kbMcp.ts
@@ -78,13 +78,21 @@ related:
 
 ## Current implementation map
 
+Per-conversation `mcp-kb-search`, `mcp-kb-document` and `mcp-kb-topics`
+disables are passed by `turns.ts` as `KbToolEntry.disabledTools`.
+`packages/knowledge/src/mcp.ts` rejects a disabled call before opening a usage
+record or reading knowledge. Required-context inheritance is applied before
+building this list.
+
 Auto-context, task-query parsing, the turn-token broker and read-only MCP tool
 definitions now live in `packages/knowledge/src`; Core's `kb/autoContext.ts` and
 `kb/taskQuery.ts` are compatibility re-exports. `kb/usage.ts` remains the concrete
 Core telemetry writer. The package defines a 3500-character chat budget and a
 separate `CI_KB_AUTO_CONTEXT_BUDGET` of 1600 characters; both include navigation
-and formatting. `db/repos/kb.ts` owns persisted reports and
-`db/repos/kbHit.ts` owns the hit calculation used by the CI repository.
+and formatting. `db/repos/kb.ts` owns persisted reports.
+The former Core `db/repos/kbHit.ts` implementation has been removed with the
+Kanban workflow writers. CI hit calculation is no longer a local Core repository
+helper; retained historical CI paths below describe the owner workflow.
 Kanban model hooks run in `sislexa-kanban`; UI paths below belong to Core UI.
 
 ## Два источника обращений
