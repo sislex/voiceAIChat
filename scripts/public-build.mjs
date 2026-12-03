@@ -188,6 +188,31 @@ export function applyModelApi(state, opts = {}, environment = process.env) {
   chmodSync(join(state, '.env'), 0o600)
   return true
 }
+/**
+ * Test users of a local stand (minimal:dev / minimal:prod pass --test-users): `admin` (role admin) and
+ * `user` (role developer) with the password --test-users-password (default 123), unblocked and without a
+ * forced password change. Runs inside Identity with its own store code, so personal tenants are created
+ * exactly as on sign-up; idempotent, applied on every start.
+ */
+export function testUsersScript(storeModule) {
+  return `
+const { openIdentityStore } = await import(${JSON.stringify(storeModule)})
+const password = process.env.PUBLIC_TEST_USERS_PASSWORD
+const storage = await openIdentityStore({ filename: process.env.PUBLIC_TEST_USERS_DB, databaseUrl: process.env.IDENTITY_DATABASE_URL || undefined, cleanup: {} })
+try {
+  const store = storage.store
+  await store.ensureAdmin(password)
+  if (!(await store.getUser('user'))) await store.createUser('user', password, 'developer')
+  for (const name of ['admin', 'user']) {
+    await store.setUserPassword(name, password)
+    await store.setUserBlocked(name, false)
+    await store.resetLoginFailures(name)
+  }
+  console.log('[public] test users: admin, user')
+} finally { await storage.close() }
+`
+}
+const testUsersPassword = opts => String(opts['test-users-password'] ?? '123')
 const composeFromDev = join(dirname(composeFile), 'compose.from-dev.yml')
 /** Compose for one installation; a --from-dev stand adds the overlay and its environment overrides. */
 const compose = (state, project, args, extra = {}) => {
@@ -385,6 +410,11 @@ async function docker(opts) {
   }
   for (const sql of CONFIGURE_SQL) {
     if (compose(state, project, ['exec', '-T', 'postgres', 'psql', '-U', 'sislexa', '-d', 'sislexa', '-qc', sql]).status !== 0) throw Error('Configuration failed')
+  }
+  if (opts['test-users']) {
+    const seeded = compose(state, project, ['exec', '-T', '-e', `PUBLIC_TEST_USERS_PASSWORD=${testUsersPassword(opts)}`, '-e', 'PUBLIC_TEST_USERS_DB=/data/identity.db', 'identity',
+      'node', '--import', 'tsx', '--input-type=module', '-e', testUsersScript('/app/apps/server/src/store/open.ts')])
+    if (seeded.status !== 0) throw Error('Test users failed')
   }
   console.log(`Public build is up: ${env.PUBLIC_URL} (Compose project ${project}, state ${state})`)
 }
@@ -598,6 +628,12 @@ async function dev(opts) {
     }
   }
   configureDev(join(data, 'core'))
+  if (opts['test-users']) {
+    const seeded = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', testUsersScript(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)], {
+      cwd: dirs.identity, stdio: 'inherit', windowsHide: true,
+      env: { ...process.env, PUBLIC_TEST_USERS_PASSWORD: testUsersPassword(opts), PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'), IDENTITY_DATABASE_URL: '' } })
+    if (seeded.status !== 0) { stop(); throw Error('Test users failed') }
+  }
   console.log(`Public build (dev) is up: ${env.PUBLIC_URL}; logs ${logs}; Ctrl+C stops it`)
 }
 

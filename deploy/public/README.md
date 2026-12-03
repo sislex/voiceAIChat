@@ -71,11 +71,15 @@ installs them, which takes several minutes. Dev runs in the foreground (Ctrl+C s
 The token settings are saved into `.public/<dev|docker>/.env` (mode 600), so later starts need
 only `npm run minimal:dev` or `npm run minimal:prod`. Pass the options again after the token changes.
 
-### 4. Sign in
+### 4. Sign in and database
 
-Open the URL from step 3 and sign in as `admin`; the password is `PUBLIC_ADMIN_PASSWORD` in
-`.public/dev/.env` (dev) or `.public/docker/.env` (Docker). Open sign-up is enabled, so other users
-can register on the sign-in page.
+Every start ensures two users (password reset to `123`, unblocked): `admin` (administrator) and `user`
+(ordinary user). `--test-users-password P` changes the password. Open sign-up is enabled too.
+
+Each stand has its **own database**, never production: dev keeps SQLite files in `.public/dev/data`,
+Docker its own Postgres in the Compose volume of project `sislexa-public`. Only the chat models go to
+production (through the token). `npm run minimal:stop` keeps the data; `npm run public:docker:down`
+removes the Docker data, and deleting `.public/dev` resets the dev stand.
 
 ### 5. Stop, update, remove
 
