@@ -5,6 +5,23 @@ The smallest Sislexa for open registration (target: `sislexa.by`): sign-up and s
 turns, cheap models) and file storage for chat attachments and the «Файлы» section. There are no
 machines, Make, projects, studio or Kanban.
 
+
+## One command (macOS, Linux, Windows)
+
+From the repository root (Node 22+, Git; Docker Desktop/Engine for prod):
+
+```sh
+npm run minimal:dev    # working copies, no Docker: http://127.0.0.1:29273 (Ctrl+C stops; add -- --detach for background)
+npm run minimal:prod   # published releases in Docker: http://localhost:29080
+npm run minimal:stop   # stops both and keeps the data (npm run public:docker:down also removes the Docker volumes)
+```
+
+The first run installs Core dependencies and, for dev, clones the Identity, Billing, Storage and
+Core UI working copies from their `dev` branches into `~/sislexa-dev` (`-- --workspace DIR` changes
+it) and installs their dependencies; GitHub access to the private repositories is required. The
+admin password and other secrets are generated into `.public/<mode>/.env`. All other options of
+`scripts/public-build.mjs` pass through, e.g. `npm run minimal:prod -- --from-dev`.
+
 | Service | Source | Notes |
 |---|---|---|
 | `voicechat` (Core) | this repository, `server-runtime` target | `VC_APPLICATIONS=chat,identity,storage=…`, `VC_CHAT_TEXT_ONLY=true`, `VC_CHAT_REQUIRE_BILLING=true` |

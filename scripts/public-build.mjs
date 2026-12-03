@@ -61,6 +61,15 @@ function options(args) {
   return result
 }
 const defaultState = mode => join(repository, '.public', mode)
+// Windows runs npm/npx as .cmd shims (they need a shell) and has no POSIX process groups.
+export const WINDOWS = process.platform === 'win32'
+const shellFor = cmd => WINDOWS && ['npm', 'npx'].includes(cmd)
+/** Stops a process and everything it started, on every platform. */
+export function killTree(pid) {
+  if (!pid) return
+  if (WINDOWS) { spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); return }
+  try { process.kill(-pid, 'SIGTERM') } catch { try { process.kill(pid, 'SIGTERM') } catch { /* gone */ } }
+}
 /** Peers check Core's release version; a working copy reports the newest release branch. */
 export function coreVersion() {
   const ref = spawnSync('git', ['-C', repository, 'for-each-ref', '--sort=-v:refname', '--format=%(refname:short)', 'refs/remotes/origin/release/0.1.*'], { encoding: 'utf8' }).stdout.split('\n')[0] ?? ''
@@ -146,7 +155,7 @@ const compose = (state, project, args, extra = {}) => {
   return spawnSync('docker', ['compose', '-p', project, ...files, '--env-file', join(state, '.env'), ...args], { stdio: 'inherit', ...extra, env: { ...process.env, ...(dev?.env ?? {}), ...(extra.env ?? {}) } })
 }
 const run = (cmd, args, cwd) => {
-  const result = spawnSync(cmd, args, { cwd, stdio: 'inherit' })
+  const result = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: shellFor(cmd), windowsHide: true })
   if (result.status !== 0) throw Error(`${cmd} ${args.join(' ')} failed in ${cwd}`)
 }
 const packageVersion = dir => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version
@@ -170,7 +179,7 @@ export function withDevIdentityPackage(uiDir, identityDir, build) {
     .filter(path => existsSync(join(path, 'package.json')))
   const swapped = []
   try {
-    const [packed] = JSON.parse(spawnSync('npm', ['pack', '--pack-destination', work, '--json'], { cwd: identityDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout || '[]')
+    const [packed] = JSON.parse(spawnSync('npm', ['pack', '--pack-destination', work, '--json'], { cwd: identityDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, shell: WINDOWS, windowsHide: true }).stdout || '[]')
     if (!packed?.filename) throw Error('npm pack of the Identity working copy failed')
     run('tar', ['-xzf', join(work, packed.filename), '-C', work], work)
     targets.forEach((target, index) => {
@@ -408,6 +417,12 @@ function limit(opts) {
   console.log('Daily limit per user: $' + usd + ' (' + micro + ' micro-USD), ' + timeZone)
 }
 
+/** Stops the Compose stack and keeps its volumes (data). */
+function dockerStop(opts) {
+  const state = resolve(opts.state ?? defaultState('docker'))
+  if (!existsSync(join(state, '.env'))) return console.log('Docker build is not installed')
+  compose(state, opts.project ?? 'sislexa-public', ['stop'])
+}
 function dockerDown(opts) {
   const state = resolve(opts.state ?? defaultState('docker'))
   const project = opts.project ?? 'sislexa-public'
@@ -425,7 +440,7 @@ async function devDetached(opts) {
   if (existsSync(pidFile) && alive(Number(readFileSync(pidFile, 'utf8')))) throw Error('Dev build is already running; npm run public:dev:stop stops it')
   const args = process.argv.slice(2).filter(arg => arg !== '--detach')
   const out = openSync(join(state, 'dev-supervisor.log'), 'a')
-  const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...args], { detached: true, stdio: ['ignore', out, out], env: process.env })
+  const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...args], { detached: true, stdio: ['ignore', out, out], env: process.env, windowsHide: true })
   child.unref()
   writeFileSync(pidFile, String(child.pid))
   const env = existsSync(join(state, '.env')) ? load(state) : null
@@ -441,7 +456,7 @@ function devStop(opts) {
   const state = resolve(opts.state ?? defaultState('dev'))
   const pidFile = devPidFile(state)
   const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
-  if (pid && alive(pid)) { process.kill(pid, 'SIGTERM'); console.log('Dev build stopped') } else console.log('Dev build is not running')
+  if (pid && alive(pid)) { if (WINDOWS) killTree(pid); else process.kill(pid, 'SIGTERM'); console.log('Dev build stopped') } else console.log('Dev build is not running')
   rmSync(pidFile, { force: true })
 }
 
@@ -513,17 +528,17 @@ async function dev(opts) {
   for (const service of services) if (versions[service.name]) Object.assign(service.env, versions[service.name])
   // A fresh working copy has no web bundle yet and the service refuses to start without it.
   if (!existsSync(join(dirs.storage, 'apps/web/dist/index.html'))) {
-    const built = spawnSync('npx', ['vite', 'build'], { cwd: join(dirs.storage, 'apps/web'), stdio: 'inherit' })
+    const built = spawnSync('npx', ['vite', 'build'], { cwd: join(dirs.storage, 'apps/web'), stdio: 'inherit', shell: WINDOWS, windowsHide: true })
     if (built.status !== 0) throw Error('Storage web build failed')
   }
   const children = []
   // Each service runs in its own process group, so npm and the servers it starts stop together.
-  const stop = () => { for (const child of children) try { process.kill(-child.pid, 'SIGTERM') } catch { try { child.kill('SIGTERM') } catch { /* gone */ } } }
+  const stop = () => { for (const child of children) killTree(child.pid) }
   process.on('SIGINT', () => { stop(); process.exit(0) })
   process.on('SIGTERM', () => { stop(); process.exit(0) })
   for (const service of services) {
     const log = join(logs, service.name + '.log')
-    const child = spawn(service.cmd[0], service.cmd.slice(1), { cwd: service.cwd, env: { ...process.env, ...service.env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawn(service.cmd[0], service.cmd.slice(1), { cwd: service.cwd, env: { ...process.env, ...service.env }, stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, shell: shellFor(service.cmd[0]), windowsHide: true })
     const sink = (await import('node:fs')).createWriteStream(log, { flags: 'a' })
     child.stdout.pipe(sink); child.stderr.pipe(sink)
     child.on('exit', code => console.log(`[public:dev] ${service.name} exited with ${code}; log ${log}`))
@@ -557,7 +572,7 @@ db.close()`
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, ...rest] = process.argv.slice(2)
   const opts = options(rest)
-  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), limit: () => limit(opts) }[command]
-  if (!run) { console.error('Usage: node scripts/public-build.mjs install|docker|update|docker-down|dev|dev-stop|limit [options]'); process.exit(2) }
+  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), limit: () => limit(opts) }[command]
+  if (!run) { console.error('Usage: node scripts/public-build.mjs install|docker|update|docker-down|docker-stop|dev|dev-stop|limit [options]'); process.exit(2) }
   Promise.resolve(run()).catch(error => { console.error(`public-build: ${error.message}`); process.exitCode = 1 })
 }
