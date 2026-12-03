@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: e176306be
+checked: d2fbee70b
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3892,7 +3892,10 @@ The subsequent train releases the remaining owners without republishing Make.
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
 into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (checks Docker, then
-`public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). Models can use a production
+`public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). `minimal:dev` always runs from the `dev`
+branch: `syncToDev` switches this repository and each component copy to `dev` (or a detached
+`origin/dev` when `dev` is checked out in another worktree), fast-forwards it, reinstalls on a lock
+change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. Models can use a production
 full-access token instead of an LLM runner: `--model-api-token-file` (bare token or a thin client `.env`
 with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
 `PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and
