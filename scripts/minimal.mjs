@@ -65,7 +65,9 @@ function onDev(dir) {
   const before = lockOf(dir)
   const problem = syncToDev(dir)
   if (problem) { console.error(`minimal: ${dir}: ${problem}`); process.exit(1) }
-  console.log(`[minimal] ${dir} at origin/dev ${git(dir, ['rev-parse', '--short', 'HEAD']).out}`)
+  const head = git(dir, ['rev-parse', '--short', 'HEAD']).out
+  const latest = head === git(dir, ['rev-parse', '--short', 'origin/dev']).out
+  console.log(`[minimal] ${dir}: ${head}${latest ? ' (origin/dev)' : ' (behind origin/dev)'}`)
   if (before !== lockOf(dir) && existsSync(join(dir, 'node_modules'))) reinstall(dir)
 }
 function reinstall(dir) {
