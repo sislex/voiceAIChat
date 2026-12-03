@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 2cab25a8
+checked: b362a08fd
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3888,6 +3888,13 @@ The subsequent train releases the remaining owners without republishing Make.
 
 
 ## Public minimal build (sislexa.by)
+
+One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
+(prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
+into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (checks Docker, then
+`public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes).
+`public-build.mjs` is cross-platform: npm/npx run through a shell on Windows, service trees stop through
+`taskkill /T` there instead of POSIX process groups, and child windows are hidden.
 
 `deploy/public/` is a separate, self-contained installation for open registration: Core with
 `VC_APPLICATIONS=chat,identity,storage=<public files host>`, `VC_CHAT_TEXT_ONLY=true` and
