@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1608. Последние:
+Всего записей: 1609. Последние:
 
+- [2026-12-03-desktop-g140ki3-minimal-identity-ui.md](log/2026-12-03-desktop-g140ki3-minimal-identity-ui.md) — minimal-identity-ui
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md) — stand-proxy-tunnel-pool
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md) — sisl-890-exec-memory
@@ -76,7 +77,6 @@
 - [2026-12-03-alexeys-macbook-air-2-release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9.md](log/2026-12-03-alexeys-macbook-air-2-release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9.md) — release-train-eaedb365-4e7f-4b01-8676-6238f7bcfbe9
 - [2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md](log/2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md) — release-train-c4e49614-92b9-462b-9611-1006a47c0844
 - [2026-12-03-alexeys-macbook-air-2-release-train-b2f69eef-076f-4576-b895-458fa50ea63d.md](log/2026-12-03-alexeys-macbook-air-2-release-train-b2f69eef-076f-4576-b895-458fa50ea63d.md) — release-train-b2f69eef-076f-4576-b895-458fa50ea63d
-- [2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md](log/2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md) — release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1
 
 ## Исторические планы
 

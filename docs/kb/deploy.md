@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 6aced4feb
+checked: 9c2c2997d
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3891,7 +3891,7 @@ The subsequent train releases the remaining owners without republishing Make.
 
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
-into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (checks Docker, then
+into the workspace, installs them, builds Identity login/account UI, then `public:dev`), `npm run minimal:prod` (checks Docker, then
 `public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). `minimal:dev` always runs from the `dev`
 branch: `syncToDev` switches this repository and each component copy to `dev` (or a detached
 `origin/dev` when `dev` is checked out in another worktree), fast-forwards it, reinstalls on a lock
@@ -3900,6 +3900,8 @@ full-access token instead of an LLM runner: `--model-api-token-file` (bare token
 with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
 `PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and
 `PUBLIC_MODEL_API_CA_PATH` into the state `.env`; Core gets `VC_CHAT_MODEL_API` and `NODE_EXTRA_CA_CERTS`.
+Before starting services, `minimal:dev` runs `npm run build:ui` in the workspace Identity copy on every invocation (also with `--detach` and `--keep-branches`). This rebuilds both login and account pages after source changes, even when dependencies are unchanged. A failed build or a missing `apps/login/dist/index.html` or `apps/account/dist/index.html` stops startup with an Identity-specific error. Direct `public:dev` callers must still prepare Identity assets themselves.
+
 `public-build.mjs` is cross-platform: npm/npx run through a shell on Windows, service trees stop through
 `taskkill /T` there instead of POSIX process groups, and child windows are hidden.
 

@@ -129,6 +129,24 @@ function build(command, args) {
   return result.status ?? 1
 }
 
+/** Rebuild both Identity pages on every start, including local source changes. */
+export function startDev(root, args, run = sh, start = build) {
+  const identity = join(root, 'identity')
+  console.log(`[minimal] building Identity login and account UI in ${identity}`)
+  if (!run('npm', ['run', 'build:ui'], identity)) {
+    console.error(`minimal: Identity UI build failed in ${identity}; services were not started`)
+    return 1
+  }
+  for (const app of ['login', 'account']) {
+    const index = join(identity, 'apps', app, 'dist', 'index.html')
+    if (!existsSync(index)) {
+      console.error(`minimal: Identity UI build did not produce ${index}; services were not started`)
+      return 1
+    }
+  }
+  return start('dev', args)
+}
+
 export function main(argv = process.argv.slice(2)) {
   const [mode, ...args] = argv
   if (!['dev', 'prod', 'stop'].includes(mode)) {
@@ -142,7 +160,7 @@ export function main(argv = process.argv.slice(2)) {
   install(repository)
   if (mode === 'dev') {
     prepareWorkspace(workspaceOf(forwarded), toDev)
-    return build('dev', withTestUsers(withModelApi(forwarded)))
+    return startDev(workspaceOf(forwarded), withTestUsers(withModelApi(forwarded)))
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
