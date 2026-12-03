@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 694feb60c
+checked: 97f57683f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1664,7 +1664,7 @@ instead of after the one-hour idle timeout; Make sends it when a stand is delete
 moves to another address or leaves its preview frames. Leases of other users stay.
 StandProxy stand id `us-<machineId>-<port>` is resolved by the `userStand` dep
 (no project membership; port override rejected) and machine usability is
-re-checked on every proxied request. `UserStands` keeps the active route set per user and `us-` stand id; `release` clears it. Each route can target only another validated, non-reserved port of that same machine.
+re-checked on cache misses (a successful machine-lease HTTP authorization is cached for up to 30 seconds per exact cookie; WebSocket upgrades always check again). `UserStands` keeps the active route set per user and `us-` stand id; `release` clears it. Each route can target only another validated, non-reserved port of that same machine.
 
 External stands: `{ op: 'preview', url }` (http/https, no machine) opens an
 inspector lease with id `ue-<sha256(origin)[:32]>`; `UserStands` keeps the
@@ -1837,8 +1837,22 @@ segments:
 
 These requests forward no cookies, including lease-prefixed stand cookies.
 This supports credential-free manifest and SRI asset loading inside stand previews.
-Every other HTTP request and every WebSocket upgrade checks the current cookie
-session against the lease owner and rechecks project membership before opening a tunnel.
+Every other HTTP request checks the cookie session against the lease owner and
+project membership (or user-stand machine access). Machine leases cache this
+successful result for 30 seconds, keyed by the exact cookie on that lease;
+concurrent requests share the pending check. Missing cookies and other users
+still receive 401; failures are not cached. WebSocket upgrades and external
+leases retain fresh checks, including external DNS resolution and address pinning.
+
+Machine HTTP requests use a lease-owned keep-alive HTTP Agent with at most 24
+tunnels in total, keyed by machine and target port. Excess requests wait in the
+Agent queue before any tunnel is opened; completed connections are reused and
+idle connections close after 30 seconds. CoreTunnel is a Duplex, so the Agent
+uses its own idle timers instead of TCP keep-alive hooks. Browser and upstream
+Connection headers have independent lifetimes. Aborted responses destroy their
+active request, while completed responses return the tunnel to the pool.
+Lease removal destroys the pool and its sockets and rejects queued connections.
+WebSocket upgrades continue to use dedicated tunnels.
 
 Lease cookie keys are the first 32 hex characters of HMAC-SHA256 using Core's
 persistent session signing secret and

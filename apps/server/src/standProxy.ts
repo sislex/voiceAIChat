@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { request as httpsRequest } from 'node:https'
-import { createServer, request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { isIP, type LookupFunction } from 'node:net'
+import { Agent, createServer, request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { isIP, type LookupFunction, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { canInjectInspector, injectInspectorHtml } from './htmlInject.js'
 import type { FastifyInstance } from 'fastify'
@@ -11,6 +11,40 @@ import type { ExternalStandTarget } from './standExternal.js'
 import { canRewriteOrigin, rewritableAcceptEncoding, rewriteOriginBody, rewriteOriginHeaders, rewrittenBodyHeaders, REWRITE_MAX_BYTES } from './standRewrite.js'
 
 export const IDLE_MS = 60 * 60 * 1000
+export const TUNNEL_POOL_SIZE = 24
+export const TUNNEL_IDLE_MS = 30_000
+export const ACCESS_CACHE_MS = 30_000
+
+/** CoreTunnel is a Duplex, not a TCP Socket: manage idle lifetime without TCP-only hooks. */
+class TunnelAgent extends Agent {
+  private idle = new WeakMap<Duplex, NodeJS.Timeout>()
+  private stopped = false
+  constructor(connect: (machine: string, port: number) => Duplex) {
+    super({ keepAlive: true, maxSockets: TUNNEL_POOL_SIZE, maxTotalSockets: TUNNEL_POOL_SIZE, maxFreeSockets: TUNNEL_POOL_SIZE })
+    this.createConnection = (options, callback) => {
+      try {
+        if (this.stopped) throw new Error('Stand lease closed')
+        const socket = connect(options.host!, Number(options.port))
+        socket.once('close', () => clearTimeout(this.idle.get(socket)))
+        // Agent.reuseSocket removes its own idle error listener and calls ref().
+        if (!('ref' in socket)) Object.assign(socket, { ref: () => socket })
+        return socket as Socket
+      } catch (error) { callback!(error as Error, undefined as never); return undefined as never }
+    }
+  }
+  override keepSocketAlive(socket: Socket): boolean {
+    const timer = setTimeout(() => socket.destroy(), TUNNEL_IDLE_MS)
+    timer.unref()
+    this.idle.set(socket, timer)
+    return true
+  }
+  override reuseSocket(socket: Socket, req: ClientRequest): void {
+    clearTimeout(this.idle.get(socket))
+    this.idle.delete(socket)
+    super.reuseSocket(socket, req)
+  }
+  override destroy(): void { this.stopped = true; super.destroy() }
+}
 export function proxyPorts(value = ''): number[] {
   if (!value.trim()) return []
   const match = /^(\d+)(?:-(\d+))?$/.exec(value.trim())
@@ -141,7 +175,7 @@ function proxyRouteResponseHeaders(headers: IncomingHttpHeaders, route: MachineP
   return result
 }
 export type StandProxyAccessOptions = { inject?: 'make-inspector' }
-type Lease = StandProxyAccessOptions & { target: Target; user: string; projectId: string; standId: string; key: string; port: number; expiresAt: number; origin: string; parentOrigin: string; server: Server; sockets: Set<Duplex> }
+type Lease = StandProxyAccessOptions & { target: Target; user: string; projectId: string; standId: string; key: string; port: number; expiresAt: number; origin: string; parentOrigin: string; server: Server; sockets: Set<Duplex>; agent?: TunnelAgent; access?: { cookie: string; expiresAt: number; result: Promise<Target | null> } }
 export interface StandProxyDeps {
   /** Persistent Core signing secret; keeps stand cookie names stable across restarts. */
   secret: string
@@ -153,7 +187,8 @@ export interface StandProxyDeps {
   /**
    * Resolver for user-scoped stands (`us-<machineId>-<port>` machine stands and `ue-<hash>` external
    * URLs, Make stands library): no project, it must reject when the user may no longer use the machine
-   * or the URL no longer passes the SSRF guard. Called on every proxied request; an external target's
+   * or the URL no longer passes the SSRF guard. Machine access is cached for up to 30 seconds;
+   * external targets and WebSocket upgrades are checked on every request. An external target's
    * resolved address is the one the request connects to.
    */
   userStand?(user: string, stand: string): Promise<Target>
@@ -233,9 +268,7 @@ export class StandProxy {
     if (this.closed || lease.expiresAt <= this.now()) return deny(401)
     let target: Target = lease.target
     if (!publicArtifact) {
-      let user: string | null = null
-      try { user = req.headers.cookie ? await this.deps.session(req.headers.cookie) : null } catch {}
-      const current = user === lease.user ? await this.authorized(lease) : null
+      const current = await this.requestAccess(lease, req.headers.cookie, !!socket)
       if (!current) return deny(401)
       target = current
     }
@@ -285,14 +318,28 @@ export class StandProxy {
       const machine = target
       // The stand URL host (`localhost:<port>`) keeps host-routed servers on the right site and their absolute redirects inside the lease.
       const rootHost = route ? undefined : (machine as MachineTarget).host
-      try { tunnel = this.deps.connect(machine.machineId, machine.gatewayPort) } catch { return deny(502) }
-      const pipe = tunnel
-      lease.sockets.add(pipe); pipe.once('close', () => lease.sockets.delete(pipe))
+      const connectTunnel = (machineId: string, port: number) => {
+        const pipe = this.deps.connect(machineId, port)
+        lease.sockets.add(pipe); pipe.once('close', () => lease.sockets.delete(pipe))
+        pipe.on('data', touch)
+        return pipe
+      }
       const requestHeaders = publicArtifact ? { ...req.headers, cookie: undefined } : req.headers
-      upstream = request({ hostname: '127.0.0.1', port: machine.gatewayPort, method: req.method, path: upstreamPath, headers: standHeaders(requestHeaders, lease.key, lease.origin, machine.gatewayPort, route ? { host: route.targetHost, origin: route.origin } : rootHost ? { host: rootHost, origin: 'http://' + rootHost } : undefined), createConnection: () => pipe })
-      pipe.on('data', touch)
+      const headers = standHeaders(requestHeaders, lease.key, lease.origin, machine.gatewayPort, route ? { host: route.targetHost, origin: route.origin } : rootHost ? { host: rootHost, origin: 'http://' + rootHost } : undefined)
+      if (socket) {
+        try { tunnel = connectTunnel(machine.machineId, machine.gatewayPort) } catch { return deny(502) }
+        const pipe = tunnel
+        upstream = request({ hostname: '127.0.0.1', port: machine.gatewayPort, method: req.method, path: upstreamPath, headers, createConnection: () => pipe })
+      } else {
+        // Browser connection lifetime must not force a fresh upstream tunnel.
+        for (const name of String(headers.connection ?? '').split(',')) delete headers[name.trim().toLowerCase()]
+        delete headers.connection; delete headers['keep-alive']; delete headers.upgrade
+        lease.agent ??= new TunnelAgent(connectTunnel)
+        upstream = request({ hostname: machine.machineId, port: machine.gatewayPort, method: req.method, path: upstreamPath, headers, agent: lease.agent })
+      }
       responseHeaders = headers => {
         let result = standFrameHeaders(headers, lease.parentOrigin, lease.origin)
+        if (!socket) { delete result.connection; delete result['keep-alive'] }
         if (route) result = proxyRouteResponseHeaders(result, route, lease.origin)
         else if (rootHost) result = proxyRouteResponseHeaders(result, { path: '', target: machine, targetHost: rootHost, origin: 'http://' + rootHost, stripPrefix: false }, lease.origin)
         if (result['set-cookie']) result['set-cookie'] = standCookies(result['set-cookie'], lease.key)
@@ -300,6 +347,7 @@ export class StandProxy {
       }
     }
     const destroyTunnel = () => { tunnel?.destroy(); upstream.destroy() }
+    res?.once('close', () => { if (!res.writableFinished) upstream.destroy() })
     req.on('data', touch)
     upstream.on('error', () => { destroyTunnel(); if (res && !res.headersSent) deny(502); else { res?.destroy(); socket?.destroy() } })
     upstream.on('response', response => {
@@ -307,7 +355,7 @@ export class StandProxy {
       response.on('error', () => { res?.destroy(); socket?.destroy(); tunnel.destroy() })
       const headers = responseHeaders(response.headers)
       if (res) {
-        res.on('close', () => { response.destroy(); tunnel.destroy() })
+        res.on('close', () => { if (!response.complete) { response.destroy(); tunnel.destroy() } })
         const scriptUrl = lease.origin + INSPECTOR_SCRIPT_PATH
         const hasBody = req.method !== 'HEAD' && response.statusCode !== 204 && response.statusCode !== 304
         const inject = lease.inject === 'make-inspector' && hasBody && canInjectInspector(headers, scriptUrl)
@@ -362,6 +410,25 @@ export class StandProxy {
     if (socket) upstream.end()
     else req.pipe(upstream)
   }
+  private async requestAccess(lease: Lease, cookie: string | undefined, upgrade: boolean): Promise<Target | null> {
+    if (!cookie) return null
+    // External targets must resolve and pin DNS on every request; upgrades retain fresh checks.
+    const cacheable = !upgrade && !isExternal(lease.target)
+    if (cacheable && lease.access?.cookie === cookie && lease.access.expiresAt > this.now()) return lease.access.result
+    const entry = {
+      cookie, expiresAt: this.now() + ACCESS_CACHE_MS,
+      result: (async () => {
+        try {
+          const user = await this.deps.session(cookie)
+          return user === lease.user ? await this.authorized(lease) : null
+        } catch { return null }
+      })()
+    }
+    if (cacheable) lease.access = entry
+    const target = await entry.result
+    if (!target && lease.access === entry) lease.access = undefined
+    return target
+  }
   /** Current target of the lease for this request, or null when access was revoked or the target moved. */
   private async authorized(lease: Lease): Promise<Target | null> {
     if (!isUserStandId(lease.standId)) return await this.deps.member(lease.user, lease.projectId) ? lease.target : null
@@ -372,6 +439,8 @@ export class StandProxy {
   }
   private async remove(id: string, lease: Lease): Promise<void> {
     this.leases.delete(id)
+    lease.access = undefined
+    lease.agent?.destroy()
     for (const socket of lease.sockets) socket.destroy()
     await new Promise<void>(resolve => lease.server.close(() => resolve()))
   }

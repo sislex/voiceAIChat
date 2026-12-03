@@ -7,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import Fastify from 'fastify'
 import { AgentRegistry } from './agents/registry.js'
 import { AGENT_VERSION } from '@sislexa/agent-contracts'
-import { IDLE_MS, StandProxy, proxyPorts, registerStandProxy, standCookies, standHeaders, standFrameHeaders } from './standProxy.js'
+import { ACCESS_CACHE_MS, TUNNEL_POOL_SIZE, IDLE_MS, StandProxy, proxyPorts, registerStandProxy, standCookies, standHeaders, standFrameHeaders } from './standProxy.js'
 
 const ports = (process.env.DELIVERY_PORTS?.match(/\d+/g) ?? ['24016', '24017', '24018', '24019']).map(Number)
 const cleanup: Array<() => Promise<unknown> | unknown> = []
@@ -125,6 +125,61 @@ describe('stand proxy policy', () => {
   })
 })
 describe('stand proxy listeners', () => {
+  it('queues 500 modules within the lease pool, reuses tunnels and caches only the owner cookie', async () => {
+    const gateway = createServer((req, res) => {
+      setTimeout(() => res.end(req.url), 5)
+    })
+    await new Promise<void>(resolve => gateway.listen(ports[3], '127.0.0.1', resolve))
+    cleanup.push(() => { gateway.closeAllConnections(); return new Promise<void>(resolve => gateway.close(() => resolve())) })
+    const d = deps()
+    const tunnels: Socket[] = []
+    const tunnel = vi.fn(() => {
+      const socket = connect(ports[3]!, '127.0.0.1')
+      tunnels.push(socket)
+      return socket
+    })
+    let now = 1000
+    const proxy = new StandProxy({ ...d, connect: tunnel, now: () => now })
+    cleanup.push(() => proxy.close())
+    const lease = await proxy.access('alice', 'p', 's', '127.0.0.1')
+    d.member.mockClear()
+    const get = (path: string, cookie = 'vc_session=alice') => new Promise<number>((resolve, reject) => {
+      const req = request(lease.url + path, { agent: false, headers: { cookie, connection: 'close' } }, res => {
+        let body = ''
+        res.on('data', chunk => { body += chunk })
+        res.on('end', () => {
+          if (res.statusCode === 200) expect(body).toBe('/' + path)
+          resolve(res.statusCode!)
+        })
+        res.on('error', reject)
+      })
+      req.on('error', reject); req.end()
+    })
+    expect(await Promise.all(Array.from({ length: 500 }, (_, i) => get('module-' + i)))).toEqual(Array(500).fill(200))
+    const opened = tunnel.mock.calls.length
+    expect(opened).toBeGreaterThan(0)
+    expect(opened).toBeLessThanOrEqual(TUNNEL_POOL_SIZE)
+    expect(d.session).toHaveBeenCalledTimes(1)
+    expect(d.member).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 10; i++) expect(await get('reused-' + i)).toBe(200)
+    expect(tunnel).toHaveBeenCalledTimes(opened)
+    expect(await get('private', '')).toBe(401)
+    expect(await get('private', 'vc_session=bob')).toBe(401)
+    expect(await get('private', 'invalid')).toBe(401)
+    expect(tunnel).toHaveBeenCalledTimes(opened)
+    expect(await get('owner')).toBe(200)
+    d.member.mockResolvedValue(false)
+    now += ACCESS_CACHE_MS
+    expect(await get('revoked')).toBe(401)
+    d.member.mockResolvedValue(true)
+    expect(await get('restored')).toBe(200)
+    d.session.mockResolvedValue(null)
+    now += ACCESS_CACHE_MS
+    expect(await get('expired-session')).toBe(401)
+    await proxy.close()
+    expect(tunnels.every(socket => socket.destroyed)).toBe(true)
+  })
+
   it.each(['http', 'https'] as const)('allows the Core ancestor through %s leases without weakening explicit denial', async publicScheme => {
     const gateway = createServer((req, res) => {
       if (req.url === '/self') res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'self'")
@@ -208,10 +263,10 @@ describe('stand proxy listeners', () => {
       ['GET', '/applications/make-ui/assets%2fapp.js'],
       ['GET', '/applications/Make-ui/manifest.json']
     ]) expect((await send(method!, path!)).status).toBe(401)
-    expect(tunnel).toHaveBeenCalledTimes(3)
+    expect(tunnel).toHaveBeenCalledTimes(2)
     now = lease.expiresAt
     expect((await send('GET', '/applications/make-ui/manifest.json')).status).toBe(401)
-    expect(tunnel).toHaveBeenCalledTimes(3)
+    expect(tunnel).toHaveBeenCalledTimes(2)
   })
 
   it.each([undefined, 'make-inspector'] as const)('keeps working leases for each request hostname with injection %s', async inject => {
@@ -455,7 +510,8 @@ describe('stand proxy listeners', () => {
     }, undefined, AGENT_VERSION)
     cleanup.push(() => { registry.unregister('m'); for (const s of sockets.values()) s.destroy() })
     const d = deps(); const tunnel = vi.fn((machine: string, port: number) => registry.connectCoreTunnel(machine, port))
-    const proxy = new StandProxy({ ...d, connect: tunnel }); cleanup.push(() => proxy.close())
+    let now = 1000
+    const proxy = new StandProxy({ ...d, connect: tunnel, now: () => now }); cleanup.push(() => proxy.close())
     const lease = await proxy.access('alice', 'p', 's', '127.0.0.1', undefined, { inject })
     for (const cookie of ['', 'vc_session=bob']) {
       const response = await fetch(lease.url, { headers: { cookie, connection: 'close' } }); expect(response.status).toBe(401)
@@ -475,14 +531,18 @@ describe('stand proxy listeners', () => {
     expect(cookie).toMatch(/^sxs_[a-f0-9]+_vc_session=stand$/)
     expect(seen[0]).toMatchObject({ host: '127.0.0.1:' + ports[3], origin: 'http://127.0.0.1:' + ports[3] })
     expect(seen[0]!.cookie).toBeUndefined()
+    const reused = await fetch(lease.url, { headers: { cookie: 'vc_session=alice', connection: 'close' } })
+    expect(await reused.text()).toContain('data: last')
+    expect(tunnel).toHaveBeenCalledTimes(1)
     const ws = new WebSocket(lease.url.replace('http:', 'ws:'), { headers: { cookie: 'vc_session=alice; ' + cookie, origin: lease.url.slice(0, -1) } })
     cleanup.push(() => ws.terminate())
     await once(ws, 'open')
     const message = once(ws, 'message'); ws.send('echo'); expect((await message)[0].toString()).toBe('echo')
-    expect(seen[1]).toMatchObject({ cookie: 'vc_session=stand', origin: 'http://127.0.0.1:' + ports[3] })
+    expect(seen[2]).toMatchObject({ cookie: 'vc_session=stand', origin: 'http://127.0.0.1:' + ports[3] })
     ws.close()
     await once(ws, 'close')
     d.member.mockResolvedValue(false)
+    now += ACCESS_CACHE_MS
     expect((await fetch(lease.url, { headers: { cookie: 'vc_session=alice', connection: 'close' } })).status).toBe(401)
   })
 })

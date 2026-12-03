@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: ffe112d91 Pin release train 6223b5c7-c143-4cbe-b489-820236dd7953 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ⚠ 13 коммит(ов) в areas после проверенного SHA: dc1313fa5 feat(public): minimal uses the thin client token for models by default … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-03 | ⚠ 14 коммит(ов) в areas после проверенного SHA: 768c23c29 feat(public): minimal stands get admin/123 and user/123 on their own database … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: ffe112d91 Pin release train 6223b5c7-c143-4cbe-b489-820236dd7953 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-02 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1607. Последние:
+Всего записей: 1608. Последние:
 
+- [2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md) — stand-proxy-tunnel-pool
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md) — sisl-890-exec-memory
 - [2026-12-03-alexeys-macbook-air-2-sisl-888-kb-gaps.md](log/2026-12-03-alexeys-macbook-air-2-sisl-888-kb-gaps.md) — sisl-888-kb-gaps
@@ -76,7 +77,6 @@
 - [2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md](log/2026-12-03-alexeys-macbook-air-2-release-train-c4e49614-92b9-462b-9611-1006a47c0844.md) — release-train-c4e49614-92b9-462b-9611-1006a47c0844
 - [2026-12-03-alexeys-macbook-air-2-release-train-b2f69eef-076f-4576-b895-458fa50ea63d.md](log/2026-12-03-alexeys-macbook-air-2-release-train-b2f69eef-076f-4576-b895-458fa50ea63d.md) — release-train-b2f69eef-076f-4576-b895-458fa50ea63d
 - [2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md](log/2026-12-03-alexeys-macbook-air-2-release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1.md) — release-train-65f46bf0-8584-4e19-90fa-b06cd08838f1
-- [2026-12-03-alexeys-macbook-air-2-release-train-6223b5c7-c143-4cbe-b489-820236dd7953.md](log/2026-12-03-alexeys-macbook-air-2-release-train-6223b5c7-c143-4cbe-b489-820236dd7953.md) — release-train-6223b5c7-c143-4cbe-b489-820236dd7953
 
 ## Исторические планы
 
