@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { request as httpsRequest } from 'node:https'
-import { createServer, request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { Agent, createServer, request, type ClientRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { isIP, type LookupFunction } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { canInjectInspector, injectInspectorHtml } from './htmlInject.js'
@@ -11,6 +11,10 @@ import type { ExternalStandTarget } from './standExternal.js'
 import { canRewriteOrigin, rewritableAcceptEncoding, rewriteOriginBody, rewriteOriginHeaders, rewrittenBodyHeaders, REWRITE_MAX_BYTES } from './standRewrite.js'
 
 export const IDLE_MS = 60 * 60 * 1000
+/** Kept-alive tunnels per lease and machine port: a page with hundreds of modules reuses them instead of opening one per request. */
+export const TUNNEL_POOL_SIZE = 16
+/** How long a positive session and access check of a lease is reused before it is asked again. */
+export const ACCESS_CACHE_MS = 15_000
 export function proxyPorts(value = ''): number[] {
   if (!value.trim()) return []
   const match = /^(\d+)(?:-(\d+))?$/.exec(value.trim())
@@ -141,7 +145,7 @@ function proxyRouteResponseHeaders(headers: IncomingHttpHeaders, route: MachineP
   return result
 }
 export type StandProxyAccessOptions = { inject?: 'make-inspector' }
-type Lease = StandProxyAccessOptions & { target: Target; user: string; projectId: string; standId: string; key: string; port: number; expiresAt: number; origin: string; parentOrigin: string; server: Server; sockets: Set<Duplex> }
+type Lease = StandProxyAccessOptions & { target: Target; user: string; projectId: string; standId: string; key: string; port: number; expiresAt: number; origin: string; parentOrigin: string; server: Server; sockets: Set<Duplex>; pools?: Map<string, Agent>; access?: { cookie: string; target: Target; until: number } }
 export interface StandProxyDeps {
   /** Persistent Core signing secret; keeps stand cookie names stable across restarts. */
   secret: string
@@ -233,9 +237,7 @@ export class StandProxy {
     if (this.closed || lease.expiresAt <= this.now()) return deny(401)
     let target: Target = lease.target
     if (!publicArtifact) {
-      let user: string | null = null
-      try { user = req.headers.cookie ? await this.deps.session(req.headers.cookie) : null } catch {}
-      const current = user === lease.user ? await this.authorized(lease) : null
+      const current = await this.admitted(lease, req.headers.cookie)
       if (!current) return deny(401)
       target = current
     }
@@ -285,17 +287,26 @@ export class StandProxy {
       const machine = target
       // The stand URL host (`localhost:<port>`) keeps host-routed servers on the right site and their absolute redirects inside the lease.
       const rootHost = route ? undefined : (machine as MachineTarget).host
-      try { tunnel = this.deps.connect(machine.machineId, machine.gatewayPort) } catch { return deny(502) }
-      const pipe = tunnel
-      lease.sockets.add(pipe); pipe.once('close', () => lease.sockets.delete(pipe))
       const requestHeaders = publicArtifact ? { ...req.headers, cookie: undefined } : req.headers
-      upstream = request({ hostname: '127.0.0.1', port: machine.gatewayPort, method: req.method, path: upstreamPath, headers: standHeaders(requestHeaders, lease.key, lease.origin, machine.gatewayPort, route ? { host: route.targetHost, origin: route.origin } : rootHost ? { host: rootHost, origin: 'http://' + rootHost } : undefined), createConnection: () => pipe })
-      pipe.on('data', touch)
+      const headers = standHeaders(requestHeaders, lease.key, lease.origin, machine.gatewayPort, route ? { host: route.targetHost, origin: route.origin } : rootHost ? { host: rootHost, origin: 'http://' + rootHost } : undefined)
+      if (socket) {
+        // WebSocket upgrades hold their tunnel for the whole session: one tunnel each, never pooled.
+        try { tunnel = this.deps.connect(machine.machineId, machine.gatewayPort) } catch { return deny(502) }
+        const pipe = tunnel
+        lease.sockets.add(pipe); pipe.once('close', () => lease.sockets.delete(pipe))
+        upstream = request({ hostname: '127.0.0.1', port: machine.gatewayPort, method: req.method, path: upstreamPath, headers, createConnection: () => pipe })
+        pipe.on('data', touch)
+      } else {
+        delete headers.connection
+        upstream = request({ hostname: '127.0.0.1', port: machine.gatewayPort, method: req.method, path: upstreamPath, headers, agent: this.pool(lease, machine.machineId, machine.gatewayPort) })
+      }
       responseHeaders = headers => {
         let result = standFrameHeaders(headers, lease.parentOrigin, lease.origin)
         if (route) result = proxyRouteResponseHeaders(result, route, lease.origin)
         else if (rootHost) result = proxyRouteResponseHeaders(result, { path: '', target: machine, targetHost: rootHost, origin: 'http://' + rootHost, stripPrefix: false }, lease.origin)
         if (result['set-cookie']) result['set-cookie'] = standCookies(result['set-cookie'], lease.key)
+        // Keep-alive of the pooled tunnel is ours, not the browser connection's.
+        if (!socket) { delete result.connection; delete result['keep-alive'] }
         return result
       }
     }
@@ -307,7 +318,9 @@ export class StandProxy {
       response.on('error', () => { res?.destroy(); socket?.destroy(); tunnel.destroy() })
       const headers = responseHeaders(response.headers)
       if (res) {
-        res.on('close', () => { response.destroy(); tunnel.destroy() })
+        response.on('data', touch)
+        // A finished response leaves a pooled tunnel for the next request; only an interrupted one is torn down.
+        res.on('close', () => { if (!res.writableFinished || !response.complete) { response.destroy(); tunnel.destroy() } })
         const scriptUrl = lease.origin + INSPECTOR_SCRIPT_PATH
         const hasBody = req.method !== 'HEAD' && response.statusCode !== 204 && response.statusCode !== 304
         const inject = lease.inject === 'make-inspector' && hasBody && canInjectInspector(headers, scriptUrl)
@@ -362,6 +375,44 @@ export class StandProxy {
     if (socket) upstream.end()
     else req.pipe(upstream)
   }
+  /**
+   * Keep-alive pool of tunnels to one machine port of a lease. A tunnel is set up through the agent
+   * (several round trips to a remote machine), so reusing it is what keeps pages with many requests
+   * (Vite dev servers) from timing out; extra requests wait for a free tunnel instead of opening more.
+   */
+  private pool(lease: Lease, machineId: string, port: number): Agent {
+    const key = machineId + ':' + port
+    lease.pools ??= new Map()
+    let agent = lease.pools.get(key)
+    if (!agent) {
+      agent = new Agent({ keepAlive: true, maxSockets: TUNNEL_POOL_SIZE, maxFreeSockets: TUNNEL_POOL_SIZE, scheduling: 'lifo' })
+      ;(agent as unknown as { createConnection: (options: unknown, callback: (error: Error | null, socket?: Duplex) => void) => Duplex | undefined }).createConnection = (_options, callback) => {
+        let tunnel: Duplex
+        try { tunnel = this.deps.connect(machineId, port) } catch (error) { callback(error as Error); return undefined }
+        // http.Agent treats pooled connections as sockets; a tunnel has no TCP options to set.
+        const socketLike = tunnel as Duplex & Record<string, unknown>
+        for (const name of ['setKeepAlive', 'setNoDelay', 'setTimeout', 'ref', 'unref']) if (typeof socketLike[name] !== 'function') socketLike[name] = () => tunnel
+        lease.sockets.add(tunnel); tunnel.once('close', () => lease.sockets.delete(tunnel))
+        // Like a TCP socket without half-open: when the stand closes an idle keep-alive connection the tunnel
+        // goes away and leaves the pool instead of failing the next request written into it.
+        tunnel.once('end', () => tunnel.destroy())
+        return tunnel
+      }
+      lease.pools.set(key, agent)
+    }
+    return agent
+  }
+  /** Session and access of a lease request; a positive answer for the same cookie is reused for ACCESS_CACHE_MS. */
+  private async admitted(lease: Lease, cookie: string | undefined): Promise<Target | null> {
+    if (!cookie) return null
+    const cached = lease.access
+    if (cached && cached.cookie === cookie && cached.until > this.now()) return cached.target
+    let user: string | null = null
+    try { user = await this.deps.session(cookie) } catch {}
+    const current = user === lease.user ? await this.authorized(lease) : null
+    lease.access = current ? { cookie, target: current, until: this.now() + ACCESS_CACHE_MS } : undefined
+    return current
+  }
   /** Current target of the lease for this request, or null when access was revoked or the target moved. */
   private async authorized(lease: Lease): Promise<Target | null> {
     if (!isUserStandId(lease.standId)) return await this.deps.member(lease.user, lease.projectId) ? lease.target : null
@@ -372,6 +423,7 @@ export class StandProxy {
   }
   private async remove(id: string, lease: Lease): Promise<void> {
     this.leases.delete(id)
+    for (const agent of lease.pools?.values() ?? []) agent.destroy()
     for (const socket of lease.sockets) socket.destroy()
     await new Promise<void>(resolve => lease.server.close(() => resolve()))
   }

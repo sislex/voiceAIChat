@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-03
-checked: 694feb60c
+checked: 97f57683f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1839,6 +1839,16 @@ These requests forward no cookies, including lease-prefixed stand cookies.
 This supports credential-free manifest and SRI asset loading inside stand previews.
 Every other HTTP request and every WebSocket upgrade checks the current cookie
 session against the lease owner and rechecks project membership before opening a tunnel.
+A positive check is reused for the same cookie for `ACCESS_CACHE_MS` (15 s); refusals are not cached.
+
+Machine HTTP requests go through a keep-alive pool per lease and machine port (`http.Agent`,
+`TUNNEL_POOL_SIZE` = 16 tunnels, LIFO): a tunnel is set up through the agent with several round trips,
+which took ~3 s per request from a loaded remote Mac (RTT ~255 ms), and Vite dev stands with hundreds of
+modules hit the 15 s `CoreTunnel` connect deadline (`Tunnel connection timed out`, 502) when every request
+opened its own tunnel. Extra requests wait for a free pooled tunnel; a tunnel ended by the stand (idle
+keep-alive close) is destroyed and leaves the pool; `connection`/`keep-alive` response headers of the
+pooled upstream are not passed to the browser; an interrupted response still destroys its tunnel.
+WebSocket upgrades keep one dedicated tunnel each. Tests: `standProxyPool.test.ts`.
 
 Lease cookie keys are the first 32 hex characters of HMAC-SHA256 using Core's
 persistent session signing secret and
