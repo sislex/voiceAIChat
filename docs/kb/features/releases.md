@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 37aae936b
+updated: 2026-12-04
+checked: 784db54cf
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -71,6 +71,25 @@ repository revisions and uses installed `voicechat-deploy` for replacement while
 preserving the existing Compose override chain. A manual cutover is verified
 through runtime health and artifact metadata; it does not create a synthetic
 Release Center run in the database.
+
+## Host-side owner image verification
+
+The Core release wrapper `scripts/prod/release-manager-deploy.sh` preserves
+the selected target version and commit while sourcing production.env. It passes
+the installed release's `VC_RELEASE_EXPECTED_COMMIT` separately as
+`VC_RELEASE_PREVIOUS_COMMIT` and retains the previous checkout path.
+`owner_image_switches.py` prefers this identity, then matching deployment
+operation metadata, and uses the Core container commit only as a fallback.
+Each accepted commit must resolve in local Git; its source is logged. An unknown
+previous commit stops deployment before owner image pinning.
+
+For release-manager invocations, `deploy.sh` checks the effective Compose image
+references and local Docker image IDs of every non-Core service after `up`.
+Missing or mismatched images produce a `health_check` diagnostic and a nonzero
+launcher exit before the Core HTTP health loop. Effective configuration includes
+the intended owner switches and retained operator/environment overrides.
+See [owner image verification](../deploy.md#release-owner-image-verification)
+for source precedence and pinning details.
 
 ## Release-ветки
 

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 5a2d5a143
+updated: 2026-12-04
+checked: 784db54cf
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -93,6 +93,26 @@ at the previous commit, historical reconciliation without `composeCompleted`,
 admission of the next operation, and continued blocking after unknown completion.
 `scripts/prod/test_release_manager_profiles.py` checks that a synchronous Core
 build error returns its output and exit status without detaching the launcher.
+
+`scripts/prod/test_owner_image_switches.py` covers resolving the previous
+commit from deployment operations without querying the Core container, installed
+release metadata precedence, container fallback, and an explicit failure when
+the previous commit is unknown. Its image verification cases reject both an
+unexpected owner reference and an unexpected Docker image ID.
+`test_release_manager_profiles.py` also verifies that loading the installed
+release metadata preserves the selected target and forwards the previous commit.
+Run these focused checks with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest
+discover -s scripts/prod -p 'test_owner_image_switches.py'` and the same command
+with `test_release_manager_profiles.py`. They use fixtures, not production Docker.
+
+## Minimal stand regression checks
+
+`scripts/minimal.test.mjs` covers workspace selection, dev-branch synchronization
+without discarding local changes, lockfile installation stamps and thin-client
+model API defaults. `scripts/public-build.test.mjs` covers model API token/URL
+configuration and the generated Identity test-user setup script. These checks do
+not establish live model-provider access or a production database migration.
+The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
 
