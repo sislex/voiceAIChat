@@ -156,11 +156,11 @@ export interface StandProxyDeps {
    * resolved address is the one the request connects to.
    */
   userStand?(user: string, stand: string): Promise<Target>
-  session(cookie: string): Promise<string | null>
+  session(cookie: string, authorization?: string): Promise<string | null>
   connect(machine: string, port: number): Duplex
   /** Serves the Make inspector script on injected leases so the stand itself never has to know the route. */
-  inspectorScript?(cookie: string): Promise<{ statusCode: number; headers: Record<string, string>; body: Buffer }>
-  previewInspectorScript?(parentOrigin: string, cookie: string): Promise<{ statusCode: number; headers: Record<string, string>; body: Buffer }>
+  inspectorScript?(cookie: string, authorization?: string): Promise<{ statusCode: number; headers: Record<string, string>; body: Buffer }>
+  previewInspectorScript?(parentOrigin: string, cookie: string, authorization?: string): Promise<{ statusCode: number; headers: Record<string, string>; body: Buffer }>
   now?: () => number
 }
 const INSPECTOR_SCRIPT_PATH = '/api/make/inspector.js'
@@ -233,7 +233,7 @@ export class StandProxy {
     let target: Target = lease.target
     if (!publicArtifact) {
       let user: string | null = null
-      try { user = req.headers.cookie ? await this.deps.session(req.headers.cookie) : null } catch {}
+      try { user = await this.deps.session(req.headers.cookie ?? '', req.headers.authorization) } catch {}
       const current = user === lease.user ? await this.authorized(lease) : null
       if (!current) return deny(401)
       target = current
@@ -244,7 +244,7 @@ export class StandProxy {
     if (res && lease.inject === 'make-inspector' && this.deps.inspectorScript && (req.method === 'GET' || req.method === 'HEAD') && (req.url ?? '').split('?')[0] === INSPECTOR_SCRIPT_PATH) {
       // The injected tag points at the lease origin; answer it here instead of asking the stand, whose Core may predate the route.
       let script: { statusCode: number; headers: Record<string, string>; body: Buffer }
-      try { script = await this.deps.inspectorScript(req.headers.cookie ?? '') } catch { return deny(502) }
+      try { script = await this.deps.inspectorScript(req.headers.cookie ?? '', req.headers.authorization) } catch { return deny(502) }
       if (res.destroyed) return
       res.writeHead(script.statusCode, { ...script.headers, 'content-length': String(script.body.length) })
       res.end(req.method === 'HEAD' ? undefined : script.body)
@@ -253,7 +253,7 @@ export class StandProxy {
     if (res && lease.inject === 'make-inspector' && path === PREVIEW_INSPECTOR_SCRIPT_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
       if (!this.deps.previewInspectorScript) return deny(502)
       let script: { statusCode: number; headers: Record<string, string>; body: Buffer }
-      try { script = await this.deps.previewInspectorScript(lease.parentOrigin, req.headers.cookie ?? '') } catch { return deny(502) }
+      try { script = await this.deps.previewInspectorScript(lease.parentOrigin, req.headers.cookie ?? '', req.headers.authorization) } catch { return deny(502) }
       if (script.statusCode < 200 || script.statusCode >= 300) return deny(502)
       if (res.destroyed) return
       res.writeHead(script.statusCode, { ...script.headers, 'cache-control': 'no-store', 'content-length': String(script.body.length) })
@@ -389,7 +389,7 @@ export function registerStandProxy(app: FastifyInstance, proxy: StandProxy, sess
   app.post(REST.devStandAccess, async (req, reply) => {
     const body = z.object({ projectId: z.string().min(1), standId: z.string().min(1), port: z.number().int().min(1024).max(65535).optional() }).safeParse(req.body)
     if (!body.success) return reply.code(400).send({ error: 'invalid_stand_access' })
-    const user = req.headers.cookie ? await session(req.headers.cookie) : null
+    const user = await session(req.headers.cookie ?? '', req.headers.authorization)
     if (!user) return reply.code(401).send({ error: 'unauthorized' })
     try { return await proxy.access(user, body.data.projectId, body.data.standId, req.headers.host ?? '', body.data.port) }
     catch (error) { const e = error as Error & { statusCode?: number }; return reply.code(e.statusCode ?? 502).send({ error: e.message }) }

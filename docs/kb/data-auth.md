@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-03
+checked: 533f8e70
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -36,6 +36,20 @@ areas:
 ## File storage metadata and quotas
 
 ### Identity OAuth mode
+
+Stand lease authentication (`apps/server/src/standProxy.ts` and
+`standSession` in `server.ts`) accepts an explicit Authorization header
+through the same Identity session authenticator. Bearer verification uses a
+mutation-method check because leases include writes and WS upgrades, so
+read-only API tokens are rejected. Cookie authentication keeps its existing
+GET check; an explicit invalid Bearer never falls back to the cookie.
+HTTP/WS forwarding still requires the authenticated user to equal the lease
+owner and rechecks membership or the user-stand target on every request.
+The access endpoint and both Make inspector script loaders also forward
+Bearer. Stand upstreams never receive Core Authorization: `standHeaders`
+strips it and forwards only the matching namespaced stand cookies and CSRF.
+Public application artifact handling on live machine leases is unchanged.
+
 
 Core checks explicit Bearer credentials through the existing Identity authentication
 port before consulting auth-client browser sessions. This preserves API session

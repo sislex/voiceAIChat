@@ -42,6 +42,22 @@ describe('Core API token integration with Identity', () => {
     expect(denied.statusCode).toBe(403)
   })
 
+  it('accepts full API and session Bearer credentials at the stand access boundary', async () => {
+    const full = await createToken()
+    const read = await createToken('read')
+    const request = { method: 'POST' as const, url: REST.devStandAccess, payload: { projectId: 'missing', standId: 'missing' } }
+    // A valid credential reaches the project authorization check; invalid credentials do not.
+    for (const token of [full.token, harness.token]) {
+      const accepted = await harness.app.inject({ ...request, headers: bearer(token) })
+      expect(accepted.statusCode).toBe(403)
+      expect(accepted.json()).toMatchObject({ error: 'project_access_denied' })
+    }
+    const denied = await harness.app.inject({ ...request, headers: bearer(read.token) })
+    expect(denied.statusCode).toBe(403)
+    expect(denied.json()).toMatchObject({ error: 'read_only_token' })
+    expect((await harness.app.inject({ ...request, headers: bearer('invalid') })).statusCode).toBe(401)
+  })
+
   it('forbids API tokens from creating more tokens', async () => {
     const { token } = await createToken()
     const response = await harness.app.inject({

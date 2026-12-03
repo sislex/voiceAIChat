@@ -125,6 +125,62 @@ describe('stand proxy policy', () => {
   })
 })
 describe('stand proxy listeners', () => {
+  it('authenticates Bearer leases and upgrades without leaking Core credentials to the stand', async () => {
+    const seen: Array<{ url?: string; authorization?: string; cookie?: string }> = []
+    const gateway = createServer((req, res) => {
+      seen.push({ url: req.url, authorization: req.headers.authorization, cookie: req.headers.cookie })
+      res.setHeader('set-cookie', 'vc_session=stand; Path=/; HttpOnly')
+      res.end('stand')
+    })
+    await new Promise<void>(resolve => gateway.listen(ports[3], '127.0.0.1', resolve))
+    cleanup.push(() => { gateway.closeAllConnections(); return new Promise<void>(resolve => gateway.close(() => resolve())) })
+    const wss = new WebSocketServer({ noServer: true })
+    cleanup.push(() => wss.close())
+    gateway.on('upgrade', (req, socket, head) => {
+      seen.push({ url: req.url, authorization: req.headers.authorization, cookie: req.headers.cookie })
+      wss.handleUpgrade(req, socket, head, ws => ws.on('message', data => ws.send(data)))
+    })
+    const d = deps()
+    const session = vi.fn(async (cookie: string, authorization?: string) =>
+      authorization ? authorization === 'Bearer alice-token' ? 'alice' : authorization === 'Bearer bob-token' ? 'bob' : null : d.session(cookie))
+    const inspectorScript = vi.fn(async () => ({ statusCode: 200, headers: {}, body: Buffer.from('inspector') }))
+    const proxy = new StandProxy({ ...d, session, inspectorScript, connect: () => connect(ports[3]!, '127.0.0.1') })
+    cleanup.push(() => proxy.close())
+    const app = Fastify()
+    registerStandProxy(app, proxy, session)
+    cleanup.push(() => app.close())
+    const access = await app.inject({ method: 'POST', url: '/api/dev-stand-access',
+      headers: { authorization: 'Bearer alice-token' }, payload: { projectId: 'p', standId: 's' } })
+    expect(access.statusCode).toBe(200)
+    const lease = access.json<{ url: string }>()
+    for (const authorization of ['Bearer bob-token', 'Bearer invalid']) {
+      const denied = await fetch(lease.url, { headers: { authorization, cookie: 'vc_session=alice', connection: 'close' } })
+      expect(denied.status).toBe(401)
+      const ws = new WebSocket(lease.url.replace('http:', 'ws:'), { headers: { authorization } })
+      const status = await new Promise<number>(resolve => {
+        ws.on('error', () => {})
+        ws.on('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode!); ws.terminate() })
+      })
+      expect(status).toBe(401)
+    }
+    const response = await fetch(lease.url, { headers: { authorization: 'Bearer alice-token', connection: 'close' } })
+    expect(response.status).toBe(200)
+    const cookie = response.headers.get('set-cookie')!.split(';')[0]!
+    expect(seen.at(-1)).toMatchObject({ authorization: undefined, cookie: undefined })
+    const ws = new WebSocket(lease.url.replace('http:', 'ws:') + 'socket', { headers: { authorization: 'Bearer alice-token', cookie } })
+    await once(ws, 'open')
+    expect(seen.at(-1)).toEqual({ url: '/socket', authorization: undefined, cookie: 'vc_session=stand' })
+    const echoed = once(ws, 'message'); ws.send('hello')
+    expect((await echoed)[0].toString()).toBe('hello')
+    ws.close(); await once(ws, 'close')
+    await proxy.release('alice', 's')
+    const withInspector = await proxy.access('alice', 'p', 's', '127.0.0.1', undefined, { inject: 'make-inspector' })
+    expect((await fetch(withInspector.url + 'api/make/inspector.js', { headers: { authorization: 'Bearer alice-token', connection: 'close' } })).status).toBe(200)
+    expect(inspectorScript).toHaveBeenCalledWith('', 'Bearer alice-token')
+    d.member.mockResolvedValue(false)
+    expect((await fetch(withInspector.url, { headers: { authorization: 'Bearer alice-token', connection: 'close' } })).status).toBe(401)
+  })
+
   it.each(['http', 'https'] as const)('allows the Core ancestor through %s leases without weakening explicit denial', async publicScheme => {
     const gateway = createServer((req, res) => {
       if (req.url === '/self') res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'self'")
@@ -321,7 +377,7 @@ describe('stand proxy listeners', () => {
     expect(executor.body.toString()).toBe('window.parentOrigin=' + JSON.stringify(publicScheme + '://127.0.0.1:25273'))
     expect(executor.headers['cache-control']).toBe('no-store')
     expect(executor.headers['content-type']).toBe('text/javascript')
-    expect(previewInspectorScript).toHaveBeenCalledWith(publicScheme + '://127.0.0.1:25273', 'vc_session=alice')
+    expect(previewInspectorScript).toHaveBeenCalledWith(publicScheme + '://127.0.0.1:25273', 'vc_session=alice', undefined)
     expect((await read(ordinary.url, '/__sislexa/preview-inspector.js')).body.toString()).toBe(html)
     expect(previewInspectorScript).toHaveBeenCalledTimes(1)
     const plain = await read(ordinary.url, '/api/make/inspector.js')

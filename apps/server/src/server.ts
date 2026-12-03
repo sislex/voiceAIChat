@@ -739,8 +739,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     ...(opts.agentRegistry ? { registry: opts.agentRegistry } : {})
   })
   const agentRegistry: MachinesService = remoteMachines ?? machinesModule!.machines
-  const standSession = async (cookie: string) => {
-    const verdict = await sessionAuthenticate({ method: 'GET', url: '/api/dev-stand-access', headers: { cookie } })
+  const standSession = async (cookie: string, authorization?: string) => {
+    // Lease access includes writes and upgrades; read-only API tokens cannot acquire it.
+    const verdict = await sessionAuthenticate({ method: authorization ? 'POST' : 'GET', url: '/api/dev-stand-access', headers: authorization ? { authorization } : { cookie } })
     return verdict.ok && !verdict.user.mustChangePassword ? verdict.user.name : null
   }
   const commandGate = machinesModule?.commandGate ?? createDbCommandGate(db)
@@ -761,13 +762,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     publicScheme: opts.config.standProxyPublicScheme,
     session: standSession, member: (user, project) => db.projects.isProjectMember(user, project),
     connect: (machine, port) => agentRegistry.connectCoreTunnel(machine, port),
-    inspectorScript: async cookie => {
-      const reply = await app.inject({ method: 'GET', url: '/api/make/inspector.js', headers: cookie ? { cookie } : {} })
+    inspectorScript: async (cookie, authorization) => {
+      const reply = await app.inject({ method: 'GET', url: '/api/make/inspector.js', headers: authorization ? { authorization } : { cookie } })
       const header = (name: string, fallback: string) => { const value = reply.headers[name]; return typeof value === 'string' ? value : Array.isArray(value) ? value[0] ?? fallback : fallback }
       return { statusCode: reply.statusCode, headers: { 'content-type': header('content-type', 'application/javascript; charset=utf-8'), 'cache-control': header('cache-control', 'no-store') }, body: Buffer.from(reply.rawPayload) }
     },
-    previewInspectorScript: async (parentOrigin, cookie) => {
-      const reply = await app.inject({ method: 'GET', url: '/api/preview/inspector.js?parentOrigin=' + encodeURIComponent(parentOrigin), headers: { cookie } })
+    previewInspectorScript: async (parentOrigin, cookie, authorization) => {
+      const reply = await app.inject({ method: 'GET', url: '/api/preview/inspector.js?parentOrigin=' + encodeURIComponent(parentOrigin), headers: authorization ? { authorization } : { cookie } })
       return { statusCode: reply.statusCode, headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }, body: Buffer.from(reply.rawPayload) }
     },
     stand: (user, project, stand) => ProjectPreviews.agentOf(stand) ? projectPreviews.target(user, project, stand) : kanbanStand(user, project, stand),
