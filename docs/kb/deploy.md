@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-04
-checked: 13d25c51a
+checked: 61d75a761
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -41,6 +41,9 @@ areas:
   - Caddyfile
   - .dockerignore
   - scripts/prod/deploy.sh
+  - scripts/prod/release-manager-deploy.sh
+  - scripts/prod/owner_image_switches.py
+  - scripts/prod/local_image_pins.py
   - scripts/prod/rebuild-when-idle.sh
   - scripts/prod/install.sh
   - scripts/affected-check.test.mjs
@@ -53,22 +56,27 @@ areas:
 
 ## Release owner image verification
 
-`scripts/prod/owner_image_switches.py` resolves the previous release from
-`VC_RELEASE_PREVIOUS_COMMIT` (the installed production.env
-`VC_RELEASE_EXPECTED_COMMIT`, preserved by release-manager-deploy.sh), then
-deploy-operations records for the selected target (`previousCommit`) or the
-successful operation for the installed checkout (`observedCommit`). Every
-candidate must resolve to a local Git commit; the Core container's
-`VC_RELEASE_COMMIT` is only a fallback. The selected source is logged to stderr.
-Unknown previous identity stops deployment with an explicit warning before
-owner image pinning, rather than reporting no changed images.
+`scripts/prod/release-manager-deploy.sh` preserves the selected target commit and
+version before sourcing `production.env`, then exports the installed release's
+former `VC_RELEASE_EXPECTED_COMMIT` as `VC_RELEASE_PREVIOUS_COMMIT` and its
+checkout as `VC_RELEASE_PREVIOUS_REPO`. `owner_image_switches.py` tries that
+installed identity first. It then searches newest-first through deploy-operation
+records: `previousCommit` for the operation whose requested commit is the selected
+target, or `observedCommit` from a succeeded operation for the installed checkout.
+Every candidate must resolve to a local Git commit. The running Core container's
+`VC_RELEASE_COMMIT` is only the final fallback, and the accepted source is logged
+to stderr. Unknown previous identity stops deployment with an explicit warning
+before owner image pinning rather than reporting `release-moved images: none`.
 
-After Compose up, release-manager deployments run local_image_pins.py --verify
-against the effective Compose configuration. Every non-Core running image
-reference and Docker image ID must match its expected local image; mismatch or
-missing containers fail deployment with a health_check diagnostic. Effective
-pins preserve independently deployed services and operator overrides while
-release-moved immutable owner images use the new release references.
+After Compose `up`, release-manager deployments run `local_image_pins.py
+--verify` against the effective Compose configuration before the Core HTTP health
+loop. Success requires every non-Core container's configured image reference to
+equal the effective Compose reference and its running Docker image ID to equal
+the local ID currently addressed by that reference. A missing container, changed
+local tag, stale reference, or stale ID fails deployment with a `health_check`
+diagnostic. Effective pins preserve independently deployed services and operator
+overrides while release-moved immutable owner images use the new release
+references.
 
 ## Make window recovery rollout
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-04
-checked: 784db54cf
+checked: 61d75a761
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -95,10 +95,11 @@ admission of the next operation, and continued blocking after unknown completion
 build error returns its output and exit status without detaching the launcher.
 
 `scripts/prod/test_owner_image_switches.py` covers resolving the previous
-commit from deployment operations without querying the Core container, installed
-release metadata precedence, container fallback, and an explicit failure when
-the previous commit is unknown. Its image verification cases reject both an
-unexpected owner reference and an unexpected Docker image ID.
+commit from a target operation's `previousCommit` without querying the Core
+container, installed release metadata precedence, container fallback, and an
+explicit failure when the previous commit is unknown. Its image verification
+cases accept matching reference and ID, then reject both an unexpected owner
+reference and an unexpected Docker image ID.
 `test_release_manager_profiles.py` also verifies that loading the installed
 release metadata preserves the selected target and forwards the previous commit.
 Run these focused checks with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest

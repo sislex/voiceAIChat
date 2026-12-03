@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-04
-checked: 784db54cf
+checked: 61d75a761
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -18,6 +18,9 @@ areas:
   - apps/server/src/kanbanBridge
   - scripts/affected-check.mjs
   - scripts/prod/deploy.sh
+  - scripts/prod/release-manager-deploy.sh
+  - scripts/prod/owner_image_switches.py
+  - scripts/prod/local_image_pins.py
   - Dockerfile
   - docker-compose.yml
   - apps/server/src/makeBridge/remote.ts

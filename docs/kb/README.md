@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1613. Последние:
+Всего записей: 1614. Последние:
 
 - [2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md](log/2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md) — window-runner-1-2-6
 - [2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md](log/2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md) — release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb
 - [2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md](log/2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md) — owner-image-previous-commit
+- [2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit-verification.md](log/2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit-verification.md) — owner-image-previous-commit-verification
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md) — stand-proxy-tunnel-pool
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-pool-retry.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-pool-retry.md) — stand-proxy-pool-retry
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
 - [2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-exec-memory.md) — sisl-890-exec-memory
 - [2026-12-03-alexeys-macbook-air-2-sisl-888-kb-gaps.md](log/2026-12-03-alexeys-macbook-air-2-sisl-888-kb-gaps.md) — sisl-888-kb-gaps
 - [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup.md) — release-train-workspace-cleanup
-- [2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md](log/2026-12-03-alexeys-macbook-air-2-release-train-workspace-cleanup-merge-review.md) — release-train-workspace-cleanup-merge-review
 
 ## Исторические планы
 
