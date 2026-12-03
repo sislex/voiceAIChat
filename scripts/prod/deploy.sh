@@ -523,6 +523,13 @@ else
   exit "$code"
 fi
 
+if [[ ${VC_RELEASE_VERSION_SOURCE:-} == release-manager ]]; then
+  if ! app_compose config --format json | python3 "$REPO/scripts/prod/local_image_pins.py" --verify; then
+    log 'health_check: owner images do not match effective release Compose'
+    exit 1
+  fi
+fi
+
 log 'ждём /api/health'
 for ((i = 1; i <= HEALTH_TRIES; i++)); do
   if curl -fsS -m 5 "$HEALTH_URL" >/dev/null 2>&1 &&

@@ -68,6 +68,17 @@ def current_image(name):
     return reference, image_id
 
 
+def verify_owner_images(services, running_image=current_image, local_image=pulled_image):
+    """Check effective release Compose pins, including intentional operator overrides."""
+    for name, service in sorted(services.items()):
+        if name == "voicechat":
+            continue
+        expected = service.get("image")
+        reference, image_id = running_image(name)
+        if not expected or reference != expected or image_id != local_image(expected):
+            raise ValueError(f"health_check: owner image mismatch for {name}: expected {expected}, running {reference}")
+
+
 if __name__ == "__main__":
     try:
         switches = {}
@@ -75,7 +86,10 @@ if __name__ == "__main__":
             with open(sys.argv[sys.argv.index("--switches") + 1], encoding="utf-8") as handle:
                 switches = json.load(handle)
         config = json.load(sys.stdin)
-        sys.stdout.write(render_local_image_pins(config["services"], current_image, switches, pulled_image))
+        if "--verify" in sys.argv:
+            verify_owner_images(config["services"])
+        else:
+            sys.stdout.write(render_local_image_pins(config["services"], current_image, switches, pulled_image))
     except (KeyError, ValueError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         raise SystemExit(1) from None

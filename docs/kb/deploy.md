@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-04
-checked: 5f2da22e
+checked: 13d25c51a
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -50,6 +50,25 @@ areas:
   - apps/server/src/routes/admin.ts
   - packages/shared/src/kb.ts
 ---
+
+## Release owner image verification
+
+`scripts/prod/owner_image_switches.py` resolves the previous release from
+`VC_RELEASE_PREVIOUS_COMMIT` (the installed production.env
+`VC_RELEASE_EXPECTED_COMMIT`, preserved by release-manager-deploy.sh), then
+deploy-operations records for the selected target (`previousCommit`) or the
+successful operation for the installed checkout (`observedCommit`). Every
+candidate must resolve to a local Git commit; the Core container's
+`VC_RELEASE_COMMIT` is only a fallback. The selected source is logged to stderr.
+Unknown previous identity stops deployment with an explicit warning before
+owner image pinning, rather than reporting no changed images.
+
+After Compose up, release-manager deployments run local_image_pins.py --verify
+against the effective Compose configuration. Every non-Core running image
+reference and Docker image ID must match its expected local image; mismatch or
+missing containers fail deployment with a health_check diagnostic. Effective
+pins preserve independently deployed services and operator overrides while
+release-moved immutable owner images use the new release references.
 
 ## Make window recovery rollout
 
