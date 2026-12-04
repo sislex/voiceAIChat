@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-04 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 441641fa chore(ui): pin Core UI 1.5.72 |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 441641faf chore(ui): pin Core UI 1.5.72 |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-04 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 441641fa chore(ui): pin Core UI 1.5.72 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 441641faf chore(ui): pin Core UI 1.5.72 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-04 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-04 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-04 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-04 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 441641fa chore(ui): pin Core UI 1.5.72 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-04 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 441641faf chore(ui): pin Core UI 1.5.72 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-04 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-04 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
