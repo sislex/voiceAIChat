@@ -958,13 +958,21 @@ describe('REST: conversations/messages/settings', () => {
     expect(res.body).toContain('/api/agents/script')
   })
 
-  it('установщик Windows: GET /api/agents/install-windows.ps1 публичен и отдаёт PowerShell', async () => {
+  it('установщик Windows: GET /api/agents/install-windows.ps1 публичен и отдаёт PowerShell-обёртку', async () => {
     // Без токена — команду запускают на машине до какого-либо логина.
     const res = await app.inject({ method: 'GET', url: '/api/agents/install-windows.ps1' })
     expect(res.statusCode).toBe(200)
     expect(res.headers['content-type']).toContain('powershell')
+    expect(res.body).toContain('/api/agents/install-windows.cmd')
+  })
+
+  it('установщик Windows: GET /api/agents/install-windows.cmd публичен и не требует PowerShell', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/agents/install-windows.cmd' })
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toContain('text/plain')
     expect(res.body).toContain('/api/agents/script')
     expect(res.body).toContain('nodejs.org')
+    expect(res.body).toContain('\r\n')
   })
 
   // @testCase TC-1
