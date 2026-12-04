@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-02
-checked: e12a4c121
+updated: 2026-12-04
+checked: 2a301bebb
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -99,8 +99,12 @@ through the same Identity session authenticator. Bearer verification uses a
 mutation-method check because leases include writes and WS upgrades, so
 read-only API tokens are rejected. Cookie authentication keeps its existing
 GET check; an explicit invalid Bearer never falls back to the cookie.
-HTTP/WS forwarding still requires the authenticated user to equal the lease
-owner and rechecks membership or the user-stand target on every request.
+HTTP/WS admission requires the authenticated user to equal the lease owner.
+A successful result, including project membership or the unchanged user-stand
+target, is reused for 15 seconds only for the exact Cookie/Authorization pair;
+a different credential or an expired cache triggers verification again. Refusals
+are not cached. This bounds how quickly revocation affects an already admitted
+credential; it is not an uncached membership lookup on every request.
 The access endpoint and both Make inspector script loaders also forward
 Bearer. Stand upstreams never receive Core Authorization: `standHeaders`
 strips it and forwards only the matching namespaced stand cookies and CSRF.

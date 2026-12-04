@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-02
-checked: e12a4c121
+updated: 2026-12-04
+checked: 2a301bebb
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - apps/server/src/browserUi
@@ -104,6 +104,24 @@ Core принимает настройку `chatFilesBackend: machine | storage`
 `machine`) и возвращает `UploadInfo.storage` при загрузке через включённый сервис.
 Это серверный контракт; элементы выбора backend и отображение вложений принадлежат
 UI owner. Изменение FS-2 не обновляет закреплённый UI-артефакт.
+
+## Thin-client stand preview without a Core cookie
+
+Core's `apps/server/src/standProxy.ts` accepts server-held full API/session
+Bearer credentials for protected lease HTTP requests and WebSocket upgrades.
+The access response remains `{url, expiresAt}` and does not embed credentials.
+Opening that URL directly in an iframe without a Core cookie or Authorization
+still returns 401; the Core change alone does not give the browser a session.
+A backend can supply Authorization on the browser's behalf; Core consumes it
+before forwarding to the stand. Preserve the lease's `sxs_<leaseKey>_` cookies
+and stand CSRF flow described in [standProxy](server-internals.md#dev-stand-access-proxy).
+
+The thin-client implementation is owned by Core UI. This Core checkout contains
+neither `apps/thin-client` nor its `server.test.mjs`; local URL rewriting in JSON
+or WS, local listener ports and Docker port publication cannot be verified here.
+Likewise, `App.tsx`, `runtime.logout` and configured-token versus captured-session
+logout handling belong to the owner's `shell-and-routes` topic. This Core patch
+changes no logout route and does not establish those client behaviors.
 
 ## Core UI owner and consumer boundary
 

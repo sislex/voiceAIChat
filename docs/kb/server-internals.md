@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 866b6fa4c
+updated: 2026-12-04
+checked: 2a301bebb
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1807,6 +1807,14 @@ metadata, and exercise the Make push → delivery → sync flow on a real stand.
 
 ## Dev stand access proxy
 
+The implementation of **standProxy** is `apps/server/src/standProxy.ts`
+(`StandProxy`, `forward`, `admitted`, `standHeaders`, `standCookies`); assembly
+and Identity authentication are in `apps/server/src/server.ts`. Regression
+coverage is in `standProxy.test.ts`, `standProxyPool.test.ts` and
+`routes/rest.apiTokens.test.ts`. Before SCU-64, protected lease admission and
+its access handler accepted only the Core cookie, explaining a 401 for a
+thin-client iframe whose credentials lived on its backend.
+
 `standProxy.ts` registers `POST /api/dev-stand-access {projectId, standId}`
 outside Kanban's `/api/projects` proxy. It accepts a Core session cookie or
 `Authorization: Bearer` with a full-access API token or session, and requires
@@ -1846,7 +1854,12 @@ stand. An explicit invalid Bearer does not fall back to a cookie. The credential
 is consumed by Core and stripped before forwarding to the stand; the existing
 `sxs_<leaseKey>_` stand cookie namespace remains independent.
 A positive check is reused for the same cookie and Authorization header for
-`ACCESS_CACHE_MS` (15 s); refusals are not cached.
+`ACCESS_CACHE_MS` (15 s); refusals are not cached. Membership and user-stand
+target lookup occur on cache misses, not on every admitted request. User-stand
+leases validate the current target through `userStand` and `sameTarget` instead
+of the project membership branch. Inspector loaders receive both arguments, but
+`server.ts` passes Authorization alone to `app.inject` when it is present;
+otherwise it passes the cookie.
 
 Machine HTTP requests go through a keep-alive pool per lease and machine port (`http.Agent`,
 `TUNNEL_POOL_SIZE` = 16 tunnels, LIFO): a tunnel is set up through the agent with several round trips,
@@ -1873,7 +1886,10 @@ secret changes the prefix. Core passes its existing session secret to
 
 Only cookies beginning with that lease's `sxs_<leaseKey>_` prefix pass
 upstream, with the prefix removed. Response Set-Cookie names receive the prefix
-and Domain attributes are removed. Core authorization and internal forwarding
+and Domain attributes are removed. If a request contains `x-vc-csrf`,
+`standHeaders` replaces its value with the matching stand's unprefixed
+`__Secure-vc_csrf` or `vc_csrf` cookie value. Without that stand cookie it does
+not forward the Core CSRF header. Core authorization and internal forwarding
 headers are stripped. Host becomes `127.0.0.1:<gatewayPort>`; an Origin equal
 to the leased proxy origin becomes the gateway origin, while foreign origins
 remain unchanged. SSE responses stream without buffering and WebSocket upgrades

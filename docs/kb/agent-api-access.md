@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-02
-checked: e12a4c121
+updated: 2026-12-04
+checked: 2a301bebb
 title: External agent access through API tokens
 areas:
   - packages/shared/src/protocol.ts
@@ -67,7 +67,8 @@ API tokens (403); use an ordinary authenticated session for management.
 
 Stand leases also accept `Authorization: Bearer <token>` on HTTP requests and
 WebSocket upgrades, using full-access API tokens or session credentials. The
-lease owner and project membership are checked for every protected request.
+lease owner and project membership (or current user-stand target) gate protected
+requests, with a 15-second positive cache for the exact Cookie/Authorization pair.
 Read-only API tokens cannot access an interactive stand, including its GETs.
 Core strips Authorization before opening the stand tunnel and preserves isolated
 `sxs_<leaseKey>_` cookies. See [stand access](server-internals.md#dev-stand-access-proxy).

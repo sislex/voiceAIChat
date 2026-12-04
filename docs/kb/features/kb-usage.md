@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 393984a3
+updated: 2026-12-04
+checked: 2a301bebb
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -90,7 +90,10 @@ Per-conversation `mcp-kb-search`, `mcp-kb-document` and `mcp-kb-topics`
 disables are passed by `turns.ts` as `KbToolEntry.disabledTools`.
 `packages/knowledge/src/mcp.ts` rejects a disabled call before opening a usage
 record or reading knowledge. Required-context inheritance is applied before
-building this list.
+building this list. Each handler checks its own disable flag before calling
+`open(...)` and then the knowledge service, so an attempted disabled call adds
+neither a usage record nor an empty-search gap. This is separate from the removed
+Core `db/repos/kbHit.ts` calculation described below.
 
 Automatic context uses lexical-only retrieval in `packages/knowledge/src/autoContext.ts`;
 explicit tool search can still invoke the reranker. Usage accounting remains tied
