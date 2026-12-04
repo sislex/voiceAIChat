@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-04 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-04 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 441641fa chore(ui): pin Core UI 1.5.72 |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-04 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 4c9d0fa51 feat(public): minimal Sislexa in one command on macOS, Linux and Windows … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 441641fa chore(ui): pin Core UI 1.5.72 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-04 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-04 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-04 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 294dc805d Pin release train 0453fe27-37c4-41ef-9304-d28d25faed0a |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-04 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 441641fa chore(ui): pin Core UI 1.5.72 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-04 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-04 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1618. Последние:
+Всего записей: 1619. Последние:
 
 - [2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md](log/2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md) — window-runner-1-2-6
 - [2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md](log/2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md) — stand-bearer-merge-review
 - [2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md](log/2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md) — release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb
 - [2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md) — release-train-0453fe27-37c4-41ef-9304-d28d25faed0a
+- [2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md) — release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346
 - [2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md](log/2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md) — owner-image-previous-commit
 - [2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit-verification.md](log/2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit-verification.md) — owner-image-previous-commit-verification
 - [2026-12-03-alexeys-macbook-air-2-thin-stand-bearer.md](log/2026-12-03-alexeys-macbook-air-2-thin-stand-bearer.md) — thin-stand-bearer
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-tunnel-pool.md) — stand-proxy-tunnel-pool
 - [2026-12-03-alexeys-macbook-air-2-stand-proxy-pool-retry.md](log/2026-12-03-alexeys-macbook-air-2-stand-proxy-pool-retry.md) — stand-proxy-pool-retry
-- [2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md](log/2026-12-03-alexeys-macbook-air-2-sisl-890-kb-reconciliation.md) — sisl-890-kb-reconciliation
 
 ## Исторические планы
 
