@@ -1,7 +1,7 @@
 ---
 title: Локальная AI-ретушь изображений
-updated: 2026-12-03
-checked: 393984a3
+updated: 2026-12-02
+checked: e12a4c121
 areas:
   - packages/shared/src/types.ts
   - packages/shared/src/ipc.ts

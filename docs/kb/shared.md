@@ -1,12 +1,35 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-01
+checked: bcf33d616
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Browser window preparation types
+
+`browserWindow.ts`, exported by `index.ts`, defines `BrowserWindowPreparing`, `BrowserWindowStatus`, `BrowserWindowStatusResponse` and `BrowserWindowStatusFrame`. Preparing phases are download/dependencies/browser/starting; terminal states are ready/error. The GET response additionally permits idle. `protocol.ts` owns `REST.browserWindowStatus` and the server-frame registration. See [the transport contract](protocol.md#browser-window-preparation).
+
+## Public model API prefix
+
+`llm.ts` adds optional `LlmRequest.systemPrompt` and
+`LlmRunnerHealth.capabilities.systemPrompt`. The HTTP boundary validates the
+instruction string at 100,000 UTF-16 code units; the frame union stays unchanged.
+`types.ts` adds optional `TurnMeta.stopped` and `costPending` to distinguish
+a user Stop from final settled usage. See [model transport](protocol.md#model-runner-api).
+
+`protocol.ts` exports `MODEL_RUNNER_API_PREFIX` for Core's user-authenticated
+runner subset. The existing `llm.ts` declares Core's runner wire types and parser;
+the new prefix does not alter their frame shapes. See
+[public transport](protocol.md#model-runner-api).
+
+Current context contracts include `ConversationAssistantMode`,
+`requiredContextItems`, configurable snapshot items and the `required` lock
+reason. `contextGating.ts` applies Required inheritance before tool exclusions;
+Chat mode omits workspace context. Message branch operations use
+`REST.messageBranch`; branch metadata accompanies projected messages.
 
 `packages/shared` defines Core contracts and pure logic consumed by the server and clients. It declares explicit owner-contract dependencies in `package.json` and exports TypeScript through `src/index.ts`. Its own logic does not access DOM, network, filesystem or processes. Changes to Core public behavior start here and are implemented on both sides of the transport; extracted protocols remain owned by their published packages.
 

@@ -38,6 +38,22 @@ https://{$VC_PUBLIC_HOST} {
 	handle /internal/* {
 		respond 404
 	}
+	# A stand window may open on the user's own machine: Core decides and otherwise forwards
+	# the request to Playwright Reader (see makeBridge/machineWindowRunner.ts).
+	@browser_start path_regexp browser_start ^/api/browser/[^/]+/start$
+	handle @browser_start {
+		reverse_proxy voicechat:8787
+	}
+	handle /api/browser/window-status {
+		reverse_proxy voicechat:8787
+	}
+	@browser_stop {
+		method DELETE
+		path_regexp browser_stop ^/api/browser/[^/]+$
+	}
+	handle @browser_stop {
+		reverse_proxy voicechat:8787
+	}
 	@playwright_reader path /api/browser /api/browser/*
 	handle @playwright_reader {
 		reverse_proxy {$VC_CADDY_PLAYWRIGHT_READER_UPSTREAM:playwright-reader:8797}
@@ -96,6 +112,22 @@ https://caddy {
 	handle /internal/* {
 		respond 404
 	}
+	# A stand window may open on the user's own machine: Core decides and otherwise forwards
+	# the request to Playwright Reader (see makeBridge/machineWindowRunner.ts).
+	@browser_start path_regexp browser_start ^/api/browser/[^/]+/start$
+	handle @browser_start {
+		reverse_proxy voicechat:8787
+	}
+	handle /api/browser/window-status {
+		reverse_proxy voicechat:8787
+	}
+	@browser_stop {
+		method DELETE
+		path_regexp browser_stop ^/api/browser/[^/]+$
+	}
+	handle @browser_stop {
+		reverse_proxy voicechat:8787
+	}
 	@playwright_reader path /api/browser /api/browser/*
 	handle @playwright_reader {
 		reverse_proxy {$VC_CADDY_PLAYWRIGHT_READER_UPSTREAM:playwright-reader:8797}
@@ -117,4 +149,19 @@ https://caddy {
 https://{$VC_PUBLIC_HOST}:8790, https://{$VC_PUBLIC_HOST}:8791, https://{$VC_PUBLIC_HOST}:8792, https://{$VC_PUBLIC_HOST}:8793, https://{$VC_PUBLIC_HOST}:8794 {
 	tls internal
 	reverse_proxy voicechat:{http.request.port}
+}
+
+# File storage application (deploy/compose.storage.yml): its own origin so the service can set cookies
+# and signed links; Core opens it through the application entry. Inert while the service is absent.
+https://{$VC_PUBLIC_HOST}:8799 {
+	tls internal
+	reverse_proxy {$VC_CADDY_STORAGE_UPSTREAM:storage:8799}
+}
+
+# Blob node of the file storage (deploy/compose.storage.yml): Core installations on other hosts (dev
+# stands) stream file parts to it. The node answers 401 to every request without its bearer token
+# (constant-time comparison, fail closed). Inert while the node is absent.
+https://{$VC_PUBLIC_HOST}:8795 {
+	tls internal
+	reverse_proxy {$VC_CADDY_STORAGE_NODE_UPSTREAM:storage-node:8795}
 }

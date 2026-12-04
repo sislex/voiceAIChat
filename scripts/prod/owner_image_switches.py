@@ -59,24 +59,53 @@ def compose_files(root):
     return [path for path in files if os.path.isfile(os.path.join(root, path))]
 
 
+def resolve_commit(value, source):
+    if not isinstance(value, str) or not COMMIT.fullmatch(value):
+        return None
+    resolved = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{value}^{{commit}}"], capture_output=True, text=True)
+    if resolved.returncode == 0 and resolved.stdout.strip():
+        commit = resolved.stdout.strip()
+        print(f"Previous release commit: {commit} (source: {source})", file=sys.stderr)
+        return commit
+    return None
+
+
 def previous_commit():
-    """Production commit from the running Core container; unknown means no switches."""
+    """Prefer deployment metadata; the Core container is only a fallback."""
+    from pathlib import Path
+
+    value = resolve_commit(os.environ.get("VC_RELEASE_PREVIOUS_COMMIT"), "previous release VC_RELEASE_EXPECTED_COMMIT")
+    if value:
+        return value
+    root = Path(os.environ.get("VC_DEPLOY_OPERATIONS", "/var/lib/voicechat/deploy-operations"))
+    records = []
+    for path in root.glob("*.json"):
+        try:
+            record = json.loads(path.read_text())
+            request = record.get("request", {})
+            if request.get("expectedCommit") == os.environ.get("VC_RELEASE_EXPECTED_COMMIT"):
+                records.append((record.get("createdAt", 0), path.name + ":previousCommit", record.get("previousCommit")))
+            elif record.get("state") == "succeeded" and request.get("repository") == os.environ.get("VC_RELEASE_PREVIOUS_REPO"):
+                records.append((record.get("createdAt", 0), path.name + ":observedCommit", record.get("observedCommit")))
+        except (OSError, ValueError):
+            continue
+    for _, name, candidate in sorted(records, reverse=True):
+        value = resolve_commit(candidate, f"deploy-operations/{name}")
+        if value:
+            return value
+
     container = subprocess.run(["docker", "compose", "ps", "-q", "voicechat"], capture_output=True, text=True).stdout.strip()
     if not container:
         return None
     env = subprocess.run(["docker", "inspect", "--format", "{{range .Config.Env}}{{println .}}{{end}}", container], capture_output=True, text=True).stdout
     value = next((line.split("=", 1)[1] for line in env.splitlines() if line.startswith("VC_RELEASE_COMMIT=")), "")
-    if not COMMIT.fullmatch(value):
-        return None
-    resolved = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{value}^{{commit}}"], capture_output=True, text=True)
-    return resolved.stdout.strip() or None
+    return resolve_commit(value, "Core container VC_RELEASE_COMMIT")
 
 
 def main(root="."):
     previous = previous_commit()
     if not previous:
-        print("{}")
-        return
+        raise SystemExit("WARNING: previous release commit is unknown; refusing owner image pinning (release-moved images cannot be determined)")
     files = compose_files(root)
     new_texts = [open(os.path.join(root, path), encoding="utf-8").read() for path in files]
     old_texts = []

@@ -36,6 +36,8 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   waitForOnline(agentId: string, timeoutMs?: number): Promise<boolean>
   updatePolicy(agentId: string, policy: AgentPolicy): void
   disconnect(agentId: string): void
+  ensureBrowserWindow?(agentId: string, release: import('../agents/browserWindowProtocol.js').WindowRunnerRelease): Promise<import('../agents/browserWindowProtocol.js').AgentWindowStatus>
+  onBrowserWindowStatus?(cb: (agentId: string, status: import('../agents/browserWindowProtocol.js').AgentWindowStatus) => void): () => void
   // --- события ---
   onChange(cb: () => void): () => void
   onAgentReady(cb: (agentId: string) => Promise<void>): () => void

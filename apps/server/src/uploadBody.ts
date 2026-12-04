@@ -1,10 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import multipart from '@fastify/multipart'
 import { Readable } from 'node:stream'
+import { StorageServiceError } from '../../../packages/file-storage/src/errors.js'
 import { CHAT_UPLOAD_METADATA_HEADERS, MAX_CHAT_UPLOAD_BYTES, type ChatUploadJsonRequest, type ChatUploadMetadata } from '@voicechat/shared/fileStorage'
 
 function bad(message: string, statusCode = 400): never {
   throw Object.assign(new Error(message), { statusCode })
+}
+/** One refusal for every way a chat attachment can exceed its limit, so the client can name the reason. */
+export function uploadTooLarge(limit = MAX_CHAT_UPLOAD_BYTES): never {
+  throw new StorageServiceError('file_too_large', `Файл больше допустимого размера вложения: ${Math.floor(limit / 1024 / 1024)} МБ`, { limitBytes: limit })
 }
 function multipartError(error: unknown): never {
   if (error instanceof Error && 'statusCode' in error) throw error
@@ -17,6 +22,27 @@ function metadata(req: FastifyRequest): ChatUploadMetadata {
     if (value !== undefined && typeof value !== 'string') bad('invalid ' + key)
     return [key, value]
   }))
+}
+
+/** Room for multipart boundaries and part headers around one file. */
+const MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+/** A JSON upload carries the file as base64, about a third larger than the file. */
+const JSON_UPLOAD_BODY_BYTES = 64 * 1024 * 1024
+
+/**
+ * The size refusal a declared `Content-Length` already proves, or null. Checked before a byte of
+ * the body is read: otherwise the server keeps receiving (and discarding) the whole oversized body
+ * before the client sees the answer — minutes on a slow uplink.
+ */
+export function declaredUploadTooLarge(headers: { 'content-length'?: string; 'content-type'?: string }): StorageServiceError | null {
+  const length = Number(headers['content-length'])
+  if (!Number.isFinite(length) || length <= 0) return null
+  const type = headers['content-type']?.split(';')[0].trim().toLowerCase()
+  const limit = type === 'application/json' ? JSON_UPLOAD_BODY_BYTES
+    : type === 'multipart/form-data' ? MAX_CHAT_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES
+      : MAX_CHAT_UPLOAD_BYTES
+  if (length <= limit) return null
+  try { uploadTooLarge() } catch (error) { return error as StorageServiceError }
 }
 
 /** Scoped to uploads: leave all other JSON/text routes untouched. */
@@ -42,7 +68,7 @@ export async function readUpload(req: FastifyRequest): Promise<{
     source = (async function* () {
       try {
         yield* file.file
-        if (file.file.truncated) bad('too large', 413)
+        if (file.file.truncated) uploadTooLarge()
         // Finish parsing before the storage coordinator commits metadata.
         if (!(await parts.next()).done) bad('single file required')
       } catch (error) { multipartError(error) }
@@ -53,7 +79,7 @@ export async function readUpload(req: FastifyRequest): Promise<{
     let size = 0
     for await (const chunk of req.body as Readable) {
       size += chunk.length
-      if (size > 64 * 1024 * 1024) bad('too large', 413)
+      if (size > JSON_UPLOAD_BODY_BYTES) uploadTooLarge()
       chunks.push(Buffer.from(chunk))
     }
     let body: ChatUploadJsonRequest
@@ -63,9 +89,11 @@ export async function readUpload(req: FastifyRequest): Promise<{
     if (typeof data !== 'string' || !data || !/^[A-Za-z0-9+/]*={0,2}$/.test(data) || data.length % 4 !== 0) bad('invalid data')
     info = { ...body, name: body.name ?? 'file' }
     source = Buffer.from(data, 'base64')
-    if (source.byteLength > MAX_CHAT_UPLOAD_BYTES) bad('too large', 413)
+    if (source.byteLength > MAX_CHAT_UPLOAD_BYTES) uploadTooLarge()
   } else {
     info.mimeType ??= contentType
+    // A declared length over the limit is refused before a byte reaches the storage.
+    if (Number(req.headers['content-length']) > MAX_CHAT_UPLOAD_BYTES) uploadTooLarge()
     source = req.body as Readable ?? Readable.from([])
   }
   for (const key of Object.keys(CHAT_UPLOAD_METADATA_HEADERS) as Array<keyof ChatUploadMetadata>) {
@@ -79,7 +107,7 @@ export async function* limitUpload(source: AsyncIterable<Uint8Array> | Iterable<
   let size = 0
   for await (const chunk of source) {
     size += chunk.byteLength
-    if (size > limit) bad('too large', 413)
+    if (size > limit) uploadTooLarge(limit)
     yield chunk
   }
 }

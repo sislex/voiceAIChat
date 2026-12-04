@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-03
+checked: 694feb60c
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -10,6 +10,7 @@ areas:
   - apps/server/src/mcp
   - apps/server/src/manifests.ts
   - apps/server/src/machines
+  - apps/server/src/machinesBridge
   - apps/server/src/routes/agents.ts
   - apps/server/src/routes/projects.ts
   - apps/server/src/routes/rest.ts
@@ -27,6 +28,24 @@ areas:
 ---
 
 # Машины: компаньон-агент, политика, PTY, проводник
+
+## Browser window ensure transport
+
+`AgentRegistry.ensureBrowserWindow` sends `{t:'browserWindow.ensure', requestId, version, url}` to agents >= 0.26.0 unless `browserWindows` is `off`. It accepts validated `browserWindow.status` only for the matching request and agent. Ready/error settles the promise; timeout is ten minutes, and disconnect settles pending requests with `machine_disconnected`. `MachinesService` exposes the operation and subscription; the separate machines process forwards progress as `kind:'browserWindow'`, and `HttpMachines` mirrors it. Core's owner-scoped preparation and selection are documented in [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+## Model API stand execution
+
+Before resolving or writing chat image storage, `turns.ts` calls
+`hasImagesToRelocate`. Plain answers and images already associated with an agent
+skip relocation, so an offline storage machine does not append an error to an
+unrelated text answer. The separate text-only `systemPrompt` does not grant
+machine or remote-tool access.
+
+With `VC_CHAT_MODEL_API=true`, turn assembly disables workspace mode and does
+not resolve a conversation machine or attach remote execution tools. Saved machine
+bindings, agent connections, PTY/file APIs and their authorization are unchanged.
+The exception is a provider with the tool transit: while `modelApiTools()` is true the stand resolves
+its machine and attaches its own remote tools as usual (see `llm.md`, tool transit).
 
 ## Operator handoff (SK-115)
 
@@ -88,6 +107,49 @@ folders are never an installer discovery dependency.
 терминал и телеметрию.
 
 ## Подключение и жизненный цикл
+
+Core-terminated TCP streams (`agents/coreTunnel.ts`) install a permanent
+`error` listener in their constructor and log failures with the
+`[core-tunnel] stream failed:` prefix. `AgentRegistry.unregister` destroys
+only that machine's streams with `Machine disconnected`; the same listener
+handles the 15-second connection deadline and peer `tunnel.error` /
+`tunnel.connectionError` frames. It remains present before a consumer attaches
+and after the consumer removes its own listener, while subscribed consumers
+still receive the original error. Destruction clears the deadline and flow
+control poll, removes the registry entry and sends tunnel end/close frames.
+`coreTunnel.test.ts` covers all four failures with absent, subscribed and
+detached consumer listeners, and verifies another machine's tunnel stays open.
+
+Core probes registered sockets every 15 seconds (`monitorAgentSocket` in
+`agents/wsAgent.ts`). The pong deadline defaults to 45 seconds and is configured
+by `VC_AGENT_PONG_TIMEOUT_MS` (positive milliseconds; invalid values use the default).
+Every inbound application message refreshes a pending deadline synchronously,
+before queued application processing, so output cannot starve the pong behind it.
+Outgoing data and unmatched pong frames do not refresh it. A silent connection
+is removed within 60 seconds by default; ping failure also unregisters immediately.
+
+Transport disconnect preserves pending exec and execStream entries for
+`VC_AGENT_EXEC_RECONNECT_GRACE_MS` (default 30000 ms, zero disables grace).
+Registration of the same authenticated agent cancels the grace timers: subsequent
+chunks and completion use the original execId. Core never resends exec.start.
+Explicit disconnect/removal rejects immediately, including while already offline.
+Command guard deadlines and cancellation still apply during grace. This is a
+Core-side grace period, not a replay protocol: output/completion lost by the
+companion is not recovered, and an agent that cannot resume still reaches the
+original command timeout. Other RPCs and tunnels retain immediate cleanup. The remote-machines proxy monitors both its companion
+and upstream sockets because `ws` answers control frames on each local leg:
+an automatic pong from a healthy proxy is not evidence that the companion is
+reachable.
+Cleanup passes the socket identity to `AgentRegistry.unregister`; delayed close
+events and messages from a replaced socket cannot evict or affect its successor.
+
+The pinned companion already has a client-side heartbeat: ping every 15 seconds,
+terminate after 30 seconds without inbound frames, then reconnect with backoff
+starting at one second after successful registration. Core's
+`wsAgent.test.ts` exercises the published companion against a silent server,
+then verifies exec after automatic reconnect; server tests use fake time to
+verify silent eviction, delayed pong with continuous data, reconnect grace and replacement races.
+`machinesBridge/proxy.test.ts` covers silent upstream and downstream legs.
 
 Agent messages are serialized in `agents/wsAgent.ts`. An Identity audit RPC
 failure during registration, rejection or an update offer is logged and closes
@@ -706,6 +768,23 @@ Remote-MCP кроме `bash` предоставляет модели специ�
 
 ## Выбор машины для чата
 
+Assistant configuration is applied before machine resolution in `turns.ts`.
+Chat mode disables execution and does not resolve a machine. Workspace-family
+modes retain the rules below; required context and disabled MCP items determine
+which tools and instructions reach the runner. Changing assistant mode or an
+effective context toggle clears the saved engine session and context usage in
+`db/repos/chat.ts`, preventing resume with stale tools. REST rejects Make and
+Console modes on conversations of another kind and rejects disabling inherited
+Required items. Context snapshot IPC accepts mode and disabled-context previews.
+
+The area review since `f82b55f09` also covers removal of Kanban workflow
+mutators from Core repositories and migration of fixture writers into
+`apps/server/src/test/seed.ts` (including environment link fixtures).
+These removals do not change the machine registry protocol. The chat usage
+query now accepts an optional project filter while retaining its user filter.
+Make browser routing in `turns.ts` prefers the selected embedded stand;
+a separate stand window retains its bound Reader session.
+
 Make conversations are an explicit exception to default-machine inheritance:
 only a saved `execTarget` grants machine access, and only its saved `workdir`
 is exposed. The remote MCP `make=1` scope has no other-machine selector.
@@ -914,6 +993,15 @@ id и версией marker, `read-only` — marker читается, но ко�
 marker. Первое хранилище помечается основным. Проверка выполняется при загрузке списка
 машин и вручную действием «Повторить проверку»; write-probe сервер удаляет после
 успешной проверки.
+
+`DELETE /api/agents/:id/storages/:storageId` removes a storage record of the owner's
+machine (files on the machine stay). It refuses with `409 storage_in_use` and
+`usedBy` (`projects`, `chats`, `workspaces`, `environments`) while anything still
+references the storage, so a stale record (for example a deleted home directory)
+can be cleaned without unbinding a project. With `?moveTo=<storageId>` (another storage of
+the same machine) the route first re-points project machines, chat bindings, conversation
+workspaces and environments to that storage, rebasing absolute paths under the old root,
+and then deletes the record.
 
 ### Каталог ChatAI по умолчанию (`agents/defaultStorage.ts`)
 
@@ -1215,3 +1303,7 @@ self-update survives an APK upgrade. The same runtime restores
 90 seconds, then clears the pending marker. Consequently the self-updated JS bundle
 remains the delivery path for new Agent behavior on upgraded Android installs while
 APK bundle replacement is intentionally suppressed.
+
+The `read` machine tool resolves attachments of the current turn first (by upload id, printed path
+such as `storage:<space>/<path>`, or file name), the same way `image` does; such a file lives in file
+storage and has no machine cwd.

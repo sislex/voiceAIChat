@@ -1,9 +1,38 @@
 import { randomUUID } from 'node:crypto'
 import Fastify from 'fastify'
 import { describe, expect, it, vi } from 'vitest'
+import { LocalMakeCore } from './localCore.js'
 import { createMakeCoreDispatcher } from './coreRpc.js'
 import type { MakeCore } from '@voicechat/make-contracts'
 import { registerInternalRoutes } from '../routes/internal.js'
+
+describe('Make window authority', () => {
+  const window = { standId: 'bound', url: 'https://stand.test/', sessionId: 'reader', previousSessionId: 'previous' }
+  it('checks status and restores the previous binding through RPC', async () => {
+    const conversations: Record<string, { assistantKind: string; makeBrowserSessionId?: string }> = {
+      make: { assistantKind: 'make', makeBrowserSessionId: 'reader' },
+      reader: { assistantKind: 'playwright-reader' }, previous: { assistantKind: 'web-reader' },
+    }
+    const set = vi.fn(async () => {})
+    const close = vi.fn(async () => {})
+    const core = new LocalMakeCore({
+      db: { chat: { getConversation: async (user: string, id: string) => user === 'alice' ? conversations[id] ?? null : null,
+        setConversationMakeBrowserSession: set } } as never,
+      standWindowStatus: async () => ({ ready: true }), closeStandWindow: close,
+    })
+    const dispatch = createMakeCoreDispatcher(core)
+    expect(await dispatch({ method: 'standWindowStatus', args: ['alice', 'make', window] })).toEqual({ ready: true })
+    await expect(dispatch({ method: 'standWindowStatus', args: ['bob', 'make', window] })).rejects.toThrow('conversation_not_found')
+    await expect(core.closeStandWindow('alice', 'make', { ...window, previousSessionId: 'foreign' })).rejects.toThrow('conversation_not_found')
+    expect(close).not.toHaveBeenCalled()
+    await dispatch({ method: 'closeStandWindow', args: ['alice', 'make', window] })
+    expect(set).toHaveBeenCalledWith('alice', 'make', 'previous')
+    expect(close).toHaveBeenCalledWith(window)
+    conversations.make!.makeBrowserSessionId = 'new-reader'
+    await expect(core.closeStandWindow('alice', 'make', window)).rejects.toThrow('stand_window_binding_changed')
+    await expect(dispatch({ method: 'standWindowStatus', args: ['alice', 'make', {}] })).rejects.toThrow('Invalid stand window arguments')
+  })
+})
 
 describe('/internal/make/core project methods', () => {
   const transfer = { targetProjectId: 'p', targetRepository: 'core-ui', title: 'Button', files: ['Button.tsx'], designConversationId: 'design' }

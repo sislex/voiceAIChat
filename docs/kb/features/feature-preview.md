@@ -1,7 +1,7 @@
 ---
 title: Feature-preview окружения задач
-updated: 2026-11-09
-checked: bc7d4930c
+updated: 2026-12-03
+checked: e227d8d53
 areas:
   - packages/shared/src/projects.ts
   - packages/shared/src/agentProtocol.ts
@@ -36,6 +36,15 @@ unavailable in this history; this review uses the current registry/Compose/Docke
 sources and verifies the removed local paths explicitly.
 
 ## Current Core boundary
+
+The shared machine transport detects silent connections within 60 seconds by default
+(15-second ping interval plus a configurable 45-second deadline, refreshed by inbound messages)
+and invokes registry disconnect cleanup, including closing tunnels involving
+the disconnected agent. Registry cleanup is scoped to the socket being removed:
+a delayed close from an older connection cannot remove the reconnected machine
+or tear down its new tunnels. This changes connection failure detection, not
+preview start/rebuild policy or automatic tunnel recreation. See
+[agent lifecycle](../machines.md#подключение-и-жизненный-цикл).
 
 The retained `AgentRegistry.onChange` boundary catches and logs rejected async
 subscriber promises as well as synchronous exceptions. One failed machine-list

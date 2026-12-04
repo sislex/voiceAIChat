@@ -216,6 +216,18 @@ function compactRequest(request: TurnRequestInfo): TurnRequestInfo {
   return { ...rest, ...(messages && rest.messageCount === undefined ? { messageCount: messages.length } : {}) }
 }
 
+/** Notes that replace or close a user-stopped answer in a cold-start prompt. */
+export const STOPPED_EMPTY_NOTE = '[Пользователь остановил этот ответ до его начала. Запрос выше не выполнен и отменён: не выполняй и не продолжай его, пока пользователь явно не попросит снова.]'
+export const STOPPED_PARTIAL_NOTE = '[Пользователь остановил ответ на этом месте. Не продолжай и не повторяй этот запрос, пока пользователь явно не попросит.]'
+
+function stoppedByUser(meta: unknown): boolean {
+  if (!meta) return false
+  try {
+    const value = typeof meta === 'string' ? JSON.parse(meta) as { stopped?: unknown } : meta as { stopped?: unknown }
+    return value?.stopped === true
+  } catch { return false }
+}
+
 export class ChatRepo extends BaseRepo {
   /** Always remove legacy diagnostics in SQL, before transferring/parsing history. */
   private messageColumns(alias = ''): string {
@@ -290,9 +302,40 @@ export class ChatRepo extends BaseRepo {
     return (await this.sql.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND state = 'published' AND role <> 'ai' ORDER BY history_position DESC, id DESC LIMIT 1", [conversationId]))?.id
   }
 
-  async historyText(userId: string, conversationId: string): Promise<Array<{ role: MessageRole; text: string }>> {
+  /**
+   * Conversation text for a cold-start prompt. `untilMessageId` bounds it at the message the turn
+   * answers: a message queued behind a running turn is already stored after it, and a prompt that
+   * ended with the queued question made the model answer that one instead.
+   */
+  async historyText(
+    userId: string, conversationId: string, untilMessageId?: string,
+    since?: { afterMessageId: string; minMessages: number }
+  ): Promise<Array<{ role: MessageRole; text: string }>> {
     if (!await this.ownsConversation(userId, conversationId)) return []
-    return this.sql.all("SELECT role, text FROM messages WHERE conversation_id = ? AND state = 'published' ORDER BY history_position ASC, id ASC", [conversationId])
+    const all = await this.sql.all<{ id: string; role: MessageRole; text: string; meta: string | null }>("SELECT id, role, text, meta FROM messages WHERE conversation_id = ? AND state = 'published' ORDER BY history_position ASC, id ASC", [conversationId])
+    const end = untilMessageId ? all.findIndex(row => row.id === untilMessageId) : -1
+    let rows = end >= 0 ? all.slice(0, end + 1) : all
+    // A summary covers everything up to its message: a fresh thread starts after it, keeping a short
+    // verbatim tail so the latest exchange is never known only through the summary.
+    if (since) {
+      const covered = rows.findIndex(row => row.id === since.afterMessageId)
+      if (covered >= 0) rows = rows.slice(Math.max(0, Math.min(covered + 1, rows.length - since.minMessages)))
+    }
+    return rows.flatMap((row) => {
+      const stopped = row.role === 'ai' && stoppedByUser(row.meta)
+      // A stopped answer must stay visible to the model as stopped: without the note a cold start
+      // sees an unanswered request and carries it out again together with the next question.
+      if (stopped) return [{ role: row.role, text: row.text.trim() ? `${row.text}\n\n${STOPPED_PARTIAL_NOTE}` : STOPPED_EMPTY_NOTE }]
+      // An answer interrupted before its first text for another reason is not a reply.
+      return row.text.trim() !== '' ? [{ role: row.role, text: row.text }] : []
+    })
+  }
+
+  /** Attachments of every message of the conversation in any state or branch (queued turns included). */
+  async conversationAttachments(userId: string, conversationId: string): Promise<MessageAttachment[]> {
+    if (!(await this.ownsConversation(userId, conversationId))) return []
+    const rows = await this.sql.all<{ attachments: string | null }>('SELECT attachments FROM messages WHERE conversation_id = ? AND attachments IS NOT NULL', [conversationId])
+    return rows.flatMap(row => parseAttachments(row.attachments) ?? [])
   }
 
   async historyFiles(userId: string, conversationId: string): Promise<Array<{ text: string; attachments?: MessageAttachment[] }>> {
@@ -368,7 +411,9 @@ export class ChatRepo extends BaseRepo {
     if (values.disabledContext !== undefined) {
       const disabled = values.disabledContext as string[]
       if (disabled.some(key => !isContextToggleable(key))) throw new InvalidChatSettings('Context item cannot be disabled')
-      for (const key of new Set([...(current.disabledContext ?? []), ...disabled])) {
+      // The Required marker goes first: removing it clears the whole list (see
+      // `setConversationContextEnabled`), and the wanted items are written after that.
+      for (const key of new Set([REQUIRED_ONLY_CONTEXT_ID, ...(current.disabledContext ?? []), ...disabled])) {
         await this.setConversationContextEnabled(userId, id, key, !disabled.includes(key))
       }
     }
@@ -908,6 +953,31 @@ export class ChatRepo extends BaseRepo {
    * применяются при сборке хода (turns.ts).
    */
   /**
+   * Writes the whole disabled list in one statement. A mode switch used to be a series of per-item
+   * requests; two switches in a row interleaved and left the conversation in the earlier mode.
+   * One write makes the last request win. Events are logged only for items that changed.
+   */
+  async replaceConversationDisabledContext(userId: string, id: string, disabledIds: string[], actor = userId): Promise<Conversation | null> {
+    const conversation = await this.getConversation(userId, id)
+    if (!conversation) return null
+    const next = [...new Set(disabledIds.filter(isContextToggleable))]
+    const before = new Set(conversation.disabledContext ?? [])
+    const after = new Set(next)
+    const changed = [...new Set([...before, ...after])].filter(itemId => before.has(itemId) !== after.has(itemId))
+    if (!changed.length) return conversation
+    // The engine thread fixed its instructions and tools at start, as in `setConversationContextEnabled`.
+    await this.sql.run(
+      `UPDATE conversations SET disabled_context_json = ?, claude_session_id = NULL, context_usage_json = NULL WHERE id = ? AND user_id = ?`,
+      [JSON.stringify(next), id, userId]
+    )
+    const at = this.now()
+    for (const itemId of changed) {
+      await this.sql.run(`INSERT INTO conversation_context_events (at, conversation_id, user_id, actor, item_id, enabled) VALUES (?, ?, ?, ?, ?, ?)`, [at, id, userId, actor, itemId, after.has(itemId) ? 0 : 1])
+    }
+    return await this.getConversation(userId, id)
+  }
+
+  /**
    * Тумблер пункта контекста. `actor` пишется в журнал: обычно это владелец, но
    * админ правит и чужие чаты, и «почему этот чат ведёт себя иначе» без имени
    * не ответить. Повторное выставление того же значения событие не пишет —
@@ -921,6 +991,13 @@ export class ChatRepo extends BaseRepo {
     const was = !disabled.has(itemId)
     if (was === enabled) return conversation
     if (enabled) disabled.delete(itemId); else disabled.add(itemId)
+    // Leaving the built-in Required mode. While the marker is set no other item can be toggled
+    // (REST rejects it), so every other id in the list was written by applying Required itself.
+    // A client re-enables only the items its new snapshot lists, and the Chat snapshot lists
+    // fewer items than the Required one — the rest stayed disabled forever. The server owns
+    // the cleanup: without the marker the conversation is back to "nothing disabled", and a
+    // context preset chosen instead of Required writes its own list afterwards.
+    if (enabled && itemId === REQUIRED_ONLY_CONTEXT_ID) disabled.clear()
     // Набор system-инструкций и MCP фиксируется при старте Claude/Codex thread.
     // Без сброса resume продолжает старую сессию и реально сохраняет уже
     // выключенный инструмент — снимок обещает одно, а модель получает другое.
@@ -1008,7 +1085,7 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Clears the provider thread and leaves a visible, non-provider-authored audit note. */
-  async resetConversationThread(userId: string, id: string, tokensPerTurn?: number): Promise<Conversation | null> {
+  async resetConversationThread(userId: string, id: string, tokensPerTurn?: number, note?: string): Promise<Conversation | null> {
     const resetAt = this.now()
     const noteId = this.newId()
     await this.sql.transaction(async () => {
@@ -1018,7 +1095,7 @@ export class ChatRepo extends BaseRepo {
       await this.sql.run(`UPDATE conversations SET claude_session_id = NULL, context_usage_json = NULL, updated_at = ? WHERE id = ? AND user_id = ?`, [resetAt, id, userId])
       const parentId = await this.activeLeafId(id)
       await this.sql.run(`INSERT INTO messages (id, conversation_id, role, text, time, created_at, state, history_position, parent_message_id)
-        VALUES (?, ?, 'ai', ?, ?, ?, 'published', ?, ?)`, [noteId, id, tokensPerTurn === undefined ? 'Системная заметка: контекст потока сброшен. Следующий ход начнётся с ограниченной истории и резюме разговора.' : `Тред сброшен: было ${Math.round(tokensPerTurn)} токенов на ход`, new Date(resetAt).toISOString().slice(11, 16), resetAt, position, parentId])
+        VALUES (?, ?, 'ai', ?, ?, ?, 'published', ?, ?)`, [noteId, id, note !== undefined ? note : tokensPerTurn === undefined ? 'Системная заметка: контекст потока сброшен. Следующий ход начнётся с ограниченной истории и резюме разговора.' : `Тред сброшен: было ${Math.round(tokensPerTurn)} токенов на ход`, new Date(resetAt).toISOString().slice(11, 16), resetAt, position, parentId])
     })
     return await this.getConversation(userId, id)
   }
@@ -1050,10 +1127,33 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
+  /** Conversations of any scope that hold waiting or failed turns; the connect snapshot covers them all. */
+  async listTurnQueueConversationIds(userId: string): Promise<string[]> {
+    const rows = (await this.sql.all(`SELECT DISTINCT conversation_id FROM conversation_turn_queue
+       WHERE user_id = ? AND status IN ('queued','failed')`, [userId])) as Array<{ conversation_id: string }>
+    return rows.map(row => row.conversation_id)
+  }
+
   async isTurnQueuePaused(userId: string, conversationId: string): Promise<boolean> {
     if (!(await this.ownsConversation(userId, conversationId))) return false
     const row = (await this.sql.get(`SELECT paused FROM conversation_turn_control WHERE conversation_id = ?`, [conversationId])) as { paused: number } | undefined
     return Boolean(row?.paused)
+  }
+
+  /** Persists the record of an uploaded chat attachment; `record` is the serialized upload. */
+  async saveUploadRecord(upload: { id: string; userId: string; conversationId: string; record: string; createdAt: number }): Promise<void> {
+    await this.sql.run(`INSERT INTO chat_uploads (id, user_id, conversation_id, record, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET record = excluded.record`, [upload.id, upload.userId, upload.conversationId, upload.record, upload.createdAt])
+  }
+
+  async deleteUploadRecord(id: string): Promise<void> {
+    await this.sql.run('DELETE FROM chat_uploads WHERE id = ?', [id])
+  }
+
+  async listUploadRecords(): Promise<Array<{ id: string; userId: string; conversationId: string; record: string; createdAt: number }>> {
+    const rows = await this.sql.all<{ id: string; user_id: string; conversation_id: string; record: string; created_at: number }>(
+      'SELECT id, user_id, conversation_id, record, created_at FROM chat_uploads ORDER BY created_at ASC, id ASC')
+    return rows.map(row => ({ id: row.id, userId: row.user_id, conversationId: row.conversation_id, record: row.record, createdAt: Number(row.created_at) }))
   }
 
   async setTurnQueuePaused(userId: string, conversationId: string, paused: boolean): Promise<void> {
@@ -2301,4 +2401,21 @@ export class ChatRepo extends BaseRepo {
   async clearConversationWorkspacesOfMachine(machineId: string): Promise<void> {
     await this.sql.run(`DELETE FROM conversation_workspaces WHERE machine_id = ?`, [machineId])
   }
+
+  /** Number of git workspaces placed in the machine storage. */
+  async countWorkspacesInStorage(storageId: string): Promise<number> {
+    const row = (await this.sql.get(`SELECT COUNT(*) AS n FROM conversation_workspaces WHERE storage_id = ?`, [storageId])) as { n: number | string } | undefined
+    return Number(row?.n ?? 0)
+  }
+
+  /** Moves git workspaces to another machine storage, rewriting paths under the old root. */
+  async moveWorkspacesStorage(fromId: string, toId: string, fromRoot: string, toRoot: string): Promise<void> {
+    // Paths are rebased in code: Postgres has no substr(text, bigint) for bound integers.
+    const rows = (await this.sql.all(`SELECT conversation_id, repository_path AS path FROM conversation_workspaces WHERE storage_id = ?`, [fromId])) as Array<{ conversation_id: string; path: string }>
+    for (const row of rows) {
+      const path = row.path.startsWith(fromRoot + '/') ? toRoot + row.path.slice(fromRoot.length) : row.path
+      await this.sql.run(`UPDATE conversation_workspaces SET storage_id = ?, repository_path = ? WHERE conversation_id = ?`, [toId, path, row.conversation_id])
+    }
+  }
+
 }

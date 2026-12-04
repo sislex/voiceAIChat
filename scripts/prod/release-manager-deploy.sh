@@ -12,12 +12,20 @@ checkout=$(pwd -P)
 [[ "$(git branch --show-current)" == "release/$VC_RELEASE_VERSION" ]]
 
 [[ -r /etc/voicechat/production.env ]]
+# Preserve the selected target while reading the installed release identity.
+selected_commit=$VC_RELEASE_EXPECTED_COMMIT
+selected_version=$VC_RELEASE_VERSION
+unset VC_RELEASE_EXPECTED_COMMIT
 set -a
 source /etc/voicechat/production.env
 set +a
+export VC_RELEASE_PREVIOUS_COMMIT=${VC_RELEASE_PREVIOUS_COMMIT:-${VC_RELEASE_EXPECTED_COMMIT:-}}
+export VC_RELEASE_EXPECTED_COMMIT=$selected_commit
+export VC_RELEASE_VERSION=$selected_version
 : "${VC_REPO_DIR:?Installed production checkout is required}"
 : "${COMPOSE_FILE:?Installed Compose chain is required}"
 old=$VC_REPO_DIR
+export VC_RELEASE_PREVIOUS_REPO=$old
 if [[ $old != "$checkout" ]]; then
   [[ $COMPOSE_FILE == *"$old"* ]]
   export COMPOSE_FILE=${COMPOSE_FILE//"$old"/"$checkout"}

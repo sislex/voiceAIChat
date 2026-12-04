@@ -5,15 +5,15 @@
       "package": "@sislexa/make",
       "workspace": "apps/make",
       "repository": "https://github.com/sislex/make",
-      "version": "1.8.19",
-      "commit": "f48a6c6433820bcc6b6ac0e1355e69e020de7d2e"
+      "version": "1.8.34",
+      "commit": "43deaba0e9ff27c61e55eb9ab0826fd4b344f141"
     },
     "playwright-reader": {
       "package": "@sislexa/playwright-reader",
       "workspace": "apps/playwright-reader",
       "repository": "https://github.com/sislex/playwrightreader",
-      "version": "1.2.8",
-      "commit": "f70c70d5294bd09882867dcace00a756a85e405f"
+      "version": "1.2.10",
+      "commit": "78840b8a76f161fc8f320a40e83905ee37f97431"
     },
     "web-reader": {
       "package": "@sislexa/web-reader",
@@ -26,8 +26,8 @@
       "package": "@sislexa/image-studio",
       "workspace": "apps/image-studio",
       "repository": "https://github.com/sislex/image-studio",
-      "version": "1.1.5",
-      "commit": "9dca9c9357617d52754d32d480952f1ac9f3aa30"
+      "version": "1.1.6",
+      "commit": "f073759869d8c5c01a85ee42ab6932cc3c2fdfa3"
     },
     "stt-runner": {
       "package": "@sislexa/voice",
@@ -47,15 +47,15 @@
       "package": "@sislexa/identity",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/identity",
-      "version": "1.5.2",
-      "commit": "b71a98ec8ee2bb7ecedc2128a8c7f3184c3ff14e"
+      "version": "1.6.3",
+      "commit": "e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d"
     },
     "billing": {
       "package": "@sislexa/billing",
       "workspace": ".",
       "repository": "https://github.com/sislex/billing",
-      "version": "1.2.4",
-      "commit": "db6000b7a87cfb200bf7cc697dbafafde6a60171"
+      "version": "1.2.6",
+      "commit": "810919d57c37886beade9f27a0179988d5edefa2"
     },
     "llm-runner": {
       "package": "@sislex/llm-runner",
@@ -75,8 +75,8 @@
       "package": "@sislexa/kanban",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/sislexa-kanban",
-      "version": "0.2.64",
-      "commit": "e096f39d4885b5eb074219cc9a8d6a246724bfee"
+      "version": "0.2.83",
+      "commit": "cc80d054a43226be4d07c58d0f4fd94ecb97005d"
     }
   }
 }

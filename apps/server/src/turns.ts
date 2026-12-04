@@ -1,10 +1,11 @@
 import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
-import { conversationThreadCost, resetConversationThread, ThreadResetError } from './conversationThread.js'
+import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
 import { coldStartPrompt } from './prompt/coldStart.js'
+import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
 import { clientEvent } from './serviceData.js'
 import type { ChatDelegation } from './auth/delegation.js'
-import { billingOriginForConversation, capabilityForConversation, TARIFF_DENIED } from './accountAccess.js'
+import { billingOriginForConversation, capabilityForConversation, CONVERSATION_GONE, TARIFF_DENIED } from './accountAccess.js'
 // Процесс-глобальный реестр ходов LLM. Ход привязан к разговору, а не к
 // WS-соединению: обновление страницы/обрыв сети его НЕ отменяет — модель
 // доигрывает ответ, сервер сам сохраняет его в БД. События хода рассылаются
@@ -16,13 +17,14 @@ import { personalizationPromptBlock, projectContextBlock, taskContextBlock } fro
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { MakeService } from '@voicechat/make-contracts'
+import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeToolCaller, makeToolFilesContext } from './makeTextFiles.js'
 import { conversationContextUsage } from '@voicechat/shared'
 import { turnChatInstructions } from './prompt/chatInstructionFilter.js'
-import { type ChatStorageBinding, type CodexThreadUsage, appendChatInstructionHints, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { type ChatStorageBinding, type CodexThreadUsage, appendChatInstructionHints, chatInstructionHints, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
 import type { VoiceChatDb } from './db/database.js'
-import { relocateImagesToMachine } from './imageRelocate.js'
+import { hasImagesToRelocate, relocateImagesToMachine } from './imageRelocate.js'
 import { resolveManagedChatStorage } from './uploads.js'
 import type { LlmClient, LlmHandle } from './claude/types.js'
 import type { KnowledgeBaseService } from './kb/types.js'
@@ -31,9 +33,24 @@ import { buildKbAutoContext } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
+import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
+
+/**
+ * Tool-free turns (Chat, Required, text-only deployments): without it a model asked for something
+ * only a tool could do answers with made-up tool calls instead of text.
+ */
+export const TOOL_FREE_TURN_HINT = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
 
 /** Встроенные инструменты Claude CLI, запрещённые в «только Make» (roadmap-3 п.2): у пользователя без машины не должно быть shell и файлов сервера. */
 export const MAKE_ONLY_DISALLOWED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'Task', 'TodoWrite', 'KillShell', 'BashOutput']
+
+/**
+ * Claude Code cannot resume a session its profile does not hold. A model API stand meets this after
+ * its provider changed: the stored session belongs to the previous provider's runner.
+ */
+export function isLostClaudeSession(message: string): boolean {
+  return /no conversation found/i.test(message)
+}
 
 /** Codex cannot resume a thread whose rollout is gone; such a turn must start a new thread. */
 export function isLostCodexThread(message: string): boolean {
@@ -49,6 +66,16 @@ export function enabledContextSkills(skillNames: string[], disabledContext: Iter
 export interface TurnManagerDeps {
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
+  /** Disable workspace tools when using the upstream model API. */
+  chatModelApi?: boolean
+  /** How often and how long a stopped model API answer asks the provider for its actual cost. */
+  stoppedCostPollMs?: number
+  stoppedCostWaitMs?: number
+  /**
+   * Model API stand: true while the provider relays this deployment's tools (llm/toolTransitClient.ts).
+   * Workspace turns then keep their MCP tools; without it the stand is text-only.
+   */
+  modelApiTools?: () => boolean
   deployment?: import('@voicechat/shared').DeploymentManifest
   delegation?: ChatDelegation
   accounting?: ChatAccounting
@@ -101,6 +128,8 @@ export interface TurnManagerDeps {
   consoleMcpBaseUrl?: string
   /** База URL MCP-эндпоинта Make (с секретом k); ход адресуется query `conv` и `turn`. */
   makeMcpBaseUrl?: string
+  /** Transport of Core's own Make tool calls on a model API stand; tests replace it. */
+  makeToolFetch?: typeof fetch
   /** Per-turn MCP URL of an external application signed for this core (deployment-profiles B17). */
   externalMcpUrl?: (application: import('@voicechat/shared').ApplicationId, context: { userId: string; conversationId: string; turnId?: string }) => string | undefined
   /** Base URL for Image Studio tools; the current user and conversation are appended per turn. */
@@ -291,6 +320,8 @@ export interface TurnManager {
   sendQueuedNow(userId: string, conversationId: string, id: string): Promise<void>
   queueSnapshot(userId: string, conversationId: string): Promise<void>
   resumeQueues(userId: string): Promise<void>
+  /** Resume queues paused only because the previous public chat turn of this billed subject was not settled yet. */
+  resumeAfterAccounting(subject: string): Promise<void>
   /**
    * Подписка на события ходов (token/done/error/log). Слушатель получает id
    * владельца хода — сессия форвардит клиенту только события своего пользователя.
@@ -366,6 +397,8 @@ interface TurnState {
   /** Контекст хода — чтобы flushInterrupted мог сохранить прерванный ответ. */
   provider: 'claude' | 'codex'
   model: string
+  /** Real Claude model id from `system/init`; the alias stays in `model`. */
+  resolvedModel?: string
   startedAt: number
   requestInfo: TurnRequestInfo
   execTarget: string | null
@@ -390,6 +423,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   // Закрывает async-окно подготовки prompt/вложений до появления TurnState.
   const starting = new Set<string>()
   const saving = new Set<string>()
+  /** Public chat queues held only until the previous turn is settled: conversation → Core user and billed subject. */
+  const accountingPaused = new Map<string, { userId: string; subject: string }>()
   // Короткое окно атомарной замены хода через «Отправить сейчас»: повторная
   // команда не должна успеть продвинуть другой элемент очереди.
   const restarting = new Set<string>()
@@ -417,6 +452,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       conversationId,
       items: await deps.db.chat.listQueuedTurns(userId, conversationId),
       paused: await deps.db.chat.isTurnQueuePaused(userId, conversationId),
+      // A queue held only for the previous answer's cost is waiting, not failed.
+      ...(accountingPaused.has(conversationId) ? { pauseReason: 'accounting' as const } : {}),
       ...(published ? { published } : {}),
       ...(removedMessageIds?.length ? { removedMessageIds } : {})
     }, userId)
@@ -428,9 +465,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
   }
 
-  async function performThreadReset(userId: string, conversationId: string, summarize: boolean): Promise<Conversation | null> {
+  async function performThreadReset(userId: string, conversationId: string, summarize: boolean, note?: string): Promise<Conversation | null> {
     const refresh = deps.conversationSummary?.refresh
-    const conversation = await resetConversationThread(deps.db, refresh ? { refresh } : undefined, userId, conversationId, summarize)
+    const conversation = await resetConversationThread(deps.db, refresh ? { refresh } : undefined, userId, conversationId, summarize, note)
     if (conversation) {
       const page = await deps.db.chat.pageMessages(userId, conversationId, 1)
       const note = page?.messages.at(-1)
@@ -495,7 +532,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const entitlements = await deps.db.identity.getAccountAccess(userId, conv?.tenantId)
     if (entitlements && deps.deployment) entitlements.capabilities = effectiveCapabilities(entitlements.capabilities, deps.deployment)
     if (!conv || !entitlements?.capabilities.includes(capabilityForConversation(conv)) || conv.scope === 'kanban' && !entitlements.capabilities.includes('projects.use')) {
-      broadcast({ t: 'claude.error', conversationId, message: conv ? TARIFF_DENIED : 'Разговор недоступен.' }, userId)
+      broadcast({ t: 'claude.error', conversationId, message: conv ? TARIFF_DENIED : CONVERSATION_GONE }, userId)
       return
     }
     // Роль observer (auth-roadmap п.17) — только чтение: ходы модели не запускает.
@@ -538,7 +575,28 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (req.fromQueue && req.messageId) {
         await restoreQueuedTurn(req)
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
+        if (entitlements.userId) accountingPaused.set(conversationId, { userId, subject: entitlements.userId })
         await emitQueue(userId, conversationId)
+        broadcast({ t: 'claude.error', conversationId, message: ACCOUNTING_PENDING_MESSAGE }, userId)
+        return
+      }
+      // A stopped answer is still being settled in the background, and the stop notice tells the
+      // user they may ask the next question right away: keep a stored question (a new message, an
+      // edit or a retry) in the paused queue; it starts once the previous answer is accounted.
+      if (req.messageId && entitlements.userId) {
+        await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
+          segments: req.segments,
+          attachments: req.attachments,
+          verbose: req.verbose,
+          execTarget: req.execTarget,
+          assistantContext: req.assistantContext,
+          delegation: req.delegation,
+          billingSession: req.billingSession
+        })
+        await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
+        accountingPaused.set(conversationId, { userId, subject: entitlements.userId })
+        await emitQueue(userId, conversationId)
+        return
       }
       broadcast({ t: 'claude.error', conversationId, message: ACCOUNTING_PENDING_MESSAGE }, userId)
       return
@@ -575,6 +633,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           conv = await performThreadReset(userId, conversationId, true) ?? conv
         }
       }
+      const rolloverTokens = makeThreadRolloverTokens()
+      if (conv && makeThreadRolloverDue(conv, rolloverTokens)) {
+        conv = await performThreadReset(userId, conversationId, true, makeThreadRolloverNote(rolloverTokens)) ?? conv
+      }
     } catch (error) {
       try {
         if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
@@ -586,6 +648,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // Явная новая отправка/повтор — реакция пользователя, снимающая паузу после ошибки.
     await deps.db.chat.setTurnQueuePaused(userId, conversationId, false)
+    accountingPaused.delete(conversationId)
 
     const settings = await deps.db.settings.getSettings(userId)
     // Связанный с проектом чат всегда работает на паре проекта (или на
@@ -640,9 +703,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       reportModelFallback && permittedModel !== requestedModel ? `⚠️ Модель «${requestedModel}» недоступна; выбрана «${permittedModel}».` : ''
     ].filter(Boolean)
     const engineNotice = notices.join('\n')
+    // Snapshot for the whole turn: a model API stand has tools only while the provider relays them.
+    // A stand configured as text-only stays tool-free even when the provider offers the transit:
+    // otherwise Make would lose both its tools and the text file protocol.
+    const modelApiNoTools = !!deps.chatModelApi && (!deps.modelApiTools?.() || !!deps.chatTextOnly)
     // session-id хранится с префиксом провайдера ("claude:…"/"codex:…"); при
     // смене движка чужой resume-id игнорируем (свежий ход).
-    const sessionId = resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
+    // A text-only Claude run is started with `--no-session-persistence`: the runner keeps no session
+    // to resume, so `--resume` fails with "No conversation found". Such a turn always rebuilds the
+    // prompt from the stored history instead. Codex keeps its thread in the profile and resumes.
+    const textOnlyClaude = provider === 'claude' && !req.delegation
+      && (modelApiNoTools || !!deps.chatTextOnly || !isWorkspaceAssistantMode(conv?.assistantMode))
+    const sessionId = textOnlyClaude ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
     // Reasoning settings are snapshotted before the turn starts; later UI changes affect only the next turn.
     const reasoningEffort = conv?.reasoningEffort ?? settings.reasoningEffort ?? 'medium'
     const deepThinking = conv?.deepThinking ?? settings.deepThinking ?? false
@@ -666,15 +738,30 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const makeAttachmentLabels = loadedAttachments.flatMap(({ uploadId, attachment }) => attachment
       ? [JSON.stringify({ uploadId, name: attachment.runnerName })] : [])
     const attachmentPaths = attachments.map((att) => att.serverPath)
+    // A model without tools cannot open a path: its attachments travel as prompt text instead, and
+    // the files themselves are not sent to the executor (a 1 MB file overflowed the model API body).
+    const toolFreeAttachments = conv?.assistantKind !== 'make' && (modelApiNoTools || !isWorkspaceAssistantMode(conv?.assistantMode)
+      || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation)))
+    // A turn with tools sends the files to the executor inside the request body. Attachments that
+    // do not fit there degrade to the prompt form instead of failing the turn with HTTP 413.
+    const oversizeAttachments = !toolFreeAttachments && conv?.assistantKind !== 'make' && attachmentsExceedExecutorBudget(attachments)
+    const inlineAttachments = toolFreeAttachments || oversizeAttachments
+    const promptAttachmentPaths = inlineAttachments ? [] : attachmentPaths
+    const inlineAttachmentText = inlineAttachments ? inlineAttachmentsPrompt(attachments, oversizeAttachments ? 'oversize'
+      // Advice to switch to Workspace is right only where Workspace has tools.
+      : modelApiNoTools || deps.chatTextOnly ? 'server-no-tools' : 'no-tools') : ''
     // Есть сессия → продолжаем одним ходом (--resume). Нет (новый разговор или
     // сессия сброшена после удаления/правки) → пересобираем промпт из текущей
     // истории БД, чтобы контекст модели совпадал с видимым (без удалённых реплик).
     // Хинт о формате уточняющих вопросов (```questions) — форма ответов в чате;
     // ```image — созданная картинка показывается прямо в сообщении.
     let kbContext: TurnRequestInfo['kbContext']
-    let basePrompt = sessionId
-      ? buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : attachmentPaths)
-      : coldStartPrompt(await deps.db.chat.historyText(userId, conversationId), conv?.assistantKind === 'make' ? makeAttachmentLabels : attachmentPaths, conv?.summary?.text)
+    let conversationPrompt = sessionId
+      ? buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
+      : coldStartPrompt(await deps.db.chat.historyText(userId, conversationId, req.messageId,
+          // A Make thread restarted after its summary carries the summary plus what followed it.
+          conv?.assistantKind === 'make' && conv.summary ? { afterMessageId: conv.summary.coversUntilMessageId, minMessages: 4 } : undefined), conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths, conv?.summary?.text)
+    if (inlineAttachmentText) conversationPrompt = conversationPrompt ? `${conversationPrompt}\n\n${inlineAttachmentText}` : inlineAttachmentText
     // Режимы БЗ разговора (одно место на все три ветки):
     //   auto   — авто-инъекция контекста ДА + инструменты mcp__kb__* ДА;
     //   manual — авто-инъекции НЕТ, инструменты ДА (усиленный хинт «сначала БЗ»);
@@ -693,7 +780,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (!requiredContext.has(itemId)) disabledContext.add(itemId)
       }
     }
-    const workspaceMode = isWorkspaceAssistantMode(conv?.assistantMode)
+    const workspaceMode = !modelApiNoTools && isWorkspaceAssistantMode(conv?.assistantMode)
+    const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
+    // Build Core instructions independently of the conversation for tool-free turns.
+    let basePrompt = textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : TOOL_FREE_TURN_HINT) : conversationPrompt
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
     const effectiveSkills = workspaceMode ? enabledContextSkills(conv?.skillNames ?? [], disabledContext) : []
@@ -816,7 +906,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     )
     // Тумблер `make-context` — такой же, как у прочих источников: инспектор его
     // показывает, значит ход обязан его слушать.
-    const makeContextBlock = workspaceMode && !req.delegation && conv?.assistantKind === 'make' && deps.make && !disabledContext.has('make-context')
+    // Model API stand: the model has no tools, so Core reads and writes Make files itself (makeTextFiles.ts).
+    // Only an explicit «План» is read-only: the automatic plan of big requests needs the tool-driven flow.
+    const makeText = modelApiNoTools && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
+      ? { readOnly: permissionMode === 'plan' && !makeAutoPlan,
+          call: makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}&note=${encodeURIComponent(req.segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80))}`, deps.makeToolFetch),
+          live: makeFileStreamFilter() }
+      : undefined
+    const makeTextContext = makeText ? await makeTextFilesContext(makeText.call, makeText.readOnly) : null
+    const makeTextBlock = makeTextContext?.instructions ?? ''
+    if (makeTextContext) conversationPrompt += `\n\n${makeTextContext.files}`
+    // A Make turn with tools starts from the same file snapshot, so the model edits at once instead of
+    // spending model calls (each a full context round trip) on listing and reading the project.
+    const makeToolFiles = !makeText && workspaceMode && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
+      ? await makeToolFilesContext(
+          makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}`, deps.makeToolFetch),
+          permissionMode === 'plan'
+        ).catch(() => null)
+      : null
+    const makeContextBlock = (workspaceMode || makeTextBlock) && !req.delegation && conv?.assistantKind === 'make' && deps.make && !disabledContext.has('make-context')
       ? await deps.make.promptContext(conversationId).catch(() => '')
       : ''
     // Чат студии картинок: модель должна знать, что уже лежит в галерее, и
@@ -833,7 +941,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? await makeBrowserSession(deps.db, userId, conv, entitlements.capabilities)
       : null
     const makeBrowserBlock = makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
-    const promptBase = appendChatInstructionHints(basePrompt, instructions) + (makeContextBlock ? `\n\n${makeContextBlock}` : '') + (makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
+    const instructionPrompt = textOnlyTurn && conversationPrompt.trim()
+      ? basePrompt + chatInstructionHints(instructions).map(hint => `\n\n${hint}`).join('')
+      : appendChatInstructionHints(basePrompt, instructions)
+    const promptBase = instructionPrompt + (makeContextBlock ? `\n\n${makeContextBlock}` : '') + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
     // Режим вопроса (roadmap-4 п.4): пользователь сам выбрал «План» для Make-чата — ему нужен ответ, а не план.
     const makeQuestion = workspaceMode && conv?.assistantKind === 'make' && permissionMode === 'plan' && !makeAutoPlan
     const promptQ = makeQuestion ? `${promptBase}\n\n## Режим вопроса\nФайлы проекта менять нельзя (инструменты записи недоступны). Прочитай нужные файлы make_read_file и ответь по существу, коротко и конкретно; если для ответа нужна правка — опиши её, но не расписывай план на много пунктов.` : promptBase
@@ -1026,6 +1137,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         'Инструменты mcp__browser__* выполняют действия в открытом превью пользователя в панели Make. Пользователь видит каждое действие.',
         'Сначала вызови browser_capabilities и используй только поддерживаемые действия. Для визуальной проверки используй screenshot, если он поддерживается, иначе read.',
         'Ошибка make_preview_closed означает, что нужно попросить пользователя открыть превью Make.',
+        'Ошибка make_stand_proxy_off означает, что у стенда выключен серверный прокси и действия в его превью недоступны: включи его через stand_update с proxy: true (или попроси пользователя включить прокси в настройках стенда) и повтори действие.',
         'Файлы проекта меняй только инструментами make_*.'
       ].join('\n')
     }
@@ -1143,12 +1255,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const requestInfo: TurnRequestInfo = {
       provider,
       model,
-      prompt,
-      promptChars: prompt.length,
+      prompt: textOnlyTurn ? conversationPrompt + prompt : prompt,
+      promptChars: prompt.length + (textOnlyTurn ? conversationPrompt.length : 0),
       resumed: Boolean(sessionId),
       reasoningEffort,
       deepThinking,
-      ...(permissionMode ? { permissionMode } : {}),
+      // A tool-free turn has nothing to permit: the runner drops the mode for Claude and uses it only
+      // as the Codex sandbox, so «plan» in the turn details would describe a mode the user never chose.
+      ...(permissionMode && !textOnlyTurn ? { permissionMode } : {}),
       ...(cwd ? { cwd } : {}),
       ...(attachmentPaths.length ? { attachments: attachmentPaths } : {}),
       ...(executionDisabled ? { execTarget: 'Без машины (команды запрещены)' } : remote ? { execTarget: remote.agentName } : {}),
@@ -1224,9 +1338,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         ...(req.delegation ? { application: deps.delegation!.attribution(req.delegation), ...(ticketDelegated ? {} : { textOnly: true }) } : {}),
         ...(!workspaceMode || deps.chatTextOnly ? { textOnly: true } : {}),
         ...(workspaceMode && makeChat ? { toolOnly: true } : {}),
-        userId, prompt, sessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
+        userId, prompt: textOnlyTurn ? conversationPrompt : prompt,
+        ...(textOnlyTurn && prompt ? { systemPrompt: prompt } : {}),
+        sessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
         remote: ticketDelegated ? undefined : executionRemote, readOnlyRemote, executionDisabled: executionDisabled || ticketDelegated,
-        ...(!makeChat && attachments.length ? { attachments } : {}),
+        ...(!makeChat && !inlineAttachments && attachments.length ? { attachments } : {}),
         ...(disallowedTools.length ? { disallowedTools } : {}),
         ...(kbMcpUrl ? { kbMcpUrl, kbMode: kbMode === 'manual' ? ('manual' as const) : ('auto' as const) } : {}),
         ...(historyMcpUrl ? { historyMcpUrl } : {}),
@@ -1251,11 +1367,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         },
         onInit: (info) => {
           initInfo = info
+          if (info.model) turn.resolvedModel = info.model
         },
         onDelta: async (delta) => {
           if (turn.done) return
           turn.partial += delta
-          broadcast({ t: 'claude.token', conversationId, delta }, userId)
+          const visible = makeText ? makeText.live(delta) : delta
+          if (visible) broadcast({ t: 'claude.token', conversationId, delta: visible }, userId)
         },
         // Живой счётчик токенов: рассылается всем клиентам всегда (в отличие от
         // claude.log, который зависит от verbose) и попадает в снапшот active().
@@ -1293,6 +1411,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
             durationMs: meta?.durationMs ?? now() - startedAt,
             model: resolvedModel,
+            // The alias above is what the user picked; this is the model that really answered.
+            // `modelUsage` of the result wins over `system/init` (set by the stream parser).
+            ...(provider === 'claude' && (meta?.resolvedModel ?? turn.resolvedModel)
+              ? { resolvedModel: meta?.resolvedModel ?? turn.resolvedModel } : {}),
             request: {
               ...requestInfo,
               model: resolvedModel,
@@ -1312,6 +1434,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           // Модель явно запрашивает выбор через структурированный блок. Сам блок
           // служебный: в историю и видимый ответ он не попадает.
           const taskLaunch = parseTaskLaunchRequest(rawText)
+          // An unreachable Make prompt section means the model was never told about file blocks.
+          if (makeText && makeTextBlock) taskLaunch.text = await applyMakeFileBlocks(makeText.call, taskLaunch.text, makeText.readOnly)
           if (taskLaunch.request) merged.taskLaunch = taskLaunch.request
           if (taskLaunch.requests) merged.taskLaunches = taskLaunch.requests
 
@@ -1385,6 +1509,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           pendingSaves.add(finalize)
 
           const prepared = (async (): Promise<string> => {
+            if (!hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
             const a = deps.agents
             // Чат без привязки к хранилищу: перед первой записью файла привязываем его к ChatAI машины по умолчанию.
             const binding = await deps.db.machines.getChatStorageBinding(userId, conversationId)
@@ -1438,7 +1563,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           finish()
           // The runner lost the Codex thread (for example a recreated runner volume): forget it so
           // the next turn starts a fresh thread, and retry this message instead of failing it.
-          const lostThread = provider === 'codex' && !!sessionId && isLostCodexThread(message)
+          // The same applies to a thread still held by a stopped model API run: retry on a fresh thread.
+          const lostThread = !!sessionId && ((provider === 'codex' && isLostCodexThread(message))
+            || (!!deps.chatModelApi && provider === 'claude' && isLostClaudeSession(message))
+            || (!!deps.chatModelApi && message === THREAD_BUSY_MESSAGE))
+          // A conversation deleted while its turn was failing rejects every queue write below. This
+          // handler is called without an awaiting caller, so an escaping rejection would terminate
+          // the whole server process: report the failure and keep the other conversations running.
+          try {
           if (lostThread) await deps.db.chat.setClaudeSession(userId, conversationId, null)
           if (req.messageId) {
             const pendingAdmission = backgroundStop && message === ACCOUNTING_PENDING_MESSAGE
@@ -1462,6 +1594,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
           if (!lostThread || !req.messageId) broadcast({ t: 'claude.error', conversationId, message }, userId)
           await dispatchNext(userId, conversationId)
+          } catch (error) {
+            console.warn('[turns] failed turn could not be queued', JSON.stringify({ conversationId, error: error instanceof Error ? error.message : String(error) }))
+            broadcast({ t: 'claude.error', conversationId, message }, userId)
+          }
         },
         // Активность собираем всегда (для подробного вида сообщения); в глобальную
         // консоль (событие claude.log) шлём только если ход запрошен с verbose.
@@ -1512,6 +1648,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (restored) await deps.db.chat.prioritizeQueuedTurn(req.userId, req.conversationId, restored.id)
   }
 
+  async function accountingSubject(userId: string, conversationId: string): Promise<string | undefined> {
+    const conversation = await deps.db.chat.getConversation(userId, conversationId)
+    if (!conversation) return undefined
+    return (await deps.db.identity.getAccountAccess(userId, conversation.tenantId))?.userId ?? undefined
+  }
+
   async function pendingPublicAccounting(userId: string, conversationId: string, delegated = false): Promise<boolean> {
     if (!deps.chatTextOnly || !deps.accounting || delegated) return false
     const conversation = await deps.db.chat.getConversation(userId, conversationId)
@@ -1530,6 +1672,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const payload = queued ? await deps.db.chat.queuedTurnPayload(userId, conversationId, queued.id) : undefined
     if (queued && await pendingPublicAccounting(userId, conversationId, !!payload?.delegation)) {
       await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
+      const subject = await accountingSubject(userId, conversationId)
+      if (subject) accountingPaused.set(conversationId, { userId, subject })
       await emitQueue(userId, conversationId)
       return
     }
@@ -1548,21 +1692,59 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     releaseTurnTools(turn)
     turn.handle.cancel()
     await deps.db.chat.setTurnQueuePaused(turn.userId, conversationId, turn.backgroundStop === true)
+    // A model API run, and a public chat run stopped in the background, keep finishing after Stop and
+    // hold their thread until then. Forget the thread so the next message starts on a fresh one with
+    // the history as its context: Codex reports thread-cumulative usage, and resuming the stopped
+    // thread charged the rest of the stopped answer to the next one.
+    if (deps.chatModelApi || turn.backgroundStop) await deps.db.chat.setClaudeSession(turn.userId, conversationId, null)
     const meta: TurnMeta = {
       ...turn.usage,
       durationMs: now() - turn.startedAt,
       model: turn.model,
+      ...(turn.resolvedModel ? { resolvedModel: turn.resolvedModel } : {}),
       interrupted: true,
+      stopped: true,
+      ...(deps.chatModelApi || turn.backgroundStop ? { costPending: true } : {}),
       request: turn.requestInfo,
       ...(turn.activity.length ? { activity: turn.activity } : {})
     }
-    const message = turn.partial.trim()
-      ? await deps.db.chat.addMessage(turn.userId, conversationId, 'ai', turn.partial, timeHHMM(), turn.provider, meta, turn.execTarget)
-      : undefined
-    if (message) deps.conversationSummary?.consider(turn.userId, conversationId)
+    // Stop often comes before any text: a model API answer may arrive in one piece, Codex prints
+    // nothing while it reasons, and a CLI needs seconds to start. The stopped answer is kept even
+    // when empty, otherwise the question stays in the conversation with no trace of the turn.
+    const message = await deps.db.chat.addMessage(turn.userId, conversationId, 'ai', turn.partial.trim() ? turn.partial : '', timeHHMM(), turn.provider, meta, turn.execTarget)
+    if (message && turn.partial.trim()) deps.conversationSummary?.consider(turn.userId, conversationId)
+    if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, message.id, turn.handle.outcome.bind(turn.handle))
     if (notify) broadcast(await clientEvent(deps.db, turn.userId, { t: 'claude.done', conversationId, text: turn.partial, meta, engine: turn.provider, ...(message ? { message } : {}) }), turn.userId)
     await dispatchNext(turn.userId, conversationId)
     return turn
+  }
+
+  /**
+   * A stopped model API run keeps finishing in the background and is charged by actual usage. Ask the
+   * provider until the cost is known, then replace the «cost pending» note of the stopped answer with it.
+   * A run the provider does not know (stopped before admission) clears the note without a cost.
+   * In-memory only: after a restart the note stays pending.
+   */
+  function followStoppedCost(userId: string, conversationId: string, messageId: string, outcome: NonNullable<LlmHandle['outcome']>): void {
+    const interval = deps.stoppedCostPollMs ?? 30_000
+    const deadline = now() + (deps.stoppedCostWaitMs ?? 60 * 60_000)
+    const step = async (): Promise<void> => {
+      let status: Awaited<ReturnType<typeof outcome>>
+      try { status = await outcome() } catch { status = { state: 'settling' } }
+      // A provider without a record of the run stopped it before admission: nothing is charged, so the
+      // note must not stay «cost pending» forever. The same applies to a provider without this endpoint.
+      if (!status || status.state === 'done') {
+        try {
+          const message = await deps.db.chat.updateMessageMeta(userId, conversationId, messageId,
+            { costPending: false, ...(status?.costUsd !== undefined ? { costUsd: status.costUsd } : {}) })
+          broadcast(await clientEvent(deps.db, userId, { t: 'chat.message', conversationId, message }), userId)
+        } catch { /* the message was deleted meanwhile */ }
+        return
+      }
+      if (now() < deadline) schedule()
+    }
+    const schedule = () => { setTimeout(() => { void step() }, interval).unref?.() }
+    schedule()
   }
 
   async function cancel(conversationId?: string): Promise<void> {
@@ -1675,11 +1857,27 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     })
   }
 
+  /** The previous turn is settled: release the queues held only by its pending accounting. */
+  async function resumeAfterAccounting(subject: string): Promise<void> {
+    for (const [conversationId, { userId, subject: owner }] of [...accountingPaused]) {
+      if (owner !== subject) continue
+      accountingPaused.delete(conversationId)
+      if (!await deps.db.chat.isTurnQueuePaused(userId, conversationId)) continue
+      await deps.db.chat.setTurnQueuePaused(userId, conversationId, false)
+      await dispatchNext(userId, conversationId)
+    }
+  }
+
   async function resumeQueues(userId: string): Promise<void> {
-    const conversations = await deps.db.chat.listConversations(userId)
-    for (const conversation of conversations) {
-      if (!await deps.db.chat.isTurnQueuePaused(userId, conversation.id)) await dispatchNext(userId, conversation.id)
-      else await emitQueue(userId, conversation.id)
+    // The chat list covers only the `chat` scope; Make, Kanban and reader conversations keep their
+    // queue too, so a reload must restore it (a failed item would otherwise look like a lost message).
+    const ids = new Set([
+      ...(await deps.db.chat.listConversations(userId)).map(conversation => conversation.id),
+      ...await deps.db.chat.listTurnQueueConversationIds(userId)
+    ])
+    for (const id of ids) {
+      if (!await deps.db.chat.isTurnQueuePaused(userId, id)) await dispatchNext(userId, id)
+      else await emitQueue(userId, id)
     }
   }
 
@@ -1709,6 +1907,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         ...turn.usage,
         durationMs: now() - turn.startedAt,
         model: turn.model,
+        ...(turn.resolvedModel ? { resolvedModel: turn.resolvedModel } : {}),
         interrupted: true,
         request: turn.requestInfo,
         ...(turn.activity.length ? { activity: turn.activity } : {})
@@ -1746,6 +1945,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     sendQueuedNow,
     queueSnapshot,
     resumeQueues,
+    resumeAfterAccounting,
     flushInterrupted,
     idle: async () => { while (inflight.size) await Promise.all([...inflight]) },
     subscribe(listener) {

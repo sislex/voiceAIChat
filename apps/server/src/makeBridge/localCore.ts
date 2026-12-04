@@ -52,6 +52,8 @@ export interface LocalMakeCoreDeps {
   makeStand?: (userId: string, conversationId: string, operation: MakeStandOperation) => Promise<MakeStandResult>
   /** User-scoped Make stands library (make-contracts 1.8.16 `MakeProjectCore.userStand`). */
   userStand?: (userId: string, operation: UserStandOperation) => Promise<UserStandResult>
+  standWindowStatus?: (window: MakeStandWindow) => Promise<{ ready: boolean }>
+  closeStandWindow?: (window: MakeStandWindow) => Promise<void>
   openStandWindow?: (userId: string, conversationId: string, standId: string, url: string, current?: MakeStandWindow | null) => Promise<MakeStandWindow>
 }
 
@@ -265,6 +267,26 @@ export class LocalMakeCore implements MakeCore {
   userStand(userId: string, operation: UserStandOperation): Promise<UserStandResult> { return this.deps.userStand ? this.deps.userStand(userId, operation) : fail(503, 'stand_proxy_unavailable') }
   openStandWindow(userId: string, conversationId: string, standId: string, url: string, current?: MakeStandWindow | null): Promise<MakeStandWindow> {
     return this.deps.openStandWindow ? this.deps.openStandWindow(userId, conversationId, standId, url, current) : fail(503, 'stand_window_unavailable')
+  }
+  private async authorizeWindow(userId: string, conversationId: string, window: MakeStandWindow) {
+    const conversation = await this.deps.db.chat.getConversation(userId, conversationId)
+    const reader = await this.deps.db.chat.getConversation(userId, window.sessionId)
+    if (conversation?.assistantKind !== 'make' || reader?.assistantKind !== 'playwright-reader') fail(404, 'conversation_not_found')
+    return conversation!
+  }
+  async standWindowStatus(userId: string, conversationId: string, window: MakeStandWindow) {
+    await this.authorizeWindow(userId, conversationId, window)
+    return this.deps.standWindowStatus ? this.deps.standWindowStatus(window) : { ready: false }
+  }
+  async closeStandWindow(userId: string, conversationId: string, window: MakeStandWindow) {
+    const conversation = await this.authorizeWindow(userId, conversationId, window)
+    if (conversation.makeBrowserSessionId !== window.sessionId) fail(409, 'stand_window_binding_changed')
+    if (window.previousSessionId) {
+      const previous = await this.deps.db.chat.getConversation(userId, window.previousSessionId)
+      if (!previous || !['web-reader', 'playwright-reader'].includes(previous.assistantKind ?? '')) fail(404, 'conversation_not_found')
+    }
+    await this.deps.db.chat.setConversationMakeBrowserSession(userId, conversationId, window.previousSessionId)
+    await this.deps.closeStandWindow?.(window)
   }
   // Project notes are not hosted by Core yet; Make reports the 501 to the assistant.
   projectNotesRead(): Promise<{ content: string }> { return fail(501, 'project_notes_unavailable') }

@@ -494,6 +494,18 @@ fi
 log 'docker compose up -d --build'
 if app_compose up -d --build; then
   [[ -z $operation_id ]] || operation_record composed >/dev/null
+  # Caddyfile is a single-file bind mount: `git checkout` replaces the file (new inode) while the
+  # container keeps the old one, and `up` does not recreate it. When the mounted copy differs from
+  # the checkout, validate the new file and restart Caddy so it mounts the current one.
+  if app_compose ps --status running --services 2>/dev/null | grep -qx caddy &&
+     ! app_compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | cmp -s - "$REPO/Caddyfile"; then
+    if app_compose run --rm --no-deps -T --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+      app_compose restart caddy >/dev/null && log 'Caddy: новый Caddyfile, контейнер перезапущен' ||
+        log 'Caddy: перезапуск не удался'
+    else
+      log 'Caddy: новый Caddyfile не прошёл validate, действует прежняя конфигурация'
+    fi
+  fi
 else
   code=$?
   if [[ -n $operation_id ]]; then
@@ -509,6 +521,13 @@ else
     trap - EXIT
   fi
   exit "$code"
+fi
+
+if [[ ${VC_RELEASE_VERSION_SOURCE:-} == release-manager ]]; then
+  if ! app_compose config --format json | python3 "$REPO/scripts/prod/local_image_pins.py" --verify; then
+    log 'health_check: owner images do not match effective release Compose'
+    exit 1
+  fi
 fi
 
 log 'ждём /api/health'

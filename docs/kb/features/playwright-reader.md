@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-11-04
-checked: b17b67409
+updated: 2026-12-03
+checked: d3d5f550e
 areas:
   - apps/server/src/browser
   - apps/server/src/playwrightReaderBridge
@@ -13,6 +13,55 @@ areas:
 ---
 
 # Playwright Reader и browser-runner
+
+## Make window recovery target
+
+`playwrightReaderBridge/localCore.ts` adds optional `window: { url }` to an
+authorized browser model target. Core derives it from an owned Make conversation
+whose browser binding and persisted window role both match the Reader session.
+It reads the roles through `makeRequests`; unavailable roles fail explicitly
+instead of silently discarding window intent. Ordinary Reader targets remain
+unchanged. The paired Reader/runner implementation owns liveness probes and
+recovery; see [Make browser integration](make-browser.md#stand-window-recovery).
+
+### shared-service
+
+For “How does Reader check and restore a Make window after runner restart?”,
+the confirmed Core entry is `playwrightReaderBridge/localCore.ts`: capability
+and owned-conversation checks precede window lookup. `server.ts` finds an owned
+Make conversation bound to this Reader, reads its stands with `makeRequests`,
+and requires `roles.window.sessionId` to match before returning `window: { url }`.
+A non-200 stands response throws `make_stand_window_closed` with
+`Call make_stand_window open; stand roles unavailable`; no matching saved role
+leaves the ordinary target unchanged.
+
+The installed Reader 1.2.8 (`f70c70d5`) spreads this target into `runner.start`
+in `apps/playwright-reader/src/module.ts`, before control, execute or screenshot.
+It has no one-retry loop and its `routes.ts` does not register
+`GET /api/browser/:id`. Thus the reported non-starting REST status probe,
+one recovery per command and recovery-error normalization require verification
+against the paired owner release; they are not established by this installed
+artifact. Core's separate status callback does use an empty-incarnation runner
+probe. Owner details belong to `playwright-reader:shared-service.md`.
+
+## Core-managed headed windows
+
+Core intercepts headed REST starts in both embedded and remote Reader modes. When no healthy user-machine runner exists, supported agents receive ensure and REST responds 202; after ready Core discovers the announcement again and starts upstream to that machine. Reader's configured server runner URL stays unchanged. `remote.integration.test.ts` checks preparing/ready, foreign-owner polling rejection, automatic opening and a subsequent ordinary start across the three Reader/Web Reader mode combinations. See [Make browser](make-browser.md#headed-windows-on-the-users-machine).
+
+The preparing/ready fixture starts with a live-looking port/token-only dev
+descriptor, then replaces it with the installed release's version/path and marker.
+It verifies that the dev announcement cannot bypass Core preparation. Runner
+discovery requirements are documented in
+[Make browser](make-browser.md#headed-windows-on-the-users-machine).
+
+The standalone browser-runner archive does not publish the user-wide descriptor
+when started from an arbitrary extraction directory. `machineMode.ts` requires the
+real working directory to be `~/.sislexa/browser-runner/<version>` and requires
+matching versions in `.installed.json` and the runner `package.json`. The archive
+startup test moves the extracted package into that layout and writes the marker
+itself; this proves archive startup and announcement behavior, not the Agent
+installer. Agent provisioning remains the owner boundary described in the linked
+Make browser lifecycle.
 
 ## Development preview evidence
 

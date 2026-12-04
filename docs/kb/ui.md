@@ -1,7 +1,7 @@
 ---
+updated: 2026-12-02
+checked: e12a4c121
 title: Интерфейс: React, store, remote-мосты и голосовой UX
-updated: 2026-12-03
-checked: 393984a3
 areas:
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts
@@ -23,6 +23,35 @@ areas:
 
 # Интерфейс: React, store, remote-мосты и голосовой UX
 
+## Model API stand warning
+
+`dev-stand-local.mjs` passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
+for the portable model API configuration. The owner renders the warning about
+disabled Make/KB/Kanban MCP and spending from the token owner's balance.
+Core enforces tool suppression when model API transit is unavailable or
+`chatTextOnly` is enabled. With available transit and text-only disabled, the
+consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
+
+## Current Core consumer contracts
+
+Core sends `stopped` and `costPending` in assistant message metadata. On a
+model API stand it also persists an empty stopped answer when Stop precedes the
+first text delta; prompt history ignores that empty row. Reconnect restores
+queued/failed turns for Make, Kanban and Reader scopes as well as ordinary Chat.
+The text-only instruction split preserves combined prompt diagnostics and their
+character count; these backend contracts do not publish a new UI archive.
+
+Core now exposes the [model API](llm.md#api-моделей), but token creation UI is
+owned by Identity/Core UI. This backend change does not publish a new UI artifact.
+The personal usage response includes a per-token settlement breakdown; models
+tokens themselves cannot access that endpoint.
+
+The chat REST branch action returns the active message history and broadcasts
+`chat.history`. Core projects each message through `clientMessage` before
+delivery. Assistant configuration includes Required inheritance and Chat versus
+Workspace/Make/Console modes; disabled MCP families are omitted from turn
+assembly, and individual KB tools are checked at invocation.
+
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`
 Module details: `playwright-reader:README.md`
@@ -30,6 +59,31 @@ Module details: `make:README.md`
 Module details: `ui:README.md`
 Module details: `kanban:README.md`
 Module details: `image-studio:README.md`
+
+## Active chat branches and Make windows
+
+Core publishes `chat.history` with the complete active message path after an
+edit/retry/select branch mutation; consumers replace that conversation's displayed
+history. Alternatives carry `Message.branch` navigation metadata. Core strips
+service-only metadata from the broadcast.
+
+Make's window controls live in its owner UI. Core provides authorized lifecycle
+RPCs and recovery intent, described in
+[Make browser integration](features/make-browser.md#stand-window-recovery);
+a saved window role alone is not a live-session signal.
+
+### editor-preview-ui
+
+For “How does a Make window recover after browser-runner restarts?”, distinguish
+persisted `roles.window` and `makeBrowserSessionId` from a live session. Core's
+status callback returns false unless the runner reports `state: ready`, including
+connection errors. Core passes the saved URL into the authorized Reader target;
+see [Reader recovery and release boundary](features/playwright-reader.md#shared-service).
+The Make owner UI owns panel-open checks, command-error refresh and reacting to
+assistant role changes. Those UI triggers and the “window closed” rendering are
+not verified in this Core merge or its installed Make 1.8.33 artifact. Consult
+`make:editor-preview-ui.md` before asserting their exact behavior; this Core RPC
+change does not itself publish an updated frontend.
 
 ## Admin storage quota consumer boundary
 
