@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1621. Последние:
+Всего записей: 1622. Последние:
 
 - [2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md](log/2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md) — windows-cmd-installer
 - [2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md](log/2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md) — window-runner-1-2-6
 - [2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md](log/2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md) — stand-bearer-merge-review
 - [2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md](log/2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md) — release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb
 - [2026-12-04-alexeys-macbook-air-2-release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81.md](log/2026-12-04-alexeys-macbook-air-2-release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81.md) — release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81
+- [2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md](log/2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md) — release-train-1def296f-58a3-475c-8e86-31623cfd7c4f
 - [2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md) — release-train-0453fe27-37c4-41ef-9304-d28d25faed0a
 - [2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md) — release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346
 - [2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md](log/2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md) — owner-image-previous-commit
 - [2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit-verification.md](log/2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit-verification.md) — owner-image-previous-commit-verification
-- [2026-12-03-alexeys-macbook-air-2-thin-stand-bearer.md](log/2026-12-03-alexeys-macbook-air-2-thin-stand-bearer.md) — thin-stand-bearer
 
 ## Исторические планы
 

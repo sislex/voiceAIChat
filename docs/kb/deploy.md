@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-04
-checked: 4fbeb70d
+checked: 671ffa92
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4101,3 +4101,5 @@ internal Sislexa knowledge base is neither listed nor injected for public users.
 <!-- release-train:0377dbfa-8ab1-42b0-9d7e-fe2593f1f346 -->
 
 <!-- release-train:48329415-6d8a-4843-a3d4-afd6ed7dfd81 -->
+
+<!-- release-train:1def296f-58a3-475c-8e86-31623cfd7c4f -->
