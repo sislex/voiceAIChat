@@ -106,6 +106,8 @@ export * from './llmAccounting'
 
 // Preserve the published Core contract while existing owner releases migrate.
 export * from './agentProtocol'
+// Agent contracts 1.6 also name their wire payload `BrowserWindowStatus`; Core's REST type wins here.
+export type { BrowserWindowStatus } from './browserWindow'
 export * from '@sislexa/agent-contracts/version'
 export * from '@sislexa/agent-contracts/gitAccess'
 export * from '@sislexa/agent-contracts/vpn'

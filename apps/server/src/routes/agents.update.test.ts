@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { detachedUnixUpdate } from './agents.js'
+import { detachedUnixUpdate, windowsDetachedUpdate } from './agents.js'
 
 describe('agent update command', () => {
   it('starts the installer in its own session on hosts with and without setsid', async () => {
@@ -26,3 +26,27 @@ describe('agent update command', () => {
 function readMarker(path: string): string | undefined {
   try { return readFileSync(path, 'utf8') } catch { return undefined }
 }
+
+describe('windows agent update command', () => {
+  const url = 'https://h/api/agents/install-windows.cmd'
+
+  it('runs the cmd installer detached through Git Bash without MSYS path conversion', () => {
+    const command = windowsDetachedUpdate(url, { shell: 'C:\\Git\\bin\\bash.exe' })
+    expect(command).toBe(
+      `MSYS2_ARG_CONV_EXCL='*' cmd /d /c "cd /d %LOCALAPPDATA% && curl.exe -fsSLk ${url} -o vc-agent-install.cmd && vc-agent-install.cmd --detach"`
+    )
+    expect(command).not.toMatch(/powershell/i)
+  })
+
+  it('runs the same line directly when the agent executes through cmd.exe', () => {
+    const command = windowsDetachedUpdate(url, { shell: 'cmd.exe', shellDegraded: true })
+    expect(command).toMatch(/^cmd \/d \/c "/)
+    expect(command).toContain('--detach"')
+  })
+
+  it('keeps the PowerShell path for agents without shell telemetry', () => {
+    const command = windowsDetachedUpdate(url, {})
+    expect(command).toMatch(/^powershell -NoProfile/)
+    expect(command).toContain('https://h/api/agents/install-windows.ps1')
+  })
+})

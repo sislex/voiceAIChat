@@ -396,6 +396,8 @@ export const REST = {
   agentScript: '/api/agents/script',
   agentInstallAndroid: '/api/agents/install-android.sh',
   agentInstallWindows: '/api/agents/install-windows.ps1',
+  /** cmd.exe installer: works without PowerShell; the ps1 route wraps it. */
+  agentInstallWindowsCmd: '/api/agents/install-windows.cmd',
   agentInstallLinux: '/api/agents/install-linux.sh',
   agentInstallMacos: '/api/agents/install-macos.sh',
   agentApp: '/api/agents/app',
