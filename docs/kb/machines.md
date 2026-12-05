@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 0e47dc410
+checked: 7356b3f55
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -42,7 +42,11 @@ allowlist and HttpMachines bridge support the same method in remote mode.
 
 See [GitHub data and access](data-auth.md#github-access) for encryption and
 [wire contracts](protocol.md#github-access) for the exact envelope. Credential
-helpers, cwd sandboxing and executing Git belong to the separate Agent task.
+helpers, cwd sandboxing (`VC_AGENT_PROJECTS_DIR`, default `~/sislexa-projects`) and executing
+Git live in the agent (0.28.0+). Production passes `VC_GITHUB_APP_ID`,
+`VC_GITHUB_APP_INSTALLATION_ID`, `VC_GITHUB_APP_ORG`, `VC_GITHUB_APP_KEY_FILE` and
+`VC_GITHUB_TOKEN_KEY` from the checkout `.env` through `docker-compose.yml`; the App key lives in
+the Core data volume (`/data/secrets/github-app.pem`).
 
 
 ## Browser window ensure transport

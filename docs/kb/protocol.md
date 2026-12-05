@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 0e47dc410
+checked: 7356b3f55
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -45,8 +45,10 @@ the credential to the agent immediately and never persist or expose it.
 `git.run` is an additive Agent wire request with requestId, cwd, args,
 credential {host, username, password}, and timeoutMs. The response is
 `git.run.result {requestId, result: {exitCode, stdout, stderr}}` or
-`git.run.error {requestId, code, message}`. Agent implementation and released
-contract archives remain owned by the Agent/integration tasks.
+`git.run.error {requestId, code, message}`. The released agent (0.28.0, agent-contracts 1.7.0)
+answers with its owner envelope `git.result {requestId, exitCode, stdout, stderr, error?}`, where
+`error` is `agent_git_missing`, `cwd_forbidden` or `timeout`; the registry accepts it, masks the
+output and rejects with the error code. The `git.run.*` envelope stays accepted for compatibility.
 
 
 ## Make stand window RPC

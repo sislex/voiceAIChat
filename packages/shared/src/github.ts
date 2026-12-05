@@ -7,7 +7,7 @@ export interface MakeProjectDefaults {
   visibility: 'public' | 'private'; owner: GithubMode; template: string; machineId?: string; pages: boolean
 }
 export const DEFAULT_MAKE_PROJECT_DEFAULTS: MakeProjectDefaults = {
-  visibility: 'public', owner: 'sislexa', template: 'static', pages: false,
+  visibility: 'public', owner: 'sislexa', template: 'html', pages: false,
 }
 export type GithubErrorCode = 'github_token_invalid' | 'github_token_expired'
   | 'github_insufficient_scope' | 'repo_name_taken' | 'agent_offline'
@@ -33,9 +33,10 @@ export interface GitRunRequest {
 }
 export interface GitRunResult { exitCode: number; stdout: string; stderr: string }
 export const GIT_RUN_REQUEST_TYPES = ['git.run'] as const
-export const GIT_RUN_RESPONSE_TYPES = ['git.run.result', 'git.run.error'] as const
+export const GIT_RUN_RESPONSE_TYPES = ['git.result', 'git.run.result', 'git.run.error'] as const
 export type GitRunRequestMessage = GitRunRequest & { t: 'git.run'; requestId: string }
 export type GitRunResponseMessage =
+  | { t: 'git.result'; requestId: string; exitCode: number | null; stdout: string; stderr: string; error?: 'agent_git_missing' | 'cwd_forbidden' | 'timeout' }
   | { t: 'git.run.result'; requestId: string; result: GitRunResult }
   | { t: 'git.run.error'; requestId: string; code: GithubErrorCode; message: string }
 /** Internal Make-to-Core port, behind authenticated Make RPC. */

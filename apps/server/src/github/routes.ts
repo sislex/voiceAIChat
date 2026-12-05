@@ -9,7 +9,7 @@ export const githubTokenSchema = z.string().min(1).max(4096).regex(/^\S+$/)
 export const githubModeSchema = z.enum(['sislexa', 'own'])
 export const githubDefaultsSchema = z.object({
   visibility: z.enum(['public', 'private']).default('public'), owner: githubModeSchema.default('sislexa'),
-  template: z.string().min(1).max(100).default('static'), machineId: z.string().min(1).max(256).optional(), pages: z.boolean().default(false),
+  template: z.string().min(1).max(100).default('html'), machineId: z.string().min(1).max(256).optional(), pages: z.boolean().default(false),
 }).strict()
 export function registerGithubRoutes(app: FastifyInstance, service: GithubService): void {
   const handle = async (reply: FastifyReply, operation: () => Promise<unknown>) => {

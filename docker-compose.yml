@@ -183,6 +183,13 @@ services:
       VC_PUBLIC_URL: ${VC_PUBLIC_URL:-}
       # Project knowledge base modules clone private owner repositories (kb.ensureModule).
       VC_GITHUB_TOKEN: ${VC_GITHUB_TOKEN:-}
+      # Make repositories: GitHub App of the sislexa-projects organization and the key that
+      # encrypts users' own GitHub tokens (apps/server/src/github, docs/kb/data-auth.md).
+      VC_GITHUB_APP_ID: ${VC_GITHUB_APP_ID:-}
+      VC_GITHUB_APP_INSTALLATION_ID: ${VC_GITHUB_APP_INSTALLATION_ID:-}
+      VC_GITHUB_APP_ORG: ${VC_GITHUB_APP_ORG:-sislexa-projects}
+      VC_GITHUB_APP_KEY_FILE: ${VC_GITHUB_APP_KEY_FILE:-}
+      VC_GITHUB_TOKEN_KEY: ${VC_GITHUB_TOKEN_KEY:-}
       # Outbound Delivery Control credentials for stand deliveries (docs/kb/server-internals.md)
       VC_STAND_DELIVERY_PROJECTS: ${VC_STAND_DELIVERY_PROJECTS:-}
       # Owner knowledge base modules from docs/kb/modules.md (cloned from GitHub at startup).
