@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: b9f285e22
+checked: e487779c0
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -58,6 +58,10 @@ method but no injected GithubService, it returns 503 `github_unavailable`.
 remain distinct 409 errors, alongside `agent_git_missing`, `push_rejected`
 and `agent_offline`. Core obtains credentials internally and masks Git output;
 Make does not need to deliver a `githubCredentialFor` response to run Git.
+The allocator validates the operation key's shape, but does not calculate the
+hash or validate a Make operation payload against it. Persisting and reusing the
+same operation key is the caller's responsibility. The RPC only returns a
+conversation ID, not an operation status or a machine/stand binding.
 
 `git.run` is an additive Agent wire request with requestId, cwd, args,
 credential {host, username, password}, and timeoutMs. The response is

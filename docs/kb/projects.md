@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
 updated: 2026-12-06
-checked: b9f285e22
+checked: e487779c0
 
 areas:
   - apps/server/src/github
@@ -48,7 +48,10 @@ The allocator only creates the conversation; it does not bind a machine, workdir
 or stand. Those are separate Make operations. Sources:
 `apps/server/src/db/repos/chat.ts` and `apps/server/src/makeBridge/localCore.ts`.
 Without a linked project, Git authorization passes null as the sharing scope to
-`canWriteAgent`, not the conversation ID.
+`canWriteAgent`, not the conversation ID. A repository binding alone does not grant
+machine access: `githubGitRun` first resolves the owned repository, then checks
+write permission and agent availability before issuing credentials. Read-only
+machine access is insufficient (`machine_forbidden`).
 
 ## Model API stand conversations
 

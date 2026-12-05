@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: b9f285e22
+checked: e487779c0
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1599,7 +1599,9 @@ secrets still require operator provisioning. `github_make_projects`, like
 snapshots because it stores encrypted token overrides. Both exclusion sources
 must agree: `apps/server/src/db/ownership.ts` (`githubSecrets`) and
 `scripts/prod/snapshot-exclude.txt`. Compose forwarding alone does not provision
-the App key file inside the container.
+the App key file inside the container. `VC_GITHUB_TOKEN` is a separate existing
+setting; it does not replace the Make-specific `VC_GITHUB_TOKEN_KEY` encryption
+key or the GitHub App settings consumed by `GithubService`.
 See [GitHub access](data-auth.md#github-access).
 
 

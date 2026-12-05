@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: b9f285e22
+checked: e487779c0
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -77,7 +77,11 @@ The Make compatibility dispatcher validates this optional RPC locally without
 changing the pinned Make archive. Missing methods return 409 github_unavailable.
 The ledger key is `make-repository:<key>` scoped by user; a concurrent loser
 rechecks the committed request after rollback. Replaying a key returns the
-original conversation without renaming it.
+original conversation without renaming it. The allocation ledger and repository
+binding have different identities: the former uses `(user, make-repository:key)`,
+while the latter uses `projectRef`. A saved repository replay returns the original
+metadata even if the caller changes name, visibility or token; it is not a
+repository update operation.
 
 Repository replay is narrower than a durable Make operation journal.
 `GithubService.createRepository` returns an existing saved binding before any

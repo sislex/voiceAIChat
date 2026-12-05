@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: b9f285e22
+checked: e487779c0
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1319,7 +1319,21 @@ verified in `sislex/make` (owner KB: `make:project-mode.md` and
 `make:data-storage.md`, see [module resolution](modules.md)). The Core change
 alone does not establish those behaviors or end-to-end operation resumption.
 Core Pages enables workflow-based publishing and returns upstream status/URL;
-it does not generate or run the site's workflow.
+it does not generate or run the site's workflow. A status lookup of a repository
+without Pages returns `disabled`; enabling Pages for a private Sislexa-mode
+repository fails with `pages_requires_public` (`github/service.ts`).
+
+For the Make project-mode/data-storage lookup, distinguish the two implemented
+Core replay points (conversation allocation and an already saved repository)
+from the owner operation journal. Neither Core replay point resumes file export,
+clone/init, commit or push. The requested REST paths `/api/make/projects`,
+`/api/make/projects/:id/publish`, `/api/make/operations/:operationId`,
+`/api/make/projects/:id/push`, `/api/make/projects/:id/git-status` and
+`/api/make/projects/:id/pages` belong to the Make owner behind the proxy.
+Their implementation, `make_publish_site`, workshop read-only behavior and the
+HTML template's Node server cannot be established from this Core diff. Resolve
+`make:project-mode.md` and `make:data-storage.md` in the owner module before
+claiming the complete create/publish/push/Pages workflow is available.
 
 Серверная часть Make уже выделена в workspace `apps/make` (`@voicechat/make`) и умеет
 запускаться отдельно (`src/standalone/index.ts`). В compose это сервис `make:8788`, а ядро
