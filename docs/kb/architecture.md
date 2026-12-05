@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: a2e03f5c
+checked: 337f8506b
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -28,7 +28,11 @@ Core wires `GithubService` to `db.github`, authenticated personal REST routes,
 run in Core; Git execution is relayed to the user's authorized agent. Make uses
 its conversation ID as `projectRef`; Core allocates that conversation through an
 idempotent Make RPC and stores the binding in conversation-backed GitHub tables.
-It does not allocate a separate Core project. Token
+It does not allocate a separate Core project. Installation tokens are cached only
+inside the Core GithubService instance; agents receive per-command credentials,
+not the App private key. Sislexa access verification obtains an App installation
+token and reports the organization, rather than calling the personal `/user` API.
+Token
 persistence and the internal credential boundary are described in
 [data and access](data-auth.md#github-access) and
 [transport](protocol.md#github-access).

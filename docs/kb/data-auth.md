@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: e487779c0
+checked: 337f8506b
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -93,7 +93,11 @@ is retried without a pending reservation, an existing remote name yields
 Sources: `apps/server/src/github/service.ts` and `apps/server/src/db/repos/github.ts`.
 
 
-GitHub verification calls `GET /user`. Classic tokens require `repo` and
+Personal-token verification calls `GET /user`. Without an explicit token,
+Sislexa verification uses the selected or stored mode, obtains an App installation
+token and reports the configured organization with `permissionsOk: true`.
+`getAccess` reports that organization when App settings are present; this metadata
+read does not validate the private key or contact GitHub. Classic tokens require `repo` and
 `workflow`; fine-grained tokens probe repositories, contents, workflows and
 Pages but retain `permissionsOk: false`, because read probes cannot certify
 write permissions. Actual operations enforce GitHub's authorization.
@@ -105,7 +109,11 @@ and `VC_GITHUB_APP_KEY_FILE`. Missing settings/key return
 an installation token with administration permission; operation tokens request
 exactly one repository with administration, contents, pages and workflows write
 permissions. GitHub token lifetime is capped at one hour. The organization is
-`VC_GITHUB_APP_ORG` (default `sislexa-projects`).
+`VC_GITHUB_APP_ORG` (default `sislexa-projects`). Installation tokens stay in an
+in-memory cache keyed by installation, repository and permissions, with a
+five-minute expiry margin; they are neither logged nor persisted. Authorization
+and machine write checks still run before cached credentials are returned.
+See [refresh and retry rules](protocol.md#github).
 
 Creation uses `POST /orgs/{org}/repos` or `POST /user/repos`. Transactional
 reservations serialize a user's limits across Core processes:

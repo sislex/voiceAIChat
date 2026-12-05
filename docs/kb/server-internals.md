@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 14b3d4d23
+checked: 337f8506b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1116,6 +1116,13 @@ in validation errors. `makeRepositoryConversation` allocates an idempotent empty
 Make conversation through db.chat; GitHub accepts that conversation ID directly,
 without a synthetic Core project. See [GitHub access](data-auth.md#github-access) and
 [the wire contract](protocol.md#github-access).
+
+GithubService retains installation tokens in memory with a five-minute expiry
+margin. REST 401 and git authentication failures evict the token and allow one
+refresh; Pages and repository creation continue with the refreshed REST token.
+Issuance retries network errors or 5xx once after 200 ms, never 4xx. Git output
+redacts both credentials used by a retry. The process restart clears this cache;
+see [token scope and lifecycle](protocol.md#github).
 
 
 `makeBridge/coreRpc.ts` explicitly dispatches `currentContext`,

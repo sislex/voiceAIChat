@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: e487779c0
+checked: 337f8506b
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1602,6 +1602,10 @@ must agree: `apps/server/src/db/ownership.ts` (`githubSecrets`) and
 the App key file inside the container. `VC_GITHUB_TOKEN` is a separate existing
 setting; it does not replace the Make-specific `VC_GITHUB_TOKEN_KEY` encryption
 key or the GitHub App settings consumed by `GithubService`.
+GithubService snapshots its environment at construction and keeps installation
+tokens only in process memory. Restart Core after changing the App ID or private
+key to discard cached tokens and load the new configuration. No new environment
+variable or database migration is required for the cache.
 See [GitHub access](data-auth.md#github-access).
 
 

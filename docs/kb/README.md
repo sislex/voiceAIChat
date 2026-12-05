@@ -11,12 +11,12 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-06 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 9bc4b3196 fix(github): verify and report Sislexa organization access through the App |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-06 | ✓ |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 9bc4b3196 fix(github): verify and report Sislexa organization access through the App |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-06 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-06 | ✓ |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 9bc4b3196 fix(github): verify and report Sislexa organization access through the App |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 9bc4b3196 fix(github): verify and report Sislexa organization access through the App |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-06 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-06 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-06 | ✓ |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-06 | ✓ |
@@ -41,7 +41,7 @@
 | [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-06 | ✓ |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 9bc4b3196 fix(github): verify and report Sislexa organization access through the App |
+| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-06 | ✓ |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-06 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-06 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-06 | ✓ |

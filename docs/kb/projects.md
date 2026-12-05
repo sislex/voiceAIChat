@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
 updated: 2026-12-06
-checked: e487779c0
+checked: 337f8506b
 
 areas:
   - apps/server/src/github
@@ -34,7 +34,11 @@ tables. `GithubService` admits the Make conversation owner or the legacy project
 owner. Git relay additionally requires `db.machines.canWriteAgent`, using the
 conversation's optional project binding for machine policy. Deletion cascades the
 credential binding and clears the audit foreign key while retaining repository names.
-Creation quotas include both audit tables.
+Creation quotas include both audit tables. App installation tokens are cached by
+installation, repository and permissions inside GithubService; this does not add
+persistent project credentials or bypass repository ownership and machine write
+checks. Repeated git commands for the same repository reuse that scoped token
+until its five-minute expiry margin. See [token refresh](protocol.md#github).
 
 `makeRepositoryConversation` allocates an empty Make conversation idempotently
 through the existing draft-request ledger, without a synthetic first message or

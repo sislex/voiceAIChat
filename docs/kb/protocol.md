@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 8d0c074e1
+checked: 337f8506b
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -54,8 +54,8 @@ port. Authenticated, no-store REST endpoints are GET/PUT/DELETE
 `/api/me/make-project-defaults`. Defaults are public, sislexa, html, Pages off.
 In `sislexa` mode (no user token) GET access reports `login` = the App
 organization with `permissionsOk: true` when the App is configured, and verify
-(optional body `{ token?, mode? }`) mints an installation token instead of
-checking a user token.
+(optional body `{ token?, mode? }`) obtains an installation token, reusing the
+in-memory cache when valid, instead of checking a user token.
 
 The schema-validated Make bridge dispatches `githubCreateRepository`,
 `githubCredentialFor`, `githubPagesEnable`, `githubPagesStatus`,
