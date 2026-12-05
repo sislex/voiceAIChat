@@ -27,7 +27,7 @@ export function registerGithubRoutes(app: FastifyInstance, service: GithubServic
     z.object({ mode: githubModeSchema, token: githubTokenSchema.optional() }).strict().parse(req.body))))
   app.delete(REST.githubAccess, (req, reply) => handle(reply, () => service.deleteAccess(uid(req))))
   app.post(REST.githubAccessVerify, (req, reply) => handle(reply, () => service.verifyAccess(uid(req),
-    z.object({ token: githubTokenSchema.optional() }).strict().parse(req.body ?? {}).token)))
+    ...(({ token, mode }) => [token, mode] as const)(z.object({ token: githubTokenSchema.optional(), mode: githubModeSchema.optional() }).strict().parse(req.body ?? {})))))
   app.get(REST.makeProjectDefaults, (req, reply) => handle(reply, () => service.defaults(uid(req))))
   app.put(REST.makeProjectDefaults, (req, reply) => handle(reply, () => service.setDefaults(uid(req), githubDefaultsSchema.parse(req.body))))
 }
