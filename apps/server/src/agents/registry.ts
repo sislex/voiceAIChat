@@ -1145,6 +1145,17 @@ export class AgentRegistry {
       tunnel.queue = (tunnel.queue ?? Promise.resolve()).then(() => this.handleTunnelFrame(agentId, tunnel, msg)).catch(() => undefined)
       return tunnel.queue
     }
+    // The agent owner contract (agent-contracts 1.7) answers git.run with git.result.
+    if (msg.t === 'git.result') {
+      const pending = this.pendingGitRun.get(msg.requestId)
+      if (!pending || pending.agentId !== agentId) return
+      this.pendingGitRun.delete(msg.requestId); clearTimeout(pending.timer)
+      const mask = (text: unknown) => maskGithubSecrets(typeof text === 'string' ? text : '', [pending.secret])
+      if (msg.error === 'agent_git_missing' || msg.error === 'cwd_forbidden' || msg.error === 'timeout') pending.reject(new Error(msg.error))
+      else if (!Number.isInteger(msg.exitCode)) pending.reject(new Error('invalid_git_response'))
+      else pending.resolve({ exitCode: msg.exitCode as number, stdout: mask(msg.stdout), stderr: mask(msg.stderr) })
+      return
+    }
     if (msg.t === 'git.run.result' || msg.t === 'git.run.error') {
       const pending = this.pendingGitRun.get(msg.requestId)
       if (!pending || pending.agentId !== agentId) return
