@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 3b402fc9
+checked: b9f285e22
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -31,7 +31,7 @@ areas:
 repository/defaults/Pages results, errors and the additive `GithubMakeCore`
 port. Authenticated, no-store REST endpoints are GET/PUT/DELETE
 `/api/me/github-access`, POST `/api/me/github-access/verify`, and GET/PUT
-`/api/me/make-project-defaults`. Defaults are public, sislexa, static, Pages off.
+`/api/me/make-project-defaults`. Defaults are public, sislexa, html, Pages off.
 
 The schema-validated Make bridge dispatches `githubCreateRepository`,
 `githubCredentialFor`, `githubPagesEnable`, `githubPagesStatus`,
@@ -47,7 +47,17 @@ the credential to the agent immediately and never persist or expose it.
 Allocation is transactional, user-scoped and replayable, without creating a Core
 project or adding a message. The additive method is validated locally while
 Make's contract archive remains pinned; missing support returns 409
-`github_unavailable`. See [storage and quotas](data-auth.md#github-access).
+`github_unavailable`. The key must use lowercase hexadecimal; the name is
+validated by the local dispatcher (1–100 ASCII letters, digits, underscore,
+dot or hyphen, starting with a letter, digit or underscore). Invalid input returns
+400 `invalid_github_request`. See [storage and quotas](data-auth.md#github-access).
+
+The 409 above means an optional method is absent. If LocalMakeCore has the
+method but no injected GithubService, it returns 503 `github_unavailable`.
+`githubGitRun` requires machine write access; `cwd_forbidden` and `timeout`
+remain distinct 409 errors, alongside `agent_git_missing`, `push_rejected`
+and `agent_offline`. Core obtains credentials internally and masks Git output;
+Make does not need to deliver a `githubCredentialFor` response to run Git.
 
 `git.run` is an additive Agent wire request with requestId, cwd, args,
 credential {host, username, password}, and timeoutMs. The response is

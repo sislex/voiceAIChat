@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 3b402fc9
+checked: b9f285e22
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1296,9 +1296,30 @@ start/status/url and the minimal transfer result; Make clients must adopt the
 extended operations/results to expose them. Cross-project task design reads
 through Make's scoped MCP additionally require Make-owner support (its current
 scope validator requires the conversation's project to match the task).
-Stand provisioning, repository credentials and actual remote push/preview
-commissioning remain operator responsibilities; Core tests use fake HTTP and
-Git transports.
+For GitHub repository credentials, use the additive Core GitHub RPC described
+above; it accepts owned Make conversation IDs. Stand provisioning and live
+push/preview acceptance are separate from these injected Core transport tests.
+
+### Make project-mode and data-storage: repository backend boundary
+
+The Core part of Make git is implemented in `makeBridge/coreRpc.ts`,
+`makeBridge/localCore.ts`, `github/service.ts` and `db/repos/github.ts`.
+`makeRepositoryConversation` allocates an empty Make conversation, then its ID
+can be used as `projectRef` for repository creation, Git and Pages. The old
+Core-project-only restriction no longer applies. Repository persistence and
+recovery limits are in [data-auth](data-auth.md#github-access); machine policy
+is in [projects](projects.md#make-github-repository-bindings).
+
+This checkout delegates `/api/make` to the Make owner via
+`apps/server/src/makeBridge/proxy.ts`; it contains no owned `apps/make` or
+`packages/make-contracts` implementation. The requested create/publish,
+operation-status, push/git-status and Pages REST handlers, workshop export and
+read-only transition, template dev command and `make_publish_site` must be
+verified in `sislex/make` (owner KB: `make:project-mode.md` and
+`make:data-storage.md`, see [module resolution](modules.md)). The Core change
+alone does not establish those behaviors or end-to-end operation resumption.
+Core Pages enables workflow-based publishing and returns upstream status/URL;
+it does not generate or run the site's workflow.
 
 Серверная часть Make уже выделена в workspace `apps/make` (`@voicechat/make`) и умеет
 запускаться отдельно (`src/standalone/index.ts`). В compose это сервис `make:8788`, а ядро

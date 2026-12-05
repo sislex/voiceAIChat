@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1630. Последние:
+Всего записей: 1631. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
 - [2026-12-06-alexeys-macbook-air-2-make-repository-owner-kb-review.md](log/2026-12-06-alexeys-macbook-air-2-make-repository-owner-kb-review.md) — make-repository-owner-kb-review
 - [2026-12-06-alexeys-macbook-air-2-make-repository-conversation.md](log/2026-12-06-alexeys-macbook-air-2-make-repository-conversation.md) — make-repository-conversation
 - [2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md](log/2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md) — make-github-kb-gate-repair
 - [2026-12-06-alexeys-macbook-air-2-make-github-kb-gaps.md](log/2026-12-06-alexeys-macbook-air-2-make-github-kb-gaps.md) — make-github-kb-gaps
+- [2026-12-06-alexeys-macbook-air-2-make-github-core-merge-boundaries.md](log/2026-12-06-alexeys-macbook-air-2-make-github-core-merge-boundaries.md) — make-github-core-merge-boundaries
 - [2026-12-06-alexeys-macbook-air-2-make-github-access.md](log/2026-12-06-alexeys-macbook-air-2-make-github-access.md) — make-github-access
 - [2026-12-06-alexeys-macbook-air-2-make-git-integration.md](log/2026-12-06-alexeys-macbook-air-2-make-git-integration.md) — make-git-integration
 - [2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md](log/2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md) — dev-release-minimal-gate
 - [2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md](log/2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md) — windows-cmd-installer
-- [2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md](log/2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md) — window-runner-1-2-6
 
 ## Исторические планы
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 3b402fc9
+checked: b9f285e22
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -75,6 +75,18 @@ conversation transactionally using a namespaced conversation_draft_requests
 entry. Replays return the original conversation; no synthetic message is added.
 The Make compatibility dispatcher validates this optional RPC locally without
 changing the pinned Make archive. Missing methods return 409 github_unavailable.
+The ledger key is `make-repository:<key>` scoped by user; a concurrent loser
+rechecks the committed request after rollback. Replaying a key returns the
+original conversation without renaming it.
+
+Repository replay is narrower than a durable Make operation journal.
+`GithubService.createRepository` returns an existing saved binding before any
+GitHub request. GitHub creation and `saveProject` are not one transaction:
+a crash after remote creation but before persistence can leave an unbound remote
+repository. A pending reservation blocks retries with `rate_limited`; if creation
+is retried without a pending reservation, an existing remote name yields
+`repo_name_taken`. Core has no automatic adoption or cleanup in this path.
+Sources: `apps/server/src/github/service.ts` and `apps/server/src/db/repos/github.ts`.
 
 
 GitHub verification calls `GET /user`. Classic tokens require `repo` and

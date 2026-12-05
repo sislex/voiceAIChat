@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: a2e03f5c
+checked: b9f285e22
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1596,7 +1596,10 @@ GitHub mode with an explicit error. `docker-compose.yml` forwards the App ID,
 installation ID, organization, key-file path and token encryption key into Core;
 secrets still require operator provisioning. `github_make_projects`, like
 `github_projects` and `github_users`, is excluded from production database
-snapshots because it stores encrypted token overrides.
+snapshots because it stores encrypted token overrides. Both exclusion sources
+must agree: `apps/server/src/db/ownership.ts` (`githubSecrets`) and
+`scripts/prod/snapshot-exclude.txt`. Compose forwarding alone does not provision
+the App key file inside the container.
 See [GitHub access](data-auth.md#github-access).
 
 

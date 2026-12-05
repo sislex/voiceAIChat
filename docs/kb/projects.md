@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
 updated: 2026-12-06
-checked: a2e03f5c
+checked: b9f285e22
 
 areas:
   - apps/server/src/github
@@ -41,6 +41,14 @@ through the existing draft-request ledger, without a synthetic first message or
 a new Core/Kanban project. Missing optional Make GitHub RPC methods return
 HTTP 409 `github_unavailable`.
 See [GitHub access](data-auth.md#github-access).
+
+For Make project-mode callers, the earlier requirement to allocate a Core project
+before GitHub creation is obsolete: use the returned conversationId directly.
+The allocator only creates the conversation; it does not bind a machine, workdir
+or stand. Those are separate Make operations. Sources:
+`apps/server/src/db/repos/chat.ts` and `apps/server/src/makeBridge/localCore.ts`.
+Without a linked project, Git authorization passes null as the sharing scope to
+`canWriteAgent`, not the conversation ID.
 
 ## Model API stand conversations
 
