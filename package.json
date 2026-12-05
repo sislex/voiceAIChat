@@ -108,7 +108,8 @@
     "kb:touch": "node packages/kb-tools/cli.mjs touch",
     "pack:kb-tools": "node scripts/kb-tools-release.mjs",
     "typecheck:kb-tools": "npm run typecheck --prefix packages/kb-tools && tsc --noEmit --allowJs --checkJs --target es2022 --module nodenext --skipLibCheck scripts/kb-tools-release.mjs scripts/kb.mjs scripts/kb-search.mjs",
-    "gate:task": "node --import tsx scripts/task-gate.mjs"
+    "gate:task": "node --import tsx scripts/task-gate.mjs",
+    "gate:dev-release": "npm run typecheck && npm run build && vitest run apps/server/src/server.test.ts"
   },
   "devDependencies": {
     "@sislex/runner-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislex-runner-contracts-0.1.3-5b7a9498cd40.tgz",
