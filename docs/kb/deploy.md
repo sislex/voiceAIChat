@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-04
-checked: 671ffa92
+updated: 2026-12-06
+checked: c0446cca1
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -650,7 +650,7 @@ test these adapters without contacting real owners.
 
 ## Release train execution (C01)
 
-`node scripts/release-train.mjs run [--apps a,b] [--deploy] [--from-dev]` executes the plan.
+`node scripts/release-train.mjs run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]]` executes the plan.
 
 A `--from-dev` build also bundles the Identity UI (login page, profile, admin user card) from the
 Identity working copy: the Core UI build temporarily replaces its pinned `@sislexa/identity`
@@ -694,6 +694,17 @@ The journal preserves from-dev mode on `run --resume <id>`; do not repeat mode,
 selection or deploy flags when resuming. The planner text and CLI parsing live in
 `scripts/release-train.mjs`; journal step selection, gate fallback, dev-push
 reconciliation and the Release Center request live in `scripts/release-train-run.mjs`.
+
+**Dev release without tests (owner decision 2026-12-06).** `run --from-dev --no-tests` skips every
+owner gate and the Core gate; bumps, pushes, publication, verification, preflight and the fast
+release branch stay. `--no-tests` is rejected without `--from-dev` and is kept in the journal for
+resume. `--apps core` releases Core alone with its current pins (no owner is selected; it cannot be
+combined with owner apps). For the Sislexa project the Release Center `fastReleaseTestCommand` is a
+no-op (`echo "Dev release: tests skipped"`), so the release branch is ready in about a minute and
+deploy (image build, switch, health check with rollback) is the only remaining safety net. The
+full gate on fresh main and the release regression stay the place where test failures surface.
+Fastest Core-only path: `node scripts/release-train.mjs run --apps core --from-dev --no-tests`,
+then `POST /api/projects/<id>/releases/deploy {branch}`.
 
 Without `--from-dev`, the full-gate/main path described below is unchanged.
 After a fast release, main catches up through a normal dev → main PR only

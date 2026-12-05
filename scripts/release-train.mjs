@@ -192,7 +192,7 @@ export async function main(args = process.argv.slice(2)) {
     const { runCli } = await import('./release-train-run.mjs')
     return runCli(args.slice(1))
   }
-  if (args[0] !== 'plan' || args.slice(1).some(arg => !['--json', '--from-dev'].includes(arg))) throw Error('Usage: node scripts/release-train.mjs plan [--json] [--from-dev] | run [--apps a,b] [--deploy] [--from-dev] | run --resume <id>')
+  if (args[0] !== 'plan' || args.slice(1).some(arg => !['--json', '--from-dev'].includes(arg))) throw Error('Usage: node scripts/release-train.mjs plan [--json] [--from-dev] | run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]] | run --resume <id>')
   const plan = await planReleaseTrain({ fromDev: args.includes('--from-dev') })
   console.log(args.includes('--json') ? JSON.stringify(plan, null, 2) : formatPlan(plan))
   if (!plan.ready) process.exitCode = 1
