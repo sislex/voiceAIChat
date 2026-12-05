@@ -136,7 +136,7 @@ export class GithubService {
   }
   async installationToken(repository?: string): Promise<{ token: string; expiresAt: string }> {
     this.appConfigured()
-    const permissions = repository ? { administration: 'write', contents: 'write', pages: 'write', workflows: 'write', metadata: 'read' } : { administration: 'write' }
+    const permissions = repository ? { administration: 'write', contents: 'write', pages: 'write', workflows: 'write', actions: 'read', metadata: 'read' } : { administration: 'write' }
     const cacheKey = JSON.stringify([this.env.VC_GITHUB_APP_INSTALLATION_ID, repository ?? null, permissions])
     const cached = this.installationTokens.get(cacheKey)
     if (cached && Date.parse(cached.expiresAt) - 300_000 > this.now()) return cached
@@ -242,10 +242,19 @@ export class GithubService {
       await this.db.github.audit(userId, projectRef, 'pages_enabled')
     }
     if (page.status === 404) return { status: 'disabled' }
+    const url = typeof page.data?.html_url === 'string' ? { url: page.data.html_url } : {}
+    if (page.data?.build_type === 'workflow') return { ...url, status: await this.workflowPagesStatus(token, root) }
     const build = await this.request(token, root + '/pages/builds/latest', 'GET', undefined, true)
     const run = build.data
-    return { ...(typeof page.data?.html_url === 'string' ? { url: page.data.html_url } : {}),
-      status: run?.conclusion ?? run?.status ?? page.data?.status ?? 'pending' }
+    return { ...url, status: run?.conclusion ?? run?.status ?? page.data?.status ?? 'pending' }
+  }
+  /** Workflow-built Pages have no legacy build record; the latest Pages workflow run is the status. */
+  private async workflowPagesStatus(token: string, root: string): Promise<string> {
+    const runs = await this.request(token, root + '/actions/workflows/pages.yml/runs?per_page=1', 'GET', undefined, true)
+    const run = Array.isArray(runs.data?.workflow_runs) ? runs.data.workflow_runs[0] : undefined
+    if (!run) return 'enabled'
+    if (run.status !== 'completed') return 'building'
+    return run.conclusion === 'success' ? 'built' : 'errored'
   }
   async gitRun(userId: string, projectRef: string, input: { machineId: string; cwd: string; args: string[]; timeoutMs: number }) {
     await this.project(userId, projectRef)
