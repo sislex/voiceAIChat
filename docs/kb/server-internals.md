@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: e487779c0
+checked: 14b3d4d23
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1680,7 +1680,9 @@ where the user is an active member, `db.machines.listUserMachineAccess`),
 the absolute stand folder, state id `sha256(user, machine, folder, port)`, command
 gate with `projectId: null` and machine policy), `preview` (inspector lease; local stands may include up to 20 validated same-machine proxy routes `{path, port, targetHost, origin, stripPrefix}`) and
 `files` list/read/write (folder-relative paths, containment through the program's
-`check` action, 2 MiB limit, read returns `utf8` or `base64`). Start/stop/write need
+`check` action, 2 MiB limit, read returns `utf8` or `base64`; write passes
+`createParents`, so `check` creates missing parent folders after containment
+checks because agent `fs.write` does not create them). Start/stop/write need
 owner or `full` share access; `read` shares allow status, preview, list and read.
 Errors are `Error(code)` with an HTTP `statusCode`: `machine_unavailable`,
 `machine_forbidden`, `path_outside_stand`, `stand_command_forbidden`,

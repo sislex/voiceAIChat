@@ -286,7 +286,8 @@ export class UserStands {
   private async files(user: string, op: Extract<UserStandOperation, { op: 'files' }>): Promise<UserStandResult> {
     await this.machine(user, op.machineId, op.action === 'write')
     const { machines, previews } = this.deps
-    const check = (relativePath: string, allowMissing = false) => previews.check(user, op.machineId, op.folder, relativePath, allowMissing).catch(translate)
+    const check = (relativePath: string, allowMissing = false, createParents = false) =>
+      previews.check(user, op.machineId, op.folder, relativePath, allowMissing, createParents).catch(translate)
     try {
       if (op.action === 'list') {
         const target = await check(op.dir)
@@ -308,7 +309,7 @@ export class UserStands {
       }
       const data = op.encoding === 'base64' ? Buffer.from(op.content, 'base64') : Buffer.from(op.content, 'utf8')
       if (data.length > USER_STAND_MAX_FILE_BYTES) userStandError('file_too_large')
-      const target = await check(op.path, true)
+      const target = await check(op.path, true, true)
       if (target.directory) userStandError('path_outside_stand')
       await machines.fsWrite(op.machineId, target.target, data.toString('base64'))
       return { ok: true }

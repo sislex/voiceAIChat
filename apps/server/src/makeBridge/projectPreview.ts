@@ -44,6 +44,12 @@ let root;
   root = fs.realpathSync(a.root);
   if (a.action === 'check') {
     const target = rel(a.relative, a.allowMissing);
+    // Writes may target new nested paths (template .github/workflows/*); parents are created only
+    // after rel() proved every existing segment is inside the root and none is a symlink.
+    if (a.createParents) {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (!inside(root, fs.realpathSync(path.dirname(target)))) fail('path_outside_working_copy');
+    }
     const stat = fs.existsSync(target) ? fs.statSync(target) : null;
     if (stat?.isFile() && stat.size > 2 * 1024 * 1024) fail('file_too_large');
     return { root, target, directory: stat?.isDirectory() || false };
@@ -178,8 +184,8 @@ export class ProjectPreviews {
   stop(user: string, projectId: string, agentId: string) { return this.run(user, projectId, agentId, 'stop') }
 
   /** Root-contained path check for Make files/git on the preview working copy. */
-  async check(user: string, agentId: string, root: string, relative: string, allowMissing = false) {
-    const result = await previewCommand(this.deps.machines, user, agentId, { action: 'check', id: 'check', root, relative, allowMissing })
+  async check(user: string, agentId: string, root: string, relative: string, allowMissing = false, createParents = false) {
+    const result = await previewCommand(this.deps.machines, user, agentId, { action: 'check', id: 'check', root, relative, allowMissing, ...(createParents ? { createParents } : {}) })
     return result as { root: string; target: string; directory: boolean }
   }
 

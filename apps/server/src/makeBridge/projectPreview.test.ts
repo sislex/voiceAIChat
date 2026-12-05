@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,6 +10,7 @@ const freePort = () => new Promise<number>(resolve => {
   const server = createServer().listen(0, '127.0.0.1', () => { const port = (server.address() as { port: number }).port; server.close(() => resolve(port)) })
 })
 let home = ''
+const realRoot = (dir: string) => realpathSync(dir)
 afterEach(() => { if (home) rmSync(home, { recursive: true, force: true }) })
 
 function previews(config: unknown, gateAllowed = true) {
@@ -52,6 +53,23 @@ describe('ProjectPreviews', () => {
     expect((await p.status('u', 'proj', 'a1')).status).toBe('stopped')
     expect(readdirSync(dir)).toEqual(['proj.log'])
   }, 20_000)
+
+  it('creates missing parents of a write target only inside the working copy', async () => {
+    const p = previews({ command: 'npm start', port: 4200 })
+    const root = path.join(home, 'repo')
+    expect(await p.check('u', 'a1', root, '.github/workflows/pages.yml', true)).toMatchObject({ directory: false })
+    expect(existsSync(path.join(root, '.github'))).toBe(false)
+    const created = await p.check('u', 'a1', root, '.github/workflows/pages.yml', true, true)
+    expect(created.target).toBe(path.join(statSync(root) && realRoot(root), '.github/workflows/pages.yml'))
+    expect(statSync(path.join(root, '.github/workflows')).isDirectory()).toBe(true)
+    const outside = path.join(home, 'outside')
+    mkdirSync(outside)
+    symlinkSync(outside, path.join(root, 'link'))
+    await expect(p.check('u', 'a1', root, 'link/nested/file.txt', true, true)).rejects.toThrow('path_outside_working_copy')
+    expect(existsSync(path.join(outside, 'nested'))).toBe(false)
+    await expect(p.check('u', 'a1', root, '../escape/file.txt', true, true)).rejects.toThrow('path_outside_working_copy')
+    expect(existsSync(path.join(home, 'escape'))).toBe(false)
+  })
 
   it('refuses a command denied by the command gate', async () => {
     const p = previews({ command: 'npm start', port: 4200 }, false)
