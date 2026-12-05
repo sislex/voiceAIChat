@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 337f8506b
+checked: 1bc3dfe26
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -21,6 +21,7 @@ areas:
   - packages/shared/src/llm.ts
   - apps/server/src/ws.ts
   - apps/server/src/routes
+  - apps/server/src/github
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
@@ -42,7 +43,10 @@ token and retries the request with a newly issued token once. Git relay results
 with a nonzero exit code and HTTP 401/authentication-failed stderr follow the
 same bounded refresh policy; a second authentication failure evicts the new
 token. Personal tokens are not refreshed this way. Git output masks both tokens
-used during a retry. Tests live beside the service in `service.test.ts`.
+used during a retry. A repeated REST 401 becomes `github_token_invalid`; a
+repeated git authentication failure is returned as the second relay result after
+the refreshed token is evicted, so neither path loops. Tests live beside the
+service in `service.test.ts`.
 
 
 ## GitHub access
@@ -62,7 +66,10 @@ The schema-validated Make bridge dispatches `githubCreateRepository`,
 `makeProjectDefaults`, and `githubGitRun`. The first argument is the
 authenticated Make service's user. For Make, projectRef is the owned Make
 conversation ID; legacy owned Core project IDs are also accepted. Credential responses are internal-only, no-store, and carry a
-60-second delivery lease. This lease does not change a PAT's GitHub expiration;
+60-second delivery lease. This lease also does not evict an App installation
+token from the service cache: consecutive authorized git commands for the same
+repository can receive the same cached credential while it remains outside the
+five-minute refresh margin. It does not change a PAT's GitHub expiration either;
 a user PAT cannot be exchanged for a shorter-lived PAT. Consumers must send
 the credential to the agent immediately and never persist or expose it.
 

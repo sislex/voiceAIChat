@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 337f8506b
+checked: 1bc3dfe26
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -111,9 +111,12 @@ exactly one repository with administration, contents, pages and workflows write
 permissions. GitHub token lifetime is capped at one hour. The organization is
 `VC_GITHUB_APP_ORG` (default `sislexa-projects`). Installation tokens stay in an
 in-memory cache keyed by installation, repository and permissions, with a
-five-minute expiry margin; they are neither logged nor persisted. Authorization
-and machine write checks still run before cached credentials are returned.
-See [refresh and retry rules](protocol.md#github).
+five-minute expiry margin; they are neither logged nor persisted. The service
+snapshots App configuration when it is constructed, so replacing the service or
+restarting Core gives an empty cache and is required after changing the App ID or
+private key. Authorization and machine write checks still run before cached
+credentials are returned; cache reuse changes credential acquisition, not the
+ownership boundary. See [refresh and retry rules](protocol.md#github).
 
 Creation uses `POST /orgs/{org}/repos` or `POST /user/repos`. Transactional
 reservations serialize a user's limits across Core processes:
