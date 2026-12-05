@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 0e47dc410
+checked: d47c9048c
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -35,11 +35,17 @@ areas:
 
 ## GitHub access
 
-Core owns `apps/server/src/github/` and the `db.github` port. Additive tables
-`github_users`, `github_projects`, and `github_audit` are installed by the
-SQLite schema and its PostgreSQL converter. User and project secrets cascade
-on deletion; audit project references become null so deleting a project cannot
-reset creation limits. Secret tables are excluded from environment snapshots.
+Core owns `apps/server/src/github/` and the `db.github` port. `server.ts`
+constructs `GithubService`, registers its authenticated REST routes and injects
+it into `LocalMakeCore`; `makeBridge/coreRpc.ts` validates the additive Make
+methods. Repository and Pages calls execute in Core, while `githubGitRun` crosses
+`MachinesService` to the authorized agent through the direct `git.run` relay.
+
+Additive tables `github_users`, `github_projects`, and `github_audit` are
+installed by the SQLite schema and its PostgreSQL converter. User and project
+secrets cascade on deletion; audit project references become null so deleting
+a project cannot reset creation limits. Secret tables are excluded from
+environment snapshots.
 
 `VC_GITHUB_TOKEN_KEY` enables own-token mode. AES-256-GCM uses random IVs and
 authenticated user/project identifiers; missing configuration returns

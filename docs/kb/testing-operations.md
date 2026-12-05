@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 0e47dc410
+checked: d47c9048c
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -139,16 +139,21 @@ journal's release branch result. Owner docs-only release reuse is proven by
 300 files, and include only `docs/kb/` paths (including previous rename paths).
 A saturated or unverified comparison requires a new release version.
 
+<a id="development-gate-npm-run-gatefast"></a>
 <a id="task-gate-for-the-dev-lane"></a>
 
-## Task gate
+## Development gate: `npm run gate:fast`
 
 `gate:fast` uses `scripts/application-gate.mjs --worktree`, which differs
-from the bounded task gate below. Unknown paths expand its plan to
-`gate:all`; `scripts/prod/snapshot-exclude.txt` currently triggers this
-fallback even when changed alongside its owning database classification.
+from the bounded task gate below. `planAllApplicationChecks` returns the full
+plan as soon as a non-document path is neither reviewed tooling nor owned by an
+application. Therefore `scripts/prod/snapshot-exclude.txt` selects `gate:all`:
+it is not in the narrow tooling allowlist and `applicationForPath` has no owner
+for it, even when the same diff changes its owning database classification.
 `artifacts/gate-timings/changed.json` records the selected plan. A transport
 timeout without completed results is not a successful gate.
+
+## Task gate
 
 `scripts/affected-check.mjs` resolves the base in `parseOptions` from explicit
 `--base`, otherwise `HEAD` for `--worktree`, otherwise `origin/${BASE_BRANCH}`

@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1626. Последние:
+Всего записей: 1627. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
 - [2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md](log/2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md) — make-github-kb-gate-repair
+- [2026-12-06-alexeys-macbook-air-2-make-github-kb-gaps.md](log/2026-12-06-alexeys-macbook-air-2-make-github-kb-gaps.md) — make-github-kb-gaps
 - [2026-12-06-alexeys-macbook-air-2-make-github-access.md](log/2026-12-06-alexeys-macbook-air-2-make-github-access.md) — make-github-access
 - [2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md](log/2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md) — dev-release-minimal-gate
 - [2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md](log/2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md) — windows-cmd-installer
@@ -76,7 +77,6 @@
 - [2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md](log/2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md) — stand-bearer-merge-review
 - [2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md](log/2026-12-04-alexeys-macbook-air-2-release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb.md) — release-train-e842c3bb-6704-4e11-ba13-4747059fdcbb
 - [2026-12-04-alexeys-macbook-air-2-release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81.md](log/2026-12-04-alexeys-macbook-air-2-release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81.md) — release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81
-- [2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md](log/2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md) — release-train-1def296f-58a3-475c-8e86-31623cfd7c4f
 
 ## Исторические планы
 
