@@ -311,6 +311,25 @@ for (const fromDev of [false, true]) for (const conflict of ['none', 'index', 'o
   })
 }
 
+test('dev release with --no-tests skips owner and Core gates and keeps the release path', async t => {
+  assert.equal(parseRunArgs(['--from-dev', '--no-tests']).noTests, true)
+  assert.throws(() => parseRunArgs(['--no-tests']), /--from-dev/)
+  assert.throws(() => parseRunArgs(['--resume', 'id', '--no-tests']), /journal/)
+  const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true, noTests: true }, f.repository)
+  assert.equal(journal.noTests, true)
+  await executeJournal(journal, f.directory, concreteAdapter(f))
+  const gates = f.calls.filter(c => c.binary === 'npm' && /^run (gate|gate:quick|affected-check)\b/.test(c.args.join(' ')))
+  assert.deepEqual(gates, [])
+  assert.equal(f.git(f.repository, 'rev-parse', 'dev'), journal.results.pin)
+  assert.ok(journal.results.branch)
+})
+
+test('--apps core releases Core alone without owner publications', t => {
+  assert.throws(() => parseRunArgs(['--apps', 'core,make']), /Core alone/)
+  const f = fixture(t, false), journal = createJournal(f.plan, { apps: ['core'], fromDev: true }, f.repository)
+  assert.deepEqual(journal.owners, [])
+})
+
 function fixture(t, realGit = true, application = 'identity') {
   const image = `ghcr.io/sislex/${application === 'make' ? 'make-api' : application}`
   const directory = mkdtempSync(join(process.env.DELIVERY_ATTEMPT_ROOT ? join(process.env.DELIVERY_ATTEMPT_ROOT, 'tmp') : tmpdir(), 'train-run-'))
@@ -629,7 +648,7 @@ test('selected owners only need their own readiness', () => {
 })
 
 test('run arguments, owner selection, shared aliases and pinned-only publication', () => {
-  assert.deepEqual(parseRunArgs(['--apps', 'a,b', '--deploy']), { apps: ['a', 'b'], deploy: true, fromDev: false, resume: undefined })
+  assert.deepEqual(parseRunArgs(['--apps', 'a,b', '--deploy']), { apps: ['a', 'b'], deploy: true, fromDev: false, noTests: false, resume: undefined })
   for (const args of [['--resume', '../escape'], ['--resume', 'x', '--deploy'], ['--unknown'], ['--apps']]) assert.throws(() => parseRunArgs(args))
   const row = { application: 'a', repository: 'acme/a', changes: { ahead: false }, release: { matchesPinnedCommit: false }, pinnedVersion: '1.0.0', pinnedCommit: 'a'.repeat(40) }
   const plan = { ready: true, core: { count: 0 }, applications: [row, { ...row, application: 'b' }] }

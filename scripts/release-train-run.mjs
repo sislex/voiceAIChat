@@ -53,17 +53,21 @@ export function executeAsync(binary, args, cwd, options = {}) {
 }
 
 export function parseRunArgs(args) {
-  const options = { apps: [], deploy: false, fromDev: false, resume: undefined }
+  const options = { apps: [], deploy: false, fromDev: false, noTests: false, resume: undefined }
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--deploy') options.deploy = true
     else if (args[i] === '--from-dev') options.fromDev = true
+    else if (args[i] === '--no-tests') options.noTests = true
     else if (['--apps', '--resume'].includes(args[i]) && args[i + 1] && !args[i + 1].startsWith('-')) {
       const flag = args[i++], value = args[i]
       if (flag === '--apps') options.apps = value.split(',')
       else options.resume = value
-    } else throw Error('Usage: release-train.mjs run [--apps a,b] [--deploy] [--from-dev] | run --resume <id>')
+    } else throw Error('Usage: release-train.mjs run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]] | run --resume <id>')
   }
-  if (options.resume && (options.deploy || options.fromDev || options.apps.length)) throw Error('Resume uses the journal selection, from-dev mode and deploy intent')
+  if (options.resume && (options.deploy || options.fromDev || options.noTests || options.apps.length)) throw Error('Resume uses the journal selection, from-dev mode and deploy intent')
+  // Dev releases only: a main release keeps its full gates.
+  if (options.noTests && !options.fromDev) throw Error('--no-tests requires --from-dev')
+  if (options.apps.includes('core') && options.apps.length > 1) throw Error('--apps core releases Core alone; list owner apps without core')
   if (options.resume && !/^[a-zA-Z0-9-]+$/.test(options.resume)) throw Error('Invalid journal id')
   return options
 }
@@ -96,8 +100,10 @@ export function recordFullKnowledgeCommit(path, commit) {
 
 export function createJournal(plan, options, repository) {
   if (options.apps.includes('desktop')) throw Error('Desktop is frozen and excluded from release trains')
-  for (const app of options.apps) if (!plan.applications.some(row => row.application === app)) throw Error(`Unknown app: ${app}`)
-  const selected = plan.applications.filter(row => row.application !== 'desktop' && row.repository !== 'sislex/desktop'
+  // `--apps core` selects no owner: Core is released with its current pins.
+  const coreOnly = options.apps.length === 1 && options.apps[0] === 'core'
+  if (!coreOnly) for (const app of options.apps) if (!plan.applications.some(row => row.application === app)) throw Error(`Unknown app: ${app}`)
+  const selected = coreOnly ? [] : plan.applications.filter(row => row.application !== 'desktop' && row.repository !== 'sislex/desktop'
     && (!options.apps.length || options.apps.includes(row.application)))
   // With --apps only the selected owners must be releasable: blockers of unrelated owners
   // (for example a stale pin of an application that is not released) do not stop the train.
@@ -116,7 +122,7 @@ export function createJournal(plan, options, repository) {
       reuseRelease: Boolean(row.reuseRelease),
       applications: plan.applications.filter(app => app.repository === row.repository).map(app => app.application) })
   }
-  return { schemaVersion: 1, id: randomUUID(), repository: resolve(repository), deploy: options.deploy, fromDev: Boolean(options.fromDev),
+  return { schemaVersion: 1, id: randomUUID(), repository: resolve(repository), deploy: options.deploy, fromDev: Boolean(options.fromDev), noTests: Boolean(options.noTests),
     core: plan.core, owners, results: Object.fromEntries(owners.flatMap((owner, index) => owner.reuseRelease ? [[`owner-${index}-publish`, owner.source]] : [])), status: 'running', pending: null }
 }
 
@@ -387,7 +393,8 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
       await reconcileKnowledge(cwd, pkg, owner)
       journal.results[`owner-${index}-prepare`] = await git(cwd, 'rev-parse', 'HEAD')
       save()
-      if (journal.fromDev) {
+      if (journal.noTests) log(`${owner.repository}: tests skipped (--no-tests)`)
+      else if (journal.fromDev) {
         const gate = pkg.scripts?.['gate:quick'] ? 'gate:quick' : pkg.scripts?.['affected-check'] ? 'affected-check' : 'gate'
         if (!pkg.scripts?.[gate]) throw Error('Owner gate missing')
         await run('npm', ['run', gate, ...(gate === 'gate:quick' ? ['--', '--base', owner.pinnedCommit] : [])], cwd)
@@ -499,13 +506,15 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
     }
     if (action === 'coreGate') {
       await refreshCore(cwd, journal)
-      await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd)
+      if (journal.noTests) log('Core: tests skipped (--no-tests)')
+      else { await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd) }
       if ((await git(cwd, 'status', '--porcelain'))) throw Error('Core gate changed release inputs')
     }
     if (action === 'coreMerge' || action === 'corePush') {
       const coreGate = async () => {
         await refreshCore(cwd, journal)
-        await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd)
+        if (journal.noTests) log('Core: tests skipped (--no-tests)')
+        else { await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd) }
         if ((await git(cwd, 'status', '--porcelain'))) throw Error('Core gate changed release inputs')
         journal.results.coreGate = null
       }
