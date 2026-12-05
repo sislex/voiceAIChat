@@ -1,8 +1,9 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
-updated: 2026-12-04
-checked: 2a301bebb
+updated: 2026-12-06
+checked: e97150c24
 areas:
+  - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
   - apps/server/src/server.ts
   - scripts/core-ui-artifact.mjs
@@ -12,6 +13,13 @@ areas:
 ---
 
 # Клиенты и упаковка: web, desktop и agent-tray
+
+## GitHub access consumer boundary
+
+Core exposes personal GitHub access metadata and Make project defaults through
+the [GitHub REST contract](protocol.md#github-access). Token input is write-only;
+the credential-returning method belongs to internal Make RPC. The settings UI
+and Agent Git execution remain separate owner implementations.
 
 ## Browser window preparation contract
 

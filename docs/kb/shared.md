@@ -1,12 +1,27 @@
 ---
-updated: 2026-12-01
-checked: bcf33d616
+updated: 2026-12-06
+checked: e97150c24
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## GitHub and Agent compatibility contracts
+
+`github.ts`, exported by `index.ts`, declares access metadata and write-only
+token input, Make defaults, repository/Pages results, error codes, the internal
+`GithubMakeCore` port, and `git.run` wire envelopes. `agentProtocol.ts` adds
+these envelopes to the owner-protocol compatibility unions; `protocol.ts`
+defines the three personal REST paths.
+See [GitHub transport](protocol.md#github-access).
+
+The Windows installer helper selects `REST.agentInstallWindowsCmd`;
+`windowsInstallCommand` launches `cmd /d /c`, downloads the CMD script with
+`curl.exe` and invokes it from LOCALAPPDATA. The PS1 REST constant remains for
+compatibility. The barrel explicitly exports Core's REST `BrowserWindowStatus`
+to disambiguate the same type name in Agent contracts 1.6.
 
 ## Browser window preparation types
 

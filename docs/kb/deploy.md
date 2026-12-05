@@ -1,10 +1,11 @@
 ---
 updated: 2026-12-06
-checked: c7b74a3de
+checked: e97150c24
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
 areas:
+  - apps/server/src/github/service.ts
   - scripts/stand.mjs
   - scripts/stand.test.mjs
   - scripts/dev-stand-local.mjs
@@ -1583,6 +1584,17 @@ Production-хост имеет 2 CPU, поэтому лимит `cpus` любо�
 запуска health check; для `stt-runner` установлен лимит `cpus: 2`.
 
 ## Переменные окружения
+
+GitHub access for Make is configured in Core's `GithubService`:
+`VC_GITHUB_TOKEN_KEY` enables encrypted personal/project tokens;
+`VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID` and
+`VC_GITHUB_APP_KEY_FILE` enable Sislexa App access. The key file must be readable
+inside the Core runtime. `VC_GITHUB_APP_ORG` defaults to `sislexa-projects`;
+`VC_GITHUB_CREATE_LIMIT_PER_HOUR` defaults to 10 and
+`VC_GITHUB_ORG_USER_QUOTA` to 50. Missing secrets disable the corresponding
+GitHub mode with an explicit error. The implementation does not provision App
+secrets or alter Compose configuration. See [GitHub access](data-auth.md#github-access).
+
 
 Standalone file storage is enabled in Core with
 `VC_FILE_STORAGE_MODE=remote`, `VC_FILE_STORAGE_URL=https://storage.example.org`

@@ -1,8 +1,9 @@
 ---
-updated: 2026-12-04
-checked: 2a301bebb
+updated: 2026-12-06
+checked: e97150c24
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
+  - packages/shared/src/github.ts
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts
   - scripts/application-frontend.mjs
@@ -22,6 +23,13 @@ areas:
 ---
 
 # Интерфейс: React, store, remote-мосты и голосовой UX
+
+## Make GitHub settings contract
+
+Core exposes GitHub access metadata and Make project defaults through
+[authenticated REST](protocol.md#github-access). These responses contain no
+token value. The internal credential RPC is for Make-to-Agent delivery;
+it is not a browser settings response. This Core change publishes no UI archive.
 
 ## Model API stand warning
 

@@ -1,8 +1,9 @@
 ---
-updated: 2026-12-04
-checked: 2a301bebb
+updated: 2026-12-06
+checked: e97150c24
 title: Архитектура: кто с кем разговаривает
 areas:
+  - apps/server/src/github
   - packages/file-storage
   - packages/shared/src/applicationCatalog.ts
   - scripts/affected-check.mjs
@@ -19,6 +20,15 @@ areas:
 ---
 
 # Архитектура: кто с кем разговаривает
+
+## GitHub access for Make
+
+Core wires `GithubService` to `db.github`, authenticated personal REST routes,
+`LocalMakeCore` and `MachinesService`. Repository creation and Pages requests
+run in Core; Git execution is relayed to the user's authorized agent. Token
+persistence and the internal credential boundary are described in
+[data and access](data-auth.md#github-access) and
+[transport](protocol.md#github-access).
 
 ## User-machine browser windows
 

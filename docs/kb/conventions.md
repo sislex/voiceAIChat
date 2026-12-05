@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 5a2d5a143
+updated: 2026-12-06
+checked: e97150c24
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -118,6 +118,13 @@ Development tooling uses `test:tooling:dev` plus related changed-script tests;
 release plans select complete tooling. Kanban stand browser suites are retained
 in `releaseE2eFiles` and run in development only when explicitly changed.
 `gate:release:full` passes `--release` to the full gate.
+
+The separately named `gate:dev-release` script runs root typecheck, root build
+and `apps/server/src/server.test.ts`; it is not the task's diff-based gate.
+The current root scripts also expose `minimal:dev`, `minimal:prod` and
+`minimal:stop` through `scripts/minimal.mjs`, with its regression file included
+in both tooling test lists. These additions do not change the task planner.
+
 
 ## Portable stand exclusions
 
