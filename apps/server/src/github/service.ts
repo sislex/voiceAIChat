@@ -1,6 +1,6 @@
 import { createSign } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { GithubAccessInput, GithubCreateRepository, GithubCredential, GithubMode, GithubPagesStatus, GithubRepository, GithubVerification, MakeProjectDefaults } from '@voicechat/shared'
+import type { GithubAccess, GithubAccessInput, GithubCreateRepository, GithubCredential, GithubMode, GithubPagesStatus, GithubRepository, GithubVerification, MakeProjectDefaults } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
 import { GithubCipher, GithubError, maskGithubSecrets } from './security.js'
@@ -79,7 +79,14 @@ export class GithubService {
     const expiration = headers.get('github-authentication-token-expiration')
     return { login: data.login, permissionsOk, ...(expiration && Number.isFinite(Date.parse(expiration)) ? { expiresAt: new Date(expiration).toISOString() } : {}) }
   }
-  async getAccess(userId: string) { return (await this.db.github.user(userId)).access }
+  private appReady(): boolean {
+    try { this.appConfigured(); return true } catch { return false }
+  }
+  async getAccess(userId: string): Promise<GithubAccess> {
+    const access = (await this.db.github.user(userId)).access
+    // The shared organization mode has no user token; report the organization the App works in.
+    return access.mode === 'sislexa' && this.appReady() ? { mode: 'sislexa', login: this.organization, permissionsOk: true } : access
+  }
   async setAccess(userId: string, input: GithubAccessInput) {
     if (input.mode === 'sislexa') {
       this.appConfigured()
@@ -101,8 +108,13 @@ export class GithubService {
     await this.db.github.audit(userId, null, 'access_deleted')
     return { mode: 'sislexa' as const }
   }
-  async verifyAccess(userId: string, token?: string) {
+  async verifyAccess(userId: string, token?: string, mode?: GithubMode): Promise<GithubVerification> {
     const stored = await this.db.github.user(userId)
+    if (!token && (mode ?? stored.access.mode) === 'sislexa') {
+      // Minting an installation token proves the App key, ID and installation are valid.
+      await this.installationToken()
+      return { login: this.organization, permissionsOk: true }
+    }
     return this.verify(token ?? (stored.cipher ? this.cipher.decrypt(stored.cipher, 'user:' + userId) : ''))
   }
   async defaults(userId: string) { return (await this.db.github.user(userId)).defaults }

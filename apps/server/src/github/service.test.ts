@@ -38,6 +38,17 @@ const create = (owner: 'own' | 'sislexa' = 'own', visibility: 'public' | 'privat
   service.createRepository('alice', { projectRef: projectId, name: 'demo', visibility, owner, token: override })
 
 describe('GitHub access', () => {
+  it('reports and verifies the shared organization mode through the App, not a user token', async () => {
+    expect(await service.getAccess('alice')).toEqual({ mode: 'sislexa', login: 'sislexa-projects', permissionsOk: true })
+    expect(await service.verifyAccess('alice')).toEqual({ login: 'sislexa-projects', permissionsOk: true })
+    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(['https://api.github.com/app/installations/456/access_tokens'])
+    await service.setAccess('alice', { mode: 'own', token })
+    expect(await service.verifyAccess('alice', undefined, 'sislexa')).toEqual({ login: 'sislexa-projects', permissionsOk: true })
+    expect((await service.verifyAccess('alice')).login).toBe('alice')
+    const unconfigured = new GithubService(db, undefined, { env: { VC_GITHUB_TOKEN_KEY: 'k' }, fetch: fetcher })
+    expect(await unconfigured.getAccess('bob')).toEqual({ mode: 'sislexa' })
+    await expect(unconfigured.verifyAccess('bob')).rejects.toThrow()
+  })
   it('allocates an idempotent Make conversation through RPC without creating a Core project', async () => {
     const core = new LocalMakeCore({ db, github: service })
     const dispatch = createMakeCoreDispatcher(core)

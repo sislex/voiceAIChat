@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1632. Последние:
+Всего записей: 1633. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
 - [2026-12-06-alexeys-macbook-air-2-make-repository-owner-kb-review.md](log/2026-12-06-alexeys-macbook-air-2-make-repository-owner-kb-review.md) — make-repository-owner-kb-review
@@ -76,7 +76,7 @@
 - [2026-12-06-alexeys-macbook-air-2-make-github-access.md](log/2026-12-06-alexeys-macbook-air-2-make-github-access.md) — make-github-access
 - [2026-12-06-alexeys-macbook-air-2-make-git-integration.md](log/2026-12-06-alexeys-macbook-air-2-make-git-integration.md) — make-git-integration
 - [2026-12-06-alexeys-macbook-air-2-make-git-core-merge-contract-review.md](log/2026-12-06-alexeys-macbook-air-2-make-git-core-merge-contract-review.md) — make-git-core-merge-contract-review
-- [2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md](log/2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md) — dev-release-minimal-gate
+- [2026-12-06-alexeys-macbook-air-2-github-sislexa-verify.md](log/2026-12-06-alexeys-macbook-air-2-github-sislexa-verify.md) — github-sislexa-verify
 
 ## Исторические планы
 
