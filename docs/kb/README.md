@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-04 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-04 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-04 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 8c6025e39 feat(release-train): dev release without tests and Core-only selection … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-04 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1623. Последние:
+Всего записей: 1624. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
+- [2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md](log/2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md) — dev-release-minimal-gate
 - [2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md](log/2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md) — windows-cmd-installer
 - [2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md](log/2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md) — window-runner-1-2-6
 - [2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md](log/2026-12-04-alexeys-macbook-air-2-stand-bearer-merge-review.md) — stand-bearer-merge-review
@@ -76,7 +77,6 @@
 - [2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md](log/2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md) — release-train-1def296f-58a3-475c-8e86-31623cfd7c4f
 - [2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md) — release-train-0453fe27-37c4-41ef-9304-d28d25faed0a
 - [2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md) — release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346
-- [2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md](log/2026-12-04-alexeys-macbook-air-2-owner-image-previous-commit.md) — owner-image-previous-commit
 
 ## Исторические планы
 

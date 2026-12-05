@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: c0446cca1
+checked: c7b74a3de
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -700,9 +700,11 @@ owner gate and the Core gate; bumps, pushes, publication, verification, prefligh
 release branch stay. `--no-tests` is rejected without `--from-dev` and is kept in the journal for
 resume. `--apps core` releases Core alone with its current pins (no owner is selected; it cannot be
 combined with owner apps). For the Sislexa project the Release Center `fastReleaseTestCommand` is a
-no-op (`echo "Dev release: tests skipped"`), so the release branch is ready in about a minute and
-deploy (image build, switch, health check with rollback) is the only remaining safety net. The
-full gate on fresh main and the release regression stay the place where test failures surface.
+minimal gate `npm run gate:dev-release` (owner decision 2026-12-06: production gets only dev
+releases with a minimal test set): workspace typecheck, the Core UI artifact check (`build`) and the
+server smoke test `apps/server/src/server.test.ts` — about 15 s locally plus dependency install,
+instead of 8–10 min of `gate:quick`. Deploy (image build, switch, health check with rollback) stays.
+The full gate on fresh main remains where broader test failures surface.
 Fastest Core-only path: `node scripts/release-train.mjs run --apps core --from-dev --no-tests`,
 then `POST /api/projects/<id>/releases/deploy {branch}`.
 
