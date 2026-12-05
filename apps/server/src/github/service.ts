@@ -19,9 +19,10 @@ export class GithubService {
   private readonly env: NodeJS.ProcessEnv
   private readonly now: () => number
   private readonly cipher: GithubCipher
+  private readonly installationTokens = new Map<string, { token: string; expiresAt: string; repository?: string }>()
   constructor(private readonly db: VoiceChatDb, private readonly machines?: Pick<MachinesService, 'gitRun' | 'isOnline'>, private readonly options: GithubOptions = {}) {
     this.fetcher = options.fetch ?? fetch
-    this.env = options.env ?? process.env
+    this.env = { ...(options.env ?? process.env) }
     this.now = options.now ?? Date.now
     this.cipher = new GithubCipher(this.env.VC_GITHUB_TOKEN_KEY)
   }
@@ -30,7 +31,7 @@ export class GithubService {
       throw new GithubError('github_app_unavailable', 503)
   }
   private get organization(): string { return this.env.VC_GITHUB_APP_ORG || 'sislexa-projects' }
-  private async request(token: string, path: string, method = 'GET', body?: unknown, allow404 = false): Promise<{ data: any; headers: Headers; status: number }> {
+  private async request(token: string, path: string, method = 'GET', body?: unknown, allow404 = false, retryAuth = true): Promise<{ data: any; headers: Headers; status: number; token: string }> {
     let response: Response
     try {
       response = await this.fetcher('https://api.github.com' + path, {
@@ -39,19 +40,29 @@ export class GithubService {
           'content-type': 'application/json', 'x-github-api-version': '2022-11-28' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
-    } catch { throw new GithubError('github_unavailable', 502) }
+    } catch { throw Object.assign(new GithubError('github_unavailable', 502), { retryable: true }) }
     const expiration = response.headers.get('github-authentication-token-expiration')
     if (expiration && Date.parse(expiration) <= this.now()) throw new GithubError('github_token_expired')
-    if (response.status === 401) throw new GithubError('github_token_invalid')
+    if (response.status === 401) {
+      const cached = [...this.installationTokens.entries()].find(([, value]) => value.token === token)
+      if (cached) {
+        this.installationTokens.delete(cached[0])
+        if (retryAuth) {
+          const fresh = await this.installationToken(cached[1].repository)
+          return this.request(fresh.token, path, method, body, allow404, false)
+        }
+      }
+      throw new GithubError('github_token_invalid')
+    }
     if (response.status === 429 || (response.status === 403 && (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after'))))
       throw new GithubError('rate_limited', 429)
     if (response.status === 403) throw new GithubError('github_insufficient_scope')
-    if (response.status === 404 && allow404) return { data: null, headers: response.headers, status: 404 }
-    if (!response.ok) throw new GithubError(response.status === 422 ? 'repo_name_taken' : 'github_unavailable', response.status === 422 ? 409 : 502)
+    if (response.status === 404 && allow404) return { data: null, headers: response.headers, status: 404, token }
+    if (!response.ok) throw Object.assign(new GithubError(response.status === 422 ? 'repo_name_taken' : 'github_unavailable', response.status === 422 ? 409 : 502), { retryable: response.status >= 500 && response.status < 600 })
     let data: any
     try { data = response.status === 204 ? null : await response.json() }
     catch { throw new GithubError('github_unavailable', 502) }
-    return { data, headers: response.headers, status: response.status }
+    return { data, headers: response.headers, status: response.status, token }
   }
   async verify(token: string): Promise<GithubVerification> {
     if (!token || token.length > 4096 || /\s/.test(token)) throw new GithubError('github_token_invalid')
@@ -125,6 +136,11 @@ export class GithubService {
   }
   async installationToken(repository?: string): Promise<{ token: string; expiresAt: string }> {
     this.appConfigured()
+    const permissions = repository ? { administration: 'write', contents: 'write', pages: 'write', workflows: 'write', metadata: 'read' } : { administration: 'write' }
+    const cacheKey = JSON.stringify([this.env.VC_GITHUB_APP_INSTALLATION_ID, repository ?? null, permissions])
+    const cached = this.installationTokens.get(cacheKey)
+    if (cached && Date.parse(cached.expiresAt) - 300_000 > this.now()) return cached
+    this.installationTokens.delete(cacheKey)
     let jwt: string
     try {
       const key = await (this.options.readKey ?? (path => readFile(path, 'utf8')))(this.env.VC_GITHUB_APP_KEY_FILE!)
@@ -133,12 +149,21 @@ export class GithubService {
       const unsigned = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + encode({ iat: time - 60, exp: time + 540, iss: this.env.VC_GITHUB_APP_ID })
       jwt = unsigned + '.' + createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')
     } catch { throw new GithubError('github_app_unavailable', 503) }
-    const permissions = repository ? { administration: 'write', contents: 'write', pages: 'write', workflows: 'write', metadata: 'read' } : { administration: 'write' }
-    const { data } = await this.request(jwt, '/app/installations/' + encodeURIComponent(this.env.VC_GITHUB_APP_INSTALLATION_ID!) + '/access_tokens', 'POST',
+    const issue = () => this.request(jwt, '/app/installations/' + encodeURIComponent(this.env.VC_GITHUB_APP_INSTALLATION_ID!) + '/access_tokens', 'POST',
       { permissions, ...(repository ? { repositories: [repository] } : {}) })
+    let result
+    try { result = await issue() }
+    catch (error) {
+      if (!(error instanceof GithubError) || !('retryable' in error) || !error.retryable) throw error
+      await new Promise(resolve => setTimeout(resolve, 200))
+      result = await issue()
+    }
+    const { data } = result
     if (typeof data?.token !== 'string' || !Number.isFinite(Date.parse(data.expires_at)) || Date.parse(data.expires_at) <= this.now())
       throw new GithubError('github_app_unavailable', 503)
-    return { token: data.token, expiresAt: new Date(Math.min(Date.parse(data.expires_at), this.now() + 3_600_000)).toISOString() }
+    const value = { token: data.token, expiresAt: new Date(Math.min(Date.parse(data.expires_at), this.now() + 3_600_000)).toISOString(), repository }
+    this.installationTokens.set(cacheKey, value)
+    return value
   }
   private async authorize(userId: string, projectRef: string): Promise<void> {
     // Make uses its conversation ID as projectRef; project-backed callers remain compatible.
@@ -175,7 +200,9 @@ export class GithubService {
     let created = false
     try {
     const root = '/repos/' + encodeURIComponent(access.owner) + '/' + encodeURIComponent(input.name)
-    if ((await this.request(access.token, root, 'GET', undefined, true)).status !== 404) throw new GithubError('repo_name_taken')
+    const existingRepo = await this.request(access.token, root, 'GET', undefined, true)
+    if (existingRepo.status !== 404) throw new GithubError('repo_name_taken')
+    access.token = existingRepo.token
     await this.request(access.token, mode === 'sislexa' ? '/orgs/' + encodeURIComponent(this.organization) + '/repos' : '/user/repos',
       'POST', { name: input.name, description: input.description ?? '', private: input.visibility === 'private', auto_init: false })
     created = true
@@ -203,12 +230,15 @@ export class GithubService {
   async pages(userId: string, projectRef: string, enable = false): Promise<GithubPagesStatus> {
     const repo = await this.project(userId, projectRef)
     if (enable && repo.mode === 'sislexa' && repo.visibility === 'private') throw new GithubError('pages_requires_public')
-    const { token } = await this.accessFor(userId, projectRef)
+    let { token } = await this.accessFor(userId, projectRef)
     const root = '/repos/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.name)
     let page = await this.request(token, root + '/pages', 'GET', undefined, true)
+    token = page.token
     if (enable) {
       page = await this.request(token, root + '/pages', page.status === 404 ? 'POST' : 'PUT', { build_type: 'workflow' })
+      token = page.token
       if (!page.data) page = await this.request(token, root + '/pages')
+      token = page.token
       await this.db.github.audit(userId, projectRef, 'pages_enabled')
     }
     if (page.status === 404) return { status: 'disabled' }
@@ -223,11 +253,26 @@ export class GithubService {
     if (!await this.db.machines.canWriteAgent(userId, input.machineId, conversation ? conversation.projectId : projectRef)) fail(403, 'machine_forbidden')
     if (!this.machines?.isOnline(input.machineId)) throw new GithubError('agent_offline')
     const { credential } = await this.credentialFor(userId, projectRef)
+    const secrets = [credential.password]
     await this.db.github.audit(userId, projectRef, 'git_run')
     try {
-      const result = await this.machines.gitRun(input.machineId, { ...input, credential })
-      return { exitCode: result.exitCode, stdout: maskGithubSecrets(result.stdout, [credential.password]), stderr: maskGithubSecrets(result.stderr, [credential.password]) }
+      let result = await this.machines.gitRun(input.machineId, { ...input, credential })
+      // Git exposes HTTP authentication failures through stderr, not an HTTP response.
+      if (result.exitCode !== 0 && /(?:error: 401\b|HTTP[^\n]*\b401\b|Authentication failed)/i.test(result.stderr)) {
+        const cached = [...this.installationTokens.entries()].find(([, value]) => value.token === credential.password)
+        if (cached) {
+          this.installationTokens.delete(cached[0])
+          const fresh = await this.installationToken(cached[1].repository)
+          credential.password = fresh.token
+          secrets.push(fresh.token)
+          result = await this.machines.gitRun(input.machineId, { ...input, credential })
+          if (result.exitCode !== 0 && /(?:error: 401\b|HTTP[^\n]*\b401\b|Authentication failed)/i.test(result.stderr))
+            this.installationTokens.delete(cached[0])
+        }
+      }
+      return { exitCode: result.exitCode, stdout: maskGithubSecrets(result.stdout, secrets), stderr: maskGithubSecrets(result.stderr, secrets) }
     } catch (error) {
+      if (error instanceof GithubError) throw error
       const code = error instanceof Error ? error.message.split(':')[0] : ''
       if (code === 'cwd_forbidden' || code === 'timeout') throw Object.assign(new Error(code), { code, statusCode: 409 })
       throw new GithubError(code === 'agent_git_missing' ? code : code === 'push_rejected' ? code : 'agent_offline')

@@ -38,6 +38,102 @@ const create = (owner: 'own' | 'sislexa' = 'own', visibility: 'public' | 'privat
   service.createRepository('alice', { projectRef: projectId, name: 'demo', visibility, owner, token: override })
 
 describe('GitHub access', () => {
+  const installationRequests = () => fetcher.mock.calls.filter(([url]) => String(url).endsWith('/access_tokens'))
+  const gitInput = { machineId: 'm1', cwd: '/project', args: ['status'], timeoutMs: 1000 }
+  const relay = (gitRun = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }))) => {
+    vi.spyOn(db.machines, 'canWriteAgent').mockResolvedValue(true)
+    return new GithubService(db, { gitRun, isOnline: () => true }, { env, fetch: fetcher, readKey: async () => privateKey })
+  }
+  it('reuses one repository token for two git commands', async () => {
+    await create('sislexa')
+    fetcher.mockClear()
+    const runner = relay()
+    await runner.gitRun('alice', projectId, gitInput)
+    await runner.gitRun('alice', projectId, gitInput)
+    expect(installationRequests()).toHaveLength(1)
+  })
+  it('refreshes at the five-minute margin and isolates repository and permission scopes', async () => {
+    let now = Date.now()
+    const cached = new GithubService(db, undefined, { env, fetch: fetcher, readKey: async () => privateKey, now: () => now })
+    await cached.installationToken('demo')
+    now += 3_300_000 - 1
+    await cached.installationToken('demo')
+    expect(installationRequests()).toHaveLength(1)
+    now += 1
+    await cached.installationToken('demo')
+    expect(installationRequests()).toHaveLength(2)
+    await cached.installationToken('other')
+    await cached.installationToken()
+    expect(installationRequests()).toHaveLength(4)
+    now += 3_600_000
+    fetcher.mockResolvedValueOnce(response({ token: 'ghs_new', expires_at: new Date(now + 3_600_000).toISOString() }, 201))
+    expect((await cached.installationToken('demo')).token).toBe('ghs_new')
+    expect(installationRequests()).toHaveLength(5)
+  })
+  it.each(['network', 'server'])('retries one transient %s issuance failure', async kind => {
+    if (kind === 'network') fetcher.mockRejectedValueOnce(new TypeError('fetch failed'))
+    else fetcher.mockResolvedValueOnce(response({}, 503))
+    fetcher.mockResolvedValueOnce(response({ token: 'ghs_retry', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, 201))
+    expect((await service.installationToken('demo')).token).toBe('ghs_retry')
+    expect(installationRequests()).toHaveLength(2)
+  })
+  it.each([400, 401, 403, 404, 422, 429])('does not retry issuance HTTP %s', async status => {
+    fetcher.mockResolvedValueOnce(response({}, status))
+    await expect(service.installationToken('demo')).rejects.toThrow()
+    expect(installationRequests()).toHaveLength(1)
+  })
+  it('stops after the second issuance 5xx', async () => {
+    fetcher.mockResolvedValue(response({}, 503))
+    await expect(service.installationToken('demo')).rejects.toThrow('github_unavailable')
+    expect(installationRequests()).toHaveLength(2)
+  })
+  it.each([false, true])('refreshes REST 401 once; repeated rejection: %s', async repeated => {
+    await create('sislexa')
+    fetcher.mockResolvedValueOnce(response({ token: 'ghs_original_repo', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, 201))
+    await service.installationToken('demo')
+    fetcher.mockClear()
+    fetcher.mockResolvedValueOnce(response({}, 401))
+      .mockResolvedValueOnce(response({ token: 'ghs_refreshed', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, 201))
+      .mockResolvedValueOnce(response({}, repeated ? 401 : 404))
+    if (repeated) await expect(service.pages('alice', projectId)).rejects.toThrow('github_token_invalid')
+    else expect(await service.pages('alice', projectId)).toEqual({ status: 'disabled' })
+    expect(installationRequests()).toHaveLength(1)
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    if (repeated) {
+      await service.installationToken('demo')
+      expect(installationRequests()).toHaveLength(2)
+    }
+  })
+  it.each([false, true])('refreshes git authentication once; repeated rejection: %s', async repeated => {
+    await create('sislexa')
+    fetcher.mockClear()
+    const gitRun = vi.fn(async () => ({ exitCode: repeated ? 128 : 0, stdout: '', stderr: repeated ? 'fatal: HTTP 401' : '' }))
+    gitRun.mockResolvedValueOnce({ exitCode: 128, stdout: '', stderr: 'fatal: Authentication failed' })
+    const runner = relay(gitRun)
+    const result = await runner.gitRun('alice', projectId, gitInput)
+    expect(result.exitCode).toBe(repeated ? 128 : 0)
+    expect(gitRun).toHaveBeenCalledTimes(2)
+    expect(installationRequests()).toHaveLength(2)
+  })
+  it('keeps the refreshed REST token through the remaining Pages operations', async () => {
+    await create('sislexa')
+    fetcher.mockResolvedValueOnce(response({ token: 'ghs_original_repo', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, 201))
+    await service.installationToken('demo')
+    fetcher.mockClear()
+    fetcher.mockResolvedValueOnce(response({}, 401))
+      .mockResolvedValueOnce(response({ token: 'ghs_refreshed', expires_at: new Date(Date.now() + 3_600_000).toISOString() }, 201))
+      .mockResolvedValueOnce(response({}, 404))
+    expect(await service.pages('alice', projectId, true)).toMatchObject({ status: 'built' })
+    for (const [, init] of fetcher.mock.calls.slice(2))
+      expect((init!.headers as Record<string, string>).authorization).toBe('Bearer ghs_refreshed')
+    expect(installationRequests()).toHaveLength(1)
+  })
+  it('starts with an empty cache in a new App service', async () => {
+    await service.installationToken('demo')
+    const restarted = new GithubService(db, undefined, { env: { ...env, VC_GITHUB_APP_ID: '789' }, fetch: fetcher, readKey: async () => privateKey })
+    await restarted.installationToken('demo')
+    expect(installationRequests()).toHaveLength(2)
+  })
   it('reports and verifies the shared organization mode through the App, not a user token', async () => {
     expect(await service.getAccess('alice')).toEqual({ mode: 'sislexa', login: 'sislexa-projects', permissionsOk: true })
     expect(await service.verifyAccess('alice')).toEqual({ login: 'sislexa-projects', permissionsOk: true })

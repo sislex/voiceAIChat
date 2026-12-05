@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 6678d39a1
+checked: 8d0c074e1
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -24,6 +24,26 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## GitHub
+
+Core's `apps/server/src/github/service.ts` caches App installation tokens in
+service memory by installation ID, repository and requested permissions.
+Repository operations request one repository with administration, contents,
+Pages and workflows write permissions plus metadata read; the unscoped
+administration token remains a separate cache entry. Entries are reused only
+until five minutes before expiry. App configuration is captured at construction;
+restarting Core after changing the App ID or private key starts with an empty
+cache. Installation tokens are neither persisted nor logged.
+
+Token issuance retries a network failure or HTTP 5xx once after 200 ms; HTTP
+4xx is not retried. An authenticated GitHub REST 401 evicts the installation
+token and retries the request with a newly issued token once. Git relay results
+with a nonzero exit code and HTTP 401/authentication-failed stderr follow the
+same bounded refresh policy; a second authentication failure evicts the new
+token. Personal tokens are not refreshed this way. Git output masks both tokens
+used during a retry. Tests live beside the service in `service.test.ts`.
+
 
 ## GitHub access
 
