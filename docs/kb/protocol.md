@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 1bc3dfe26
+checked: e9b6eb38c
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -60,6 +60,10 @@ In `sislexa` mode (no user token) GET access reports `login` = the App
 organization with `permissionsOk: true` when the App is configured, and verify
 (optional body `{ token?, mode? }`) obtains an installation token, reusing the
 in-memory cache when valid, instead of checking a user token.
+Pages status: workflow-built Pages (`build_type: workflow`) have no legacy build
+record, so status comes from the latest `pages.yml` workflow run (`enabled`
+without runs, `building`, `built`, `errored`); repository installation tokens
+therefore include `actions: read`.
 
 The schema-validated Make bridge dispatches `githubCreateRepository`,
 `githubCredentialFor`, `githubPagesEnable`, `githubPagesStatus`,
