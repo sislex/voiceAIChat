@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: e97150c24
+checked: a2e03f5c
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -25,7 +25,10 @@ areas:
 
 Core wires `GithubService` to `db.github`, authenticated personal REST routes,
 `LocalMakeCore` and `MachinesService`. Repository creation and Pages requests
-run in Core; Git execution is relayed to the user's authorized agent. Token
+run in Core; Git execution is relayed to the user's authorized agent. Make uses
+its conversation ID as `projectRef`; Core allocates that conversation through an
+idempotent Make RPC and stores the binding in conversation-backed GitHub tables.
+It does not allocate a separate Core project. Token
 persistence and the internal credential boundary are described in
 [data and access](data-auth.md#github-access) and
 [transport](protocol.md#github-access).

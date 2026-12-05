@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
 updated: 2026-12-06
-checked: e97150c24
+checked: a2e03f5c
 
 areas:
   - apps/server/src/github
@@ -27,12 +27,19 @@ areas:
 
 ## Make GitHub repository bindings
 
-The separate `db.github` domain stores repository metadata and encrypted
-project-token overrides in `github_projects`, keyed by a Core project id.
-`GithubService` requires `db.projects.isProjectOwner` for repository creation,
-credential delivery and Pages operations; Git relay additionally checks
-`db.machines.canUseAgent`. Project deletion cascades the credential binding;
-audit retains repository names and clears the project foreign key.
+`projectRef` for Make is the owned Make conversation ID. `db.github` stores its
+repository metadata and encrypted token override in `github_make_projects`, with
+audit in `github_make_audit`; legacy Core project bindings retain their original
+tables. `GithubService` admits the Make conversation owner or the legacy project
+owner. Git relay additionally requires `db.machines.canWriteAgent`, using the
+conversation's optional project binding for machine policy. Deletion cascades the
+credential binding and clears the audit foreign key while retaining repository names.
+Creation quotas include both audit tables.
+
+`makeRepositoryConversation` allocates an empty Make conversation idempotently
+through the existing draft-request ledger, without a synthetic first message or
+a new Core/Kanban project. Missing optional Make GitHub RPC methods return
+HTTP 409 `github_unavailable`.
 See [GitHub access](data-auth.md#github-access).
 
 ## Model API stand conversations

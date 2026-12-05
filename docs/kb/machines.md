@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7356b3f55
+checked: a2e03f5c
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -31,8 +31,9 @@ areas:
 
 ## GitHub access and git.run
 
-Core's GitHub service checks project ownership and
-`db.machines.canUseAgent(user, machine, project)` before obtaining credentials.
+Core's GitHub service accepts an owned Make conversation ID or a legacy Core
+project ID. It requires `db.machines.canWriteAgent(user, machine, project)` before
+obtaining credentials; for Make, `project` is the conversation's optional project binding.
 `AgentRegistry.gitRun` forwards a structured `git.run` request, correlates both
 request and agent identity, and rejects disconnects/timeouts. The maximum
 operation timeout is 300 seconds, plus five seconds for delivery. It bypasses

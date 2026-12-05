@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: d47c9048c
+checked: a2e03f5c
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -18,6 +18,16 @@ areas:
 ---
 
 # Разработка, тестирование, диагностика и эксплуатация
+
+## Make repository Core regression checks
+
+`apps/server/src/github/service.test.ts` covers Make conversation allocation and
+idempotency without synthetic messages or Core projects, repository/Pages access,
+owner isolation, combined creation quotas and deletion cascades.
+`apps/server/src/agents/gitRun.test.ts` covers the Agent 0.28.0 `git.result`
+envelope, legacy envelopes and credential masking. These injected checks do not
+prove a live GitHub push or Pages deployment. Snapshot exclusions include
+`github_make_projects` in both the ownership registry and the production list.
 
 ## npm network retries
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: e97150c24
+checked: a2e03f5c
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -29,7 +29,9 @@ areas:
 Core exposes GitHub access metadata and Make project defaults through
 [authenticated REST](protocol.md#github-access). These responses contain no
 token value. The internal credential RPC is for Make-to-Agent delivery;
-it is not a browser settings response. This Core change publishes no UI archive.
+it is not a browser settings response. The default Make template is `html`.
+Repository allocation uses the Make conversation ID and creates no separate
+Core project. This Core change publishes no UI archive.
 
 ## Model API stand warning
 

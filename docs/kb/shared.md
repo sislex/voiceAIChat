@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: e97150c24
+checked: a2e03f5c
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -15,13 +15,17 @@ token input, Make defaults, repository/Pages results, error codes, the internal
 `GithubMakeCore` port, and `git.run` wire envelopes. `agentProtocol.ts` adds
 these envelopes to the owner-protocol compatibility unions; `protocol.ts`
 defines the three personal REST paths.
+The default Make template is `html`. Agent 0.28.0 / contracts 1.7 replies with
+`git.result`; Core also accepts legacy `git.run.result` and `git.run.error`.
+The current result carries `exitCode` (nullable on failure), stdout/stderr and
+optional `agent_git_missing`, `cwd_forbidden` or `timeout`.
 See [GitHub transport](protocol.md#github-access).
 
 The Windows installer helper selects `REST.agentInstallWindowsCmd`;
 `windowsInstallCommand` launches `cmd /d /c`, downloads the CMD script with
 `curl.exe` and invokes it from LOCALAPPDATA. The PS1 REST constant remains for
 compatibility. The barrel explicitly exports Core's REST `BrowserWindowStatus`
-to disambiguate the same type name in Agent contracts 1.6.
+to disambiguate the same type name in Agent contracts 1.7.
 
 ## Browser window preparation types
 

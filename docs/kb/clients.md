@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
 updated: 2026-12-06
-checked: e97150c24
+checked: a2e03f5c
 areas:
   - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
@@ -19,7 +19,8 @@ areas:
 Core exposes personal GitHub access metadata and Make project defaults through
 the [GitHub REST contract](protocol.md#github-access). Token input is write-only;
 the credential-returning method belongs to internal Make RPC. The settings UI
-and Agent Git execution remain separate owner implementations.
+and Agent Git execution remain separate owner implementations. Make defaults use
+`html` as the template; Core accepts the Agent 0.28.0 `git.result` envelope.
 
 ## Browser window preparation contract
 
