@@ -2111,6 +2111,23 @@ CREATE TABLE IF NOT EXISTS github_audit (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_github_audit_user_time ON github_audit(user_id, created_at);
+-- Make references conversations directly, without allocating a Kanban project.
+CREATE TABLE IF NOT EXISTS github_make_projects (
+  project_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  repository_json TEXT NOT NULL,
+  token_cipher TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS github_make_audit (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  project_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  repository TEXT,
+  operation TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_github_make_audit_user_time ON github_make_audit(user_id, created_at);
 
 -- The compose-project index is installed after column migration on existing SQLite databases.
 CREATE INDEX IF NOT EXISTS idx_environment_operations ON environment_operations(project_id, environment_id, started_at DESC);

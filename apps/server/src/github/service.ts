@@ -129,6 +129,9 @@ export class GithubService {
     return { token: data.token, expiresAt: new Date(Math.min(Date.parse(data.expires_at), this.now() + 3_600_000)).toISOString() }
   }
   private async authorize(userId: string, projectRef: string): Promise<void> {
+    // Make uses its conversation ID as projectRef; project-backed callers remain compatible.
+    const conversation = await this.db.chat.getConversation(userId, projectRef)
+    if (conversation?.assistantKind === 'make' && await this.db.chat.conversationOwner(projectRef) === userId) return
     if (!await this.db.projects.isProjectOwner(userId, projectRef)) fail(404, 'project_not_found')
   }
   async accessFor(userId: string, projectRef?: string, mode?: GithubMode): Promise<{ token: string; owner: string; expiresAt?: string }> {
@@ -204,7 +207,8 @@ export class GithubService {
   }
   async gitRun(userId: string, projectRef: string, input: { machineId: string; cwd: string; args: string[]; timeoutMs: number }) {
     await this.project(userId, projectRef)
-    if (!await this.db.machines.canUseAgent(userId, input.machineId, projectRef)) fail(403, 'machine_forbidden')
+    const conversation = await this.db.chat.getConversation(userId, projectRef)
+    if (!await this.db.machines.canWriteAgent(userId, input.machineId, conversation ? conversation.projectId : projectRef)) fail(403, 'machine_forbidden')
     if (!this.machines?.isOnline(input.machineId)) throw new GithubError('agent_offline')
     const { credential } = await this.credentialFor(userId, projectRef)
     await this.db.github.audit(userId, projectRef, 'git_run')
@@ -213,6 +217,7 @@ export class GithubService {
       return { exitCode: result.exitCode, stdout: maskGithubSecrets(result.stdout, [credential.password]), stderr: maskGithubSecrets(result.stderr, [credential.password]) }
     } catch (error) {
       const code = error instanceof Error ? error.message.split(':')[0] : ''
+      if (code === 'cwd_forbidden' || code === 'timeout') throw Object.assign(new Error(code), { code, statusCode: 409 })
       throw new GithubError(code === 'agent_git_missing' ? code : code === 'push_rejected' ? code : 'agent_offline')
     }
   }

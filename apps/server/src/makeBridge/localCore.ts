@@ -59,6 +59,9 @@ export interface LocalMakeCoreDeps {
 }
 
 export class LocalMakeCore implements MakeCore {
+  makeRepositoryConversation(userId: string, key: string, name: string) {
+    return this.deps.db.chat.makeRepositoryConversation(userId, key, name)
+  }
   private githubService() {
     if (!this.deps.github) return fail(503, 'github_unavailable')
     return this.deps.github

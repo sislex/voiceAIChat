@@ -501,10 +501,35 @@ export class ChatRepo extends BaseRepo {
     return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
   }
 
-  /**
-   * Единственная точка персистенции нового обычного чата: разговор, проектные
-   * настройки и первая реплика фиксируются одной SQLite-транзакцией.
-   */
+  /** Allocate a Make repository conversation exactly once, with no synthetic chat message or Core project. */
+  async makeRepositoryConversation(userId: string, key: string, title: string): Promise<{ conversationId: string }> {
+    const requestKey = 'make-repository:' + key
+    const replay = async () => {
+      const row = await this.sql.get<{ conversation_id: string }>(
+        'SELECT conversation_id FROM conversation_draft_requests WHERE user_id = ? AND idempotency_key = ?', [userId, requestKey])
+      if (!row) return null
+      const conversation = await this.getConversation(userId, row.conversation_id)
+      if (!conversation || conversation.assistantKind !== 'make') throw new Error('conversation_not_found')
+      return { conversationId: conversation.id }
+    }
+    try {
+      return await this.sql.transaction(async () => {
+        const previous = await replay()
+        if (previous) return previous
+        const conversation = await this.createConversation(userId, title, 'make')
+        await this.sql.run('INSERT INTO conversation_draft_requests (user_id, idempotency_key, conversation_id) VALUES (?, ?, ?)',
+          [userId, requestKey, conversation.id])
+        return { conversationId: conversation.id }
+      })
+    } catch (error) {
+      // A concurrent winner may have committed the unique request while our transaction rolled back.
+      const previous = await replay()
+      if (previous) return previous
+      throw error
+    }
+  }
+
+  /** Persist an ordinary chat, its project settings and first message in one transaction. */
   async createConversationDraft(
     userId: string,
     idempotencyKey: string,

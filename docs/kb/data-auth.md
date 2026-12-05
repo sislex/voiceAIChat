@@ -1,8 +1,12 @@
 ---
 updated: 2026-12-06
-checked: d47c9048c
+checked: 3b402fc9
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
+  - apps/server/src/github
+  - apps/server/src/makeBridge/coreRpc.ts
+  - apps/server/src/makeBridge/localCore.ts
+  - scripts/prod/snapshot-exclude.txt
   - packages/component-runtime/src/index.ts
   - packages/component-runtime/src/runtime.test.ts
   - packages/component-runtime/src/sharedServices.ts
@@ -53,8 +57,25 @@ authenticated user/project identifiers; missing configuration returns
 expiration and permission status. Switching mode preserves the saved personal
 token for existing own-mode projects; DELETE removes it. Project overrides
 take precedence over the stored project creation mode; current user preference
-applies only to new projects. Operations require ownership of the Core project
-identified by `projectRef`.
+applies only to new projects. Make uses its conversation ID as `projectRef`.
+Operations require the owned conversation to have assistantKind=make; ordinary
+chat IDs and another user's conversation are rejected. Legacy Core project IDs
+remain supported for existing callers.
+
+The additive `github_make_projects` table references conversations directly
+(ON DELETE CASCADE), while `github_make_audit` retains audit rows with a null
+reference after conversation deletion. Both audit tables contribute to the
+same per-user hourly and organization quotas. The new secret table is excluded
+from environment snapshots. No Kanban/Core project is allocated for a Make
+repository. Git relay checks machine write access; for an existing linked
+conversation its projectId supplies the machine-sharing scope.
+
+`makeRepositoryConversation(user, key, name)` allocates an empty Make
+conversation transactionally using a namespaced conversation_draft_requests
+entry. Replays return the original conversation; no synthetic message is added.
+The Make compatibility dispatcher validates this optional RPC locally without
+changing the pinned Make archive. Missing methods return 409 github_unavailable.
+
 
 GitHub verification calls `GET /user`. Classic tokens require `repo` and
 `workflow`; fine-grained tokens probe repositories, contents, workflows and

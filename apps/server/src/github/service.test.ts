@@ -3,6 +3,8 @@ import { generateKeyPairSync, verify as verifySignature } from 'node:crypto'
 import type { Sql } from '@sislexa/identity/storage-sql/types'
 import { VoiceChatDb } from '../db/database.js'
 import { GithubService } from './service.js'
+import { LocalMakeCore } from '../makeBridge/localCore.js'
+import { createMakeCoreDispatcher } from '../makeBridge/coreRpc.js'
 import { GithubCipher, maskGithubSecrets } from './security.js'
 import { PG_SCHEMA } from '../db/schemaPg.js'
 
@@ -36,6 +38,61 @@ const create = (owner: 'own' | 'sislexa' = 'own', visibility: 'public' | 'privat
   service.createRepository('alice', { projectRef: projectId, name: 'demo', visibility, owner, token: override })
 
 describe('GitHub access', () => {
+  it('allocates an idempotent Make conversation through RPC without creating a Core project', async () => {
+    const core = new LocalMakeCore({ db, github: service })
+    const dispatch = createMakeCoreDispatcher(core)
+    const request = { method: 'makeRepositoryConversation', args: ['alice', 'a'.repeat(64), 'demo'] }
+    const first = await dispatch(request) as { conversationId: string }
+    expect(await dispatch(request)).toEqual(first)
+    const conversation = await db.chat.getConversation('alice', first.conversationId)
+    expect(conversation).toMatchObject({ assistantKind: 'make', projectId: null, title: 'demo' })
+    expect(await db.chat.listMessages('alice', first.conversationId)).toEqual([])
+    const sql = (db as unknown as { sql: Sql }).sql
+    expect(await sql.get('SELECT COUNT(*) AS n FROM projects')).toEqual({ n: 1 })
+    expect(await dispatch({ ...request, args: ['bob', 'a'.repeat(64), 'demo'] })).not.toEqual(first)
+    const repository = await dispatch({ method: 'githubCreateRepository', args: ['alice', {
+      projectRef: first.conversationId, name: 'demo', visibility: 'public', owner: 'own', token,
+    }] })
+    expect(repository).toMatchObject({ projectRef: first.conversationId, owner: 'alice' })
+    expect(await db.github.project('alice', first.conversationId)).toMatchObject({ repository })
+    await expect(dispatch({ method: 'githubPagesStatus', args: ['bob', first.conversationId] })).rejects.toThrow('project_not_found')
+    await expect(dispatch({ ...request, args: ['alice', '../invalid', 'demo'] })).rejects.toThrow('invalid_github_request')
+  })
+  it('supports Make conversation credentials, replay, Pages and cascading deletion with retained audit quotas', async () => {
+    const conversation = await db.chat.createConversation('alice', 'Make', 'make')
+    const input = { projectRef: conversation.id, name: 'demo', visibility: 'public' as const, owner: 'own' as const, token }
+    const repository = await service.createRepository('alice', input)
+    const calls = fetcher.mock.calls.length
+    expect(await service.createRepository('alice', input)).toEqual(repository)
+    expect(fetcher.mock.calls).toHaveLength(calls)
+    expect((await service.credentialFor('alice', conversation.id)).credential.password).toBe(token)
+    expect(await service.pages('alice', conversation.id, true)).toMatchObject({ status: 'built' })
+    const plain = await db.chat.createConversation('alice', 'Ordinary chat')
+    await expect(service.createRepository('alice', { ...input, projectRef: plain.id })).rejects.toThrow('project_not_found')
+    const sql = (db as unknown as { sql: Sql }).sql
+    const stored = JSON.stringify(await sql.all('SELECT * FROM github_make_projects'))
+    expect(stored).not.toContain(token)
+    expect(JSON.stringify(await sql.all('SELECT * FROM github_make_audit'))).not.toContain(token)
+    await sql.run('DELETE FROM conversations WHERE id = ?', [conversation.id])
+    expect(await sql.all('SELECT * FROM github_make_projects')).toEqual([])
+    expect(await sql.get('SELECT COUNT(*) AS n FROM github_make_audit WHERE project_id IS NULL')).toMatchObject({ n: expect.any(Number) })
+    expect(await db.github.reserve('alice', projectId, false, 1, 100)).toBe(false)
+    expect(PG_SCHEMA.sql).toContain('CREATE TABLE IF NOT EXISTS github_make_projects')
+    expect(PG_SCHEMA.foreignKeys.join('\n')).toContain('REFERENCES conversations (id) ON DELETE CASCADE')
+  })
+  it('shares organization quotas between conversation and project repositories', async () => {
+    const conversation = await db.chat.createConversation('alice', 'Make', 'make')
+    await service.createRepository('alice', { projectRef: conversation.id, name: 'demo', visibility: 'public', owner: 'sislexa' })
+    expect(await db.github.reserve('alice', projectId, true, 100, 1)).toBe(false)
+  })
+  it.each(['cwd_forbidden', 'timeout'])('preserves %s from the agent for a conversation repository', async code => {
+    const conversation = await db.chat.createConversation('alice', 'Make', 'make')
+    await service.createRepository('alice', { projectRef: conversation.id, name: 'demo', visibility: 'public', token })
+    const canWrite = vi.spyOn(db.machines, 'canWriteAgent').mockResolvedValue(true)
+    const relay = new GithubService(db, { gitRun: vi.fn(async () => { throw new Error(code) }), isOnline: () => true }, { env, fetch: fetcher })
+    await expect(relay.gitRun('alice', conversation.id, { machineId: 'm1', cwd: '.', args: ['status'], timeoutMs: 1000 })).rejects.toThrow(code)
+    expect(canWrite).toHaveBeenCalledWith('alice', 'm1', null)
+  })
   it('encrypts with randomized authenticated encryption bound to user/project and masks opaque tokens', () => {
     const cipher = new GithubCipher('secret')
     const a = cipher.encrypt(token, 'user:a'), b = cipher.encrypt(token, 'user:a')

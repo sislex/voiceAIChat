@@ -62,10 +62,18 @@ export function createMakeCoreDispatcher(core: MakeCore) {
   const dispatch = createCoreRpcDispatcher(core)
   return async (request: RpcRequest): Promise<unknown> => {
     try {
+      if (request.method === 'makeRepositoryConversation') {
+        const parsed = z.tuple([rpcId, z.string().regex(/^[a-f0-9]{64}$/),
+          z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/)]).safeParse(request.args)
+        if (!parsed.success) throw new RpcError(400, 'invalid_github_request')
+        const fn = (core as MakeCore & { makeRepositoryConversation?: (user: string, key: string, name: string) => Promise<{ conversationId: string }> }).makeRepositoryConversation
+        if (typeof fn !== 'function') throw new RpcError(409, 'github_unavailable')
+        return z.object({ conversationId: rpcId }).strict().parse(await fn.call(core, ...parsed.data))
+      }
       if (['githubCreateRepository', 'githubCredentialFor', 'githubPagesEnable', 'githubPagesStatus', 'makeProjectDefaults', 'githubGitRun'].includes(request.method)) {
         const method = request.method as keyof GithubMakeCore
         const fn = (core as MakeCore & Partial<GithubMakeCore>)[method]
-        if (typeof fn !== 'function') throw new RpcError(503, 'github_unavailable')
+        if (typeof fn !== 'function') throw new RpcError(409, 'github_unavailable')
         const argsSchema = method === 'githubCreateRepository' ? z.tuple([rpcId, z.object({
           projectRef: rpcId, name: z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/),
           description: z.string().max(1000).optional(), owner: githubModeSchema.optional(),

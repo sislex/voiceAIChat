@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 0e47dc410
+checked: 3b402fc9
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1112,7 +1112,9 @@ GitHub operations are additive local compatibility RPCs in `coreRpc.ts`:
 `githubCreateRepository`, `githubCredentialFor`, `githubPagesEnable/Status`,
 `makeProjectDefaults`, and `githubGitRun`. LocalMakeCore delegates to the
 injected GithubService; inputs and results are validated without echoing tokens
-in validation errors. See [GitHub access](data-auth.md#github-access) and
+in validation errors. `makeRepositoryConversation` allocates an idempotent empty
+Make conversation through db.chat; GitHub accepts that conversation ID directly,
+without a synthetic Core project. See [GitHub access](data-auth.md#github-access) and
 [the wire contract](protocol.md#github-access).
 
 

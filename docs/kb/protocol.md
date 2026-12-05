@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7356b3f55
+checked: 3b402fc9
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -36,11 +36,18 @@ port. Authenticated, no-store REST endpoints are GET/PUT/DELETE
 The schema-validated Make bridge dispatches `githubCreateRepository`,
 `githubCredentialFor`, `githubPagesEnable`, `githubPagesStatus`,
 `makeProjectDefaults`, and `githubGitRun`. The first argument is the
-authenticated Make service's user; project references identify owned Core
-projects. Credential responses are internal-only, no-store, and carry a
+authenticated Make service's user. For Make, projectRef is the owned Make
+conversation ID; legacy owned Core project IDs are also accepted. Credential responses are internal-only, no-store, and carry a
 60-second delivery lease. This lease does not change a PAT's GitHub expiration;
 a user PAT cannot be exchanged for a shorter-lived PAT. Consumers must send
 the credential to the agent immediately and never persist or expose it.
+
+`makeRepositoryConversation` accepts `[userId, idempotencyKey, name]` and returns
+`{conversationId}`. The key is a 64-character hexadecimal Make operation hash.
+Allocation is transactional, user-scoped and replayable, without creating a Core
+project or adding a message. The additive method is validated locally while
+Make's contract archive remains pinned; missing support returns 409
+`github_unavailable`. See [storage and quotas](data-auth.md#github-access).
 
 `git.run` is an additive Agent wire request with requestId, cwd, args,
 credential {host, username, password}, and timeoutMs. The response is
