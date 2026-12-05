@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-04
-checked: 6db59efc8
+updated: 2026-12-06
+checked: 0e47dc410
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -28,6 +28,22 @@ areas:
 ---
 
 # Машины: компаньон-агент, политика, PTY, проводник
+
+## GitHub access and git.run
+
+Core's GitHub service checks project ownership and
+`db.machines.canUseAgent(user, machine, project)` before obtaining credentials.
+`AgentRegistry.gitRun` forwards a structured `git.run` request, correlates both
+request and agent identity, and rejects disconnects/timeouts. The maximum
+operation timeout is 300 seconds, plus five seconds for delivery. It bypasses
+machine command/event logging and redacts output before resolving; agent error
+messages are replaced by fixed codes. The MachinesService port, internal RPC
+allowlist and HttpMachines bridge support the same method in remote mode.
+
+See [GitHub data and access](data-auth.md#github-access) for encryption and
+[wire contracts](protocol.md#github-access) for the exact envelope. Credential
+helpers, cwd sandboxing and executing Git belong to the separate Agent task.
+
 
 ## Browser window ensure transport
 

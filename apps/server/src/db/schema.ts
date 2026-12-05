@@ -2088,6 +2088,30 @@ CREATE TABLE IF NOT EXISTS project_stand_previews (
   updated_by  TEXT,
   updated_at  INTEGER
 );
+CREATE TABLE IF NOT EXISTS github_users (
+  user_id TEXT PRIMARY KEY REFERENCES users(name) ON DELETE CASCADE,
+  access_json TEXT NOT NULL DEFAULT '{"mode":"sislexa"}',
+  token_cipher TEXT,
+  defaults_json TEXT,
+  lock_version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS github_projects (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  repository_json TEXT NOT NULL,
+  token_cipher TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS github_audit (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  repository TEXT,
+  operation TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_github_audit_user_time ON github_audit(user_id, created_at);
+
 -- The compose-project index is installed after column migration on existing SQLite databases.
 CREATE INDEX IF NOT EXISTS idx_environment_operations ON environment_operations(project_id, environment_id, started_at DESC);
 

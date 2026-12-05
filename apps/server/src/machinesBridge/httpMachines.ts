@@ -197,6 +197,7 @@ export class HttpMachines implements MachinesService {
   }
   cancelAll(agentId: string): void { this.fire('cancelAll', agentId) }
   gitAccess(agentId: string, request: Parameters<MachinesService['gitAccess']>[1]) { return this.slow<Awaited<ReturnType<MachinesService['gitAccess']>>>('gitAccess', agentId, request) }
+  gitRun(agentId: string, request: import('@voicechat/shared').GitRunRequest) { return this.slow<import('@voicechat/shared').GitRunResult>('gitRun', agentId, request) }
   devProcess<M extends import('@voicechat/shared').DevProcessMethod>(agentId: string, method: M, request: import('@voicechat/shared').DevProcessRpc[M]['request']) { return this.slow<import('@voicechat/shared').DevProcessRpc[M]['result']>('devProcess', agentId, method, request) }
   fsList(agentId: string, path: string) { return this.slow<Awaited<ReturnType<MachinesService['fsList']>>>('fsList', agentId, path) }
   fsRead(agentId: string, path: string, mode?: 'prefix') { return this.slow<Awaited<ReturnType<MachinesService['fsRead']>>>('fsRead', agentId, path, ...(mode ? [mode] : [])) }

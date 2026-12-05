@@ -11,11 +11,11 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-04 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-04 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b10649057 feat(release): minimal gate for dev releases (gate:dev-release) … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-04 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-03 | ⚠ 6 коммит(ов) в areas после проверенного SHA: b10649057 feat(release): minimal gate for dev releases (gate:dev-release) … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-01 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-04 | ✓ |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-06 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-06 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
@@ -38,16 +38,16 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-03 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-04 | ✓ |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-06 | ✓ |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-01 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-06 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-06 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-01 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-04 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-04 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 8c6025e39 feat(release-train): dev release without tests and Core-only selection … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-06 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-04 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-04 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 782d3298b fix(agents): Windows agent installs and updates through cmd.exe without PowerShell |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1624. Последние:
+Всего записей: 1625. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
+- [2026-12-06-alexeys-macbook-air-2-make-github-access.md](log/2026-12-06-alexeys-macbook-air-2-make-github-access.md) — make-github-access
 - [2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md](log/2026-12-06-alexeys-macbook-air-2-dev-release-minimal-gate.md) — dev-release-minimal-gate
 - [2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md](log/2026-12-04-alexeys-macbook-air-2-windows-cmd-installer.md) — windows-cmd-installer
 - [2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md](log/2026-12-04-alexeys-macbook-air-2-window-runner-1-2-6.md) — window-runner-1-2-6
@@ -76,7 +77,6 @@
 - [2026-12-04-alexeys-macbook-air-2-release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81.md](log/2026-12-04-alexeys-macbook-air-2-release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81.md) — release-train-48329415-6d8a-4843-a3d4-afd6ed7dfd81
 - [2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md](log/2026-12-04-alexeys-macbook-air-2-release-train-1def296f-58a3-475c-8e86-31623cfd7c4f.md) — release-train-1def296f-58a3-475c-8e86-31623cfd7c4f
 - [2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0453fe27-37c4-41ef-9304-d28d25faed0a.md) — release-train-0453fe27-37c4-41ef-9304-d28d25faed0a
-- [2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md](log/2026-12-04-alexeys-macbook-air-2-release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346.md) — release-train-0377dbfa-8ab1-42b0-9d7e-fe2593f1f346
 
 ## Исторические планы
 

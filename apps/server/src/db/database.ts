@@ -1,3 +1,4 @@
+import { GithubRepo } from './repos/github.js'
 import { EnvironmentsRepo } from './repos/environments.js'
 // Точка входа слоя данных: открывает SQLite, применяет схему и миграции и раздаёт доменные
 // репозитории (db.chat, db.tasks, …). Сами запросы живут в ./repos/<домен>.ts — по одному
@@ -89,6 +90,7 @@ export class VoiceChatDb {
   readonly impl: Repos
   /** @deprecated Старое имя `impl`: реализации больше не синхронные. Оставлено для тестов. */
   readonly sync: Repos
+  readonly github: AsyncPort<GithubRepo>
   readonly identity: AsyncPort<IdentityRepo>
   readonly settings: AsyncPort<SettingsRepo>
   readonly llm: AsyncPort<LlmRepo>
@@ -134,6 +136,7 @@ export class VoiceChatDb {
     // обращения остаются явными (см. ownership.ts и гейт ownership.test.ts).
     this.ctx = { sql: this.sql, newId: this.newId, now: this.now, closed: false, repos: undefined as unknown as Repos }
     this.ctx.repos = {
+      github: new GithubRepo(this.ctx),
       identity: new IdentityRepo(this.ctx),
       settings: new SettingsRepo(this.ctx),
       llm: new LlmRepo(this.ctx),
@@ -159,6 +162,7 @@ export class VoiceChatDb {
     const portOptions = { ready: () => (readyDone ? undefined : this.ready), ...(this.lane ? { lane: this.lane } : {}) }
     const gate = <K extends keyof Repos>(key: K): AsyncPort<Repos[K]> => asyncPort(this.ctx.repos[key], portOptions)
     const ports: Ports = {
+      github: gate('github'),
       identity: gate('identity'), settings: gate('settings'), llm: gate('llm'), chat: gate('chat'), machines: gate('machines'),
       projects: gate('projects'), environments: gate('environments'), tasks: gate('tasks'), ci: gate('ci'), qa: gate('qa'), releases: gate('releases'), kb: gate('kb')
     }
@@ -171,6 +175,7 @@ export class VoiceChatDb {
     // Тот же гейт, но под типами реализаций: подмена метода в тесте уходит в сам репозиторий.
     this.impl = ports as unknown as Repos
     this.sync = this.impl
+    this.github = ports.github
     this.identity = ports.identity
     this.settings = ports.settings
     this.llm = ports.llm

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-04
-checked: 61d75a761
+updated: 2026-12-06
+checked: 0e47dc410
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -142,6 +142,13 @@ A saturated or unverified comparison requires a new release version.
 <a id="task-gate-for-the-dev-lane"></a>
 
 ## Task gate
+
+`gate:fast` uses `scripts/application-gate.mjs --worktree`, which differs
+from the bounded task gate below. Unknown paths expand its plan to
+`gate:all`; `scripts/prod/snapshot-exclude.txt` currently triggers this
+fallback even when changed alongside its owning database classification.
+`artifacts/gate-timings/changed.json` records the selected plan. A transport
+timeout without completed results is not a successful gate.
 
 `scripts/affected-check.mjs` resolves the base in `parseOptions` from explicit
 `--base`, otherwise `HEAD` for `--worktree`, otherwise `origin/${BASE_BRANCH}`

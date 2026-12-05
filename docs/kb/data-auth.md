@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-04
-checked: 2a301bebb
+updated: 2026-12-06
+checked: 0e47dc410
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -32,6 +32,52 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## GitHub access
+
+Core owns `apps/server/src/github/` and the `db.github` port. Additive tables
+`github_users`, `github_projects`, and `github_audit` are installed by the
+SQLite schema and its PostgreSQL converter. User and project secrets cascade
+on deletion; audit project references become null so deleting a project cannot
+reset creation limits. Secret tables are excluded from environment snapshots.
+
+`VC_GITHUB_TOKEN_KEY` enables own-token mode. AES-256-GCM uses random IVs and
+authenticated user/project identifiers; missing configuration returns
+`github_own_unavailable`. REST exposes only mode, login, last four characters,
+expiration and permission status. Switching mode preserves the saved personal
+token for existing own-mode projects; DELETE removes it. Project overrides
+take precedence over the stored project creation mode; current user preference
+applies only to new projects. Operations require ownership of the Core project
+identified by `projectRef`.
+
+GitHub verification calls `GET /user`. Classic tokens require `repo` and
+`workflow`; fine-grained tokens probe repositories, contents, workflows and
+Pages but retain `permissionsOk: false`, because read probes cannot certify
+write permissions. Actual operations enforce GitHub's authorization.
+Expiration is taken from `github-authentication-token-expiration`.
+
+Sislexa mode requires `VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID`
+and `VC_GITHUB_APP_KEY_FILE`. Missing settings/key return
+`github_app_unavailable`. Core signs a ten-minute RS256 JWT. Creation uses
+an installation token with administration permission; operation tokens request
+exactly one repository with administration, contents, pages and workflows write
+permissions. GitHub token lifetime is capped at one hour. The organization is
+`VC_GITHUB_APP_ORG` (default `sislexa-projects`).
+
+Creation uses `POST /orgs/{org}/repos` or `POST /user/repos`. Transactional
+reservations serialize a user's limits across Core processes:
+`VC_GITHUB_CREATE_LIMIT_PER_HOUR` defaults to 10 attempts and
+`VC_GITHUB_ORG_USER_QUOTA` to 50 created/reserved repositories. Failed attempts
+consume the hourly budget, but release the organization reservation. A process
+crash keeps its reservation conservatively. Audit contains user, project,
+repository, operation and time, never credentials.
+
+Pages uses `build_type: workflow` and reads `/pages/builds/latest`; a private
+Sislexa repository returns `pages_requires_public`. Upstream errors become
+fixed error codes; network exception text and GitHub error bodies are never
+forwarded. Git output redacts exact credentials, URL credentials and common
+GitHub token forms.
+
 
 ## Make window ownership
 

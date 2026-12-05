@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-04
-checked: 2a301bebb
+updated: 2026-12-06
+checked: 0e47dc410
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1107,6 +1107,14 @@ values, allowing the shared LLM-runner attachment preparer to replace them with
 temporary readable files for both embedded and HTTP CLI execution.
 
 ## Make ↔ ядро: порты `MakeCore` и `MakeService` (2026-09-07)
+
+GitHub operations are additive local compatibility RPCs in `coreRpc.ts`:
+`githubCreateRepository`, `githubCredentialFor`, `githubPagesEnable/Status`,
+`makeProjectDefaults`, and `githubGitRun`. LocalMakeCore delegates to the
+injected GithubService; inputs and results are validated without echoing tokens
+in validation errors. See [GitHub access](data-auth.md#github-access) and
+[the wire contract](protocol.md#github-access).
+
 
 `makeBridge/coreRpc.ts` explicitly dispatches `currentContext`,
 `projectUsage` and `conversationAttachments` with local compatibility schemas

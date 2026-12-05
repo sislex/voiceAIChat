@@ -173,6 +173,9 @@ export interface HealthResponse {
 
 /** Пути REST (единый источник для сервера и клиентов). */
 export const REST = {
+  githubAccess: '/api/me/github-access',
+  githubAccessVerify: '/api/me/github-access/verify',
+  makeProjectDefaults: '/api/me/make-project-defaults',
   devStandAccess: '/api/dev-stand-access',
   projectDevStands: (id: string) => `/api/projects/${encodeURIComponent(id)}/dev-stands`,
   projectDevStand: (id: string, standId: string) => `/api/projects/${encodeURIComponent(id)}/dev-stands/${encodeURIComponent(standId)}`,

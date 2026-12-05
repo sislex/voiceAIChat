@@ -1,0 +1,219 @@
+import { createSign } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import type { GithubAccessInput, GithubCreateRepository, GithubCredential, GithubMode, GithubPagesStatus, GithubRepository, GithubVerification, MakeProjectDefaults } from '@voicechat/shared'
+import type { VoiceChatDb } from '../db/database.js'
+import type { MachinesService } from '../machines/service.js'
+import { GithubCipher, GithubError, maskGithubSecrets } from './security.js'
+
+export interface GithubOptions {
+  fetch?: typeof fetch
+  env?: NodeJS.ProcessEnv
+  now?: () => number
+  readKey?: (path: string) => Promise<string>
+}
+const fail = (statusCode: number, message: string): never => { throw Object.assign(new Error(message), { statusCode }) }
+const positive = (value: string | undefined, fallback: number) => value && /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : fallback
+
+export class GithubService {
+  private readonly fetcher: typeof fetch
+  private readonly env: NodeJS.ProcessEnv
+  private readonly now: () => number
+  private readonly cipher: GithubCipher
+  constructor(private readonly db: VoiceChatDb, private readonly machines?: Pick<MachinesService, 'gitRun' | 'isOnline'>, private readonly options: GithubOptions = {}) {
+    this.fetcher = options.fetch ?? fetch
+    this.env = options.env ?? process.env
+    this.now = options.now ?? Date.now
+    this.cipher = new GithubCipher(this.env.VC_GITHUB_TOKEN_KEY)
+  }
+  private appConfigured(): void {
+    if (!this.env.VC_GITHUB_APP_ID || !this.env.VC_GITHUB_APP_INSTALLATION_ID || !this.env.VC_GITHUB_APP_KEY_FILE)
+      throw new GithubError('github_app_unavailable', 503)
+  }
+  private get organization(): string { return this.env.VC_GITHUB_APP_ORG || 'sislexa-projects' }
+  private async request(token: string, path: string, method = 'GET', body?: unknown, allow404 = false): Promise<{ data: any; headers: Headers; status: number }> {
+    let response: Response
+    try {
+      response = await this.fetcher('https://api.github.com' + path, {
+        method, redirect: 'error', signal: AbortSignal.timeout(30_000),
+        headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json',
+          'content-type': 'application/json', 'x-github-api-version': '2022-11-28' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+    } catch { throw new GithubError('github_unavailable', 502) }
+    const expiration = response.headers.get('github-authentication-token-expiration')
+    if (expiration && Date.parse(expiration) <= this.now()) throw new GithubError('github_token_expired')
+    if (response.status === 401) throw new GithubError('github_token_invalid')
+    if (response.status === 429 || (response.status === 403 && (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after'))))
+      throw new GithubError('rate_limited', 429)
+    if (response.status === 403) throw new GithubError('github_insufficient_scope')
+    if (response.status === 404 && allow404) return { data: null, headers: response.headers, status: 404 }
+    if (!response.ok) throw new GithubError(response.status === 422 ? 'repo_name_taken' : 'github_unavailable', response.status === 422 ? 409 : 502)
+    let data: any
+    try { data = response.status === 204 ? null : await response.json() }
+    catch { throw new GithubError('github_unavailable', 502) }
+    return { data, headers: response.headers, status: response.status }
+  }
+  async verify(token: string): Promise<GithubVerification> {
+    if (!token || token.length > 4096 || /\s/.test(token)) throw new GithubError('github_token_invalid')
+    const { data, headers } = await this.request(token, '/user')
+    if (typeof data?.login !== 'string' || !/^[a-zA-Z0-9-]+$/.test(data.login)) throw new GithubError('github_token_invalid')
+    const scopes = headers.get('x-oauth-scopes')
+    let permissionsOk = false
+    if (scopes !== null) {
+      const granted = scopes.split(',').map(s => s.trim())
+      permissionsOk = granted.includes('repo') && granted.includes('workflow')
+      if (!permissionsOk) throw new GithubError('github_insufficient_scope')
+    } else {
+      // Fine-grained tokens have no introspection endpoint. Probe accessible repositories;
+      // read probes cannot certify write permissions, so report that distinction honestly.
+      const probe = await this.request(token, '/user/repos?per_page=1&affiliation=owner')
+      if (!Array.isArray(probe.data)) throw new GithubError('github_insufficient_scope')
+      const repo = probe.data[0]
+      if (repo && typeof repo.name === 'string') {
+        const root = '/repos/' + encodeURIComponent(data.login) + '/' + encodeURIComponent(repo.name)
+        await this.request(token, root + '/contents', 'GET', undefined, true)
+        await this.request(token, root + '/actions/workflows')
+        await this.request(token, root + '/pages', 'GET', undefined, true)
+      }
+    }
+    const expiration = headers.get('github-authentication-token-expiration')
+    return { login: data.login, permissionsOk, ...(expiration && Number.isFinite(Date.parse(expiration)) ? { expiresAt: new Date(expiration).toISOString() } : {}) }
+  }
+  async getAccess(userId: string) { return (await this.db.github.user(userId)).access }
+  async setAccess(userId: string, input: GithubAccessInput) {
+    if (input.mode === 'sislexa') {
+      this.appConfigured()
+      const previous = await this.db.github.user(userId)
+      await this.db.github.saveAccess(userId, { ...previous.access, mode: 'sislexa' }, previous.cipher)
+    } else {
+      const previous = await this.db.github.user(userId)
+      const token = input.token ?? (previous.cipher ? this.cipher.decrypt(previous.cipher, 'user:' + userId) : '')
+      // Fail before contacting GitHub if encrypted persistence is unavailable.
+      const encrypted = this.cipher.encrypt(token, 'user:' + userId)
+      const verified = await this.verify(token)
+      await this.db.github.saveAccess(userId, { mode: 'own', ...verified, tokenLast4: token.slice(-4) }, encrypted)
+    }
+    await this.db.github.audit(userId, null, 'access_saved')
+    return this.getAccess(userId)
+  }
+  async deleteAccess(userId: string) {
+    await this.db.github.saveAccess(userId, { mode: 'sislexa' })
+    await this.db.github.audit(userId, null, 'access_deleted')
+    return { mode: 'sislexa' as const }
+  }
+  async verifyAccess(userId: string, token?: string) {
+    const stored = await this.db.github.user(userId)
+    return this.verify(token ?? (stored.cipher ? this.cipher.decrypt(stored.cipher, 'user:' + userId) : ''))
+  }
+  async defaults(userId: string) { return (await this.db.github.user(userId)).defaults }
+  async setDefaults(userId: string, input: MakeProjectDefaults) {
+    if (input.machineId && !await this.db.machines.canUseAgent(userId, input.machineId)) fail(403, 'machine_forbidden')
+    await this.db.github.saveDefaults(userId, input)
+    return input
+  }
+  async installationToken(repository?: string): Promise<{ token: string; expiresAt: string }> {
+    this.appConfigured()
+    let jwt: string
+    try {
+      const key = await (this.options.readKey ?? (path => readFile(path, 'utf8')))(this.env.VC_GITHUB_APP_KEY_FILE!)
+      const encode = (data: unknown) => Buffer.from(JSON.stringify(data)).toString('base64url')
+      const time = Math.floor(this.now() / 1000)
+      const unsigned = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + encode({ iat: time - 60, exp: time + 540, iss: this.env.VC_GITHUB_APP_ID })
+      jwt = unsigned + '.' + createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')
+    } catch { throw new GithubError('github_app_unavailable', 503) }
+    const permissions = repository ? { administration: 'write', contents: 'write', pages: 'write', workflows: 'write', metadata: 'read' } : { administration: 'write' }
+    const { data } = await this.request(jwt, '/app/installations/' + encodeURIComponent(this.env.VC_GITHUB_APP_INSTALLATION_ID!) + '/access_tokens', 'POST',
+      { permissions, ...(repository ? { repositories: [repository] } : {}) })
+    if (typeof data?.token !== 'string' || !Number.isFinite(Date.parse(data.expires_at)) || Date.parse(data.expires_at) <= this.now())
+      throw new GithubError('github_app_unavailable', 503)
+    return { token: data.token, expiresAt: new Date(Math.min(Date.parse(data.expires_at), this.now() + 3_600_000)).toISOString() }
+  }
+  private async authorize(userId: string, projectRef: string): Promise<void> {
+    if (!await this.db.projects.isProjectOwner(userId, projectRef)) fail(404, 'project_not_found')
+  }
+  async accessFor(userId: string, projectRef?: string, mode?: GithubMode): Promise<{ token: string; owner: string; expiresAt?: string }> {
+    if (projectRef) await this.authorize(userId, projectRef)
+    const project = projectRef ? await this.db.github.project(userId, projectRef) : null
+    if (project?.cipher) {
+      const token = this.cipher.decrypt(project.cipher, 'project:' + projectRef)
+      const verified = await this.verify(token)
+      return { token, owner: project.repository.owner, expiresAt: verified.expiresAt }
+    }
+    const stored = await this.db.github.user(userId)
+    const selected = project?.repository.mode ?? mode ?? stored.access.mode
+    if (selected === 'sislexa') return { ...await this.installationToken(project?.repository.name), owner: this.organization }
+    if (stored.access.expiresAt && Date.parse(stored.access.expiresAt) <= this.now()) throw new GithubError('github_token_expired')
+    if (!stored.cipher) throw new GithubError('github_token_invalid')
+    const token = this.cipher.decrypt(stored.cipher, 'user:' + userId)
+    return { token, owner: project?.repository.owner ?? stored.access.login!, expiresAt: stored.access.expiresAt }
+  }
+  async createRepository(userId: string, input: GithubCreateRepository): Promise<GithubRepository> {
+    await this.authorize(userId, input.projectRef)
+    const existing = await this.db.github.project(userId, input.projectRef)
+    if (existing) return existing.repository
+    if (!/^[a-zA-Z0-9_.-]{1,100}$/.test(input.name) || input.name === '.' || input.name === '..') fail(400, 'invalid_repository_name')
+    const mode = input.token ? 'own' : input.owner ?? (await this.db.github.user(userId)).access.mode
+    const encrypted = input.token ? this.cipher.encrypt(input.token, 'project:' + input.projectRef) : undefined
+    const access = input.token ? { token: input.token, owner: (await this.verify(input.token)).login } : await this.accessFor(userId, undefined, mode)
+    if (!await this.db.github.reserve(userId, input.projectRef, mode === 'sislexa', positive(this.env.VC_GITHUB_CREATE_LIMIT_PER_HOUR, 10), positive(this.env.VC_GITHUB_ORG_USER_QUOTA, 50)))
+      throw new GithubError('rate_limited', 429)
+    let created = false
+    try {
+    const root = '/repos/' + encodeURIComponent(access.owner) + '/' + encodeURIComponent(input.name)
+    if ((await this.request(access.token, root, 'GET', undefined, true)).status !== 404) throw new GithubError('repo_name_taken')
+    await this.request(access.token, mode === 'sislexa' ? '/orgs/' + encodeURIComponent(this.organization) + '/repos' : '/user/repos',
+      'POST', { name: input.name, description: input.description ?? '', private: input.visibility === 'private', auto_init: false })
+    created = true
+    const url = 'https://github.com/' + access.owner + '/' + input.name
+    const repository: GithubRepository = { projectRef: input.projectRef, owner: access.owner, name: input.name, mode,
+      visibility: input.visibility, htmlUrl: url, cloneUrl: url + '.git' }
+    await this.db.github.saveProject(userId, repository, encrypted)
+    await this.db.github.audit(userId, input.projectRef, 'repository_created')
+    return repository
+    } finally { await this.db.github.finishReservation(userId, input.projectRef, created) }
+  }
+  private async project(userId: string, projectRef: string) {
+    await this.authorize(userId, projectRef)
+    const project = await this.db.github.project(userId, projectRef)
+    if (!project) return fail(404, 'github_repository_not_found')
+    return project.repository
+  }
+  async credentialFor(userId: string, projectRef: string): Promise<GithubCredential> {
+    await this.project(userId, projectRef)
+    const access = await this.accessFor(userId, projectRef)
+    await this.db.github.audit(userId, projectRef, 'credential_issued')
+    return { credential: { host: 'github.com', username: 'x-access-token', password: access.token }, owner: access.owner,
+      expiresAt: new Date(Math.min(this.now() + 60_000, access.expiresAt ? Date.parse(access.expiresAt) : Infinity)).toISOString() }
+  }
+  async pages(userId: string, projectRef: string, enable = false): Promise<GithubPagesStatus> {
+    const repo = await this.project(userId, projectRef)
+    if (enable && repo.mode === 'sislexa' && repo.visibility === 'private') throw new GithubError('pages_requires_public')
+    const { token } = await this.accessFor(userId, projectRef)
+    const root = '/repos/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.name)
+    let page = await this.request(token, root + '/pages', 'GET', undefined, true)
+    if (enable) {
+      page = await this.request(token, root + '/pages', page.status === 404 ? 'POST' : 'PUT', { build_type: 'workflow' })
+      if (!page.data) page = await this.request(token, root + '/pages')
+      await this.db.github.audit(userId, projectRef, 'pages_enabled')
+    }
+    if (page.status === 404) return { status: 'disabled' }
+    const build = await this.request(token, root + '/pages/builds/latest', 'GET', undefined, true)
+    const run = build.data
+    return { ...(typeof page.data?.html_url === 'string' ? { url: page.data.html_url } : {}),
+      status: run?.conclusion ?? run?.status ?? page.data?.status ?? 'pending' }
+  }
+  async gitRun(userId: string, projectRef: string, input: { machineId: string; cwd: string; args: string[]; timeoutMs: number }) {
+    await this.project(userId, projectRef)
+    if (!await this.db.machines.canUseAgent(userId, input.machineId, projectRef)) fail(403, 'machine_forbidden')
+    if (!this.machines?.isOnline(input.machineId)) throw new GithubError('agent_offline')
+    const { credential } = await this.credentialFor(userId, projectRef)
+    await this.db.github.audit(userId, projectRef, 'git_run')
+    try {
+      const result = await this.machines.gitRun(input.machineId, { ...input, credential })
+      return { exitCode: result.exitCode, stdout: maskGithubSecrets(result.stdout, [credential.password]), stderr: maskGithubSecrets(result.stderr, [credential.password]) }
+    } catch (error) {
+      const code = error instanceof Error ? error.message.split(':')[0] : ''
+      throw new GithubError(code === 'agent_git_missing' ? code : code === 'push_rejected' ? code : 'agent_offline')
+    }
+  }
+}

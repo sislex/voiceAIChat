@@ -42,6 +42,7 @@ function safeEntryName(name: string): boolean {
 function fail(statusCode: number, message: string): never { throw Object.assign(new Error(message), { statusCode }) }
 
 export interface LocalMakeCoreDeps {
+  github?: import('../github/service.js').GithubService
   db: VoiceChatDb
   /** Файловый мост реестра машин; `isOnline` здесь синхронный — порт оборачивает его в Promise. */
   machineFs?: Omit<MakeMachineFs, 'isOnline'> & { isOnline(agentId: string): boolean }
@@ -58,6 +59,17 @@ export interface LocalMakeCoreDeps {
 }
 
 export class LocalMakeCore implements MakeCore {
+  private githubService() {
+    if (!this.deps.github) return fail(503, 'github_unavailable')
+    return this.deps.github
+  }
+  githubCreateRepository(userId: string, input: import('@voicechat/shared').GithubCreateRepository) { return this.githubService().createRepository(userId, input) }
+  githubCredentialFor(userId: string, projectRef: string) { return this.githubService().credentialFor(userId, projectRef) }
+  githubPagesEnable(userId: string, projectRef: string) { return this.githubService().pages(userId, projectRef, true) }
+  githubPagesStatus(userId: string, projectRef: string) { return this.githubService().pages(userId, projectRef) }
+  makeProjectDefaults(userId: string) { return this.githubService().defaults(userId) }
+  githubGitRun(userId: string, projectRef: string, input: { machineId: string; cwd: string; args: string[]; timeoutMs: number }) { return this.githubService().gitRun(userId, projectRef, input) }
+
   async currentContext(userId: string, conversationId: string) {
     const conversation = await this.deps.db.chat.getConversation(userId, conversationId)
     if (!conversation) fail(404, 'conversation_not_found')

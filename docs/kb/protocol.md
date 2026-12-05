@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-04
-checked: 2a301bebb
+updated: 2026-12-06
+checked: 0e47dc410
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -24,6 +24,30 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## GitHub access
+
+`packages/shared/src/github.ts` defines GitHub metadata, write-only token input,
+repository/defaults/Pages results, errors and the additive `GithubMakeCore`
+port. Authenticated, no-store REST endpoints are GET/PUT/DELETE
+`/api/me/github-access`, POST `/api/me/github-access/verify`, and GET/PUT
+`/api/me/make-project-defaults`. Defaults are public, sislexa, static, Pages off.
+
+The schema-validated Make bridge dispatches `githubCreateRepository`,
+`githubCredentialFor`, `githubPagesEnable`, `githubPagesStatus`,
+`makeProjectDefaults`, and `githubGitRun`. The first argument is the
+authenticated Make service's user; project references identify owned Core
+projects. Credential responses are internal-only, no-store, and carry a
+60-second delivery lease. This lease does not change a PAT's GitHub expiration;
+a user PAT cannot be exchanged for a shorter-lived PAT. Consumers must send
+the credential to the agent immediately and never persist or expose it.
+
+`git.run` is an additive Agent wire request with requestId, cwd, args,
+credential {host, username, password}, and timeoutMs. The response is
+`git.run.result {requestId, result: {exitCode, stdout, stderr}}` or
+`git.run.error {requestId, code, message}`. Agent implementation and released
+contract archives remain owned by the Agent/integration tasks.
+
 
 ## Make stand window RPC
 

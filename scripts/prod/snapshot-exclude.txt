@@ -3,6 +3,8 @@ conversation_turn_control
 conversation_turn_queue
 email_verifications
 environment_settings
+github_projects
+github_users
 identity_sign_in_tickets
 integration_tokens
 login_device_emails

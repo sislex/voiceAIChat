@@ -1,3 +1,5 @@
+import { maskGithubSecrets } from '../github/security.js'
+import type { GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
 import type { VpnService, VpnEnvironment } from '../machines/vpn/service.js'
@@ -212,6 +214,7 @@ export class AgentRegistry {
   }
   private readonly pendingGitAccess = new Map<string, PendingGitAccess>()
   // Dev stand processes (dev-lane-v1): start waits for dependencies and readiness on the agent.
+  private readonly pendingGitRun = new Map<string, { agentId: string; secret: string; timer: NodeJS.Timeout; resolve: (v: GitRunResult) => void; reject: (e: Error) => void }>()
   private readonly pendingDev = new Map<string, { agentId: string; method: DevProcessMethod; timer: NodeJS.Timeout; resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   private readonly pendingVpn = new Map<string, { agentId: string; timer: NodeJS.Timeout; resolve: (o: VpnObservation) => void; reject: (e: Error) => void }>()
   private readonly ptys = new Map<string, PtySession>()
@@ -383,6 +386,10 @@ export class AgentRegistry {
         }
       }
       fail()
+    }
+    for (const [requestId, p] of this.pendingGitRun) {
+      if (p.agentId !== agentId) continue
+      this.pendingGitRun.delete(requestId); clearTimeout(p.timer); p.reject(new Error('agent_offline'))
     }
     for (const [requestId, p] of this.pendingDev) {
       if (p.agentId !== agentId) continue
@@ -684,6 +691,29 @@ export class AgentRegistry {
       this.pendingDev.set(requestId, { agentId, method, timer, resolve: resolve as (v: unknown) => void, reject })
       try { this.send(agentId, { t: method, requestId, ...withCloneUrl(request) } as unknown as ServerToAgent) }
       catch { clearTimeout(timer); this.pendingDev.delete(requestId); reject(new Error('machine_unavailable: send failed')) }
+    })
+  }
+
+  gitRun(agentId: string, request: GitRunRequest): Promise<GitRunResult> {
+    if (!this.online.has(agentId)) return Promise.reject(new Error('agent_offline'))
+    if (!request || typeof request.cwd !== 'string' || !request.cwd || request.cwd.includes('\0')
+      || !Array.isArray(request.args) || request.args.length > 200 || request.args.some(a => typeof a !== 'string' || a.includes('\0'))
+      || !Number.isInteger(request.timeoutMs) || request.timeoutMs < 1 || request.timeoutMs > 300_000
+      || request.credential?.host !== 'github.com' || request.credential.username !== 'x-access-token'
+      || typeof request.credential.password !== 'string' || !request.credential.password
+      || request.args.some(a => a.includes(request.credential.password)))
+      return Promise.reject(new Error('invalid_git_request'))
+    const requestId = this.newId()
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingGitRun.delete(requestId); reject(new Error('agent_offline: git timeout'))
+      }, request.timeoutMs + 5000)
+      timer.unref?.()
+      this.pendingGitRun.set(requestId, { agentId, secret: request.credential.password, timer, resolve, reject })
+      // Direct wire transport: never create a machine command, event, or log containing credentials.
+      try { this.online.get(agentId)!.socket.send(JSON.stringify({ t: 'git.run', requestId,
+        cwd: request.cwd, args: request.args, credential: request.credential, timeoutMs: request.timeoutMs })) }
+      catch { clearTimeout(timer); this.pendingGitRun.delete(requestId); reject(new Error('agent_offline')) }
     })
   }
 
@@ -1079,7 +1109,7 @@ export class AgentRegistry {
   }
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
-  async handleMessage(agentId: string, msg: AgentToServer | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+  async handleMessage(agentId: string, msg: AgentToServer | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
     if (msg.t === 'browserWindow.status') {
       const pending = this.pendingWindows.get(msg.requestId)
       const status = parseWindowStatus(msg)
@@ -1114,6 +1144,19 @@ export class AgentRegistry {
       // overtook tunnel.open and reached the target before tunnel.connect, which dropped it.
       tunnel.queue = (tunnel.queue ?? Promise.resolve()).then(() => this.handleTunnelFrame(agentId, tunnel, msg)).catch(() => undefined)
       return tunnel.queue
+    }
+    if (msg.t === 'git.run.result' || msg.t === 'git.run.error') {
+      const pending = this.pendingGitRun.get(msg.requestId)
+      if (!pending || pending.agentId !== agentId) return
+      this.pendingGitRun.delete(msg.requestId); clearTimeout(pending.timer)
+      if (msg.t === 'git.run.error') {
+        const code = ['agent_git_missing', 'push_rejected', 'agent_offline'].includes(msg.code) ? msg.code : 'agent_offline'
+        pending.reject(new Error(code))
+      } else if (!msg.result || !Number.isInteger(msg.result.exitCode) || typeof msg.result.stdout !== 'string' || typeof msg.result.stderr !== 'string') {
+        pending.reject(new Error('invalid_git_response'))
+      } else pending.resolve({ exitCode: msg.result.exitCode,
+        stdout: maskGithubSecrets(msg.result.stdout, [pending.secret]), stderr: maskGithubSecrets(msg.result.stderr, [pending.secret]) })
+      return
     }
     if (isDevProcessResponse(msg)) {
       const dev = msg

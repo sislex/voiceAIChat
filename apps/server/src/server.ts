@@ -138,6 +138,8 @@ import { machinesSnapshot } from './kanbanBridge/internal.js'
 import type { KanbanService } from './kanban/service.js'
 import { UserFrameHub } from './frameHub.js'
 import { createMakeModule, MAKE_MCP_PATH, type MakeHub, type MakeService } from '@sislexa/make'
+import { GithubService, type GithubOptions } from './github/service.js'
+import { registerGithubRoutes } from './github/routes.js'
 import { LocalMakeCore } from './makeBridge/localCore.js'
 import { MakeProjectAdapters, projectModeError } from './makeBridge/projectAdapters.js'
 import { StandDeliveries } from './makeBridge/standDeliveries.js'
@@ -259,6 +261,7 @@ export interface BuildOptions {
   /** Переопределение обработчиков WS (для тестов). Иначе — реальная сессия. */
   createWsHandlers?: () => WsHandlers
   /** Секрет подписи токенов сессии (для тестов). Иначе — из dataDir/эфемерный. */
+  githubOptions?: GithubOptions
   sessionSecret?: string
   /** Мейлер регистрации (для тестов — фейк). Иначе SMTP из config или консольный. */
   mailer?: Mailer
@@ -1174,7 +1177,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     }
     return true
   }
+  const github = new GithubService(db, agentRegistry, opts.githubOptions)
+  registerGithubRoutes(app, github)
   const makeCore = new LocalMakeCore({
+    github,
     db,
     git: gitWorkspaces,
     standPreview: (user, project, operation) => makeProjectAdapters.standPreview(user, project, operation),
