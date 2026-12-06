@@ -136,7 +136,7 @@ export class GithubService {
   }
   async installationToken(repository?: string): Promise<{ token: string; expiresAt: string }> {
     this.appConfigured()
-    const permissions = repository ? { administration: 'write', contents: 'write', pages: 'write', workflows: 'write', actions: 'read', metadata: 'read' } : { administration: 'write' }
+    const permissions = repository ? { administration: 'write', contents: 'write', pages: 'write', workflows: 'write', actions: 'write', metadata: 'read' } : { administration: 'write' }
     const cacheKey = JSON.stringify([this.env.VC_GITHUB_APP_INSTALLATION_ID, repository ?? null, permissions])
     const cached = this.installationTokens.get(cacheKey)
     if (cached && Date.parse(cached.expiresAt) - 300_000 > this.now()) return cached
@@ -234,6 +234,16 @@ export class GithubService {
     const root = '/repos/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.name)
     let page = await this.request(token, root + '/pages', 'GET', undefined, true)
     token = page.token
+    if (enable && page.status !== 404 && page.data?.build_type === 'workflow') {
+      // Re-saving the Pages source does not deploy a workflow-built site; run the Pages workflow again.
+      const info = await this.request(token, root)
+      const ref = typeof info.data?.default_branch === 'string' ? info.data.default_branch : 'main'
+      await this.request(info.token, root + '/actions/workflows/pages.yml/dispatches', 'POST', { ref })
+      token = info.token
+      await this.db.github.audit(userId, projectRef, 'pages_enabled')
+      const url = typeof page.data?.html_url === 'string' ? { url: page.data.html_url } : {}
+      return { ...url, status: 'building' }
+    }
     if (enable) {
       page = await this.request(token, root + '/pages', page.status === 404 ? 'POST' : 'PUT', { build_type: 'workflow' })
       token = page.token

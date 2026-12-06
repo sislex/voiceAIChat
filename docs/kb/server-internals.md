@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 337f8506b
+checked: bbce6383e
 areas:
   - apps/server/src
   - packages/knowledge/src
