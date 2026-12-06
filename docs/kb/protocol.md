@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: bd1f75eec
+checked: 073840a17
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: bd1f75eec
+checked: 073840a17
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,24 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## HTTP-маршруты
+
+`buildServer` in `apps/server/src/server.ts` is the composition root for Core HTTP:
+it installs request-wide infrastructure and the authentication guard before
+registering domain routers. The bulk REST API is registered from
+`routes/rest.ts`; narrower domains register their own routers or proxies from
+`routes/`, GitHub, Storage, KB, Make, Reader and machine modules. `index.ts` only
+loads configuration, calls `buildServer`, starts Fastify and handles shutdown.
+
+For `/api/*` and `/ws`, the early request hook enforces the configured browser
+Origin policy and answers allowed API preflights before authentication. The
+Identity guard then resolves the effective user for protected routes; public
+Identity/application endpoints and narrowly scoped service or delegation flows
+are admitted by their dedicated adapters. Route-specific authorization remains
+inside the owning router (for example admin pre-handlers, conversation ownership
+or the additional Make Desktop `req.user` check). The public contract belongs in
+[protocol.md](protocol.md); this topic records server composition and lifecycle.
 
 ## Make Desktop release adapter
 
