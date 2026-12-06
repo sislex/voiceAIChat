@@ -293,7 +293,23 @@ describe('GitHub access', () => {
     runs = [{ status: 'completed', conclusion: 'failure' }]
     expect((await service.pages('alice', projectId)).status).toBe('errored')
     const tokenRequest = fetcher.mock.calls.filter(([url]) => String(url).includes('/access_tokens')).at(-1)!
-    expect(JSON.parse(String(tokenRequest[1]!.body)).permissions).toMatchObject({ actions: 'read', pages: 'write' })
+    expect(JSON.parse(String(tokenRequest[1]!.body)).permissions).toMatchObject({ actions: 'write', pages: 'write' })
+  })
+  it('publishes an existing workflow-built site by dispatching the Pages workflow', async () => {
+    await create('sislexa')
+    const base = fetcher.getMockImplementation()!
+    fetcher.mockImplementation(async (url, init) => {
+      const path = String(url).replace('https://api.github.com', '')
+      if (path.endsWith('/pages') && (init?.method ?? 'GET') === 'GET') return response({ html_url: 'https://o.github.io/demo/', build_type: 'workflow', status: null })
+      if (path.endsWith('/dispatches')) return new Response(null, { status: 204 })
+      if (/\/repos\/[^/]+\/[^/]+$/.test(path) && (init?.method ?? 'GET') === 'GET') return response({ default_branch: 'main' })
+      return base(url, init)
+    })
+    expect(await service.pages('alice', projectId, true)).toEqual({ url: 'https://o.github.io/demo/', status: 'building' })
+    const dispatch = fetcher.mock.calls.find(([url]) => String(url).endsWith('/actions/workflows/pages.yml/dispatches'))!
+    expect(dispatch[1]).toMatchObject({ method: 'POST' })
+    expect(JSON.parse(String(dispatch[1]!.body))).toEqual({ ref: 'main' })
+    expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith('/pages') && init?.method === 'PUT')).toBe(false)
   })
   it('rejects taken names and atomically enforces hourly and organization quotas', async () => {
     await service.setAccess('alice', { mode: 'own', token })

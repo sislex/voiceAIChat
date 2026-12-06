@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: e9b6eb38c
+checked: bbce6383e
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -62,8 +62,11 @@ organization with `permissionsOk: true` when the App is configured, and verify
 in-memory cache when valid, instead of checking a user token.
 Pages status: workflow-built Pages (`build_type: workflow`) have no legacy build
 record, so status comes from the latest `pages.yml` workflow run (`enabled`
-without runs, `building`, `built`, `errored`); repository installation tokens
-therefore include `actions: read`.
+without runs, `building`, `built`, `errored`). Publishing an already enabled
+workflow-built site (`POST .../pages`, Make «Publish now») dispatches `pages.yml` on the
+default branch and returns `building`; re-saving the Pages source would not deploy.
+Repository installation tokens therefore include `actions: write`, and the
+«Sislexa Projects» App has Actions read/write (granted 2026-12-06).
 
 The schema-validated Make bridge dispatches `githubCreateRepository`,
 `githubCredentialFor`, `githubPagesEnable`, `githubPagesStatus`,
