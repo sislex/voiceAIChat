@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1656. Последние:
+Всего записей: 1657. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md](log/2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md) — user-stand-write-parents
 - [2026-12-06-alexeys-macbook-air-2-sm79-stand-startup.md](log/2026-12-06-alexeys-macbook-air-2-sm79-stand-startup.md) — sm79-stand-startup
+- [2026-12-06-alexeys-macbook-air-2-sm-83-desktop-preview-policy.md](log/2026-12-06-alexeys-macbook-air-2-sm-83-desktop-preview-policy.md) — sm-83-desktop-preview-policy
 - [2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md](log/2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md) — sisl-903-compose-secret-environment
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
 - [2026-12-06-alexeys-macbook-air-2-release-train-e333e68b-60c0-4eef-800a-10d7af1a0497.md](log/2026-12-06-alexeys-macbook-air-2-release-train-e333e68b-60c0-4eef-800a-10d7af1a0497.md) — release-train-e333e68b-60c0-4eef-800a-10d7af1a0497
@@ -76,7 +77,6 @@
 - [2026-12-06-alexeys-macbook-air-2-release-train-64e8859c-7f25-4672-9131-bdf8bbb09cdc.md](log/2026-12-06-alexeys-macbook-air-2-release-train-64e8859c-7f25-4672-9131-bdf8bbb09cdc.md) — release-train-64e8859c-7f25-4672-9131-bdf8bbb09cdc
 - [2026-12-06-alexeys-macbook-air-2-release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc.md](log/2026-12-06-alexeys-macbook-air-2-release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc.md) — release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc
 - [2026-12-06-alexeys-macbook-air-2-release-train-4d7b3c11-e139-4ec4-9596-400815f21d5b.md](log/2026-12-06-alexeys-macbook-air-2-release-train-4d7b3c11-e139-4ec4-9596-400815f21d5b.md) — release-train-4d7b3c11-e139-4ec4-9596-400815f21d5b
-- [2026-12-06-alexeys-macbook-air-2-release-train-42c25135-9230-4b2c-99c8-f841581bdac8.md](log/2026-12-06-alexeys-macbook-air-2-release-train-42c25135-9230-4b2c-99c8-f841581bdac8.md) — release-train-42c25135-9230-4b2c-99c8-f841581bdac8
 
 ## Исторические планы
 

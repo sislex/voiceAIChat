@@ -1,4 +1,5 @@
 import { effectiveCapabilities } from './deploymentApplications.js'
+import { desktopPreviewOnly } from './makeBridge/desktopPreview.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
 import { coldStartPrompt } from './prompt/coldStart.js'
@@ -1977,7 +1978,7 @@ export interface MakeBrowserSession {
 
 /** Resolve the bound browser session of a Make chat with the caller's user id. */
 export async function makeBrowserSession(db: VoiceChatDb, userId: string, conv: Conversation, capabilities: readonly string[]): Promise<MakeBrowserSession | null> {
-  if (!conv.makeBrowserSessionId) return null
+  if (!conv.makeBrowserSessionId || await desktopPreviewOnly(db, userId, conv.id)) return null
   const session = await db.chat.getConversation(userId, conv.makeBrowserSessionId)
   if (!session || (session.assistantKind !== 'web-recorder' && session.assistantKind !== 'playwright-reader')) return null
   const surface = isChromiumReaderConversation(session) ? 'chromium' : 'panel'

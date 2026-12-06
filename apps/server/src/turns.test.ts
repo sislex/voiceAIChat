@@ -1949,6 +1949,22 @@ describe('turns: MCP-инструменты веб-превью (mcp__browser__*
     db.close()
   })
 
+  it('keeps a desktop conversation on the native panel despite a saved Chromium binding', async () => {
+    const { markDesktopPreview } = await import('./makeBridge/desktopPreview.js')
+    const db = await freshDb()
+    const make = await db.chat.createConversation(U, 'Desktop', 'make')
+    const reader = await db.chat.createConversation(U, 'Old window', 'playwright-reader')
+    await db.chat.setConversationMakeBrowserSession(U, make.id, reader.id)
+    await markDesktopPreview(db, U, make.id)
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client, previewMcpBaseUrl: PREVIEW_MCP, previewTurns: tokens() })
+    await turns.start({ userId: U, conversationId: make.id, segments: [{ speakerId: 1, text: 'Read native preview' }] })
+    expect(rec.last()?.previewSurface).toBe('make-preview')
+    expect(rec.last()?.previewMcpUrl).toBe(`${PREVIEW_MCP}&turn=${encodeURIComponent(`signed:${U}:${make.id}`)}`)
+    await turns.idle()
+    await db.close()
+  })
+
   it('Make without a bound browser gets tools for its own visible preview', async () => {
     const db = await freshDb(); const make = await db.chat.createConversation(U, 'Витрина', 'make'); const rec = recorder()
     const turns = createTurnManager({ db: await db, claude: rec.client, previewMcpBaseUrl: PREVIEW_MCP, previewTurns: tokens() })

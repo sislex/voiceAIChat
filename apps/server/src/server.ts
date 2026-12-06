@@ -160,6 +160,7 @@ import { ToolTransitHub } from './llm/toolTransit.js'
 import { registerToolTransit } from './llm/toolTransitRoutes.js'
 import { ToolTransitClient } from './llm/toolTransitClient.js'
 import { RemoteLlmClient, MODEL_API_RUN_BODY_LIMIT_BYTES } from './llm/remoteClient.js'
+import { registerDesktopPreviewPolicy, markDesktopPreview, desktopPreviewOnly, DESKTOP_HEADER, DESKTOP_PREVIEW_ONLY } from './makeBridge/desktopPreview.js'
 import { RunnerFsClient } from './llm/runnerFsClient.js'
 // CLI spawning and profiles belong to the independent LLM Runner. Core
 // requires configured HTTP endpoints instead of silently starting a local CLI.
@@ -1182,6 +1183,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const github = new GithubService(db, agentRegistry, opts.githubOptions)
   registerGithubRoutes(app, github)
   registerMakeDesktopRoutes(app, opts.makeDesktop)
+  registerDesktopPreviewPolicy(app, db)
   const makeCore = new LocalMakeCore({
     github,
     db,
@@ -1197,6 +1199,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     },
     closeStandWindow: async window => { await browserRunner?.stop(window.sessionId).catch(() => undefined) },
     openStandWindow: async (user, conversationId, standId, url, current) => {
+      if (await desktopPreviewOnly(db, user, conversationId))
+        throw Object.assign(new Error(DESKTOP_PREVIEW_ONLY), { statusCode: 409 })
       if (!await userHasCapability(db, user, 'playwright-reader.use'))
         throw Object.assign(new Error('playwright_reader_forbidden'), { statusCode: 403 })
       const makeConversation = await db.chat.getConversation(user, conversationId)
@@ -2049,6 +2053,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       const conversations = await db.chat.listConversations(userId, { scope: 'make' })
       for (const conversation of conversations) {
         if (conversation.makeBrowserSessionId !== sessionId) continue
+        if (await desktopPreviewOnly(db, userId, conversation.id))
+          throw Object.assign(new Error(DESKTOP_PREVIEW_ONLY), { statusCode: 409 })
         const url = `/api/make/${encodeURIComponent(conversation.id)}/stands`
         const window = await makeRequests.run(userId, 'GET', url, async authorization => {
           const response = await app.inject({ method: 'GET', url, headers: { authorization } })
@@ -2335,6 +2341,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         } : undefined,
         authorizeCommand: async (message, context) => {
           if (rejectsAttribution(message)) return false
+          if (!delegated && request.headers[DESKTOP_HEADER] === '1' && 'conversationId' in message)
+            await markDesktopPreview(db, user.name, message.conversationId)
           if (browserSession && !['chat.connect', 'claude.send', 'claude.cancel', 'claude.queue.edit',
             'claude.queue.delete', 'claude.queue.reorder', 'claude.queue.now'].includes(message.t)) return false
           if (browserSession?.conversationId && 'conversationId' in message

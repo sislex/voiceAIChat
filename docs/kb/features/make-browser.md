@@ -1,11 +1,12 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 537d7712
 title: "Make: браузер ассистента"
 aliases:
   - headed-windows-on-the-users-machine
   - browserWindow.ensure
 areas:
+  - apps/server/src/makeBridge/desktopPreview.ts
   - apps/server/src/turns.ts
   - apps/server/src/routes/rest.ts
   - apps/server/src/db/repos/chat.ts
@@ -191,6 +192,26 @@ The installed Make 1.8.33 (`d36540d7`) and Reader 1.2.8 (`f70c70d5`), identified
 by their `release-source.json`, do not establish the paired lifecycle-tool,
 UI-liveness and one-retry behavior. Do not infer that behavior from this Core
 merge alone; the Make owner must supply the tool and role-change notifications.
+
+### Make Desktop panel-only policy (SM-83)
+
+The make-desktop proxy sends `x-sislexa-make-desktop: 1` on authenticated HTTP
+and WebSocket requests. Core records a restrictive per-owner/conversation flag
+in app_config through makeBridge/desktopPreview.ts. REST Make/conversation reads
+and WS conversation commands mark only an owned Make conversation; a missing
+header or disconnect never clears the flag. The header grants no capability.
+
+For marked conversations, makeBrowserSession ignores saved Reader bindings,
+so turns retain the Make preview MCP conversation and make-preview surface.
+Core's openStandWindow rejects with desktop_preview_only before capability checks,
+Reader creation, windowPreparation.prepare/browserWindow.ensure or browserRunner.start.
+The saved-window recovery callback also refuses desktop-linked Reader sessions.
+Paired Make catches this error only for
+stand_view focus and saves window:null; explicit window tools return the error.
+The desktop proxy additionally blocks browser-runner mutations, and Make's native
+bridge executes actions in its WebContentsView with capturePage screenshots.
+This policy requires the paired Make and make-desktop changes; it is independent
+of browser-runner CDP descriptor discovery.
 
 ### Stand preview executor authentication
 
