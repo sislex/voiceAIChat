@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: bbce6383e
+checked: 7c68c494e
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -107,7 +107,7 @@ Sislexa mode requires `VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID`
 and `VC_GITHUB_APP_KEY_FILE`. Missing settings/key return
 `github_app_unavailable`. Core signs a ten-minute RS256 JWT. Creation uses
 an installation token with administration permission; operation tokens request
-exactly one repository with administration, contents, pages and workflows write
+exactly one repository with administration, contents, pages, workflows and actions write
 permissions. GitHub token lifetime is capped at one hour. The organization is
 `VC_GITHUB_APP_ORG` (default `sislexa-projects`). Installation tokens stay in an
 in-memory cache keyed by installation, repository and permissions, with a

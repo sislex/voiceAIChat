@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
 updated: 2026-12-06
-checked: a2e03f5c
+checked: 0301de092
 areas:
   - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
@@ -13,6 +13,34 @@ areas:
 ---
 
 # Клиенты и упаковка: web, desktop и agent-tray
+
+## Make Desktop release distribution
+
+Core owns authenticated GET /api/make-desktop/latest, /download/:platform and
+/update/stable/:file under the same prefix. The Shared MakeDesktopRelease contract
+contains version, publishedAt and platform/name/size/sha256 assets for mac-arm64,
+mac-x64, win-x64, win-arm64, linux-x64-appimage and linux-x64-deb.
+Core reads sislex/make-desktop's latest stable GitHub Release, caches metadata for
+five minutes and streams private release assets without exposing credentials or
+signed upstream URLs. SHA-256 values come from GitHub asset digests; missing
+digests fail closed. Asset names follow Sislexa-Make-VERSION-OS-ARCH.EXT.
+
+The owner emits JSON-compatible YAML feeds. Their references are rewritten to vVERSION/NAME and served through
+/update/stable/vVERSION/NAME, preserving the release selected by the feed.
+latest.yml, latest-arm64.yml, latest-mac.yml and latest-linux.yml support the
+owner's generic provider. /download/:platform?version=VERSION selects an explicit
+stable tag for recovery. Unsupported channels/assets return 404, invalid versions
+400, and unavailable/invalid upstream data 503. All routes require user auth.
+
+The make-desktop owner builds unsigned macOS DMG arm64/x64, Windows NSIS arm64/x64
+and Linux x64 AppImage/deb in its tag-triggered Actions workflow. The packaged
+client checks through its authenticated loopback proxy at startup and every six
+hours. Unsigned macOS only offers a manual download; Windows/Linux download and
+install at exit/restart. A persistent first-start marker is cleared after 60
+seconds with a responsive renderer; an uncleared marker on a subsequent new-version
+launch offers the previous healthy version. See the owner README for recovery
+and unsigned-install instructions. Local tests do not establish three-OS release
+or production acceptance.
 
 ## GitHub access consumer boundary
 
