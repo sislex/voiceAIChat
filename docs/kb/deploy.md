@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 2b8f99f5
+checked: 488ebbdc1
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1595,17 +1595,22 @@ Production-хост имеет 2 CPU, поэтому лимит `cpus` любо�
 
 ## Переменные окружения
 
-Production deploy treats checkout `.env` as the source of runtime credentials.
-`compose_env.py` excludes inherited `VC_*` names containing a `TOKEN`, `KEY`,
+Production deploy treats checkout `.env` as the source of runtime credentials
+it defines. `compose_env.py` recognises `VC_*` names containing a `TOKEN`, `KEY`,
 `SECRET`, `PASSWORD`, `CREDENTIAL` or `CREDENTIALS` underscore-delimited
-component from the Compose child environment. This includes `VC_GITHUB_TOKEN`,
-`VC_GITHUB_TOKEN_KEY` and credential file paths. It does not copy these values
-from its own dotenv parser either: Docker Compose reads and interpolates them
-from `.env`. A missing credential in `.env` cannot fall back to a stale runner
-credential. Rotate credentials in the checkout configuration, then recreate the
-affected services through the normal deploy entrypoint.
+component (for example `VC_GITHUB_TOKEN`, `VC_GITHUB_TOKEN_KEY` and credential
+file paths). An inherited credential that the checkout `.env` also defines is
+removed from the Compose child environment, and the adapter does not copy it from
+its own dotenv parser either: Docker Compose reads and interpolates it from
+`.env`, so a stale copy exported by `/etc/voicechat/production.env` cannot
+override a rotated checkout value. Credentials present only in the runner
+environment pass through unchanged; `VC_APPLICATION_STORAGE_TOKEN` written by
+`storage-provision.sh` into `production.env` is the production example (release
+0.1.633 failed at build when every inherited credential was stripped). Rotate
+credentials in the checkout configuration, then recreate the affected services
+through the normal deploy entrypoint.
 
-`deploy.sh` unsets only these inherited names in its Compose subshell before
+`deploy.sh` unsets only these shadowed names (`compose_env.py secret-keys`, reading `.env` in the checkout) in its Compose subshell before
 calling the existing authority-fenced Docker function. The release-manager
 wrapper uses `compose_env.py run --deployment` for config and build as well.
 Ordinary `run` calls retain environment-provided credentials for local/stand
