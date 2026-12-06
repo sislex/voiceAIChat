@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 9ee1be78
+checked: 2d47d29c6
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1609,6 +1609,12 @@ environment pass through unchanged; `VC_APPLICATION_STORAGE_TOKEN` written by
 0.1.633 failed at build when every inherited credential was stripped). Rotate
 credentials in the checkout configuration, then recreate the affected services
 through the normal deploy entrypoint.
+
+`deploy.sh` resolves the adapter as `$REPO/scripts/prod/compose_env.py`. The
+script runs as an installed copy (`/usr/local/bin/voicechat-deploy`, content-addressed
+copies in `/usr/local/lib/voicechat`), and a neighbouring `/usr/local/bin/compose_env.py`
+from an older install lacks newer commands: release 0.1.634 failed with
+`usage: compose_env.py … {get,chain,applications,run}` before containers were recreated.
 
 `deploy.sh` unsets only these shadowed names (`compose_env.py secret-keys`, reading `.env` in the checkout) in its Compose subshell before
 calling the existing authority-fenced Docker function. The release-manager
