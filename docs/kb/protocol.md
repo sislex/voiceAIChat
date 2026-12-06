@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: bd1f75eec
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -37,6 +37,12 @@ under `/api/make-desktop`. Latest returns version, publishedAt and platform,
 name, size, sha256 asset entries. Download accepts an optional stable numeric
 version for recovery. The updater serves `/update/stable/:file` and
 `/update/stable/vVERSION/:file`; feed references are pinned to their release.
+
+Installer and updater asset transfers have no total-duration limit. Each upstream
+hop allows 15 seconds for response headers, then 60 seconds per pending body
+read; slow downstream consumption does not trigger that idle timeout. Client
+disconnects cancel the upstream request. Range and partial-response headers
+remain supported. See [server lifecycle](server-internals.md#make-desktop-release-adapter).
 
 Feeds use the owner's JSON-compatible YAML representation. Unsupported channels
 or missing files return 404, invalid download versions 400, invalid byte ranges

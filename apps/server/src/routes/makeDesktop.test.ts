@@ -1,10 +1,12 @@
-import Fastify from 'fastify'
+import Fastify, { type FastifyReply } from 'fastify'
+import { EventEmitter } from 'node:events'
+import type { Readable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerAuth } from '@sislexa/identity/server/users/auth'
 import { signToken } from '@sislexa/identity/server/users/accounts'
 import { VoiceChatDb } from '../db/database.js'
 import { MAKE_DESKTOP_PLATFORMS, REST } from '@voicechat/shared'
-import { desktopPlatform, registerMakeDesktopRoutes } from './makeDesktop.js'
+import { desktopPlatform, MakeDesktopReleases, registerMakeDesktopRoutes } from './makeDesktop.js'
 
 const names = ['mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe', 'win-arm64.exe', 'linux-x64.AppImage', 'linux-x64.deb']
 const release = {
@@ -33,6 +35,86 @@ async function fixture() {
   const headers = { authorization: 'Bearer ' + signToken({ name: 'tester', role: 'developer' }, 'test-secret') }
   return { app, fetcher, headers, advance: () => { now += 300001 } }
 }
+describe('Make Desktop asset lifetime', () => {
+  afterEach(() => vi.useRealTimers())
+
+  function transfer(redirect: boolean, waitingHeaders = false) {
+    vi.useFakeTimers()
+    let upstream!: ReadableStreamDefaultController<Uint8Array>
+    let signal!: AbortSignal
+    const cancel = vi.fn()
+    const body = new ReadableStream<Uint8Array>({ start(c) { upstream = c }, cancel })
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      signal = init!.signal!
+      if (redirect && String(url).includes('/releases/assets/')) {
+        return new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/file' } })
+      }
+      if (waitingHeaders) return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+      return new Response(body, { status: 206, headers: { 'content-range': 'bytes 0-2/3', 'accept-ranges': 'bytes' } })
+    })
+    const raw = new EventEmitter()
+    const chunks: Buffer[] = []
+    const reply = {
+      raw, code: vi.fn().mockReturnThis(), type: vi.fn().mockReturnThis(), header: vi.fn().mockReturnThis(),
+      send: async (stream: Readable) => { for await (const chunk of stream) chunks.push(Buffer.from(chunk)) }
+    }
+    const releases = new MakeDesktopReleases({ fetch: fetcher, token: () => 'secret', headerTimeoutMs: 100, idleTimeoutMs: 60 })
+    const done = releases.send(reply as unknown as FastifyReply, release, release.assets[0].name, 'bytes=0-2')
+      .then(() => undefined, error => error)
+    return { upstream, get signal() { return signal }, cancel, fetcher, raw, chunks, reply, done }
+  }
+
+  it.each([false, true])('completes a progressing stream beyond the header timeout (redirect=%s)', async redirect => {
+    const t = transfer(redirect)
+    await vi.advanceTimersByTimeAsync(0)
+    for (const byte of ['a', 'b', 'c']) {
+      await vi.advanceTimersByTimeAsync(50)
+      expect(t.signal.aborted).toBe(false)
+      t.upstream.enqueue(Buffer.from(byte))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    t.upstream.close()
+    expect(await t.done).toBeUndefined()
+    expect(Buffer.concat(t.chunks).toString()).toBe('abc')
+    expect(t.reply.code).toHaveBeenCalledWith(206)
+    expect(t.reply.header).toHaveBeenCalledWith('content-range', 'bytes 0-2/3')
+    expect(t.fetcher.mock.lastCall?.[1]?.headers).toMatchObject({ range: 'bytes=0-2' })
+    if (redirect) expect(t.fetcher.mock.lastCall?.[1]?.headers).not.toHaveProperty('authorization')
+    expect(t.raw.listenerCount('close')).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('aborts and cancels an idle body', async () => {
+    const t = transfer(true)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(await t.done).toBeInstanceOf(Error)
+    expect(t.signal.aborted).toBe(true)
+    expect(t.cancel).toHaveBeenCalledOnce()
+    expect(t.raw.listenerCount('close')).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([false, true])('aborts upstream on client disconnect (waiting headers=%s)', async waitingHeaders => {
+    const t = transfer(true, waitingHeaders)
+    await vi.advanceTimersByTimeAsync(0)
+    t.raw.emit('close')
+    expect(await t.done).toBeInstanceOf(Error)
+    expect(t.signal.aborted).toBe(true)
+    expect(t.raw.listenerCount('close')).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('still bounds the wait for upstream headers', async () => {
+    const t = transfer(true, true)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await t.done).toBeInstanceOf(Error)
+    expect(t.signal.aborted).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
 describe('Make Desktop distribution', () => {
   it('maps all six platform artifacts, excluding update sidecars', () => {
     expect(release.assets.slice(0, 6).map(a => desktopPlatform(a.name))).toEqual(MAKE_DESKTOP_PLATFORMS)

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: bd1f75eec
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -17,6 +17,15 @@ tests. Each registration owns a release metadata cache (five minutes, at most
 32 entries) and deduplicates in-flight release lookups. Files stream from GitHub
 through Core; the server-only token is not forwarded to signed asset URLs.
 The route preHandler additionally requires `req.user` and sets private/no-store.
+Binary asset requests (including update feeds and signed redirects) use a
+15-second response-header timeout per hop, cleared as soon as headers arrive.
+Body reads have a 60-second idle timeout; downstream backpressure does not count
+as upstream idle time. There is no total transfer deadline. Closing the client
+response aborts the upstream fetch and cancels its body reader. Completion and
+errors clear timers and remove the close listener. Range requests and upstream
+206/content-range/content-length/accept-ranges pass through unchanged.
+`MakeDesktopOptions.headerTimeoutMs` and `idleTimeoutMs` allow deterministic
+stream-lifetime tests without waiting real minutes.
 See [the API](protocol.md#make-desktop-distribution) and
 [deployment access](deploy.md#make-desktop-releases).
 
