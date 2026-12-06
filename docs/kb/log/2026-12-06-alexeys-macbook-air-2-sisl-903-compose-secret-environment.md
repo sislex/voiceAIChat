@@ -30,3 +30,7 @@ The adapter previously overlaid every inherited VC variable on checkout dotenv v
 ## Remaining work
 
 The complete required gate remains unverified because of the MCP timeout. No production deployment is part of this task.
+
+## Project-gate KB repair
+
+The supervisor's task gate passed, then its scoped KB check reported releases and testing-operations as stale. Reviewed their areas and changes since 7c68c494e: the deploy credential isolation and tests, plus existing owner image/archive pin updates. Updated the existing release and deployment-regression sections and refreshed both checked markers. The focused Compose suite passed all 13 tests again. This repair changes documentation only; the supervisor owns the full workflow rerun.

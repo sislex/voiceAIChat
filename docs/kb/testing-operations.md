@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 9419d67d7
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -90,6 +90,19 @@ The fixture hashes are intentionally public test credentials, not secrets.
 See [generation and restore](deploy.md#clean-stand-database-fixture).
 
 ## Deployment failure regression checks
+
+`scripts/prod/test_compose_env.py` checks the credential boundary in both
+`compose_env.py run --deployment` and the deploy shell's actual `app_compose`
+function. A fake Docker executable captures the child environment and exit code:
+inherited runtime secrets are absent with or without a dotenv file, while release
+metadata, application selection, profiles, the image-pin Compose chain, Docker
+connection and the shell's fenced call are preserved. When Docker Compose is
+available, config-only fixtures verify repeated credential rotation, missing-secret
+fallback and `--file` forwarding; they do not start containers. Run this focused
+suite with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/prod
+-p 'test_compose_env.py'`. The stand suite's
+`test_external_application_credentials_reach_only_core` retains coverage of ordinary
+`run` calls that intentionally accept credentials from their environment.
 
 `scripts/application-frontend.test.mjs` copies pinned owner frontend packages
 into its temporary fixture and recursively adds owner-write permission to those
