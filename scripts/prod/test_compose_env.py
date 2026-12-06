@@ -206,6 +206,12 @@ class ApplicationProfiles(unittest.TestCase):
                         if command[0] == 'bash':
                             self.assertEqual(child['TEST_FENCED'], 'yes')
 
+    def test_deploy_uses_checkout_adapter_not_installed_copy(self):
+        # voicechat-deploy runs as a copy outside the checkout; a neighbouring adapter is stale.
+        deploy = (Path(__file__).resolve().parents[2] / 'scripts/prod/deploy.sh').read_text()
+        self.assertIn('COMPOSE_ENV="$REPO/scripts/prod/compose_env.py"', deploy)
+        self.assertNotIn('dirname "${BASH_SOURCE[0]}")" && pwd)/compose_env.py', deploy)
+
     def test_invalid(self):
         for value in ('bad', 'make,make', 'make=http://example.org', 'make=https://u:p@example.org', 'make=https://example.org?x'):
             with self.subTest(value=value), self.assertRaises(ValueError):

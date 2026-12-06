@@ -179,9 +179,11 @@ FENCE_PYTHON
 # Every Docker invocation, including a detached child's mutations, checks live
 # authority. The original host flock remains held by this launcher and Docker.
 docker() { delivery_authority verify && command docker "$@"; }
-# Compose with profiles and modes derived from VC_APPLICATIONS (compose_env.py next to this script). The
-# derived variables are exported in a subshell and Compose still runs through the fenced docker() above.
-COMPOSE_ENV="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compose_env.py"
+# Compose with profiles and modes derived from VC_APPLICATIONS. The adapter comes from the checkout
+# being deployed: this script also runs as an installed copy (/usr/local/bin, /usr/local/lib), where a
+# neighbouring compose_env.py is stale. The derived variables are exported in a subshell and Compose
+# still runs through the fenced docker() above.
+COMPOSE_ENV="$REPO/scripts/prod/compose_env.py"
 app_compose() {
   (
     secret_keys=$(python3 "$COMPOSE_ENV" secret-keys) || exit $?
