@@ -4,6 +4,7 @@ export * from './testPlan'
 export * from './uiPerformance'
 
 export * from './androidRelease'
+export * from './makeDesktop'
 
 // @voicechat/shared — общие типы, контракт протокола и чистая логика,
 // переиспользуемые desktop/server/web.

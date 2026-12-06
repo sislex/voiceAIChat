@@ -173,6 +173,11 @@ export interface HealthResponse {
 
 /** Пути REST (единый источник для сервера и клиентов). */
 export const REST = {
+  makeDesktopLatest: '/api/make-desktop/latest',
+  makeDesktopDownload: (platform: import('./makeDesktop').MakeDesktopPlatform, version?: string) =>
+    '/api/make-desktop/download/' + platform + (version ? '?version=' + encodeURIComponent(version) : ''),
+  makeDesktopUpdate: (file: string, channel = 'stable') =>
+    '/api/make-desktop/update/' + encodeURIComponent(channel) + '/' + encodeURIComponent(file),
   githubAccess: '/api/me/github-access',
   githubAccessVerify: '/api/me/github-access/verify',
   makeProjectDefaults: '/api/me/make-project-defaults',

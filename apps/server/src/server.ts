@@ -140,6 +140,7 @@ import { UserFrameHub } from './frameHub.js'
 import { createMakeModule, MAKE_MCP_PATH, type MakeHub, type MakeService } from '@sislexa/make'
 import { GithubService, type GithubOptions } from './github/service.js'
 import { registerGithubRoutes } from './github/routes.js'
+import { registerMakeDesktopRoutes, type MakeDesktopOptions } from './routes/makeDesktop.js'
 import { LocalMakeCore } from './makeBridge/localCore.js'
 import { MakeProjectAdapters, projectModeError } from './makeBridge/projectAdapters.js'
 import { StandDeliveries } from './makeBridge/standDeliveries.js'
@@ -226,6 +227,7 @@ import { registerFileStorageRoutes, storageError } from './fileStorage/routes.js
 import type { StorageNodeClient } from '../../../packages/file-storage/src/client.js'
 
 export interface BuildOptions {
+  makeDesktop?: MakeDesktopOptions
   storageNodes?: StorageNodeClient[]
   /** Trusted existing-run authority and commissioned journal source; absent means fail closed. */
   historicalEvidence?: HistoricalEvidencePort
@@ -1179,6 +1181,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   }
   const github = new GithubService(db, agentRegistry, opts.githubOptions)
   registerGithubRoutes(app, github)
+  registerMakeDesktopRoutes(app, opts.makeDesktop)
   const makeCore = new LocalMakeCore({
     github,
     db,

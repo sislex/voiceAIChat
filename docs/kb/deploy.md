@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 614e594b
+checked: 0301de092
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -533,6 +533,16 @@ by C01's sandbox worker (deployment is prohibited in that task).
 
 
 # Деплой: Docker, HTTPS, прод-сервер, env
+
+## Make Desktop releases
+
+Core serves authenticated `/api/make-desktop` releases from private
+`sislex/make-desktop` using server-only `VC_GITHUB_TOKEN` (release read access).
+Metadata is cached for five minutes; installers stream without exposing tokens
+or signed upstream URLs. Keep stable `vMAJOR.MINOR.PATCH` tags immutable and retain
+old releases for `/download/:platform?version=VERSION` recovery. The owner emits
+JSON-compatible YAML feeds and publishes only after all six installers are built.
+See [client distribution](clients.md#make-desktop-release-distribution).
 
 ## Public model API configuration
 
