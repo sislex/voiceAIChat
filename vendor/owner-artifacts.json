@@ -13,35 +13,35 @@
     },
     {
       "name": "@sislexa/make",
-      "version": "1.8.38",
-      "filename": "sislexa-make-1.8.38.tgz",
-      "asset": "sislexa-make-1.8.38-0dbe2c198666.tgz",
-      "sha256": "0dbe2c19866630e30f9ceff0531d6912c116b3f9fae6fd299c14f3bb9da18997",
-      "integrity": "sha512-yT/MM+cQJpdcMlRdhco8MPRErPWP+HtpyPSiT7yRq5y6myO0PKWhg6HzTZ0G0skQBI7pqnUdszeo3gNUHyfxFw==",
+      "version": "1.8.39",
+      "filename": "sislexa-make-1.8.39.tgz",
+      "asset": "sislexa-make-1.8.39-e34b82f980cb.tgz",
+      "sha256": "e34b82f980cbcbca8ba479619ca0484270175abf0a6e949ea85923b58cb1b543",
+      "integrity": "sha512-/vrGQKcxRRKT/ofqz+spx+mriGoaXUJBv/nk9DLCK/+YefyNjdSH/6lAFfBDsBuWntxWcXZmzIWAqGjEEo7zVw==",
       "repository": "https://github.com/sislex/make",
-      "commit": "e6fafe0ee0949d7272d6218f4c0fbbcea9c101b4",
+      "commit": "7ef3d26778474a9243a3c655ef3ce2ebc77cc674",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "version": "1.8.38",
-        "commit": "e6fafe0ee0949d7272d6218f4c0fbbcea9c101b4"
+        "version": "1.8.39",
+        "commit": "7ef3d26778474a9243a3c655ef3ce2ebc77cc674"
       }
     },
     {
       "name": "@voicechat/make-contracts",
-      "version": "1.8.38",
-      "filename": "voicechat-make-contracts-1.8.38.tgz",
-      "asset": "voicechat-make-contracts-1.8.38-17cf94bee91a.tgz",
-      "sha256": "17cf94bee91a67f9e69a66da8918ed08d7df086b9eab8f8db2af004ea3ca9262",
-      "integrity": "sha512-sbj2Viq8P/TJl2MQcnTA0w21m6HDU1TuG7/ROUis7aJ/cbeN06i6mb7K9rUj+dLmZ3yt5Y/Kn1NkUnXv4Co1cQ==",
+      "version": "1.8.39",
+      "filename": "voicechat-make-contracts-1.8.39.tgz",
+      "asset": "voicechat-make-contracts-1.8.39-92999e56a0f0.tgz",
+      "sha256": "92999e56a0f069c1a11d3feb21b2a8761a7a07f9165561a1780b8f26e4f3dc71",
+      "integrity": "sha512-dmk+le0biO8vVJxTJxkp5669nkV6PtQl3mXbIsTC2a88U4WmJWnN8HOwtkAinJzbJt4aZi+rM84LrhCC8nFnew==",
       "repository": "https://github.com/sislex/make",
-      "commit": "e6fafe0ee0949d7272d6218f4c0fbbcea9c101b4",
+      "commit": "7ef3d26778474a9243a3c655ef3ce2ebc77cc674",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "commit": "e6fafe0ee0949d7272d6218f4c0fbbcea9c101b4",
+        "commit": "7ef3d26778474a9243a3c655ef3ce2ebc77cc674",
         "name": "@voicechat/make-contracts",
-        "version": "1.8.38",
+        "version": "1.8.39",
         "dirty": false,
         "command": "npm pack -w @voicechat/make-contracts"
       }
