@@ -5,8 +5,8 @@
       "package": "@sislexa/make",
       "workspace": "apps/make",
       "repository": "https://github.com/sislex/make",
-      "version": "1.8.37",
-      "commit": "fd0958657fdd198b12573d68e2a393167ad016cf"
+      "version": "1.8.38",
+      "commit": "e6fafe0ee0949d7272d6218f4c0fbbcea9c101b4"
     },
     "playwright-reader": {
       "package": "@sislexa/playwright-reader",

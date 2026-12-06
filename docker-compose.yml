@@ -238,7 +238,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:fd0958657fdd198b12573d68e2a393167ad016cf}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:e6fafe0ee0949d7272d6218f4c0fbbcea9c101b4}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
