@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
@@ -712,6 +712,9 @@ test('controlled deployment pins a commit, persists detached completion and neve
     const bin = join(root, 'bin'), state = join(root, 'operations'), calls = join(root, 'calls')
     mkdirSync(bin); mkdirSync(state, { mode: 0o700 }); mkdirSync(join(root, 'apps/server'), { recursive: true })
     writeFileSync(join(root, 'apps/server/release.json'), JSON.stringify({ apiVersion: '1.0.0', dataVersion: '1.0.0' }))
+    // deploy.sh runs the checkout's compose adapter, so the fixture checkout carries it.
+    mkdirSync(join(root, 'scripts/prod'), { recursive: true })
+    copyFileSync(join(dirname(launcher), 'compose_env.py'), join(root, 'scripts/prod/compose_env.py'))
     const executable = (name, body) => { const path = join(bin, name); writeFileSync(path, '#!/bin/bash\nset -eu\n' + body); chmodSync(path, 0o755) }
     executable('setsid', 'exec "$@"'); executable('nohup', 'exec "$@"')
     executable('flock', busy ? 'exit 1' : 'exit 0')
