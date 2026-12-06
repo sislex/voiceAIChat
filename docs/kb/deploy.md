@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7593c32e
+checked: bd1f75eec
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1594,6 +1594,29 @@ Production-хост имеет 2 CPU, поэтому лимит `cpus` любо�
 запуска health check; для `stt-runner` установлен лимит `cpus: 2`.
 
 ## Переменные окружения
+
+Production deploy treats checkout `.env` as the source of runtime credentials.
+`compose_env.py` excludes inherited `VC_*` names containing a `TOKEN`, `KEY`,
+`SECRET`, `PASSWORD`, `CREDENTIAL` or `CREDENTIALS` underscore-delimited
+component from the Compose child environment. This includes `VC_GITHUB_TOKEN`,
+`VC_GITHUB_TOKEN_KEY` and credential file paths. It does not copy these values
+from its own dotenv parser either: Docker Compose reads and interpolates them
+from `.env`. A missing credential in `.env` cannot fall back to a stale runner
+credential. Rotate credentials in the checkout configuration, then recreate the
+affected services through the normal deploy entrypoint.
+
+`deploy.sh` unsets only these inherited names in its Compose subshell before
+calling the existing authority-fenced Docker function. The release-manager
+wrapper uses `compose_env.py run --deployment` for config and build as well.
+Ordinary `run` calls retain environment-provided credentials for local/stand
+workflows; the deployment flag confines this isolation to release operations.
+An explicit `--file` is forwarded to Compose as `--env-file`. Release metadata
+(`VC_RELEASE_VERSION`, `VC_RELEASE_COMMIT`, `VC_APPLICATION_*`),
+`VC_APPLICATIONS`, generated profiles/modes and Docker/Compose connection
+settings retain their intended environment overrides. Regression coverage in
+`scripts/prod/test_compose_env.py` inspects both child environments and verifies
+rotated dotenv credentials with Docker Compose config when Compose is available.
+
 
 GitHub access for Make is configured in Core's `GithubService`:
 `VC_GITHUB_TOKEN_KEY` enables encrypted personal/project tokens;

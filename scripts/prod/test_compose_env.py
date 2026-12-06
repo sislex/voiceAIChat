@@ -127,6 +127,80 @@ class ApplicationProfiles(unittest.TestCase):
             self.assertEqual(kwargs['env']['VC_MAKE_MODE'], 'off')
             self.assertEqual(kwargs['env']['COMPOSE_PROFILES'], 'local-runner,voice-runner')
 
+    def test_compose_reads_rotated_credentials_from_dotenv(self):
+        docker = shutil.which('docker')
+        if not docker or subprocess.run([docker, 'compose', 'version'], capture_output=True).returncode:
+            self.skipTest('Docker Compose unavailable')
+        adapter = Path(__file__).resolve().with_name('compose_env.py')
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, 'compose.yml').write_text(
+                'services:\n  probe:\n    image: scratch\n    environment:\n'
+                '      VC_GITHUB_TOKEN: ${VC_GITHUB_TOKEN:-}\n'
+                '      VC_GITHUB_TOKEN_KEY: ${VC_GITHUB_TOKEN_KEY:-}\n'
+                '      VC_INTERNAL_TOKEN: ${VC_INTERNAL_TOKEN:-}\n')
+            env = {k: v for k, v in os.environ.items()
+                   if not k.startswith(('VC_', 'COMPOSE_', 'DOCKER_'))}
+            env.update(VC_GITHUB_TOKEN='revoked', VC_GITHUB_TOKEN_KEY='old-key',
+                       VC_INTERNAL_TOKEN='stale-only-in-runner')
+            for token, filename in (('rotated-first', '.env'), ('rotated-again', '.env'),
+                                    ('custom-rotated', 'custom.env')):
+                Path(directory, filename).write_text(
+                    f"VC_GITHUB_TOKEN='{token}'\nVC_GITHUB_TOKEN_KEY='current-key'\n")
+                result = subprocess.run(['python3', str(adapter), 'run', '--deployment', '--file', filename, '--', 'config', '--format', 'json'],
+                                        cwd=directory, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                actual = json.loads(result.stdout)['services']['probe']['environment']
+                self.assertEqual(actual, {'VC_GITHUB_TOKEN': token, 'VC_GITHUB_TOKEN_KEY': 'current-key',
+                                          'VC_INTERNAL_TOKEN': ''})
+
+    def test_deploy_compose_child_environment_excludes_runtime_secrets(self):
+        root = Path(__file__).resolve().parents[2]
+        adapter = root / 'scripts/prod/compose_env.py'
+        deploy = (root / 'scripts/prod/deploy.sh').read_text()
+        function = deploy[deploy.index('app_compose() {'):deploy.index('\n}\n', deploy.index('app_compose() {')) + 3]
+        secrets = ('VC_GITHUB_TOKEN', 'VC_GITHUB_TOKEN_KEY', 'VC_INTERNAL_TOKEN',
+                   'VC_MCP_SECRET', 'VC_ADMIN_PASSWORD', 'VC_NEW_SERVICE_API_KEY',
+                   'VC_SERVICE_CREDENTIALS', 'VC_GITHUB_APP_KEY_FILE')
+        preserved = {'VC_RELEASE_VERSION': '0.1.632', 'VC_RELEASE_COMMIT': 'a' * 40,
+                     'VC_APPLICATIONS': 'chat', 'VC_APPLICATION_VERSION': '0.1.632',
+                     'COMPOSE_FILE': 'docker-compose.yml:override.yml',
+                     'DOCKER_HOST': 'unix:///tmp/test-docker.sock'}
+        with tempfile.TemporaryDirectory() as directory:
+            docker = Path(directory) / 'docker'
+            docker.write_text('#!/usr/bin/env python3\nimport json, os, sys\n'
+                              'print(json.dumps({"env": dict(os.environ), "args": sys.argv[1:]}))\n'
+                              'sys.exit(17)\n')
+            docker.chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if not k.startswith(('VC_', 'COMPOSE_'))}
+            env.update(preserved)
+            env.update({key: 'revoked-from-runner' for key in secrets})
+            env['PATH'] = directory + os.pathsep + env['PATH']
+            env['COMPOSE_ENV'] = str(adapter)
+            # Exercise the actual shell wrapper, retaining its fenced docker function.
+            shell = 'docker() { export TEST_FENCED=yes; command docker "$@"; }\n' + function + '\napp_compose config --services'
+            for has_dotenv in (False, True):
+                if has_dotenv:
+                    (Path(directory) / '.env').write_text(
+                        ''.join(key + '=rotated-in-checkout\n' for key in secrets) +
+                        'VC_RELEASE_VERSION=old-release\nVC_APPLICATIONS=chat,make\n'
+                        'COMPOSE_FILE=stale.yml\nDOCKER_HOST=unix:///tmp/stale.sock\n')
+                for command in (['python3', str(adapter), 'run', '--deployment', '--', 'config', '--services'],
+                                ['bash', '-c', shell]):
+                    with self.subTest(dotenv=has_dotenv, command=command[0]):
+                        result = subprocess.run(command, cwd=directory, env=env, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 17, result.stderr)
+                        actual = json.loads(result.stdout)
+                        self.assertEqual(actual['args'], ['compose', 'config', '--services'])
+                        child = actual['env']
+                        for key in secrets:
+                            self.assertNotIn(key, child)
+                        for key, value in preserved.items():
+                            self.assertEqual(child[key], value)
+                        self.assertEqual(child['VC_MAKE_MODE'], 'off')
+                        self.assertEqual(child['COMPOSE_PROFILES'], 'local-runner,voice-runner')
+                        if command[0] == 'bash':
+                            self.assertEqual(child['TEST_FENCED'], 'yes')
+
     def test_invalid(self):
         for value in ('bad', 'make,make', 'make=http://example.org', 'make=https://u:p@example.org', 'make=https://example.org?x'):
             with self.subTest(value=value), self.assertRaises(ValueError):
