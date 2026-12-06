@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: a8e2c9af3
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -85,6 +85,17 @@ the installed release's `VC_RELEASE_EXPECTED_COMMIT` separately as
 operation metadata, and uses the Core container commit only as a fallback.
 Each accepted commit must resolve in local Git; its source is logged. An unknown
 previous commit stops deployment before owner image pinning.
+
+Release-manager config and build invocations use `compose_env.py run --deployment`.
+This mode removes inherited runtime credentials before Compose interpolation, so
+rotated checkout `.env` values cannot be shadowed by stale deploy-runner secrets.
+The detached launcher's `app_compose` subshell applies the same name filter before
+its authority-fenced Docker call. Release metadata, application selection, the
+image-pin `COMPOSE_FILE` chain and Docker connection overrides remain intact.
+Ordinary adapter `run` calls retain environment-provided credentials; an explicit
+`--file` is forwarded to Compose as `--env-file`. See
+[deployment environment variables](../deploy.md#переменные-окружения) for the
+credential-name policy.
 
 For release-manager invocations, `deploy.sh` checks the effective Compose image
 references and local Docker image IDs of every non-Core service after `up`.

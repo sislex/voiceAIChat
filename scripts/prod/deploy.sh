@@ -184,6 +184,8 @@ docker() { delivery_authority verify && command docker "$@"; }
 COMPOSE_ENV="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compose_env.py"
 app_compose() {
   (
+    secret_keys=$(python3 "$COMPOSE_ENV" secret-keys) || exit $?
+    while IFS= read -r key; do [[ -z $key ]] || unset "$key"; done <<<"$secret_keys"
     settings=$(python3 "$COMPOSE_ENV" applications) || exit $?
     while IFS= read -r line; do [[ -n $line ]] && export "$line"; done <<<"$settings"
     docker compose "$@"

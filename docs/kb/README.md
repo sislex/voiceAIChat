@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-06 | ✓ |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-11-13 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7595e7275 Pin release train e333e68b-60c0-4eef-800a-10d7af1a0497 |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-06 | ✓ |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-06 | ✓ |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-06 | ✓ |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-06 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7595e7275 Pin release train e333e68b-60c0-4eef-800a-10d7af1a0497 |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-11-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-06 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 0ec4ecbba chore: pin Make 1.8.37 packages (desktop native preview bridge) … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-06 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7595e7275 Pin release train e333e68b-60c0-4eef-800a-10d7af1a0497 |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-06 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1646. Последние:
+Всего записей: 1647. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md](log/2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md) — user-stand-write-parents
+- [2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md](log/2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md) — sisl-903-compose-secret-environment
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
 - [2026-12-06-alexeys-macbook-air-2-release-train-e333e68b-60c0-4eef-800a-10d7af1a0497.md](log/2026-12-06-alexeys-macbook-air-2-release-train-e333e68b-60c0-4eef-800a-10d7af1a0497.md) — release-train-e333e68b-60c0-4eef-800a-10d7af1a0497
 - [2026-12-06-alexeys-macbook-air-2-release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc.md](log/2026-12-06-alexeys-macbook-air-2-release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc.md) — release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc
@@ -76,7 +77,6 @@
 - [2026-12-06-alexeys-macbook-air-2-release-train-023ec527-ac71-4381-aa70-af71d79b5597.md](log/2026-12-06-alexeys-macbook-air-2-release-train-023ec527-ac71-4381-aa70-af71d79b5597.md) — release-train-023ec527-ac71-4381-aa70-af71d79b5597
 - [2026-12-06-alexeys-macbook-air-2-make-repository-owner-kb-review.md](log/2026-12-06-alexeys-macbook-air-2-make-repository-owner-kb-review.md) — make-repository-owner-kb-review
 - [2026-12-06-alexeys-macbook-air-2-make-repository-conversation.md](log/2026-12-06-alexeys-macbook-air-2-make-repository-conversation.md) — make-repository-conversation
-- [2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md](log/2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md) — make-github-kb-gate-repair
 
 ## Исторические планы
 
