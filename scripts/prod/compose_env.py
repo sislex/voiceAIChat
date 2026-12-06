@@ -81,6 +81,17 @@ def application_settings(values: Dict[str, str]) -> Dict[str, str]:
     return result
 
 
+def shadowed_secrets(values: Dict[str, str]) -> set:
+    """Inherited credentials that the checkout env file redefines.
+
+    The checkout file is the rotated source of truth for these keys, so a stale
+    copy exported by the deploy runner must not override it. Credentials that
+    exist only in the runner environment (for example a provisioned storage
+    token) still reach Compose.
+    """
+    return {key for key in os.environ if is_compose_secret(key) and key in values}
+
+
 def read_env(path: Path) -> Dict[str, str]:
     if not path.exists():
         return {}
@@ -121,7 +132,8 @@ def chain(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("secret-keys")
+    secret_keys = commands.add_parser("secret-keys")
+    secret_keys.add_argument("--file", type=Path, default=Path(".env"))
     get = commands.add_parser("get")
     get.add_argument("key")
     get.add_argument("--file", type=Path, default=Path(".env"))
@@ -137,18 +149,18 @@ def main() -> int:
     try:
         if args.command == 'secret-keys':
             # Names only: shell callers unset these in a subshell before fenced Docker.
-            for key in os.environ:
-                if is_compose_secret(key):
-                    print(key)
+            for key in shadowed_secrets(read_env(args.file)):
+                print(key)
         elif args.command in ('applications', 'run'):
             clean_secrets = args.command == 'run' and args.deployment
-            inherited = {k: v for k, v in os.environ.items() if not clean_secrets or not is_compose_secret(k)}
             values = read_env(args.file)
+            shadowed = shadowed_secrets(values) if clean_secrets else set()
+            inherited = {k: v for k, v in os.environ.items() if k not in shadowed}
             values.update({k: v for k, v in inherited.items() if k == 'COMPOSE_PROFILES' or k.startswith('VC_')})
             settings = application_settings(values)
             if args.command == 'run':
                 # Let Compose parse deployment credentials, including quoting/interpolation.
-                environment = {k: v for k, v in values.items() if not clean_secrets or not is_compose_secret(k)}
+                environment = {k: v for k, v in values.items() if k not in shadowed}
                 # Preserve the release wrapper's image-pin chain and Docker connection.
                 environment.update(inherited)
                 environment.update(settings)

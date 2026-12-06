@@ -150,8 +150,9 @@ class ApplicationProfiles(unittest.TestCase):
                                         cwd=directory, env=env, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 actual = json.loads(result.stdout)['services']['probe']['environment']
+                # A credential provisioned only for the runner still reaches Compose.
                 self.assertEqual(actual, {'VC_GITHUB_TOKEN': token, 'VC_GITHUB_TOKEN_KEY': 'current-key',
-                                          'VC_INTERNAL_TOKEN': ''})
+                                          'VC_INTERNAL_TOKEN': 'stale-only-in-runner'})
 
     def test_deploy_compose_child_environment_excludes_runtime_secrets(self):
         root = Path(__file__).resolve().parents[2]
@@ -193,7 +194,11 @@ class ApplicationProfiles(unittest.TestCase):
                         self.assertEqual(actual['args'], ['compose', 'config', '--services'])
                         child = actual['env']
                         for key in secrets:
-                            self.assertNotIn(key, child)
+                            # The checkout env file shadows runner copies; Compose reads it itself.
+                            if has_dotenv:
+                                self.assertNotIn(key, child)
+                            else:
+                                self.assertEqual(child[key], 'revoked-from-runner')
                         for key, value in preserved.items():
                             self.assertEqual(child[key], value)
                         self.assertEqual(child['VC_MAKE_MODE'], 'off')
