@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-06 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 2815f3c1 chore: pin Make 1.8.39 packages (desktop native preview actions, side-panel-only stands) … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-06 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-06 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-06 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-07 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-06 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 23afadca Pin release train b115e02e-c207-4cb6-9724-6a678749c1fb … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-06 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1658. Последние:
+Всего записей: 1659. Последние:
 
+- [2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md](log/2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md) — release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf
 - [2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md](log/2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md) — user-stand-write-parents
 - [2026-12-06-alexeys-macbook-air-2-sm79-stand-startup.md](log/2026-12-06-alexeys-macbook-air-2-sm79-stand-startup.md) — sm79-stand-startup
 - [2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md](log/2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md) — sisl-903-compose-secret-environment
@@ -76,7 +77,6 @@
 - [2026-12-06-alexeys-macbook-air-2-release-train-b115e02e-c207-4cb6-9724-6a678749c1fb.md](log/2026-12-06-alexeys-macbook-air-2-release-train-b115e02e-c207-4cb6-9724-6a678749c1fb.md) — release-train-b115e02e-c207-4cb6-9724-6a678749c1fb
 - [2026-12-06-alexeys-macbook-air-2-release-train-64e8859c-7f25-4672-9131-bdf8bbb09cdc.md](log/2026-12-06-alexeys-macbook-air-2-release-train-64e8859c-7f25-4672-9131-bdf8bbb09cdc.md) — release-train-64e8859c-7f25-4672-9131-bdf8bbb09cdc
 - [2026-12-06-alexeys-macbook-air-2-release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc.md](log/2026-12-06-alexeys-macbook-air-2-release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc.md) — release-train-59f80e94-2cc7-4b37-ac86-e9da19c55cfc
-- [2026-12-06-alexeys-macbook-air-2-release-train-4d7b3c11-e139-4ec4-9596-400815f21d5b.md](log/2026-12-06-alexeys-macbook-air-2-release-train-4d7b3c11-e139-4ec4-9596-400815f21d5b.md) — release-train-4d7b3c11-e139-4ec4-9596-400815f21d5b
 
 ## Исторические планы
 
