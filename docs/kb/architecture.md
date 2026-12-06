@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 337f8506b
+checked: 7c68c494e
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -21,6 +21,13 @@ areas:
 
 # Архитектура: кто с кем разговаривает
 
+## Make Desktop distribution boundary
+
+Core owns the authenticated release adapter and Shared wire contract for
+`sislex/make-desktop`. The Electron owner owns platform packaging and updater
+lifecycle; Core only retrieves private release metadata/assets and proxies them.
+See [client distribution](clients.md#make-desktop-release-distribution).
+
 ## GitHub access for Make
 
 Core wires `GithubService` to `db.github`, authenticated personal REST routes,
@@ -36,6 +43,11 @@ Token
 persistence and the internal credential boundary are described in
 [data and access](data-auth.md#github-access) and
 [transport](protocol.md#github-access).
+
+For workflow-built Pages, Core queries the latest `pages.yml` workflow run.
+Publishing an already enabled site dispatches that workflow on the repository's
+default branch; repository-scoped App tokens include `actions: write`.
+See [Pages transport](protocol.md#github-access).
 
 ## User-machine browser windows
 

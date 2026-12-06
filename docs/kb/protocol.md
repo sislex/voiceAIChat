@@ -1,10 +1,11 @@
 ---
 updated: 2026-12-06
-checked: bbce6383e
+checked: 7c68c494e
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
+  - packages/shared/src/makeDesktop.ts
   - packages/shared/src/protocol.ts
   - packages/shared/src/fileStorage.ts
   - packages/shared/src/threadCost.ts
@@ -26,12 +27,28 @@ areas:
 
 # Контракт клиент↔сервер (REST, WS, мосты)
 
+## Make Desktop distribution
+
+Shared defines `MakeDesktopRelease` and `MakeDesktopPlatform` in
+`makeDesktop.ts`, re-exported by `index.ts`. `REST.makeDesktopLatest`,
+`REST.makeDesktopDownload(platform, version?)` and
+`REST.makeDesktopUpdate(file, channel?)` describe the authenticated GET API
+under `/api/make-desktop`. Latest returns version, publishedAt and platform,
+name, size, sha256 asset entries. Download accepts an optional stable numeric
+version for recovery. The updater serves `/update/stable/:file` and
+`/update/stable/vVERSION/:file`; feed references are pinned to their release.
+
+Feeds use the owner's JSON-compatible YAML representation. Unsupported channels
+or missing files return 404, invalid download versions 400, invalid byte ranges
+416 and unavailable/invalid upstream data 503 with a fixed error body.
+See [distribution and platform identifiers](clients.md#make-desktop-release-distribution).
+
 ## GitHub
 
 Core's `apps/server/src/github/service.ts` caches App installation tokens in
 service memory by installation ID, repository and requested permissions.
 Repository operations request one repository with administration, contents,
-Pages and workflows write permissions plus metadata read; the unscoped
+Pages, workflows and actions write permissions plus metadata read; the unscoped
 administration token remains a separate cache entry. Entries are reused only
 until five minutes before expiry. App configuration is captured at construction;
 restarting Core after changing the App ID or private key starts with an empty

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: a2e03f5c
+checked: 7c68c494e
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts

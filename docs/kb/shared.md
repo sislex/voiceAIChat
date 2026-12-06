@@ -1,12 +1,21 @@
 ---
 updated: 2026-12-06
-checked: a2e03f5c
+checked: 7c68c494e
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Make Desktop release contract
+
+`makeDesktop.ts` exports the six supported platform identifiers, their
+`MakeDesktopPlatform` union, `MakeDesktopRelease` metadata and
+`MAKE_DESKTOP_API`. `index.ts` re-exports them; `protocol.ts` supplies
+the latest, download and update REST helpers. This is a pure transport contract;
+GitHub access and release caching belong to Core's route adapter.
+See [the wire API](protocol.md#make-desktop-distribution).
 
 ## GitHub and Agent compatibility contracts
 

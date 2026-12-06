@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: bbce6383e
+checked: 7c68c494e
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,17 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## Make Desktop release adapter
+
+`buildServer` registers `routes/makeDesktop.ts` under the existing Core auth
+guard. `BuildOptions.makeDesktop` injects fetch, token lookup and the clock for
+tests. Each registration owns a release metadata cache (five minutes, at most
+32 entries) and deduplicates in-flight release lookups. Files stream from GitHub
+through Core; the server-only token is not forwarded to signed asset URLs.
+The route preHandler additionally requires `req.user` and sets private/no-store.
+See [the API](protocol.md#make-desktop-distribution) and
+[deployment access](deploy.md#make-desktop-releases).
 
 ## Make stand window wiring
 
