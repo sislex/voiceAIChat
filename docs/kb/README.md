@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1643. Последние:
+Всего записей: 1644. Последние:
 
 - [2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md](log/2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md) — user-stand-write-parents
 - [2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md](log/2026-12-06-alexeys-macbook-air-2-release-train-no-tests.md) — release-train-no-tests
+- [2026-12-06-alexeys-macbook-air-2-release-train-e333e68b-60c0-4eef-800a-10d7af1a0497.md](log/2026-12-06-alexeys-macbook-air-2-release-train-e333e68b-60c0-4eef-800a-10d7af1a0497.md) — release-train-e333e68b-60c0-4eef-800a-10d7af1a0497
 - [2026-12-06-alexeys-macbook-air-2-release-train-42c25135-9230-4b2c-99c8-f841581bdac8.md](log/2026-12-06-alexeys-macbook-air-2-release-train-42c25135-9230-4b2c-99c8-f841581bdac8.md) — release-train-42c25135-9230-4b2c-99c8-f841581bdac8
 - [2026-12-06-alexeys-macbook-air-2-release-train-2b16395c-87f0-4e24-8e20-70b63984b677.md](log/2026-12-06-alexeys-macbook-air-2-release-train-2b16395c-87f0-4e24-8e20-70b63984b677.md) — release-train-2b16395c-87f0-4e24-8e20-70b63984b677
 - [2026-12-06-alexeys-macbook-air-2-release-train-023ec527-ac71-4381-aa70-af71d79b5597.md](log/2026-12-06-alexeys-macbook-air-2-release-train-023ec527-ac71-4381-aa70-af71d79b5597.md) — release-train-023ec527-ac71-4381-aa70-af71d79b5597
@@ -76,7 +77,6 @@
 - [2026-12-06-alexeys-macbook-air-2-make-repository-conversation.md](log/2026-12-06-alexeys-macbook-air-2-make-repository-conversation.md) — make-repository-conversation
 - [2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md](log/2026-12-06-alexeys-macbook-air-2-make-github-kb-gate-repair.md) — make-github-kb-gate-repair
 - [2026-12-06-alexeys-macbook-air-2-make-github-kb-gaps.md](log/2026-12-06-alexeys-macbook-air-2-make-github-kb-gaps.md) — make-github-kb-gaps
-- [2026-12-06-alexeys-macbook-air-2-make-github-core-merge-boundaries.md](log/2026-12-06-alexeys-macbook-air-2-make-github-core-merge-boundaries.md) — make-github-core-merge-boundaries
 
 ## Исторические планы
 
