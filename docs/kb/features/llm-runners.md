@@ -3,7 +3,7 @@ id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 2c7002fe
 areas:
   - apps/server/src/llm
   - apps/server/src/config.ts
@@ -159,9 +159,12 @@ Compose по умолчанию направляет Claude и Codex в `runner-
 
 Core's `RemoteLlmClient` spreads the complete `LlmRequest` into the
 `/v1/run` body, including `previewMcpUrl` and `previewSurface`.
-The surface union now includes `make-preview` for the user's open Make iframe.
-Core assembles the Make-specific capability/closed-preview instructions in
-`turns.ts`; bound Reader sessions retain `panel`/`chromium`.
+The surface union includes `make-preview` for Make's browser iframe or native
+Desktop side panel. Core assembles the Make-specific capability/closed-preview
+instructions in `turns.ts`; ordinary bound Reader sessions retain `panel`/`chromium`.
+Desktop-marked conversations ignore saved Reader bindings and use Make's own
+preview tools. The runner receives this selection; it does not choose or launch
+a separate Desktop preview window. See [Core policy](make-browser.md).
 
 ## Исполнитель ничего не разбирает
 

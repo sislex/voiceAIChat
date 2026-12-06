@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: aebcb8db
+checked: 2c7002fe
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -78,6 +78,15 @@ local tag, stale reference, or stale ID fails deployment with a `health_check`
 diagnostic. Effective pins preserve independently deployed services and operator
 overrides while release-moved immutable owner images use the new release
 references.
+
+## Make Desktop preview rollout
+
+The native-panel path requires paired Make, make-desktop and Core changes.
+Core's persistent Desktop policy rejects window creation and saved-window recovery
+before runner preparation; turns ignore saved Reader bindings. Electron owns
+executor relay and native capture. This path adds no runner release or environment
+setting. Ordinary-browser recovery below remains a separate integration path.
+See [Desktop policy](features/make-browser.md).
 
 ## Make window recovery rollout
 

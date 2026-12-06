@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: a8e2c9af3
+checked: 2c7002fe
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -18,6 +18,14 @@ areas:
 ---
 
 # Разработка, тестирование, диагностика и эксплуатация
+
+## Desktop preview policy checks
+
+`apps/server/src/makeBridge/desktopPreview.test.ts` checks owned-Make admission,
+persistence across requests without the Desktop header, and the real internal
+window RPC returning 409 before runner startup. `apps/server/src/turns.test.ts`
+covers ignoring an existing Chromium binding for a Desktop-marked conversation.
+Native executor/capture tests and Electron smoke belong to make-desktop.
 
 ## Make repository Core regression checks
 
@@ -94,7 +102,10 @@ See [generation and restore](deploy.md#clean-stand-database-fixture).
 `scripts/prod/test_compose_env.py` checks the credential boundary in both
 `compose_env.py run --deployment` and the deploy shell's actual `app_compose`
 function. A fake Docker executable captures the child environment and exit code:
-inherited runtime secrets are absent with or without a dotenv file, while release
+inherited runtime secrets redefined by the checkout dotenv file are absent,
+while runner-only secrets remain available. A regression also checks that the
+installed launcher resolves its adapter from `$REPO/scripts/prod/compose_env.py`.
+Release
 metadata, application selection, profiles, the image-pin Compose chain, Docker
 connection and the shell's fenced call are preserved. When Docker Compose is
 available, config-only fixtures verify repeated credential rotation, missing-secret

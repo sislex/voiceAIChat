@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 2c7002fe
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -51,6 +51,12 @@ the Core data volume (`/data/secrets/github-app.pem`).
 
 
 ## Browser window ensure transport
+
+Make Desktop conversations are rejected by Core's persistent panel-only policy
+before window preparation can send `browserWindow.ensure`. Their turns also
+ignore saved Reader bindings. This restriction is in the Make/Core wiring;
+the Agent transport below continues to serve ordinary browser windows.
+
 
 `AgentRegistry.ensureBrowserWindow` sends `{t:'browserWindow.ensure', requestId, version, url}` to agents >= 0.26.0 unless `browserWindows` is `off`. It accepts validated `browserWindow.status` only for the matching request and agent. Ready/error settles the promise; timeout is ten minutes, and disconnect settles pending requests with `machine_disconnected`. `MachinesService` exposes the operation and subscription; the separate machines process forwards progress as `kind:'browserWindow'`, and `HttpMachines` mirrors it. Core's owner-scoped preparation and selection are documented in [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 2c7002fe
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -103,6 +103,13 @@ Module details: `playwright-reader:README.md`
 Module details: `core-ui:README.md`
 
 ## Make window lifecycle boundary
+
+Desktop-marked Make conversations use the native panel and ignore saved Reader
+bindings. Core persists the restrictive policy from authenticated
+`x-sislexa-make-desktop: 1` requests and rejects separate-window creation and
+recovery before runner preparation. The lifecycle below applies to other Make
+conversations; see [Desktop policy](features/make-browser.md).
+
 
 Core owns window authorization, browser binding and the authorized Reader model
 target. Make owns the persisted stand role and assistant lifecycle tool; Reader

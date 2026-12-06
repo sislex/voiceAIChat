@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
 updated: 2026-12-06
-checked: 0301de092
+checked: 2c7002fe
 areas:
   - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
@@ -51,6 +51,13 @@ and Agent Git execution remain separate owner implementations. Make defaults use
 `html` as the template; Core accepts the Agent 0.28.0 `git.result` envelope.
 
 ## Browser window preparation contract
+
+Make Desktop supplies `x-sislexa-make-desktop: 1` on HTTP/WS traffic. Core records
+a persistent panel-only policy for the user's owned Make conversation; window
+requests return HTTP 409 `desktop_preview_only` before preparation. Electron's
+preview executor belongs to `sislex/make-desktop`; see
+[the paired Core policy](features/make-browser.md).
+
 
 The Make window REST start can return HTTP 202 while Core asks the user's agent to install its headed runner. Clients can read `REST.browserWindowStatus(machineId)` and receive `browser.window.status`; the original REST request also schedules opening after ready. These Core contracts do not publish a new UI archive. The existing Make `openStandWindow` RPC still waits for preparation to preserve its owner response contract. See [headed windows](features/make-browser.md#headed-windows-on-the-users-machine).
 

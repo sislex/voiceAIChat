@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 2c7002fe
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json

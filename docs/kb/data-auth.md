@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 2c7002fe
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -36,6 +36,15 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## Desktop preview restriction
+
+`makeBridge/desktopPreview.ts` accepts `x-sislexa-make-desktop: 1` only with an
+authenticated user and an owned `assistantKind=make` conversation. It stores `1`
+through `db.settings` under `make.desktop-preview:` plus the JSON user/conversation
+pair. HTTP Make/conversation routes and non-delegated WS commands mark the policy.
+The flag grants no capability, requires no schema migration, and persists when a
+later request omits the header. See [Make browser policy](features/make-browser.md).
 
 ## GitHub access
 

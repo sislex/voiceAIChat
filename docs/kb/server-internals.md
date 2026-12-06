@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 0b9c9a07
+checked: 2c7002fe
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -48,6 +48,15 @@ See [the API](protocol.md#make-desktop-distribution) and
 [deployment access](deploy.md#make-desktop-releases).
 
 ## Make stand window wiring
+
+`registerDesktopPreviewPolicy` runs after authentication. HTTP Make/conversation
+requests and non-delegated WS commands carrying `x-sislexa-make-desktop: 1` mark
+an owned Make conversation persistently through `db.settings`. Both
+`LocalMakeCore.openStandWindow` wiring and Reader's saved-window target recovery
+check this policy before preparing or starting a runner, returning HTTP 409
+`desktop_preview_only`. `makeBrowserSession` ignores that conversation's saved
+Reader binding. See [Make browser policy](features/make-browser.md).
+
 
 `buildServer` supplies live status and stop callbacks to `LocalMakeCore`.
 Status uses a read-only runner command with an empty incarnation and returns

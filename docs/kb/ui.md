@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 2c7002fe
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -81,6 +81,12 @@ Make's window controls live in its owner UI. Core provides authorized lifecycle
 RPCs and recovery intent, described in
 [Make browser integration](features/make-browser.md#stand-window-recovery);
 a saved window role alone is not a live-session signal.
+
+Desktop-marked Make conversations are panel-only: Core ignores saved Reader
+bindings and refuses both explicit window creation and recovery with
+`desktop_preview_only`. The native executor and `capturePage` bridge live in the
+Make Desktop owner. The recovery description below applies to ordinary browser
+conversations; see [Core Desktop policy](features/make-browser.md).
 
 ### editor-preview-ui
 

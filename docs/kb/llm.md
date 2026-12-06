@@ -3,7 +3,7 @@ title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
 updated: 2026-12-06
-checked: 7c68c494e
+checked: 2c7002fe
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
@@ -43,6 +43,9 @@ no embedded target for a separate stand window, the turn retains the bound
 Reader conversation route. Core supplies the saved window URL to the authorized
 Reader model target so the paired Reader can recover after a runner restart;
 see [window recovery](features/make-browser.md#stand-window-recovery).
+Desktop-marked Make conversations ignore saved Reader bindings and retain the
+Make preview surface for the native side panel. Their separate-window creation
+and recovery requests fail with `desktop_preview_only` before runner startup.
 The `mcp-browser-preview` configuration still gates both routes.
 
 ## Local stand consumer mode

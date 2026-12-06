@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: a8e2c9af3
+checked: 2c7002fe
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -87,8 +87,11 @@ Each accepted commit must resolve in local Git; its source is logged. An unknown
 previous commit stops deployment before owner image pinning.
 
 Release-manager config and build invocations use `compose_env.py run --deployment`.
-This mode removes inherited runtime credentials before Compose interpolation, so
-rotated checkout `.env` values cannot be shadowed by stale deploy-runner secrets.
+This mode removes inherited runtime credentials only when the checkout `.env`
+redefines their keys, so rotated values cannot be shadowed by stale deploy-runner
+copies. Runner-only credentials still reach Compose. Installed `deploy.sh` copies
+resolve the adapter from `$REPO/scripts/prod/compose_env.py`, not beside the
+installed launcher.
 The detached launcher's `app_compose` subshell applies the same name filter before
 its authority-fenced Docker call. Release metadata, application selection, the
 image-pin `COMPOSE_FILE` chain and Docker connection overrides remain intact.
