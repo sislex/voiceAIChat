@@ -9,9 +9,58 @@ import { shellQuote } from '../util/shell.js'
 export type PreviewMachines = Pick<MachinesService, 'exec' | 'isOnline' | 'policyOf'>
 export type ProjectPreviewStatus = 'stopped' | 'starting' | 'running' | 'failed'
 
-// Only this fixed program and a base64 JSON argument cross the exec shell. The owner's
-// command runs detached in its own process group with output in a private log file;
-// neither the command nor the log is ever reported back.
+export interface ProjectPreviewRunResult {
+  status: ProjectPreviewStatus
+  phase?: 'installing'
+  exitCode?: number | null
+  logs?: string
+  error?: string
+}
+
+// The detached supervisor survives the short machine RPC and records install/dev failures.
+const PREVIEW_SUPERVISOR = String.raw`
+const fs = require('node:fs'), cp = require('node:child_process'), crypto = require('node:crypto'), path = require('node:path');
+const a = JSON.parse(process.argv[1]);
+const report = value => {
+  const temp = a.progressFile + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });
+  fs.renameSync(temp, a.progressFile);
+};
+const fingerprint = () => {
+  const hash = crypto.createHash('sha256');
+  for (const name of ['package.json', 'npm-shrinkwrap.json', 'package-lock.json']) {
+    hash.update(name);
+    if (fs.existsSync(name)) hash.update(fs.readFileSync(name));
+  }
+  return hash.digest('hex');
+};
+const run = command => new Promise(resolve => {
+  const child = cp.spawn(command, { shell: true, stdio: ['ignore', 1, 2], env: process.env });
+  child.once('error', error => { console.error(error.message); resolve(127); });
+  child.once('exit', (code, signal) => { if (signal) console.error('Signal: ' + signal); resolve(code); });
+});
+(async () => {
+  if (fs.existsSync('package.json')) {
+    const marker = path.join('node_modules', '.sislexa-preview-dependencies');
+    let installed = '';
+    try { installed = fs.readFileSync(marker, 'utf8'); } catch {}
+    if (!fs.existsSync('node_modules') || installed !== fingerprint()) {
+      if (!a.allowInstall) throw new Error('preview_command_forbidden');
+      report({ phase: 'installing' });
+      const code = await run(fs.existsSync('npm-shrinkwrap.json') || fs.existsSync('package-lock.json') ? 'npm ci' : 'npm install');
+      if (code !== 0) { report({ status: 'failed', exitCode: code }); return; }
+      fs.mkdirSync('node_modules', { recursive: true });
+      fs.writeFileSync(marker, fingerprint());
+    }
+  }
+  report({ phase: 'starting' });
+  const code = await run(a.command);
+  report({ status: 'failed', exitCode: code });
+})().catch(error => { console.error(error.message); report({ status: 'failed', exitCode: null }); });
+`
+
+// Only fixed programs and serialized arguments cross the exec shell. Logs stay private;
+// the authorized stand panel receives a bounded tail on failure.
 export const PROJECT_PREVIEW_PROGRAM = String.raw`
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process'), os = require('node:os'), http = require('node:http'), net = require('node:net');
 const a = JSON.parse(Buffer.from(process.argv[1], 'base64').toString());
@@ -56,7 +105,7 @@ let root;
   }
   const dir = path.join(os.homedir(), '.voicechat', 'project-previews');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700);
-  const stateFile = path.join(dir, a.id + '.json'), logFile = path.join(dir, a.id + '.log');
+  const stateFile = path.join(dir, a.id + '.json'), logFile = path.join(dir, a.id + '.log'), progressFile = path.join(dir, a.id + '.progress');
   let state = null;
   try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) } catch {}
   const save = value => fs.writeFileSync(stateFile, JSON.stringify(value), { mode: 0o600 });
@@ -67,12 +116,24 @@ let root;
       for (let i = 0; i < 50 && alive(state.pid); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
       if (alive(state.pid)) { try { process.kill(-state.pid, 'SIGKILL') } catch {} }
     }
-    try { fs.unlinkSync(stateFile) } catch {} state = null };
+    try { fs.unlinkSync(stateFile) } catch {} try { fs.unlinkSync(progressFile) } catch {} state = null };
   const status = async () => {
     const port = state?.port ?? a.port;
+    if (await ready(port, a.readinessPath)) return { status: 'running', adopted: !state?.pid };
     if (!state) return { status: 'stopped' };
-    if (await ready(port, a.readinessPath)) return { status: 'running', adopted: !state.pid };
-    return { status: state.pid && alive(state.pid) ? 'starting' : 'stopped' };
+    let progress = {};
+    try { progress = JSON.parse(fs.readFileSync(progressFile, 'utf8')); } catch {}
+    if (progress.status === 'failed' || (state.pid && !alive(state.pid))) {
+      let logs = '';
+      try {
+        const fd = fs.openSync(logFile, 'r'), size = fs.fstatSync(fd).size;
+        const buffer = Buffer.alloc(Math.min(size, 8192));
+        fs.readSync(fd, buffer, 0, buffer.length, Math.max(0, size - buffer.length)); fs.closeSync(fd);
+        logs = buffer.toString('utf8').split(/\r?\n/).slice(-30).join('\n');
+      } catch {}
+      return { status: 'failed', exitCode: progress.exitCode ?? null, logs };
+    }
+    return { status: state.pid ? 'starting' : 'stopped', ...(progress.phase === 'installing' ? { phase: 'installing' } : {}) };
   };
   if (a.action === 'status') return status();
   if (a.action === 'stop') { kill(); return { status: 'stopped' } }
@@ -80,7 +141,7 @@ let root;
   if (typeof a.command !== 'string' || !a.command || /[\0\r\n]/.test(a.command) || !Number.isInteger(a.port)) fail('preview_invalid_config');
   if (state && state.hash === a.hash && (alive(state.pid) || !state.pid)) {
     const current = await status();
-    if (current.status !== 'stopped') return current;
+    if (current.status === 'running' || current.status === 'starting') return current;
   }
   if (state && state.hash !== a.hash) { kill(); await new Promise(r => setTimeout(r, 500)) }
   if (await listening(a.port)) {
@@ -90,8 +151,9 @@ let root;
   }
   const cwd = rel(a.workdir, false);
   if (fs.realpathSync(cwd) !== cwd || !fs.statSync(cwd).isDirectory()) fail('path_outside_working_copy');
-  const fd = fs.openSync(logFile, 'a', 0o600); fs.chmodSync(logFile, 0o600);
-  const child = cp.spawn(a.command, { cwd, shell: true, detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, PORT: String(a.port) } });
+  try { fs.unlinkSync(progressFile) } catch {}
+  const fd = fs.openSync(logFile, 'w', 0o600); fs.chmodSync(logFile, 0o600);
+  const child = cp.spawn(process.execPath, ['-e', ${JSON.stringify(PREVIEW_SUPERVISOR)}, JSON.stringify({ command: a.command, progressFile, allowInstall: a.allowInstall })], { cwd, detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, PORT: String(a.port) } });
   child.unref(); fs.closeSync(fd);
   state = { pid: child.pid, port: a.port, hash: a.hash, startedAt: Date.now() }; save(state);
   return { status: 'starting' };
@@ -163,20 +225,30 @@ export class ProjectPreviews {
    */
   async runAt(user: string, agentId: string, action: 'start' | 'status' | 'stop', target: {
     id: string; root: string; command: string; port: number; workdir?: string; readinessPath?: string; projectId?: string | null
-  }): Promise<ProjectPreviewStatus> {
+  }, details?: (result: ProjectPreviewRunResult) => void): Promise<ProjectPreviewStatus> {
+    let allowInstall = false
     if (!this.deps.machines.isOnline(agentId)) throw new Error('machine_unavailable')
     if (action === 'start') {
       const verdict = await this.deps.gate({ command: target.command, userId: user, projectId: target.projectId ?? null, source: 'console' })
       const policy = this.deps.machines.policyOf(agentId)
+      allowInstall = true
+      for (const command of ['npm ci', 'npm install']) {
+        const install = await this.deps.gate({ command, userId: user, projectId: target.projectId ?? null, source: 'console' })
+        if (!install.allowed || (policy && !evaluateAgentCommand(policy, command).allowed)) allowInstall = false
+      }
       if (!verdict.allowed || (policy && !evaluateAgentCommand(policy, target.command).allowed)) throw new Error('preview_command_forbidden')
     }
     const workdir = target.workdir ?? '.'
     const hash = createHash('sha256').update(JSON.stringify([target.command, target.port, workdir])).digest('hex')
     const result = await previewCommand(this.deps.machines, user, agentId, {
       action, id: target.id, root: target.root, port: target.port, workdir, readinessPath: target.readinessPath, hash,
-      ...(action === 'start' ? { command: target.command } : {})
+      ...(action === 'start' ? { command: target.command, allowInstall } : {})
     })
-    return (['stopped', 'starting', 'running'] as const).find(s => s === result.status) ?? 'failed'
+    const status = (['stopped', 'starting', 'running', 'failed'] as const).find(s => s === result.status) ?? 'failed'
+    details?.({ status, ...(result.phase === 'installing' ? { phase: 'installing' as const } : {}),
+      ...(typeof result.exitCode === 'number' || result.exitCode === null ? { exitCode: result.exitCode } : {}),
+      ...(typeof result.logs === 'string' ? { logs: result.logs } : {}) })
+    return status
   }
 
   start(user: string, projectId: string, agentId: string) { return this.run(user, projectId, agentId, 'start') }

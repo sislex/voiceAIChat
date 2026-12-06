@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-06
-checked: 073840a17
+checked: 0b9c9a07
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1700,7 +1700,18 @@ through the agent exec bridge: realpath containment of `root/workdir` (root =
 `shell: true` spawn with `PORT`, adoption of a foreign listener on the port (never
 killed), status = own pid alive + HTTP probe (1 s), stop kills only its own
 process group. The command passes Core's command gate and the machine policy
-before start; command and log contents are never returned. Stand id is
+before start. The detached Node supervisor installs npm dependencies before the
+dev command when package.json exists and node_modules or its successful fingerprint
+is missing, or package.json/npm lockfile contents changed. It uses npm ci with
+npm-shrinkwrap.json/package-lock.json, otherwise npm install; both commands must
+pass the command gate and machine policy. The fingerprint is written inside
+node_modules only after success. The private progress file records installation
+and dev-command exit codes. User stand replies add optional phase=installing,
+exitCode and logs (last 8 KiB / 30 lines) to the existing status contract.
+Status probes HTTP even without saved state; foreign listeners are never killed.
+The supervisor tests cover install caching, changed locks, install/start failures,
+and external adoption. MAKE_TEMPLATE_START_TESTS=1 additionally clones and starts
+both published Make npm templates on ephemeral ports, checking HTTP 200. Stand id is
 `pp-<agentId>`; the StandProxy `stand` resolver routes `pp-` ids to
 `ProjectPreviews.target` (port from config) and everything else to Kanban.
 `MakeProjectAdapters.standPreview` and `makeStand` (when the project has no

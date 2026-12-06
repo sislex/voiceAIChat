@@ -4,7 +4,7 @@ import { isSafeRepoRelativePath, isValidGitBranchName, normalizeCommitMessage, s
 import type { MachineAccessLevel } from '@sislexa/agent-contracts'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
-import type { ProjectPreviews } from './projectPreview.js'
+import type { ProjectPreviews, ProjectPreviewRunResult } from './projectPreview.js'
 import { externalStandUrl, resolveExternalStand, type ExternalStandTarget, type StandLookup } from '../standExternal.js'
 import type { CommandGate } from '../agents/commandGate.js'
 import { buildShellCommand } from '../util/shell.js'
@@ -76,7 +76,7 @@ export const userStandOperationSchema = z.union([
 export const userStandArgsSchema = z.tuple([z.string().min(1), userStandOperationSchema])
 export const userStandResultSchema = z.union([
   z.object({ machines: z.array(z.object({ agentId: z.string(), name: z.string(), online: z.boolean() }).strict()) }).strict(),
-  z.object({ status: z.enum(['stopped', 'starting', 'running', 'failed']), error: z.string().optional() }).strict(),
+  z.object({ status: z.enum(['stopped', 'starting', 'running', 'failed']), error: z.string().optional(), phase: z.literal('installing').optional(), exitCode: z.number().int().nullable().optional(), logs: z.string().optional() }).strict(),
   z.object({ url: z.string().min(1), interactive: z.boolean() }).strict(),
   z.object({ entries: z.array(z.object({ path: z.string(), kind: z.enum(['file', 'directory']) }).strict()) }).strict(),
   z.object({ content: z.string(), encoding: z.enum(['utf8', 'base64']) }).strict(),
@@ -110,7 +110,7 @@ export interface UserStandGitResult {
 }
 export type UserStandResult =
   | { machines: Array<{ agentId: string; name: string; online: boolean }> }
-  | { status: UserStandStatus; error?: string }
+  | ProjectPreviewRunResult
   | { url: string; interactive: boolean }
   | { entries: Array<{ path: string; kind: 'file' | 'directory' }> }
   | { content: string; encoding: 'utf8' | 'base64' }
@@ -278,8 +278,9 @@ export class UserStands {
     // One state file per (user, machine, folder, port): the same folder on another port is another stand.
     const id = createHash('sha256').update(JSON.stringify(['user-stand', user, op.machineId, op.folder, op.port])).digest('hex')
     try {
-      const status = await this.deps.previews.runAt(user, op.machineId, op.op, { id, root: op.folder, command: op.command, port: op.port, projectId: null })
-      return status === 'failed' ? { status, error: 'stand_start_failed' } : { status }
+      let details: ProjectPreviewRunResult | undefined
+      const status = await this.deps.previews.runAt(user, op.machineId, op.op, { id, root: op.folder, command: op.command, port: op.port, projectId: null }, value => { details = value })
+      return { ...(details ?? {}), status, ...(status === 'failed' ? { error: 'stand_start_failed' } : {}) }
     } catch (error) { translate(error) }
   }
 

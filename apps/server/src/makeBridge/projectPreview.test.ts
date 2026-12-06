@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ProjectPreviews } from './projectPreview.js'
+import { ProjectPreviews, type ProjectPreviewRunResult } from './projectPreview.js'
 
 const freePort = () => new Promise<number>(resolve => {
   const server = createServer().listen(0, '127.0.0.1', () => { const port = (server.address() as { port: number }).port; server.close(() => resolve(port)) })
@@ -70,6 +70,103 @@ describe('ProjectPreviews', () => {
     await expect(p.check('u', 'a1', root, '../escape/file.txt', true, true)).rejects.toThrow('path_outside_working_copy')
     expect(existsSync(path.join(home, 'escape'))).toBe(false)
   })
+
+  it('reports an early exit with its code and bounded log tail', async () => {
+    const port = await freePort()
+    const p = previews(null)
+    const target = { id: 'failure', root: path.join(home, 'repo'), command: 'echo missing-vite >&2; exit 42', port }
+    let result: ProjectPreviewRunResult = { status: 'starting' }
+    try {
+      await p.runAt('u', 'a1', 'start', target)
+      for (let i = 0; i < 50 && result.status !== 'failed'; i++) {
+        await new Promise(r => setTimeout(r, 100))
+        await p.runAt('u', 'a1', 'status', target, value => { result = value })
+      }
+      expect(result).toMatchObject({ status: 'failed', exitCode: 42, logs: expect.stringContaining('missing-vite') })
+    } finally { await p.runAt('u', 'a1', 'stop', target) }
+  })
+
+  it('finds an external HTTP listener without saved state and never kills it', async () => {
+    const { createServer } = await import('node:http')
+    const server = createServer((_req, res) => res.end('external'))
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const p = previews({ command: 'exit 1', port })
+    try {
+      expect((await p.status('u', 'proj', 'a1')).status).toBe('running')
+      await p.start('u', 'proj', 'a1')
+      await p.stop('u', 'proj', 'a1')
+      expect((await fetch('http://127.0.0.1:' + port)).status).toBe(200)
+    } finally { await new Promise<void>(resolve => server.close(() => resolve())) }
+  })
+
+  it('installs once, repeats after lock changes, and records install failures', async () => {
+    const port = await freePort()
+    const p = previews(null)
+    const root = path.join(home, 'repo')
+    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'preview-fixture', version: '1.0.0',
+      scripts: { postinstall: 'node -e "setTimeout(()=>{},500)"' } }))
+    const target = { id: 'install', root, port, command: 'node -e "require(\'http\').createServer((q,s)=>s.end(\'ok\')).listen(process.env.PORT)"' }
+    const start = async () => {
+      await p.runAt('u', 'a1', 'start', target)
+      let result: ProjectPreviewRunResult = { status: 'starting' }
+      let installing = false
+      for (let i = 0; i < 150 && result.status === 'starting'; i++) {
+        await new Promise(r => setTimeout(r, 100))
+        await p.runAt('u', 'a1', 'status', target, value => { result = value })
+        installing ||= result.phase === 'installing'
+      }
+      return { result, installing }
+    }
+    try {
+      expect(await start()).toMatchObject({ result: { status: 'running' }, installing: true })
+      const marker = path.join(root, 'node_modules/.sislexa-preview-dependencies')
+      const first = statSync(marker).mtimeMs
+      await p.runAt('u', 'a1', 'stop', target)
+      expect(await start()).toMatchObject({ result: { status: 'running' }, installing: false })
+      expect(statSync(marker).mtimeMs).toBe(first)
+      await p.runAt('u', 'a1', 'stop', target)
+      const lock = path.join(root, 'package-lock.json')
+      writeFileSync(lock, readFileSync(lock, 'utf8') + '\n')
+      expect(await start()).toMatchObject({ result: { status: 'running' }, installing: true })
+      expect(statSync(marker).mtimeMs).toBeGreaterThan(first)
+      await p.runAt('u', 'a1', 'stop', target)
+      writeFileSync(lock, '{invalid')
+      expect(await start()).toMatchObject({ result: { status: 'failed', exitCode: 1, logs: expect.stringContaining('npm') }, installing: true })
+    } finally { await p.runAt('u', 'a1', 'stop', target) }
+  }, 60_000)
+
+  it.skipIf(process.env.MAKE_TEMPLATE_START_TESTS !== '1').each(['vite-react', 'astro'] as const)(
+    'starts a fresh clone of the %s repository template', async templateId => {
+      const { renderTemplate } = await import('@sislexa/make/templates')
+      const { promisify } = await import('node:util')
+      const exec = promisify(execFile)
+      const port = await freePort()
+      const p = previews(null)
+      const source = path.join(home, 'repo')
+      for (const file of renderTemplate(templateId, { projectName: 'Start test', description: 'Preview smoke test', repoName: 'start-test', pages: false, devPort: port })) {
+        const name = path.join(source, file.path)
+        mkdirSync(path.dirname(name), { recursive: true })
+        writeFileSync(name, file.content)
+      }
+      await exec('git', ['init', source])
+      await exec('git', ['-C', source, 'add', '.'])
+      await exec('git', ['-C', source, '-c', 'user.name=Test', '-c', 'user.email=test@example.test', 'commit', '-m', 'template'])
+      const root = path.join(home, 'clone')
+      await exec('git', ['clone', source, root])
+      expect(existsSync(path.join(root, 'node_modules'))).toBe(false)
+      const target = { id: 'template', root, port, command: 'npm run dev' }
+      try {
+        await p.runAt('u', 'a1', 'start', target)
+        let result: ProjectPreviewRunResult = { status: 'starting' }
+        for (let i = 0; i < 240 && result.status === 'starting'; i++) {
+          await new Promise(r => setTimeout(r, 500))
+          await p.runAt('u', 'a1', 'status', target, value => { result = value })
+        }
+        expect(result).toMatchObject({ status: 'running' })
+        expect((await fetch('http://localhost:' + port)).status).toBe(200)
+      } finally { await p.runAt('u', 'a1', 'stop', target) }
+    }, 180_000)
 
   it('refuses a command denied by the command gate', async () => {
     const p = previews({ command: 'npm start', port: 4200 }, false)
