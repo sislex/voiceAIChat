@@ -1,8 +1,8 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { resolve, join } from 'node:path'
+import { resolve, join, posix } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createComponentRuntime } from '@sislexa/component-runtime'
+import { createComponentRuntime, protectWindowsDirectory } from '@sislexa/component-runtime'
 import { parseComponentContract, parseComponentConfig } from '@voicechat/shared'
 const require = createRequire(import.meta.url)
 const repository = fileURLToPath(new URL('../', import.meta.url))
@@ -24,12 +24,14 @@ export async function initializeComponents({ directory, environmentId, origins =
     config.grants = config.grants.filter(g => selected.includes(g.consumerId))
     config.dependencies = config.dependencies.filter(d => selected.includes(d.applicationId))
     const runtimeRoot = container ? '/run/sislexa' : join(root, id)
-    config.registryDirectory = join(runtimeRoot, 'provider')
-    config.dependencies = config.dependencies.map(d => ({ ...d, url: origins[d.applicationId] ?? d.url, tokenFile: join(runtimeRoot, 'outgoing', d.applicationId + '.token') }))
+    const runtimeJoin = container ? posix.join : join
+    config.registryDirectory = runtimeJoin(runtimeRoot, 'provider')
+    config.dependencies = config.dependencies.map(d => ({ ...d, url: origins[d.applicationId] ?? d.url, tokenFile: runtimeJoin(runtimeRoot, 'outgoing', d.applicationId + '.token') }))
     return [id, parseComponentConfig(config, contracts[id])]
   }))
   if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 60 || Object.values(configs).some(c => c.grants.some(g => ttlSeconds > g.maxTtlSeconds))) throw Error('Token lifetime exceeds installation grants')
   mkdirSync(root, { mode: 0o700 })
+  protectWindowsDirectory(root)
   const issued = []
   try {
     for (const id of selected) {

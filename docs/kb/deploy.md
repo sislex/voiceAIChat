@@ -4042,6 +4042,12 @@ this once, uses it for component preparation and model API defaults, and forward
 normalized `--workspace <path>` pair to public-build, so the child does not resolve or
 warn about the legacy path a second time.
 
+Windows initialization accepts drive and UNC paths for host credentials and protects the new
+component directory with an inheritable private Windows ACL. Container configuration paths use
+`posix.join` and remain `/run/sislexa/...` on Windows hosts. Native installation and ACL tests
+cover this preparation; successful preparation does not prove that the Docker services are ready.
+The pinned private GHCR images require Docker registry authentication before Compose can pull them.
+
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
 into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (checks Docker, then

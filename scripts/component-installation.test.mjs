@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { initializeComponents } from './component-installation.mjs'
 import { createComponentRuntime } from '@sislexa/component-runtime'
+import { assertPrivate } from '../packages/component-runtime/src/files.ts'
 const require = createRequire(import.meta.url)
 
 test('installation issues distinct provider-owned tokens and refuses an existing installation', async () => {
@@ -20,7 +21,8 @@ test('installation issues distinct provider-owned tokens and refuses an existing
     const runtime = await createComponentRuntime({ configFile, contractFile: require.resolve('@sislexa/make/component-contract'), metadata: { applicationId: 'make', version: null, apiVersion: null, commit: null, dataVersion: null } })
     try {
       const file = join(directory, 'core/outgoing/make.token'), token = readFileSync(file, 'utf8').trim()
-      assert.equal(statSync(file).mode & 0o777, 0o600)
+      if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
+      assertPrivate(file)
       assert.equal(runtime.authorize('Bearer ' + token, 'make.service').ok, true)
       assert.equal(JSON.stringify(result).includes(token), false)
       const before = readFileSync(file, 'utf8')
@@ -39,6 +41,7 @@ test('a smaller installation keeps only grants and dependencies between the sele
     assert.deepEqual(core.dependencies.map(d => d.applicationId), ['identity', 'billing'])
     assert.deepEqual(core.grants.map(g => g.consumerId), ['identity'])
     assert.equal(core.registryDirectory, '/run/sislexa/provider')
+    assert.deepEqual(core.dependencies.map(d => d.tokenFile), ['/run/sislexa/outgoing/identity.token', '/run/sislexa/outgoing/billing.token'])
     await assert.rejects(initializeComponents({ directory: join(parent, 'other'), environmentId: 'public', applications: ['core', 'storage'] }))
   } finally { rmSync(parent, { recursive: true, force: true }) }
 })

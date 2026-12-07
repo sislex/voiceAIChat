@@ -133,6 +133,16 @@ forwarded. Git output redacts exact credentials, URL credentials and common
 GitHub token forms.
 
 
+## Component credential storage on Windows
+
+Component Runtime validates Windows ACLs instead of POSIX permission bits on Windows.
+A new installation root grants the current user inheritable full control and disables inherited
+permissions. Validation accepts only the current user, SYSTEM and Administrators as owners or
+effective allow-rule principals; it also requires an effective grant for the current user.
+POSIX owner/mode checks and file type, symlink, hardlink, size and credential-format checks remain.
+Shared accepts absolute POSIX, drive and UNC paths; container paths use POSIX separators.
+Native ACL coverage includes inherited secrets and rejection of an Everyone grant.
+
 ## Make window ownership
 
 Window status and close validate both the Make conversation and the Playwright
