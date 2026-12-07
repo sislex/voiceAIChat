@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
 updated: 2026-12-07
-checked: f4ac63396
+checked: 2bd27bab
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -74,7 +74,11 @@ instead of skipping required coverage.
 
 ## Доступность функций
 
-Core retains resource thresholds and probes both runners at `/v1/health` on startup, every 10 seconds, and on capability requests. Results are cached for session admission and recover without a restart. Missing TTS configuration remains a separate diagnostic. Outages return `Распознавание речи пока недоступно` or `Озвучка пока недоступна`, with additive `code: runner_unavailable` and `retryable: true` fields in capabilities and public speech error events. Missing STT models use `model_unavailable`; tariff denial overrides outage metadata with `tariff_denied` and `retryable: false`. STT authorization/WebSocket connection and HTTP requests, and TTS HTTP requests including response bodies, are bounded to at most 3 seconds. TTS polling reports transport failures with the same user error; a failed synthesis (including a missing voice) preserves its own diagnostic. One speech subsystem failing does not disable the other or text chat.
+Core retains resource thresholds and probes both runners at `/v1/health` on startup, every 10 seconds, and on capability requests. The cached health results gate new speech sessions; a later successful probe restores availability without restarting Core. Missing TTS configuration remains a separate diagnostic, and one speech subsystem failing does not disable the other or text chat.
+
+Every STT HTTP request and the combined authorization/WebSocket connection attempt are limited to at most three seconds. TTS applies the same upper bound to each HTTP request, including reading its response body, so create, polling and audio retrieval fail quickly when the runner is unreachable. Transport failures produce the user messages `Распознавание речи пока недоступно` or `Озвучка пока недоступна` and preserve additive `code: runner_unavailable`, `retryable: true` metadata through capabilities and public speech error events.
+
+Unavailable STT models remain distinct as `model_unavailable`; tariff denial overrides runner state with `tariff_denied`, and both are non-retryable. A TTS synthesis that reaches a terminal failure, including a missing voice, also preserves the runner's own diagnostic instead of being recast as an availability outage.
 
 ## Локальная сборка на macOS (проверено)
 
