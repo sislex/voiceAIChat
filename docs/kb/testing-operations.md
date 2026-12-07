@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: 6851c736
+checked: b00cb8e31
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -136,7 +136,15 @@ with `test_release_manager_profiles.py`. They use fixtures, not production Docke
 
 `scripts/minimal.test.mjs` covers workspace selection, dev-branch synchronization
 without discarding local changes, lockfile installation stamps and thin-client
-model API defaults. `scripts/public-build.test.mjs` covers model API token/URL
+model API defaults. Workspace tests use temporary home directories to verify the
+shared `scripts/sislexa-paths.mjs` resolver: trimmed `SISLEXA_HOME`, the default
+`~/.sislexa/dev`, both explicit `--workspace` forms, and discovery of an existing
+`~/sislexa-dev` only when the preferred workspace is absent. They assert one legacy
+warning, preference for an existing new directory, and no directory creation during
+path selection. See [minimal build paths](deploy.md#public-minimal-build-sislexa-by)
+for the shared minimal/public-build/local-stand path convention.
+
+`scripts/public-build.test.mjs` covers model API token/URL
 configuration and the generated Identity test-user setup script. These checks do
 not establish live model-provider access or a production database migration.
 The owner archive pin updates retain the existing artifact verification contract.
