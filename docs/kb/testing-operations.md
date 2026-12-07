@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: b00cb8e31
+checked: 475a6c7f
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -141,8 +141,10 @@ shared `scripts/sislexa-paths.mjs` resolver: trimmed `SISLEXA_HOME`, the default
 `~/.sislexa/dev`, both explicit `--workspace` forms, and discovery of an existing
 `~/sislexa-dev` only when the preferred workspace is absent. They assert one legacy
 warning, preference for an existing new directory, and no directory creation during
-path selection. See [minimal build paths](deploy.md#public-minimal-build-sislexa-by)
-for the shared minimal/public-build/local-stand path convention.
+path selection. The focused command is `node --test scripts/minimal.test.mjs`; these are
+resolver/unit checks and do not create or start an actual local stand. See
+[minimal build paths](deploy.md#public-minimal-build-sislexa-by) for the shared
+minimal/public-build/local-stand path convention.
 
 `scripts/public-build.test.mjs` covers model API token/URL
 configuration and the generated Identity test-user setup script. These checks do

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: bb531944
+checked: 475a6c7f
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4029,7 +4029,11 @@ with one warning per invocation. Resolution creates no directories or compatibil
 symlinks; new workspaces use the new root. An existing new workspace always wins.
 Explicit `--workspace` takes precedence; local stands prefer `SISLEXA_STAND_SOURCES`,
 then the shared root (`SISLEXA_STAND_SHARE` or saved mode), then the default workspace.
-Minimal forwards its resolved workspace to public-build to avoid a second warning.
+In `scripts/minimal.mjs`, `workspaceOf` accepts both `--workspace <path>` and
+`--workspace=<path>`; without either form it calls the shared resolver. Minimal resolves
+this once, uses it for component preparation and model API defaults, and forwards the
+normalized `--workspace <path>` pair to public-build, so the child does not resolve or
+warn about the legacy path a second time.
 
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
