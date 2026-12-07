@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: c23de709
+checked: f4ac63396
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -331,10 +331,10 @@ Settings/onboarding browser integration distinguishes missing voice modules
 from configured but unavailable ones. `e2e/settings.e2e.test.ts` starts a
 loopback STT/TTS fixture that returns 503 for the diagnostic and progress
 scenarios; the real Core capability response must still report `configured:
-true`. TTS availability does not probe that endpoint's health: the isolated
-fixture sets `VC_MIN_MEM_TTS` above available memory to exercise its actual
-resource diagnostic and disabled controls with `configured: true, available:
-false`. STT unavailability is exercised by the endpoint's 503 response.
+true`. Both STT and TTS now probe endpoint health, so the fixture's 503 response
+produces the retryable runner-outage diagnostic with `configured: true,
+available: false`. Its elevated `VC_MIN_MEM_TTS` is no longer the primary
+TTS diagnostic while the endpoint is offline.
 Its chat-only scenario restarts Core with both voice endpoints absent and verifies
 that the published UI hides automatic and manual onboarding, including the absent
 TTS settings deep link, while preserving `onboarded: false`, saved progress and

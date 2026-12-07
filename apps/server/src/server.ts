@@ -1408,6 +1408,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const sttClient = opts.sttClient ?? (opts.config.sttRunnerUrl && opts.config.sttRunnerToken
     ? new RemoteSttClient({ baseUrl: opts.config.sttRunnerUrl, token: opts.config.sttRunnerToken, connectTimeoutMs: opts.config.sttRunnerConnectTimeoutMs, fetchImpl: managedStt?.fetchImpl, connection: managedStt ? () => component!.connection('stt-runner') : undefined })
     : undefined)
+  const ttsClient = opts.ttsClient ?? new RemoteTtsClient({ baseUrl: opts.config.ttsRunnerUrl ?? 'http://127.0.0.1:8791', token: opts.config.ttsRunnerToken ?? '', fetch: managedTts?.fetchImpl })
+  const ttsConfigured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
+  let ttsRunnerHealthy = false
+  const refreshTtsHealth = async () => {
+    try { ttsRunnerHealthy = ttsConfigured && (ttsClient.health ? (await ttsClient.health()).ok : true) }
+    catch { ttsRunnerHealthy = false }
+  }
   let sttRunnerHealthy = Boolean(opts.sttEngine)
   let runnerModels: import('@voicechat/shared').WhisperModelInfo[] = []
   const refreshSttHealth = async () => {
@@ -1418,8 +1425,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       runnerModels = health.models
     } catch { sttRunnerHealthy = false; runnerModels = [] }
   }
-  await refreshSttHealth()
-  const sttHealthTimer = setInterval(() => void refreshSttHealth(), 10_000)
+  await Promise.all([refreshSttHealth(), refreshTtsHealth()])
+  const sttHealthTimer = setInterval(() => { void refreshSttHealth(); void refreshTtsHealth() }, 10_000)
   app.addHook('onClose', async () => clearInterval(sttHealthTimer))
 
   app.get(REST.sttStatus, async (): Promise<SttStatus> => {
@@ -1432,11 +1439,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const capabilities = async (): Promise<SystemCapabilities> => {
     const whisperModel = await machineWhisperModel()
     const value = computeCapabilities(resources, whisperModel, undefined, { stt: opts.config.minMemSttBytes, tts: opts.config.minMemTtsBytes })
-    if (!sttRunnerHealthy) value.stt = { available: false, reason: 'Сервис распознавания речи недоступен' }
-    else if (sttClient && !runnerModels.some((item) => item.model === whisperModel && item.present)) value.stt = { available: false, reason: 'Модель распознавания речи не установлена' }
+    if (!sttRunnerHealthy) value.stt = { available: false, reason: 'Распознавание речи пока недоступно', code: 'runner_unavailable', retryable: true }
+    else if (sttClient && !runnerModels.some((item) => item.model === whisperModel && item.present)) value.stt = { available: false, reason: 'Модель распознавания речи не установлена', code: 'model_unavailable', retryable: false }
     if (!opts.ttsClient && (!opts.config.ttsRunnerUrl || !opts.config.ttsRunnerToken)) {
       value.tts = { available: false, reason: 'Нет доступного сервиса озвучки: TTS Runner не настроен' }
     }
+    else if (!ttsRunnerHealthy) value.tts = { available: false, reason: 'Озвучка пока недоступна', code: 'runner_unavailable', retryable: true }
     // Configuration is independent of a service outage, missing model or tariff denial.
     value.stt.configured = Boolean(sttClient || opts.sttEngine)
     value.tts.configured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
@@ -1444,10 +1452,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     return value
   }
   app.get(REST.systemCapabilities, async (req): Promise<SystemCapabilities> => {
-    await refreshSttHealth()
+    await Promise.all([refreshSttHealth(), refreshTtsHealth()])
     const value = await capabilities()
-    if (!hasProductCapability(req.user?.account, 'voice.stt')) value.stt = { ...value.stt, available: false, reason: TARIFF_DENIED }
-    if (!hasProductCapability(req.user?.account, 'voice.tts')) value.tts = { ...value.tts, available: false, reason: TARIFF_DENIED }
+    if (!hasProductCapability(req.user?.account, 'voice.stt')) value.stt = { ...value.stt, available: false, reason: TARIFF_DENIED, code: 'tariff_denied', retryable: false }
+    if (!hasProductCapability(req.user?.account, 'voice.tts')) value.tts = { ...value.tts, available: false, reason: TARIFF_DENIED, code: 'tariff_denied', retryable: false }
     return value
   })
 
@@ -1460,7 +1468,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   })
   const sttEngine = opts.sttEngine
   const modelDownload = sttClient ? new ModelDownloadManager(async (onProgress) => sttClient.downloadModel(await machineWhisperModel(), onProgress)) : undefined
-  const ttsClient = opts.ttsClient ?? new RemoteTtsClient({ baseUrl: opts.config.ttsRunnerUrl ?? 'http://127.0.0.1:8791', token: opts.config.ttsRunnerToken ?? '', fetch: managedTts?.fetchImpl })
+
   const diarization = new StubDiarizationEngine()
 
   // Вложения разговора с выбранной машиной постоянно хранятся на ней. Сервер

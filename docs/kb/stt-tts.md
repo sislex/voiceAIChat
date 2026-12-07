@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-11-09
-checked: 927d6bc37
+updated: 2026-12-07
+checked: f4ac63396
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -74,7 +74,7 @@ instead of skipping required coverage.
 
 ## Доступность функций
 
-`system/resources.ts` и `system/capabilities.ts` по-прежнему считают ресурсные пороги TTS и STT для публичного API. Сервер дополнительно опрашивает health STT Runner; недоступный runner или отсутствующая выбранная модель выключают только `capabilities.stt`. Отсутствующие URL или токен TTS Runner выключают только `capabilities.tts`. Отказ любой речевой подсистемы не блокирует текстовый чат, а отказ TTS не блокирует STT.
+Core retains resource thresholds and probes both runners at `/v1/health` on startup, every 10 seconds, and on capability requests. Results are cached for session admission and recover without a restart. Missing TTS configuration remains a separate diagnostic. Outages return `Распознавание речи пока недоступно` or `Озвучка пока недоступна`, with additive `code: runner_unavailable` and `retryable: true` fields in capabilities and public speech error events. Missing STT models use `model_unavailable`; tariff denial overrides outage metadata with `tariff_denied` and `retryable: false`. STT authorization/WebSocket connection and HTTP requests, and TTS HTTP requests including response bodies, are bounded to at most 3 seconds. TTS polling reports transport failures with the same user error; a failed synthesis (including a missing voice) preserves its own diagnostic. One speech subsystem failing does not disable the other or text chat.
 
 ## Локальная сборка на macOS (проверено)
 

@@ -60,6 +60,8 @@ export interface SttStatus {
 export interface CapabilityStatus {
   /** A voice engine or service is configured, independently of health, resources and user access. Omitted by older servers. */
   configured?: boolean
+  code?: string
+  retryable?: boolean
   /** Функция разрешена (ресурсов достаточно). */
   available: boolean
   /** Причина недоступности для показа в UI ('' — если доступно). */
@@ -892,7 +894,7 @@ export type ServerMessage =
   | { t: 'auth.status'; v: 1; status: LoginStatusMap }
   | { t: 'stt.partial'; update: SttUpdate }
   | { t: 'stt.final'; update: SttUpdate }
-  | { t: 'stt.error'; message: string }
+  | { t: 'stt.error'; message: string; code?: string; retryable?: boolean }
   /** Ход стартовал: движок/модель/машина известны сразу, а не только в claude.done. */
   | ({ t: 'claude.start'; conversationId: string } & TurnTarget)
   | { t: 'claude.token'; conversationId: string; delta: string }
@@ -921,7 +923,7 @@ export type ServerMessage =
   | { t: 'claude.active'; turns: ActiveTurn[] }
   | { t: 'claude.queue'; conversationId: string; items: QueuedTurn[]; paused: boolean; pauseReason?: QueuePauseReason; published?: Message; removedMessageIds?: string[] }
   | { t: 'tts.audio'; audio: string } // base64 WAV (или бинарный кадр — см. реализацию)
-  | { t: 'tts.error'; message: string }
+  | { t: 'tts.error'; message: string; code?: string; retryable?: boolean }
   | { t: 'tts.voiceProgress'; id: string; percent: number }
   | { t: 'tts.voiceDone'; id: string }
   | { t: 'tts.voiceError'; id: string; message: string }

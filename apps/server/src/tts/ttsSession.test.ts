@@ -8,6 +8,36 @@ import { VoiceChatDb } from '../db/database.js'
 import { signToken } from "@sislexa/identity/server/users/accounts"
 import { FakeTtsClient } from './client/fakeTtsClient.js'
 
+import { vi } from 'vitest'
+import { RemoteTtsClient } from './client/remoteTtsClient.js'
+import { createTtsSession } from './ttsSession.js'
+
+it('reports connection and polling outages as retryable user errors', async () => {
+ const client = new RemoteTtsClient({ baseUrl: 'http://runner', token: '', fetch: vi.fn().mockRejectedValue(new Error('ECONNREFUSED')) })
+ await expect(client.wait('run')).rejects.toMatchObject({ message: 'Озвучка пока недоступна', code: 'runner_unavailable', retryable: true })
+ const send = vi.fn()
+ createTtsSession({ client, send }).speak('Hello', '')
+ await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ t: 'tts.error', message: 'Озвучка пока недоступна', code: 'runner_unavailable', retryable: true }))
+})
+it('bounds stalled HTTP and recovers on the next health probe', async () => {
+ let online = false
+ const fetchImpl: typeof fetch = async (_url, init) => {
+  if (online) return Response.json({ ok: true })
+  return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)))
+ }
+ const client = new RemoteTtsClient({ baseUrl: 'http://runner', token: '', timeoutMs: 25, fetch: fetchImpl })
+ await expect(client.health()).rejects.toMatchObject({ code: 'runner_unavailable' })
+ online = true
+ await expect(client.health()).resolves.toEqual({ ok: true })
+})
+it('keeps missing voices distinct from outages', async () => {
+ const client = new RemoteTtsClient({ baseUrl: 'http://runner', token: '', fetch: async () => Response.json({
+  version: 1, runId: 'run', status: 'failed', engine: 'piper', voice: null, audioReady: false,
+  error: { code: 'voice_not_found', message: 'Voice is not installed' }
+ }) })
+ await expect(client.wait('run')).rejects.toThrow('Voice is not installed')
+})
+
 const SECRET = 'test-secret'
 const TOKEN = signToken({ name: 'admin', role: 'admin' }, SECRET)
 
