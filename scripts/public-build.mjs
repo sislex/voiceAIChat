@@ -17,7 +17,8 @@
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
+import { devWorkspace } from './sislexa-paths.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -228,7 +229,7 @@ const packageVersion = dir => JSON.parse(readFileSync(join(dir, 'package.json'),
 
 /**
  * Test stand from working copies: Core UI bundle, Identity, Billing and storage images are built from
- * the dev checkouts under the workspace (default ~/sislexa-dev); Core is this checkout as usual.
+ * the dev checkouts under the workspace (default $SISLEXA_HOME/dev, or ~/.sislexa/dev); Core is this checkout as usual.
  * The choice is remembered in the state directory so later public:docker runs keep it until
  * `--pinned` switches back to published releases.
  */
@@ -330,7 +331,7 @@ const liveLocks = dirs => ({
 })
 
 function prepareFromDev(state, opts) {
-  const root = resolve(opts.workspace ?? join(homedir(), 'sislexa-dev'))
+  const root = resolve(opts.workspace ?? devWorkspace())
   const dirs = { ui: join(root, 'sislexa-core-ui'), identity: join(root, 'identity'), billing: join(root, 'billing'), storage: join(root, 'storage') }
   for (const [name, dir] of Object.entries(dirs)) if (!existsSync(join(dir, 'package.json'))) throw Error(`--from-dev needs the ${name} working copy at ${dir}`)
   const live = !opts.build
@@ -538,7 +539,7 @@ async function dev(opts) {
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
   applyModelApi(state, opts)
   const env = load(state)
-  const root = resolve(opts.workspace ?? join(homedir(), 'sislexa-dev'))
+  const root = resolve(opts.workspace ?? devWorkspace())
   const dirs = {
     identity: opts['identity-dir'] ?? join(root, 'identity'),
     billing: opts['billing-dir'] ?? join(root, 'billing'),

@@ -7,7 +7,7 @@
 //
 // The first run prepares everything it needs: Core dependencies, and for dev the Identity, Billing,
 // Storage and Core UI working copies (cloned from the dev branch into --workspace, default
-// ~/sislexa-dev) with their dependencies. Extra options are passed to scripts/public-build.mjs,
+// $SISLEXA_HOME/dev, with SISLEXA_HOME defaulting to ~/.sislexa) with their dependencies. Extra options are passed to scripts/public-build.mjs,
 // e.g. `npm run minimal:dev -- --detach` keeps dev running in the background.
 //
 // Dev always runs from the `dev` branch: this repository and every component working copy are
@@ -26,6 +26,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
+import { devWorkspace } from './sislexa-paths.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -91,9 +92,9 @@ function install(dir) {
   writeFileSync(join(dir, STAMP), createHash('sha256').update(lockOf(dir)).digest('hex'))
 }
 /** Reads --workspace from the forwarded options (the same option public-build.mjs uses). */
-export function workspaceOf(args, home = homedir()) {
+export function workspaceOf(args, home = homedir(), env = process.env) {
   const index = args.findIndex(arg => arg === '--workspace' || arg.startsWith('--workspace='))
-  if (index < 0) return join(home, 'sislexa-dev')
+  if (index < 0) return devWorkspace({ home, env })
   return resolve(args[index].includes('=') ? args[index].split('=').slice(1).join('=') : args[index + 1])
 }
 function prepareWorkspace(root, toDev) {
@@ -119,10 +120,11 @@ export function modelApiDefaults(args, root, environment = process.env, exists =
 /** Local stands always get the test users admin/123 and user/123 (--test-users-password changes it). */
 const withTestUsers = args => args.includes('--test-users') ? args : [...args, '--test-users']
 function withModelApi(args) {
-  const extra = modelApiDefaults(args, workspaceOf(args))
+  const root = workspaceOf(args)
+  const extra = modelApiDefaults(args, root)
   if (extra.length) console.log(`[minimal] models through the thin client token: ${extra[1]}`)
   else if (!args.some(arg => arg.startsWith('--model-api-'))) console.log('[minimal] no thin client token found; models use the configured runner (see deploy/public/README.md)')
-  return [...args, ...extra]
+  return [...args, '--workspace', root, ...extra]
 }
 function build(command, args) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })

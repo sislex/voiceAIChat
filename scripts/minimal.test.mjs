@@ -1,16 +1,46 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { COMPONENTS, installedFromLock, main, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
-test('workspace defaults to ~/sislexa-dev and follows --workspace in both forms', () => {
-  assert.equal(workspaceOf([], '/home/u'), join('/home/u', 'sislexa-dev'))
-  assert.equal(workspaceOf(['--workspace', '/tmp/ws'], '/home/u'), resolve('/tmp/ws'))
-  assert.equal(workspaceOf(['--detach', '--workspace=/tmp/ws2'], '/home/u'), resolve('/tmp/ws2'))
+import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
+
+test('workspace uses SISLEXA_HOME and explicit --workspace wins in both forms', t => {
+  const home = mkdtempSync(join(tmpdir(), 'minimal-home-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const env = { SISLEXA_HOME: join(home, 'custom root') }
+  assert.equal(workspaceOf([], home, {}), join(home, '.sislexa', 'dev'))
+  assert.equal(workspaceOf([], home, env), join(env.SISLEXA_HOME, 'dev'))
+  assert.equal(sislexaRoot({ home, env: { SISLEXA_HOME: '  ' } }), join(home, '.sislexa'))
+  assert.equal(sislexaRoot({ home, env: { SISLEXA_HOME: ' ./custom ' } }), resolve('custom'))
+  assert.equal(workspaceOf(['--workspace', '/tmp/ws'], home, env), resolve('/tmp/ws'))
+  assert.equal(workspaceOf(['--detach', '--workspace=/tmp/ws2'], home, env), resolve('/tmp/ws2'))
+  assert.deepEqual(readdirSync(home), [], 'path selection creates no directories')
+})
+
+test('existing legacy workspace is discovered with one warning; the new directory wins', t => {
+  const home = mkdtempSync(join(tmpdir(), 'minimal-legacy-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const legacy = join(home, 'sislexa-dev')
+  mkdirSync(legacy)
+  const env = { SISLEXA_HOME: join(home, 'custom') }
+  const warnings = []
+  const options = { home, env, warn: message => warnings.push(message) }
+  assert.equal(workspaceOf(['--workspace=./explicit'], home, env), resolve('explicit'))
+  assert.equal(devWorkspace(options), legacy)
+  assert.equal(devWorkspace(options), legacy)
+  assert.equal(warnings.length, 1)
+  assert.ok(warnings[0].includes(legacy))
+  assert.ok(warnings[0].includes(join(env.SISLEXA_HOME, 'dev')))
+  assert.equal(existsSync(env.SISLEXA_HOME), false)
+  assert.deepEqual(readdirSync(home), ['sislexa-dev'])
+  mkdirSync(join(env.SISLEXA_HOME, 'dev'), { recursive: true })
+  assert.equal(devWorkspace(options), join(env.SISLEXA_HOME, 'dev'))
+  assert.equal(warnings.length, 1)
 })
 
 test('dev clones every component the public dev build runs from', () => {
