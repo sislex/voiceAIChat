@@ -10,9 +10,10 @@
 //   npm run dev:stand:stop       stop only this stand's processes (data is kept)
 //
 // Configuration (environment variables, all optional except the runner file):
+//   SISLEXA_HOME                Sislexa root, default ~/.sislexa
 //   SISLEXA_STAND_NAME          stand name, default "local" (database sislexa_stand_<name>)
-//   SISLEXA_STAND_HOME          stand directory, default ~/.sislexa/stands/<name>
-//   SISLEXA_STAND_SOURCES       directory with the owner clones (voiceAIChat, sislexa-core-ui, …), default shared root or ~/sislexa-dev
+//   SISLEXA_STAND_HOME          stand directory, default $SISLEXA_HOME/stands/<name>
+//   SISLEXA_STAND_SOURCES       directory with the owner clones (voiceAIChat, sislexa-core-ui, …), default shared root or $SISLEXA_HOME/dev (existing ~/sislexa-dev fallback)
 //   SISLEXA_STAND_CORE_SOURCE   prepared Core checkout (no Core worktree or dependency installation)
 //   SISLEXA_STAND_REF           revision for new working copies, default origin/dev
 //   SISLEXA_STAND_PORT_BASE     service port base, default 31000 (Core = base + 787)
@@ -22,8 +23,8 @@
 //   SISLEXA_STAND_USERS_PASSWORD  test password set for every user after seeding (not a secret)
 //   SISLEXA_STAND_RUNNER_FILE   private env file (mode 600) with VC_LLM_RUNNER_CLAUDE_URL,
 //                               VC_LLM_RUNNER_CODEX_URL and VC_LLM_RUNNER_TOKEN,
-//                               default ~/.config/sislexa/dev-stand/runner.env
-//   SISLEXA_STAND_SHARE         root of a running dev-mode instance (e.g. ~/sislexa-dev with env/, run.sh).
+//                               default $SISLEXA_HOME/config/dev-stand/runner.env
+//   SISLEXA_STAND_SHARE         root of a running dev-mode instance (e.g. ~/.sislexa/dev with env/, run.sh).
 //                               The stand then runs only Core, Make and Core UI from its working copies and
 //                               uses that instance's database, secrets, session secret, LLM Runner and other
 //                               services. The mode is remembered in <home>/mode.json; an empty value switches
@@ -32,7 +33,8 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes, scryptSync } from 'node:crypto'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { homedir, userInfo } from 'node:os'
+import { userInfo } from 'node:os'
+import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { STAND_BASE_PORT_OFFSETS, STAND_PROXY_PORT_OFFSETS } from './dev-stand-local-ports.mjs'
@@ -44,7 +46,7 @@ const PORTABLE = env.SISLEXA_STAND_PORTABLE === '1'
 const FULL = !PORTABLE || env.SISLEXA_STAND_FULL === '1'
 const NAME = env.SISLEXA_STAND_NAME || 'local'
 if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(NAME)) fail('SISLEXA_STAND_NAME must be lowercase letters, digits and dashes')
-const HOME = resolve(env.SISLEXA_STAND_HOME || join(homedir(), '.sislexa', 'stands', NAME))
+const HOME = resolve(env.SISLEXA_STAND_HOME || join(sislexaRoot(), 'stands', NAME))
 const SOURCE_KEYS = { voiceAIChat: 'SISLEXA_STAND_CORE_SOURCE', 'sislexa-core-ui': 'SISLEXA_STAND_CORE_UI_SOURCE', make: 'SISLEXA_STAND_MAKE_SOURCE' }
 const preparedSource = repo => env[SOURCE_KEYS[repo]] ? resolve(env[SOURCE_KEYS[repo]]) : null
 const sourceRoot = repo => preparedSource(repo) || join(PORTABLE ? join(HOME, 'repos') : dirs.src, repo)
@@ -54,13 +56,13 @@ const UI_PORT = Number(env.SISLEXA_STAND_UI_PORT || 35273)
 const PG = (env.SISLEXA_STAND_PG || `postgres://${userInfo().username}@127.0.0.1:5432`).replace(/\/+$/, '')
 const DB_NAME = 'sislexa_stand_' + NAME.replace(/-/g, '_')
 const DB_URL = `${PG}/${DB_NAME}`
-const RUNNER_FILE = resolve(env.SISLEXA_STAND_RUNNER_FILE || join(homedir(), '.config', 'sislexa', 'dev-stand', 'runner.env'))
+const RUNNER_FILE = resolve(env.SISLEXA_STAND_RUNNER_FILE || join(sislexaRoot(), 'config', 'dev-stand', 'runner.env'))
 const SELF_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const dirs = { src: join(HOME, 'src'), data: join(HOME, 'data'), logs: join(HOME, 'logs'), run: join(HOME, 'run'), components: join(HOME, 'components'), private: join(HOME, 'private') }
 const MODE_FILE = join(HOME, 'mode.json')
 const SAVED_SHARE = existsSync(MODE_FILE) ? JSON.parse(readFileSync(MODE_FILE, 'utf8')).share ?? null : null
 const SHARE = env.SISLEXA_STAND_SHARE === undefined ? SAVED_SHARE : env.SISLEXA_STAND_SHARE ? resolve(env.SISLEXA_STAND_SHARE) : null
-const SOURCES = resolve(env.SISLEXA_STAND_SOURCES || SHARE || join(homedir(), 'sislexa-dev'))
+const SOURCES = resolve(env.SISLEXA_STAND_SOURCES || SHARE || devWorkspace())
 // Shared mode keeps its data and component configuration apart from the isolated stand's.
 const shareDirs = { data: join(dirs.data, 'shared'), components: join(HOME, 'components-shared') }
 
