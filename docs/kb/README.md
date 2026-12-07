@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1665. Последние:
+Всего записей: 1667. Последние:
 
 - [2026-12-07-mac-sislexa-home.md](log/2026-12-07-mac-sislexa-home.md) — sislexa-home
 - [2026-12-07-mac-sislexa-home-paths-kb.md](log/2026-12-07-mac-sislexa-home-paths-kb.md) — sislexa-home-paths-kb
 - [2026-12-07-mac-sislexa-home-kb.md](log/2026-12-07-mac-sislexa-home-kb.md) — sislexa-home-kb
 - [2026-12-07-mac-sisl-907-sislexa-home.md](log/2026-12-07-mac-sisl-907-sislexa-home.md) — sisl-907-sislexa-home
+- [2026-12-07-mac-release-train-docker-config.md](log/2026-12-07-mac-release-train-docker-config.md) — release-train-docker-config
+- [2026-12-07-mac-release-train-docker-config-kb.md](log/2026-12-07-mac-release-train-docker-config-kb.md) — release-train-docker-config-kb
 - [2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md](log/2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md) — release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf
 - [2026-12-07-alexeys-macbook-air-2-release-train-19281492-13c4-4af8-992a-b3021a083057.md](log/2026-12-07-alexeys-macbook-air-2-release-train-19281492-13c4-4af8-992a-b3021a083057.md) — release-train-19281492-13c4-4af8-992a-b3021a083057
 - [2026-12-06-mac-release-train-b237f647-ea05-4fd1-8ad9-2a826252d6c7.md](log/2026-12-06-mac-release-train-b237f647-ea05-4fd1-8ad9-2a826252d6c7.md) — release-train-b237f647-ea05-4fd1-8ad9-2a826252d6c7
 - [2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md](log/2026-12-06-alexeys-macbook-air-2-user-stand-write-parents.md) — user-stand-write-parents
-- [2026-12-06-alexeys-macbook-air-2-sm79-stand-startup.md](log/2026-12-06-alexeys-macbook-air-2-sm79-stand-startup.md) — sm79-stand-startup
-- [2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md](log/2026-12-06-alexeys-macbook-air-2-sisl-903-compose-secret-environment.md) — sisl-903-compose-secret-environment
 
 ## Исторические планы
 
