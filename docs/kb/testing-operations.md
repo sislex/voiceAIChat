@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: 6851c736
+checked: c99cc0c7a
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -150,6 +150,14 @@ The test fixes the clock and covers the exact 48-hour boundary, recent failures,
 running/locked trains and malformed/missing journals. Concrete-adapter tests
 inspect clone contents before the final step returns because completion deletes
 the workspace. See [release train execution](deploy.md#release-train-execution-c01).
+
+The same suite covers temporary Docker configuration with explicit `DOCKER_CONFIG`
+and the `HOME/.docker` fallback. Its 18 fixture cases cover available plugins and
+contexts, credentials-only configuration, missing `config.json`, and successful
+publication or login/publication failure. They verify plugin/context access,
+`currentContext` preservation, exclusion of registry credentials and credential
+helpers, temporary-directory cleanup, and unchanged source configuration. Docker
+and GitHub calls are injected; these checks do not prove a live buildx build.
 
 `browser-gate.mjs` replaces a TMPDIR longer than 40 characters with a unique
 `/tmp/vc-e2e-*` directory for child processes, then removes it in `finally`.

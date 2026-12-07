@@ -24,6 +24,15 @@ installed under the user's Docker directory and the selected daemon context.
 
 - docs/kb/deploy.md#release-train-execution-c01
 
+## Workflow KB repair
+
+The development task gate passed all 101 tests, but the scoped strict KB check
+reported testing-operations.md. Reviewed both commits since its checked marker:
+the baseline changes only Make/Kanban image pins in docker-compose.yml; the task
+adds Docker configuration handling and fixture coverage. Documented that coverage
+in testing-operations.md, touched the topic, and regenerated the index. The
+focused temporary Docker config run passes all 18 cases.
+
 ## Remaining work
 
-None.
+The supervisor reruns the full workflow check.
