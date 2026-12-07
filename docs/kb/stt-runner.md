@@ -1,7 +1,7 @@
 ---
 title: STT Runner: внутренний протокол, ресурсы и lifecycle
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-07
+checked: 197b55cf5
 areas:
   - apps/server/src/stt
   - apps/server/src/session.ts
@@ -19,9 +19,9 @@ Module details: `voice:README.md`
 ## Core image build boundary
 
 Core's Dockerfile retries transient npm archive downloads three times with
-10–60 second backoff. It does not build the extracted Voice runner. The reviewed
-`server.ts` changes wire Make user stands; the voice clients, session protocol,
-runner URLs/tokens and Compose wiring are unchanged.
+10–60 second backoff. It does not build the extracted Voice runner. Runner
+URLs/tokens and Voice Compose wiring remain unchanged by the Core availability
+repair; Core now reports runner outages through additive public error metadata.
 
 ## Граница подсистемы
 
@@ -36,6 +36,15 @@ The versioned wire types and validators are owned by `@voicechat/voice-contracts
 Клиент открывает WS `/v1/transcribe`, первым текстовым кадром отправляет `start` со `schemaVersion=1`, runId, моделью, языком и фиксированным форматом mono PCM16 16 kHz; затем идут бинарные PCM-кадры и текстовый `end` или `cancel`.
 
 Контракт событий допускает `ready`, `partial`, `final`, `error`, `cancelled` и `completed`.
+
+## Transport failures
+
+`RemoteSttClient` bounds authorization plus WebSocket connection to at most three
+seconds. Socket errors and unexpected closes produce one `runner_unavailable`
+consumer event with `Распознавание речи пока недоступно` and `retryable: true`;
+queued PCM is discarded. `sttSession` forwards code/retryability and stops recording.
+The internal owner wire error union is unchanged: Core extends its consumer event
+type locally. Normal terminal events do not turn a subsequent close into an outage.
 
 ## Модели и health
 

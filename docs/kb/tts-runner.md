@@ -1,7 +1,7 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-07
+checked: 197b55cf5
 areas:
   - apps/server/src/tts
   - apps/server/src/tts/client/types.ts
@@ -19,9 +19,9 @@ Module details: `voice:README.md`
 ## Core image build boundary
 
 Core's Dockerfile retries transient npm archive downloads three times with
-10–60 second backoff. It does not build the extracted Voice runner. The reviewed
-`server.ts` changes wire Make user stands; the voice clients, session protocol,
-runner URLs/tokens and Compose wiring are unchanged.
+10–60 second backoff. It does not build the extracted Voice runner. Runner
+URLs/tokens and Voice Compose wiring remain unchanged by the Core availability
+repair; Core now reports runner outages through additive public error metadata.
 
 ## Граница подсистемы
 
@@ -36,6 +36,17 @@ runner URLs/tokens and Compose wiring are unchanged.
 `apps/server/src/tts/ttsSession.ts` сохраняет FIFO для браузера: на каждую фразу создаёт remote run, запоминает его `runId`, ждёт ресурс и WAV, затем отправляет прежний WS-кадр `tts.audio` с base64. Barge-in и закрытие WebSocket очищают локальную очередь и отменяют активный remote run; `ownerId` связывает запрос с пользователем. Ошибка одной фразы отправляется как `tts.error` и не блокирует текстовый чат или STT.
 
 Публичные маршруты голосов проксируются через `TtsClient`, поэтому сервер не вычисляет пути и не удаляет файлы сам. Если URL или токен runner не настроены, `capabilities.tts` становится недоступной независимо от STT и текстового чата.
+
+## Health and transport failures
+
+Core calls `/v1/health` at startup, every ten seconds and on capabilities requests.
+The cached result controls session admission and recovers without restart.
+`RemoteTtsClient` bounds HTTP requests including response bodies to three seconds;
+network errors and HTTP 5xx responses become `TtsRunnerUnavailableError`.
+Create, status polling and audio retrieval therefore report `Озвучка пока недоступна`
+with `code: runner_unavailable` and `retryable: true` through `tts.error`.
+Failed synthesis resources retain their own messages, including missing voices.
+Missing URL/token configuration remains a separate capability diagnostic.
 
 ## Конфигурация и контейнер
 

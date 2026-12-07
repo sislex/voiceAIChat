@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-07
+checked: 197b55cf5
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -476,6 +476,9 @@ migration in the sislexa plan remains separate.
 PCM, VAD and playback implementation. Core imports the published browser module
 and injects host playback telemetry; speech runner and browser-audio compatibility
 workspaces are removed. Chat's voice state orchestration and composer remain in the host.
+Core probes both speech runners, caches availability for session admission, and
+forwards retryable outage errors through its public contracts. Health recovery
+requires no Core restart; see [speech availability](stt-tts.md#доступность-функций).
 `https://github.com/sislex/image-studio` owns the Image Studio API and UI panel.
 Its Core bridge retains identity, conversation and model-execution ownership.
 Both repositories install independently using shared snapshots and publish source

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 073840a17
+updated: 2026-12-07
+checked: 197b55cf5
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -415,6 +415,13 @@ runner URL and credential configuration, independently of health, model files,
 memory limits and the user's tariff. A connected service that is offline or
 denied by the tariff remains configured; `available` and `reason` describe its
 current usability. Older servers omit this additive field.
+
+`CapabilityStatus`, public `stt.error` / `tts.error`, and the corresponding IPC
+error payloads add optional `code` and `retryable`. Runner outages use
+`runner_unavailable`, `retryable: true`, and the messages `Распознавание речи пока
+недоступно` / `Озвучка пока недоступна`. Capability model and tariff failures use
+`model_unavailable` and `tariff_denied` with `retryable: false`. Health refresh
+restores availability without restarting Core; see [speech availability](stt-tts.md#доступность-функций).
 
 The browser can suppress voice onboarding when both modules are unconfigured
 without treating a temporary service outage as module removal. The endpoint

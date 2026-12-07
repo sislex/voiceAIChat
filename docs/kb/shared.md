@@ -1,12 +1,23 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-07
+checked: 197b55cf5
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Speech error metadata
+
+`protocol.ts` adds optional `code` and `retryable` to `CapabilityStatus` and
+`stt.error` / `tts.error`; `ipc.ts` adds the same fields to speech error events.
+Existing message text remains required. These additive fields do not change
+message discriminants or their registries. See [voice configuration](protocol.md#voice-module-configuration).
+
+`componentConfig.ts` validates absolute private paths using POSIX, Windows drive
+and UNC syntax. It rejects relative paths, control characters and paths longer
+than 4096 characters; host filesystem/ACL validation belongs to Component Runtime.
 
 ## Make Desktop release contract
 

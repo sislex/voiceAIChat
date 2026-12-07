@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-07
+checked: 197b55cf5
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -41,6 +41,14 @@ disabled Make/KB/Kanban MCP and spending from the token owner's balance.
 Core enforces tool suppression when model API transit is unavailable or
 `chatTextOnly` is enabled. With available transit and text-only disabled, the
 consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
+
+## Speech availability consumer contract
+
+Core capabilities and speech error frames now include optional `code` and
+`retryable`. Configured but unreachable runners report the user-facing messages
+`Распознавание речи пока недоступно` and `Озвучка пока недоступна`; availability
+recovers after a successful health probe. See [the wire contract](protocol.md#voice-module-configuration).
+Rendering and retry controls remain owned by Core UI; this change publishes no UI artifact.
 
 ## Current Core consumer contracts
 
