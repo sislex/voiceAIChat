@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: fc04a590
+updated: 2026-12-07
+checked: bc3ab0a96
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -643,7 +643,8 @@ planning. The planner never fetches, clones, creates directories, writes Git
 state, logs into Docker, publishes, or deploys.
 
 Prerequisites are a reachable Docker daemon (`docker info`), nonempty `GH_TOKEN`
-or `GITHUB_TOKEN` (never printed), and an existing `~/sislexa-worktrees` root.
+or `GITHUB_TOKEN` (never printed), and an existing `$SISLEXA_HOME/worktrees` root
+(default `~/.sislexa/worktrees`; legacy fallback described below).
 The root must be a directory and must not be a symlink. Its unrelated development
 copies and other entries do not block planning: execution uses private journal
 clones and checks the owner checkout before its gate. An empty root is valid. Missing,
@@ -735,8 +736,24 @@ itself instead: the runner installs dependencies and runs
 `npm run set-version -- <version>`, then commits every manifest it changed.
 
 The runner creates private partial clones (`--filter=blob:none`: history and trees, file contents on checkout) below
-`~/.local/state/sislexa/release-train/<id>/` and an atomic, mode-0600 journal at
-`~/.local/state/sislexa/release-train/<id>.json`. `run --resume <id>` retains the
+`$SISLEXA_HOME/state/release-train/<id>/` and an atomic, mode-0600 journal at
+`$SISLEXA_HOME/state/release-train/<id>.json`.
+`SISLEXA_HOME` defaults to `~/.sislexa`; the common layout is `worktrees/`,
+`state/release-train/`, `env/` and `config/`. The planner and runner share
+`sislexaPaths` in `scripts/release-train.mjs`. Resolving paths creates no
+directories; the planner still requires an existing safe worktree root and rejects
+symlinks. Operators can create `~/.sislexa/worktrees` (or its configured equivalent)
+before planning. The train creates journal storage when executing; env/config are
+reserved locations, not directories the read-only planner creates.
+
+Each missing new directory falls back independently to the existing
+`~/sislexa-worktrees` or `~/.local/state/sislexa/release-train`, including when
+`SISLEXA_HOME` is configured. A single stderr warning lists the legacy paths used.
+Existing new locations take precedence; no directories are moved automatically.
+Resume looks for the requested `<id>.json` in the new location first, then the old
+location even if the new directory already exists. It keeps the old workspace,
+journal and lock together when resuming there. Move legacy storage only while no
+train is running; other agent and development checkout locations are unchanged. `run --resume <id>` retains the
 original owner selection, versions and deploy intent; it skips completed
 steps. For a retried incomplete owner prepare in from-dev mode, the runner fetches
 origin/dev and accepts only a fast-forward from the saved owner source. It resets

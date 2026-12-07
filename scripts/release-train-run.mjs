@@ -2,10 +2,9 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { planReleaseTrain, nextPatch, pinnedRelease } from './release-train.mjs'
+import { planReleaseTrain, nextPatch, pinnedRelease, sislexaPaths } from './release-train.mjs'
 import { vendorArchives, removeUnusedVendorArchives } from './vendor-archives.mjs'
 
 const json = path => JSON.parse(readFileSync(path, 'utf8'))
@@ -675,12 +674,12 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
 export async function runCli(args, env = process.env) {
   const options = parseRunArgs(args), repository = resolve(import.meta.dirname, '..')
   requireDependencies(repository)
-  const directory = join(homedir(), '.local/state/sislexa/release-train')
+  const { journalDirectory: directory, worktreeRoot } = sislexaPaths({ env, resume: options.resume })
   for (const name of ['RELEASE_CENTER_URL', 'RELEASE_CENTER_PROJECT_ID', 'RELEASE_CENTER_TOKEN']) if (!env[name]) throw Error(`${name} required`)
   if (!(env.GH_TOKEN || env.GITHUB_TOKEN)) throw Error('GitHub token required')
   let journal
   if (options.resume) journal = json(join(directory, `${options.resume}.json`))
-  else journal = createJournal(await planReleaseTrain({ repository, env, fromDev: options.fromDev }), options, repository)
+  else journal = createJournal(await planReleaseTrain({ repository, env, worktreeRoot, fromDev: options.fromDev }), options, repository)
   if (journal.schemaVersion !== 1 || journal.repository !== repository || (options.resume && journal.id !== options.resume)) throw Error('Journal does not belong to this checkout')
   const target = { url: env.RELEASE_CENTER_URL, project: env.RELEASE_CENTER_PROJECT_ID,
     agent: env.RELEASE_CENTER_AGENT_ID ?? null, health: env.RELEASE_HEALTH_URL ?? null }

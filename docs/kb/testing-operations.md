@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: a8e2c9af3
+updated: 2026-12-07
+checked: bc3ab0a96
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -111,6 +111,9 @@ fixture mutations must not depend on the source package's permission bits.
 
 `scripts/application-build.test.mjs` exercises the Dockerfile npm retry flags
 against a local HTTP server that resets the first vendor-archive connection.
+The volume migration fixture in `scripts/affected-check.test.mjs` copies
+`scripts/prod/compose_env.py` into its temporary repository because `deploy.sh`
+resolves this helper from `VC_REPO_DIR` before invoking Compose.
 `scripts/affected-check.test.mjs` verifies recovery after a known Compose failure
 at the previous commit, historical reconciliation without `composeCompleted`,
 admission of the next operation, and continued blocking after unknown completion.

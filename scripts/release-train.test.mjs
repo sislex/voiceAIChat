@@ -4,9 +4,89 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { command, coreChanges, formatPlan, githubClient, githubRepository, nextPatch, ownerChanges, pinnedRelease, planReleaseTrain, protectedWorktrees, main } from './release-train.mjs'
+import { command, coreChanges, formatPlan, githubClient, githubRepository, nextPatch, ownerChanges, pinnedRelease, planReleaseTrain, protectedWorktrees, sislexaPaths, main } from './release-train.mjs'
 
 const fixtureToken = randomUUID()
+
+function pathFixture(t) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'train-paths-')))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const warnings = []
+  return { home, env: {}, warnings, warn: message => warnings.push(message) }
+}
+
+test('Sislexa layout defaults to one root without creating directories', t => {
+  const f = pathFixture(t), paths = sislexaPaths(f)
+  assert.deepEqual(paths, {
+    root: join(f.home, '.sislexa'),
+    worktreeRoot: join(f.home, '.sislexa/worktrees'),
+    journalDirectory: join(f.home, '.sislexa/state/release-train'),
+    envDirectory: join(f.home, '.sislexa/env'),
+    configDirectory: join(f.home, '.sislexa/config')
+  })
+  assert.throws(() => readFileSync(paths.root), { code: 'ENOENT' })
+  assert.deepEqual(f.warnings, [])
+})
+
+test('SISLEXA_HOME controls all paths and existing new directories win', t => {
+  const f = pathFixture(t)
+  f.env.SISLEXA_HOME = join(f.home, 'custom home')
+  for (const path of ['custom home/worktrees', 'custom home/state/release-train', 'sislexa-worktrees', '.local/state/sislexa/release-train'])
+    mkdirSync(join(f.home, path), { recursive: true })
+  const paths = sislexaPaths(f)
+  assert.equal(paths.root, f.env.SISLEXA_HOME)
+  assert.equal(paths.worktreeRoot, join(paths.root, 'worktrees'))
+  assert.equal(paths.journalDirectory, join(paths.root, 'state/release-train'))
+  assert.equal(paths.envDirectory, join(paths.root, 'env'))
+  assert.equal(paths.configDirectory, join(paths.root, 'config'))
+  assert.deepEqual(f.warnings, [])
+})
+
+test('legacy directories are selected independently with a single warning', t => {
+  const f = pathFixture(t)
+  for (const path of ['sislexa-worktrees', '.local/state/sislexa/release-train'])
+    mkdirSync(join(f.home, path), { recursive: true })
+  let paths = sislexaPaths(f)
+  assert.equal(paths.worktreeRoot, join(f.home, 'sislexa-worktrees'))
+  assert.equal(paths.journalDirectory, join(f.home, '.local/state/sislexa/release-train'))
+  assert.equal(f.warnings.length, 1)
+  assert.ok(f.warnings[0].includes(paths.worktreeRoot))
+  assert.ok(f.warnings[0].includes(paths.journalDirectory))
+  mkdirSync(join(f.home, '.sislexa/worktrees'), { recursive: true })
+  paths = sislexaPaths(f)
+  assert.equal(paths.worktreeRoot, join(f.home, '.sislexa/worktrees'))
+  assert.equal(paths.journalDirectory, join(f.home, '.local/state/sislexa/release-train'))
+  mkdirSync(join(f.home, '.sislexa/state/release-train'), { recursive: true })
+  rmSync(join(f.home, '.sislexa/worktrees'), { recursive: true })
+  paths = sislexaPaths(f)
+  assert.equal(paths.worktreeRoot, join(f.home, 'sislexa-worktrees'))
+  assert.equal(paths.journalDirectory, join(f.home, '.sislexa/state/release-train'))
+})
+
+test('resume finds a legacy journal even after the new directory is created', t => {
+  const f = pathFixture(t), previous = join(f.home, '.local/state/sislexa/release-train')
+  f.env.SISLEXA_HOME = join(f.home, 'custom')
+  const preferred = join(f.env.SISLEXA_HOME, 'state/release-train')
+  mkdirSync(previous, { recursive: true }); mkdirSync(preferred, { recursive: true })
+  writeFileSync(join(previous, 'unfinished.json'), '{"status":"failed"}')
+  assert.equal(sislexaPaths({ ...f, resume: 'unfinished' }).journalDirectory, previous)
+  assert.equal(f.warnings.length, 1)
+  assert.equal(sislexaPaths(f).journalDirectory, preferred)
+  assert.equal(sislexaPaths({ ...f, resume: 'missing' }).journalDirectory, preferred)
+  writeFileSync(join(preferred, 'unfinished.json'), '{"status":"running"}')
+  assert.equal(sislexaPaths({ ...f, resume: 'unfinished' }).journalDirectory, preferred)
+  assert.equal(f.warnings.length, 1)
+})
+
+test('planner uses SISLEXA_HOME worktrees and preserves unsafe-root rejection', async t => {
+  const f = fixture(t, false), home = join(f.repository, 'sislexa')
+  f.env.SISLEXA_HOME = home
+  mkdirSync(join(home, 'worktrees'), { recursive: true })
+  assert.equal((await planReleaseTrain({ ...f, worktreeRoot: undefined })).prerequisites.worktrees.ok, true)
+  rmSync(join(home, 'worktrees'), { recursive: true })
+  symlinkSync(f.worktreeRoot, join(home, 'worktrees'))
+  assert.equal((await planReleaseTrain({ ...f, worktreeRoot: undefined })).prerequisites.worktrees.ok, false)
+})
 
 function fixture(t, realGit = true) {
   // Canonical path: on macOS tmpdir() is under /var, a symlink to /private/var, which the root check rejects.

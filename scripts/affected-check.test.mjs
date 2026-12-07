@@ -499,6 +499,8 @@ test('production deploy безопасно мигрирует постоянны
     const calls = join(tempRoot, 'docker-calls')
     mkdirSync(commandsDirectory)
     mkdirSync(volumesRoot)
+    mkdirSync(join(tempRoot, 'scripts/prod'), { recursive: true })
+    copyFileSync(join(repository, 'scripts/prod/compose_env.py'), join(tempRoot, 'scripts/prod/compose_env.py'))
     mkdirSync(join(tempRoot, 'apps/server'), { recursive: true })
     writeFileSync(join(tempRoot, 'apps/server/release.json'), JSON.stringify({ apiVersion: '1.1.0', dataVersion: '1.0.0' }))
     if (postgres) writeFileSync(join(tempRoot, '.env'), 'VC_DB_URL=postgres://fixture/voicechat\n')
