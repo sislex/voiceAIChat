@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-08
+checked: b629ba50d
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -869,7 +869,7 @@ Observer-модули как код живут и на сервере, и в и�
 
 ## STT, TTS и ресурсы
 
-`system/resources.ts` читает cgroup v1/v2 лимиты CPU/RAM с fallback на host. `capabilities.ts` сравнивает их с default или `VC_MIN_MEM_STT/TTS`. Недоступность отражается в API и блокирует запуск.
+`system/resources.ts` читает cgroup v1/v2 лимиты CPU/RAM с fallback на host. `capabilities.ts` сравнивает их с default или `VC_MIN_MEM_STT/TTS`. Недоступность отражается в API и блокирует запуск. The threshold describes engines inside the Core process: for a service served by a remote runner (STT/TTS Runner) it is dropped unless `VC_MIN_MEM_STT/TTS` is set explicitly (`speechMemOverrides`).
 
 Сервер не запускает Whisper и не имеет доступа к STT-моделям. `RemoteSttClient` проксирует PCM и lifecycle в защищённый WS `stt-runner /v1/transcribe`. Недоступность runner меняет только `capabilities.stt`, не TTS или текстовый чат.
 
