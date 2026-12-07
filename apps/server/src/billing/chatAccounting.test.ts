@@ -90,7 +90,8 @@ async function fixture(dailyLimit?: number, backgroundStop = false) {
   runner.delete('/v1/run/:id', async () => { deletes++; return { stopped: true } })
   const runnerUrl = await runner.listen({ host: '127.0.0.1', port: 0 }); cleanup.push(async () => runner.close())
   const client = new RemoteLlmClient({ kind: 'codex', baseUrl: runnerUrl })
-  const options = { store: outbox, sessions, environmentId: 'test', finishStoppedChatInBackground: backgroundStop, resolveRunner: async () => client,
+  const admissionLog = vi.fn()
+  const options = { logAdmissionFailure: admissionLog, store: outbox, sessions, environmentId: 'test', finishStoppedChatInBackground: backgroundStop, resolveRunner: async () => client,
     billing: { url: billingUrl, fetchImpl: (async (url, init) => {
       const headers = new Headers(init?.headers); headers.set('authorization', componentCredential)
       if (headers.has('x-sislexa-delegated-billing')) delegatedHeaders.push(headers)
@@ -116,7 +117,7 @@ async function fixture(dailyLimit?: number, backgroundStop = false) {
   cleanup.push(() => accounting.shutdown())
   cleanup.push(() => { runGate?.release(); startGate?.release(); settlementGate?.release() })
   return { runnerUrl, runnerServer: runner.server, closeRunner: () => runner.close(), billingUrl, authority, delegation, delegatedHeaders, revokeAfterStart: () => { revokeAfterStart = true }, revokeAfterReserve: () => { revokeAfterReserve = true },
-    foreignAccount: () => { foreignAccount = true }, ledger, outbox, sessions, session, client, options, accounting, receipts,
+    admissionLog, foreignAccount: () => { foreignAccount = true }, ledger, outbox, sessions, session, client, options, accounting, receipts,
     holdRunner: () => { runGate = gate(); return runGate }, holdStart: () => { startGate = gate(); return startGate },
     holdSettlement: () => { settlementGate = gate(); return settlementGate }, failRun: () => { runFailure = true },
     missingUsage: () => { finalUsage = false }, deletes: () => deletes, disconnected: () => disconnected,
@@ -129,6 +130,21 @@ const execute = (f: Awaited<ReturnType<typeof fixture>>, session = f.session): P
     const handlers: LlmStreamHandlers = { onDelta() {}, onSession() {}, onDone: text => resolve({ text }), onError: error => resolve({ error }) }
     f.accounting.wrap(f.client, { login: 'login', session, originModuleId: 'chat', application }).send(request, handlers)
   })
+
+it('logs admission reason codes without prompts, credentials or arbitrary errors', async () => {
+  const f = await fixture()
+  const ready = vi.spyOn(f.client, 'accountingReady').mockResolvedValue(false)
+  expect((await execute(f)).error).toContain('Не удалось подтвердить')
+  expect(f.admissionLog).toHaveBeenLastCalledWith({ reason: 'accounting_runner_required', status: 503 })
+  ready.mockRejectedValueOnce(Error('Bearer SECRET PRIVATE_PROMPT https://private.example'))
+  await execute(f)
+  expect(f.admissionLog).toHaveBeenLastCalledWith({ reason: 'accounting_unavailable', status: 503 })
+  ready.mockRestore()
+  f.revoke()
+  await execute(f)
+  expect(f.admissionLog).toHaveBeenLastCalledWith({ reason: 'user_session_required', status: 401 })
+  expect(JSON.stringify(f.admissionLog.mock.calls)).not.toMatch(/SECRET|PRIVATE_PROMPT|Bearer|private.example/)
+})
 
 it('admits a real HTTP model request with stable identity and settles once after a lost response', async () => {
   const f = await fixture(); f.loseSettlement()

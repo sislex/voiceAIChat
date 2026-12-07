@@ -1884,6 +1884,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     accounting = new ChatAccounting({ store: accountingStore, sessions: billingSessions,
       billing: billingTransport, environmentId: billingTransport.environmentId,
       finishStoppedChatInBackground: opts.config.chatTextOnly,
+      logAdmissionFailure: entry => app.log.warn({ event: 'chat_accounting_admission_failed', ...entry }, 'Chat accounting admission failed'),
       // Assigned below; a settlement needs network round trips, so it never fires before that.
       onUserSettled: userId => { void settledTurns?.resumeAfterAccounting(userId).catch(() => {}) },
       resolveRunner: async target => {

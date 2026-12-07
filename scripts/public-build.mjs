@@ -14,10 +14,11 @@
 //
 // Both modes use the same defaults (models, daily limit, storage quota) from DEFAULTS below.
 // Secrets live only in the private state directory and are never printed.
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
+import { createServer } from 'node:net'
 import { devWorkspace } from './sislexa-paths.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -177,10 +178,15 @@ export function applyModelApi(state, opts = {}, environment = process.env) {
   if (ca) { writeFileSync(caFile, readFileSync(ca)); chmodSync(caFile, 0o600) }
   const tokenFile = opts['model-api-token-file'] ?? environment.SISLEXA_MODEL_API_TOKEN_FILE
   const fromFile = tokenFile ? readModelApiTokenFile(tokenFile) : {}
-  const token = fromFile.token ?? opts['model-api-token'] ?? environment.SISLEXA_MODEL_API_TOKEN ?? ''
-  const url = opts['model-api-url'] ?? environment.SISLEXA_MODEL_API_URL ?? fromFile.url ?? (token ? DEFAULT_MODEL_API_URL : '')
-  if (!token && !url) return false
-  if (!token) throw Error('Model API needs a token: --model-api-token-file FILE or SISLEXA_MODEL_API_TOKEN')
+  const saved = existsSync(join(state, '.env')) ? load(state) : {}
+  const savedApi = saved.PUBLIC_CHAT_MODEL_API === 'true'
+  const suppliedToken = fromFile.token ?? opts['model-api-token'] ?? environment.SISLEXA_MODEL_API_TOKEN
+  const token = suppliedToken ?? (savedApi ? saved.PUBLIC_RUNNER_TOKEN : '') ?? ''
+  const url = opts['model-api-url'] ?? environment.SISLEXA_MODEL_API_URL ?? fromFile.url ?? (savedApi && suppliedToken === undefined ? saved.PUBLIC_RUNNER_URL : undefined) ?? (token ? DEFAULT_MODEL_API_URL : '')
+  if (!token?.trim()) {
+    if (!url && !savedApi && !opts['require-model-api']) return false
+    throw Error('Model API needs a token. Copy SISLEXA_MODEL_API_TOKEN (or SISLEXA_TOKEN) and SISLEXA_CORE_URL into the project .env, or run npm run minimal:dev -- --model-api-token-file <path-to-.env>. Obtain a full-access API token in Core: Account → Spaces → API tokens.')
+  }
   const parsed = new URL(url)
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash) throw Error('Model API URL must be an HTTP(S) URL without query')
   const trusted = readFileSync(caFile, 'utf8').trim() ? '/run/public/model-api-ca.crt' : ''
@@ -504,7 +510,38 @@ function dockerDown(opts) {
 
 /** Runs the same services from working copies; SQLite replaces Postgres. */
 const devPidFile = state => join(state, 'dev.pid')
-const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+const alive = pid => { if (!Number.isSafeInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true } catch { return false } }
+/** Fail before changing state or starting services, even when another checkout owns the ports. */
+export async function assertDevAvailable(state, ports = DEV_PORTS) {
+  const pidFile = devPidFile(state)
+  if (existsSync(pidFile) && alive(Number(readFileSync(pidFile, 'utf8')))) {
+    throw Error('Dev build is already running; use npm run minimal:stop (with the same --state)')
+  }
+  for (const [service, port] of Object.entries(ports)) {
+    // Vite may resolve localhost to IPv6 while the backend services bind IPv4.
+    for (const host of ['127.0.0.1', '::1']) await new Promise((resolve, reject) => {
+      const probe = createServer()
+      probe.once('error', error => {
+        if (host === '::1' && ['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)) return resolve()
+        reject(Error(`Dev port ${port} (${service}, ${host}) is unavailable: ${error.code}. Stop the existing stand with npm run minimal:stop or free this port.`))
+      })
+      probe.listen({ port, host, exclusive: true }, () => probe.close(resolve))
+    })
+  }
+}
+/** Both terminal and detached supervisors own the same exclusive PID file. */
+export function claimDevPid(state) {
+  mkdirSync(state, { recursive: true })
+  const file = devPidFile(state)
+  if (existsSync(file)) {
+    if (alive(Number(readFileSync(file, 'utf8')))) throw Error('Dev build is already running; use npm run minimal:stop')
+    rmSync(file, { force: true })
+  }
+  writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 })
+  return () => {
+    if (existsSync(file) && readFileSync(file, 'utf8') === String(process.pid)) rmSync(file, { force: true })
+  }
+}
 /** Background dev mode: the supervisor runs in its own session, so closing the terminal does not stop it. */
 async function devDetached(opts) {
   const state = resolve(opts.state ?? defaultState('dev'))
@@ -515,7 +552,7 @@ async function devDetached(opts) {
   const out = openSync(join(state, 'dev-supervisor.log'), 'a')
   const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...args], { detached: true, stdio: ['ignore', out, out], env: process.env, windowsHide: true })
   child.unref()
-  writeFileSync(pidFile, String(child.pid))
+  // The child claims dev.pid itself, identically to a terminal launch.
   const env = existsSync(join(state, '.env')) ? load(state) : null
   const url = env?.PUBLIC_URL ?? `http://localhost:${DEV_PORTS.ui}`
   for (let i = 0; i < 180 && alive(child.pid); i++) {
@@ -534,8 +571,19 @@ function devStop(opts) {
 }
 
 async function dev(opts) {
-  if (opts.detach) return devDetached(opts)
   const state = resolve(opts.state ?? defaultState('dev'))
+  await assertDevAvailable(state)
+  if (opts.detach) return devDetached(opts)
+  const releasePid = claimDevPid(state)
+  const children = []
+  const stop = () => { for (const child of children) killTree(child.pid); releasePid() }
+  process.once('exit', stop)
+  process.once('SIGINT', () => process.exit(0))
+  process.once('SIGTERM', () => process.exit(0))
+  try { await startDev(opts, state, children, stop) } catch (error) { stop(); throw error }
+}
+
+async function startDev(opts, state, children, stop) {
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
   applyModelApi(state, opts)
   const env = load(state)
@@ -607,19 +655,16 @@ async function dev(opts) {
     const built = spawnSync('npx', ['vite', 'build'], { cwd: join(dirs.storage, 'apps/web'), stdio: 'inherit', shell: WINDOWS, windowsHide: true })
     if (built.status !== 0) throw Error('Storage web build failed')
   }
-  const children = []
   // Each service runs in its own process group, so npm and the servers it starts stop together.
-  const stop = () => { for (const child of children) killTree(child.pid) }
-  process.on('SIGINT', () => { stop(); process.exit(0) })
-  process.on('SIGTERM', () => { stop(); process.exit(0) })
   for (const service of services) {
     const log = join(logs, service.name + '.log')
     const child = spawn(service.cmd[0], service.cmd.slice(1), { cwd: service.cwd, env: { ...process.env, ...service.env }, stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, shell: shellFor(service.cmd[0]), windowsHide: true })
-    const sink = (await import('node:fs')).createWriteStream(log, { flags: 'a' })
+    const sink = createWriteStream(log, { flags: 'a' })
     child.stdout.pipe(sink); child.stderr.pipe(sink)
-    child.on('exit', code => console.log(`[public:dev] ${service.name} exited with ${code}; log ${log}`))
+    child.on('error', () => { console.error(`[public:dev] ${service.name} failed to spawn; log ${log}`); process.exit(1) })
+    child.on('exit', code => { console.error(`[public:dev] ${service.name} exited with ${code}; log ${log}`); process.exit(code || 1) })
     children.push(child)
-    const health = { core: `http://127.0.0.1:${p.core}/api/health`, identity: `http://127.0.0.1:${p.identity}/v1/health` }[service.name]
+    const health = { core: `http://127.0.0.1:${p.core}/healthz`, identity: `http://127.0.0.1:${p.identity}/v1/health` }[service.name]
     if (health) {
       // A service that exits during start-up fails the start at once, with the end of its log.
       const exited = new Promise((_, reject) => child.once('exit', code => setTimeout(() => reject(Error(

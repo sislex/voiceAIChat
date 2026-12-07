@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { COMPONENTS, installedFromLock, main, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
+import { COMPONENTS, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
 import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
 
@@ -48,9 +48,9 @@ test('dev clones every component the public dev build runs from', () => {
   for (const url of Object.values(COMPONENTS)) assert.match(url, /^https:\/\/github\.com\/sislex\/[a-z-]+\.git$/)
 })
 
-test('unknown modes print usage instead of running anything', () => {
-  assert.equal(main(['deploy']), 2)
-  assert.equal(main([]), 2)
+test('unknown modes print usage instead of running anything', async () => {
+  assert.equal(await main(['deploy']), 2)
+  assert.equal(await main([]), 2)
 })
 
 test('dev puts a working copy on origin/dev and refuses to drop local changes of another branch', () => {
@@ -90,6 +90,19 @@ test('node_modules from another branch or an older lock file is reinstalled', ()
     writeFileSync(join(dir, 'package-lock.json'), '{"v":3}')
     assert.equal(installedFromLock(dir), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('minimal preserves saved API credentials and otherwise uses the project .env', t => {
+  const project = mkdtempSync(join(tmpdir(), 'minimal-api-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const state = join(project, '.public', 'dev')
+  mkdirSync(state, { recursive: true })
+  writeFileSync(join(project, '.env'), 'SISLEXA_MODEL_API_TOKEN=project-token\nSISLEXA_CORE_URL=https://core.example\n')
+  const args = ['--workspace', project]
+  assert.deepEqual(withModelApi(args, 'dev', {}, project).slice(-3), ['--model-api-token-file', join(project, '.env'), '--require-model-api'])
+  writeFileSync(join(state, '.env'), 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved-token\n')
+  assert.equal(withModelApi(args, 'dev', {}, project).includes('--model-api-token-file'), false)
+  assert.equal(withModelApi(args, 'dev', { SISLEXA_MODEL_API_TOKEN: 'override' }, project).includes('--model-api-token-file'), false)
 })
 
 test('models default to the thin client token of the workspace unless model API options are given', () => {

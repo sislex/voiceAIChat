@@ -1,11 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { applyModelApi, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, testUsersScript } from './public-build.mjs'
+import { assertDevAvailable, applyModelApi, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, testUsersScript } from './public-build.mjs'
 
 test('the daily limit script writes and then replaces Billing\'s saved policy', () => {
   const dir = mkdtempSync(join(tmpdir(), 'public-limit-'))
@@ -93,6 +96,82 @@ test('the model API takes the token and Core URL from a thin client .env instead
     assert.match(readFileSync(join(state, '.env'), 'utf8'), new RegExp(`PUBLIC_RUNNER_URL=${DEFAULT_MODEL_API_URL.replace(/[.]/g, '\\.')}`))
     assert.equal(applyModelApi(mkdtempSync(join(state, 'none-')), {}, {}), false)
   } finally { rmSync(state, { recursive: true, force: true }) }
+})
+
+test('API state survives a missing source token and missing credentials fail closed', t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-api-state-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const file = join(state, '.env')
+  const saved = 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved\nPUBLIC_RUNNER_URL=https://core.example/api/model-runner\n'
+  writeFileSync(file, saved)
+  writeFileSync(join(state, 'model-api-ca.crt'), 'saved CA')
+  assert.equal(applyModelApi(state, { 'require-model-api': 'true' }, {}), true)
+  assert.match(readFileSync(file, 'utf8'), /PUBLIC_CHAT_MODEL_API=true/)
+  assert.match(readFileSync(file, 'utf8'), /PUBLIC_RUNNER_TOKEN=saved/)
+  assert.match(readFileSync(file, 'utf8'), /core.example/)
+  assert.equal(readFileSync(join(state, 'model-api-ca.crt'), 'utf8'), 'saved CA')
+  for (const settings of ['PUBLIC_CHAT_MODEL_API=true\n', 'PUBLIC_RUNNER_TOKEN=ordinary-runner\n']) {
+    writeFileSync(file, settings)
+    assert.throws(() => applyModelApi(state, { 'require-model-api': 'true' }, {}), /project .env/)
+    assert.equal(readFileSync(file, 'utf8'), settings)
+  }
+  writeFileSync(file, saved)
+  assert.throws(() => applyModelApi(state, { 'model-api-token': '' }, {}), /needs a token/)
+  assert.equal(readFileSync(file, 'utf8'), saved)
+})
+
+test('occupied ports and a live supervisor refuse start before state changes', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-ports-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const server = createServer().listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const port = server.address().port
+  try { await assert.rejects(assertDevAvailable(state, { core: port }), new RegExp(`port ${port}.*core.*EADDRINUSE`)) }
+  finally { await new Promise(resolve => server.close(resolve)) }
+  await assertDevAvailable(state, { core: port })
+  writeFileSync(join(state, 'dev.pid'), String(process.pid))
+  await assert.rejects(assertDevAvailable(state, {}), /already running/)
+})
+
+test('an IPv6-only localhost listener also refuses a new stand', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-ipv6-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const server = createServer().listen({ port: 0, host: '::1', ipv6Only: true })
+  try { await once(server, 'listening') } catch (error) {
+    if (['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)) { t.skip('IPv6 unavailable'); return }
+    throw error
+  }
+  try { await assert.rejects(assertDevAvailable(state, { ui: server.address().port }), /ui, ::1.*EADDRINUSE/) }
+  finally { await new Promise(resolve => server.close(resolve)) }
+})
+
+test('dev-stop stops a terminal supervisor and its child and grandchild', { timeout: 15000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-stop-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const moduleUrl = new URL('./public-build.mjs', import.meta.url).href
+  const leaf = "setInterval(() => {}, 1000)"
+  const branch = `const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['-e', ${JSON.stringify(leaf)}], { stdio: 'ignore' }); process.send({ pid: process.pid, leaf: child.pid }); setInterval(() => {}, 1000)`
+  const script = `import { spawn } from 'node:child_process';
+    import { claimDevPid, killTree } from ${JSON.stringify(moduleUrl)};
+    const release = claimDevPid(${JSON.stringify(state)});
+    const child = spawn(process.execPath, ['-e', ${JSON.stringify(branch)}], { detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    process.once('exit', () => { killTree(child.pid); release() });
+    process.once('SIGTERM', () => process.exit(0));
+    child.once('message', data => process.send(data));
+    setInterval(() => {}, 1000)`
+  const supervisor = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
+  const { killTree } = await import('./public-build.mjs')
+  t.after(() => killTree(supervisor.pid))
+  const [pids] = await once(supervisor, 'message')
+  t.after(() => { killTree(pids.pid); killTree(pids.leaf) })
+  assert.equal(Number(readFileSync(join(state, 'dev.pid'), 'utf8')), supervisor.pid)
+  const exited = once(supervisor, 'exit')
+  execFileSync(process.execPath, [fileURLToPath(new URL('./public-build.mjs', import.meta.url)), 'dev-stop', '--state', state])
+  await exited
+  const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+  for (let i = 0; i < 100 && (alive(pids.pid) || alive(pids.leaf)); i++) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(alive(pids.pid), false)
+  assert.equal(alive(pids.leaf), false)
 })
 
 test('the test users script ensures admin and user through the Identity store and resets their access', () => {

@@ -33,10 +33,13 @@ Keep the file outside the repository. For a Core with a private certificate (pro
 internal CA) also have its root certificate file (for example `~/sislexa-dev/env/prod-caddy-root.crt`).
 Usage is charged to the token's user on production.
 
-**Default (no options):** when `~/sislexa-dev/sislexa-core-ui/apps/thin-client/server/.env` (the
-thin client of the workspace) exists, `minimal:dev` and `minimal:prod` use its token, and
-`~/sislexa-dev/env/prod-caddy-root.crt` as the Core certificate when present. So with a configured
-thin client both modes work through the token without extra options; the options below override it.
+**Default (no options):** `minimal:dev` and `minimal:prod` preserve the saved API mode,
+token, URL and certificate in `.public/<dev|docker>`. Otherwise they read the project root `.env`
+(`SISLEXA_MODEL_API_TOKEN` or `SISLEXA_TOKEN`, plus `SISLEXA_CORE_URL`), then fall back to
+`<workspace>/sislexa-core-ui/apps/thin-client/server/.env` and `<workspace>/env/prod-caddy-root.crt`.
+The default workspace is `$SISLEXA_HOME/dev` (`~/.sislexa/dev`); an existing `~/sislexa-dev`
+is supported. Explicit `--model-api-*` options or `SISLEXA_MODEL_API_*` environment variables
+override the saved settings. Without an API token minimal stops with setup instructions.
 
 ### 3. Start
 
@@ -60,13 +63,17 @@ Dev always runs from the `dev` branch: before the start this repository and ever
 another worktree is replaced by a detached `origin/dev`), and dependencies are reinstalled (`npm ci`)
 whenever `package-lock.json` differs from the last install by `minimal` — also for `node_modules` left
 from another branch. A service that exits during start-up stops the start and prints its log tail. Uncommitted changes on another branch stop the start — commit or stash them;
-`--keep-branches` runs whatever is checked out. Docker uses the published releases (`--from-dev`
-builds the dev branches instead).
+`npm run minimal:dev -- --keep-branches` runs whatever is checked out. The `--` separator is
+required: `npm run minimal:dev --keep-branches` lets npm consume the flag, so the script may still
+switch branches. Docker uses the published releases (`--from-dev` builds the dev branches instead).
 
 The first run installs Core dependencies; dev also clones the Identity, Billing, Storage and Core UI
 working copies from their `dev` branches into `~/sislexa-dev` (`--workspace DIR` changes it) and
 installs them, which takes several minutes. Dev runs in the foreground (Ctrl+C stops it); add
-`--detach` to keep it in the background.
+`--detach` to keep it in the background. Both modes register `.public/dev/dev.pid` (or `--state DIR/dev.pid`)
+and `minimal:stop` stops the supervisor and its service trees, including Windows watchers.
+Startup checks all six dev ports before changing state or starting services. A busy port refuses
+the new launch; stop the existing stand first. Use the same `--state DIR` for start and stop.
 
 The token settings are saved into `.public/<dev|docker>/.env` (mode 600), so later starts need
 only `npm run minimal:dev` or `npm run minimal:prod`. Pass the options again after the token changes.
@@ -102,7 +109,7 @@ To update dev, start it again (it pulls `origin/dev` itself); to update Docker, 
   `npm run minimal:prod -- --from-dev`). Option details: `--model-api-url` overrides the address taken
   from `SISLEXA_CORE_URL` (default `https://89.125.68.35/api/model-runner`); environment alternatives
   are `SISLEXA_MODEL_API_TOKEN(_FILE)`, `SISLEXA_MODEL_API_URL` and `SISLEXA_MODEL_API_CA`; without a
-  token the configured LLM runner is used.
+  token minimal refuses to start. Direct `public:dev`/`public:docker` still support ordinary runners.
 
 ## Services
 

@@ -13,11 +13,11 @@
 // Dev always runs from the `dev` branch: this repository and every component working copy are
 // switched to `dev` and fast-forwarded to origin/dev before the start. Dependencies are (re)installed
 // whenever package-lock.json differs from the one of the last install by this script. A copy with uncommitted changes outside `dev` stops the start;
-// `--keep-branches` skips the switch and runs whatever is checked out.
+// `npm run minimal:dev -- --keep-branches` skips the switch and runs whatever is checked out.
 //
-// Models go through production Core with the thin client's full-access token by default: when no
-// --model-api-* option or SISLEXA_MODEL_API_* variable is given, the token comes from
-// <workspace>/sislexa-core-ui/apps/thin-client/server/.env and the private Core certificate from
+// Models require a production Core API token. Explicit --model-api-* options and environment
+// variables override saved state; otherwise preserve the saved API token or read the project .env,
+// falling back to <workspace>/sislexa-core-ui/apps/thin-client/server/.env and
 // <workspace>/env/prod-caddy-root.crt (when those files exist).
 //
 // Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { devWorkspace } from './sislexa-paths.mjs'
+import { assertDevAvailable, parseEnv } from './public-build.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -66,7 +67,7 @@ export function syncToDev(dir, run = git) {
     if (dirty) { console.warn(`[minimal] ${dir}: uncommitted changes on dev, not updated`); return null }
     return run(dir, ['merge', '--ff-only', '--quiet', 'origin/dev']).ok ? null : 'local dev diverged from origin/dev'
   }
-  if (dirty) return `uncommitted changes on ${branch || 'a detached HEAD'}; commit or stash them, or pass --keep-branches`
+  if (dirty) return `uncommitted changes on ${branch || 'a detached HEAD'}; commit or stash them, or run npm run minimal:dev -- --keep-branches`
   // A dev branch checked out in another worktree cannot be checked out here: use a detached origin/dev.
   if (run(dir, ['checkout', '--quiet', 'dev']).ok) return run(dir, ['merge', '--ff-only', '--quiet', 'origin/dev']).ok ? null : 'local dev diverged from origin/dev'
   return run(dir, ['checkout', '--quiet', '--detach', 'origin/dev']).ok ? null : 'git checkout origin/dev failed'
@@ -119,24 +120,35 @@ export function modelApiDefaults(args, root, environment = process.env, exists =
 }
 /** Local stands always get the test users admin/123 and user/123 (--test-users-password changes it). */
 const withTestUsers = args => args.includes('--test-users') ? args : [...args, '--test-users']
-function withModelApi(args) {
-  const root = workspaceOf(args)
-  const extra = modelApiDefaults(args, root)
-  if (extra.length) console.log(`[minimal] models through the thin client token: ${extra[1]}`)
-  else if (!args.some(arg => arg.startsWith('--model-api-'))) console.log('[minimal] no thin client token found; models use the configured runner (see deploy/public/README.md)')
-  return [...args, '--workspace', root, ...extra]
+export function withModelApi(args, mode, environment = process.env, project = repository) {
+  const root = workspaceOf(args, homedir(), environment)
+  const stateFile = join(stateOf(args, mode, project), '.env')
+  const saved = existsSync(stateFile) ? parseEnv(readFileSync(stateFile, 'utf8')) : {}
+  const projectFile = join(project, '.env')
+  const projectEnv = existsSync(projectFile) ? parseEnv(readFileSync(projectFile, 'utf8')) : {}
+  const explicit = args.some(arg => arg.startsWith('--model-api-')) || Object.keys(environment).some(key => key.startsWith('SISLEXA_MODEL_API_'))
+  const extra = explicit || (saved.PUBLIC_CHAT_MODEL_API === 'true' && saved.PUBLIC_RUNNER_TOKEN?.trim()) ? []
+    : (projectEnv.SISLEXA_MODEL_API_TOKEN || projectEnv.SISLEXA_TOKEN)
+      ? ['--model-api-token-file', projectFile]
+      : modelApiDefaults(args, root, environment)
+  return [...args, '--workspace', root, ...extra, '--require-model-api']
+}
+function stateOf(args, mode, project = repository) {
+  const index = args.indexOf('--state')
+  return resolve(index >= 0 ? args[index + 1] : join(project, '.public', mode === 'prod' ? 'docker' : 'dev'))
 }
 function build(command, args) {
   const result = spawnSync(process.execPath, ['--import', 'tsx', join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })
   return result.status ?? 1
 }
 
-export function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2)) {
   const [mode, ...args] = argv
   if (!['dev', 'prod', 'stop'].includes(mode)) {
     console.error('Usage: node scripts/minimal.mjs dev|prod|stop [public-build options]')
     return 2
   }
+  if (mode === 'dev') await assertDevAvailable(stateOf(args, mode))
   need('git', ['--version'], 'Git is required (https://git-scm.com)')
   const toDev = mode === 'dev' && !args.includes('--keep-branches')
   const forwarded = args.filter(arg => arg !== '--keep-branches')
@@ -144,15 +156,15 @@ export function main(argv = process.argv.slice(2)) {
   install(repository)
   if (mode === 'dev') {
     prepareWorkspace(workspaceOf(forwarded), toDev)
-    return build('dev', withTestUsers(withModelApi(forwarded)))
+    return build('dev', withTestUsers(withModelApi(forwarded, mode)))
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
-    return build('docker', withTestUsers(withModelApi(args)))
+    return build('docker', withTestUsers(withModelApi(args, mode)))
   }
   const dev = build('dev-stop', args)
   const docker = sh('docker', ['info'], repository, { quiet: true }) ? build('docker-stop', args) : 0
   return dev || docker
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main()
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().then(code => { process.exitCode = code }).catch(error => { console.error(`minimal: ${error.message}`); process.exitCode = 1 })

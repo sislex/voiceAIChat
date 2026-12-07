@@ -19,6 +19,7 @@ export interface ChatAccountingOptions {
   /** The user has no unsettled operation left (a held public chat queue may continue). */
   onUserSettled?: (userId: string) => void
   now?: () => number
+  logAdmissionFailure?: (entry: { reason: string; status: number }) => void
 }
 export interface AccountingTurn {
   modelApi?: boolean
@@ -129,6 +130,7 @@ export class ChatAccounting {
             throw Error('billing_principal_mismatch')
           }
           if (!authorization || !principal) {
+            this.opts.logAdmissionFailure?.({ reason: 'user_session_required', status: 401 })
             turn.onAdmissionError?.(401, 'user_session_required')
             error('Для запуска очереди нужно восстановить исходную сессию входа. Откройте чат в ней или отправьте запрос заново.'); return
           }
@@ -174,6 +176,12 @@ export class ChatAccounting {
           turn.onDispatch?.(job.id)
           inner = client.send({ ...request, accounting: this.context(job) }, forwarded)
         } catch (failure) {
+          // Never log arbitrary error messages, request bodies, credentials or URLs.
+          const candidate = failure instanceof Error ? failure.message : ''
+          const knownReasons = ['accounting_runner_required', 'accounting_stopping', 'billing_principal_mismatch', 'billing_claim_not_acquired',
+            'billing_unavailable', 'user_session_required', 'delegation_denied', 'component_access_denied', ...Object.keys(messages)]
+          const reason = knownReasons.includes(candidate) ? candidate : 'accounting_unavailable'
+          this.opts.logAdmissionFailure?.({ reason, status: failure instanceof AdmissionError ? failure.status : 503 })
           turn.onAdmissionError?.(failure instanceof AdmissionError ? failure.status : 503,
             failure instanceof AdmissionError ? failure.reason : 'accounting_unavailable')
           if (job && job.state === 'admitting' && failure instanceof AdmissionError && failure.status >= 400 && failure.status < 500) {
