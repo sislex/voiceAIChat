@@ -1,7 +1,7 @@
 ---
 title: Интерактивная подготовка задачи и Development Brief
 updated: 2026-12-07
-checked: 197b55cf5
+checked: bfedf6512
 
 areas:
   - packages/shared/src/qa.ts

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: f4ac63396
+checked: bfedf6512
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -9,6 +9,7 @@ areas:
   - package-lock.json
   - apps/server/vitest.config.ts
   - apps/server/src/server.test.ts
+  - e2e/settings.e2e.test.ts
   - apps/server/src/playwrightReaderBridge
   - packages/shared/vitest.config.ts
   - Dockerfile
@@ -58,6 +59,15 @@ conversation ownership, previous-binding validation and binding changes.
 authorized window intent to Reader. These Core checks do not replace the paired
 Make/Reader tests or local acceptance with an actual browser-runner restart.
 See [window recovery](features/make-browser.md#stand-window-recovery).
+
+## Minimal stand regression checks
+
+`node --test scripts/minimal.test.mjs scripts/public-build.test.mjs` covers saved API
+credentials, project `.env` selection, missing-token refusal, occupied IPv4/IPv6 ports,
+foreground PID registration and stopping a supervisor with child and grandchild processes.
+`apps/server/src/billing/chatAccounting.test.ts` checks admission reason logging and exclusion
+of private prompts, credentials and arbitrary exception text. Native Windows process/port
+smoke checks do not establish that the complete multi-service stand is ready.
 
 ## Stand model API regression checks
 
@@ -333,8 +343,9 @@ loopback STT/TTS fixture that returns 503 for the diagnostic and progress
 scenarios; the real Core capability response must still report `configured:
 true`. Both STT and TTS now probe endpoint health, so the fixture's 503 response
 produces the retryable runner-outage diagnostic with `configured: true,
-available: false`. Its elevated `VC_MIN_MEM_TTS` is no longer the primary
-TTS diagnostic while the endpoint is offline.
+available: false`. The fixture no longer raises `VC_MIN_MEM_TTS`: it asserts
+`code: runner_unavailable`, `retryable: true` and `reason: Озвучка пока недоступна`
+for TTS, then checks disabled controls and unchanged settings.
 Its chat-only scenario restarts Core with both voice endpoints absent and verifies
 that the published UI hides automatic and manual onboarding, including the absent
 TTS settings deep link, while preserving `onboarded: false`, saved progress and

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: f4ac63396
+checked: bfedf6512
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -90,6 +90,11 @@ tools if tool transit is unavailable or `chatTextOnly` is enabled. Available tra
 with text-only disabled retains the consumer's own workspace tools. The upstream
 Core remains responsible for admission and settlement.
 See [consumer configuration](llm.md#local-stand-consumer-mode).
+
+For locally initialized ChatAccounting, `buildServer` supplies `logAdmissionFailure`,
+which emits warning event `chat_accounting_admission_failed` with status and a safe
+reason code. See [accounting diagnostics](data-auth.md#model-api-stand-billing);
+this wiring does not alter admission, settlement or the model API bypass.
 
 ## Model API registration
 

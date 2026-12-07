@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-08
-checked: 8c9e45aa6
+updated: 2026-12-07
+checked: bfedf6512
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -185,6 +185,12 @@ initialization, including its local accounting store and reconciliation timer.
 Admission and settlement belong to the upstream Core and token owner. This flag
 is set by the portable stand launcher; ordinary provider Core accounting remains
 unchanged. Disabling `VC_CHAT_REQUIRE_BILLING` alone does not skip local accounting.
+
+When local accounting is active, `ChatAccounting.logAdmissionFailure` reports a status and
+allowlisted reason code to Core's warning log (`event: chat_accounting_admission_failed`).
+This includes `accounting_runner_required`, known Billing denials and missing user sessions.
+Unrecognized failures become `accounting_unavailable`; arbitrary exception text, prompts,
+URLs and credentials are not logged. The public user-facing refusal messages remain unchanged.
 
 ## Model API authority and spend
 

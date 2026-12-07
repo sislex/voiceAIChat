@@ -1,11 +1,15 @@
 ---
 updated: 2026-12-07
-checked: 197b55cf5
+checked: bfedf6512
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
 areas:
   - apps/server/src/github/service.ts
+  - scripts/minimal.mjs
+  - scripts/minimal.test.mjs
+  - scripts/public-build.mjs
+  - scripts/public-build.test.mjs
   - scripts/stand.mjs
   - scripts/stand.test.mjs
   - scripts/dev-stand-local.mjs
@@ -4054,7 +4058,16 @@ into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (c
 `public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). `minimal:dev` always runs from the `dev`
 branch: `syncToDev` switches this repository and each component copy to `dev` (or a detached
 `origin/dev` when `dev` is checked out in another worktree), fast-forwards it, reinstalls on a lock
-change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. Without `--model-api-*` options or `SISLEXA_MODEL_API_*` variables, `minimal` passes the workspace thin client `.env` (`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`) and `<workspace>/env/prod-caddy-root.crt` as model API defaults. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
+change and stops on uncommitted changes outside `dev`. Use `npm run minimal:dev -- --keep-branches`
+to skip synchronization; without the `--` separator npm may consume the flag.
+Explicit `--model-api-*` options or `SISLEXA_MODEL_API_*` environment variables take precedence.
+Otherwise `minimal` preserves saved API mode with a nonempty token in the state `.env`, then
+looks for `SISLEXA_MODEL_API_TOKEN` or `SISLEXA_TOKEN` in the project root `.env` (with
+`SISLEXA_CORE_URL`), and finally falls back to the workspace thin client `.env`
+(`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`) and `<workspace>/env/prod-caddy-root.crt`.
+Both minimal modes pass `--require-model-api`: missing credentials stop startup with token setup
+instructions instead of silently selecting an ordinary runner. `applyModelApi` reuses the saved
+API token and URL when no replacement token is supplied, retaining the saved certificate. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
 full-access token instead of an LLM runner: `--model-api-token-file` (bare token or a thin client `.env`
 with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
 `PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and
@@ -4095,7 +4108,13 @@ Test stand variants: `public:docker -- --from-dev --build` builds the Core UI bu
 bundle through `VC_WEB_DIR`); the choice is stored in `<state>/from-dev.json` and kept by later runs
 until `--pinned`. `public:dev -- --detach` starts the dev supervisor in its own session (pid in
 `<state>/dev.pid`, log `dev-supervisor.log`) and `public:dev:stop` stops it with all service process
-groups; a foreground `public:dev` dies with its terminal.
+groups. Foreground starts also claim `<state>/dev.pid`, so `minimal:stop` can stop either mode;
+start and stop must use the same `--state`. The supervisor cleans up its own PID and service
+process groups on exit, startup failure or a child failure. Windows uses `taskkill /T /F` for
+nested npm/tsx/Vite/esbuild processes. Before preparing minimal dev sources or starting public
+dev services, `assertDevAvailable` rejects a live supervisor or any occupied `DEV_PORTS` port
+on `127.0.0.1` and `::1` (unavailable IPv6 is tolerated). Port conflicts identify the service,
+port and address and leave the existing stand running. Core startup probes `/healthz`.
 
 Facts this build depends on:
 - Identity signs the sessions Core verifies, so Core's `session.secret` must equal Identity's
