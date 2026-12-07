@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-07 | ✓ |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-07 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-07 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-08 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-07 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-07 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-07 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1673. Последние:
+Всего записей: 1674. Последние:
 
 - [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — windows-acl-check-reuse
+- [2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md](log/2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md) — remote-speech-memory-check
 - [2026-12-07-mac-speech-runner-availability.md](log/2026-12-07-mac-speech-runner-availability.md) — speech-runner-availability
 - [2026-12-07-mac-sislexa-home.md](log/2026-12-07-mac-sislexa-home.md) — sislexa-home
 - [2026-12-07-mac-sislexa-home-paths-kb.md](log/2026-12-07-mac-sislexa-home-paths-kb.md) — sislexa-home-paths-kb
@@ -76,7 +77,6 @@
 - [2026-12-07-mac-sisl-907-sislexa-home.md](log/2026-12-07-mac-sisl-907-sislexa-home.md) — sisl-907-sislexa-home
 - [2026-12-07-mac-release-train-docker-config.md](log/2026-12-07-mac-release-train-docker-config.md) — release-train-docker-config
 - [2026-12-07-mac-release-train-docker-config-kb.md](log/2026-12-07-mac-release-train-docker-config-kb.md) — release-train-docker-config-kb
-- [2026-12-07-mac-release-train-a902829f-bf99-49f8-a5ae-9256678e46db.md](log/2026-12-07-mac-release-train-a902829f-bf99-49f8-a5ae-9256678e46db.md) — release-train-a902829f-bf99-49f8-a5ae-9256678e46db
 
 ## Исторические планы
 

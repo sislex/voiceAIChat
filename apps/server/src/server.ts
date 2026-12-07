@@ -179,7 +179,7 @@ import type { TtsClient } from './tts/client/types.js'
 import type { TtsVoiceCatalog } from '@voicechat/shared'
 import { registerAnthropicGateway } from './anthropic/gateway.js'
 import { detectResources } from './system/resources.js'
-import { computeCapabilities } from './system/capabilities.js'
+import { computeCapabilities, speechMemOverrides } from './system/capabilities.js'
 import type { SystemCapabilities } from '@voicechat/shared'
 import { ModuleKnowledgeBaseService, gitStoreCredentials, readKbSources, type KbCredentials } from './kb/sources.js'
 import { registerKbRoutes, registerKbResearchRoutes } from './kb/routes.js'
@@ -1438,7 +1438,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const resources = detectResources()
   const capabilities = async (): Promise<SystemCapabilities> => {
     const whisperModel = await machineWhisperModel()
-    const value = computeCapabilities(resources, whisperModel, undefined, { stt: opts.config.minMemSttBytes, tts: opts.config.minMemTtsBytes })
+    const value = computeCapabilities(resources, whisperModel, undefined,
+      speechMemOverrides({ stt: opts.config.minMemSttBytes, tts: opts.config.minMemTtsBytes }, { stt: Boolean(sttClient), tts: ttsConfigured }))
     if (!sttRunnerHealthy) value.stt = { available: false, reason: 'Распознавание речи пока недоступно', code: 'runner_unavailable', retryable: true }
     else if (sttClient && !runnerModels.some((item) => item.model === whisperModel && item.present)) value.stt = { available: false, reason: 'Модель распознавания речи не установлена', code: 'model_unavailable', retryable: false }
     if (!opts.ttsClient && (!opts.config.ttsRunnerUrl || !opts.config.ttsRunnerToken)) {

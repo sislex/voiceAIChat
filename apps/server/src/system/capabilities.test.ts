@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computeCapabilities, DEFAULT_MEM_THRESHOLDS } from './capabilities.js'
+import { computeCapabilities, DEFAULT_MEM_THRESHOLDS, speechMemOverrides } from './capabilities.js'
 import type { SystemResources } from './resources.js'
 
 const GB = 1024 * 1024 * 1024
@@ -47,5 +47,17 @@ describe('computeCapabilities', () => {
   it('граница: лимит ровно равен порогу → доступно (>=)', () => {
     const c = computeCapabilities(res(DEFAULT_MEM_THRESHOLDS.tts), 'small', DEFAULT_MEM_THRESHOLDS, {})
     expect(c.tts.available).toBe(true)
+  })
+})
+
+describe('speechMemOverrides', () => {
+  it('drops the local memory threshold for services served by a remote runner', () => {
+    const c = computeCapabilities(res(1 * GB), 'large-v3-turbo', undefined, speechMemOverrides({}, { stt: true, tts: true }))
+    expect(c.stt.available).toBe(true)
+    expect(c.tts.available).toBe(true)
+  })
+  it('keeps the threshold for a local engine and an explicit override for a remote one', () => {
+    expect(computeCapabilities(res(1 * GB), 'large-v3-turbo', undefined, speechMemOverrides({}, { stt: false, tts: true })).stt.available).toBe(false)
+    expect(speechMemOverrides({ stt: 4 * GB }, { stt: true, tts: false })).toEqual({ stt: 4 * GB, tts: undefined })
   })
 })
