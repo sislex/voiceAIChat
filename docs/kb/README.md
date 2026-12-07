@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-07 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8c84e536 chore(ui): pin Core UI 1.5.76 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-07 | ✓ |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8c84e536 chore(ui): pin Core UI 1.5.76 |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-07 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-07 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-07 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-07 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8c84e536 chore(ui): pin Core UI 1.5.76 |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1675. Последние:
+Всего записей: 1676. Последние:
 
 - [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — windows-acl-check-reuse
 - [2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md](log/2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md) — remote-speech-memory-check
