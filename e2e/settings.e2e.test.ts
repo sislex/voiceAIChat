@@ -39,8 +39,8 @@ async function startServer(): Promise<ChildProcess> {
     env: {
       ...process.env, PORT: '0', HOST: '127.0.0.1', VC_DATA_DIR: dataDir,
       VC_WEB_DIR: WEB_DIST, VC_ADMIN_PASSWORD: PASSWORD,
-      // STT reports the fixture outage. TTS availability uses resource thresholds,
-      // so exceed host memory to exercise its real configured-but-blocked contract.
+      // Both runners report the fixture outage. Keep the TTS memory threshold
+      // exceeded to verify that the runner-outage diagnostic takes precedence.
       VC_STT_RUNNER_URL: voiceConfigured ? voiceFixtureUrl : '',
       VC_STT_RUNNER_TOKEN: voiceConfigured ? 'settings-voice-fixture' : '',
       VC_TTS_RUNNER_URL: voiceConfigured ? voiceFixtureUrl : '',
@@ -304,8 +304,10 @@ describe('Настройки E2E: релиз не сбрасывает выбо�
       const capabilities = await (await response).json()
       expect(await (await settingsResponse).json()).toMatchObject({ theme: before.theme, onboarded: true })
       expect(capabilities.stt).toMatchObject({ configured: true, available: false })
-      expect(capabilities.tts).toMatchObject({ configured: true, available: false })
-      expect(capabilities.tts.reason).toContain('Недостаточно памяти')
+      expect(capabilities.tts).toMatchObject({
+        configured: true, available: false,
+        reason: 'Озвучка пока недоступна', code: 'runner_unavailable', retryable: true
+      })
       await expect.poll(() => screen.locator('html').getAttribute('data-theme')).toBe(before.theme)
       await screen.getByRole('button', { name: 'Озвучка', exact: true, pressed: true }).waitFor()
       await screen.getByTestId('tts-blocked').waitFor()
