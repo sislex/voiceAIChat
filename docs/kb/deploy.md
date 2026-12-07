@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: 197b55cf5
+checked: 8c9e45aa6
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4054,7 +4054,7 @@ into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (c
 `public:docker`) and `npm run minimal:stop` (`public:dev:stop` plus `docker-stop`, which keeps volumes). `minimal:dev` always runs from the `dev`
 branch: `syncToDev` switches this repository and each component copy to `dev` (or a detached
 `origin/dev` when `dev` is checked out in another worktree), fast-forwards it, reinstalls on a lock
-change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. Without `--model-api-*` options or `SISLEXA_MODEL_API_*` variables, `minimal` passes the workspace thin client `.env` (`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`) and `<workspace>/env/prod-caddy-root.crt` as model API defaults. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
+change and stops on uncommitted changes outside `dev`; `--keep-branches` skips it. For each model API setting, `minimal` uses CLI options, then process variables, then `SISLEXA_MODEL_API_TOKEN`, `SISLEXA_MODEL_API_URL` and `SISLEXA_MODEL_API_CA` from Core's root `.env` (ignored by Git). These defaults are passed in the child environment, without importing unrelated Core variables. An explicit CLI token suppresses an inherited token-file setting. If the project token is missing, `minimal` migrates `SISLEXA_TOKEN` from `<workspace>/sislexa-core-ui/apps/thin-client/server/.env` once: it appends the token, URL derived from `SISLEXA_CORE_URL` (default `https://89.125.68.35/api/model-runner`), and `<workspace>/env/prod-caddy-root.crt` when present (otherwise empty CA). Existing project URL/CA assignments and all original bytes are preserved; an empty token assignment gets a new assignment appended. The file receives mode `0600`; one message names the destination without revealing the token. Later starts use the project token, not the thin-client file. Without any token, the message identifies `SISLEXA_MODEL_API_TOKEN` and the project `.env`, mentioning the configured runner fallback. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
 full-access token instead of an LLM runner: `--model-api-token-file` (bare token or a thin client `.env`
 with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
 `PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and

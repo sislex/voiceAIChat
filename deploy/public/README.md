@@ -16,40 +16,43 @@ machines, Make, projects, studio or Kanban.
 
 ### 2. Token for the models
 
-Chat models are taken from production Core with a **full-access API token** of a Core user, so no
-LLM runner is needed. Use one of:
+Chat models use a **full-access API token** of a production Core user; usage is charged
+to that user. Create it in production → Account → Spaces → API tokens → access «full».
+Store these settings in `.env` at the root of this Core repository (ignored by Git):
 
-- the `.env` of an existing thin client (`sislexa-core-ui/apps/thin-client/server/.env` with
-  `SISLEXA_CORE_URL` and `SISLEXA_TOKEN`); or
-- a new token: production → Account → Spaces → API tokens → access «full»; save it to a file in
-  the same format:
+```sh
+SISLEXA_MODEL_API_TOKEN=<full-access API token>
+SISLEXA_MODEL_API_URL=https://89.125.68.35/api/model-runner
+SISLEXA_MODEL_API_CA=/absolute/path/to/prod-caddy-root.crt
+```
 
-  ```sh
-  SISLEXA_CORE_URL=https://89.125.68.35
-  SISLEXA_TOKEN=<full-access API token>
-  ```
+Leave CA empty for a publicly trusted certificate. Protect the file with mode `0600`.
+Both `minimal:dev` and `minimal:prod` read it on every start. Each setting uses this priority:
+CLI option → process environment → project `.env`. Other Core variables in that file are preserved.
 
-Keep the file outside the repository. For a Core with a private certificate (production Caddy's
-internal CA) also have its root certificate file (for example `~/sislexa-dev/env/prod-caddy-root.crt`).
-Usage is charged to the token's user on production.
-
-**Default (no options):** when `~/sislexa-dev/sislexa-core-ui/apps/thin-client/server/.env` (the
-thin client of the workspace) exists, `minimal:dev` and `minimal:prod` use its token, and
-`~/sislexa-dev/env/prod-caddy-root.crt` as the Core certificate when present. So with a configured
-thin client both modes work through the token without extra options; the options below override it.
+If the project token is missing, minimal performs a one-time migration from
+`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`: it appends the token,
+the URL derived from `SISLEXA_CORE_URL` (or the default production model API URL),
+and `<workspace>/env/prod-caddy-root.crt` if present (otherwise empty CA).
+Existing URL/CA assignments are preserved; an empty token assignment is preserved with a
+new assignment appended. The project file receives mode `0600`; one message names the
+destination without printing the token. Later starts use the project file.
+If no token is available, minimal names `SISLEXA_MODEL_API_TOKEN` and the project file
+to configure, and leaves the configured runner fallback available.
+Explicit `--model-api-token-file` still supports a bare token or a legacy thin-client-format file.
 
 ### 3. Start
 
 Development (working copies, no Docker, http://127.0.0.1:29273):
 
 ```sh
-npm run minimal:dev -- --model-api-token-file <path to .env> --model-api-ca <root.crt>
+npm run minimal:dev
 ```
 
 Docker with published releases (http://localhost:29080):
 
 ```sh
-npm run minimal:prod -- --model-api-token-file <path to .env> --model-api-ca <root.crt>
+npm run minimal:prod
 ```
 
 Omit `--model-api-ca` when Core has a publicly trusted certificate. On Windows use Windows paths,
@@ -68,8 +71,8 @@ working copies from their `dev` branches into `~/sislexa-dev` (`--workspace DIR`
 installs them, which takes several minutes. Dev runs in the foreground (Ctrl+C stops it); add
 `--detach` to keep it in the background.
 
-The token settings are saved into `.public/<dev|docker>/.env` (mode 600), so later starts need
-only `npm run minimal:dev` or `npm run minimal:prod`. Pass the options again after the token changes.
+The resolved token settings are also saved into `.public/<dev|docker>/.env` (mode 600).
+To rotate the default token, update the project `.env` and restart the mode.
 
 ### 4. Sign in and database
 

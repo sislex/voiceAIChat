@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -92,14 +92,136 @@ test('node_modules from another branch or an older lock file is reinstalled', ()
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('models default to the thin client token of the workspace unless model API options are given', () => {
-  const root = '/ws'
-  const token = join(root, 'sislexa-core-ui', 'apps', 'thin-client', 'server', '.env')
-  const ca = join(root, 'env', 'prod-caddy-root.crt')
-  const all = () => true
-  assert.deepEqual(modelApiDefaults([], root, {}, all), ['--model-api-token-file', token, '--model-api-ca', ca])
-  assert.deepEqual(modelApiDefaults([], root, {}, file => file === token), ['--model-api-token-file', token])
-  assert.deepEqual(modelApiDefaults([], root, {}, () => false), [])
-  assert.deepEqual(modelApiDefaults(['--model-api-token-file', 'x'], root, {}, all), [])
-  assert.deepEqual(modelApiDefaults([], root, { SISLEXA_MODEL_API_TOKEN: 't' }, all), [])
+function modelFixture(t) {
+  const project = mkdtempSync(join(tmpdir(), 'minimal-model-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const root = join(project, 'workspace')
+  const legacyDir = join(root, 'sislexa-core-ui', 'apps', 'thin-client', 'server')
+  const file = join(project, '.env')
+  const messages = []
+  return { project, root, file, messages, legacy(text) {
+    mkdirSync(legacyDir, { recursive: true })
+    writeFileSync(join(legacyDir, '.env'), text)
+  }, defaults(args = [], env = {}) {
+    return modelApiDefaults(args, root, env, project, message => messages.push(message))
+  } }
+}
+
+test('project settings are independent defaults and process settings override each value', t => {
+  const f = modelFixture(t)
+  writeFileSync(f.file, 'SMTP_URL=smtp://private\nSISLEXA_MODEL_API_TOKEN="project # token"\nSISLEXA_MODEL_API_URL=https://project/api/model-runner\nSISLEXA_MODEL_API_CA=/project.crt\n')
+  f.legacy('SISLEXA_TOKEN=obsolete')
+  assert.deepEqual(f.defaults(), {
+    SISLEXA_MODEL_API_TOKEN: 'project # token',
+    SISLEXA_MODEL_API_URL: 'https://project/api/model-runner',
+    SISLEXA_MODEL_API_CA: '/project.crt'
+  })
+  for (const key of ['TOKEN', 'URL', 'CA']) {
+    const name = 'SISLEXA_MODEL_API_' + key
+    assert.equal(f.defaults([], { [name]: 'process' })[name], 'process')
+  }
+  assert.equal(f.defaults(['--model-api-url=https://cli'])[ 'SISLEXA_MODEL_API_TOKEN'], 'project # token')
+  assert.equal(f.messages.length, 0)
+})
+
+test('CLI token overrides inherited token-file in both option forms', t => {
+  const f = modelFixture(t)
+  for (const args of [['--model-api-token', 'cli'], ['--model-api-token=cli']]) {
+    const env = f.defaults(args, { SISLEXA_MODEL_API_TOKEN_FILE: '/missing', SISLEXA_MODEL_API_TOKEN: 'process' })
+    assert.equal(env.SISLEXA_MODEL_API_TOKEN_FILE, undefined)
+  }
+  assert.equal(f.defaults(['--model-api-token-file', '/cli'], { SISLEXA_MODEL_API_TOKEN_FILE: '/process' }).SISLEXA_MODEL_API_TOKEN_FILE, '/process')
+  assert.equal(f.messages.length, 0)
+})
+
+test('public-build receives CLI > process > project for token, URL and CA', t => {
+  const f = modelFixture(t)
+  const state = join(f.project, 'state')
+  mkdirSync(state)
+  const cas = Object.fromEntries(['project', 'process', 'cli'].map(source => {
+    const file = join(f.project, source + '.crt')
+    writeFileSync(file, source)
+    return [source, file]
+  }))
+  writeFileSync(f.file, 'SISLEXA_MODEL_API_TOKEN=project\nSISLEXA_MODEL_API_URL=https://project/api/model-runner\nSISLEXA_MODEL_API_CA=' + cas.project)
+  const inherited = {
+    SISLEXA_MODEL_API_TOKEN: 'process',
+    SISLEXA_MODEL_API_URL: 'https://process/api/model-runner',
+    SISLEXA_MODEL_API_CA: cas.process,
+    SISLEXA_MODEL_API_TOKEN_FILE: join(f.project, 'missing')
+  }
+  for (const source of ['project', 'process', 'cli']) {
+    const args = source === 'cli' ? ['--model-api-token=cli'] : []
+    const processEnv = source === 'project' ? {} : { ...inherited }
+    if (source === 'process') delete processEnv.SISLEXA_MODEL_API_TOKEN_FILE
+    const env = f.defaults(args, processEnv)
+    const opts = source === 'cli' ? { 'model-api-token': 'cli', 'model-api-url': 'https://cli/api/model-runner', 'model-api-ca': cas.cli } : {}
+    writeFileSync(join(state, '.env'), '')
+    execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+      'import { applyModelApi } from "./scripts/public-build.mjs"; applyModelApi(...JSON.parse(process.argv[1]))',
+      JSON.stringify([state, opts, env])], { cwd: resolve(import.meta.dirname, '..') })
+    const saved = readFileSync(join(state, '.env'), 'utf8')
+    assert.match(saved, new RegExp('PUBLIC_RUNNER_TOKEN=' + source))
+    assert.ok(saved.includes('https://' + source + '/api/model-runner'))
+    assert.equal(readFileSync(join(state, 'model-api-ca.crt'), 'utf8'), source)
+  }
+})
+
+test('migration appends missing settings once, preserves foreign bytes and secures existing .env', t => {
+  const f = modelFixture(t)
+  const original = '# Core settings\r\nSMTP_URL="smtp://example"\r\nVC_PUBLIC_URL=https://core\r\nSISLEXA_MODEL_API_URL=https://custom/api/model-runner'
+  writeFileSync(f.file, original, { mode: 0o644 })
+  f.legacy('export SISLEXA_TOKEN="legacy-secret" # comment\nSISLEXA_CORE_URL=https://legacy/\n')
+  mkdirSync(join(f.root, 'env'))
+  const ca = join(f.root, 'env', 'prod-caddy-root.crt')
+  writeFileSync(ca, 'certificate')
+  const env = f.defaults()
+  assert.equal(env.SISLEXA_MODEL_API_TOKEN, 'legacy-secret')
+  assert.equal(env.SISLEXA_MODEL_API_URL, 'https://custom/api/model-runner')
+  assert.equal(env.SISLEXA_MODEL_API_CA, ca)
+  const saved = readFileSync(f.file, 'utf8')
+  assert.ok(saved.startsWith(original + '\n'))
+  assert.equal(saved.match(/SISLEXA_MODEL_API_URL=/g).length, 1)
+  if (process.platform !== 'win32') assert.equal(statSync(f.file).mode & 0o777, 0o600)
+  f.legacy('SISLEXA_TOKEN=changed')
+  assert.deepEqual(f.defaults(), env)
+  assert.equal(readFileSync(f.file, 'utf8'), saved)
+  assert.equal(f.messages.length, 1)
+  assert.ok(f.messages[0].includes(f.file))
+  assert.ok(!f.messages[0].includes('legacy-secret'))
+})
+
+test('migration creates a private project file with URL and optional CA defaults', t => {
+  const f = modelFixture(t)
+  f.legacy("SISLEXA_TOKEN=secret\nSISLEXA_CORE_URL=https://legacy///\n")
+  assert.deepEqual(f.defaults(), {
+    SISLEXA_MODEL_API_TOKEN: 'secret',
+    SISLEXA_MODEL_API_URL: 'https://legacy/api/model-runner',
+    SISLEXA_MODEL_API_CA: ''
+  })
+  if (process.platform !== 'win32') assert.equal(statSync(f.file).mode & 0o777, 0o600)
+})
+
+test('empty token assignment is preserved and migration is still one-time', t => {
+  const f = modelFixture(t)
+  writeFileSync(f.file, 'SISLEXA_MODEL_API_TOKEN=\nSISLEXA_MODEL_API_CA=\n')
+  f.legacy('SISLEXA_TOKEN=secret')
+  assert.equal(f.defaults().SISLEXA_MODEL_API_TOKEN, 'secret')
+  assert.ok(readFileSync(f.file, 'utf8').startsWith('SISLEXA_MODEL_API_TOKEN=\nSISLEXA_MODEL_API_CA=\n'))
+  f.defaults()
+  assert.equal(f.messages.length, 1)
+})
+
+test('missing tokens explain the project variable and preserve runner fallback without creating files', t => {
+  const f = modelFixture(t)
+  assert.deepEqual(f.defaults(), {})
+  f.legacy('SISLEXA_CORE_URL=https://legacy')
+  assert.deepEqual(f.defaults(), {})
+  assert.equal(existsSync(f.file), false)
+  assert.equal(f.messages.length, 2)
+  for (const message of f.messages) {
+    assert.ok(message.includes('SISLEXA_MODEL_API_TOKEN'))
+    assert.ok(message.includes(f.file))
+    assert.ok(message.includes('configured runner'))
+  }
 })

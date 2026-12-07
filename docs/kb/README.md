@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1670. Последние:
+Всего записей: 1671. Последние:
 
 - [2026-12-07-mac-speech-runner-availability.md](log/2026-12-07-mac-speech-runner-availability.md) — speech-runner-availability
 - [2026-12-07-mac-sislexa-home.md](log/2026-12-07-mac-sislexa-home.md) — sislexa-home
@@ -75,8 +75,8 @@
 - [2026-12-07-mac-release-train-docker-config.md](log/2026-12-07-mac-release-train-docker-config.md) — release-train-docker-config
 - [2026-12-07-mac-release-train-docker-config-kb.md](log/2026-12-07-mac-release-train-docker-config-kb.md) — release-train-docker-config-kb
 - [2026-12-07-mac-release-train-a902829f-bf99-49f8-a5ae-9256678e46db.md](log/2026-12-07-mac-release-train-a902829f-bf99-49f8-a5ae-9256678e46db.md) — release-train-a902829f-bf99-49f8-a5ae-9256678e46db
+- [2026-12-07-mac-minimal-project-model-env.md](log/2026-12-07-mac-minimal-project-model-env.md) — minimal-project-model-env
 - [2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md](log/2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md) — release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf
-- [2026-12-07-alexeys-macbook-air-2-release-train-19281492-13c4-4af8-992a-b3021a083057.md](log/2026-12-07-alexeys-macbook-air-2-release-train-19281492-13c4-4af8-992a-b3021a083057.md) — release-train-19281492-13c4-4af8-992a-b3021a083057
 
 ## Исторические планы
 

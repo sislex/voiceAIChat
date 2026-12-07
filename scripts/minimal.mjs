@@ -15,15 +15,16 @@
 // whenever package-lock.json differs from the one of the last install by this script. A copy with uncommitted changes outside `dev` stops the start;
 // `--keep-branches` skips the switch and runs whatever is checked out.
 //
-// Models go through production Core with the thin client's full-access token by default: when no
-// --model-api-* option or SISLEXA_MODEL_API_* variable is given, the token comes from
-// <workspace>/sislexa-core-ui/apps/thin-client/server/.env and the private Core certificate from
-// <workspace>/env/prod-caddy-root.crt (when those files exist).
+// Models use SISLEXA_MODEL_API_TOKEN, SISLEXA_MODEL_API_URL and SISLEXA_MODEL_API_CA
+// from this repository's .env; CLI options override process variables, which override .env.
+// A missing project token is migrated once from the workspace thin client's .env, together
+// with its URL and <workspace>/env/prod-caddy-root.crt when present (project .env mode 0600).
 //
 // Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
 // volume), never production. Every start ensures the users admin/123 and user/123.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { devWorkspace } from './sislexa-paths.mjs'
@@ -108,26 +109,61 @@ function prepareWorkspace(root, toDev) {
     install(dir)
   }
 }
-/** Default model API options: the thin client token of the workspace instead of an LLM runner. */
-export function modelApiDefaults(args, root, environment = process.env, exists = existsSync) {
-  const given = args.some(arg => arg.startsWith('--model-api-')) || Object.keys(environment).some(key => key.startsWith('SISLEXA_MODEL_API_'))
-  if (given) return []
-  const tokenFile = join(root, 'sislexa-core-ui', 'apps', 'thin-client', 'server', '.env')
-  if (!exists(tokenFile)) return []
-  const ca = join(root, 'env', 'prod-caddy-root.crt')
-  return ['--model-api-token-file', tokenFile, ...(exists(ca) ? ['--model-api-ca', ca] : [])]
+/** Resolve project model settings without loading unrelated Core variables into the child. */
+export function modelApiDefaults(args, root, environment = process.env, project = repository, log = console.log) {
+  const file = join(project, '.env')
+  const original = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  const values = parseEnv(original)
+  if (!values.SISLEXA_MODEL_API_TOKEN) {
+    const legacy = join(root, 'sislexa-core-ui', 'apps', 'thin-client', 'server', '.env')
+    const old = existsSync(legacy) ? parseEnv(readFileSync(legacy, 'utf8')) : {}
+    if (old.SISLEXA_TOKEN) {
+      const ca = join(root, 'env', 'prod-caddy-root.crt')
+      const migrated = {
+        SISLEXA_MODEL_API_TOKEN: old.SISLEXA_TOKEN,
+        SISLEXA_MODEL_API_URL: old.SISLEXA_CORE_URL
+          ? old.SISLEXA_CORE_URL.replace(/\/+$/, '') + '/api/model-runner'
+          : 'https://89.125.68.35/api/model-runner',
+        SISLEXA_MODEL_API_CA: existsSync(ca) ? ca : ''
+      }
+      const lines = []
+      for (const [key, value] of Object.entries(migrated)) {
+        // An empty token assignment is preserved; the appended assignment takes precedence.
+        if (key === 'SISLEXA_MODEL_API_TOKEN' || !(key in values)) {
+          const quote = !value.includes("'") ? "'" : '"'
+          if (value.includes(quote) || /[\r\n]/.test(value)) throw Error('minimal: cannot migrate model API setting to .env')
+          lines.push(key + '=' + quote + value + quote)
+          values[key] = value
+        }
+      }
+      if (existsSync(file)) chmodSync(file, 0o600)
+      appendFileSync(file, (original && !original.endsWith('\n') ? '\n' : '') + lines.join('\n') + '\n', { mode: 0o600 })
+      chmodSync(file, 0o600)
+      log('[minimal] model API token migrated to ' + file)
+    }
+  }
+  const resolved = { ...environment }
+  for (const key of ['SISLEXA_MODEL_API_TOKEN', 'SISLEXA_MODEL_API_URL', 'SISLEXA_MODEL_API_CA']) {
+    if (resolved[key] === undefined && values[key] !== undefined) resolved[key] = values[key]
+  }
+  const has = option => args.some(arg => arg === option || arg.startsWith(option + '='))
+  // public-build prefers token files; an explicit CLI token must still beat an inherited file.
+  if (has('--model-api-token')) delete resolved.SISLEXA_MODEL_API_TOKEN_FILE
+  if (!has('--model-api-token') && !has('--model-api-token-file') &&
+      !resolved.SISLEXA_MODEL_API_TOKEN && !resolved.SISLEXA_MODEL_API_TOKEN_FILE) {
+    log('[minimal] no model API token found; add SISLEXA_MODEL_API_TOKEN to ' + file +
+      '; models use the configured runner (see deploy/public/README.md)')
+  }
+  return resolved
 }
 /** Local stands always get the test users admin/123 and user/123 (--test-users-password changes it). */
 const withTestUsers = args => args.includes('--test-users') ? args : [...args, '--test-users']
 function withModelApi(args) {
   const root = workspaceOf(args)
-  const extra = modelApiDefaults(args, root)
-  if (extra.length) console.log(`[minimal] models through the thin client token: ${extra[1]}`)
-  else if (!args.some(arg => arg.startsWith('--model-api-'))) console.log('[minimal] no thin client token found; models use the configured runner (see deploy/public/README.md)')
-  return [...args, '--workspace', root, ...extra]
+  return { args: withTestUsers([...args, '--workspace', root]), environment: modelApiDefaults(args, root) }
 }
-function build(command, args) {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })
+function build(command, args, environment = process.env) {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, env: environment, stdio: 'inherit', windowsHide: true })
   return result.status ?? 1
 }
 
@@ -144,11 +180,13 @@ export function main(argv = process.argv.slice(2)) {
   install(repository)
   if (mode === 'dev') {
     prepareWorkspace(workspaceOf(forwarded), toDev)
-    return build('dev', withTestUsers(withModelApi(forwarded)))
+    const model = withModelApi(forwarded)
+    return build('dev', model.args, model.environment)
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
-    return build('docker', withTestUsers(withModelApi(args)))
+    const model = withModelApi(args)
+    return build('docker', model.args, model.environment)
   }
   const dev = build('dev-stop', args)
   const docker = sh('docker', ['info'], repository, { quiet: true }) ? build('docker-stop', args) : 0
