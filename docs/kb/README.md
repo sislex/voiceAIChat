@@ -15,7 +15,7 @@
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-07 | ✓ |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-07 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-07 | ✓ |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-07 | ✓ |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-08 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-07 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-07 | ✓ |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1670. Последние:
+Всего записей: 1671. Последние:
 
+- [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — windows-acl-check-reuse
 - [2026-12-07-mac-speech-runner-availability.md](log/2026-12-07-mac-speech-runner-availability.md) — speech-runner-availability
 - [2026-12-07-mac-sislexa-home.md](log/2026-12-07-mac-sislexa-home.md) — sislexa-home
 - [2026-12-07-mac-sislexa-home-paths-kb.md](log/2026-12-07-mac-sislexa-home-paths-kb.md) — sislexa-home-paths-kb
@@ -76,7 +77,6 @@
 - [2026-12-07-mac-release-train-docker-config-kb.md](log/2026-12-07-mac-release-train-docker-config-kb.md) — release-train-docker-config-kb
 - [2026-12-07-mac-release-train-a902829f-bf99-49f8-a5ae-9256678e46db.md](log/2026-12-07-mac-release-train-a902829f-bf99-49f8-a5ae-9256678e46db.md) — release-train-a902829f-bf99-49f8-a5ae-9256678e46db
 - [2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md](log/2026-12-07-alexeys-macbook-air-2-release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf.md) — release-train-1cd02d51-e821-450c-8e1a-e47cb6f4edcf
-- [2026-12-07-alexeys-macbook-air-2-release-train-19281492-13c4-4af8-992a-b3021a083057.md](log/2026-12-07-alexeys-macbook-air-2-release-train-19281492-13c4-4af8-992a-b3021a083057.md) — release-train-19281492-13c4-4af8-992a-b3021a083057
 
 ## Исторические планы
 

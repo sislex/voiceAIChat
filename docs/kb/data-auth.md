@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: 197b55cf5
+updated: 2026-12-08
+checked: 8c9e45aa6
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -136,6 +136,9 @@ GitHub token forms.
 ## Component credential storage on Windows
 
 Component Runtime validates Windows ACLs instead of POSIX permission bits on Windows.
+The ACL is read through PowerShell, which blocks the process for hundreds of milliseconds, so a passed
+verdict is reused for 60 seconds while the file's identity and NTFS change time stay the same; a failed
+verdict is never reused (`createPrivateAclCheck` in `windowsPrivate.ts`).
 A new installation root grants the current user inheritable full control and disables inherited
 permissions. Validation accepts only the current user, SYSTEM and Administrators as owners or
 effective allow-rule principals; it also requires an effective grant for the current user.
