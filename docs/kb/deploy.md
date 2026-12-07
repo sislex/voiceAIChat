@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-04
-checked: 58f54fb1
+checked: 6db59efc8
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -3921,6 +3921,12 @@ The subsequent train releases the remaining owners without republishing Make.
 
 
 ## Public minimal build (sislexa.by)
+
+Windows initialization accepts drive and UNC paths for host credentials and protects the new
+component directory with an inheritable private Windows ACL. Container configuration paths use
+`posix.join` and remain `/run/sislexa/...` on Windows hosts. Native installation and ACL tests
+cover this preparation; successful preparation does not prove that the Docker services are ready.
+The pinned private GHCR images require Docker registry authentication before Compose can pull them.
 
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`

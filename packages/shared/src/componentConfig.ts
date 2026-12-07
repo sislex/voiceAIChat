@@ -62,8 +62,13 @@ function scopes(value: unknown): string[] {
     return item
   }), item => item)
 }
+// Pure syntax validation: host-specific storage checks belong to Component Runtime.
+export function isAbsolutePrivatePath(value: string): boolean {
+  if (value.startsWith('/')) return true
+  return /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\/]+[\\/][^\\/]+(?:[\\/]|$)/.test(value)
+}
 function path(value: unknown): string {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.length > 4096 || /[\x00-\x1f]/.test(value)) throw Error('Expected an absolute private file path')
+  if (typeof value !== 'string' || !isAbsolutePrivatePath(value) || value.length > 4096 || /[\x00-\x1f]/.test(value)) throw Error('Expected an absolute private file path')
   return value
 }
 function range(min: unknown, max: unknown): [string, string] {

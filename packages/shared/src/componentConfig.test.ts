@@ -30,3 +30,13 @@ describe('release-owned component configuration', () => {
     expect(parseComponentConfig({ ...config, dependencies: [] }, parseComponentContract({ ...contract, dependencies: [{ ...dependency, optional: true }] })).dependencies).toEqual([])
   })
 })
+
+describe('absolute credential paths on supported hosts', () => {
+  it.each(['/private/token', 'C:/Users/User Name/token', 'C:\\Users\\User Name\\token', '\\\\server\\share\\token'])('accepts %s', tokenFile => {
+    const result = parseComponentConfig({...config, dependencies:[{...config.dependencies[0],tokenFile}]},parseComponentContract(contract))
+    expect(result.dependencies[0].tokenFile).toBe(tokenFile)
+  })
+  it.each(['relative/token', 'C:relative', '\\relative', 'C:/token\nsecret'])('rejects %s', tokenFile => {
+    expect(()=>parseComponentConfig({...config,dependencies:[{...config.dependencies[0],tokenFile}]},parseComponentContract(contract))).toThrow()
+  })
+})

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-04
-checked: 2a301bebb
+checked: 6db59efc8
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - packages/component-runtime/src/index.ts
@@ -32,6 +32,16 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## Component credential storage on Windows
+
+Component Runtime validates Windows ACLs instead of POSIX permission bits on Windows.
+A new installation root grants the current user inheritable full control and disables inherited
+permissions. Validation accepts only the current user, SYSTEM and Administrators as owners or
+effective allow-rule principals; it also requires an effective grant for the current user.
+POSIX owner/mode checks and file type, symlink, hardlink, size and credential-format checks remain.
+Shared accepts absolute POSIX, drive and UNC paths; container paths use POSIX separators.
+Native ACL coverage includes inherited secrets and rejection of an Everyone grant.
 
 ## Make window ownership
 
