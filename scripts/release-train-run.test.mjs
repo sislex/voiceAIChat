@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, utimesSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, utimesSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { executeAsync, execute, parseRunArgs, createJournal, executeJournal, concreteAdapter, topicsCoveringFiles, requireDependencies, ownerVersionCommand, recordFullKnowledgeCommit } from './release-train-run.mjs'
@@ -56,6 +56,66 @@ test('successful resume removes its workspace and only expired unlocked failed w
   }
   await executeJournal(resumed, f.directory, () => assert.fail('completed steps must not repeat'))
 })
+
+for (const location of ['explicit', 'home']) {
+  for (const populated of [true, false, null]) {
+    for (const failure of [null, 'login', 'publish']) {
+      test(`temporary Docker config: ${location}, populated=${populated}, failure=${failure}`, async t => {
+        const f = apiFixture(t), journal = createJournal(f.plan, { apps: [] }, f.repository)
+        const home = join(f.directory, 'home'), source = join(home, location === 'home' ? '.docker' : 'custom-docker')
+        const env = { ...f.env, HOME: home, ...(location === 'explicit' ? { DOCKER_CONFIG: source } : {}) }
+        const original = { auths: { 'ghcr.io': { auth: 'private' } }, credsStore: 'desktop', credHelpers: { 'ghcr.io': 'secret' },
+          ...(populated ? { currentContext: 'colima' } : {}) }
+        mkdirSync(source, { recursive: true })
+        if (populated !== null) put(join(source, 'config.json'), original)
+        if (populated) {
+          for (const name of ['cli-plugins', 'contexts']) mkdirSync(join(source, name))
+          writeFileSync(join(source, 'cli-plugins/docker-buildx'), 'buildx fixture')
+          put(join(source, 'contexts/meta.json'), { endpoint: 'colima fixture' })
+        }
+        let temporary, login = false, published = false
+        const adapter = concreteAdapter({ ...f, env, fetcher: async () => Response.json({ login: 'fixture' }),
+          run: async (binary, args, cwd, options = {}) => {
+            if (!options.env?.DOCKER_CONFIG) return ''
+            temporary = options.env.DOCKER_CONFIG
+            assert.notEqual(temporary, source)
+            if (populated) {
+              assert.equal(readlinkSync(join(temporary, 'cli-plugins')), join(source, 'cli-plugins'))
+              assert.equal(readFileSync(join(temporary, 'cli-plugins/docker-buildx'), 'utf8'), 'buildx fixture')
+              assert.deepEqual(read(join(temporary, 'contexts/meta.json')), { endpoint: 'colima fixture' })
+            } else {
+              assert.equal(existsSync(join(temporary, 'cli-plugins')), false)
+              assert.equal(existsSync(join(temporary, 'contexts')), false)
+            }
+            if (binary === 'docker') {
+              login = true
+              assert.equal(args[0], 'login')
+              assert.equal(options.input, env.GH_TOKEN + '\n')
+              assert.deepEqual(existsSync(join(temporary, 'config.json')) ? read(join(temporary, 'config.json')) : {},
+                populated ? { currentContext: 'colima' } : {})
+              if (failure === 'login') throw Error('fixture login failed')
+              put(join(temporary, 'config.json'), { ...(populated ? { currentContext: 'colima' } : {}), auths: { 'ghcr.io': { auth: 'temporary' } } })
+            } else {
+              published = true
+              assert.ok(args.includes('--source'))
+              assert.equal(read(join(temporary, 'config.json')).auths['ghcr.io'].auth, 'temporary')
+              if (failure === 'publish') throw Error('fixture publish failed')
+            }
+            return ''
+          } })
+        const publish = () => adapter('publish', journal.owners[0], journal)
+        if (failure) await assert.rejects(publish(), new RegExp(`fixture ${failure} failed`))
+        else await publish()
+        assert.equal(login, true)
+        assert.equal(published, failure !== 'login')
+        assert.equal(existsSync(temporary), false)
+        if (populated !== null) assert.deepEqual(read(join(source, 'config.json')), original)
+        else assert.equal(existsSync(join(source, 'config.json')), false)
+        if (populated) assert.equal(readFileSync(join(source, 'cli-plugins/docker-buildx'), 'utf8'), 'buildx fixture')
+      })
+    }
+  }
+}
 
 test('Core dependencies are required before release execution', t => {
   const f = fixture(t, false)

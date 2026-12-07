@@ -1,9 +1,10 @@
 // @ts-check
 import { execFile, spawnSync } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync, statSync, symlinkSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
 import { planReleaseTrain, nextPatch, pinnedRelease, sislexaPaths } from './release-train.mjs'
 import { vendorArchives, removeUnusedVendorArchives } from './vendor-archives.mjs'
 
@@ -293,6 +294,15 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
   const withDocker = async callback => {
     const config = mkdtempSync(join(directory, 'docker-'))
     try {
+      const source = resolve(env.DOCKER_CONFIG || join(env.HOME || homedir(), '.docker'))
+      // Preserve build tooling and daemon selection without inheriting registry credentials.
+      for (const name of ['cli-plugins', 'contexts']) {
+        if (existsSync(join(source, name))) symlinkSync(join(source, name), join(config, name), 'dir')
+      }
+      if (existsSync(join(source, 'config.json'))) {
+        const { currentContext } = json(join(source, 'config.json'))
+        if (typeof currentContext === 'string' && currentContext) write(join(config, 'config.json'), { currentContext })
+      }
       const user = await gh('/user')
       const options = { env: { ...env, DOCKER_CONFIG: config, GITHUB_TOKEN: token } }
       await run('docker', ['login', 'ghcr.io', '--username', user.login, '--password-stdin'], repository, { ...options, input: token + '\n', timeout: remaining() })

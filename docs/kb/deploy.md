@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: bb531944
+checked: 2ca8a7a57
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -813,7 +813,14 @@ resume after review/check completion. `dev` advances without force to merged
 Publication uses a new clean clone and the existing
 `scripts/owner-release-publish.mjs --source` adapter. GHCR login sends the GitHub
 token on stdin into a temporary `DOCKER_CONFIG`; the directory is removed on
-success and failure. Verification checks the actual GitHub tag commit, release
+success and failure. Before login, the temporary config links existing `cli-plugins`
+and `contexts` directories from the original `DOCKER_CONFIG` (or `~/.docker`
+when unset), and copies only a nonempty `currentContext` from `config.json`.
+This preserves user-installed buildx and the selected daemon (including Colima).
+Registry credentials and helpers (`auths`, `credsStore`, `credHelpers`) are not
+copied; GHCR login writes credentials only into the temporary config. Missing
+plugins, contexts or config leave the previous empty-config behavior unchanged.
+Verification checks the actual GitHub tag commit, release
 manifest provenance and all expected remote images before Core pins change.
 Retries reconcile existing PRs, release branches and deployments instead of
 blindly creating new ones. Core updates tools-lock versions/commits, compose
