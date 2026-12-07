@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-08
-checked: 8c9e45aa6
+updated: 2026-12-07
+checked: a90df98e8
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -879,6 +879,13 @@ login string as a stable identity. The SQL translator preserves both update and
 delete foreign-key actions in PostgreSQL.
 
 ## Billing reservation service
+
+Billing resolves the contract path in `src/main.ts` with
+`fileURLToPath(new URL('../component-contract.json', import.meta.url))`, imported
+from `node:url`. The same conversion is used in `src/authority.test.ts`.
+Using URL `.pathname` as a filesystem path leaves a leading slash before Windows
+drive letters and preserves percent-encoding. Other Billing URL uses pass URL
+objects directly to Node filesystem/process APIs or use `.href` for module imports.
 
 `sislex/billing` owns the SQLite WAL reservation/settlement ledger. Core's
 `apps/billing` delegates to the immutable upstream release. Core accounting
