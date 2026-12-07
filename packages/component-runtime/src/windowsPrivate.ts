@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { lstatSync } from 'node:fs'
 import { join } from 'node:path'
 
 export interface PrivateAcl {
@@ -36,13 +37,40 @@ $acl.AddAccessRule($rule)
 Set-Acl -LiteralPath $p -AclObject $acl
 `, path)
 }
-export function assertWindowsPrivate(path: string): void {
-  const raw = powershell(identity + `
+const aclQuery = identity + `
 $acl = Get-Acl -LiteralPath $p
 $rules = @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object {
   @{sid=$_.IdentityReference.Value; allow=($_.AccessControlType -eq 'Allow'); inheritedOnly=(($_.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0); rights=[int]$_.FileSystemRights}
 })
 @{owner=$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; user=$user.Value; rules=$rules} | ConvertTo-Json -Compress -Depth 4
-`, path)
-  if (!isPrivateAcl(JSON.parse(raw) as PrivateAcl)) throw Error('Component credentials require a private owner-controlled Windows ACL')
+`
+/** How long a passed ACL check is trusted for an unchanged file. */
+export const PRIVATE_ACL_TTL_MS = 60_000
+export interface PrivateAclProbe {
+  /** Identity of the file state the verdict belongs to; NTFS moves the change time when the ACL is rewritten. */
+  stamp: (path: string) => string
+  read: (path: string) => PrivateAcl
+  now: () => number
 }
+const systemProbe: PrivateAclProbe = {
+  stamp: path => { const stat = lstatSync(path, { bigint: true }); return `${stat.ino}:${stat.ctimeNs}` },
+  read: path => JSON.parse(powershell(aclQuery, path)) as PrivateAcl,
+  now: () => Date.now()
+}
+/**
+ * Every credential read asks for this check and a PowerShell start takes hundreds of milliseconds of
+ * blocked event loop, so a passed verdict is reused for an unchanged file for a short time. Failures are
+ * never cached.
+ */
+export function createPrivateAclCheck(probe: PrivateAclProbe = systemProbe): (path: string) => void {
+  const passed = new Map<string, { stamp: string; until: number }>()
+  return path => {
+    const stamp = probe.stamp(path)
+    const known = passed.get(path)
+    if (known && known.stamp === stamp && probe.now() < known.until) return
+    passed.delete(path)
+    if (!isPrivateAcl(probe.read(path))) throw Error('Component credentials require a private owner-controlled Windows ACL')
+    passed.set(path, { stamp, until: probe.now() + PRIVATE_ACL_TTL_MS })
+  }
+}
+export const assertWindowsPrivate = createPrivateAclCheck()
