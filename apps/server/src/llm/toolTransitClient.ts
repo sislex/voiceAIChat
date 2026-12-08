@@ -57,6 +57,7 @@ export class ToolTransitClient {
   private stopped = false
   private timer: ReturnType<typeof setTimeout> | null = null
   private heartbeat: ReturnType<typeof setInterval> | null = null
+  private readonly waiters = new Set<() => void>()
   private readonly slots = new Map<string, string>()
   private readonly calls = new Map<string, AbortController>()
 
@@ -93,6 +94,22 @@ export class ToolTransitClient {
     this.opts.log?.('tool_transit_refused')
     this.drop(this.socket)
     this.open()
+  }
+
+  /**
+   * `refused()` and then the wait for the provider's acknowledgement of the new connection. The run
+   * was refused before it started, so the caller may declare its tools again and send it once more.
+   */
+  async reconnected(timeoutMs = 8000): Promise<boolean> {
+    this.refused()
+    if (this.id) return true
+    if (this.stopped) return false
+    return new Promise<boolean>((resolve) => {
+      const done = () => { clearTimeout(timer); this.waiters.delete(done); resolve(this.id !== null) }
+      const timer = setTimeout(done, timeoutMs)
+      timer.unref?.()
+      this.waiters.add(done)
+    })
   }
 
   /**
@@ -214,6 +231,7 @@ export class ToolTransitClient {
     if (frame.t === 'ready') {
       this.id = frame.id
       this.opts.log?.('tool_transit_ready')
+      for (const waiter of [...this.waiters]) waiter()
       return
     }
     if (frame.t === 'abort') {

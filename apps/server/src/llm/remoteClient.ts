@@ -46,6 +46,8 @@ export interface RemoteLlmClientOptions {
     prepare(req: LlmRequest): { req: LlmRequest; release(): void } | null
     /** The provider does not know the declared transit connection: reconnect before the retry. */
     refused?(): void
+    /** `refused()` plus the wait for the new connection; true — tools may be declared again. */
+    reconnected?(timeoutMs?: number): Promise<boolean>
   }
 }
 
@@ -239,8 +241,22 @@ export class RemoteLlmClient implements LlmClient {
     const abort = new AbortController()
     let cancelled = false
 
-    const declared = this.opts.transit?.prepare(req) ?? null
-    void this.pump(runId, declared?.req ?? req, sink, abort).finally(() => { declared?.release(); if (!cancelled) terminal?.() })
+    const transit = this.opts.transit
+    let declared = transit?.prepare(req) ?? null
+    const run = async (): Promise<void> => {
+      const first = await this.pump(runId, declared?.req ?? req, sink, abort, Boolean(declared && transit?.reconnected))
+      if (first !== 'transit_refused') return
+      // The provider refused the run before starting it (it no longer knows this connection), so
+      // nothing ran and nothing was charged: reconnect, declare the tools again, send it once more.
+      declared?.release()
+      declared = null
+      const live = await transit!.reconnected!()
+      if (cancelled) return
+      declared = live ? transit!.prepare(req) : null
+      if (!declared) { sink.fail(TOOL_TRANSIT_UNAVAILABLE_MESSAGE); return }
+      await this.pump(runId, declared.req, sink, abort, false)
+    }
+    void run().finally(() => { declared?.release(); if (!cancelled) terminal?.() })
 
     return {
       outcome: () => this.runOutcome(runId),
@@ -262,8 +278,9 @@ export class RemoteLlmClient implements LlmClient {
     runId: string,
     req: LlmRequest,
     sink: LlmStreamSink,
-    abort: AbortController
-  ): Promise<void> {
+    abort: AbortController,
+    retryTransit = false
+  ): Promise<'transit_refused' | void> {
     const fetchImpl = this.opts.fetchImpl ?? globalThis.fetch
     const url = runnerRunUrl(this.opts.baseUrl)
     // Поля запроса уходят ПЛОСКО: исполнитель валидирует `prompt`/`model`/`kind`
@@ -327,7 +344,10 @@ export class RemoteLlmClient implements LlmClient {
 
     if (!res.ok) {
       const text = await res.text().catch(() => '')
-      if (res.status === 409 && text.includes('tool_transit_unavailable')) this.opts.transit?.refused?.()
+      if (res.status === 409 && text.includes('tool_transit_unavailable')) {
+        if (retryTransit) return 'transit_refused'
+        this.opts.transit?.refused?.()
+      }
       sink.fail(res.status === 413
         ? runTooLargeMessage(payloadBytes, hasAttachments)
         : describeHttpError(this.opts.kind, url, res.status, text))

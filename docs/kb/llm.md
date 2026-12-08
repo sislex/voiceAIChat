@@ -3,7 +3,7 @@ title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
 updated: 2026-12-08
-checked: b3aa8ddbd
+checked: ad86fcbc6
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
@@ -234,7 +234,9 @@ behind NAT holds an outgoing socket), contract `packages/shared/src/modelToolTra
 - **Stale connection**: a provider restart or a sleeping machine can leave the application's socket
   open on its side only. The application pings the socket every 20 s (`heartbeatMs`) and drops it
   after two silent periods (`tool_transit_stale`); a 409 `tool_transit_unavailable` answer makes it
-  reconnect at once (`tool_transit_refused`), so the user's retry finds a live transit.
+  reconnect at once (`tool_transit_refused`) and send the run once more over the new connection:
+  the provider refuses before it starts or charges anything, so the resend cannot duplicate work.
+  The user sees the «Канал инструментов…» error only when the second attempt is refused as well.
 - **Trace**: `VC_TOOL_TRANSIT_TRACE=1` on the application prints `[tool-transit]` lines for every
   relayed request (server kind, JSON-RPC method and tool name, local handling time, status) to the
   process log. Stand measurements 2026-11-19: local handling 1–27 ms per request; each tool call
