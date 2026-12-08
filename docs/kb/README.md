@@ -11,7 +11,7 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-07 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b3aa8ddbd fix: align Shared contracts with reviewed Identity 1.6.3 baseline … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-07 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 544ddd07a fix(model-api): detect a stale tool transit connection and reconnect … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-07 | ⚠ 2 коммит(ов) в areas после проверенного SHA: b3aa8ddbd fix: align Shared contracts with reviewed Identity 1.6.3 baseline … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-07 | ✓ |
@@ -22,7 +22,7 @@
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-06 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
+| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-07 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 544ddd07a fix(model-api): detect a stale tool transit connection and reconnect … |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-07 | ✓ |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-07 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-08 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-08 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 544ddd07a fix(model-api): detect a stale tool transit connection and reconnect |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-07 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |

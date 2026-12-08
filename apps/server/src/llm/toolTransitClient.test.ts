@@ -66,22 +66,49 @@ it('drops a connection whose peer went silent and opens a new one', async () => 
   client.stop()
 })
 
-it('reconnects at once when the provider refuses a run of this connection', async () => {
-  const { client, sockets, events } = harness()
-  client.start()
-  sockets[0]!.ready('one')
-  const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: 'tool_transit_unavailable' }), { status: 409 }))
-  const llm = new RemoteLlmClient({ kind: 'claude', baseUrl: 'http://provider.test/api/model-runner', fetchImpl: fetchImpl as unknown as typeof fetch, transit: client })
-  const failure = await new Promise<string>((resolve) => {
+function refusedRun(client: ToolTransitClient, fetchImpl: typeof fetch): Promise<string> {
+  const llm = new RemoteLlmClient({ kind: 'claude', baseUrl: 'http://provider.test/api/model-runner', fetchImpl, transit: client })
+  return new Promise<string>((resolve) => {
     llm.send({ prompt: 'hi', model: 'm', sessionId: null, kbMcpUrl: 'http://127.0.0.1:1/mcp/kb' } as never, {
       onDelta: () => {}, onDone: () => resolve('done'), onError: resolve
     } as never)
   })
-  expect(failure).toBe(TOOL_TRANSIT_UNAVAILABLE_MESSAGE)
+}
+
+it('reconnects and sends the refused run once more over the new connection', async () => {
+  const { client, sockets, events } = harness()
+  client.start()
+  sockets[0]!.ready('one')
+  const transits: unknown[] = []
+  const fetchImpl = vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
+    transits.push((JSON.parse(String(init?.body)) as { transit?: { id?: string } }).transit?.id)
+    if (transits.length === 1) {
+      // The provider acknowledges the new connection while the refusal is on its way back.
+      queueMicrotask(() => queueMicrotask(() => sockets[1]?.ready('two')))
+      setTimeout(() => sockets[1]?.ready('two'), 5)
+      return new Response(JSON.stringify({ error: 'tool_transit_unavailable' }), { status: 409 })
+    }
+    return new Response('boom', { status: 500 })
+  })
+  const failure = await refusedRun(client, fetchImpl as unknown as typeof fetch)
+  expect(transits).toEqual(['one', 'two'])
+  expect(failure).not.toBe(TOOL_TRANSIT_UNAVAILABLE_MESSAGE)
   expect(sockets[0]!.terminated).toBe(true)
   expect(events).toContain('tool_transit_refused')
-  expect(sockets).toHaveLength(2)
-  sockets[1]!.ready('two')
   expect(client.available()).toBe(true)
+  client.stop()
+})
+
+it('reports the unavailable transit when the provider refuses the resent run too', async () => {
+  const { client, sockets } = harness()
+  client.start()
+  sockets[0]!.ready('one')
+  const fetchImpl = vi.fn(async () => {
+    setTimeout(() => sockets.at(-1)?.ready('next'), 5)
+    return new Response(JSON.stringify({ error: 'tool_transit_unavailable' }), { status: 409 })
+  })
+  const failure = await refusedRun(client, fetchImpl as unknown as typeof fetch)
+  expect(failure).toBe(TOOL_TRANSIT_UNAVAILABLE_MESSAGE)
+  expect(fetchImpl).toHaveBeenCalledTimes(2)
   client.stop()
 })
