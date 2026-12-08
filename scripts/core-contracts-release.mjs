@@ -25,7 +25,8 @@ const peerDependencies = {}
 const compatiblePeers = {
   // 1.6.1 reviewed 2026-11-18: Shared imports from Identity are unchanged since the 0.1.49 archive.
   // 1.6.2 reviewed 2026-11-24: a login-redirect patch; Shared imports from Identity are unchanged.
-  '@sislexa/identity': { locked: ['1.5.1', '1.5.2', '1.6.1', '1.6.2'], range: '>=1.4.2 <1.7.0' },
+  // 1.6.3 reviewed 2026-12-08: accountAccess contracts are present; Core Shared aligns with published 0.1.45.
+  '@sislexa/identity': { locked: ['1.5.1', '1.5.2', '1.6.1', '1.6.2', '1.6.3'], range: '>=1.4.2 <1.7.0' },
   '@sislexa/sdk': { locked: ['1.2.0'], range: '>=1.2.0 <1.4.0' }
 }
 for (const name of Object.keys(source.dependencies)) {

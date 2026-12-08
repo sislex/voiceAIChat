@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: 4eb21c57
+updated: 2026-12-08
+checked: 6337334e3
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -394,9 +394,17 @@ Keep only vendor archives referenced by repository package manifests/lockfiles, 
 
 For S4 browser consumers, `scripts/core-contracts-release.mjs` packages the
 committed Shared contract at the explicitly supplied release version with bounded
-Identity `>=1.4.2 <1.6.0` and SDK `>=1.2.0 <1.4.0` peers. The committed Core
-lockfile must contain an explicitly reviewed baseline: Identity 1.5.1 or 1.5.2,
-and SDK 1.2.0; other peers remain exact. Version 0.1.11 is the release-tool
+Identity `>=1.4.2 <1.7.0` and SDK `>=1.2.0 <1.4.0` reviewed ranges in provenance; published peers are optional and non-binding (`*`). The committed Core
+lockfile must contain an explicitly reviewed baseline: Identity 1.5.1, 1.5.2, 1.6.1, 1.6.2 or 1.6.3,
+and SDK 1.2.0; other peer versions remain exact in provenance.
+The pinned Identity 1.6.3 archive (`e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d`)
+requires Shared `>=0.1.45 <0.2.0`. Its lock metadata must retain that minimum.
+Core's linked Shared workspace and existing legacy chat consumer overrides use
+0.1.45, aligned with the published Shared archive from ancestor
+`e5d9748f8aa4c9133fa56963f182ce42d7777225`; changing an archive version alone does
+not update the workspace. Review the actual pinned archive before accepting a new
+Identity baseline. The regression rejects an unreviewed 1.6.x version even inside
+the recorded range. Clean `npm ci --strict-peer-deps` verifies the composition. Version 0.1.11 is the release-tool
 test fixture, not a fixed publication version.
 The release-tool test checks the packed manifest and source commit. Run it again
 after committing a baseline pin change because it packages committed `HEAD`.
@@ -465,7 +473,7 @@ owner consumer against the workspace contracts.
 `dependency-snapshots.json` pins the 13 supplied S2 owner archives by package,
 version, source commit, SHA-256 and npm integrity. Content-addressed archives live
 in `vendor/`; package manifests and the lockfile select the same builds. Core's
-Shared workspace is version 0.1.10; the consumer fixture separately extracts the
+Shared workspace is version 0.1.45; the consumer fixture separately extracts the
 published Shared 0.1.10 archive, without aliases to workspace source.
 
 `npm run gate:shared-chat` verifies archive provenance, installed package bytes,
