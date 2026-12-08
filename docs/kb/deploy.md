@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: c56dcda8
+updated: 2026-12-08
+checked: 7debb66d
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4087,6 +4087,9 @@ with secrets, component tokens for `core,identity,billing` only — `component-i
 `signup.enabled=1`, `signup.role=developer` and the `standard` tariff narrowed to `chat.use`),
 `public:docker:down` (removes volumes) and `public:dev` (the same services from working copies on
 ports 29787/29273/29798/29800/29899/29895 with SQLite).
+The dev supervisor waits for Core at `http://127.0.0.1:29787/api/health` and Identity
+at `http://127.0.0.1:29798/v1/health` before continuing. Core does not expose `/healthz`;
+using that path prevents the supervisor from reaching the Core UI startup step.
 
 Live stand (default of `public:docker -- --from-dev`): Core, Identity, Billing, storage and the storage
 node keep their images and run the sources of the working copies mounted read-only from the

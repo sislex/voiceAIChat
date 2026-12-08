@@ -664,7 +664,7 @@ async function startDev(opts, state, children, stop) {
     child.on('error', () => { console.error(`[public:dev] ${service.name} failed to spawn; log ${log}`); process.exit(1) })
     child.on('exit', code => { console.error(`[public:dev] ${service.name} exited with ${code}; log ${log}`); process.exit(code || 1) })
     children.push(child)
-    const health = { core: `http://127.0.0.1:${p.core}/healthz`, identity: `http://127.0.0.1:${p.identity}/v1/health` }[service.name]
+    const health = { core: `http://127.0.0.1:${p.core}/api/health`, identity: `http://127.0.0.1:${p.identity}/v1/health` }[service.name]
     if (health) {
       // A service that exits during start-up fails the start at once, with the end of its log.
       const exited = new Promise((_, reject) => child.once('exit', code => setTimeout(() => reject(Error(
