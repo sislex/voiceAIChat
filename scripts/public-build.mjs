@@ -502,6 +502,11 @@ function dockerStop(opts) {
   if (!existsSync(join(state, '.env'))) return console.log('Docker build is not installed')
   compose(state, opts.project ?? 'sislexa-public', ['stop'])
 }
+function dockerStatus(opts) {
+  const state = resolve(opts.state ?? defaultState('docker'))
+  if (!existsSync(join(state, '.env'))) return console.log('Docker build is not installed')
+  if (compose(state, opts.project ?? 'sislexa-public', ['ps']).status !== 0) throw Error('Docker status failed')
+}
 function dockerDown(opts) {
   const state = resolve(opts.state ?? defaultState('docker'))
   const project = opts.project ?? 'sislexa-public'
@@ -561,6 +566,11 @@ async function devDetached(opts) {
   }
   if (!alive(child.pid)) throw Error('Dev build stopped while starting; see ' + join(state, 'dev-supervisor.log'))
   console.log(`Public build (dev) runs in the background: ${url}; stop with npm run public:dev:stop`)
+}
+function devStatus(opts) {
+  const file = devPidFile(resolve(opts.state ?? defaultState('dev')))
+  const pid = existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0
+  console.log(alive(pid) ? `Dev build is running (PID ${pid})` : 'Dev build is not running')
 }
 function devStop(opts) {
   const state = resolve(opts.state ?? defaultState('dev'))
@@ -705,7 +715,7 @@ db.close()`
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, ...rest] = process.argv.slice(2)
   const opts = options(rest)
-  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), limit: () => limit(opts) }[command]
+  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), 'dev-status': () => devStatus(opts), 'docker-status': () => dockerStatus(opts), limit: () => limit(opts) }[command]
   if (!run) { console.error('Usage: node scripts/public-build.mjs install|docker|update|docker-down|docker-stop|dev|dev-stop|limit [options]'); process.exit(2) }
   Promise.resolve(run()).catch(error => { console.error(`public-build: ${error.message}`); process.exitCode = 1 })
 }

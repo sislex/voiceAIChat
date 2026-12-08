@@ -1,13 +1,77 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { COMPONENTS, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
+import { COMPONENTS, install, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
 import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
+
+// Run the actual CLI with no installed packages and no npm/git/docker on PATH.
+function recoveryFixture(t, modules = false) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'minimal-recovery-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'scripts'))
+  for (const file of ['minimal.mjs', 'public-build.mjs', 'sislexa-paths.mjs']) {
+    copyFileSync(new URL(file, import.meta.url), join(root, 'scripts', file))
+  }
+  writeFileSync(join(root, 'package-lock.json'), '{"changed":true}')
+  if (modules) {
+    mkdirSync(join(root, 'node_modules'))
+    writeFileSync(join(root, 'node_modules', '.minimal-lock'), 'old-lock')
+    writeFileSync(join(root, 'node_modules', 'sentinel'), 'keep')
+  }
+  const state = join(root, 'state')
+  mkdirSync(state)
+  const run = mode => spawnSync(process.execPath, [join(root, 'scripts/minimal.mjs'), mode, '--state', state], {
+    cwd: root, env: { ...process.env, PATH: '' }, encoding: 'utf8', timeout: 10000
+  })
+  return { root, state, run }
+}
+
+test('stop with a changed lock stops a live supervisor without touching dependencies', async t => {
+  const { root, state, run } = recoveryFixture(t, true)
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill() })
+  const exited = once(child, 'exit')
+  writeFileSync(join(state, 'dev.pid'), String(child.pid))
+  const result = run('stop')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /Dev build stopped/)
+  await exited
+  assert.equal(readFileSync(join(root, 'node_modules', 'sentinel'), 'utf8'), 'keep')
+  assert.equal(readFileSync(join(root, 'node_modules', '.minimal-lock'), 'utf8'), 'old-lock')
+  assert.equal(existsSync(join(state, 'dev.pid')), false)
+})
+
+test('stop and status work without node_modules, npm or Git', t => {
+  const { root, state, run } = recoveryFixture(t)
+  writeFileSync(join(state, 'dev.pid'), String(process.pid))
+  const running = run('status')
+  assert.equal(running.status, 0, running.stderr)
+  assert.match(running.stdout, /Dev build is running/)
+  assert.equal(readFileSync(join(state, 'dev.pid'), 'utf8'), String(process.pid))
+  rmSync(join(state, 'dev.pid'))
+  for (const mode of ['stop', 'status']) {
+    const result = run(mode)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /Dev build is not running/)
+  }
+  assert.equal(existsSync(join(root, 'node_modules')), false)
+})
+
+test('dev rejects a live stand before Git or npm ci despite a changed lock', t => {
+  const { root, state, run } = recoveryFixture(t, true)
+  writeFileSync(join(state, 'dev.pid'), String(process.pid))
+  const result = run('dev')
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /already running.*minimal:stop/)
+  assert.equal(readFileSync(join(root, 'node_modules', 'sentinel'), 'utf8'), 'keep')
+  assert.equal(readFileSync(join(root, 'node_modules', '.minimal-lock'), 'utf8'), 'old-lock')
+})
 
 test('workspace uses SISLEXA_HOME and explicit --workspace wins in both forms', t => {
   const home = mkdtempSync(join(tmpdir(), 'minimal-home-'))
@@ -77,6 +141,26 @@ test('dev puts a working copy on origin/dev and refuses to drop local changes of
     assert.equal(syncToDev(copy), null)
     assert.equal(git(copy, 'rev-parse', 'HEAD'), head)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('component installation explicitly allows remote archives without a component npmrc', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'minimal-component-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'package-lock.json'), '{}')
+  let calls = 0
+  const run = (command, args, cwd) => {
+    calls++
+    assert.equal(command, 'npm')
+    assert.equal(cwd, dir)
+    assert.equal(args[0], 'ci')
+    assert.ok(args.includes('--allow-remote=all'))
+    mkdirSync(join(dir, 'node_modules'))
+    return true
+  }
+  install(dir, run)
+  assert.equal(installedFromLock(dir), true)
+  install(dir, run)
+  assert.equal(calls, 1)
 })
 
 test('node_modules from another branch or an older lock file is reinstalled', () => {

@@ -16,6 +16,7 @@
     "minimal:dev": "node scripts/minimal.mjs dev",
     "minimal:prod": "node scripts/minimal.mjs prod",
     "minimal:stop": "node scripts/minimal.mjs stop",
+    "minimal:status": "node scripts/minimal.mjs status",
     "public:install": "node --import tsx scripts/public-build.mjs install",
     "public:docker": "node --import tsx scripts/public-build.mjs docker",
     "public:update": "node --import tsx scripts/public-build.mjs update",
@@ -142,6 +143,12 @@
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "@sislex/llm-runner": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislex-llm-runner-0.3.8-a1063160bde1.tgz"
+  },
+  "allowScripts": {
+    "better-sqlite3": true,
+    "esbuild": true,
+    "electron": true,
+    "fsevents": true
   },
   "overrides": {
     "@sislexa/agent-contracts": "$@sislexa/agent-contracts",

@@ -85,11 +85,11 @@ export function installedFromLock(dir) {
   const stamp = join(dir, STAMP)
   return existsSync(stamp) && readFileSync(stamp, 'utf8') === createHash('sha256').update(lockOf(dir)).digest('hex')
 }
-function install(dir) {
+export function install(dir, run = sh) {
   if (installedFromLock(dir)) return
   // A missing stamp also covers node_modules left from another branch or an older lock file.
   console.log(`[minimal] installing dependencies in ${dir} (package-lock.json changed or not installed by minimal)`)
-  if (!sh('npm', ['ci', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
+  if (!run('npm', ['ci', '--allow-remote=all', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
   writeFileSync(join(dir, STAMP), createHash('sha256').update(lockOf(dir)).digest('hex'))
 }
 /** Reads --workspace from the forwarded options (the same option public-build.mjs uses). */
@@ -138,15 +138,23 @@ function stateOf(args, mode, project = repository) {
   return resolve(index >= 0 ? args[index + 1] : join(project, '.public', mode === 'prod' ? 'docker' : 'dev'))
 }
 function build(command, args) {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })
+  const loader = ['dev', 'docker'].includes(command) ? ['--import', 'tsx'] : []
+  const result = spawnSync(process.execPath, [...loader, join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })
   return result.status ?? 1
 }
 
 export async function main(argv = process.argv.slice(2)) {
   const [mode, ...args] = argv
-  if (!['dev', 'prod', 'stop'].includes(mode)) {
-    console.error('Usage: node scripts/minimal.mjs dev|prod|stop [public-build options]')
+  if (!['dev', 'prod', 'stop', 'status'].includes(mode)) {
+    console.error('Usage: node scripts/minimal.mjs dev|prod|stop|status [public-build options]')
     return 2
+  }
+  // Recovery and inspection must work even when node_modules is missing or damaged.
+  if (mode === 'stop' || mode === 'status') {
+    const dev = build(mode === 'stop' ? 'dev-stop' : 'dev-status', args)
+    const docker = sh('docker', ['info'], repository, { quiet: true })
+      ? build(mode === 'stop' ? 'docker-stop' : 'docker-status', args) : 0
+    return dev || docker
   }
   if (mode === 'dev') await assertDevAvailable(stateOf(args, mode))
   need('git', ['--version'], 'Git is required (https://git-scm.com)')
@@ -162,9 +170,6 @@ export async function main(argv = process.argv.slice(2)) {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
     return build('docker', withTestUsers(withModelApi(args, mode)))
   }
-  const dev = build('dev-stop', args)
-  const docker = sh('docker', ['info'], repository, { quiet: true }) ? build('docker-stop', args) : 0
-  return dev || docker
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().then(code => { process.exitCode = code }).catch(error => { console.error(`minimal: ${error.message}`); process.exitCode = 1 })
