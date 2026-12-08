@@ -374,7 +374,7 @@ const READ = 'git --no-optional-locks -c core.quotepath=false'
 export function userStandGitScript(git: UserStandGitOperation, user: string): GitScript {
   const guard = [
     `top=$(${READ} rev-parse --show-toplevel) || { printf '%s\\n' 'not_a_repository'; exit 64; }`,
-    `[ "$top" = "$VC_GIT_ROOT" ] || { printf '%s\\n' 'not_a_repository'; exit 64; }`
+    `[ "$top" -ef "$VC_GIT_ROOT" ] || { printf '%s\\n' 'not_a_repository'; exit 64; }`
   ]
   const branchSection = [mark('branch'), `${READ} symbolic-ref --short -q HEAD || true`]
   const wrap = (body: GitScript, after: string[] = []): GitScript => ({ env: body.env, script: [...guard, body.script, ...after].join('\n') })

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import { evaluateAgentCommand } from '@sislexa/agent-contracts'
 import { parseProjectStandPreview, type ProjectStandPreview } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -163,7 +164,11 @@ let root;
 
 export async function previewCommand(machines: Pick<MachinesService, 'exec'>, user: string, agent: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const payload = Buffer.from(JSON.stringify(args)).toString('base64')
-  const result = await machines.exec(agent, 'node -e ' + shellQuote(PROJECT_PREVIEW_PROGRAM) + ' ' + shellQuote(payload), 60_000, undefined, { source: 'console', userId: user })
+  // Keep the fixed program compact and out of Windows/Git Bash command-line quoting.
+  // Pop its argument so the existing process.argv[1] payload stays intact.
+  const program = gzipSync(PROJECT_PREVIEW_PROGRAM).toString('base64')
+  const bootstrap = "eval(require('node:zlib').gunzipSync(Buffer.from(process.argv.pop(), 'base64')).toString('utf8'))"
+  const result = await machines.exec(agent, 'node -e ' + shellQuote(bootstrap) + ' ' + shellQuote(payload) + ' ' + shellQuote(program), 60_000, undefined, { source: 'console', userId: user })
     .catch(() => { throw new Error('machine_unavailable') })
   let value: Record<string, unknown> & { error?: string }
   try { value = JSON.parse(result.output) } catch { throw new Error('machine_unavailable') }

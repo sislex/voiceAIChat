@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-08
-checked: b629ba50d
+checked: ffc3bdb6a
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1755,8 +1755,14 @@ tool (make-contracts `userStandGitOperationSchema`): `status`, `branches`,
 `checkout {name}`, `create_branch {name, from?}`, `commit {message, files?}` (no
 files = `add -A`), `diff {path?}`. The folder is resolved to its realpath by the
 program's `check` action and must be the repository root (`rev-parse
---show-toplevel` equals it, else exit 64 → `not_a_repository`), so `add -A` and
-checkout never reach outside the stand. Paths reuse the folder-relative schema
+--show-toplevel` identifies the same directory via Bash `-ef`, else exit 64 →
+`not_a_repository`), so `add -A` and checkout never reach outside the stand.
+Directory identity permits Git for Windows forward slashes and Node backslashes
+without allowing a repository subfolder. The fixed preview/check program is
+transferred as gzip + base64 and decoded by a short Node bootstrap. This keeps
+the program compact and avoids passing its nested supervisor quoting directly
+through Windows/Git Bash; the previous command failed with an unmatched quote
+and was reported as `machine_unavailable` even while the machine was online. Paths reuse the folder-relative schema
 (no `..`, no `.git`), branch names `isValidGitBranchName`; scripts come from
 `userStandGitScript` (status/branches/diff) and `git/scripts.ts`
 (checkout/create_branch/commit), user data only in `VC_GIT_*` variables. Every
