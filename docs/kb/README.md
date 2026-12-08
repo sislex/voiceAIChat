@@ -9,74 +9,74 @@
 
 | Файл | Тема | Сверено | Статус |
 |---|---|---|---|
-| [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
-| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-07 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8c84e536 chore(ui): pin Core UI 1.5.76 … |
-| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8c84e536 chore(ui): pin Core UI 1.5.76 |
-| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-07 | ✓ |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-07 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
-| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-06 | ✓ |
-| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-07 | ✓ |
-| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-03 | ✓ |
-| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
-| [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-11-13 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-06 | ✓ |
-| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
-| [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-03 | ✓ |
-| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-07 | ✓ |
-| [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
-| [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-07 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-07 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-08 | ✓ |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-07 | ✓ |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8c84e536 chore(ui): pin Core UI 1.5.76 |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b40 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
-| [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
+| [admin-app.md](admin-app.md) | admin-app | — | ✓ |
+| [agent-api-access.md](agent-api-access.md) | agent-api-access | — | ✓ |
+| [architecture.md](architecture.md) | architecture | — | ✓ |
+| [clients.md](clients.md) | clients | — | ✓ |
+| [conventions.md](conventions.md) | conventions | — | ✓ |
+| [conversation-groups.md](conversation-groups.md) | conversation-groups | — | ✓ |
+| [data-auth.md](data-auth.md) | data-auth | — | ✓ |
+| [deploy.md](deploy.md) | deploy | — | ✓ |
+| [features/ci-runner.md](features/ci-runner.md) | features/ci-runner | — | ✓ |
+| [features/development-preview.md](features/development-preview.md) | features/development-preview | — | ✓ |
+| [features/feature-preview.md](features/feature-preview.md) | features/feature-preview | — | ✓ |
+| [features/kanban-assistant.md](features/kanban-assistant.md) | features/kanban-assistant | — | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | features/kb-usage | — | ✓ |
+| [features/llm-runners.md](features/llm-runners.md) | features/llm-runners | — | ✓ |
+| [features/make-browser.md](features/make-browser.md) | features/make-browser | — | ✓ |
+| [features/manual-qa.md](features/manual-qa.md) | features/manual-qa | — | ✓ |
+| [features/merge-runner.md](features/merge-runner.md) | features/merge-runner | — | ✓ |
+| [features/playwright-reader.md](features/playwright-reader.md) | features/playwright-reader | — | ✓ |
+| [features/project-knowledge-base.md](features/project-knowledge-base.md) | features/project-knowledge-base | — | ✓ |
+| [features/qa-stage-runs.md](features/qa-stage-runs.md) | features/qa-stage-runs | — | ✓ |
+| [features/release-composition.md](features/release-composition.md) | features/release-composition | — | ✓ |
+| [features/release-gate-plan.md](features/release-gate-plan.md) | features/release-gate-plan | — | ✓ |
+| [features/releases.md](features/releases.md) | features/releases | — | ✓ |
+| [features/task-autopilot.md](features/task-autopilot.md) | features/task-autopilot | — | ✓ |
+| [features/task-preparation.md](features/task-preparation.md) | features/task-preparation | — | ✓ |
+| [glossary.md](glossary.md) | glossary | — | ✓ |
+| [image-retouch.md](image-retouch.md) | image-retouch | — | ✓ |
+| [kb-workflow.md](kb-workflow.md) | kb-workflow | — | ✓ |
+| [llm.md](llm.md) | llm | — | ✓ |
+| [machines.md](machines.md) | machines | — | ✓ |
+| [modules.md](modules.md) | modules | — | ✓ |
+| [operations-app.md](operations-app.md) | operations-app | — | ✓ |
+| [projects.md](projects.md) | projects | — | ✓ |
+| [protocol.md](protocol.md) | protocol | — | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | — | ✓ |
+| [shared.md](shared.md) | shared | — | ✓ |
+| [stt-runner.md](stt-runner.md) | stt-runner | — | ✓ |
+| [stt-tts.md](stt-tts.md) | stt-tts | — | ✓ |
+| [testing-operations.md](testing-operations.md) | testing-operations | — | ✓ |
+| [tts-runner.md](tts-runner.md) | tts-runner | — | ✓ |
+| [ui.md](ui.md) | ui | — | ✓ |
+| [usage/chatai-basics.md](usage/chatai-basics.md) | usage/chatai-basics | — | ✓ |
+| [usage/user-account.md](usage/user-account.md) | usage/user-account | — | ✓ |
 
 ## Инструкции по пакетам
 
-- [apps/automation-runner](../../apps/automation-runner/AGENTS.md)
-- [apps/server](../../apps/server/AGENTS.md)
-- [packages/component-runtime](../../packages/component-runtime/AGENTS.md)
-- [packages/file-storage](../../packages/file-storage/AGENTS.md)
-- [packages/kb-tools](../../packages/kb-tools/AGENTS.md)
-- [packages/knowledge](../../packages/knowledge/AGENTS.md)
-- [packages/shared](../../packages/shared/AGENTS.md)
+- [apps\automation-runner](../../apps/automation-runner/AGENTS.md)
+- [apps\server](../../apps/server/AGENTS.md)
+- [packages\component-runtime](../../packages/component-runtime/AGENTS.md)
+- [packages\file-storage](../../packages/file-storage/AGENTS.md)
+- [packages\kb-tools](../../packages/kb-tools/AGENTS.md)
+- [packages\knowledge](../../packages/knowledge/AGENTS.md)
+- [packages\shared](../../packages/shared/AGENTS.md)
 
 ## Журнал сессий
 
-Всего записей: 1676. Последние:
+Всего записей: 1678. Последние:
 
-- [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — windows-acl-check-reuse
-- [2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md](log/2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md) — remote-speech-memory-check
-- [2026-12-07-mac-speech-runner-availability.md](log/2026-12-07-mac-speech-runner-availability.md) — speech-runner-availability
-- [2026-12-07-mac-sislexa-home.md](log/2026-12-07-mac-sislexa-home.md) — sislexa-home
-- [2026-12-07-mac-sislexa-home-paths-kb.md](log/2026-12-07-mac-sislexa-home-paths-kb.md) — sislexa-home-paths-kb
-- [2026-12-07-mac-sislexa-home-kb.md](log/2026-12-07-mac-sislexa-home-kb.md) — sislexa-home-kb
-- [2026-12-07-mac-sisl-912-freshness-repair.md](log/2026-12-07-mac-sisl-912-freshness-repair.md) — sisl-912-freshness-repair
-- [2026-12-07-mac-sisl-907-sislexa-home.md](log/2026-12-07-mac-sisl-907-sislexa-home.md) — sisl-907-sislexa-home
-- [2026-12-07-mac-release-train-docker-config.md](log/2026-12-07-mac-release-train-docker-config.md) — release-train-docker-config
-- [2026-12-07-mac-release-train-docker-config-kb.md](log/2026-12-07-mac-release-train-docker-config-kb.md) — release-train-docker-config-kb
+- [2026-12-08-desktop-qg5vao1-minimal-core-health.md](log/2026-12-08-desktop-qg5vao1-minimal-core-health.md) — 2026-12-08-desktop-qg5vao1-minimal-core-health
+- [2026-12-08-desktop-qg5vao1-make-windows-git-command.md](log/2026-12-08-desktop-qg5vao1-make-windows-git-command.md) — 2026-12-08-desktop-qg5vao1-make-windows-git-command
+- [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — 2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse
+- [2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md](log/2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check.md) — 2026-12-08-alexeys-macbook-air-2-remote-speech-memory-check
+- [2026-12-07-mac-speech-runner-availability.md](log/2026-12-07-mac-speech-runner-availability.md) — 2026-12-07-mac-speech-runner-availability
+- [2026-12-07-mac-sislexa-home.md](log/2026-12-07-mac-sislexa-home.md) — 2026-12-07-mac-sislexa-home
+- [2026-12-07-mac-sislexa-home-paths-kb.md](log/2026-12-07-mac-sislexa-home-paths-kb.md) — 2026-12-07-mac-sislexa-home-paths-kb
+- [2026-12-07-mac-sislexa-home-kb.md](log/2026-12-07-mac-sislexa-home-kb.md) — 2026-12-07-mac-sislexa-home-kb
+- [2026-12-07-mac-sisl-912-freshness-repair.md](log/2026-12-07-mac-sisl-912-freshness-repair.md) — 2026-12-07-mac-sisl-912-freshness-repair
+- [2026-12-07-mac-sisl-907-sislexa-home.md](log/2026-12-07-mac-sisl-907-sislexa-home.md) — 2026-12-07-mac-sisl-907-sislexa-home
 
 ## Исторические планы
 
