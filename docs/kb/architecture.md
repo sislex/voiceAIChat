@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-08
+checked: 6fa8662a4
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -87,6 +87,10 @@ See [consumer configuration](llm.md#local-stand-consumer-mode).
 While the provider relays tool calls (`VC_MODEL_API_TOOL_TRANSIT` there), the stand keeps workspace
 tool assembly: its own MCP endpoints and machines serve the model through the
 [tool transit](llm.md#tool-transit-the-application-keeps-its-own-tools).
+The transit client uses heartbeat liveness and reconnects stale connections.
+A run refused before execution with HTTP 409 `tool_transit_unavailable` may be
+resent once after reconnecting and declaring its tools again; failure to restore
+the declaration fails the run rather than sending it without tools.
 
 ## Public model execution boundary
 
@@ -434,6 +438,12 @@ Make, Playwright Reader and Web Reader have independent repositories at
 Web Reader also owns the iframe recorder. Their root distribution packages are
 `@sislexa/make`, `@sislexa/playwright-reader` and `@sislexa/web-reader`.
 
+Core permits these remote archives through root `.npmrc` (`allow-remote=all`);
+minimal also supplies this permission when installing independent component copies.
+Install-time script permissions are explicit in Core's `package.json` `allowScripts`.
+Recovery commands (`minimal:stop`, `minimal:status`) use plain Node before any
+installation. See [minimal installation](deploy.md#public-minimal-build-sislexa-by).
+
 Core consumes immutable owner archives directly; the former application, UI and
 contract adapters have been removed. `vendor/owner-artifacts.json` records release
 commits and integrity; npm locks archive bytes. Product contract packages retain
@@ -479,6 +489,8 @@ workspaces are removed. Chat's voice state orchestration and composer remain in 
 Core probes both speech runners, caches availability for session admission, and
 forwards retryable outage errors through its public contracts. Health recovery
 requires no Core restart; see [speech availability](stt-tts.md#доступность-функций).
+Default local memory thresholds do not disable configured remote speech runners;
+explicit `VC_MIN_MEM_STT`/`VC_MIN_MEM_TTS` overrides still apply.
 `https://github.com/sislex/image-studio` owns the Image Studio API and UI panel.
 Its Core bridge retains identity, conversation and model-execution ownership.
 Both repositories install independently using shared snapshots and publish source

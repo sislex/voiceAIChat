@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-08
-checked: 6337334e3
+checked: 6fa8662a4
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -65,6 +65,11 @@ See [window recovery](features/make-browser.md#stand-window-recovery).
 `node --test scripts/minimal.test.mjs scripts/public-build.test.mjs` covers saved API
 credentials, project `.env` selection, missing-token refusal, occupied IPv4/IPv6 ports,
 foreground PID registration and stopping a supervisor with child and grandchild processes.
+Minimal recovery fixtures run the real CLI without installed packages or npm/Git
+on PATH. They verify stop/status without dependencies, stopping a live supervisor
+with a changed lock while preserving dependency sentinel/stamp files, and rejecting
+dev startup before installation when the supervisor is alive. An injected installer
+checks `--allow-remote=all` for a component without `.npmrc` and lock-stamp reuse.
 `apps/server/src/billing/chatAccounting.test.ts` checks admission reason logging and exclusion
 of private prompts, credentials and arbitrary exception text. Native Windows process/port
 smoke checks do not establish that the complete multi-service stand is ready.

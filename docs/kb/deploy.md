@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-08
-checked: 7debb66d
+checked: 6fa8662a4
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4051,6 +4051,20 @@ component directory with an inheritable private Windows ACL. Container configura
 `posix.join` and remain `/run/sislexa/...` on Windows hosts. Native installation and ACL tests
 cover this preparation; successful preparation does not prove that the Docker services are ready.
 The pinned private GHCR images require Docker registry authentication before Compose can pull them.
+
+Core's `.npmrc` sets `allow-remote=all` for pinned owner archives, including
+workspace dependencies. Minimal passes `--allow-remote=all` to `npm ci` in both Core
+and component working copies, even if a component has no `.npmrc`. Core's
+`package.json` explicitly allows install scripts for `better-sqlite3`, `esbuild`,
+`electron` and `fsevents` on npm 12.
+
+`minimal:stop` and `minimal:status` return before Git checks, synchronization or
+installation. They invoke `public-build.mjs` with plain Node, without the `tsx`
+loader, so missing or damaged `node_modules` does not prevent recovery. Status
+checks the dev supervisor PID and, when Docker is available, Compose `ps`.
+Dev startup calls `assertDevAvailable` before Git or `npm ci`; a live supervisor
+or occupied port refuses startup with instructions to stop the existing stand.
+Use the same `--state` for startup, status and stop.
 
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`

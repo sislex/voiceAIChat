@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: 197b55cf5
+updated: 2026-12-08
+checked: 6fa8662a4
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -54,6 +54,11 @@ step through promotion or a pull request.
 - Keep dependencies explicit and justified. Shared declares published owner-contract
   packages; its logic remains free of DOM/network/filesystem/process access.
   Core uses npm workspaces without turbo/nx/lerna.
+- Root `.npmrc` explicitly permits remote owner archives with `allow-remote=all`.
+  Core's `package.json` `allowScripts` list permits `better-sqlite3`, `esbuild`,
+  `electron` and `fsevents` installation scripts on npm 12. Minimal forwards the
+  remote-archive flag to component installs; its stop/status paths do not install
+  dependencies or require `tsx`. See [minimal installation](deploy.md#public-minimal-build-sislexa-by).
 
 ## Stand fixture conventions
 
