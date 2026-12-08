@@ -42,7 +42,11 @@ export interface RemoteLlmClientOptions {
    * Model API stand: declares this deployment's MCP endpoints to the provider's tool transit and
    * returns the request to put on the wire (toolTransitClient.ts). Null — send the request as is.
    */
-  transit?: { prepare(req: LlmRequest): { req: LlmRequest; release(): void } | null }
+  transit?: {
+    prepare(req: LlmRequest): { req: LlmRequest; release(): void } | null
+    /** The provider does not know the declared transit connection: reconnect before the retry. */
+    refused?(): void
+  }
 }
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 20_000
@@ -323,6 +327,7 @@ export class RemoteLlmClient implements LlmClient {
 
     if (!res.ok) {
       const text = await res.text().catch(() => '')
+      if (res.status === 409 && text.includes('tool_transit_unavailable')) this.opts.transit?.refused?.()
       sink.fail(res.status === 413
         ? runTooLargeMessage(payloadBytes, hasAttachments)
         : describeHttpError(this.opts.kind, url, res.status, text))

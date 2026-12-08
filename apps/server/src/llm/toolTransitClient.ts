@@ -20,6 +20,8 @@ export interface ToolTransitClientOptions {
   /** Test seam: opens the socket. */
   connect?: (url: string, headers: Record<string, string>) => TransitClientSocket
   reconnectMs?: number
+  /** Liveness probe period; a connection that stays silent for two periods is dropped. Default 20 s. */
+  heartbeatMs?: number
   log?: (event: string, detail?: Record<string, unknown>) => void
   /** Log every relayed call (server kind, JSON-RPC method, local time). VC_TOOL_TRANSIT_TRACE=1. */
   trace?: boolean
@@ -28,7 +30,11 @@ export interface ToolTransitClientOptions {
 export interface TransitClientSocket {
   send(data: string): void
   close(): void
-  on(event: 'open', listener: () => void): unknown
+  /** WebSocket ping; a socket without it is not probed. */
+  ping?(): void
+  /** Drops the connection without the closing handshake a dead peer would never answer. */
+  terminate?(): void
+  on(event: 'open' | 'pong', listener: () => void): unknown
   on(event: 'message', listener: (data: unknown) => void): unknown
   on(event: 'close' | 'error', listener: (...args: unknown[]) => void): unknown
 }
@@ -50,6 +56,7 @@ export class ToolTransitClient {
   private id: string | null = null
   private stopped = false
   private timer: ReturnType<typeof setTimeout> | null = null
+  private heartbeat: ReturnType<typeof setInterval> | null = null
   private readonly slots = new Map<string, string>()
   private readonly calls = new Map<string, AbortController>()
 
@@ -69,9 +76,23 @@ export class ToolTransitClient {
     this.stopped = true
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
     this.reset()
     try { this.socket?.close() } catch { /* already closed */ }
     this.socket = null
+  }
+
+  /**
+   * The provider refused a run that named this connection (it restarted, or the path between the
+   * two silently dropped the socket). The connection is useless: open a new one right away so the
+   * user's retry finds a live transit.
+   */
+  refused(): void {
+    if (this.stopped || !this.socket) return
+    this.opts.log?.('tool_transit_refused')
+    this.drop(this.socket)
+    this.open()
   }
 
   /**
@@ -121,14 +142,54 @@ export class ToolTransitClient {
     socket.on('message', (data) => { if (this.socket === socket) void this.receive(socket, String(data)) })
     const closed = () => {
       if (this.socket !== socket) return
-      this.socket = null
-      if (this.id) this.opts.log?.('tool_transit_closed')
-      this.reset()
+      this.forget()
       this.retry()
     }
     socket.on('close', closed)
     // An older provider answers the upgrade with 404: `error` then `close` (or only `error`).
     socket.on('error', closed)
+    this.watch(socket)
+  }
+
+  /**
+   * A provider restart or a sleeping machine can leave the socket open on this side only: no close
+   * ever arrives and every run is refused. Ping it; two silent periods mean the peer is gone.
+   */
+  private watch(socket: TransitClientSocket): void {
+    if (!socket.ping) return
+    const period = this.opts.heartbeatMs ?? 20_000
+    let seen = Date.now()
+    const alive = () => { seen = Date.now() }
+    socket.on('open', alive)
+    socket.on('pong', alive)
+    socket.on('message', alive)
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = setInterval(() => {
+      if (this.socket !== socket) return
+      if (Date.now() - seen >= period * 2) {
+        this.opts.log?.('tool_transit_stale')
+        this.drop(socket)
+        this.retry()
+        return
+      }
+      try { socket.ping?.() } catch { /* the close handler cleans up */ }
+    }, period)
+    this.heartbeat.unref?.()
+  }
+
+  /** Forgets the current socket: its late events are ignored from here on. */
+  private forget(): void {
+    this.socket = null
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    this.heartbeat = null
+    if (this.id) this.opts.log?.('tool_transit_closed')
+    this.reset()
+  }
+
+  private drop(socket: TransitClientSocket): void {
+    if (this.socket !== socket) return
+    this.forget()
+    try { (socket.terminate ?? socket.close).call(socket) } catch { /* already gone */ }
   }
 
   private reset(): void {
