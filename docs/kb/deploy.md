@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-08
-checked: e374c833
+updated: 2026-12-09
+checked: 62bd3ce1f
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4075,10 +4075,17 @@ branch: `syncToDev` switches this repository and each component copy to `dev` (o
 change and stops on uncommitted changes outside `dev`. Use `npm run minimal:dev -- --keep-branches`
 to skip synchronization; without the `--` separator npm may consume the flag.
 Explicit `--model-api-*` options or `SISLEXA_MODEL_API_*` environment variables take precedence.
-Otherwise `minimal` preserves saved API mode with a nonempty token in the state `.env`, then
-looks for `SISLEXA_MODEL_API_TOKEN` or `SISLEXA_TOKEN` in the project root `.env` (with
-`SISLEXA_CORE_URL`), and finally falls back to the workspace thin client `.env`
-(`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`) and `<workspace>/env/prod-caddy-root.crt`.
+Otherwise the credentials live in the project root `.env` (`SISLEXA_CORE_URL`, `SISLEXA_TOKEN` or
+`SISLEXA_MODEL_API_TOKEN`), and `ensureCredentials` runs first on every `minimal:dev`/`minimal:prod`:
+it prints the address from `.env`, says that the token is set without showing it, and in a console
+asks for whichever is missing (the token without echo) and saves the answers there (mode 600). The
+address question suggests the one of the previous start or the production Core; Enter on the token
+question keeps the token an earlier start saved in the state. Without a console (a service, CI)
+nothing is asked. `withModelApi` then uses the project `.env` token when present (it wins over the
+state copy, so editing `.env` is enough to replace a token), else the saved state token (with the
+`.env` address when given), else the workspace thin client `.env`
+(`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`). `<workspace>/env/prod-caddy-root.crt`,
+when present, is passed as the Core's private certificate.
 Both minimal modes pass `--require-model-api`: missing credentials stop startup with token setup
 instructions instead of silently selecting an ordinary runner. `applyModelApi` reuses the saved
 API token and URL when no replacement token is supplied, retaining the saved certificate. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
