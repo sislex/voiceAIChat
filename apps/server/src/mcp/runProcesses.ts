@@ -14,6 +14,8 @@ export interface ProcessScope {
   runId: string
   stage: string
   retain?: boolean
+  /** Grace period before SIGKILL; production defaults to ten seconds. */
+  terminationGraceMs?: number
   scope?: string
 }
 
@@ -85,7 +87,7 @@ def stop(records):
         if r['pgid'] not in groups:
             try: os.kill(pid,signal.SIGTERM)
             except ProcessLookupError: pass
-    deadline=time.monotonic()+10
+    deadline=time.monotonic()+request.get('terminationGraceMs',10000)/1000
     while live and time.monotonic()<deadline:
         rows=table(); live={pid:r for pid,r in live.items() if same(r,rows)}
         if live: time.sleep(.1)
@@ -209,6 +211,6 @@ export function processCommand(script: string, cwd: string, env: Record<string, 
   }))
 }
 
-export function stopTaskProcessesCommand(root: string, options: { runId?: string; scope?: string; expiredOnly?: boolean; identity?: string; maxAgeMs?: number } = {}): string {
+export function stopTaskProcessesCommand(root: string, options: { runId?: string; scope?: string; expiredOnly?: boolean; identity?: string; maxAgeMs?: number; terminationGraceMs?: number } = {}): string {
   return 'python3 -c ' + quote(RUN_PROCESS_HELPER) + ' ' + quote(JSON.stringify({ mode: 'sweep', root, ...options }))
 }

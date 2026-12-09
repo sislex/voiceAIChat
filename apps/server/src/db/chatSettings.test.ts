@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS, type Settings, type ChatSettingsSnapshot } from '@voicechat/shared'
 import { VoiceChatDb } from './database.js'
+import type Database from 'better-sqlite3'
 
 const databases: VoiceChatDb[] = []
 const directories: string[] = []
@@ -147,6 +148,11 @@ describe('canonical persisted chat settings', () => {
     const initial = (await first.settings.getChatSettings('alice', c.id))!
     const second = open(file)
     await second.ready
+    // Both synchronous drivers share this event loop. A busy wait prevents the
+    // lock holder from committing; fail immediately and exercise the async retry.
+    for (const connection of [first, second]) {
+      (connection as unknown as { db: Database.Database }).db.pragma('busy_timeout = 0')
+    }
     const results = await Promise.all([
       first.settings.patchChatSettings('alice', patch(initial.revision, 'conversation', { title: 'Host A' }), c.id),
       second.settings.patchChatSettings('alice', patch(initial.revision, 'conversation', { title: 'Host B' }), c.id)
@@ -157,6 +163,5 @@ describe('canonical persisted chat settings', () => {
     await first.close(); databases.splice(databases.indexOf(first), 1)
     await second.close(); databases.splice(databases.indexOf(second), 1)
     expect(await open(file).settings.getChatSettings('alice', c.id)).toEqual(saved)
-    // Three full SQLite opens (each runs every migration) exceed the 5 s default on a loaded machine.
   }, 30_000)
 })
