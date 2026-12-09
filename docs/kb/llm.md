@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: f36263b6
+checked: b48f9e29c
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -96,7 +96,9 @@ Other TOML text is retained without serialization. Existing Sislexa provider and
 profile settings are saved for restoration. `auth.json` is never changed.
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` overrides are respected.
 
-`--only claude|codex` limits initial connection or disconnection. Login is
+`--only claude|codex` limits initial connection or disconnection. This permits
+one CLI to use Sislexa while the other keeps its subscription; partial logout
+keeps the shared token until the last managed CLI is disconnected. Login is
 idempotent. Because the token and Core are shared, replacing either also updates
 already-connected CLIs, validating their providers first. Logout restores exact
 original bytes (or removes settings files that did not exist). It preserves
