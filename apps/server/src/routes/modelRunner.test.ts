@@ -40,7 +40,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   let release: (() => void) | undefined, hold: Promise<void> | undefined
   let stops = 0
   let busy = false
-  let providerCapability = true
+  let providerCapability: unknown = true
   let providerClosed = false
   const providerBodies: string[] = []
   const providerRaw: string[] = []
@@ -121,6 +121,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   headers.authorization = 'Bearer ' + token
   return { app, url, headers, token, payload, db, ledger, bodies, providerBodies, providerChunks, providerRaw,
     noProvider() { providerCapability = false },
+    providerCapability(value: unknown) { providerCapability = value },
     get providerClosed() { return providerClosed },
     get stops() { return stops },
     busy() { busy = true },
@@ -176,6 +177,25 @@ it('fails closed without flag, capability, authentication or balance', async () 
   expect(unavailable.statusCode).toBe(503)
   expect(unavailable.json()).toEqual({ error: 'provider_proxy_unavailable' })
   expect(f.providerBodies).toHaveLength(0)
+})
+it('reads the runner capability as a provider list and advertises it in the public health', async () => {
+  // Runner 0.3.13 names the providers that have a working login instead of answering `true`.
+  const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true' })
+  f.providerCapability(['anthropic', 'openai'])
+  const health = () => f.app.inject({ url: '/api/model-runner/v1/health', headers: f.headers })
+  expect((await health()).json().capabilities.providerProxy).toEqual(['anthropic', 'openai'])
+  f.providerCapability(['openai'])
+  expect((await health()).json().capabilities.providerProxy).toEqual(['openai'])
+  const refused = await f.app.inject({ method: 'POST', url: providerPath, headers: f.headers, payload: {} })
+  expect(refused.statusCode).toBe(503)
+  expect(refused.json()).toEqual({ error: 'provider_proxy_unavailable' })
+  expect(f.providerBodies).toHaveLength(0)
+  f.providerCapability([])
+  expect((await health()).json().capabilities).not.toHaveProperty('providerProxy')
+  f.providerCapability(true)
+  expect((await health()).json().capabilities.providerProxy).toEqual(['anthropic', 'openai'])
+  const off = await fixture()
+  expect((await off.app.inject({ url: '/api/model-runner/v1/health', headers: off.headers })).json().capabilities).not.toHaveProperty('providerProxy')
 })
 it('aborts the upstream stream on disconnect and applies a separate token concurrency limit', async () => {
   const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true', VC_MODEL_API_PROVIDER_CONCURRENCY: '1' })
