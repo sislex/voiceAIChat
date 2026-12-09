@@ -46,7 +46,7 @@ export const COMPONENTS = {
   'sislexa-core-ui': 'https://github.com/sislex/sislexa-core-ui.git'
 }
 
-function sh(cmd, args, cwd, { quiet = false } = {}) {
+export function sh(cmd, args, cwd, { quiet = false } = {}) {
   // npm/npx are .cmd shims on Windows and need a shell there.
   const result = spawnSync(cmd, args, { cwd, stdio: quiet ? 'ignore' : 'inherit', shell: WINDOWS && ['npm', 'npx'].includes(cmd), windowsHide: true })
   return result.status === 0
@@ -76,7 +76,7 @@ export function syncToDev(dir, run = git) {
   if (run(dir, ['checkout', '--quiet', 'dev']).ok) return run(dir, ['merge', '--ff-only', '--quiet', 'origin/dev']).ok ? null : 'local dev diverged from origin/dev'
   return run(dir, ['checkout', '--quiet', '--detach', 'origin/dev']).ok ? null : 'git checkout origin/dev failed'
 }
-function onDev(dir) {
+export function onDev(dir) {
   const problem = syncToDev(dir)
   if (problem) { console.error(`minimal: ${dir}: ${problem}`); process.exit(1) }
   const head = git(dir, ['rev-parse', '--short', 'HEAD']).out
@@ -126,12 +126,13 @@ export function modelApiDefaults(args, root, environment = process.env, exists =
 const withTestUsers = args => args.includes('--test-users') ? args : [...args, '--test-users']
 const MODEL_API_PATH = '/api/model-runner'
 const explicitModelApi = (args, environment) => args.some(arg => arg.startsWith('--model-api-')) || Object.keys(environment).some(key => key.startsWith('SISLEXA_MODEL_API_'))
-const readEnvFile = file => existsSync(file) ? parseEnv(readFileSync(file, 'utf8').replaceAll('\r', '')) : {}
+export const readEnvFile = file => existsSync(file) ? parseEnv(readFileSync(file, 'utf8').replaceAll('\r', '')) : {}
 const tokenOf = values => (values.SISLEXA_MODEL_API_TOKEN || values.SISLEXA_TOKEN || '').trim()
 const coreOf = values => (values.SISLEXA_CORE_URL || '').trim().replace(/\/+$/, '')
 
 /** Sets KEY=value lines in an env file, keeping every other line; the file holds a secret. */
 export function saveEnvValues(file, values) {
+  mkdirSync(dirname(file), { recursive: true })
   const lines = existsSync(file) ? readFileSync(file, 'utf8').split(/\r?\n/) : []
   while (lines.length && !lines.at(-1).trim()) lines.pop()
   for (const [key, value] of Object.entries(values)) {
@@ -144,7 +145,7 @@ export function saveEnvValues(file, values) {
 }
 
 /** Console questions; a secret answer is not echoed. */
-function consoleAsk(question, { secret = false } = {}) {
+export function consoleAsk(question, { secret = false } = {}) {
   return new Promise((resolveAnswer) => {
     const io = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
     let muted = false
@@ -161,15 +162,16 @@ function consoleAsk(question, { secret = false } = {}) {
  */
 export async function ensureCredentials(args, mode, {
   environment = process.env, project = repository, interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY),
-  ask = consoleAsk, log = console.log
+  ask = consoleAsk, log = console.log, modelApi = true
 } = {}) {
-  if (explicitModelApi(args, environment)) return
+  // `modelApi: false` — the thin client: no model API overrides, no stand state, SISLEXA_TOKEN only.
+  if (modelApi && explicitModelApi(args, environment)) return
   const file = join(project, '.env')
   const current = readEnvFile(file)
-  const saved = readEnvFile(join(stateOf(args, mode, project), '.env'))
+  const saved = modelApi ? readEnvFile(join(stateOf(args, mode, project), '.env')) : {}
   const savedToken = saved.PUBLIC_CHAT_MODEL_API === 'true' && Boolean(saved.PUBLIC_RUNNER_TOKEN?.trim())
   let core = coreOf(current)
-  let token = tokenOf(current)
+  let token = modelApi ? tokenOf(current) : (current.SISLEXA_TOKEN || '').trim()
   if (core) log(`Sislexa Core URL: ${core} (${file})`)
   if (token) log(`Sislexa API token: already set in ${file}`)
   if ((core && token) || !interactive) return
