@@ -42,8 +42,8 @@
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-07 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-09 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-09 | ✓ |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: f2e7c69e fix(speech-proxy): accept the configured private-network runner address |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: f2e7c69e fix(speech-proxy): accept the configured private-network runner address |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-09 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-10 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1708. Последние:
+Всего записей: 1709. Последние:
 
 - [2026-12-10-alexeys-macbook-air-2-speech-proxy-private-runner.md](log/2026-12-10-alexeys-macbook-air-2-speech-proxy-private-runner.md) — speech-proxy-private-runner
 - [2026-12-10-alexeys-macbook-air-2-minimal-speech.md](log/2026-12-10-alexeys-macbook-air-2-minimal-speech.md) — minimal-speech
@@ -75,8 +75,8 @@
 - [2026-12-09-mac-speech-api-proxy-kb.md](log/2026-12-09-mac-speech-api-proxy-kb.md) — speech-api-proxy-kb
 - [2026-12-09-mac-sisl-917-gate-reconciliation.md](log/2026-12-09-mac-sisl-917-gate-reconciliation.md) — sisl-917-gate-reconciliation
 - [2026-12-09-mac-server-test-critical-path.md](log/2026-12-09-mac-server-test-critical-path.md) — server-test-critical-path
+- [2026-12-09-mac-release-train-b15e41e5-9260-48c2-8b0d-7f0940befcdc.md](log/2026-12-09-mac-release-train-b15e41e5-9260-48c2-8b0d-7f0940befcdc.md) — release-train-b15e41e5-9260-48c2-8b0d-7f0940befcdc
 - [2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md](log/2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md) — release-train-ac0da3dc-5865-483a-912b-14025d23e3ef
-- [2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md](log/2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md) — release-train-67943991-c3ff-44e9-a73a-c5aef6d76234
 
 ## Исторические планы
 

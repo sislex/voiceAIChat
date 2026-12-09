@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: e5aefc06
+checked: 57f5f246
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4428,3 +4428,6 @@ adds `voice.stt` / `voice.tts` to the tariff. Without the tariff capability the 
 denied by the tariff even with a healthy runner. Details: `deploy/public/README.md` «Speech (optional)».
 
 <!-- release-train:30575c2f-d644-4ae9-9b67-3d519c8613f6 -->
+
+<!-- release-train:b15e41e5-9260-48c2-8b0d-7f0940befcdc -->
+- sislex/sislexa-kanban: 0.2.87
