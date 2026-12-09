@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1686. Последние:
+Всего записей: 1687. Последние:
 
 - [2026-12-09-mac-protected-fixture-kb-repair.md](log/2026-12-09-mac-protected-fixture-kb-repair.md) — protected-fixture-kb-repair
+- [2026-12-09-alexeys-macbook-air-2-tooling-chain-parallel.md](log/2026-12-09-alexeys-macbook-air-2-tooling-chain-parallel.md) — tooling-chain-parallel
 - [2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md](log/2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md) — thin-client-one-command
 - [2026-12-09-alexeys-macbook-air-2-minimal-ask-credentials.md](log/2026-12-09-alexeys-macbook-air-2-minimal-ask-credentials.md) — minimal-ask-credentials
 - [2026-12-09-alexeys-macbook-air-2-browser-tests-off.md](log/2026-12-09-alexeys-macbook-air-2-browser-tests-off.md) — browser-tests-off
@@ -76,7 +77,6 @@
 - [2026-12-08-desktop-qg5vao1-shared-identity-163-baseline.md](log/2026-12-08-desktop-qg5vao1-shared-identity-163-baseline.md) — shared-identity-163-baseline
 - [2026-12-08-desktop-qg5vao1-minimal-core-health.md](log/2026-12-08-desktop-qg5vao1-minimal-core-health.md) — minimal-core-health
 - [2026-12-08-desktop-qg5vao1-make-windows-git-command.md](log/2026-12-08-desktop-qg5vao1-make-windows-git-command.md) — make-windows-git-command
-- [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — windows-acl-check-reuse
 
 ## Исторические планы
 

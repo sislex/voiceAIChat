@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-import { FRONTEND_E2E_FILES, FULL_GATE_STAGES, changedSinceBase, collectTestReports, fullGateStages, main, relatedToolingTests, reportFullGateFailure, runReportedTask, remainingBrowserFiles, runStages, runTestTasks, testConcurrency, testTasks, toolingCommand } from './full-gate.mjs'
+import { spawnSync } from 'node:child_process'
+import { FRONTEND_E2E_FILES, FULL_GATE_STAGES, changedSinceBase, collectTestReports, fullGateStages, main, parallelChain, relatedToolingTests, reportFullGateFailure, runReportedTask, remainingBrowserFiles, runStages, runTestTasks, testConcurrency, testTasks, toolingCommand } from './full-gate.mjs'
 import { browserArgs } from './browser-gate.mjs'
 
 function fixture(t) {
@@ -43,7 +44,24 @@ test('tooling instruments every node runner including prefixed tests without dro
   assert.ok(command.includes("(cd 'packages/example' && GATE_TEST_REPORT="))
   assert.ok(command.includes('node --import tsx --test --test-reporter'))
   assert.ok(command.includes('scripts/a07-acceptance.test.mjs)'))
-  assert.ok(command.endsWith('&& npm run other-check'))
+  // Every part of the chain is started in the background; none is dropped.
+  assert.equal(command.match(/ 2>&1 & gate_pid_\d+=\$!/g).length, 5)
+  assert.ok(command.includes('( npm run other-check ) >"$gate_parts/4"'))
+  assert.ok(command.endsWith('exit $gate_status'))
+})
+
+test('the parts of the tooling chain run at the same time and any failure fails the stage', () => {
+  const run = parts => spawnSync('sh', ['-c', parallelChain(parts)], { encoding: 'utf8' })
+  const started = Date.now()
+  const passed = run(['sleep 1; echo first', 'sleep 1; echo second', 'echo third'])
+  assert.equal(passed.status, 0)
+  // Output stays grouped per part in the manifest order, whatever finished first.
+  assert.equal(passed.stdout, 'first\nsecond\nthird\n')
+  assert.ok(Date.now() - started < 1900, 'parts must overlap')
+  const failed = run(['echo ok', 'echo broken >&2; exit 3', 'sleep 0.2; echo still-runs; exit 5'])
+  assert.equal(failed.status, 3)
+  assert.match(failed.stdout, /ok\nbroken\nstill-runs\n/)
+  assert.equal(parallelChain(['only']), 'only')
 })
 
 test('development tooling runs its own chain plus suites of changed scripts; release runs everything', t => {
@@ -51,7 +69,7 @@ test('development tooling runs its own chain plus suites of changed scripts; rel
   const command = toolingCommand(root, report, 'test:tooling:dev', ['scripts/c.test.mjs'])
   assert.ok(!command.includes('a07-acceptance'))
   assert.equal(command.match(/--test-reporter /g).length, 3)
-  assert.match(command, /node --import tsx --test --test-reporter '[^']+' 'scripts\/c\.test\.mjs'$/)
+  assert.match(command, /node --import tsx --test --test-reporter '[^']+' 'scripts\/c\.test\.mjs' \) >"\$gate_parts\/2"/)
   mkdirSync(resolve(root, 'scripts'))
   for (const name of ['b', 'c', 'd']) writeFileSync(resolve(root, `scripts/${name}.mjs`), '')
   writeFileSync(resolve(root, 'scripts/b.test.mjs'), "import './b.mjs'")
