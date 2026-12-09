@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 814759499
+checked: b2b8fca33
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -20,6 +20,34 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+
+## Extra test group (2026-12-09)
+
+Owner decision: long suites that start real processes or move large payloads form the **extra**
+group and run only when the owner asks for it — not in gates and not on a schedule. The list is `extra-tests.json` at the
+repository root: `apps/server` suites `src/mcp/runProcesses.test.ts` and
+`src/fileStorage/streaming.test.ts`, script suites `scripts/dev-stand-local.test.mjs` and
+`scripts/browser-ui-release.test.mjs`. `npm run test:extra` (`scripts/extra-tests.mjs`) runs both
+kinds at the same time and prints one line per kind with its time and exit code; a failing kind
+prints its full output. `apps/server/vitest.config.ts` excludes the listed server suites unless
+`VC_EXTRA_TESTS=1`; the script suites are simply absent from `test:tooling` and `test:tooling:dev`.
+No full gate (`gate`, `gate:all`, `gate:app`, `gate:release`) ever runs an extra suite:
+`relatedToolingTests` drops the group even when the script it covers changed. Only the quick gate
+(`gate:quick`, `test:files`) still runs the extra suite a change touches: its file and related runs
+set `VC_EXTRA_TESTS=1`, and its `relatedTooling` selects a script suite when its script changes.
+`test:coverage` sets the variable too, so the coverage ratchet keeps counting these suites. To move
+a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling` chain for a script
+suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
+
+## Tooling chain runs its parts at the same time (2026-12-09)
+
+`full-gate.mjs::toolingCommand` splits the `test:tooling` / `test:tooling:dev` chain of the manifest
+on ` && ` and `parallelChain` starts every part in the background, prints each part's output in the
+manifest order when all have finished and returns the first failing status. The chain's short
+circuit is gone: all parts always run. Measured on m6 (12 cores): 108 s in sequence, 53 s together.
+The floor is one file, `scripts/dev-stand-local.test.mjs` (52 s alone, its tests run in sequence);
+`scripts/browser-ui-release.test.mjs` takes 33 s alone, the rest of the first group 20 s. `npm run
+test:tooling` typed by hand still runs the chain in sequence.
 
 ## Browser suites are switched off (2026-12-09)
 
