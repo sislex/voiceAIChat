@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 27533774
+checked: 63ad2cbe2
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -107,7 +107,11 @@ unavailability instead of sending a run without its tools.
 
 `buildServer` installs `modelTokenAuthority` before `registerAuthGuard` and
 passes its verified token metadata to `registerModelRunner` after accounting
-initialization. Only the explicit run/cancel/health/models routes are registered.
+initialization. It also registers `registerModelProvider` with the same verified
+metadata and Billing sessions. The opt-in `provider/anthropic/*` and
+`provider/openai/*` routes stream raw HTTP through the service-token runner;
+they have a separate concurrency allowance and settle observed usage without
+CLI execution receipts. Other private runner operations remain unregistered.
 The existing REST usage callback reads completed model-token settlements from
 `AccountingStore`. Raw runner frame observation waits for the transport exit
 before invoking terminal handlers; ordinary chat keeps its existing early

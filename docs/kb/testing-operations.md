@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 27533774
+checked: 63ad2cbe2
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -46,10 +46,11 @@ suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in
 
 ## Server test critical path (2026-12-09)
 
-The ordinary `@voicechat/server` Vitest run intentionally reports 2739 cases:
+After the provider proxy regressions, the ordinary `@voicechat/server` Vitest run
+reports 2748 cases (2693 passed and 55 skipped in the SISL-918 gate):
 root `extra-tests.json` excludes `src/mcp/runProcesses.test.ts` (9 cases) and
 `src/fileStorage/streaming.test.ts` (10 cases). `VC_EXTRA_TESTS=1` restores
-both suites and the complete 2758-case inventory. This difference is test-group
+both suites and the complete 2767-case inventory. This difference is test-group
 selection, not lost coverage; `npm run test:extra` is the explicit extra-suite
 entry point.
 

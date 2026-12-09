@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 27533774
+checked: 63ad2cbe2
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -199,14 +199,20 @@ URLs and credentials are not logged. The public user-facing refusal messages rem
 The global scope hook rejects `models` outside `/api/model-runner/v1/` with
 403 `token_scope_denied`, including otherwise public routes. Model API
 authentication ignores the caller's tenant header and requires a Bearer token;
-the request body cannot select the CLI user or payer.
+the request body cannot select the CLI user or payer. On the raw Anthropic
+provider route only, `x-api-key` is normalized to Bearer when Authorization is
+absent, before verified Identity metadata is resolved.
 
 `routes/modelRunner.ts` reuses ChatAccounting admission and durable settlement.
 The outbox stores the session's token SID and tenant plus `modelApi` and
 `createdAt`; completed settlements feed the personal usage token breakdown.
-Cancellation and disconnect cancel the underlying operation, whose actual usage
-is reconciled through the existing receipt path. Billing remains the monetary
-authority. See [API models](agent-api-access.md#api-моделей).
+For `/run`, a disconnected caller's execution finishes in the background and
+settles through the receipt path. For raw provider routes,
+`ChatAccounting.provider` reserves and starts with the same Billing authority,
+then stores observed usage as a settlement with token attribution. Disconnect
+aborts the upstream HTTP request and settles usage already observed; absent usage
+costs zero. A process crash before saving that settlement leaves a pending hold,
+since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
 
 ## File storage metadata and quotas
 

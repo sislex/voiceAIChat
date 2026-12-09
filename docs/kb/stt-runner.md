@@ -1,7 +1,7 @@
 ---
 title: STT Runner: внутренний протокол, ресурсы и lifecycle
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 63ad2cbe2
 areas:
   - apps/server/src/stt
   - apps/server/src/session.ts
@@ -45,6 +45,10 @@ consumer event with `Распознавание речи пока недосту
 queued PCM is discarded. `sttSession` forwards code/retryability and stops recording.
 The internal owner wire error union is unchanged: Core extends its consumer event
 type locally. Normal terminal events do not turn a subsequent close into an outage.
+
+The Core process's default memory threshold is disabled for remote STT by
+`speechMemOverrides`; an explicit `VC_MIN_MEM_STT` still applies. Health and
+model availability checks remain independent of that override.
 
 ## Модели и health
 

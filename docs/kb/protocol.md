@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 27533774
+checked: 63ad2cbe2
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -186,7 +186,13 @@ the exit frame. Chat `TurnMeta` additionally has optional `stopped` and
 these flags; cold-start history excludes empty messages.
 
 Shared exports `MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'`.
-Core publishes POST `run`, DELETE `run/:id`, GET `health` and GET `models`.
+Core publishes POST `run`, DELETE `run/:id`, GET `run/:id`, GET `health` and GET `models`.
+The opt-in raw routes accept ANY method at `provider/anthropic/*` and
+`provider/openai/*`. Anthropic also accepts `x-api-key` when Authorization is
+absent; verification still uses Identity token metadata. The provider path/query
+and body are forwarded to the runner, while its service credential replaces caller
+authentication. Disabled proxy or absent runner `capabilities.providerProxy`
+returns 503 `provider_proxy_unavailable`. See [provider configuration](llm.md#api-моделей).
 The run response preserves runner NDJSON frames and `x-run-id`; filesystem,
 lifecycle, preview grants and MCP inventory are not public routes.
 Bearer `models` tokens cannot access the other Core APIs; `full` tokens can

@@ -1,7 +1,7 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 63ad2cbe2
 areas:
   - apps/server/src/tts
   - apps/server/src/tts/client/types.ts
@@ -47,6 +47,10 @@ Create, status polling and audio retrieval therefore report `Озвучка по
 with `code: runner_unavailable` and `retryable: true` through `tts.error`.
 Failed synthesis resources retain their own messages, including missing voices.
 Missing URL/token configuration remains a separate capability diagnostic.
+
+The Core process's default memory threshold is disabled for configured remote
+TTS by `speechMemOverrides`; an explicit `VC_MIN_MEM_TTS` still applies. This
+does not bypass health checks or missing URL/token diagnostics.
 
 ## Конфигурация и контейнер
 

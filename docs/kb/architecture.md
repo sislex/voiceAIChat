@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: ddc65cf25
+checked: 63ad2cbe2
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -99,6 +99,10 @@ Core exposes the authenticated, billed runner subset at `/api/model-runner/v1/`.
 the routes to the existing remote LLM clients and ChatAccounting. The private
 runner remains behind Core; callers cannot supply machine or MCP authority of the provider. With the
 tool transit enabled a caller may declare its own MCP endpoints, which the provider only relays.
+The separate opt-in raw provider boundary lets a machine-local CLI send HTTP
+through `routes/modelProvider.ts`; execution tools stay on that machine. Core
+checks token authority and Billing admission, forwards to the configured private
+runner and settles observed usage through the same token-attributed outbox.
 See [model API](llm.md#api-моделей) and [token authority](agent-api-access.md#api-моделей).
 
 Module details: `voice:README.md`

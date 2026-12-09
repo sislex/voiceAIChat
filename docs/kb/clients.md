@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 63ad2cbe2
 areas:
   - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
@@ -76,7 +76,10 @@ A server-side client can set both `VC_LLM_RUNNER_CLAUDE_URL` and
 and bills the token owner. By default execution is tool-free; the provider's
 opt-in tool transit and per-token grant can relay the application's own MCP tools.
 Its `models` token cannot be used for browser sessions, conversations or
-other Core APIs. See [API models](llm.md#api-моделей).
+other Core APIs. Machine-local CLI clients can instead use the opt-in raw
+`provider/anthropic` or `provider/openai` base beneath `/api/model-runner/v1/`;
+they keep their local execution tools. This server change does not publish a UI
+artifact. See [API models](llm.md#api-моделей).
 
 Module details: `web-reader:README.md`
 Module details: `core-ui:README.md`

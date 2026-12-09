@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 63ad2cbe2
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -48,6 +48,8 @@ Core capabilities and speech error frames now include optional `code` and
 `retryable`. Configured but unreachable runners report the user-facing messages
 `Распознавание речи пока недоступно` and `Озвучка пока недоступна`; availability
 recovers after a successful health probe. See [the wire contract](protocol.md#voice-module-configuration).
+The Core memory threshold no longer disables configured remote speech runners
+unless explicitly overridden; their health and model diagnostics remain authoritative.
 Rendering and retry controls remain owned by Core UI; this change publishes no UI artifact.
 
 ## Current Core consumer contracts
