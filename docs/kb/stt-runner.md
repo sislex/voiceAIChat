@@ -1,7 +1,7 @@
 ---
 title: STT Runner: внутренний протокол, ресурсы и lifecycle
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 4d32aecad
 areas:
   - apps/server/src/stt
   - apps/server/src/session.ts
@@ -47,6 +47,12 @@ The internal owner wire error union is unchanged: Core extends its consumer even
 type locally. Normal terminal events do not turn a subsequent close into an outage.
 
 ## Модели и health
+
+Core's `speechMemOverrides` removes the default local memory threshold for a
+configured remote speech runner. An explicit `VC_MIN_MEM_STT/TTS` override still
+applies; runner health, model availability and authorization remain independent
+checks. See [speech availability](stt-tts.md#доступность-функций).
+
 
 Сервер опрашивает health при сборке, каждые 10 секунд и перед status/capabilities. Для STT нужны доступный бинарь runner и установленная выбранная модель; их отсутствие выключает только STT. `/api/stt/models`, download и delete работают через `SttClient`, поэтому сервер не читает volume моделей.
 

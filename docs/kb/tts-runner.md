@@ -1,7 +1,7 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 4d32aecad
 areas:
   - apps/server/src/tts
   - apps/server/src/tts/client/types.ts
@@ -38,6 +38,12 @@ repair; Core now reports runner outages through additive public error metadata.
 Публичные маршруты голосов проксируются через `TtsClient`, поэтому сервер не вычисляет пути и не удаляет файлы сам. Если URL или токен runner не настроены, `capabilities.tts` становится недоступной независимо от STT и текстового чата.
 
 ## Health and transport failures
+
+Core's `speechMemOverrides` removes the default local memory threshold for a
+configured remote speech runner. An explicit `VC_MIN_MEM_STT/TTS` override still
+applies; runner health, model availability and authorization remain independent
+checks. See [speech availability](stt-tts.md#доступность-функций).
+
 
 Core calls `/v1/health` at startup, every ten seconds and on capabilities requests.
 The cached result controls session admission and recovers without restart.

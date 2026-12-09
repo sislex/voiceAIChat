@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 4d32aecad
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -49,6 +49,13 @@ Core capabilities and speech error frames now include optional `code` and
 `Распознавание речи пока недоступно` and `Озвучка пока недоступна`; availability
 recovers after a successful health probe. See [the wire contract](protocol.md#voice-module-configuration).
 Rendering and retry controls remain owned by Core UI; this change publishes no UI artifact.
+Core's default local RAM threshold is removed for configured remote speech
+runners unless explicitly overridden with `VC_MIN_MEM_STT/TTS`. Health and
+model checks still govern availability; see [speech availability](stt-tts.md#доступность-функций).
+
+The contracts packager in `scripts/core-contracts-release.mjs` accepts the
+reviewed Identity 1.6.3 lock while retaining its `>=1.4.2 <1.7.0` peer range.
+This updates the packaging compatibility baseline, not a renderer artifact.
 
 ## Current Core consumer contracts
 

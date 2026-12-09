@@ -2,8 +2,8 @@
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 4d32aecad
 areas:
   - apps/server/src/llm
   - apps/server/src/config.ts
@@ -70,6 +70,17 @@ errors are not forwarded as user-facing reason frames.
 Health therefore preserves `/api/model-runner` and the bearer token instead of
 resolving `/v1/health` against the origin. The stand supplies both provider URLs
 and the token from its model API pair; see [stand setup](../deploy.md#стенд-за-3-шага).
+
+## Tool transit recovery
+
+`ToolTransitClient` probes its socket every 20 seconds and drops it after two
+silent periods. Messages and pong frames refresh liveness; stale socket events
+cannot clear a replacement connection. When Core refuses a declared run with
+HTTP 409 `tool_transit_unavailable`, `RemoteLlmClient` waits up to eight seconds
+for a new transit acknowledgement, declares the tools again and resends once.
+Cancellation during that wait prevents the resend. Failure to reconnect is
+reported to the caller. This retry applies to a refused run, not to an already
+executing model turn or system-prompt capability negotiation.
 
 ## Public Core adapter
 

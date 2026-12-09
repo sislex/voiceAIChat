@@ -1,7 +1,7 @@
 ---
 title: Клиенты и упаковка: web, desktop и agent-tray
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 4d32aecad
 areas:
   - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
@@ -57,6 +57,14 @@ The Make window REST start can return HTTP 202 while Core asks the user's agent 
 Discovery first validates the agent installation path, version and marker; a
 legacy or dev descriptor does not bypass preparation. This changes runner selection,
 not the client response shapes. See [descriptor validation](architecture.md#user-machine-browser-windows).
+
+## Remote speech capability admission
+
+Core does not apply its default local RAM threshold to configured remote speech
+runners. Explicit `VC_MIN_MEM_STT/TTS` values still apply, and health/model
+checks still determine the capabilities shown by clients. This changes Core
+admission, without changing client packaging or the public capability shape.
+See [speech availability](stt-tts.md#доступность-функций).
 
 ## Portable stand model warning
 

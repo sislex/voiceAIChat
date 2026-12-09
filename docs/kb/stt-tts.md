@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-12-07
-checked: 2bd27bab
+updated: 2026-12-09
+checked: 4d32aecad
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -74,7 +74,7 @@ instead of skipping required coverage.
 
 ## Доступность функций
 
-Core retains resource thresholds and probes both runners at `/v1/health` on startup, every 10 seconds, and on capability requests. The cached health results gate new speech sessions; a later successful probe restores availability without restarting Core. Missing TTS configuration remains a separate diagnostic, and one speech subsystem failing does not disable the other or text chat.
+Core applies default memory thresholds only to speech engines running in the Core process. `speechMemOverrides` drops the threshold for each configured remote runner unless `VC_MIN_MEM_STT` or `VC_MIN_MEM_TTS` explicitly sets one. A small Core container therefore does not by itself disable a healthy remote speech service. Core probes both runners at `/v1/health` on startup, every 10 seconds, and on capability requests. The cached health results gate new speech sessions; a later successful probe restores availability without restarting Core. Missing TTS configuration remains a separate diagnostic, and one speech subsystem failing does not disable the other or text chat.
 
 Every STT HTTP request and the combined authorization/WebSocket connection attempt are limited to at most three seconds. TTS applies the same upper bound to each HTTP request, including reading its response body, so create, polling and audio retrieval fail quickly when the runner is unreachable. Transport failures produce the user messages `Распознавание речи пока недоступно` or `Озвучка пока недоступна` and preserve additive `code: runner_unavailable`, `retryable: true` metadata through capabilities and public speech error events.
 

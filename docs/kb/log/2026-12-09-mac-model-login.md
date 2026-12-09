@@ -46,6 +46,33 @@ opt-in case skipped; `npm run kb:check` exited 0 and reported only the same 17
 pre-existing topics already exempted by the supervisor. No implementation,
 test selection or gate rules changed. The supervisor reruns scoped strict validation.
 
+## Remaining strict-KB reconciliation
+
+Reviewed all 17 remaining stale topics and their area changes before refreshing
+markers. The earlier exemption did not make the supervisor's second run pass,
+so this repair reconciles the actual checkout instead of changing gate rules.
+
+- `17c50b403` changes only speech capability construction in the shared
+  `server.ts` area: `speechMemOverrides` removes default local memory thresholds
+  for remote speech runners and preserves explicit overrides. Updated clients,
+  STT, TTS, speech availability and UI. The token, Kanban assistant, KB usage,
+  Make browser, manual QA, merge, QA-stage, task-preparation and image-retouch
+  topics share that composition file; their scoped behavior is unchanged.
+- `544ddd07a` and `5b48c6bce` add transit heartbeat/reconnection and one retry
+  after pre-execution HTTP 409 refusal. Updated the LLM-runner consumer topic.
+- `b3aa8ddbd` adds Identity 1.6.3 to the contracts-packager allowlist, retaining
+  the existing peer range. Updated UI packaging compatibility.
+- `e3bccd0c1` changes only the Kanban Compose image in the CI/release and speech
+  topics' code areas. The reviewed Compose diff preserves service wiring and
+  does not establish any new owner workflow behavior.
+
+Final reconciliation checks passed:
+`npm run kb:check -- --strict` reports all topics fresh, valid links and package
+coverage (exit 0). `npm run test:files -- apps/server/src/system/capabilities.test.ts
+apps/server/src/llm/toolTransitClient.test.ts scripts/core-contracts-release.test.mjs`
+passes 12 Vitest cases and 3 Node cases (exit 0). This repair changes documentation
+only; no package typecheck or full repository gate was needed.
+
 ## Validation
 
 - `MODEL_LOGIN_LIVE_CLI=1 node --test scripts/model-login.test.mjs`: 18 passed,
