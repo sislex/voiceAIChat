@@ -31,7 +31,9 @@ export function speechRunnerBase(runner: Runner): URL | undefined {
     if (!runner.url || !runner.token) return
     const url = new URL(runner.url.replace(/\/+$/, '') + '/')
     if (url.username || url.password || url.search || url.hash) return
-    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) return
+    // The runner address is the operator's own configuration, the same one Core's speech clients use:
+    // production reaches its runners over plain HTTP inside a private network.
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return
     return url
   } catch { return }
 }

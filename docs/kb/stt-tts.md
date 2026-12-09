@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-12-09
-checked: 76d3c4ea
+updated: 2026-12-10
+checked: ac2def736
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -88,6 +88,8 @@ authenticates a speech request against the equivalent model-health authority,
 then validates the original request's models/full scope, verified tenant and
 speech tariff inside Core. This compatibility mapping does not grant access to
 other Core APIs.
+
+The proxy accepts the configured runner address as is, over `http:` or `https:` (no loopback-only rule): it is the operator's own setting, the same one Core's speech clients use, and production reaches its runners over plain HTTP inside the private network. An HTTPS-or-loopback check here made production answer `runner_unavailable` and hide `speechProxy` (0.1.649).
 
 Runner bases require HTTPS except loopback HTTP. The default limits per token
 (shared across both kinds) are eight concurrent connections and 120 requests

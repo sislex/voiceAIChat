@@ -46,7 +46,7 @@
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-09 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-09 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ✓ |
-| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ✓ |
+| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-10 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-09 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-09 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1707. Последние:
+Всего записей: 1708. Последние:
 
+- [2026-12-10-alexeys-macbook-air-2-speech-proxy-private-runner.md](log/2026-12-10-alexeys-macbook-air-2-speech-proxy-private-runner.md) — speech-proxy-private-runner
 - [2026-12-10-alexeys-macbook-air-2-minimal-speech.md](log/2026-12-10-alexeys-macbook-air-2-minimal-speech.md) — minimal-speech
 - [2026-12-09-mac-tooling-parallel-reconciliation.md](log/2026-12-09-mac-tooling-parallel-reconciliation.md) — tooling-parallel-reconciliation
 - [2026-12-09-mac-tooling-parallel-merge-verification.md](log/2026-12-09-mac-tooling-parallel-merge-verification.md) — tooling-parallel-merge-verification
@@ -76,7 +77,6 @@
 - [2026-12-09-mac-server-test-critical-path.md](log/2026-12-09-mac-server-test-critical-path.md) — server-test-critical-path
 - [2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md](log/2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md) — release-train-ac0da3dc-5865-483a-912b-14025d23e3ef
 - [2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md](log/2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md) — release-train-67943991-c3ff-44e9-a73a-c5aef6d76234
-- [2026-12-09-mac-release-train-30575c2f-d644-4ae9-9b67-3d519c8613f6.md](log/2026-12-09-mac-release-train-30575c2f-d644-4ae9-9b67-3d519c8613f6.md) — release-train-30575c2f-d644-4ae9-9b67-3d519c8613f6
 
 ## Исторические планы
 
