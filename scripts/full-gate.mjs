@@ -29,22 +29,36 @@ export function changedSinceBase(root, invoke = (...args) => execFileSync('git',
   return null
 }
 
+/**
+ * Runs the parts of an `a && b && c` chain at the same time. Every part keeps its own output, shown
+ * in the manifest order once all have finished; the first failing part's status is the result.
+ * The parts are independent suites, so the chain's short-circuit only saved time on a failure.
+ */
+export function parallelChain(parts) {
+  if (parts.length < 2) return parts.join('')
+  const run = parts.map((part, index) => `( ${part} ) >"$gate_parts/${index}" 2>&1 & gate_pid_${index}=$!`)
+  const collect = parts.map((_part, index) => `wait $gate_pid_${index}; gate_part=$?; [ $gate_status -ne 0 ] || gate_status=$gate_part; cat "$gate_parts/${index}"`)
+  return ['gate_parts=$(mktemp -d)', ...run, 'gate_status=0', ...collect, 'rm -rf "$gate_parts"', 'exit $gate_status'].join('\n')
+}
+
 export function toolingCommand(root, report, name = RELEASE_TOOLING_SCRIPT, extra = []) {
   const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
   const chain = manifest.scripts[name] + (extra.length ? ` && node --import tsx --test ${extra.map(shellQuote).join(' ')}` : '')
-  // Preserve the manifest's command chain, including its short-circuit semantics.
-  let script = chain.replace(/npm test --prefix ([\w./-]+)/g, (_match, path) => {
-    const child = JSON.parse(readFileSync(resolve(root, path, 'package.json'), 'utf8'))
-    return `(cd ${shellQuote(path)} && ${child.scripts.test})`
-  })
-  // The tooling chain also delegates node tests through named scripts (gate:a07).
-  script = script.replace(/npm run ([\w:-]+)/g, (match, name) => {
-    const command = manifest.scripts[name]
-    return command?.startsWith('node ') && /\s--test\s/.test(command) ? `(${command})` : match
-  })
   let index = 0
-  return script.replace(/\bnode\s+([^&;]*?--test)(?=\s)/g, (_match, args) =>
-    `GATE_TEST_REPORT=${shellQuote(`${report}.${index++}.json`)} node ${args} --test-reporter ${shellQuote(resolve(root, 'scripts/test-failure-reporter.mjs'))}`)
+  // The manifest chain has no nested `&&`: split it first, then expand each part on its own.
+  return parallelChain(chain.split(' && ').map((part) => {
+    let script = part.replace(/npm test --prefix ([\w./-]+)/g, (_match, path) => {
+      const child = JSON.parse(readFileSync(resolve(root, path, 'package.json'), 'utf8'))
+      return `(cd ${shellQuote(path)} && ${child.scripts.test})`
+    })
+    // The tooling chain also delegates node tests through named scripts (gate:a07).
+    script = script.replace(/npm run ([\w:-]+)/g, (match, name) => {
+      const command = manifest.scripts[name]
+      return command?.startsWith('node ') && /\s--test\s/.test(command) ? `(${command})` : match
+    })
+    return script.replace(/\bnode\s+([^&;]*?--test)(?=\s)/g, (_match, args) =>
+      `GATE_TEST_REPORT=${shellQuote(`${report}.${index++}.json`)} node ${args} --test-reporter ${shellQuote(resolve(root, 'scripts/test-failure-reporter.mjs'))}`)
+  }))
 }
 
 export function collectTestReports(directory, repository) {

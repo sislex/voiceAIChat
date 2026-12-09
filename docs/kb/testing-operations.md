@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: b8de41dd2
+checked: 44eb0ac20
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -20,6 +20,16 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+
+## Tooling chain runs its parts at the same time (2026-12-09)
+
+`full-gate.mjs::toolingCommand` splits the `test:tooling` / `test:tooling:dev` chain of the manifest
+on ` && ` and `parallelChain` starts every part in the background, prints each part's output in the
+manifest order when all have finished and returns the first failing status. The chain's short
+circuit is gone: all parts always run. Measured on m6 (12 cores): 108 s in sequence, 53 s together.
+The floor is one file, `scripts/dev-stand-local.test.mjs` (52 s alone, its tests run in sequence);
+`scripts/browser-ui-release.test.mjs` takes 33 s alone, the rest of the first group 20 s. `npm run
+test:tooling` typed by hand still runs the chain in sequence.
 
 ## Browser suites are switched off (2026-12-09)
 
