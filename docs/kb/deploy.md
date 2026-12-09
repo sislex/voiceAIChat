@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 62bd3ce1f
+checked: 340d4219f
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4086,6 +4086,20 @@ state copy, so editing `.env` is enough to replace a token), else the saved stat
 `.env` address when given), else the workspace thin client `.env`
 (`<workspace>/sislexa-core-ui/apps/thin-client/server/.env`). `<workspace>/env/prod-caddy-root.crt`,
 when present, is passed as the Core's private certificate.
+**Thin client from this repository.** `npm run thin` (`scripts/thin.mjs docker`), `npm run thin:dev`
+and `npm run thin:stop` start the Core UI repository's thin client (`apps/thin-client`) without any
+manual set-up: the script asks for `SISLEXA_CORE_URL` and `SISLEXA_TOKEN` when the project `.env`
+lacks them (the same `ensureCredentials`, with `modelApi: false` — no `SISLEXA_MODEL_API_*`
+shortcuts, no stand state fallback), resolves the Core's root certificate (`ensureCertificate`:
+`SISLEXA_CORE_CA` from the environment or `.env`; else a probe of `<Core>/api/health`, and for an
+untrusted certificate `<workspace>/env/prod-caddy-root.crt` or `$SISLEXA_HOME/env/prod-caddy-root.crt`
+when one verifies the Core; else a console question whose answer is saved as `SISLEXA_CORE_CA`; without
+a console it stops with that instruction), clones the Core UI into `<workspace>/sislexa-core-ui` when
+missing, and runs it. Docker mode writes only the two client values to `.public/thin/.env` and calls
+the Core UI's `apps/thin-client/docker.sh` with `THIN_ENV`/`THIN_CA` (image of the Core UI version the
+Core runs, port 5280, `THIN_PORT` overrides); it needs `sh` (Git Bash on Windows). Dev mode switches the
+copy to `dev` (`--keep-branches` skips), installs dependencies and runs `npm run dev -w
+@sislexa/thin-client` with the values in the process environment (port 5273).
 Both minimal modes pass `--require-model-api`: missing credentials stop startup with token setup
 instructions instead of silently selecting an ordinary runner. `applyModelApi` reuses the saved
 API token and URL when no replacement token is supplied, retaining the saved certificate. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
