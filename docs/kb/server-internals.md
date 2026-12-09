@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 061306728
+checked: 39bfc9501
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -111,6 +111,17 @@ verified model token metadata and the configured STT/TTS runner pairs.
 runners; the model health callback filters the result by the caller's voice
 capabilities. HTTP streaming and WebSocket relay are implemented separately
 from model accounting. See [speech API](stt-tts.md#speech-api-proxy).
+
+The route's `onRequest` hook checks the Voice-contract operation allowlist after
+authentication, proxy enablement and tariff checks, before resolving the runner
+URL, reserving connection slots or opening upstream HTTP/WebSocket connections.
+It checks the raw path before URL normalization and rejects unsafe run IDs.
+Forbidden operations return 403 `speech_proxy_forbidden`; the only permitted
+WebSocket upgrade is STT transcription. `speechRunnerBase` accepts the operator's
+configured HTTP or HTTPS endpoint, including private-network HTTP, while still
+rejecting URL credentials, queries and fragments. The adjacent integration tests
+verify rejected requests never reach the runner and consumer errors leave
+permitted operations usable.
 
 ## Model API registration
 

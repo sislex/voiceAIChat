@@ -21,6 +21,11 @@ author: sislex
 ## Documentation
 
 - docs/kb/stt-tts.md, Speech API proxy.
+- docs/kb/protocol.md and docs/kb/server-internals.md: reconciled the public
+  allowlist/error contract, admission order and private-network runner support.
+  Since their previous checked commit, their code areas changed only in
+  speechRunner.ts and its adjacent tests. Updated both checked markers after
+  reviewing those changes; the remaining five stale topics predate this task.
 
 ## Remaining work
 

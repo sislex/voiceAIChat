@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 061306728
+checked: 39bfc9501
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -181,6 +181,14 @@ WebSocket frames. Model health advertises only healthy, tariff-allowed kinds in
 `capabilities.speechProxy`. Models/full Bearer authority, service-token
 replacement, limits and failure codes are described in
 [speech API](stt-tts.md#speech-api-proxy). Runner wire schemas remain Voice-owned.
+
+The speech proxy permits only HTTP GET health/model/voice lists, TTS run
+creation, status, audio and cancellation, and WebSocket STT transcription.
+Methods and paths are matched against the Voice contracts. Other combinations,
+including voice/model deletion and downloads, return HTTP 403 with
+`{error: "speech_proxy_forbidden"}` without reaching the runner.
+The provider's configured runner address may use HTTP or HTTPS, including
+private-network HTTP; this does not expand the public operation allowlist.
 
 ## Model runner API
 
