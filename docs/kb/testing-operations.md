@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 061306728
+checked: 6b6953f66
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -328,6 +328,15 @@ A saturated or unverified comparison requires a new release version.
 <a id="task-gate-for-the-dev-lane"></a>
 
 ## Development gate: `npm run gate:fast`
+
+The dependency installation step in Core development runs on Kanban machines is
+served by Kanban’s dependency store (SK-178, `@sislexa/task-runtime` 0.1.4).
+With an unchanged `package-lock.json`, the dependency set is attached from the
+store; the step log contains one line with the outcome (reused from the store,
+newly created, or bypassed with a reason) and elapsed time. Keep the recipe as
+`npm ci`, optionally preceded only by `set -eu; cd -- "$SLUG"`: any other wrapper
+makes Kanban treat it as a custom command and install outside the store.
+Details: `kanban:docs/kb/ci-qa-merge.md`.
 
 `gate:fast` uses `scripts/application-gate.mjs --worktree`, which differs
 from the bounded task gate below. `planAllApplicationChecks` returns the full
