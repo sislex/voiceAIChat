@@ -5,7 +5,7 @@ import type { SttClient, SttRun, SttClientEvent } from './client.js'
 export interface RemoteSttClientOptions { baseUrl: string; token: string; connectTimeoutMs?: number; fetchImpl?: typeof fetch; connection?: () => Promise<{ url: string; token: string }> }
 export class RemoteSttClient implements SttClient {
   constructor(private readonly opts: RemoteSttClientOptions) {}
-  private url(path: string): URL { return new URL(path, this.opts.baseUrl.endsWith('/') ? this.opts.baseUrl : `${this.opts.baseUrl}/`) }
+  private url(path: string): URL { return new URL(path.replace(/^\/+/, ''), this.opts.baseUrl.replace(/\/+$/, '') + '/') }
   private async json<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await (this.opts.fetchImpl ?? fetch)(this.url(path), { ...init, headers: { authorization: `Bearer ${this.opts.token}`, ...init?.headers }, signal: AbortSignal.timeout(Math.min(this.opts.connectTimeoutMs ?? 3000, 3000)) })
     if (!response.ok) throw new Error(`STT Runner HTTP ${response.status}`)
@@ -33,7 +33,7 @@ export class RemoteSttClient implements SttClient {
       try {
         const credentials = this.opts.connection ? await this.opts.connection() : { url: this.opts.baseUrl, token: this.opts.token }
         if (closed) return
-        const target = new URL(STT_RUNNER.transcribe, credentials.url)
+        const target = new URL(STT_RUNNER.transcribe.replace(/^\/+/, ''), credentials.url.replace(/\/+$/, '') + '/')
         target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:'
         const socket = new WebSocket(target, { headers: { authorization: `Bearer ${credentials.token}` }, handshakeTimeout: Math.min(this.opts.connectTimeoutMs ?? 3000, 3000) })
         ws = socket

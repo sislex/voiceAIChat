@@ -19,6 +19,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
+import { get as httpGet } from 'node:http'
+import { get as httpsGet } from 'node:https'
 import { devWorkspace } from './sislexa-paths.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -165,6 +167,53 @@ export async function install(opts = {}) {
 }
 
 const load = state => parseEnv(readFileSync(join(state, '.env'), 'utf8'))
+/** Optional discovery must never stop a minimal installation from starting. */
+export async function applySpeechApi(state, healthRequest = modelApiHealth) {
+  const values = load(state)
+  if (values.PUBLIC_CHAT_MODEL_API !== 'true') return
+  let available = []
+  try {
+    const url = new URL(values.PUBLIC_RUNNER_URL)
+    if (url.username || url.password || (url.protocol !== 'https:' &&
+      !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) return
+    const health = await healthRequest(values, state).catch(() => ({}))
+    if (Array.isArray(health?.capabilities?.speechProxy)) available = health.capabilities.speechProxy
+    for (const kind of ['stt', 'tts']) {
+      const prefix = 'PUBLIC_' + kind.toUpperCase() + '_RUNNER_'
+      const fingerprint = () => createHash('sha256').update(JSON.stringify([values[prefix + 'URL'], values[prefix + 'TOKEN']])).digest('hex')
+      const automatic = values[prefix + 'API_AUTO'] === fingerprint()
+      // An operator edit, including an explicit empty value, takes precedence over discovery.
+      if (!automatic && (Object.hasOwn(values, prefix + 'URL') || Object.hasOwn(values, prefix + 'TOKEN'))) continue
+      if (automatic) { delete values[prefix + 'URL']; delete values[prefix + 'TOKEN']; delete values[prefix + 'API_AUTO'] }
+      if (!available.includes(kind)) continue
+      values[prefix + 'URL'] = url.origin + '/api/speech-runner/v1/' + kind
+      values[prefix + 'TOKEN'] = values.PUBLIC_RUNNER_TOKEN
+      values[prefix + 'API_AUTO'] = fingerprint()
+    }
+    writeFileSync(join(state, '.env'), renderEnv(values), { mode: 0o600 })
+    chmodSync(join(state, '.env'), 0o600)
+  } catch { /* Older or unreachable Core: keep speech optional. */ }
+}
+function modelApiHealth(values, state) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(values.PUBLIC_RUNNER_URL.replace(/\/+$/, '') + '/v1/health')
+    const caFile = join(state, 'model-api-ca.crt')
+    const ca = existsSync(caFile) ? readFileSync(caFile, 'utf8').trim() : ''
+    const request = (url.protocol === 'https:' ? httpsGet : httpGet)(url, {
+      headers: { authorization: 'Bearer ' + values.PUBLIC_RUNNER_TOKEN }, ...(ca ? { ca } : {})
+    }, response => {
+      let body = ''
+      response.on('data', chunk => { body += chunk; if (body.length > 65536) request.destroy(new Error('health_too_large')) })
+      response.on('error', reject)
+      response.on('end', () => {
+        clearTimeout(timer)
+        try { resolve(response.statusCode === 200 ? JSON.parse(body) : {}) } catch { reject(new Error('invalid_health')) }
+      })
+    })
+    const timer = setTimeout(() => request.destroy(new Error('health_timeout')), 3000)
+    request.on('error', error => { clearTimeout(timer); reject(error) })
+  })
+}
 /** Production Core's model API (same contract as an LLM runner), used instead of a runner. */
 export const DEFAULT_MODEL_API_URL = 'https://89.125.68.35/api/model-runner'
 /**
@@ -421,6 +470,7 @@ async function docker(opts) {
   const project = opts.project ?? 'sislexa-public'
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'docker', state })
   applyModelApi(state, opts)
+  await applySpeechApi(state)
   const env = load(state)
   if (opts.pinned) rmSync(join(state, 'from-dev.json'), { force: true })
   const prepared = opts['from-dev'] ? prepareFromDev(state, opts) : null
@@ -617,6 +667,7 @@ async function dev(opts) {
 async function startDev(opts, state, children, stop) {
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
   applyModelApi(state, opts)
+  await applySpeechApi(state)
   const env = load(state)
   const root = resolve(opts.workspace ?? devWorkspace())
   const dirs = {

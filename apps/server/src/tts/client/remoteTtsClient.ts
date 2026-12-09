@@ -12,7 +12,7 @@ export class RemoteTtsClient implements TtsClient {
  constructor(private readonly opts:RemoteTtsClientOptions){this.fetchImpl=opts.fetch??fetch;this.pollMs=opts.pollMs??25}
  private async call(path:string,init:RequestInit={}):Promise<Response>{
   try {
-   const res = await this.fetchImpl(new URL(path,this.opts.baseUrl),{...init,headers:{authorization:`Bearer ${this.opts.token}`,...init.headers},signal:AbortSignal.timeout(Math.min(this.opts.timeoutMs??3000,3000))})
+   const res = await this.fetchImpl(new URL(path.replace(/^\/+/, ''),this.opts.baseUrl.replace(/\/+$/, '') + '/'),{...init,headers:{authorization:`Bearer ${this.opts.token}`,...init.headers},signal:AbortSignal.timeout(Math.min(this.opts.timeoutMs??3000,3000))})
    if(res.status>=500)throw new TtsRunnerUnavailableError()
    const body = await res.arrayBuffer()
    return new Response(res.status===204?null:body,{status:res.status,headers:res.headers})

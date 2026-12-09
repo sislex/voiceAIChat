@@ -29,6 +29,7 @@ interface Options {
   transitAllowed?(sid: string): Promise<boolean>
   /** Providers of the raw provider routes available now; absent — the routes are switched off. */
   providerProxy?(): Promise<string[]>
+  speechProxy?(req: FastifyRequest): Promise<import('@voicechat/shared').SpeechProxyKind[]>
 }
 const positive = (value: number | undefined, fallback: number) =>
   Number.isSafeInteger(value) && value! > 0 ? value! : fallback
@@ -56,7 +57,8 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     const toolTransit = !!opts.transit && !!sid && (await opts.transitAllowed?.(sid).catch(() => false) ?? true)
     // The raw provider routes: named per provider, so a client connects only a CLI that will work.
     const providerProxy = opts.providerProxy ? await opts.providerProxy().catch(() => []) : []
-    return { capabilities: { systemPrompt: true, ...(toolTransit ? { toolTransit: true } : {}), ...(providerProxy.length ? { providerProxy } : {}) }, ok: !!opts.accounting && !!(claude?.ok || codex?.ok),
+    const speechProxy = await opts.speechProxy?.(req).catch(() => []) ?? []
+    return { capabilities: { ...(speechProxy.length ? { speechProxy } : {}), systemPrompt: true, ...(toolTransit ? { toolTransit: true } : {}), ...(providerProxy.length ? { providerProxy } : {}) }, ok: !!opts.accounting && !!(claude?.ok || codex?.ok),
       bins: { claude: claude?.bins?.claude ?? { present: false, version: null }, codex: codex?.bins?.codex ?? { present: false, version: null } },
       login: { claude: claude?.login?.claude ?? { loggedIn: false }, codex: codex?.login?.codex ?? { loggedIn: false } },
       runs: [...active.values()].filter(run => run.sid === opts.token(req)?.sid).length }

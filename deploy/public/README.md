@@ -113,8 +113,17 @@ To update dev, start it again (it pulls `origin/dev` itself); to update Docker, 
 
 ## Speech (optional)
 
-Voice input and read-aloud are off by default. To turn a kind on, add its runner and token to the
-state `.env` (`.public/dev/.env` or the Docker state directory) and start the build again:
+When models use Core's API (`PUBLIC_CHAT_MODEL_API=true`), startup discovers
+`capabilities.speechProxy` from its model health. Available speech kinds connect
+automatically to `<Core origin>/api/speech-runner/v1/stt` and `/tts` with the
+same models/full API token. The providing Core must enable `VC_SPEECH_API_PROXY=true`
+and grant that token owner `voice.stt` / `voice.tts`. A configured model API CA
+also applies to discovery. Older or unreachable Core leaves speech off without
+failing startup.
+
+Explicit speech URL or token keys in the state `.env` take precedence, including
+empty values (to keep that kind off). To connect a runner explicitly, set its URL
+and token in `.public/dev/.env` or the Docker state directory and restart:
 
 ```
 PUBLIC_STT_RUNNER_URL=http://127.0.0.1:28791

@@ -170,6 +170,7 @@ services:
       # Tool transit for applications that reach models through this Core's model API: the
       # application keeps its own MCP tools, Core only relays the calls. Off unless set to true.
       VC_MODEL_API_TOOL_TRANSIT: ${VC_MODEL_API_TOOL_TRANSIT:-false}
+      VC_SPEECH_API_PROXY: ${VC_SPEECH_API_PROXY:-false}
       VC_MODEL_API_PROVIDER_PROXY: ${VC_MODEL_API_PROVIDER_PROXY:-false}
       VC_MODEL_API_PROVIDER_CONCURRENCY: ${VC_MODEL_API_PROVIDER_CONCURRENCY:-8}
       # Адрес сервера для изолированного Chromium: по нему он открывает прокси

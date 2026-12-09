@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-10
-checked: 2d506d982
+updated: 2026-12-09
+checked: dbb54f44b
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -58,6 +58,15 @@ areas:
   - apps/server/src/routes/admin.ts
   - packages/shared/src/kb.ts
 ---
+
+## Speech (optional)
+
+Set `VC_SPEECH_API_PROXY=true` in the providing Core Compose environment to expose
+configured speech runners through API tokens. See [speech API proxy](stt-tts.md#speech-api-proxy)
+for authentication, transport and limits. Minimal dev and Docker builds with
+`PUBLIC_CHAT_MODEL_API=true` discover speech from model health and reuse the model
+token; unavailable discovery does not fail startup. Explicit speech settings in
+state `.env` take precedence, including empty values.
 
 ## Raw model provider proxy
 

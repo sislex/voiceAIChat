@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-09 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-07 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 78c421318 fix(model-api): read the runner provider capability as a list and advertise it |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-10 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-09 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 78c421318 fix(model-api): read the runner provider capability as a list and advertise it |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-06 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-07 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 78c421318 fix(model-api): read the runner provider capability as a list and advertise it |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 5a7fdd0d3 feat(minimal): optional speech runners and voice tariff capabilities |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 78c421318 fix(model-api): read the runner provider capability as a list and advertise it |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 78c421318 fix(model-api): read the runner provider capability as a list and advertise it |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1704. Последние:
+Всего записей: 1705. Последние:
 
 - [2026-12-10-alexeys-macbook-air-2-minimal-speech.md](log/2026-12-10-alexeys-macbook-air-2-minimal-speech.md) — minimal-speech
 - [2026-12-09-mac-tooling-parallel-reconciliation.md](log/2026-12-09-mac-tooling-parallel-reconciliation.md) — tooling-parallel-reconciliation
 - [2026-12-09-mac-tooling-parallel-merge-verification.md](log/2026-12-09-mac-tooling-parallel-merge-verification.md) — tooling-parallel-merge-verification
+- [2026-12-09-mac-speech-api-proxy.md](log/2026-12-09-mac-speech-api-proxy.md) — speech-api-proxy
 - [2026-12-09-mac-sisl-917-gate-reconciliation.md](log/2026-12-09-mac-sisl-917-gate-reconciliation.md) — sisl-917-gate-reconciliation
 - [2026-12-09-mac-server-test-critical-path.md](log/2026-12-09-mac-server-test-critical-path.md) — server-test-critical-path
 - [2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md](log/2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md) — release-train-ac0da3dc-5865-483a-912b-14025d23e3ef
 - [2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md](log/2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md) — release-train-67943991-c3ff-44e9-a73a-c5aef6d76234
 - [2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md](log/2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md) — release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6
 - [2026-12-09-mac-provider-proxy-kb-reconciliation.md](log/2026-12-09-mac-provider-proxy-kb-reconciliation.md) — provider-proxy-kb-reconciliation
-- [2026-12-09-mac-provider-proxy-gap-reconciliation.md](log/2026-12-09-mac-provider-proxy-gap-reconciliation.md) — provider-proxy-gap-reconciliation
 
 ## Исторические планы
 

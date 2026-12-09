@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 78c421318
+checked: dbb54f44b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -140,6 +140,9 @@ with `VC_CHAT_TEXT_ONLY=true` and `VC_CHAT_REQUIRE_BILLING=false` when the
 See [stand configuration](deploy.md#стенд-за-3-шага).
 
 ## API моделей
+
+Models/full API tokens also authorize the opt-in [speech API proxy](stt-tts.md#speech-api-proxy).
+Model health advertises available kinds in `capabilities.speechProxy`; speech keeps separate tariff checks and limits.
 
 Core also exposes opt-in raw provider routes:
 `ANY /api/model-runner/v1/provider/anthropic/*` and

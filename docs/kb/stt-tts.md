@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
 updated: 2026-12-09
-checked: f36263b6
+checked: dbb54f44b
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -71,6 +71,40 @@ controlled WAV microphone through its fake-device switches; Whisper, the selecte
 CLI and TTS remain real services. The test records boundary timestamps and waits
 for actual AudioContext playback completion. Missing prerequisites fail the test
 instead of skipping required coverage.
+
+## Speech API proxy
+
+Set `VC_SPEECH_API_PROXY=true` on the providing Core (default false).
+`ANY /api/speech-runner/v1/stt/*` and `/tts/*` forward to the configured
+`VC_STT_RUNNER_URL/TOKEN` and `VC_TTS_RUNNER_URL/TOKEN`. Use a models or full
+API Bearer token; the token's tenant must match its verified account, with
+`voice.stt` or `voice.tts` respectively. Core replaces the caller credential
+with the runner service credential. Older Identity versions are authenticated
+against the equivalent models authority before Core checks speech rights.
+
+Runner bases require HTTPS except loopback HTTP. The default limits per token
+(shared across both kinds) are eight concurrent connections and 120 requests
+per minute; HTTP bodies and WebSocket frames are limited to 16 MiB. HTTP bytes,
+status and application headers and WebSocket text/binary frames pass through
+without body transformation or whole-response buffering. Hop-by-hop headers,
+cookies, credentials and redirect locations are not forwarded. Establishing
+the upstream HTTP response or WebSocket takes at most 2.5 seconds; caller speech
+clients retain their three-second deadlines. Disabled proxy returns 503
+`speech_proxy_unavailable`; missing/unreachable runner returns 503
+`runner_unavailable`; tariff refusal returns 403 `tariff_denied`.
+
+The model API health advertises `capabilities.speechProxy: ["stt","tts"]`
+only for configured, healthy runners allowed by the caller's tariff. A consumer
+uses `<Core origin>/api/speech-runner/v1/stt` or `/tts` as its runner base
+and the same models token. Clients append runner paths preserving that prefix.
+Core currently has no speech usage settlement: proxy calls log owner, token ID,
+kind and status, without tokens, paths, text or audio.
+
+Minimal dev and Docker startup discover this capability when
+`PUBLIC_CHAT_MODEL_API=true`, using the configured CA if present. Discovery
+is optional and failure does not stop startup. Explicit speech URL or token
+keys in the state `.env`, including empty values, take precedence.
+See [minimal deployment](deploy.md#public-minimal-build-sislexa-by).
 
 ## Доступность функций
 

@@ -31,6 +31,7 @@ import { registerAnalyticsProxy } from './analyticsBridge.js'
 import { AccountingStore } from './billing/accountingStore.js'
 import { BillingSessions } from './billing/sessions.js'
 import { ChatAccounting } from './billing/chatAccounting.js'
+import { registerSpeechRunner, speechProxyCapabilities } from './routes/speechRunner.js'
 import { registerModelProvider, runnerProviderProxy } from './routes/modelProvider.js'
 import { modelTokenAuthority } from './auth/modelTokens.js'
 import { registerModelRunner } from './routes/modelRunner.js'
@@ -1927,7 +1928,14 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   registerModelProvider(app, { db, token: modelTokens.token, accounting, sessions: billingSessions,
     enabled: opts.config.modelApiProviderProxy, concurrency: opts.config.modelApiProviderConcurrency,
     baseUrl: opts.config.modelApiProviderUrl, runnerToken: opts.config.llmRunnerToken })
+  const speechProxy = { enabled: opts.config.speechApiProxy, runners: {
+    stt: { url: opts.config.sttRunnerUrl, token: opts.config.sttRunnerToken },
+    tts: { url: opts.config.ttsRunnerUrl, token: opts.config.ttsRunnerToken }
+  } }
+  registerSpeechRunner(app, { ...speechProxy, authenticate, token: modelTokens.token })
   registerModelRunner(app, { db, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
+    speechProxy: async req => (await speechProxyCapabilities(speechProxy)).filter(kind =>
+      req.user?.account?.capabilities.includes(kind === 'stt' ? 'voice.stt' : 'voice.tts')),
     ...(opts.config.modelApiProviderProxy && opts.config.modelApiProviderUrl && opts.config.llmRunnerToken
       ? { providerProxy: () => runnerProviderProxy(opts.config.modelApiProviderUrl!, opts.config.llmRunnerToken!) } : {}),
     ...(toolTransitHub ? { transit: toolTransitHub, transitAllowed: (sid: string) => db.llm.modelTokenToolTransit(sid) } : {}),

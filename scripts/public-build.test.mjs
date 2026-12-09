@@ -8,7 +8,32 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, speechEnvironment, testUsersScript } from './public-build.mjs'
+import { applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, speechEnvironment, testUsersScript } from './public-build.mjs'
+
+test('speech is discovered from Core and explicit settings survive', async () => {
+  const state = mkdtempSync(join(tmpdir(), 'speech-api-'))
+  const file = join(state, '.env')
+  const initial = 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_URL=https://core.example/api/model-runner\nPUBLIC_RUNNER_TOKEN=secret\n'
+  try {
+    writeFileSync(file, initial)
+    await applySpeechApi(state, async () => ({ capabilities: { speechProxy: ['stt', 'tts'] } }))
+    const env = parseEnv(readFileSync(file, 'utf8'))
+    assert.equal(env.PUBLIC_STT_RUNNER_URL, 'https://core.example/api/speech-runner/v1/stt')
+    assert.equal(env.PUBLIC_TTS_RUNNER_TOKEN, 'secret')
+    assert.match(configureSql(env).join('\n'), /voice.stt/)
+    await applySpeechApi(state, async () => ({}))
+    assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_STT_RUNNER_URL, undefined)
+    for (const health of [async () => ({}), async () => { throw Error('offline') }]) {
+      writeFileSync(file, initial)
+      await applySpeechApi(state, health)
+      assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_STT_RUNNER_URL, undefined)
+    }
+    writeFileSync(file, initial + 'PUBLIC_STT_RUNNER_URL=\nPUBLIC_TTS_RUNNER_URL=https://custom\nPUBLIC_TTS_RUNNER_TOKEN=custom\n')
+    await applySpeechApi(state, async () => ({ capabilities: { speechProxy: ['stt', 'tts'] } }))
+    assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_STT_RUNNER_URL, '')
+    assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_TTS_RUNNER_TOKEN, 'custom')
+  } finally { rmSync(state, { recursive: true, force: true }) }
+})
 
 test('the daily limit script writes and then replaces Billing\'s saved policy', () => {
   const dir = mkdtempSync(join(tmpdir(), 'public-limit-'))

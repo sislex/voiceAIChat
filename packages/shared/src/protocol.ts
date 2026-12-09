@@ -1,5 +1,10 @@
 /** Public, user-authenticated subset of the private LLM Runner v1 contract. */
 export const MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'
+/** Transparent speech runner transport; append the runner's /v1 paths to a kind base. */
+export const SPEECH_RUNNER_API_PREFIX = '/api/speech-runner/v1/'
+export type SpeechProxyKind = 'stt' | 'tts'
+export interface SpeechProxyCapabilities { speechProxy?: SpeechProxyKind[] }
+export const SPEECH_PROXY_LIMITS = { concurrency: 8, requestsPerMinute: 120, bodyBytes: 16 * 1024 * 1024 } as const
 
 import type { BoardRequestOptions } from './projects'
 import type { MakePresenceClient } from '@voicechat/make-contracts/make'
