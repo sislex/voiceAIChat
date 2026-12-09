@@ -3,7 +3,7 @@ title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
 updated: 2026-12-09
-checked: 27533774
+checked: 16587695f
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
@@ -59,7 +59,31 @@ See [stand configuration](deploy.md#стенд-за-3-шага).
 
 ## API моделей
 
-Core exposes only the chat subset of the runner protocol under the canonical
+Core also exposes opt-in raw provider routes:
+`ANY /api/model-runner/v1/provider/anthropic/*` and
+`ANY /api/model-runner/v1/provider/openai/*`. Set
+`VC_MODEL_API_PROVIDER_PROXY=true` (default false), `VC_LLM_RUNNER_URL`
+and `VC_LLM_RUNNER_TOKEN`. The separate per-token concurrency setting
+`VC_MODEL_API_PROVIDER_CONCURRENCY` defaults to 8. Before forwarding, Core
+requires `/v1/health.capabilities.providerProxy=true`; otherwise it returns
+503 `provider_proxy_unavailable`. It forwards to the runner's matching
+`/v1/provider/*` path using its service credential, never the caller credential.
+Request and response bodies stream unchanged; disconnect aborts the upstream fetch.
+The existing LAN-only `/v1/messages` gateway is independent and unchanged.
+
+Provider admission uses the same account capability, blocked-account, legacy
+monetary limit and Billing reservation/start checks as model runs. JSON and SSE
+usage (Anthropic message_start/message_delta, OpenAI Responses and chat completion
+usage) is priced with the existing model catalog, including cache reads/writes;
+OpenAI cached input is subtracted from total input. Settlements use the same
+durable outbox and token sid attribution as model runs, appearing in token expenses.
+No usage means zero charge. The observer retains at most 4 MiB per JSON/SSE record;
+unparseable, oversized or unpriced records cannot produce a priced settlement.
+A process crash during a raw request has no runner execution receipt: its durable
+hold remains pending rather than querying the CLI receipt endpoint. Normal client
+cancellation settles the usage observed before cancellation.
+
+Core exposes the chat subset of the runner protocol under the canonical
 `MODEL_RUNNER_API_PREFIX` (`/api/model-runner/v1/`) from
 `packages/shared/src/protocol.ts`. `modelTokenAuthority` recognizes that prefix,
 and `routes/modelRunner.ts` registers the exact public endpoints

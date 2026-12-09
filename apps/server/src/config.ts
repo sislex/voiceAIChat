@@ -176,6 +176,9 @@ export interface ServerConfig {
    * this Core relays the runner's calls back to them (llm/toolTransit.ts). Off unless enabled.
    */
   modelApiToolTransit?: boolean
+  modelApiProviderProxy?: boolean
+  modelApiProviderConcurrency?: number
+  modelApiProviderUrl?: string
   modelApiConcurrency?: number
   modelApiRequestsPerMinute?: number
   /** Таймаут ожидания заголовков /v1/run, мс (сам ход не ограничен). */
@@ -370,6 +373,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmRunnerCodexUrl: env.VC_LLM_RUNNER_CODEX_URL ?? env.VC_LLM_RUNNER_URL,
     llmRunnerToken: env.VC_LLM_RUNNER_TOKEN,
     modelApiToolTransit: env.VC_MODEL_API_TOOL_TRANSIT === 'true',
+    modelApiProviderProxy: env.VC_MODEL_API_PROVIDER_PROXY === 'true',
+    modelApiProviderConcurrency: parsePositiveInt(env.VC_MODEL_API_PROVIDER_CONCURRENCY) ?? 8,
+    modelApiProviderUrl: env.VC_LLM_RUNNER_URL,
     modelApiConcurrency: parsePositiveInt(env.VC_MODEL_API_CONCURRENCY) ?? 4,
     modelApiRequestsPerMinute: parsePositiveInt(env.VC_MODEL_API_REQUESTS_PER_MINUTE) ?? 60,
     browserWindowRunnerVersion: env.VC_BROWSER_WINDOW_RUNNER_VERSION,

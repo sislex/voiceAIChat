@@ -31,6 +31,7 @@ import { registerAnalyticsProxy } from './analyticsBridge.js'
 import { AccountingStore } from './billing/accountingStore.js'
 import { BillingSessions } from './billing/sessions.js'
 import { ChatAccounting } from './billing/chatAccounting.js'
+import { registerModelProvider } from './routes/modelProvider.js'
 import { modelTokenAuthority } from './auth/modelTokens.js'
 import { registerModelRunner } from './routes/modelRunner.js'
 import { hasProductCapability } from '@sislexa/identity/contracts/accountAccess'
@@ -1923,6 +1924,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       }
     })
   }
+  registerModelProvider(app, { db, token: modelTokens.token, accounting, sessions: billingSessions,
+    enabled: opts.config.modelApiProviderProxy, concurrency: opts.config.modelApiProviderConcurrency,
+    baseUrl: opts.config.modelApiProviderUrl, runnerToken: opts.config.llmRunnerToken })
   registerModelRunner(app, { db, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
     ...(toolTransitHub ? { transit: toolTransitHub, transitAllowed: (sid: string) => db.llm.modelTokenToolTransit(sid) } : {}),
     claude, codex, chatModels: opts.config.chatModels,

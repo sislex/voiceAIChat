@@ -40,8 +40,38 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   let release: (() => void) | undefined, hold: Promise<void> | undefined
   let stops = 0
   let busy = false
+  let providerCapability = true
+  let providerClosed = false
+  const providerBodies: string[] = []
+  const providerRaw: string[] = []
+  const providerChunks = [
+    'event: message_start\ndata: {"type":"message_start","message":{"model":"claude-sonnet-4-5","usage":{"input_tokens":100,"cache_read_input_tokens":20,"cache_creation_input_tokens":10,"output_tokens":0}}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":10}}\n\n'
+  ]
+  runner.register(async scope => {
+  scope.removeAllContentTypeParsers()
+  scope.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => done(null, body))
+  scope.post('/v1/provider/openai/responses', async (req, reply) => {
+    providerRaw.push(String(req.body))
+    expect(req.headers.authorization).toBe('Bearer runner-secret')
+    if (String(req.body) === '{}') return reply.code(400).send({ error: { type: 'invalid_request_error' } })
+    return { model: 'gpt-5.6-sol', usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 20 } } }
+  })
+  scope.post('/v1/provider/anthropic/v1/messages', async (req, reply) => {
+    providerRaw.push(String(req.body))
+    providerBodies.push(JSON.stringify(JSON.parse(String(req.body))))
+    expect(req.headers.authorization).toBe('Bearer runner-secret')
+    expect(req.headers['x-api-key']).toBeUndefined()
+    reply.hijack()
+    reply.raw.writeHead(200, { 'content-type': 'text/event-stream' })
+    reply.raw.on('close', () => { providerClosed = true })
+    reply.raw.write(providerChunks[0])
+    await hold
+    if (!reply.raw.destroyed) reply.raw.end(providerChunks[1])
+  })
+  })
   let onRun: ((body: LlmRunBody) => Promise<void>) | undefined
-  runner.get('/v1/health', async () => ({ ok: true, accountingVersion: 1, capabilities: { systemPrompt: true }, application: { version: '0.3.8' },
+  runner.get('/v1/health', async () => ({ ok: true, accountingVersion: 1, capabilities: { systemPrompt: true, providerProxy: providerCapability }, application: { version: '0.3.8' },
     bins: { codex: { present: true, version: null }, claude: { present: true, version: null } }, login: {}, runs: 0 }))
   runner.get<{ Params: { id: string } }>('/v1/execution-receipts/:id', async (req, reply) =>
     receipts.get(req.params.id) ?? reply.code(404).send({ error: 'not_found' }))
@@ -74,7 +104,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   cleanup.push(() => runner.close())
   const app = await buildServer({
     db, sessionSecret: 'secret',
-    config: loadConfig({ ...env, PORT: '0', VC_DATA_DIR: dir, VC_LLM_RUNNER_CODEX_URL: runnerUrl, VC_LLM_RUNNER_CLAUDE_URL: runnerUrl }),
+    config: loadConfig({ ...env, PORT: '0', VC_DATA_DIR: dir, VC_LLM_RUNNER_URL: runnerUrl, VC_LLM_RUNNER_TOKEN: 'runner-secret', VC_LLM_RUNNER_CODEX_URL: runnerUrl, VC_LLM_RUNNER_CLAUDE_URL: runnerUrl }),
     billingTransport: { url: billingUrl, environmentId: 'test', fetchImpl: fetch }
   })
   cleanup.push(async () => { app.server.closeAllConnections(); await app.close() })
@@ -89,12 +119,91 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   expect(created.statusCode, created.body).toBe(200)
   token = created.json().token
   headers.authorization = 'Bearer ' + token
-  return { app, url, headers, token, payload, db, ledger, bodies,
+  return { app, url, headers, token, payload, db, ledger, bodies, providerBodies, providerChunks, providerRaw,
+    noProvider() { providerCapability = false },
+    get providerClosed() { return providerClosed },
     get stops() { return stops },
     busy() { busy = true },
     onRun(fn: (body: LlmRunBody) => Promise<void>) { onRun = fn },
     hold() { hold = new Promise(resolve => { release = resolve }); return () => release?.() } }
 }
+
+const providerPath = '/api/model-runner/v1/provider/anthropic/v1/messages'
+it('streams provider bytes before completion and bills token usage including cache', async () => {
+  const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true' })
+  const release = f.hold()
+  const response = await fetch(f.url + providerPath, { method: 'POST',
+    headers: { 'x-api-key': f.token, 'content-type': 'application/json' },
+    body: '{ "model": "claude-sonnet-4-5", "stream": true }' })
+  expect(response.status).toBe(200)
+  const reader = response.body!.getReader()
+  expect(Buffer.from((await reader.read()).value!).toString()).toBe(f.providerChunks[0])
+  release()
+  let rest = ''
+  for (;;) { const part = await reader.read(); if (part.done) break; rest += Buffer.from(part.value).toString() }
+  expect(rest).toBe(f.providerChunks[1])
+  expect(f.providerRaw).toEqual(['{ "model": "claude-sonnet-4-5", "stream": true }'])
+  await vi.waitFor(async () => {
+    const usage = await f.app.inject({ url: '/api/me/usage', headers: f.headers })
+    expect(usage.json().tokens).toEqual([expect.objectContaining({ sid: verifyToken(f.token, 'secret')!.sid,
+      actualMicroUsd: 516, requests: 1 })])
+  })
+})
+it('preserves ordinary OpenAI responses and does not charge provider errors without usage', async () => {
+  const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true' })
+  const url = '/api/model-runner/v1/provider/openai/responses'
+  const response = await f.app.inject({ method: 'POST', url, headers: f.headers, payload: { model: 'gpt-5.6-sol' } })
+  expect(response.statusCode).toBe(200)
+  expect(response.json()).toEqual({ model: 'gpt-5.6-sol', usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 20 } } })
+  const error = await f.app.inject({ method: 'POST', url, headers: f.headers, payload: {} })
+  expect(error.statusCode).toBe(400)
+  expect(error.json()).toEqual({ error: { type: 'invalid_request_error' } })
+  await vi.waitFor(async () => {
+    const usage = await f.app.inject({ url: '/api/me/usage', headers: f.headers })
+    expect(usage.json().tokens).toEqual([expect.objectContaining({ actualMicroUsd: 528, requests: 2 })])
+  })
+})
+it('fails closed without flag, capability, authentication or balance', async () => {
+  const off = await fixture()
+  expect((await off.app.inject({ method: 'POST', url: providerPath, headers: off.headers, payload: {} })).statusCode).toBe(503)
+  const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true' })
+  expect((await f.app.inject({ method: 'POST', url: providerPath, payload: {} })).statusCode).toBe(401)
+  const account = await f.db.identity.getAccountAccess('admin')
+  f.ledger.setPolicy('test', account!.tenant.id, { monthlyMicroUsd: 0, monthlyRequests: null, maxConcurrent: null }, 0)
+  expect((await f.app.inject({ method: 'POST', url: providerPath, headers: f.headers, payload: {} })).statusCode).toBe(402)
+  f.noProvider()
+  const unavailable = await f.app.inject({ method: 'POST', url: providerPath, headers: f.headers, payload: {} })
+  expect(unavailable.statusCode).toBe(503)
+  expect(unavailable.json()).toEqual({ error: 'provider_proxy_unavailable' })
+  expect(f.providerBodies).toHaveLength(0)
+})
+it('aborts the upstream stream on disconnect and applies a separate token concurrency limit', async () => {
+  const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true', VC_MODEL_API_PROVIDER_CONCURRENCY: '1' })
+  f.hold()
+  const controller = new AbortController()
+  const response = await fetch(f.url + providerPath, { method: 'POST', headers: { ...f.headers, 'content-type': 'application/json' },
+    body: '{}', signal: controller.signal })
+  expect(response.status).toBe(200)
+  await response.body!.getReader().read()
+  const denied = await f.app.inject({ method: 'POST', url: providerPath, headers: f.headers, payload: {} })
+  expect(denied.statusCode).toBe(429)
+  controller.abort()
+  await vi.waitFor(() => expect(f.providerClosed).toBe(true))
+})
+it('accepts verified models provider authority and rejects other token scopes', async () => {
+  const app = Fastify()
+  cleanup.push(() => app.close())
+  let access = 'models'
+  const authority = modelTokenAuthority(async () => ({
+    ok: true, access: access as 'models', sid: 'sid', tenantId: 'tenant',
+    user: { name: 'owner', role: 'developer', account: { userId: 'owner', tenantId: 'tenant', tariffId: 'standard', tariffRevision: 1, capabilities: ['chat.use'] } }
+  }), async () => undefined)
+  authority.register(app)
+  app.post(providerPath, async req => ({ sid: authority.token(req)?.sid }))
+  expect((await app.inject({ method: 'POST', url: providerPath, headers: { 'x-api-key': 'models' } })).json()).toEqual({ sid: 'sid' })
+  access = 'agent'
+  expect((await app.inject({ method: 'POST', url: providerPath, headers: { authorization: 'Bearer agent' } })).statusCode).toBe(403)
+})
 
 it('rejects invalid system instructions before dispatch or billing', async () => {
   const f = await fixture()

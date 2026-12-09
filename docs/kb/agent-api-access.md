@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 16587695f
 title: External agent access through API tokens
 areas:
   - packages/shared/src/protocol.ts
@@ -31,6 +31,29 @@ session or full token to inspect `GET /api/me/usage`: its `tokens` array groups
 confirmed model-API spending by sid and tenantId in integer micro-USD.
 
 Both models and full tokens require Bearer authentication for model execution.
+The opt-in raw provider API accepts the same verified scopes at
+`/api/model-runner/v1/provider/anthropic/*` and `/api/model-runner/v1/provider/openai/*`;
+other scopes receive 403. Anthropic additionally accepts `x-api-key` when no
+Authorization header is present. Core normalizes it to Bearer before Identity
+verification; tenant binding and membership checks remain the same.
+Enable with `VC_MODEL_API_PROVIDER_PROXY=true`, configure `VC_LLM_RUNNER_URL`
+and its service token. The runner must advertise `capabilities.providerProxy`.
+The separate concurrency limit defaults to 8 (`VC_MODEL_API_PROVIDER_CONCURRENCY`).
+Caller credentials are stripped before forwarding; usage is charged to the
+verified token owner through the existing Billing outbox.
+CLI-facing base URLs are `<core>/api/model-runner/v1/provider/anthropic`
+and `<core>/api/model-runner/v1/provider/openai`. Core preserves the suffix and
+query rather than choosing a subscription-specific provider endpoint; login and
+provider-specific routing belong to the runner. A local capture using installed Claude Code 2.1.332 and codex-cli 0.172.0
+confirmed: Claude sends `POST /v1/messages?beta=true` beneath its base URL,
+Bearer authorization, `anthropic-version` and `anthropic-beta`; Codex with a custom
+Responses provider sends `POST /responses` beneath its base URL with Bearer
+authorization. The probe used isolated configuration and a dummy credential,
+and deliberately returned HTTP 400 without reaching a provider.
+These settings match the [Claude gateway documentation](https://code.claude.com/docs/en/llm-gateway-connect)
+and [Codex configuration reference](https://developers.openai.com/codex/config-reference/).
+Subscription-specific ChatGPT upstream routing remains the runner's responsibility
+and was not exercised with production credentials.
 A models token uses its bound tenant (with a membership check if it differs from
 the current account context); full uses the user's active tenant. Caller tenant
 headers cannot change this selection. The body cannot select the billed user or

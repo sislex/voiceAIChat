@@ -212,6 +212,43 @@ export class ChatAccounting {
       } }
     } }
   }
+  /** Raw provider calls share Billing admission and the durable token spending outbox. */
+  async provider(turn: AccountingTurn, target: AccountingJob['target']) {
+    const authorization = this.opts.sessions.authorization(turn.login, turn.session)
+    if (this.stopping || !authorization || !turn.session) throw new AdmissionError(503, 'accounting_unavailable')
+    const id = randomUUID()
+    const job: AccountingJob = { id, providerProxy: true, modelApi: true, createdAt: this.now(),
+      login: turn.login, session: { ...turn.session }, originModuleId: turn.originModuleId,
+      application: turn.application, target, model: '', state: 'admitting',
+      input: { operationId: id, maxMicroUsd: 0, executionBound: 'unbounded', expiresAt: this.now() + 60_000 } }
+    this.active.add(id)
+    this.opts.store.save(job)
+    try {
+      const admitted = await this.call<BillingReservation>('reservations', { ...job.input,
+        application: job.application, originModuleId: job.originModuleId }, authorization)
+      this.assertReservation(job, admitted)
+      job.reservation = admitted; job.state = 'claiming'; this.opts.store.save(job)
+      const started = await this.call<BillingReservation & { transitioned: boolean }>('reservations/' + admitted.id + '/start', {}, authorization)
+      this.assertReservation(job, started)
+      if (!started.transitioned || started.state !== 'running') throw Error('billing_claim_not_acquired')
+      job.state = 'dispatching'; this.opts.store.save(job)
+    } catch (error) {
+      this.active.delete(id)
+      if (job.state === 'admitting' && error instanceof AdmissionError && error.status < 500) {
+        job.state = 'done'; this.opts.store.save(job)
+      } else await this.reconcile(id).catch(() => {})
+      throw error
+    }
+    let finished = false
+    return async (settlement?: Omit<NonNullable<AccountingJob['settlement']>, 'eventId'>) => {
+      if (finished) return
+      finished = true
+      job.settlement = { eventId: 'provider:' + id, actualMicroUsd: 0, ...settlement }
+      job.state = 'settling'; this.opts.store.save(job)
+      this.active.delete(id)
+      await this.reconcile(id).catch(() => {})
+    }
+  }
   async reconcileAll(): Promise<void> {
     for (const job of this.opts.store.pending()) {
       if (this.stopping) return
@@ -264,6 +301,8 @@ export class ChatAccounting {
       job.state = 'settling'; this.opts.store.save(job)
     }
     if (!job.settlement) {
+      // Interrupted raw streams have no executor receipt; retain an uncertain hold for reconciliation.
+      if (job.providerProxy) return
       const runner = await this.opts.resolveRunner(job.target)
       if (!runner || runner.accountingTarget.baseUrl !== job.target.baseUrl || runner.accountingTarget.kind !== job.target.kind) return
       const context = this.context(job), receipt = await runner.executionReceipt(context)

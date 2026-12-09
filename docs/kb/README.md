@@ -10,7 +10,7 @@
 | Файл | Тема | Сверено | Статус |
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
-| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
+| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-09 | ✓ |
 | [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-09 | ✓ |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-09 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1695. Последние:
+Всего записей: 1696. Последние:
 
 - [2026-12-09-mac-tooling-parallel-reconciliation.md](log/2026-12-09-mac-tooling-parallel-reconciliation.md) — tooling-parallel-reconciliation
 - [2026-12-09-mac-tooling-parallel-merge-verification.md](log/2026-12-09-mac-tooling-parallel-merge-verification.md) — tooling-parallel-merge-verification
@@ -73,10 +73,10 @@
 - [2026-12-09-mac-server-test-critical-path.md](log/2026-12-09-mac-server-test-critical-path.md) — server-test-critical-path
 - [2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md](log/2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md) — release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6
 - [2026-12-09-mac-protected-fixture-kb-repair.md](log/2026-12-09-mac-protected-fixture-kb-repair.md) — protected-fixture-kb-repair
+- [2026-12-09-mac-model-provider-proxy.md](log/2026-12-09-mac-model-provider-proxy.md) — model-provider-proxy
 - [2026-12-09-alexeys-macbook-air-2-tooling-chain-parallel.md](log/2026-12-09-alexeys-macbook-air-2-tooling-chain-parallel.md) — tooling-chain-parallel
 - [2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md](log/2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md) — thin-client-one-command
 - [2026-12-09-alexeys-macbook-air-2-storage-on-m6.md](log/2026-12-09-alexeys-macbook-air-2-storage-on-m6.md) — storage-on-m6
-- [2026-12-09-alexeys-macbook-air-2-storage-m6-update.md](log/2026-12-09-alexeys-macbook-air-2-storage-m6-update.md) — storage-m6-update
 
 ## Исторические планы
 
