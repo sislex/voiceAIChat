@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: dbb54f44b
+checked: e5aefc06
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4426,3 +4426,5 @@ internal Sislexa knowledge base is neither listed nor injected for public users.
 `speechEnvironment` passes them to Core (dev mode and `deploy/public/docker-compose.yml`) and `configureSql`
 adds `voice.stt` / `voice.tts` to the tariff. Without the tariff capability the UI reports the feature as
 denied by the tariff even with a healthy runner. Details: `deploy/public/README.md` «Speech (optional)».
+
+<!-- release-train:30575c2f-d644-4ae9-9b67-3d519c8613f6 -->
