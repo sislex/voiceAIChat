@@ -1,5 +1,5 @@
 {
-  "comment": "Long suites that start real processes or move large payloads. They are left out of gates and full runs and are run on demand (npm run test:extra), on a schedule, and whenever a change touches them or the code they cover.",
+  "comment": "Long suites that start real processes or move large payloads. They are left out of gates and full runs and run only when the owner asks (npm run test:extra) and whenever a change touches them or the code they cover.",
   "server": [
     "src/mcp/runProcesses.test.ts",
     "src/fileStorage/streaming.test.ts"

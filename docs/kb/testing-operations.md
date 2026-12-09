@@ -24,7 +24,7 @@ areas:
 ## Extra test group (2026-12-09)
 
 Owner decision: long suites that start real processes or move large payloads form the **extra**
-group and run on demand (about once a day), not in gates. The list is `extra-tests.json` at the
+group and run only when the owner asks for it — not in gates and not on a schedule. The list is `extra-tests.json` at the
 repository root: `apps/server` suites `src/mcp/runProcesses.test.ts` and
 `src/fileStorage/streaming.test.ts`, script suites `scripts/dev-stand-local.test.mjs` and
 `scripts/browser-ui-release.test.mjs`. `npm run test:extra` (`scripts/extra-tests.mjs`) runs both

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The extra group: long suites listed in extra-tests.json (they start real processes or move large
-// payloads). Gates and full runs leave them out; `npm run test:extra` runs all of them, and a change
+// payloads). Gates and full runs leave them out; `npm run test:extra` runs all of them — only when
+// the owner asks, never on a schedule — and a change
 // that touches one of them or the code it covers still runs it through the quick gate.
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
