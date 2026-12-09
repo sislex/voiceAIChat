@@ -2094,6 +2094,284 @@ describe('turns: управляемая персистентная очеред�
     return { client, handlers, requests, cancels: () => cancels }
   }
 
+
+
+  it.each(['denied', 'exception'] as const)('retains a dequeued request after admission %s', async (failure) => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Queue admission recovery')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.queueControl(U, { conversationId: cid, action: 'auto', autoSend: false })
+      for (const text of ['Active', 'Recover me', 'Stay behind']) {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text }] })
+      }
+      await llm.handlers[0].onDone('Finished.')
+      await turns.idle()
+      const [head, tail] = await db.chat.listQueuedTurns(U, cid)
+      const account = await db.identity.getUser(U)
+      if (!account) throw new Error('test account missing')
+      const getUser = vi.spyOn(db.identity, 'getUser')
+      if (failure === 'exception') getUser.mockRejectedValueOnce(new Error('admission unavailable'))
+      else getUser.mockResolvedValueOnce({ ...account, blocked: true })
+      await turns.sendQueuedNow(U, cid, head.id)
+      await turns.idle()
+      getUser.mockRestore()
+      const recovered = await db.chat.listQueuedTurns(U, cid)
+      expect(recovered.map(item => item.messageId)).toEqual([head.messageId, tail.messageId])
+      expect(recovered[0].status).toBe('failed')
+      expect(await db.chat.isTurnQueuePaused(U, cid)).toBe(true)
+      expect(llm.handlers).toHaveLength(1)
+      await turns.sendQueuedNow(U, cid, recovered[0].id)
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(2)
+      await llm.handlers[1].onDone('Recovered.')
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(2)
+    } finally { vi.restoreAllMocks(); await db.close() }
+  })
+
+  it('does not release a paused queue for a stale Send now id', async () => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Stale queue action')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const message = await db.chat.addMessage(U, cid, 'u1', 'Keep waiting', '10:00')
+      await db.chat.enqueueTurn(U, cid, message.id, { segments: [{ speakerId: 1, text: message.text }] })
+      await db.chat.setTurnQueuePaused(U, cid, true)
+      const before = await db.chat.listQueuedTurns(U, cid)
+      await turns.sendQueuedNow(U, cid, 'deleted-item')
+      await turns.idle()
+      expect(await db.chat.isTurnQueuePaused(U, cid)).toBe(true)
+      expect(await db.chat.listQueuedTurns(U, cid)).toEqual(before)
+      expect(llm.handlers).toHaveLength(0)
+    } finally { await db.close() }
+  })
+
+  it('appends fresh submissions behind a manually waiting queue without releasing it', async () => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Waiting queue FIFO')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.queueControl(U, { conversationId: cid, action: 'auto', autoSend: false })
+      const submit = async (text: string) => {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text }] })
+        return message.id
+      }
+      await submit('Active request')
+      const second = await submit('Waiting request')
+      await llm.handlers[0].onDone('Finished.')
+      await turns.idle()
+      await turns.queueControl(U, { conversationId: cid, action: 'wait' })
+      const third = await submit('New request')
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(1)
+      expect((await db.chat.listQueuedTurns(U, cid)).map(item => item.messageId)).toEqual([second, third])
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: false, waiting: true })
+      const [head] = await db.chat.listQueuedTurns(U, cid)
+      await turns.sendQueuedNow(U, cid, head.id)
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect(llm.requests[1].prompt).toContain('Waiting request')
+      await llm.handlers[1].onDone('Finished.')
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect((await db.chat.listQueuedTurns(U, cid)).map(item => item.messageId)).toEqual([third])
+    } finally { await db.close() }
+  })
+
+  it('asks again after forcing a queued item into an active turn while manual waiting is set', async () => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Forced queue approval')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const snapshots: Array<{ autoSend: boolean; waiting: boolean; approvalId?: string }> = []
+      turns.subscribe(event => {
+        if (event.t === 'claude.queue' && event.control) snapshots.push(event.control)
+      })
+      await turns.queueControl(U, { conversationId: cid, action: 'auto', autoSend: false })
+      for (const text of ['Active request', 'Forced request', 'Remaining request']) {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text }] })
+      }
+      const [forced, remaining] = await db.chat.listQueuedTurns(U, cid)
+      await turns.queueControl(U, { conversationId: cid, action: 'wait' })
+      await turns.sendQueuedNow(U, cid, forced.id)
+      await turns.idle()
+      expect(llm.cancels()).toBe(1)
+      expect(llm.handlers).toHaveLength(2)
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: false, waiting: false })
+      expect(snapshots.at(-1)?.approvalId).toBeUndefined()
+      await llm.handlers[1].onDone('Finished.')
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect(snapshots.at(-1)).toEqual({ autoSend: false, waiting: false, approvalId: remaining.id })
+      expect((await db.chat.listQueuedTurns(U, cid)).map(item => item.id)).toEqual([remaining.id])
+    } finally { await db.close() }
+  })
+
+  it('requires one approval per queued turn, persists Wait, and resumes only the selected item', async () => {
+    const db = await freshDb()
+    try {
+      const conversation = await db.chat.createConversation(U, 'Queue consent')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const cid = conversation.id
+      await turns.queueControl(U, { conversationId: cid, action: 'auto', autoSend: false })
+      for (const text of ['First request', 'Second request', 'Third request']) {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text }] })
+      }
+      await llm.handlers[0].onDone('Finished.')
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(1)
+      const items = await db.chat.listQueuedTurns(U, cid)
+      expect(items).toHaveLength(2)
+      await turns.queueControl(U, { conversationId: cid, action: 'wait' })
+      const resumed = createTurnManager({ db, claude: llm.client })
+      await resumed.resumeQueues(U)
+      await resumed.idle()
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: false, waiting: true })
+      expect(llm.handlers).toHaveLength(1)
+      await resumed.sendQueuedNow(U, cid, items[1].id)
+      await resumed.idle()
+      expect(llm.requests[1].prompt).toContain('Third request')
+      await llm.handlers[1].onDone('Finished.')
+      await resumed.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: false, waiting: false })
+      await resumed.queueControl(U, { conversationId: cid, action: 'approve', id: items[0].id })
+      await resumed.queueControl(U, { conversationId: cid, action: 'approve', id: items[0].id })
+      await resumed.idle()
+      expect(llm.handlers).toHaveLength(3)
+      expect(llm.requests[2].prompt).toContain('Second request')
+      expect(await db.chat.listQueuedTurns(U, cid)).toHaveLength(0)
+      await llm.handlers[2].onDone('Finished.')
+      await resumed.idle()
+    } finally { await db.close() }
+  })
+
+  it('enabling automatic sending releases FIFO while an outstanding model question still blocks approval', async () => {
+    const db = await freshDb()
+    try {
+      const conversation = await db.chat.createConversation(U, 'Queue gates')
+      const cid = conversation.id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.queueControl(U, { conversationId: cid, action: 'auto', autoSend: false })
+      for (const text of ['First request', 'Second request']) {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text }] })
+      }
+      await llm.handlers[0].onDone('Finished.')
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(1)
+      await turns.queueControl(U, { conversationId: cid, action: 'auto', autoSend: true })
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(2)
+      const message = await db.chat.addMessage(U, cid, 'u1', 'Third request', '10:01')
+      await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text: message.text }] })
+      await llm.handlers[1].onDone('Выберите вариант: (1 / 2)')
+      await turns.idle()
+      const [item] = await db.chat.listQueuedTurns(U, cid)
+      await turns.queueControl(U, { conversationId: cid, action: 'approve', id: item.id })
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect(await db.chat.listQueuedTurns(U, cid)).toHaveLength(1)
+    } finally { await db.close() }
+  })
+
+  it.each([false, true])('queues composer input behind a question (existing backlog: %s)', async (backlog) => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Questions gate')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const send = async (text: string) => {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text }] })
+        return message
+      }
+      await send('Ask for a choice')
+      if (backlog) await send('Earlier queued topic')
+      await llm.handlers[0].onDone('Выберите вариант: (1 / 2)')
+      await turns.idle()
+      const question = await db.chat.pendingUserInput(U, cid)
+      expect(question).toBeDefined()
+      await turns.queueControl(U, { conversationId: cid, action: 'wait' })
+      const answer = await send('My answer or a new topic')
+      expect(llm.handlers).toHaveLength(1)
+      const items = await db.chat.listQueuedTurns(U, cid)
+      expect(items.at(-1)?.messageId).toBe(answer.id)
+      expect(items).toHaveLength(backlog ? 2 : 1)
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: false, waiting: true })
+      const resumed = createTurnManager({ db, claude: llm.client })
+      await resumed.resumeQueues(U)
+      await resumed.sendQueuedNow(U, cid, 'deleted-item')
+      await resumed.idle()
+      expect((await db.chat.pendingUserInput(U, cid))?.id).toBe(question!.id)
+      expect(llm.handlers).toHaveLength(1)
+      const selected = items.at(-1)!
+      await resumed.sendQueuedNow(U, cid, selected.id)
+      await resumed.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect(llm.requests[1].prompt).toContain(answer.text)
+      expect(await db.chat.pendingUserInput(U, cid)).toBeUndefined()
+      await llm.handlers[1].onDone('Finished.')
+      await resumed.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: false, waiting: false })
+      expect((await db.chat.listQueuedTurns(U, cid)).map(item => item.id)).toEqual(items.slice(0, -1).map(item => item.id))
+    } finally { await db.close() }
+  })
+
+  it('explicit selection releases a legacy question and a repeated question still holds FIFO', async () => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Legacy choice')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.queueControl(U, { conversationId: cid, action: 'auto', autoSend: false })
+      const first = await db.chat.addMessage(U, cid, 'u1', 'Ask for a choice', '10:00')
+      await turns.start({ userId: U, conversationId: cid, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+      for (const text of ['Keep waiting', 'A different topic']) {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:01')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, segments: [{ speakerId: 1, text }], attachments: ['queue-file'] })
+      }
+      await llm.handlers[0].onDone('Finished.')
+      await turns.idle()
+      await db.chat.addMessage(U, cid, 'ai', 'Выберите вариант: (1 / 2)', '10:02')
+      const resumed = createTurnManager({ db, claude: llm.client })
+      await resumed.queueControl(U, { conversationId: cid, action: 'auto', autoSend: true })
+      await resumed.resumeQueues(U)
+      const [head, selected] = await db.chat.listQueuedTurns(U, cid)
+      expect(llm.handlers).toHaveLength(1)
+      await resumed.sendQueuedNow(U, cid, selected.id)
+      await resumed.idle()
+      expect(llm.handlers).toHaveLength(2)
+      expect(llm.requests[1].prompt).toContain('A different topic')
+      expect(await db.chat.pendingUserInput(U, cid)).toBeUndefined()
+      expect((await db.chat.listQueuedTurns(U, cid)).map(item => item.id)).toEqual([head.id])
+      expect((await db.chat.queuedTurnPayload(U, cid, head.id))?.attachments).toEqual(['queue-file'])
+      await llm.handlers[1].onDone('Выберите вариант: (A / B)')
+      await resumed.idle()
+      expect(await db.chat.pendingUserInput(U, cid)).toBeDefined()
+      await resumed.resumeQueues(U)
+      expect(llm.handlers).toHaveLength(2)
+      await resumed.sendQueuedNow(U, cid, head.id)
+      await resumed.idle()
+      expect(llm.handlers).toHaveLength(3)
+      await llm.handlers[2].onDone('Finished.')
+      await resumed.idle()
+      expect(await db.chat.listQueuedTurns(U, cid)).toEqual([])
+    } finally { await db.close() }
+  })
+
   it('continues a public queue held by the unsettled previous turn once its subject is settled', async () => {
     const db = await freshDb()
     try {

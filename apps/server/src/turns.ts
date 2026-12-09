@@ -1,3 +1,4 @@
+import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
@@ -298,6 +299,8 @@ export interface StartTurnRequest {
   messageId?: string
   /** Internal queue dispatch marker; never accepted from the public WS request. */
   fromQueue?: boolean
+  /** Internal explicit queue selection acknowledging this exact model question. */
+  answerQuestionId?: string
   segments: SttSegmentWire[]
   attachments?: string[]
   verbose?: boolean
@@ -318,6 +321,7 @@ export interface TurnManager {
   deleteQueued(userId: string, conversationId: string, id: string): Promise<void>
   reorderQueued(userId: string, conversationId: string, ids: string[]): Promise<void>
   sendQueuedNow(userId: string, conversationId: string, id: string): Promise<void>
+  queueControl(userId: string, request: import('@voicechat/shared').QueueControlRequest): Promise<void>
   queueSnapshot(userId: string, conversationId: string): Promise<void>
   resumeQueues(userId: string): Promise<void>
   /** Resume queues paused only because the previous public chat turn of this billed subject was not settled yet. */
@@ -447,13 +451,21 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   async function emitQueue(userId: string, conversationId: string, published?: Message, removedMessageIds?: string[]): Promise<void> {
+    const waitingForUser = Boolean(await deps.db.chat.pendingUserInput(userId, conversationId))
+    const preferences = await deps.db.chat.queuePreferences(userId, conversationId)
+    const items = await deps.db.chat.listQueuedTurns(userId, conversationId)
+    const paused = waitingForUser || await deps.db.chat.isTurnQueuePaused(userId, conversationId)
+    const approvalId = !published && !preferences.autoSend && !preferences.waiting && !paused &&
+      !turns.has(conversationId) && !starting.has(conversationId) && !saving.has(conversationId) && !queueStarting.has(conversationId)
+      ? items.find(item => item.status === 'queued')?.id : undefined
     broadcast({
       t: 'claude.queue',
       conversationId,
-      items: await deps.db.chat.listQueuedTurns(userId, conversationId),
-      paused: await deps.db.chat.isTurnQueuePaused(userId, conversationId),
+      items,
+      paused,
+      control: { ...preferences, ...(approvalId ? { approvalId } : {}) },
       // A queue held only for the previous answer's cost is waiting, not failed.
-      ...(accountingPaused.has(conversationId) ? { pauseReason: 'accounting' as const } : {}),
+      ...(waitingForUser ? { pauseReason: 'user-input' as const } : accountingPaused.has(conversationId) ? { pauseReason: 'accounting' as const } : {}),
       ...(published ? { published } : {}),
       ...(removedMessageIds?.length ? { removedMessageIds } : {})
     }, userId)
@@ -522,6 +534,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Заблокированный пользователь не может запускать ходы (страховка сверх WS-гейта).
     const account = await deps.db.identity.getUser(userId)
     if (!account || account.blocked) {
+      await retainFailedQueuedTurn(req)
       broadcast({ t: 'claude.error', conversationId, message: 'Учётная запись недоступна.' }, userId)
       return
     }
@@ -532,17 +545,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const entitlements = await deps.db.identity.getAccountAccess(userId, conv?.tenantId)
     if (entitlements && deps.deployment) entitlements.capabilities = effectiveCapabilities(entitlements.capabilities, deps.deployment)
     if (!conv || !entitlements?.capabilities.includes(capabilityForConversation(conv)) || conv.scope === 'kanban' && !entitlements.capabilities.includes('projects.use')) {
+      await retainFailedQueuedTurn(req)
       broadcast({ t: 'claude.error', conversationId, message: conv ? TARIFF_DENIED : CONVERSATION_GONE }, userId)
       return
     }
     // Роль observer (auth-roadmap п.17) — только чтение: ходы модели не запускает.
     if (account.role === 'observer') {
+      await retainFailedQueuedTurn(req)
       broadcast({ t: 'claude.error', conversationId, message: 'Роль «наблюдатель» не может запускать ходы модели — попросите администратора выдать роль developer или tester.' }, userId)
       return
     }
     // Месячный лимит расхода LLM (п.17): суммируем стоимость ответов пользователя с начала календарного месяца.
     if (account.llmLimitUsd !== null && account.llmLimitUsd >= 0) {
       if (accountedTurn) {
+        await retainFailedQueuedTurn(req)
         broadcast({ t: 'claude.error', conversationId, message: 'Для учётной записи установлен денежный лимит. Текущий CLI не поддерживает жёсткий потолок стоимости запроса.' }, userId)
         return
       }
@@ -550,6 +566,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const mine = (await deps.db.chat.usageSummary(monthStart.getTime())).find((u) => u.name === userId)
       const spent = mine ? Math.max(mine.totals.costUsd, mine.totals.costFromPrices ?? 0) : 0
       if (spent >= account.llmLimitUsd) {
+        await retainFailedQueuedTurn(req)
         broadcast({ t: 'claude.error', conversationId, message: `Достигнут месячный лимит расхода LLM: $${spent.toFixed(2)} из $${account.llmLimitUsd.toFixed(2)}. Лимит меняет администратор.` }, userId)
         return
       }
@@ -601,9 +618,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       broadcast({ t: 'claude.error', conversationId, message: ACCOUNTING_PENDING_MESSAGE }, userId)
       return
     }
-    // Второй параллельный ход запрещён. Сохраняем payload в SQLite; messageId —
-    // ключ идемпотентности для повторной доставки и нескольких вкладок.
-    if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)) {
+    // Ordinary submissions always wait behind the question, even with an empty queue.
+    // Only explicit selection of a queued message may acknowledge it.
+    const hasWaitingQueue = !req.fromQueue
+      && (!!await deps.db.chat.pendingUserInput(userId, conversationId)
+        || (await deps.db.chat.listQueuedTurns(userId, conversationId)).length > 0)
+    if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)
+        || (!req.fromQueue && queueStarting.has(conversationId)) || hasWaitingQueue) {
       const messageId = req.messageId ?? await deps.db.chat.lastUserMessageId(userId, conversationId)
       if (!messageId) {
         broadcast({ t: 'claude.error', conversationId, message: 'Не удалось поставить вопрос в очередь.' }, userId)
@@ -622,6 +643,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     starting.add(conversationId)
+    try {
+      const question = await deps.db.chat.pendingUserInput(userId, conversationId)
+      if (question && (!req.fromQueue || req.answerQuestionId !== question.id || !req.messageId ||
+          !await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId))) {
+        if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
+        await emitQueue(userId, conversationId)
+        broadcast({ t: 'claude.error', conversationId, message: 'Выберите сообщение в очереди и нажмите «Отправить сейчас».' }, userId)
+        starting.delete(conversationId)
+        return
+      }
+    } catch (error) {
+      starting.delete(conversationId)
+      throw error
+    }
     // Refresh after admission: a reset could finish while access checks were awaiting.
     conv = await deps.db.chat.getConversation(userId, conversationId)
     if (!conv) { starting.delete(conversationId); return }
@@ -1427,9 +1462,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
           // Ответ сохраняет сервер: клиент мог обновить страницу или уйти.
           const answerText = text.trim() ? text : turn.partial
-          // Блоки выключенных в настройках инструкций вырезаем до разбора: модель
-          // могла выдать их по памяти сессии, а виджет открываться не должен.
-          const allowedText = stripDisabledInstructionBlocks(answerText, instructions)
+          // A request for user input is a queue barrier even when optional widget hints are disabled.
+          const inputForm = parseQuestions(answerText)
+          const filteredText = stripDisabledInstructionBlocks(inputForm?.body ?? answerText, instructions)
+          const allowedText = inputForm
+            ? filteredText + '\n\n' + formatQuestionsBlock(inputForm.questions)
+            : ensureUserInputForm(filteredText)
           const rawText = engineNotice ? `${engineNotice}\n\n${allowedText}` : allowedText
           // Модель явно запрашивает выбор через структурированный блок. Сам блок
           // служебный: в историю и видимый ответ он не попадает.
@@ -1457,6 +1495,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             saved = true
             pendingSaves.delete(finalize)
             if (!finalText.trim()) return undefined
+            if (parseQuestions(finalText)) merged.userInput = {}
             const message = await deps.db.chat.addMessage(
               userId,
               conversationId,
@@ -1648,6 +1687,21 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (restored) await deps.db.chat.prioritizeQueuedTurn(req.userId, req.conversationId, restored.id)
   }
 
+  async function retainFailedQueuedTurn(req: StartTurnRequest): Promise<void> {
+    if (!req.fromQueue || !req.messageId ||
+        !await deps.db.chat.hasMessage(req.userId, req.conversationId, req.messageId)) return
+    const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
+      segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+      execTarget: req.execTarget, assistantContext: req.assistantContext,
+      delegation: req.delegation, billingSession: req.billingSession
+    }, false)
+    const restored = queue.find(item => item.messageId === req.messageId)
+    if (restored) await deps.db.chat.prioritizeQueuedTurn(req.userId, req.conversationId, restored.id)
+    await deps.db.chat.markQueuedTurnFailed(req.userId, req.conversationId, req.messageId)
+    await deps.db.chat.setTurnQueuePaused(req.userId, req.conversationId, true)
+    await emitQueue(req.userId, req.conversationId)
+  }
+
   async function accountingSubject(userId: string, conversationId: string): Promise<string | undefined> {
     const conversation = await deps.db.chat.getConversation(userId, conversationId)
     if (!conversation) return undefined
@@ -1662,13 +1716,27 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     return !account?.userId || deps.accounting.hasPendingUser(account.userId)
   }
 
-  async function dispatchNext(userId: string, conversationId: string): Promise<void> {
+  const dispatching = new Set<string>()
+  const queueStarting = new Set<string>()
+  async function dispatchNext(userId: string, conversationId: string, approvedId?: string, answerQuestion = false): Promise<void> {
+    if (dispatching.has(conversationId) || queueStarting.has(conversationId)) return
+    dispatching.add(conversationId)
+    try { await dispatchNextLocked(userId, conversationId, approvedId, answerQuestion) }
+    finally { dispatching.delete(conversationId) }
+  }
+
+  async function dispatchNextLocked(userId: string, conversationId: string, approvedId?: string, answerQuestion = false): Promise<void> {
+    const question = await deps.db.chat.pendingUserInput(userId, conversationId)
+    if (question && !(answerQuestion && approvedId)) {
+      await emitQueue(userId, conversationId)
+      return
+    }
     if (await deps.db.chat.isTurnQueuePaused(userId, conversationId) || turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)) {
       await emitQueue(userId, conversationId)
       return
     }
     const queued = deps.chatTextOnly && deps.accounting
-      ? (await deps.db.chat.listQueuedTurns(userId, conversationId)).find(item => item.status === 'queued') : undefined
+      ? (await deps.db.chat.listQueuedTurns(userId, conversationId)).find(item => item.status === 'queued' && (!approvedId || item.id === approvedId)) : undefined
     const payload = queued ? await deps.db.chat.queuedTurnPayload(userId, conversationId, queued.id) : undefined
     if (queued && await pendingPublicAccounting(userId, conversationId, !!payload?.delegation)) {
       await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
@@ -1677,10 +1745,30 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await emitQueue(userId, conversationId)
       return
     }
-    const next = await deps.db.chat.takeQueuedTurn(userId, conversationId)
-    await emitQueue(userId, conversationId, next?.message)
-    if (!next) return
-    queueMicrotask(() => track(start({ userId, conversationId, messageId: next.messageId, ...next.payload, fromQueue: true })))
+    const preferences = await deps.db.chat.queuePreferences(userId, conversationId)
+    if (!approvedId && !preferences.autoSend) {
+      await emitQueue(userId, conversationId)
+      return
+    }
+    const next = await deps.db.chat.takeQueuedTurn(userId, conversationId, approvedId)
+    if (next && preferences.waiting) await deps.db.chat.setQueuePreferences(userId, conversationId, preferences.autoSend, false)
+    if (!next) { await emitQueue(userId, conversationId); return }
+    // Reserve admission across asynchronous access checks so another approval cannot take a second item.
+    queueStarting.add(conversationId)
+    queueMicrotask(() => track((async () => {
+      try {
+        await emitQueue(userId, conversationId, next.message)
+        await start({ userId, conversationId, messageId: next.messageId, ...next.payload, fromQueue: true,
+          ...(question && answerQuestion ? { answerQuestionId: question.id } : {}) })
+      } catch (error) {
+        await retainFailedQueuedTurn({ userId, conversationId, messageId: next.messageId, ...next.payload, fromQueue: true })
+        broadcast({ t: 'claude.error', conversationId, message: error instanceof Error ? error.message : String(error) }, userId)
+      } finally {
+        queueStarting.delete(conversationId)
+        await dispatchNext(userId, conversationId)
+      }
+    })()))
+
   }
 
   /** Stop preserves partial output; public paid chat requires an explicit queue resume. */
@@ -1752,6 +1840,21 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     else for (const id of [...turns.keys()]) await cancelTurn(id, true)
   }
 
+  async function queueControl(userId: string, request: import('@voicechat/shared').QueueControlRequest): Promise<void> {
+    const { conversationId, action } = request
+    await deps.db.chat.queuePreferences(userId, conversationId)
+    if (action === 'auto' && typeof request.autoSend === 'boolean') {
+      await deps.db.chat.setQueuePreferences(userId, conversationId, request.autoSend, false)
+      await dispatchNext(userId, conversationId)
+    } else if (action === 'wait') {
+      await deps.db.chat.setQueuePreferences(userId, conversationId, false, true)
+    } else if (action === 'approve' && typeof request.id === 'string') {
+      // Approval never interrupts an active turn or falls back to another queue item.
+      await dispatchNext(userId, conversationId, request.id)
+    }
+    await emitQueue(userId, conversationId)
+  }
+
   async function queueSnapshot(userId: string, conversationId: string): Promise<void> {
     await emitQueue(userId, conversationId)
   }
@@ -1776,8 +1879,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   async function sendQueuedNow(userId: string, conversationId: string, id: string): Promise<void> {
-    const turn = turns.get(conversationId)
     const queued = await deps.db.chat.queuedTurnPayload(userId, conversationId, id)
+    // A stale button must not unpause or reprioritize unrelated work.
+    if (!queued) {
+      await emitQueue(userId, conversationId)
+      return
+    }
+    const turn = turns.get(conversationId)
     if (await pendingPublicAccounting(userId, conversationId, !!queued?.delegation)) {
       await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
       await emitQueue(userId, conversationId)
@@ -1795,7 +1903,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await deps.db.chat.retryQueuedTurn(userId, conversationId, id)
       await deps.db.chat.prioritizeQueuedTurn(userId, conversationId, id)
       await deps.db.chat.setTurnQueuePaused(userId, conversationId, false)
-      await dispatchNext(userId, conversationId)
+      await dispatchNext(userId, conversationId, id, true)
       return
     }
 
@@ -1837,6 +1945,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     await deps.db.chat.setTurnQueuePaused(userId, conversationId, false)
+    // Send now grants this replacement only; ask again after it completes.
+    const preferences = await deps.db.chat.queuePreferences(userId, conversationId)
+    if (preferences.waiting) await deps.db.chat.setQueuePreferences(userId, conversationId, preferences.autoSend, false)
     restarting.add(conversationId)
     await emitQueue(userId, conversationId, merged.message, merged.replacedMessageIds)
     queueMicrotask(() => {
@@ -1943,6 +2054,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     deleteQueued,
     reorderQueued,
     sendQueuedNow,
+    queueControl,
     queueSnapshot,
     resumeQueues,
     resumeAfterAccounting,

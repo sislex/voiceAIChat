@@ -77,7 +77,7 @@ export async function commandAccessError(db: VoiceChatDb, user: SessionUser, msg
     const conversation = await db.chat.getConversation(user.name, msg.conversationId)
     if (!conversation) return { t: 'claude.error', conversationId: msg.conversationId, message: CONVERSATION_GONE }
     if (conversation.tenantId && conversation.tenantId !== user.account?.tenantId) return { t: 'claude.error', conversationId: msg.conversationId, message: 'Разговор недоступен.' }
-    if (msg.t === 'claude.send' || msg.t === 'claude.queue.now' || msg.t === 'claude.queue.edit') {
+    if (msg.t === 'claude.send' || msg.t === 'claude.queue.now' || msg.t === 'claude.queue.edit' || msg.t === 'claude.queue.control') {
       capability = conversation.scope === 'kanban' && !hasProductCapability(user.account, 'projects.use') ? 'projects.use' : capabilityForConversation(conversation)
     }
   }

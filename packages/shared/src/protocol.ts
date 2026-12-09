@@ -779,6 +779,18 @@ export interface ServerFileInfo {
 
 /** Серверная запись очереди следующего хода. Payload хранится в SQLite, поэтому
  * карточка и вложения восстанавливаются после reconnect/restart. */
+export interface QueueControlRequest {
+  conversationId: string
+  action: 'read' | 'auto' | 'wait' | 'approve'
+  autoSend?: boolean
+  id?: string
+}
+export interface QueueControlState {
+  autoSend: boolean
+  waiting: boolean
+  approvalId?: string
+}
+
 export interface QueueTurnPayload {
   delegation?: import('./chatContract').ChatDelegationReference
   billingSession?: import('./llmAccounting').LlmBillingSession
@@ -852,6 +864,7 @@ export type ClientMessage =
   | { t: 'claude.queue.delete'; conversationId: string; id: string }
   /** Полный желаемый порядок ожидающих элементов; сервер применяет его атомарно. */
   | { t: 'claude.queue.reorder'; conversationId: string; ids: string[] }
+  | ({ t: 'claude.queue.control' } & QueueControlRequest)
   | { t: 'claude.queue.now'; conversationId: string; id: string }
   | { t: 'tts.speak'; text: string; voice: string }
   | { t: 'tts.cancel' }
@@ -921,7 +934,7 @@ export type ServerMessage =
   | { t: 'claude.log'; conversationId: string; entry: ClaudeLogEntry }
   | { t: 'claude.usage'; conversationId: string; usage: TurnUsage }
   | { t: 'claude.active'; turns: ActiveTurn[] }
-  | { t: 'claude.queue'; conversationId: string; items: QueuedTurn[]; paused: boolean; pauseReason?: QueuePauseReason; published?: Message; removedMessageIds?: string[] }
+  | { t: 'claude.queue'; conversationId: string; items: QueuedTurn[]; paused: boolean; control?: QueueControlState; pauseReason?: QueuePauseReason; published?: Message; removedMessageIds?: string[] }
   | { t: 'tts.audio'; audio: string } // base64 WAV (или бинарный кадр — см. реализацию)
   | { t: 'tts.error'; message: string; code?: string; retryable?: boolean }
   | { t: 'tts.voiceProgress'; id: string; percent: number }
@@ -1038,6 +1051,7 @@ export const CLIENT_MESSAGE_TYPES: ClientMessageType[] = [
   'claude.queue.delete',
   'claude.queue.reorder',
   'claude.queue.now',
+  'claude.queue.control',
   'tts.speak',
   'tts.cancel',
   'tts.downloadVoice',
@@ -1134,4 +1148,4 @@ export function makeDesignPreviewUrl(conversationId: string, path: string): stri
 }
 
 /** Why a queue is paused: `accounting` waits for the cost of the previous answer; absent means an error stopped it. */
-export type QueuePauseReason = 'accounting'
+export type QueuePauseReason = 'accounting' | 'user-input'
