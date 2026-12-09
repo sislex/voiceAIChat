@@ -15,19 +15,23 @@
 // whenever package-lock.json differs from the one of the last install by this script. A copy with uncommitted changes outside `dev` stops the start;
 // `npm run minimal:dev -- --keep-branches` skips the switch and runs whatever is checked out.
 //
-// Models require a production Core API token. Explicit --model-api-* options and environment
-// variables override saved state; otherwise preserve the saved API token or read the project .env,
-// falling back to <workspace>/sislexa-core-ui/apps/thin-client/server/.env and
-// <workspace>/env/prod-caddy-root.crt (when those files exist).
+// Models come from another Core and need its address and an API token. Both live in the project
+// .env (SISLEXA_CORE_URL, SISLEXA_TOKEN): every start prints the address and says that the token is
+// set, and asks in the console for whichever is missing, then saves the answer there. Explicit
+// --model-api-* options and SISLEXA_MODEL_API_* variables skip the questions and override everything.
+// Without a console (--detach from a service, CI) nothing is asked: the token saved by an earlier
+// start is kept, then <workspace>/sislexa-core-ui/apps/thin-client/server/.env is tried.
+// <workspace>/env/prod-caddy-root.crt, when present, is trusted as the Core's private certificate.
 //
 // Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
 // volume), never production. Every start ensures the users admin/123 and user/123.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { devWorkspace } from './sislexa-paths.mjs'
-import { assertDevAvailable, parseEnv } from './public-build.mjs'
+import { assertDevAvailable, DEFAULT_MODEL_API_URL, parseEnv } from './public-build.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -120,17 +124,93 @@ export function modelApiDefaults(args, root, environment = process.env, exists =
 }
 /** Local stands always get the test users admin/123 and user/123 (--test-users-password changes it). */
 const withTestUsers = args => args.includes('--test-users') ? args : [...args, '--test-users']
-export function withModelApi(args, mode, environment = process.env, project = repository) {
+const MODEL_API_PATH = '/api/model-runner'
+const explicitModelApi = (args, environment) => args.some(arg => arg.startsWith('--model-api-')) || Object.keys(environment).some(key => key.startsWith('SISLEXA_MODEL_API_'))
+const readEnvFile = file => existsSync(file) ? parseEnv(readFileSync(file, 'utf8').replaceAll('\r', '')) : {}
+const tokenOf = values => (values.SISLEXA_MODEL_API_TOKEN || values.SISLEXA_TOKEN || '').trim()
+const coreOf = values => (values.SISLEXA_CORE_URL || '').trim().replace(/\/+$/, '')
+
+/** Sets KEY=value lines in an env file, keeping every other line; the file holds a secret. */
+export function saveEnvValues(file, values) {
+  const lines = existsSync(file) ? readFileSync(file, 'utf8').split(/\r?\n/) : []
+  while (lines.length && !lines.at(-1).trim()) lines.pop()
+  for (const [key, value] of Object.entries(values)) {
+    const at = lines.findIndex(line => line.trim().startsWith(`${key}=`))
+    if (at >= 0) lines[at] = `${key}=${value}`
+    else lines.push(`${key}=${value}`)
+  }
+  writeFileSync(file, lines.join('\n') + '\n', { mode: 0o600 })
+  try { chmodSync(file, 0o600) } catch { /* Windows keeps the profile ACL */ }
+}
+
+/** Console questions; a secret answer is not echoed. */
+function consoleAsk(question, { secret = false } = {}) {
+  return new Promise((resolveAnswer) => {
+    const io = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
+    let muted = false
+    const write = io._writeToOutput.bind(io)
+    io._writeToOutput = text => { if (!muted || /[\r\n]/.test(text)) write(muted ? text.replace(/[^\r\n]/g, '') : text) }
+    io.question(question, (answer) => { io.close(); if (secret) process.stdout.write('\n'); resolveAnswer(answer.trim()) })
+    muted = secret
+  })
+}
+
+/**
+ * The Core address and API token of the stand's models, kept in the project .env. Shows what is
+ * there (never the token itself) and asks for what is missing when there is a console to ask in.
+ */
+export async function ensureCredentials(args, mode, {
+  environment = process.env, project = repository, interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  ask = consoleAsk, log = console.log
+} = {}) {
+  if (explicitModelApi(args, environment)) return
+  const file = join(project, '.env')
+  const current = readEnvFile(file)
+  const saved = readEnvFile(join(stateOf(args, mode, project), '.env'))
+  const savedToken = saved.PUBLIC_CHAT_MODEL_API === 'true' && Boolean(saved.PUBLIC_RUNNER_TOKEN?.trim())
+  let core = coreOf(current)
+  let token = tokenOf(current)
+  if (core) log(`Sislexa Core URL: ${core} (${file})`)
+  if (token) log(`Sislexa API token: already set in ${file}`)
+  if ((core && token) || !interactive) return
+  const answers = {}
+  if (!core) {
+    const suggested = (savedToken && saved.PUBLIC_RUNNER_URL?.endsWith(MODEL_API_PATH) ? saved.PUBLIC_RUNNER_URL : DEFAULT_MODEL_API_URL).slice(0, -MODEL_API_PATH.length)
+    for (;;) {
+      core = (await ask(`Sislexa Core URL [${suggested}]: `) || suggested).replace(/\/+$/, '')
+      if (URL.canParse(core) && /^https?:$/.test(new URL(core).protocol)) break
+      log('Enter an address such as https://core.example')
+    }
+    answers.SISLEXA_CORE_URL = core
+  }
+  if (!token) {
+    const hint = savedToken ? ' (Enter keeps the token of the previous start)' : ''
+    for (let attempt = 0; attempt < 3 && !token; attempt++) {
+      token = await ask(`Sislexa API token, full access${hint}: `, { secret: true })
+      if (!token && savedToken) break
+      if (/\s/.test(token)) { log('A token has no spaces'); token = '' }
+    }
+    if (!token && !savedToken) throw Error('An API token is required: create a full-access token in the Core profile and start again')
+    if (token) answers.SISLEXA_TOKEN = token
+  }
+  saveEnvValues(file, answers)
+  log(`Saved to ${file}`)
+}
+
+export function withModelApi(args, mode, environment = process.env, project = repository, exists = existsSync) {
   const root = workspaceOf(args, homedir(), environment)
-  const stateFile = join(stateOf(args, mode, project), '.env')
-  const saved = existsSync(stateFile) ? parseEnv(readFileSync(stateFile, 'utf8')) : {}
+  const saved = readEnvFile(join(stateOf(args, mode, project), '.env'))
   const projectFile = join(project, '.env')
-  const projectEnv = existsSync(projectFile) ? parseEnv(readFileSync(projectFile, 'utf8')) : {}
-  const explicit = args.some(arg => arg.startsWith('--model-api-')) || Object.keys(environment).some(key => key.startsWith('SISLEXA_MODEL_API_'))
-  const extra = explicit || (saved.PUBLIC_CHAT_MODEL_API === 'true' && saved.PUBLIC_RUNNER_TOKEN?.trim()) ? []
-    : (projectEnv.SISLEXA_MODEL_API_TOKEN || projectEnv.SISLEXA_TOKEN)
-      ? ['--model-api-token-file', projectFile]
-      : modelApiDefaults(args, root, environment)
+  const projectEnv = readEnvFile(projectFile)
+  const savedToken = saved.PUBLIC_CHAT_MODEL_API === 'true' && Boolean(saved.PUBLIC_RUNNER_TOKEN?.trim())
+  const caFile = join(root, 'env', 'prod-caddy-root.crt')
+  const ca = exists(caFile) ? ['--model-api-ca', caFile] : []
+  // The project .env is where the owner keeps and edits the credentials, so it wins over the copy
+  // an earlier start saved in the state.
+  const extra = explicitModelApi(args, environment) ? []
+    : tokenOf(projectEnv) ? ['--model-api-token-file', projectFile, ...ca]
+      : savedToken ? (coreOf(projectEnv) ? ['--model-api-url', coreOf(projectEnv) + MODEL_API_PATH] : [])
+        : modelApiDefaults(args, root, environment)
   return [...args, '--workspace', root, ...extra, '--require-model-api']
 }
 function stateOf(args, mode, project = repository) {
@@ -160,6 +240,8 @@ export async function main(argv = process.argv.slice(2)) {
   need('git', ['--version'], 'Git is required (https://git-scm.com)')
   const toDev = mode === 'dev' && !args.includes('--keep-branches')
   const forwarded = args.filter(arg => arg !== '--keep-branches')
+  // Asked first: the installs below take minutes and must not end in a question nobody is watching.
+  await ensureCredentials(forwarded, mode)
   if (toDev) onDev(repository)
   install(repository)
   if (mode === 'dev') {

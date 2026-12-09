@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { COMPONENTS, install, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
+import { COMPONENTS, ensureCredentials, install, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
 import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
 
@@ -176,17 +176,70 @@ test('node_modules from another branch or an older lock file is reinstalled', ()
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('minimal preserves saved API credentials and otherwise uses the project .env', t => {
+test('the project .env credentials win over the token saved by an earlier start', t => {
   const project = mkdtempSync(join(tmpdir(), 'minimal-api-'))
   t.after(() => rmSync(project, { recursive: true, force: true }))
   const state = join(project, '.public', 'dev')
   mkdirSync(state, { recursive: true })
-  writeFileSync(join(project, '.env'), 'SISLEXA_MODEL_API_TOKEN=project-token\nSISLEXA_CORE_URL=https://core.example\n')
   const args = ['--workspace', project]
-  assert.deepEqual(withModelApi(args, 'dev', {}, project).slice(-3), ['--model-api-token-file', join(project, '.env'), '--require-model-api'])
+  const ca = join(project, 'env', 'prod-caddy-root.crt')
   writeFileSync(join(state, '.env'), 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved-token\n')
-  assert.equal(withModelApi(args, 'dev', {}, project).includes('--model-api-token-file'), false)
+  assert.equal(withModelApi(args, 'dev', {}, project).some(arg => arg.startsWith('--model-api-')), false)
+  writeFileSync(join(project, '.env'), 'SISLEXA_CORE_URL=https://core.example/\n')
+  assert.deepEqual(withModelApi(args, 'dev', {}, project).slice(-3), ['--model-api-url', 'https://core.example/api/model-runner', '--require-model-api'])
+  writeFileSync(join(project, '.env'), 'SISLEXA_MODEL_API_TOKEN=project-token\r\nSISLEXA_CORE_URL=https://core.example\r\n')
+  assert.deepEqual(withModelApi(args, 'dev', {}, project).slice(-3), ['--model-api-token-file', join(project, '.env'), '--require-model-api'])
+  assert.deepEqual(withModelApi(args, 'dev', {}, project, file => file === ca).slice(-5), ['--model-api-token-file', join(project, '.env'), '--model-api-ca', ca, '--require-model-api'])
   assert.equal(withModelApi(args, 'dev', { SISLEXA_MODEL_API_TOKEN: 'override' }, project).includes('--model-api-token-file'), false)
+})
+
+test('a start shows the saved address, never the token, and asks only for what is missing', async t => {
+  const project = mkdtempSync(join(tmpdir(), 'minimal-ask-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const file = join(project, '.env')
+  const session = (answers = []) => {
+    const lines = [], questions = []
+    return { lines, questions, options: { environment: {}, project, interactive: true, log: line => lines.push(line),
+      ask: async (question, opts = {}) => { questions.push([question, Boolean(opts.secret)]); return answers.shift() ?? '' } } }
+  }
+  // Nothing saved: both are asked, the token without echo; an invalid address is asked again.
+  let run = session(['not an address', 'https://core.example/', 'secret-token'])
+  await ensureCredentials([], 'dev', run.options)
+  assert.deepEqual(run.questions.map(([, secret]) => secret), [false, false, true])
+  assert.match(run.questions[0][0], /\[https:\/\/89\.125\.68\.35\]/)
+  assert.equal(readFileSync(file, 'utf8'), 'SISLEXA_CORE_URL=https://core.example\nSISLEXA_TOKEN=secret-token\n')
+  assert.equal(run.lines.join('\n').includes('secret-token'), false)
+  // Both saved: nothing is asked, the address is shown and the token only acknowledged.
+  run = session()
+  await ensureCredentials([], 'dev', run.options)
+  assert.deepEqual(run.questions, [])
+  assert.match(run.lines[0], /^Sislexa Core URL: https:\/\/core\.example /)
+  assert.match(run.lines[1], /^Sislexa API token: already set in /)
+  assert.equal(run.lines.join('\n').includes('secret-token'), false)
+  // Only the token is missing: other lines of the file survive.
+  writeFileSync(file, '# mine\nOTHER=1\nSISLEXA_CORE_URL=https://core.example\n')
+  run = session(['next-token'])
+  await ensureCredentials([], 'dev', run.options)
+  assert.deepEqual(run.questions.map(([, secret]) => secret), [true])
+  assert.equal(readFileSync(file, 'utf8'), '# mine\nOTHER=1\nSISLEXA_CORE_URL=https://core.example\nSISLEXA_TOKEN=next-token\n')
+  // No answer and no earlier token: the start stops instead of running without models.
+  writeFileSync(file, 'SISLEXA_CORE_URL=https://core.example\n')
+  await assert.rejects(ensureCredentials([], 'dev', session().options), /API token is required/)
+  // Enter keeps the token an earlier start saved in the state.
+  mkdirSync(join(project, '.public', 'dev'), { recursive: true })
+  writeFileSync(join(project, '.public', 'dev', '.env'), 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved\nPUBLIC_RUNNER_URL=https://old.example/api/model-runner\n')
+  rmSync(file)
+  run = session(['', ''])
+  await ensureCredentials([], 'dev', run.options)
+  assert.match(run.questions[0][0], /\[https:\/\/old\.example\]/)
+  assert.equal(readFileSync(file, 'utf8'), 'SISLEXA_CORE_URL=https://old.example\n')
+  // No console, or explicit options: nothing is asked.
+  rmSync(file)
+  for (const options of [{ ...session().options, interactive: false }, { ...session().options, environment: { SISLEXA_MODEL_API_TOKEN: 't' } }]) {
+    await ensureCredentials([], 'dev', { ...options, ask: async () => assert.fail('must not ask') })
+  }
+  await ensureCredentials(['--model-api-token-file', 'x'], 'dev', { ...session().options, ask: async () => assert.fail('must not ask') })
+  assert.equal(existsSync(file), false)
 })
 
 test('models default to the thin client token of the workspace unless model API options are given', () => {
