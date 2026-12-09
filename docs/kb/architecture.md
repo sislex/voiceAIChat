@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-08
-checked: 6fa8662a4
+updated: 2026-12-09
+checked: 814759499
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -443,6 +443,12 @@ minimal also supplies this permission when installing independent component copi
 Install-time script permissions are explicit in Core's `package.json` `allowScripts`.
 Recovery commands (`minimal:stop`, `minimal:status`) use plain Node before any
 installation. See [minimal installation](deploy.md#public-minimal-build-sislexa-by).
+
+The root `thin`, `thin:dev` and `thin:stop` commands delegate to
+`scripts/thin.mjs`; the thin client and its local proxy live in the Core UI
+owner repository. Core's root tooling inventory is executed by
+`scripts/tooling-tests.mjs` in parallel, independently of workspace test processes.
+See [tooling execution](testing-operations.md#development-and-release-scope-of-the-full-gate).
 
 Core consumes immutable owner archives directly; the former application, UI and
 contract adapters have been removed. `vendor/owner-artifacts.json` records release

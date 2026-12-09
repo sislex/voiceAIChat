@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: b8de41dd2
+checked: 814759499
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1078,6 +1078,13 @@ operations through the stand Core see them offline. Make stand operations throug
 the stand Core fail with `make_request_denied`: Core passes Kanban one-time
 `make_request_*` grants that live in the issuing Core's memory, and the shared
 Kanban verifies them against its own `VC_CORE_URL` (the shared instance).
+
+The local-stand lifecycle regression (`scripts/dev-stand-local.test.mjs`)
+runs three independent scenarios at a time, each with its own checkout, home
+and process groups. Port probes choose 20000–29999 and reserve all derived
+ports against other scenarios in that test process; asynchronous start/stop
+calls let their readiness probes progress concurrently. This is test-fixture
+isolation, not a change to the stand's production port allocation.
 
 ### Login and locations on the stand machine
 
@@ -3801,7 +3808,15 @@ Exit codes are 0, 2, 10 and 30. Neither command removes checkout files; the
 controller owns manifest verification and directory cleanup.
 
 The fake Docker/curl tests in `scripts/prod/test_environment_stands.py` are
-included by `test_environment_scripts.py`. The real Compose config-only test
+included by `test_environment_scripts.py`. Its `load_tests` hook accepts
+zero-based `TOOLING_TEST_SHARD=index/count` and selects every count-th case
+from the flattened suite. The tooling runner launches four separate processes;
+without the variable, the Python entry point runs the complete suite. Each
+case retains its own temporary directory. Controlled deployment scenarios in
+`affected-check.test.mjs` and UI delivery scenarios in `browser-ui-release.test.mjs`
+run with concurrency three; the SIGKILL observation case runs after the other
+controlled deployment scenarios to preserve its immediate-state assertion.
+The real Compose config-only test
 skips when Docker Compose is unavailable; it never starts services. Machine
 commissioning (Docker access, owner images, runner authentication, resources
 and end-to-end creation/removal) remains an operator/integration step.

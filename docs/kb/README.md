@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-08 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 396d62145 feat(thin): start the thin client from this repository in one command |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-09 | ✓ |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-08 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 396d62145 feat(thin): start the thin client from this repository in one command |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-09 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-07 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-09 | ✓ |
@@ -30,8 +30,8 @@
 | [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-03 | ✓ |
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
-| [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-11-13 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
+| [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-09 | ✓ |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-09 | ✓ |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-06 | ✓ |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1686. Последние:
+Всего записей: 1687. Последние:
 
+- [2026-12-09-mac-tooling-parallel-reconciliation.md](log/2026-12-09-mac-tooling-parallel-reconciliation.md) — tooling-parallel-reconciliation
 - [2026-12-09-mac-protected-fixture-kb-repair.md](log/2026-12-09-mac-protected-fixture-kb-repair.md) — protected-fixture-kb-repair
 - [2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md](log/2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md) — thin-client-one-command
 - [2026-12-09-alexeys-macbook-air-2-minimal-ask-credentials.md](log/2026-12-09-alexeys-macbook-air-2-minimal-ask-credentials.md) — minimal-ask-credentials
@@ -76,7 +77,6 @@
 - [2026-12-08-desktop-qg5vao1-shared-identity-163-baseline.md](log/2026-12-08-desktop-qg5vao1-shared-identity-163-baseline.md) — shared-identity-163-baseline
 - [2026-12-08-desktop-qg5vao1-minimal-core-health.md](log/2026-12-08-desktop-qg5vao1-minimal-core-health.md) — minimal-core-health
 - [2026-12-08-desktop-qg5vao1-make-windows-git-command.md](log/2026-12-08-desktop-qg5vao1-make-windows-git-command.md) — make-windows-git-command
-- [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — windows-acl-check-reuse
 
 ## Исторические планы
 
