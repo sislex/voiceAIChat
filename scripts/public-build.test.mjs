@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { assertDevAvailable, applyModelApi, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, testUsersScript } from './public-build.mjs'
+import { assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, speechEnvironment, testUsersScript } from './public-build.mjs'
 
 test('the daily limit script writes and then replaces Billing\'s saved policy', () => {
   const dir = mkdtempSync(join(tmpdir(), 'public-limit-'))
@@ -181,4 +181,16 @@ test('the test users script ensures admin and user through the Identity store an
   assert.match(script, /createUser\('user', password, 'developer'\)/)
   for (const call of ['setUserPassword', 'setUserBlocked', 'resetLoginFailures']) assert.match(script, new RegExp(call))
   assert.doesNotThrow(() => new Function(`return async () => {${script.replace(/await import\([^)]*\)/, '({})')}}`))
+})
+
+test('speech stays off until a runner and its token are named, then the tariff grants that kind', () => {
+  assert.deepEqual(speechEnvironment({}), { VC_STT_RUNNER_URL: '', VC_STT_RUNNER_TOKEN: '', VC_TTS_RUNNER_URL: '', VC_TTS_RUNNER_TOKEN: '' })
+  assert.match(configureSql({})[2], /capabilities = '\["chat\.use"\]'/)
+  // A URL without its token is not a configuration.
+  const half = { PUBLIC_STT_RUNNER_URL: 'http://127.0.0.1:28791', PUBLIC_TTS_RUNNER_URL: 'http://127.0.0.1:28792', PUBLIC_TTS_RUNNER_TOKEN: ' tts ' }
+  assert.deepEqual(speechEnvironment(half), { VC_STT_RUNNER_URL: '', VC_STT_RUNNER_TOKEN: '', VC_TTS_RUNNER_URL: 'http://127.0.0.1:28792', VC_TTS_RUNNER_TOKEN: 'tts' })
+  assert.match(configureSql(half)[2], /capabilities = '\["chat\.use","voice\.tts"\]'/)
+  const both = { ...half, PUBLIC_STT_RUNNER_TOKEN: 'stt' }
+  assert.equal(speechEnvironment(both).VC_STT_RUNNER_URL, 'http://127.0.0.1:28791')
+  assert.match(configureSql(both)[2], /capabilities = '\["chat\.use","voice\.stt","voice\.tts"\]'/)
 })
