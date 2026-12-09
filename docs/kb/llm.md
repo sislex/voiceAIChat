@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: b48f9e29c
+checked: 78c421318
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -147,8 +147,15 @@ Core also exposes opt-in raw provider routes:
 `VC_MODEL_API_PROVIDER_PROXY=true` (default false), `VC_LLM_RUNNER_URL`
 and `VC_LLM_RUNNER_TOKEN`. The separate per-token concurrency setting
 `VC_MODEL_API_PROVIDER_CONCURRENCY` defaults to 8. Before forwarding, Core
-requires `/v1/health.capabilities.providerProxy=true`; otherwise it returns
-503 `provider_proxy_unavailable`. It forwards to the runner's matching
+requires the runner's `/v1/health.capabilities.providerProxy` to name the provider
+(`providerProxyProviders` in `routes/modelProvider.ts`: the runner sends the list of
+providers with a working login, e.g. `["anthropic","openai"]`; `true`, `{providers}`
+and a map of flags are accepted too); otherwise it returns 503
+`provider_proxy_unavailable`. The public `GET /api/model-runner/v1/health` repeats
+that list as `capabilities.providerProxy` while the flag is on, and omits it when
+the list is empty: `model:login` connects a CLI only when its provider is named.
+Until 0.1.648 Core compared the capability with `true` and did not advertise it,
+so runner 0.3.13 made every provider request answer 503 and `model:login` refuse. It forwards to the runner's matching
 `/v1/provider/*` path using its service credential, never the caller credential.
 Request and response bodies stream unchanged; disconnect aborts the upstream fetch.
 The existing LAN-only `/v1/messages` gateway is independent and unchanged.
