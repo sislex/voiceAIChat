@@ -1,12 +1,15 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
 updated: 2026-12-09
-checked: dbb54f44b
+checked: 76d3c4ea
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
   - apps/server/src/tts
+  - apps/server/src/routes/speechRunner.ts
+  - apps/server/src/auth/modelTokens.ts
   - apps/server/src/system
+  - scripts/public-build.mjs
   - scripts/dev-web.sh
 ---
 
@@ -79,8 +82,12 @@ Set `VC_SPEECH_API_PROXY=true` on the providing Core (default false).
 `VC_STT_RUNNER_URL/TOKEN` and `VC_TTS_RUNNER_URL/TOKEN`. Use a models or full
 API Bearer token; the token's tenant must match its verified account, with
 `voice.stt` or `voice.tts` respectively. Core replaces the caller credential
-with the runner service credential. Older Identity versions are authenticated
-against the equivalent models authority before Core checks speech rights.
+with the runner service credential. The pinned Identity version recognizes
+`access=models` only under the model API prefix, so `auth/modelTokens.ts`
+authenticates a speech request against the equivalent model-health authority,
+then validates the original request's models/full scope, verified tenant and
+speech tariff inside Core. This compatibility mapping does not grant access to
+other Core APIs.
 
 Runner bases require HTTPS except loopback HTTP. The default limits per token
 (shared across both kinds) are eight concurrent connections and 120 requests
@@ -96,7 +103,11 @@ clients retain their three-second deadlines. Disabled proxy returns 503
 The model API health advertises `capabilities.speechProxy: ["stt","tts"]`
 only for configured, healthy runners allowed by the caller's tariff. A consumer
 uses `<Core origin>/api/speech-runner/v1/stt` or `/tts` as its runner base
-and the same models token. Clients append runner paths preserving that prefix.
+and the same models token. `RemoteSttClient` strips the leading slash from both
+HTTP and WebSocket runner paths before resolving them against the normalized
+base; `RemoteTtsClient` does the same for every HTTP operation. This is required:
+resolving the Voice contracts' absolute `/v1/*` paths directly would discard the
+speech-proxy prefix and address the provider Core root instead.
 Core currently has no speech usage settlement: proxy calls log owner, token ID,
 kind and status, without tokens, paths, text or audio.
 

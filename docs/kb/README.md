@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1705. Последние:
+Всего записей: 1706. Последние:
 
 - [2026-12-10-alexeys-macbook-air-2-minimal-speech.md](log/2026-12-10-alexeys-macbook-air-2-minimal-speech.md) — minimal-speech
 - [2026-12-09-mac-tooling-parallel-reconciliation.md](log/2026-12-09-mac-tooling-parallel-reconciliation.md) — tooling-parallel-reconciliation
 - [2026-12-09-mac-tooling-parallel-merge-verification.md](log/2026-12-09-mac-tooling-parallel-merge-verification.md) — tooling-parallel-merge-verification
 - [2026-12-09-mac-speech-api-proxy.md](log/2026-12-09-mac-speech-api-proxy.md) — speech-api-proxy
+- [2026-12-09-mac-speech-api-proxy-kb.md](log/2026-12-09-mac-speech-api-proxy-kb.md) — speech-api-proxy-kb
 - [2026-12-09-mac-sisl-917-gate-reconciliation.md](log/2026-12-09-mac-sisl-917-gate-reconciliation.md) — sisl-917-gate-reconciliation
 - [2026-12-09-mac-server-test-critical-path.md](log/2026-12-09-mac-server-test-critical-path.md) — server-test-critical-path
 - [2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md](log/2026-12-09-mac-release-train-ac0da3dc-5865-483a-912b-14025d23e3ef.md) — release-train-ac0da3dc-5865-483a-912b-14025d23e3ef
 - [2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md](log/2026-12-09-mac-release-train-67943991-c3ff-44e9-a73a-c5aef6d76234.md) — release-train-67943991-c3ff-44e9-a73a-c5aef6d76234
 - [2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md](log/2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md) — release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6
-- [2026-12-09-mac-provider-proxy-kb-reconciliation.md](log/2026-12-09-mac-provider-proxy-kb-reconciliation.md) — provider-proxy-kb-reconciliation
 
 ## Исторические планы
 
