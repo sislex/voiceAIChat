@@ -58,6 +58,12 @@ export function quickPlanCommands(plan, files, repository = root, { task = false
   if (!task && plan.pinChecks) for (const file of OWNER_PIN_TESTS) tests.add(file)
   for (const file of task ? [] : plan.e2eFiles ?? []) tests.add(file)
   if (!task && plan.verifyArtifacts) steps.push({ command: 'npm', args: ['run', 'verify:core-ui'] })
+  // A changed tooling inventory must exercise its parallel runner, including Python/KB parts.
+  if (!task && plan.rootScriptPaths?.includes('scripts/tooling-tests.mjs')) {
+    const tooling = [...tests].filter(file => file.startsWith('scripts/'))
+    steps.push({ command: 'npm', args: ['run', 'test:tooling:dev', ...(tooling.length ? ['--', '--extra', ...tooling] : [])] })
+    for (const file of tooling) tests.delete(file)
+  }
   if (tests.size) steps.push(...mapTestFiles([...tests], repository))
   return steps
 }
@@ -66,9 +72,15 @@ export function executeQuickPlan(steps) {
     if (step.runner) runTests(step)
     else {
       console.log(`[gate:quick] ${step.command} ${step.args.join(' ')}`)
-      const result = spawnSync(step.command, step.args, { cwd: root, stdio: 'inherit', timeout: step.timeout })
-      if (result.error || result.status !== 0)
-        throw Object.assign(result.error ?? Error(`Check exited ${result.status ?? result.signal}`), { exitCode: result.status || 1 })
+      const result = spawnSync(step.command, step.args, { cwd: root, stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: step.timeout })
+      if (result.stdout) process.stdout.write(result.stdout)
+      if (result.error || result.status !== 0) {
+        // Forward the final child-gate summary instead of replacing it with an empty list.
+        const summary = [...(result.stdout ?? '').matchAll(/^GATE-FAILED-TESTS: (.+)$/gm)].at(-1)?.[1]
+        let failedTests = []
+        try { const files = JSON.parse(summary); if (Array.isArray(files)) failedTests = files } catch { /* No complete child report. */ }
+        throw Object.assign(result.error ?? Error(`Check exited ${result.status ?? result.signal}`), { exitCode: result.status || 1, failedTests })
+      }
     }
   }
 }

@@ -704,7 +704,10 @@ test('production compose закрепляет каноническое имя se
   assert.match(compose, /- vc-data:\/mnt\/server-data:ro/)
 })
 
-test('controlled deployment pins a commit, persists detached completion and never repeats an uncertain effect', async (t) => {
+test('controlled deployment pins a commit, persists detached completion and never repeats an uncertain effect', { concurrency: 3 }, async (t) => {
+  // Each operation scenario owns its checkout, host lock, state and protected envelope.
+  const scenarios = []
+  const schedule = (...args) => { scenarios.push(t.test(...args)) }
   const launcher = join(dirname(dirname(fileURLToPath(import.meta.url))), 'scripts/prod/deploy.sh')
   const head = 'a'.repeat(40), previous = 'b'.repeat(40)
   async function scenario({ actual = head, failCompose = false, unchanged = false, wrongHealth = false, busy = false, killChild = false, dirty = false, statusFailure = false, tagConflict = false, releaseVersion = '0.1.77', fence = false, expectedPrevious = previous, rejectChild = false, revokeAfterDocker = false, changeEnvelope = false } = {}, check) {
@@ -766,7 +769,7 @@ test('controlled deployment pins a commit, persists detached completion and neve
     try { await check({ root, state, record, run, fencePath, calls: () => existsSync(calls) ? readFileSync(calls, 'utf8') : '' }) }
     finally { rmSync(root, { recursive: true, force: true }); if (protectedRoot) rmSync(protectedRoot, { recursive: true, force: true }) }
   }
-  await t.test('success is observed at the exact SHA and an identical request is read-only', () => scenario({}, ({ record, run, calls }) => {
+  schedule('success is observed at the exact SHA and an identical request is read-only', () => scenario({}, ({ record, run, calls }) => {
     assert.equal(record.state, 'succeeded'); assert.equal(record.composeCompleted, true)
     assert.equal(record.request.expectedCommit, head); assert.equal(record.previousCommit, previous)
     assert.equal(JSON.parse(run('--status-operation', 'one').stdout).state, 'succeeded')
@@ -774,36 +777,36 @@ test('controlled deployment pins a commit, persists detached completion and neve
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
     assert.notEqual(run('--operation-id', 'one', '--expected-commit', previous).status, 0)
   }))
-  await t.test('a moved checkout fails before Docker', () => scenario({ actual: previous }, ({ record, calls }) => {
+  schedule('a moved checkout fails before Docker', () => scenario({ actual: previous }, ({ record, calls }) => {
     assert.equal(record.state, 'failed'); assert.equal(record.exitCode, 65); assert.equal(calls(), '')
   }))
-  await t.test('a pinned version deploys without fetching conflicting historical tags', () => scenario({ tagConflict: true }, ({ root, record, calls }) => {
+  schedule('a pinned version deploys without fetching conflicting historical tags', () => scenario({ tagConflict: true }, ({ root, record, calls }) => {
     assert.equal(record.state, 'succeeded')
     assert.match(calls(), /compose up -d --build/)
     const gitCalls = readFileSync(join(root, 'git-calls'), 'utf8')
     assert.match(gitCalls, /^pull --no-tags --ff-only$/m)
     assert.doesNotMatch(gitCalls, /^fetch /m)
   }))
-  await t.test('without an explicit version, tag-fetch errors still stop before Docker', () => scenario({ tagConflict: true, releaseVersion: '' }, ({ root, record, calls }) => {
+  schedule('without an explicit version, tag-fetch errors still stop before Docker', () => scenario({ tagConflict: true, releaseVersion: '' }, ({ root, record, calls }) => {
     assert.equal(record.state, 'failed')
     assert.equal(calls(), '')
     assert.match(readFileSync(join(root, 'git-calls'), 'utf8'), /^fetch --tags origin$/m)
   }))
   for (const options of [{ dirty: true }, { statusFailure: true }]) {
-    await t.test('untracked source or unreadable Git status fails before Docker: ' + JSON.stringify(options), () => scenario(options, ({ record, calls }) => {
+    schedule('untracked source or unreadable Git status fails before Docker: ' + JSON.stringify(options), () => scenario(options, ({ record, calls }) => {
       assert.equal(record.state, 'failed'); assert.equal(calls(), '')
     }))
   }
-  await t.test('host-lock contention is a failed operation, not successful deployment', () => scenario({ busy: true }, ({ record, calls }) => {
+  schedule('host-lock contention is a failed operation, not successful deployment', () => scenario({ busy: true }, ({ record, calls }) => {
     assert.equal(record.state, 'failed'); assert.equal(record.exitCode, 75); assert.equal(calls(), '')
   }))
-  await t.test('unknown command completion blocks a new effect and cannot be cleared by healthy observation', () => scenario({ failCompose: true }, ({ record, run, calls }) => {
+  schedule('unknown command completion blocks a new effect and cannot be cleared by healthy observation', () => scenario({ failCompose: true }, ({ record, run, calls }) => {
     assert.equal(record.state, 'uncertain'); assert.equal(record.composeCompleted, undefined)
     assert.notEqual(run('--operation-id', 'two', '--expected-commit', head).status, 0)
     assert.notEqual(run('--reconcile-operation', 'one').status, 0)
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
   }))
-  await t.test('failed build at the previous SHA recovers and permits the next deployment', () => scenario({ failCompose: true, unchanged: true }, async ({ record, run, state }) => {
+  schedule('failed build at the previous SHA recovers and permits the next deployment', () => scenario({ failCompose: true, unchanged: true }, async ({ record, run, state }) => {
     assert.equal(record.state, 'recovered')
     assert.equal(record.exitCode, 1)
     assert.equal(record.composeCompleted, undefined)
@@ -822,20 +825,21 @@ test('controlled deployment pins a commit, persists detached completion and neve
     assert.equal(next.status, 0, next.stderr)
     await waitUntil(() => JSON.parse(readFileSync(join(state, 'two.json'), 'utf8')).state === 'recovered', 'Next deployment did not finish')
   }))
-  await t.test('SIGKILL leaves durable uncertainty and never launches a replacement', () => scenario({ killChild: true }, ({ record, run, calls }) => {
+  // Observe the immediate post-kill state without other synchronous probes delaying the poll.
+  const killedScenario = () => t.test('SIGKILL leaves durable uncertainty and never launches a replacement', () => scenario({ killChild: true }, ({ record, run, calls }) => {
     assert.equal(record.state, 'running'); assert.equal(record.composeCompleted, undefined)
     assert.notEqual(run('--operation-id', 'two', '--expected-commit', head).status, 0)
     assert.notEqual(run('--reconcile-operation', 'one').status, 0)
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
   }))
-  await t.test('wrong healthy runtime remains uncertain until observation proves completed recovery', () => scenario({ wrongHealth: true }, ({ record, run, calls }) => {
+  schedule('wrong healthy runtime remains uncertain until observation proves completed recovery', () => scenario({ wrongHealth: true }, ({ record, run, calls }) => {
     assert.equal(record.state, 'uncertain'); assert.equal(record.composeCompleted, true)
     assert.notEqual(run('--operation-id', 'two', '--expected-commit', head).status, 0)
     const observed = run('--reconcile-operation', 'one')
     assert.equal(observed.status, 0, observed.stderr); assert.equal(JSON.parse(observed.stdout).state, 'recovered')
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
   }))
-  await t.test('detached source deployment verifies live authority before every Docker invocation', () => scenario({ fence: true }, ({ record, calls }) => {
+  schedule('detached source deployment verifies live authority before every Docker invocation', () => scenario({ fence: true }, ({ record, calls }) => {
     assert.equal(record.state, 'succeeded')
     assert.equal(record.request.delivery.expectedPreviousCommit, previous)
     const lines = calls().trim().split('\n')
@@ -844,20 +848,20 @@ test('controlled deployment pins a commit, persists detached completion and neve
     }
     assert.ok(lines.includes('compose up -d --build'))
   }))
-  await t.test('previous runtime mismatch under the host lock prevents all Docker effects', () => scenario({ fence: true, expectedPrevious: head }, ({ record, calls }) => {
+  schedule('previous runtime mismatch under the host lock prevents all Docker effects', () => scenario({ fence: true, expectedPrevious: head }, ({ record, calls }) => {
     assert.equal(record.state, 'failed'); assert.equal(record.exitCode, 65)
     assert.doesNotMatch(calls(), /volume |compose |run /)
   }))
   for (const options of [{ rejectChild: true }, { changeEnvelope: true }]) {
-    await t.test('authority lost between parent and child prevents deployment: ' + JSON.stringify(options), () => scenario({ fence: true, ...options }, ({ record, calls }) => {
+    schedule('authority lost between parent and child prevents deployment: ' + JSON.stringify(options), () => scenario({ fence: true, ...options }, ({ record, calls }) => {
       assert.equal(record.state, 'failed'); assert.doesNotMatch(calls(), /volume |compose |run /)
     }))
   }
-  await t.test('revocation after an effect preserves uncertainty and stops subsequent mutations', () => scenario({ fence: true, revokeAfterDocker: true }, ({ record, calls }) => {
+  schedule('revocation after an effect preserves uncertainty and stops subsequent mutations', () => scenario({ fence: true, revokeAfterDocker: true }, ({ record, calls }) => {
     assert.equal(record.state, 'uncertain'); assert.match(calls(), /volume create/)
     assert.doesNotMatch(calls(), /compose up/)
   }))
-  await t.test('reconciliation requires renewed live authority and the same immutable transition', () => scenario({ fence: true, wrongHealth: true }, ({ record, run, fencePath }) => {
+  schedule('reconciliation requires renewed live authority and the same immutable transition', () => scenario({ fence: true, wrongHealth: true }, ({ record, run, fencePath }) => {
     assert.equal(record.state, 'uncertain')
     assert.notEqual(run('--reconcile-operation', 'one').status, 0)
     const value = JSON.parse(readFileSync(fencePath, 'utf8'))
@@ -867,4 +871,6 @@ test('controlled deployment pins a commit, persists detached completion and neve
     assert.equal(result.status, 0, result.stderr)
     assert.equal(JSON.parse(result.stdout).state, 'recovered')
   }))
+  await Promise.all(scenarios)
+  await killedScenario()
 })

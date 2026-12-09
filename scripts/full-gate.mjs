@@ -31,8 +31,15 @@ export function changedSinceBase(root, invoke = (...args) => execFileSync('git',
 
 export function toolingCommand(root, report, name = RELEASE_TOOLING_SCRIPT, extra = []) {
   const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
+  if (manifest.scripts[name].startsWith('node scripts/tooling-tests.mjs '))
+    return `GATE_TEST_REPORT=${shellQuote(report)} GATE_REPOSITORY_ROOT=${shellQuote(root)} ${manifest.scripts[name]}${extra.length ? ` --extra ${extra.map(shellQuote).join(' ')}` : ''}`
   const chain = manifest.scripts[name] + (extra.length ? ` && node --import tsx --test ${extra.map(shellQuote).join(' ')}` : '')
-  // Preserve the manifest's command chain, including its short-circuit semantics.
+  return instrumentToolingCommand(root, report, chain)
+}
+
+/** Instrument one tooling part, including delegated npm Node test commands. */
+export function instrumentToolingCommand(root, report, chain) {
+  const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
   let script = chain.replace(/npm test --prefix ([\w./-]+)/g, (_match, path) => {
     const child = JSON.parse(readFileSync(resolve(root, path, 'package.json'), 'utf8'))
     return `(cd ${shellQuote(path)} && ${child.scripts.test})`
@@ -43,7 +50,7 @@ export function toolingCommand(root, report, name = RELEASE_TOOLING_SCRIPT, extr
     return command?.startsWith('node ') && /\s--test\s/.test(command) ? `(${command})` : match
   })
   let index = 0
-  return script.replace(/\bnode\s+([^&;]*?--test)(?=\s)/g, (_match, args) =>
+  return script.replace(/\bnode\s+([^&;]*?--test(?: --test-concurrency=\d+)?)(?=\s)/g, (_match, args) =>
     `GATE_TEST_REPORT=${shellQuote(`${report}.${index++}.json`)} node ${args} --test-reporter ${shellQuote(resolve(root, 'scripts/test-failure-reporter.mjs'))}`)
 }
 
@@ -57,7 +64,7 @@ export function collectTestReports(directory, repository) {
       for (const file of files) {
         try {
           const normalized = repositoryFile(file, repository)
-          if (isTest(normalized)) failed.add(normalized)
+          if (isTest(normalized) || /^scripts\/prod\/(?:test_[\w]+|[\w]+_test)\.py$/.test(normalized)) failed.add(normalized)
         } catch { /* Ignore paths outside the repository. */ }
       }
     } catch { /* An unreadable report cannot identify failed files. */ }
