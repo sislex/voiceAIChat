@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 4f34d496
+checked: e3bccd0c1
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -207,7 +207,8 @@ inert until provisioned: its secrets and paths use `${VAR:?}`.
 ### Production storage runs on m6 (2026-12-09)
 
 Owner decision: the file storage of production runs on the `m6` Mac, like the speech runners. On m6
-(natively, no Docker): clone `~/.sislexa/dev/storage` at the release pinned by `VC_STORAGE_IMAGE`,
+(natively, no Docker): clone `~/.sislexa/dev/storage` (since the update of 2026-12-09 at `dev` commit
+`b29bfc0`: previews of PDF, office documents and video, content deduplication, instant uploads),
 `~/.sislexa/share/storage/run-storage.sh service|node|core-forward`, launchd services
 `com.sislexa.storage-service` (127.0.0.1:28799), `com.sislexa.storage-node` (127.0.0.1:28795, blobs in
 `~/.sislexa/share/storage/blobs`, capacity 50 GB) and `com.sislexa.storage-core-forward`; settings in
@@ -225,13 +226,25 @@ On production `/etc/voicechat/storage-external.yml` (last in `COMPOSE_FILE`) poi
 (`VC_FILE_STORAGE_URL`, `VC_FILE_STORAGE_NODES`) and Caddy (`VC_CADDY_STORAGE_UPSTREAM`,
 `VC_CADDY_STORAGE_NODE_UPSTREAM`) at m6; the browser origin `:8799` is unchanged. The local `storage`
 and `storage-node` containers were stopped with their data intact (database `storage`, volume
-`vc-storage-blobs`, state of 2026-12-09); a deployment starts them again and they stay unused.
+`vc-storage-blobs`, state of 2026-12-09). The same file puts both services behind the profile
+`storage-local`, which is never enabled: a deploy pins every service of the effective Compose config
+to the image of its running container (`local_image_pins.py`), so a stopped service that is still in
+the config fails the deploy at `building` with `No running container for storage` (release 0.1.646,
+first attempt); behind the profile a deploy neither requires nor starts them.
 Recreating `voicechat` and `caddy` by hand needs `VC_RELEASE_VERSION` and `VC_RELEASE_COMMIT` of the
 running release in the environment (`docker compose up -d --no-build --no-deps voicechat caddy`):
 the deployment supplies them and `production.env` does not. Rollback: restore
 `production.env.bak-storage-m6-20261209`, start both containers and recreate `voicechat` and `caddy`;
-files written after the move exist only on m6. Known gaps: m6 has no ImageMagick (thumbnails answer
-415 and clients show the original), and storage is unavailable while m6 is off.
+files written after the move exist only on m6, and a rollback also has to remove the two `profiles`
+entries. Known gap: storage is unavailable while m6 is off.
+
+Preview converters on m6 come from Homebrew (`imagemagick`, `poppler`, `ffmpeg`, cask `libreoffice`);
+launchd does not have `/opt/homebrew/bin` in `PATH`, so `storage.env` names them
+(`STORAGE_IMAGEMAGICK_PATH`, `STORAGE_PDFTOPPM_PATH`, `STORAGE_FFMPEG_PATH`, `STORAGE_SOFFICE_PATH`).
+Updating the m6 storage: boot out `com.sislexa.storage-service`, back up the SQLite file
+(`sqlite3 .backup`) and `blobs` into `~/.sislexa/share/storage/backup-<time>-…`, check out the new
+commit, `npm ci`, `npm run build`, run one-time migrations with the node up
+(`run-storage.sh dedupe` on 2026-12-09: 20 files hashed, 2 merged), bootstrap the service again.
 
 The published `ghcr.io/sislex/storage` image is arm64-only; an amd64 host builds its own with
 `scripts/prod/storage-image-build.sh` (clones sislex/storage with `VC_GITHUB_TOKEN`, builds the pinned commit,
