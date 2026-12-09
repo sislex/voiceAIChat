@@ -1,8 +1,9 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isTest, relatedTooling, repositoryFile } from './test-files.mjs'
+import { extraTestFiles } from './extra-tests.mjs'
 
 const shellQuote = value => "'" + value.replaceAll("'", "'\\''") + "'"
 
@@ -14,7 +15,9 @@ export const RELEASE_TOOLING_SCRIPT = 'test:tooling'
 /** Tooling suites owned by changed scripts; only changes under scripts/ select them. */
 export function relatedToolingTests(root, changed, developmentScript) {
   const listed = new Set(developmentScript.match(/scripts\/[\w./-]+\.test\.mjs/g) ?? [])
-  return relatedTooling(changed.filter(file => file.startsWith('scripts/')), root).filter(file => !listed.has(file)).sort()
+  // The extra group (extra-tests.json) never joins a full gate, even when its own script changed.
+  const extra = existsSync(resolve(root, 'extra-tests.json')) ? new Set(extraTestFiles(root)) : new Set()
+  return relatedTooling(changed.filter(file => file.startsWith('scripts/')), root).filter(file => !listed.has(file) && !extra.has(file)).sort()
 }
 
 /** Files changed since the development base; null when the diff cannot be proven. */
