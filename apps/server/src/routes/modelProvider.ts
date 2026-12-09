@@ -16,6 +16,24 @@ interface Options {
   baseUrl?: string
   runnerToken?: string
 }
+const providerNames = ['anthropic', 'openai'] as const
+/** Providers a runner health capability names: `true` (all), an array, `{ providers }` or a map of flags. */
+export function providerProxyProviders(capability: unknown): string[] {
+  if (capability === true) return [...providerNames]
+  const list = Array.isArray(capability) ? capability
+    : capability && typeof capability === 'object' && Array.isArray((capability as { providers?: unknown }).providers)
+      ? (capability as { providers: unknown[] }).providers
+      : capability && typeof capability === 'object'
+        ? Object.entries(capability as Record<string, unknown>).filter(([, value]) => value === true).map(([key]) => key) : []
+  return providerNames.filter(name => list.includes(name))
+}
+/** Providers the runner can proxy right now; an unreachable runner or a missing capability gives none. */
+export async function runnerProviderProxy(baseUrl: string, runnerToken: string, signal?: AbortSignal): Promise<string[]> {
+  const health = await fetch(baseUrl.replace(/\/$/, '') + '/v1/health', { headers: { authorization: 'Bearer ' + runnerToken },
+    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(10_000)]), redirect: 'error' })
+  if (!health.ok) return []
+  return providerProxyProviders((await health.json() as { capabilities?: { providerProxy?: unknown } }).capabilities?.providerProxy)
+}
 const excluded = new Set(['authorization', 'x-api-key', 'cookie', 'host', 'connection', 'transfer-encoding',
   'content-length', 'content-encoding', 'keep-alive', 'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-authenticate'])
 export function registerModelProvider(app: FastifyInstance, opts: Options) {
@@ -23,7 +41,7 @@ export function registerModelProvider(app: FastifyInstance, opts: Options) {
   app.register(async scope => {
     scope.removeAllContentTypeParsers()
     scope.addContentTypeParser('*', (_req, payload, done) => done(null, payload))
-    for (const provider of ['anthropic', 'openai'] as const) {
+    for (const provider of providerNames) {
       scope.all(MODEL_API_PREFIX + 'provider/' + provider + '/*', async (req, reply) => {
         const token = opts.token(req), user = req.user
         if (!token || !user) return reply.code(403).send({ error: 'token_scope_denied' })
@@ -54,9 +72,7 @@ export function registerModelProvider(app: FastifyInstance, opts: Options) {
           // URL normalization must never turn a provider suffix into a private runner route.
           if (!target.pathname.startsWith(new URL(base + '/v1/provider/' + provider + '/').pathname))
             return reply.code(400).send({ error: 'invalid_request' })
-          const health = await fetch(base + '/v1/health', { headers: { authorization: 'Bearer ' + opts.runnerToken },
-            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]), redirect: 'error' })
-          if (!health.ok || (await health.json() as { capabilities?: { providerProxy?: boolean } }).capabilities?.providerProxy !== true)
+          if (!(await runnerProviderProxy(base, opts.runnerToken, controller.signal)).includes(provider))
             return reply.code(503).send({ error: 'provider_proxy_unavailable' })
           const account = await opts.db.identity.getUser(user.name)
           if (!account || account.blocked) return reply.code(403).send({ error: 'account_unavailable' })
