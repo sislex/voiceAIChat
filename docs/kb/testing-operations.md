@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-08
-checked: 6fa8662a4
+updated: 2026-12-09
+checked: 4203cdd0a
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -106,6 +106,19 @@ See [generation and restore](deploy.md#clean-stand-database-fixture).
 
 ## Deployment failure regression checks
 
+Protected fixtures in `scripts/affected-check.test.mjs` and
+`scripts/browser-ui-release.test.mjs` use `scripts/protected-test-directory.mjs`.
+They live in `DELIVERY_ATTEMPT_ROOT/tmp` during delivery, otherwise in
+`SISLEXA_HOME/tmp` (default `~/.sislexa/tmp`, resolved by `sislexa-paths.mjs`),
+outside the candidate checkout. The base and new fixture directory have mode
+0700. Before creating a fixture, the helper removes directories of that test's
+prefix (`.delivery-fence-test-` or `.ui-delivery-test-`) with a six-character
+alphanumeric suffix and an mtime older than one hour. It preserves fresh
+directories, unrelated names, files and symbolic links. Normal teardown still
+removes each fixture; SIGKILL leftovers are reclaimed by a later creation after
+the age threshold. `node --test scripts/protected-test-directory.test.mjs`
+checks path precedence, permissions, a killed creator and selective cleanup.
+
 `scripts/prod/test_compose_env.py` checks the credential boundary in both
 `compose_env.py run --deployment` and the deploy shell's actual `app_compose`
 function. A fake Docker executable captures the child environment and exit code:
@@ -160,6 +173,12 @@ path selection. The focused command is `node --test scripts/minimal.test.mjs`; t
 resolver/unit checks and do not create or start an actual local stand. See
 [minimal build paths](deploy.md#public-minimal-build-sislexa-by) for the shared
 minimal/public-build/local-stand path convention.
+
+The credential tests also cover project `.env` precedence over a previously saved
+token, prompting only for missing Core URL/token values, hiding the token from
+output, preserving unrelated env lines, retaining a saved token on an empty
+answer, rejecting a missing token, and skipping prompts without a console or
+when explicit model API options/environment variables are supplied.
 
 `scripts/public-build.test.mjs` covers model API token/URL
 configuration and the generated Identity test-user setup script. These checks do
