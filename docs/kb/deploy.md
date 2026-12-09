@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 340d4219f
+checked: 4203cdd0a
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1334,6 +1334,13 @@ See the envelope contract in [delivery-release-adapter.md](../delivery-release-a
 Reconciliation of such an operation requires a new envelope with the same
 immutable transition and live `reconcile` authority. An unfenced reconciliation
 cannot clear its journal. Plain manual invocations retain the existing behavior.
+
+The controlled-deployment and UI-delivery regression fixtures use private
+directories under `DELIVERY_ATTEMPT_ROOT/tmp`, or `SISLEXA_HOME/tmp` outside
+delivery (default `~/.sislexa/tmp`), rather than the home directory root.
+Their shared helper reclaims only matching test directories older than one hour;
+see [deployment regression checks](testing-operations.md#deployment-failure-regression-checks)
+for permissions, cleanup boundaries and the SIGKILL regression.
 
 `--reconcile-operation <id>` acquires the same host lock and observes health and
 readiness without deploying. After confirmed Compose completion it can record the

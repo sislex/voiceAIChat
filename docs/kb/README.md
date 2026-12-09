@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-07 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 396d62145 feat(thin): start the thin client from this repository in one command |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 17c50b403 fix(speech): do not apply the local memory threshold to remote speech runners |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-07 | ⚠ 2 коммит(ов) в areas после проверенного SHA: b3aa8ddbd fix: align Shared contracts with reviewed Identity 1.6.3 baseline … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1685. Последние:
+Всего записей: 1686. Последние:
 
+- [2026-12-09-mac-protected-fixture-kb-repair.md](log/2026-12-09-mac-protected-fixture-kb-repair.md) — protected-fixture-kb-repair
 - [2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md](log/2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md) — thin-client-one-command
 - [2026-12-09-alexeys-macbook-air-2-minimal-ask-credentials.md](log/2026-12-09-alexeys-macbook-air-2-minimal-ask-credentials.md) — minimal-ask-credentials
 - [2026-12-09-alexeys-macbook-air-2-browser-tests-off.md](log/2026-12-09-alexeys-macbook-air-2-browser-tests-off.md) — browser-tests-off
@@ -76,7 +77,6 @@
 - [2026-12-08-desktop-qg5vao1-minimal-core-health.md](log/2026-12-08-desktop-qg5vao1-minimal-core-health.md) — minimal-core-health
 - [2026-12-08-desktop-qg5vao1-make-windows-git-command.md](log/2026-12-08-desktop-qg5vao1-make-windows-git-command.md) — make-windows-git-command
 - [2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md](log/2026-12-08-alexeys-macbook-air-2-windows-acl-check-reuse.md) — windows-acl-check-reuse
-- [2026-12-08-alexeys-macbook-air-2-tool-transit-stale-connection.md](log/2026-12-08-alexeys-macbook-air-2-tool-transit-stale-connection.md) — tool-transit-stale-connection
 
 ## Исторические планы
 
