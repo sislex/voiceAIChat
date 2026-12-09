@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: ddc65cf25
+checked: 27533774
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -9,6 +9,11 @@ areas:
   - package-lock.json
   - apps/server/vitest.config.ts
   - apps/server/src/server.test.ts
+  - apps/server/src/db/chatSettings.test.ts
+  - apps/server/src/db/promiseAudit.test.ts
+  - apps/server/src/mcp/runProcesses.ts
+  - apps/server/src/mcp/runProcesses.test.ts
+  - extra-tests.json
   - e2e/settings.e2e.test.ts
   - apps/server/src/playwrightReaderBridge
   - packages/shared/vitest.config.ts
@@ -38,6 +43,42 @@ set `VC_EXTRA_TESTS=1`, and its `relatedTooling` selects a script suite when its
 `test:coverage` sets the variable too, so the coverage ratchet keeps counting these suites. To move
 a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling` chain for a script
 suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
+
+## Server test critical path (2026-12-09)
+
+The ordinary `@voicechat/server` Vitest run intentionally reports 2739 cases:
+root `extra-tests.json` excludes `src/mcp/runProcesses.test.ts` (9 cases) and
+`src/fileStorage/streaming.test.ts` (10 cases). `VC_EXTRA_TESTS=1` restores
+both suites and the complete 2758-case inventory. This difference is test-group
+selection, not lost coverage; `npm run test:extra` is the explicit extra-suite
+entry point.
+
+The 113 conversation REST cases are split across five semantic suites sharing
+`routes/restHarness.ts`; the deployment frontend matrix is split between two
+suites through `deploymentApplicationsHarness.ts`. Every test case still owns
+its isolated server, database and temporary resources, while Vitest can schedule
+the smaller files independently.
+
+The multi-connection revision/restart case in
+`db/chatSettings.test.ts` was slow because both synchronous SQLite drivers share
+one event loop: the default busy wait prevented the lock holder from committing.
+Only that test sets `busy_timeout = 0`, so lock contention reaches the existing
+asynchronous retry immediately; it still checks competing writes, closes both
+connections and reopens the file to verify persistence. Production connection
+settings are unchanged.
+
+`db/promiseAudit.test.ts` builds its TypeScript program from production DB files
+as roots. TypeScript still resolves every imported dependency, so dependent types
+remain part of the audit. A successful result is cached under
+`node_modules/.cache/promise-audit.sha256`, fingerprinted by the complete resolved
+source graph, TypeScript version, compiler options and the audit test itself.
+Any changed dependency or rule invalidates the cache, and a failed audit is never
+cached.
+
+Process cleanup accepts `terminationGraceMs` for supervised run scope and sweep
+options, with the production default remaining 10000 ms. The real-process
+regression uses 200 ms and proves the signal order by recording SIGTERM before
+observing SIGKILL, without a real ten-second wait.
 
 ## Tooling chain runs its parts at the same time (2026-12-09)
 

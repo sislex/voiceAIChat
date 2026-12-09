@@ -3,7 +3,7 @@ title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
 updated: 2026-12-09
-checked: 3aa660f48
+checked: 27533774
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
