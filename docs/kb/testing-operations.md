@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-08
-checked: 6fa8662a4
+updated: 2026-12-09
+checked: 396d62145
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -19,6 +19,19 @@ areas:
 ---
 
 # Разработка, тестирование, диагностика и эксплуатация
+
+
+## Browser suites are switched off (2026-12-09)
+
+Owner decision: browser (Chromium) suites do not run anywhere for now. `e2e/vitest.config.ts` has an
+empty `include` with `passWithNoTests` unless `VC_BROWSER_TESTS=1`, so every entry point that uses
+that config — `test:browser`, `gate`/`gate:all`/`gate:release` browser stages, `gate:quick` and
+`gate:task` browser selections, `test:files` with `e2e/` paths, the `e2e:*` scripts — exits 0 without
+starting a browser. `scripts/browser-gate.mjs` also returns before preparing the Kanban stand or
+installing Chromium. Stage names and timings stay in the gate output (0 s). To run the suites:
+`VC_BROWSER_TESTS=1 npm run test:browser` (or any `e2e:*` script). Re-enabling is removing the switch in
+those two files. Measured on m6 (12 cores) before the switch: unit and tooling tests 70 s in parallel,
+browser stage about 160 s, of which `e2e/routeResources.e2e.test.ts` alone took 136 s.
 
 ## Make repository Core regression checks
 
