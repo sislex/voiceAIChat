@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: ddc65cf25
+checked: 49f7c95c8
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -136,6 +136,10 @@ The current root scripts also expose `minimal:dev`, `minimal:prod` and
 `minimal:stop` through `scripts/minimal.mjs`, with its regression file included
 in both tooling test lists. `thin`, `thin:dev` and `thin:stop` delegate to
 `scripts/thin.mjs`; `thin.test.mjs` is also in both tooling inventories.
+`model:login` delegates to the standalone `scripts/model-login.mjs`; its
+`model-login.test.mjs` suite is listed in both tooling inventories as a plain
+Node test. The tests use temporary homes and a local Core stub; installed-provider
+CLI checks require the explicit `MODEL_LOGIN_LIVE_CLI=1` opt-in.
 These command additions do not change application ownership.
 
 

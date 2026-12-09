@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 27533774
+checked: 49f7c95c8
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -155,6 +155,21 @@ checks `--allow-remote=all` for a component without `.npmrc` and lock-stamp reus
 `apps/server/src/billing/chatAccounting.test.ts` checks admission reason logging and exclusion
 of private prompts, credentials and arbitrary exception text. Native Windows process/port
 smoke checks do not establish that the complete multi-service stand is ready.
+
+## Local model CLI authentication checks
+
+`node --test scripts/model-login.test.mjs` covers the standalone login command
+using temporary homes, synthetic tokens and a loopback Core stub. It verifies
+byte-exact restoration, missing settings, partial connection/logout, token
+permissions and transport, health refusal, TOML preservation and status.
+The suite is included in both `test:tooling` and `test:tooling:dev`.
+
+`MODEL_LOGIN_LIVE_CLI=1 node --test scripts/model-login.test.mjs` additionally
+runs installed Claude and Codex against that stub. The stub deliberately rejects
+provider requests after their routing and authentication headers are observed;
+no production credentials or real model endpoint are used. Without the opt-in,
+that installed-client case is skipped. See
+[CLI authentication](llm.md#local-cli-authentication-subscription-or-sislexa-core).
 
 ## Stand model API regression checks
 

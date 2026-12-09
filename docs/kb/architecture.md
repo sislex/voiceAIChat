@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: ddc65cf25
+checked: 49f7c95c8
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -91,6 +91,16 @@ The transit client uses heartbeat liveness and reconnects stale connections.
 A run refused before execution with HTTP 409 `tool_transit_unavailable` may be
 resent once after reconnecting and declaring its tools again; failure to restore
 the declaration fails the run rather than sending it without tools.
+
+## Local model CLI connection boundary
+
+`npm run model:login` runs the dependency-free `scripts/model-login.mjs` on
+the user's machine. It configures Claude and Codex to call Core's provider proxy,
+after checking authenticated health and the requested provider capability.
+The command owns local settings, private shared token storage and reversible
+login/logout state; it neither installs a runner nor implements provider routes.
+Subscription credentials remain owned by the CLIs. See
+[CLI authentication](llm.md#local-cli-authentication-subscription-or-sislexa-core).
 
 ## Public model execution boundary
 

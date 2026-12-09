@@ -30,6 +30,22 @@ provider auth removes the need to export a token into every shell.
 Claude helper selection was verified with synthetic subscription credentials
 and inherited API credentials.
 
+## Project-gate KB repair
+
+The task test gate passed, but scoped strict KB validation rejected architecture,
+conventions and testing-operations: their areas include the changed root manifest
+or scripts. Reviewed their affected history before touching markers. Architecture
+and conventions only had this task's manifest changes; testing-operations also
+had the pre-existing Compose Kanban image pin from e3bccd0c1, with no change to
+service wiring or test behavior.
+
+Added the local CLI boundary, tooling inventory and focused-test documentation
+to those three topics and refreshed their checked markers. Validation:
+`node --test scripts/model-login.test.mjs` passed 17 cases with the installed-CLI
+opt-in case skipped; `npm run kb:check` exited 0 and reported only the same 17
+pre-existing topics already exempted by the supervisor. No implementation,
+test selection or gate rules changed. The supervisor reruns scoped strict validation.
+
 ## Validation
 
 - `MODEL_LOGIN_LIVE_CLI=1 node --test scripts/model-login.test.mjs`: 18 passed,
