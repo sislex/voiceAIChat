@@ -1,4 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
+
+// The extra group (extra-tests.json at the repository root): long suites that full runs leave out.
+// `npm run test:extra`, the quick gate's file and related runs, and coverage set VC_EXTRA_TESTS=1.
+const extra: string[] = process.env.VC_EXTRA_TESTS === '1' ? []
+  : JSON.parse(readFileSync(new URL('../../extra-tests.json', import.meta.url), 'utf8')).server
 
 export default defineConfig({
   // Vite 5 predates Node's sqlite builtin; keep this owner runtime import native.
@@ -10,7 +16,7 @@ export default defineConfig({
       if (id === '\0native-node-sqlite') return "const sqlite = process.getBuiltinModule('node:sqlite'); export const DatabaseSync = sqlite.DatabaseSync; export const StatementSync = sqlite.StatementSync; export const constants = sqlite.constants; export default sqlite;"
     }
   }],
-  test: { exclude: ['**/node_modules/**', '**/.stand/**'],
+  test: { exclude: ['**/node_modules/**', '**/.stand/**', ...extra],
     globals: true,
     environment: 'node',
     include: ['src/**/*.{test,spec}.ts'],

@@ -60,7 +60,9 @@ export function runTests(group, { repository = root, spawn = spawnSync } = {}) {
   console.log(`[test:files] ${group.path}: ${process.execPath} ${args.join(' ')}`)
   try {
     /** @type {NodeJS.ProcessEnv} */
-    const env = { ...process.env, GATE_TEST_REPORT: report, GATE_REPOSITORY_ROOT: repository }
+    // Explicit files and suites related to changed sources include the extra group (extra-tests.json):
+    // a change that touches such a suite or its code must still run it.
+    const env = { ...process.env, GATE_TEST_REPORT: report, GATE_REPOSITORY_ROOT: repository, VC_EXTRA_TESTS: '1' }
     // A new runner must not inherit node:test's child-process sentinel.
     delete env.NODE_TEST_CONTEXT
     const result = spawn(process.execPath, args, { cwd, stdio: 'inherit', env })

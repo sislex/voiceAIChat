@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 44eb0ac20
+checked: 3e0da8a6f
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -20,6 +20,22 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+
+## Extra test group (2026-12-09)
+
+Owner decision: long suites that start real processes or move large payloads form the **extra**
+group and run on demand (about once a day), not in gates. The list is `extra-tests.json` at the
+repository root: `apps/server` suites `src/mcp/runProcesses.test.ts` and
+`src/fileStorage/streaming.test.ts`, script suites `scripts/dev-stand-local.test.mjs` and
+`scripts/browser-ui-release.test.mjs`. `npm run test:extra` (`scripts/extra-tests.mjs`) runs both
+kinds at the same time and prints one line per kind with its time and exit code; a failing kind
+prints its full output. `apps/server/vitest.config.ts` excludes the listed server suites unless
+`VC_EXTRA_TESTS=1`; the script suites are simply absent from `test:tooling` and `test:tooling:dev`.
+A change still runs the extra suite it touches: `test:files` and the quick gate's related runs set
+`VC_EXTRA_TESTS=1`, and `relatedTooling` selects a script suite when its script changes.
+`test:coverage` sets the variable too, so the coverage ratchet keeps counting these suites. To move
+a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling` chain for a script
+suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
 
 ## Tooling chain runs its parts at the same time (2026-12-09)
 
