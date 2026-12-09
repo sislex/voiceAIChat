@@ -3,8 +3,10 @@ title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
 updated: 2026-12-09
-checked: 27533774
+checked: 16587695f
 areas:
+  - scripts/model-login.mjs
+  - scripts/model-login.test.mjs
   - apps/server/src/claude
   - apps/server/src/codex
   - apps/server/src/turns.ts
@@ -35,6 +37,84 @@ areas:
 ---
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
+
+## Local CLI authentication: subscription or Sislexa Core
+
+`scripts/model-login.mjs` is a standalone Node 22+ script (no npm dependencies).
+From a clone, these three commands connect both CLIs, inspect the connection and
+restore their previous configuration:
+
+```bash
+npm run model:login -- login
+npm run model:login -- status
+npm run model:login -- logout
+```
+
+A copied file works with `node model-login.mjs login|status|logout`.
+Login asks for the Core URL and a model token with terminal echo disabled.
+The URL defaults to `SISLEXA_MODEL_API_URL`, otherwise
+`https://89.125.68.35`, the production default used by the thin-client launcher
+(`DEFAULT_MODEL_API_URL` in `scripts/public-build.mjs`). A URL ending in
+`/api/model-runner` or `/api/model-runner/v1` is normalized to its Core base.
+For automation use `--core URL --token-file /private/model-token`, or pipe the
+token into stdin. There is deliberately no command-line token option. For a
+private Core CA, set `NODE_EXTRA_CA_CERTS` to the trusted PEM file before running
+Node and the CLIs; certificate verification is never disabled.
+
+Before changing settings, login calls `GET /api/model-runner/v1/health` with
+Bearer authentication, a ten-second timeout and no redirects. It requires the
+selected provider names in `capabilities.providerProxy` (an array, a
+`providers` array, or a map with true-valued provider names). HTTP errors,
+unreachable Core and missing capability leave CLI settings and the token alone.
+This client does not implement the Core provider routes.
+
+The shared token file is `~/.sislexa/config/core/model.token`, mode 0600;
+`SISLEXA_HOME` overrides the root. This is also the token-file integration
+contract for the Delivery Control worker: the worker reads the same file.
+The worker implementation belongs to Delivery Control, not this Core command.
+A small Node helper beside the token reads it when a CLI needs credentials.
+Neither CLI config nor helper arguments contain the token. Recovery state in
+`~/.sislexa/state/model-login.json` is also private (0600).
+
+Claude gets `env.ANTHROPIC_BASE_URL=<core>/api/model-runner/v1/provider/anthropic`
+and an `apiKeyHelper` command. The command temporarily clears the higher-priority
+API-key, bearer-token and third-party-provider environment settings; their original
+values are saved. It leaves `.credentials.json`, OAuth login and the OS keychain
+alone. The helper has priority over the stored subscription according to
+[Claude authentication precedence](https://code.claude.com/docs/en/authentication#authentication-precedence).
+The opt-in test verifies the actual request with synthetic stored OAuth credentials
+and inherited API credentials, without logging in to or calling a real provider.
+
+Codex gets `model_provider = "sislexa"`, the
+`/api/model-runner/v1/provider/openai` base, `wire_api = "responses"`, and
+`model_providers.sislexa.auth.command/args` for the file helper. Use a current
+Codex supporting [command-backed provider authentication](https://developers.openai.com/codex/config-reference/).
+Its current profile format is a sibling `sislexa.config.toml`, selectable with
+`codex --profile sislexa`; the main file also selects Sislexa for ordinary
+`codex`. An old top-level `profile` selector is saved and removed while connected.
+Other TOML text is retained without serialization. Existing Sislexa provider and
+profile settings are saved for restoration. `auth.json` is never changed.
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` overrides are respected.
+
+`--only claude|codex` limits initial connection or disconnection. Login is
+idempotent. Because the token and Core are shared, replacing either also updates
+already-connected CLIs, validating their providers first. Logout restores exact
+original bytes (or removes settings files that did not exist). It preserves
+unrelated Claude changes and appended Codex settings made while connected.
+Conflicting manual edits stop restoration before any credentials move; the
+saved before/after texts remain in the private state file for recovery.
+After the last CLI disconnects, logout archives the token as
+`state/model.token.<uuid>`; partial logout keeps it for the other CLI.
+The former subscription login is available again, subject to its normal expiry.
+Restart running CLI sessions after switching. Explicit CLI flags, project or
+managed settings can still override user settings; status reports the managed
+user configuration and an authenticated Core health check, never the token.
+
+Tests: `node --test scripts/model-login.test.mjs` uses temporary homes and a Core
+stub. `MODEL_LOGIN_LIVE_CLI=1 node --test scripts/model-login.test.mjs` additionally
+runs installed CLI binaries against loopback with synthetic credentials and a
+deliberate provider error, verifying routing and authentication without model
+spend. Verified on m6 with Claude Code 2.1.332 and Codex 0.172.0.
 
 ## Make window browser routing
 
