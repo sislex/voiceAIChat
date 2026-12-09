@@ -140,7 +140,10 @@ describe('speech runner API', () => {
     expect((await small.app.inject({ method: 'POST', url: '/api/speech-runner/v1/tts/v1/echo', headers: { ...auth, 'content-type': 'text/plain' }, payload: '12345' })).statusCode).toBe(413)
   })
   it('requires HTTPS outside loopback and complete credentials', () => {
-    expect(speechRunnerBase({ url: 'http://example.com', token: 'x' })).toBeUndefined()
+    // A private-network runner over plain HTTP is a valid operator configuration (production: Tailscale address).
+    expect(speechRunnerBase({ url: 'http://100.64.0.1:28791', token: 'x' })?.href).toBe('http://100.64.0.1:28791/')
+    expect(speechRunnerBase({ url: 'ftp://example.com', token: 'x' })).toBeUndefined()
+    expect(speechRunnerBase({ url: 'http://user:pw@example.com', token: 'x' })).toBeUndefined()
     expect(speechRunnerBase({ url: 'https://example.com' })).toBeUndefined()
     expect(speechRunnerBase({ url: 'https://example.com', token: 'x' })?.href).toBe('https://example.com/')
   })
