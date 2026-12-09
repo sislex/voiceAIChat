@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-12-10
-checked: ac2def736
+updated: 2026-12-09
+checked: 4f37c559a
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -91,7 +91,21 @@ other Core APIs.
 
 The proxy accepts the configured runner address as is, over `http:` or `https:` (no loopback-only rule): it is the operator's own setting, the same one Core's speech clients use, and production reaches its runners over plain HTTP inside the private network. An HTTPS-or-loopback check here made production answer `runner_unavailable` and hide `speechProxy` (0.1.649).
 
-Runner bases require HTTPS except loopback HTTP. The default limits per token
+The proxy defaults to deny before opening an upstream connection. Allowed
+operations use `STT_RUNNER` and `TTS_RUNNER` from `@voicechat/voice-contracts`:
+HTTP GET health, STT models and TTS voices; TTS POST runs, GET run status/audio
+and DELETE a single run (cancellation); WebSocket GET STT transcribe only.
+Other method/path/transport combinations return 403 `speech_proxy_forbidden`,
+including voice/model deletion, model downloads and voice-download resources.
+Resource IDs cannot contain encoded separators or traversal segments. Query
+parameters do not expand the allowed operation.
+
+Consumer `RemoteSttClient` model delete/download and `RemoteTtsClient.deleteVoice`
+reject a 403 as an ordinary operation error; subsequent health, listing and
+speech operations remain available. Proxy integration tests exercise these real
+clients against a fake runner and assert that denied requests never reach it.
+
+The default limits per token
 (shared across both kinds) are eight concurrent connections and 120 requests
 per minute; HTTP bodies and WebSocket frames are limited to 16 MiB. HTTP bytes,
 status and application headers and WebSocket text/binary frames pass through

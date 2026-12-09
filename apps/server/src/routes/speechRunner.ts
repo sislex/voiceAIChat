@@ -5,6 +5,8 @@ import WebSocket from 'ws'
 import type { FastifyInstance, FastifyRequest, RouteOptions } from 'fastify'
 import { SPEECH_RUNNER_API_PREFIX, SPEECH_PROXY_LIMITS, type SpeechProxyKind } from '@voicechat/shared'
 import type { AuthenticateFn } from '@sislexa/identity/server/users/auth'
+import { STT_RUNNER } from '@voicechat/voice-contracts/stt'
+import { TTS_RUNNER, ttsRunPath, ttsRunAudioPath } from '@voicechat/voice-contracts/tts'
 import type { ModelToken } from '../auth/modelTokens.js'
 
 interface Runner { url?: string; token?: string }
@@ -52,6 +54,22 @@ export async function speechProxyCapabilities(opts: Pick<Options, 'enabled' | 'r
   return kinds.filter((_, i) => available[i])
 }
 
+/** Default-deny by method, contract path and transport, before URL normalization. */
+function allowedOperation(kind: SpeechProxyKind, method: string, path: string, websocket: boolean): boolean {
+  if (websocket) return kind === 'stt' && method === 'GET' && path === STT_RUNNER.transcribe
+  if (kind === 'stt') return method === 'GET' && (path === STT_RUNNER.health || path === STT_RUNNER.models)
+  if (method === 'GET' && (path === TTS_RUNNER.health || path === TTS_RUNNER.voices)) return true
+  if (method === 'POST' && path === TTS_RUNNER.runs) return true
+  if (!path.startsWith(TTS_RUNNER.runs + '/')) return false
+  try {
+    const id = decodeURIComponent(path.slice(TTS_RUNNER.runs.length + 1).split('/')[0]!)
+    // A resource ID must remain one segment after decoding and URL normalization.
+    if (!id || id === '.' || id === '..' || /[/%\\\\?#]/.test(id)) return false
+    return ((method === 'GET' || method === 'DELETE') && path === ttsRunPath(id)) ||
+      (method === 'GET' && path === ttsRunAudioPath(id))
+  } catch { return false }
+}
+
 /** Streams runner bytes; audit records contain identity and transport outcome only. */
 export function registerSpeechRunner(app: FastifyInstance, opts: Options) {
   const active = new Map<string, number>(), windows = new Map<string, { start: number; count: number }>()
@@ -77,6 +95,9 @@ export function registerSpeechRunner(app: FastifyInstance, opts: Options) {
           if (!opts.enabled) return reply.code(503).send({ error: 'speech_proxy_unavailable' })
           if (!req.user.account?.capabilities.includes(kind === 'stt' ? 'voice.stt' : 'voice.tts'))
             return reply.code(403).send({ error: 'tariff_denied' })
+          const runnerPath = '/' + req.raw.url!.slice(prefix.length).split('?')[0]
+          if (!allowedOperation(kind, req.method, runnerPath, req.headers.upgrade?.toLowerCase() === 'websocket'))
+            return reply.code(403).send({ error: 'speech_proxy_forbidden' })
           const base = speechRunnerBase(opts.runners[kind])
           if (!base) return reply.code(503).send({ error: 'runner_unavailable' })
           const target = new URL(base.href + req.raw.url!.slice(prefix.length))
