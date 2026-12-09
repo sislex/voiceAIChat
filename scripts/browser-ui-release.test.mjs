@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFile, spawnSync } from 'node:child_process'
@@ -11,9 +11,7 @@ import Fastify from 'fastify'
 import { registerBrowserUi } from '../apps/server/src/browserUi/routes.ts'
 import { main } from './browser-ui-release.mjs'
 
-// Fixtures that must sit under protected (non-world-writable) ancestors. A
-// delivery attempt may write only inside its own root, so use its private tmp.
-const protectedTemporaryBase = () => process.env.DELIVERY_ATTEMPT_ROOT ? join(process.env.DELIVERY_ATTEMPT_ROOT, 'tmp') : homedir()
+import { createProtectedTestDirectory } from './protected-test-directory.mjs'
 
 const execute = promisify(execFile)
 // External commands get a generous budget (the node test timeout is the real
@@ -111,7 +109,7 @@ test('production launcher only executes the running container, without rebuild/r
 
 test('controlled UI owner binds generation, live authority and immutable operation recovery', async (t) => {
   async function scenario(behavior, check) {
-    const root = realpathSync(mkdtempSync(join(protectedTemporaryBase(), '.ui-delivery-test-'))), bin = join(root, 'bin')
+    const root = createProtectedTestDirectory('.ui-delivery-test-'), bin = join(root, 'bin')
     mkdirSync(bin, { mode: 0o700 })
     const candidate = fixture(root)
     const write = (name, value) => writeFileSync(join(root, name), JSON.stringify(value), { mode: 0o600 })
