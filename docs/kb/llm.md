@@ -2,8 +2,8 @@
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
-updated: 2026-12-08
-checked: ad86fcbc6
+updated: 2026-12-09
+checked: 3aa660f48
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
@@ -303,6 +303,9 @@ orphan sweeping; the wire/file protocol matches
 `sislexa-kanban:apps/server/src/ci/runProcesses.ts`. Both repositories have real
 process fixtures for port ownership, stage cleanup, cancellation, PID reuse,
 orphan cwd discovery and SIGTERM-to-SIGKILL escalation.
+Core's helper accepts `terminationGraceMs` in run scope and sweep options,
+defaulting to 10000 ms. Its regression uses 200 ms with a real process that
+records SIGTERM and exits by SIGKILL; production callers retain the default.
 
 Gradle uses a per-run home with daemon disabled by default; Kotlin compilation
 defaults to in-process. The helper only calls `gradlew --stop` against isolated

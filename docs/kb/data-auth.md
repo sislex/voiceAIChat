@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: 4eb21c57
+updated: 2026-12-09
+checked: 3aa660f48
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1164,6 +1164,17 @@ also be copied initially with `db/copyToPostgres.ts` and its CLI. Прод ра�
 и первый кадр `claude.active` у WS-сессии, а не через `setTimeout(0)` (аудит параллелизма 2026-09-08 в плане
 `db-postgres.md`: найдены и закрыты гонка двойного development-рана и потеря кадров при подписке сессии). `VC_SQL_TRACE=1` печатает каждый
 запрос обоих движков и вход/выход методов портов — так ищутся зависания.
+
+The SQLite revision/restart regression in `db/chatSettings.test.ts` keeps two
+independent file connections and reopens the file after closing both. It sets
+`busy_timeout = 0` on those test connections: a synchronous busy wait blocks the
+same event loop that must commit the competing transaction. The repository's
+asynchronous retry still runs; production connection settings are unchanged.
+
+`db/promiseAudit.test.ts` roots its TypeScript program in production DB files,
+resolves their imported type dependencies, and caches successful audits by the
+complete source graph, compiler options, TypeScript version and audit rules.
+Changed dependencies or rules trigger a full scan; failures are never cached.
 
 `DbDeps.ports` по-прежнему принимает фабрики `(ports) => AsyncPort<Repo>` для домена на другой
 реализации (удалённый сервис); PoC pglite для `releases` (`VC_DB_RELEASES`) снят — переход на

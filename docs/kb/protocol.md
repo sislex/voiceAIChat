@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: 197b55cf5
+updated: 2026-12-09
+checked: 3aa660f48
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -26,6 +26,15 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## REST regression suites
+
+The 113 cases formerly collected in `routes/rest.conversations.test.ts` are
+distributed across that file and `rest.conversationMessages.test.ts`,
+`rest.conversationSettings.test.ts`, `rest.conversationContext.test.ts` and
+`rest.conversationAgents.test.ts`. Message tests include full-text search.
+All use `restHarness.ts` with an isolated server/database per test; this
+reorganization does not change REST routes, payloads or authorization.
 
 ## Make Desktop distribution
 

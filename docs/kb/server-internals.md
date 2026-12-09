@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-08
-checked: ffc3bdb6a
+updated: 2026-12-09
+checked: 3aa660f48
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -95,6 +95,13 @@ For locally initialized ChatAccounting, `buildServer` supplies `logAdmissionFail
 which emits warning event `chat_accounting_admission_failed` with status and a safe
 reason code. See [accounting diagnostics](data-auth.md#model-api-stand-billing);
 this wiring does not alter admission, settlement or the model API bypass.
+
+The consumer's `llm/toolTransitClient.ts` probes sockets every 20 seconds and
+drops them after two silent periods; messages and pong replies refresh liveness.
+A provider's pre-start 409 `tool_transit_unavailable` makes `RemoteLlmClient`
+wait up to eight seconds for a fresh transit acknowledgement, redeclare tools
+and retry once. Cancellation suppresses that retry; failure to redeclare reports
+unavailability instead of sending a run without its tools.
 
 ## Model API registration
 
@@ -882,6 +889,14 @@ Observer-модули как код живут и на сервере, и в и�
 Под Vitest autodiscovery отключён, чтобы тест удаления модели/голоса не затронул реальные repo assets.
 
 ## Проверка
+
+The former conversation REST suite has five files sharing `routes/restHarness.ts`;
+all 113 cases remain. Deployment frontend cases use
+`deploymentApplicationsHarness.ts` from two suites (28 and 24 cases), each
+case owning its server, database, temporary directory and fetch stub.
+See [REST suite locations](protocol.md#rest-regression-suites),
+[DB regression details](data-auth.md) and
+[process termination](features/ci-runner.md#temporary-cleanup-process-registry-sk-93).
 
 HTTP-тесты используют `app.inject()`, WS-тесты — временно слушающий Fastify и `ws` client, DB — `:memory:`. Spawn/fetch/fs/resources передаются как зависимости. Реальные Claude, Codex, Whisper и Piper в тестах не запускаются.
 

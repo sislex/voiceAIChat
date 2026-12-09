@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: 197b55cf5
+updated: 2026-12-09
+checked: 3aa660f48
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -96,6 +96,15 @@ Module details: `core-ui:README.md`
 возвращают storage-ссылку без `agentId`. Чтение выполняет Core через сервис с
 правами пользователя; существующие machine/workspace bindings этим не меняются.
 См. [server-internals](server-internals.md) и [shared](shared.md#filestorage-contract).
+
+## Managed task process cleanup
+
+Core's `mcp/runProcesses.ts` accepts `terminationGraceMs` for both supervised
+commands and sweeps. It defaults to ten seconds between SIGTERM and SIGKILL;
+PID/start/PGID validation and exclusive-group ownership still guard signalling.
+The real-process fixture uses a 200 ms grace period. See the
+[process registry](features/ci-runner.md#temporary-cleanup-process-registry-sk-93)
+for lifecycle ownership and sweep admission.
 
 ## Agent artifact ownership
 
