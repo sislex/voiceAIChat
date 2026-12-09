@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: 061306728
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -83,6 +83,11 @@ reported to the caller. This retry applies to a refused run, not to an already
 executing model turn or system-prompt capability negotiation.
 
 ## Public Core adapter
+
+Model health also advertises healthy, tariff-allowed speech kinds in
+`capabilities.speechProxy` when the separate speech flag is enabled. Speech
+transport uses its own runner credentials and limits; it does not expose LLM
+runner operations. See [speech API](../stt-tts.md#speech-api-proxy).
 
 The raw provider adapter is separate from `/run`: when
 `VC_MODEL_API_PROVIDER_PROXY=true`, `routes/modelProvider.ts` streams

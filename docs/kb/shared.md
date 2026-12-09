@@ -1,12 +1,19 @@
 ---
-updated: 2026-12-07
-checked: 197b55cf5
+updated: 2026-12-09
+checked: 061306728
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Speech proxy contract
+
+`protocol.ts` exports `SPEECH_RUNNER_API_PREFIX`, `SpeechProxyKind` (`stt|tts`),
+`SpeechProxyCapabilities` and `SPEECH_PROXY_LIMITS` (8 connections, 120 requests
+per minute, 16 MiB body/frame limit). These describe Core's proxy; Voice still
+owns the runner schemas. See [speech transport](protocol.md#speech-runner-api).
 
 ## Speech error metadata
 

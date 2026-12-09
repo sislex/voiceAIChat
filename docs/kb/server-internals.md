@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: f36263b6
+checked: 061306728
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -102,6 +102,15 @@ A provider's pre-start 409 `tool_transit_unavailable` makes `RemoteLlmClient`
 wait up to eight seconds for a fresh transit acknowledgement, redeclare tools
 and retry once. Cancellation suppresses that retry; failure to redeclare reports
 unavailability instead of sending a run without its tools.
+
+## Speech API registration
+
+`buildServer` registers `registerSpeechRunner` with the effective authenticator,
+verified model token metadata and the configured STT/TTS runner pairs.
+`VC_SPEECH_API_PROXY` defaults off. `speechProxyCapabilities` probes configured
+runners; the model health callback filters the result by the caller's voice
+capabilities. HTTP streaming and WebSocket relay are implemented separately
+from model accounting. See [speech API](stt-tts.md#speech-api-proxy).
 
 ## Model API registration
 

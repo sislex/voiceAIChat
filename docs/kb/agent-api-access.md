@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: f36263b6
+checked: 061306728
 title: External agent access through API tokens
 areas:
   - packages/shared/src/protocol.ts
@@ -23,8 +23,8 @@ Until the Identity release supports issuance of this scope, use an existing
 Core consumes verified Identity `access`, `sid` and `tenantId` metadata.
 Absent access is treated as full for compatibility with older Identity releases.
 The legacy signed-session path resolves metadata through the Identity session
-port, never through an unverified JWT payload. A models token is accepted only
-under `/api/model-runner/v1/`; the global preHandler and shared authenticator
+port, never through an unverified JWT payload. A models token is accepted under
+`/api/model-runner/v1/` and `/api/speech-runner/v1/`; the global preHandler and shared authenticator
 return 403 `{error:"token_scope_denied"}` on other Core routes, including
 conversations, token management and personal usage. Use the owner's ordinary
 session or full token to inspect `GET /api/me/usage`: its `tokens` array groups
@@ -68,6 +68,16 @@ access to the provider's machines or bypass the token's REST scope. Full-token t
 against the pinned Identity package; models metadata is covered by a simulated
 Identity response/session until its issuing release is installed.
 
+
+## Speech API authority
+
+The opt-in [speech proxy](stt-tts.md#speech-api-proxy) accepts models/full Bearer
+tokens with the same verified tenant binding. Each kind additionally requires
+`voice.stt` or `voice.tts`. For pinned Identity versions that recognize only the
+model prefix, Core authenticates speech against the equivalent model health
+authority, then checks the speech tariff. This grants no conversation or machine
+access. Speech call auditing records the owner and token ID without content;
+it does not use model token monetary settlement.
 
 ## Obtain and manage a token
 

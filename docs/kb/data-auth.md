@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: 061306728
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -194,9 +194,14 @@ URLs and credentials are not logged. The public user-facing refusal messages rem
 
 ## Model API authority and spend
 
+Speech shares verified model token authority but has separate `voice.stt` and
+`voice.tts` tariff checks. Its proxy audits calls without text/audio or bearer
+credentials; model usage settlement is unchanged. See [speech API](stt-tts.md#speech-api-proxy).
+
 `auth/modelTokens.ts` consumes verified Identity metadata (`access`, `sid`,
 `tenantId`) or the verified legacy session row. Missing access means `full`.
-The global scope hook rejects `models` outside `/api/model-runner/v1/` with
+The global scope hook rejects `models` outside `/api/model-runner/v1/` and
+`/api/speech-runner/v1/` with
 403 `token_scope_denied`, including otherwise public routes. Model API
 authentication ignores the caller's tenant header and requires a Bearer token;
 the request body cannot select the CLI user or payer. On the raw Anthropic

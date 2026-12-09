@@ -1,7 +1,7 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: 061306728
 areas:
   - apps/server/src/tts
   - apps/server/src/tts/client/types.ts
@@ -37,6 +37,13 @@ repair; Core now reports runner outages through additive public error metadata.
 
 Публичные маршруты голосов проксируются через `TtsClient`, поэтому сервер не вычисляет пути и не удаляет файлы сам. Если URL или токен runner не настроены, `capabilities.tts` становится недоступной независимо от STT и текстового чата.
 
+## Core proxy base paths
+
+`RemoteTtsClient` appends health, synthesis, status and audio paths to its runner
+base, preserving `/api/speech-runner/v1/tts` when another Core supplies speech.
+The consumer uses its models/full token and the provider checks `voice.tts`
+before substituting its service token. See [speech API](stt-tts.md#speech-api-proxy).
+
 ## Health and transport failures
 
 Core's `speechMemOverrides` removes the default local memory threshold for a
@@ -56,7 +63,8 @@ Missing URL/token configuration remains a separate capability diagnostic.
 
 ## Конфигурация и контейнер
 
-Сервер получает только внутренние `VC_TTS_RUNNER_URL` и `VC_TTS_RUNNER_TOKEN`.
+Core receives `VC_TTS_RUNNER_URL` and `VC_TTS_RUNNER_TOKEN`; these may identify
+a private runner or another Core's speech proxy and API token.
 
 The UI displays TTS errors through `voiceStore.applyTtsError` → shell banner.
 

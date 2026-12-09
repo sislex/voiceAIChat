@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: 061306728
 title: STT Runner: внутренний протокол, ресурсы и lifecycle
 areas:
   - apps/server/src/stt
@@ -28,6 +28,14 @@ repair; Core now reports runner outages through additive public error metadata.
 Основной сервер не знает путей к этим ресурсам: `RemoteSttClient` связывает публичную голосовую сессию с внутренним runner, а REST-маршруты моделей проксируют административные операции. Legacy `SttEngine` оставлен как инъекция для существующих unit-тестов; production выбирает remote-клиент по `VC_STT_RUNNER_URL` и `VC_STT_RUNNER_TOKEN`.
 
 Публичный браузерный `/ws` и сообщения `stt.partial` / `stt.final` не изменились. `sttSession.ts` создаёт UUID run, пересылает PCM без промежуточного WAV и при dispose отправляет cancel. События runner преобразуются обратно в публичные сегменты: миллисекунды переводятся в секунды, отсутствие speaker становится `speakerId=1`.
+
+## Core proxy base paths
+
+`RemoteSttClient` appends both HTTP and WebSocket paths to the configured base,
+preserving `/api/speech-runner/v1/stt` when using another Core. The consumer uses
+its models/full token; the provider substitutes the private runner token and
+checks `voice.stt`. Existing three-second client deadlines remain in force.
+See [speech API](stt-tts.md#speech-api-proxy).
 
 ## Протокол v1
 
@@ -63,4 +71,5 @@ checks. See [speech availability](stt-tts.md#доступность-функци
 ## Контейнер и запуск
 
 In Core Compose, the STT service is a server dependency.
-Server зависит от этого сервиса и получает только внутренние URL и токен.
+Server uses the configured runner URL/token; a consumer may instead configure
+another Core's speech proxy URL and its API token.

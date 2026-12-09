@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: 061306728
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -43,6 +43,10 @@ Core enforces tool suppression when model API transit is unavailable or
 consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
 
 ## Speech availability consumer contract
+
+Minimal builds can discover speech from the upstream model API and configure
+Core's existing remote speech clients. Browser voice frames and renderer
+ownership remain unchanged. See [speech API](stt-tts.md#speech-api-proxy).
 
 Core capabilities and speech error frames now include optional `code` and
 `retryable`. Configured but unreachable runners report the user-facing messages

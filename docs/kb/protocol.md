@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: 061306728
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -172,6 +172,16 @@ Its version/path validation adds no fields or credentials to the public preparat
 REST/WS contract. A rejected dev descriptor follows the same preparation path.
 See [discovery validation](architecture.md#user-machine-browser-windows).
 
+## Speech runner API
+
+Shared exports `SPEECH_RUNNER_API_PREFIX = '/api/speech-runner/v1/'`,
+`SpeechProxyKind`, `SpeechProxyCapabilities` and `SPEECH_PROXY_LIMITS`.
+The `stt/*` and `tts/*` routes preserve runner HTTP bodies; STT also relays
+WebSocket frames. Model health advertises only healthy, tariff-allowed kinds in
+`capabilities.speechProxy`. Models/full Bearer authority, service-token
+replacement, limits and failure codes are described in
+[speech API](stt-tts.md#speech-api-proxy). Runner wire schemas remain Voice-owned.
+
 ## Model runner API
 
 POST `run` accepts optional `systemPrompt`: a string of at most 100,000
@@ -195,7 +205,8 @@ authentication. Disabled proxy or absent runner `capabilities.providerProxy`
 returns 503 `provider_proxy_unavailable`. See [provider configuration](llm.md#api-моделей).
 The run response preserves runner NDJSON frames and `x-run-id`; filesystem,
 lifecycle, preview grants and MCP inventory are not public routes.
-Bearer `models` tokens cannot access the other Core APIs; `full` tokens can
+Bearer `models` tokens can also access the opt-in speech API below, but cannot
+access unrelated Core APIs; `full` tokens can
 use this subset with their user's active tenant. See [the complete transport
 and accounting boundary](llm.md#api-моделей).
 

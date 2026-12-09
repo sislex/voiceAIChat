@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: b48f9e29c
+checked: 061306728
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -101,6 +101,14 @@ The command owns local settings, private shared token storage and reversible
 login/logout state; it neither installs a runner nor implements provider routes.
 Subscription credentials remain owned by the CLIs. See
 [CLI authentication](llm.md#local-cli-authentication-subscription-or-sislexa-core).
+
+## Speech API boundary
+
+Core registers a separate opt-in speech HTTP/WebSocket proxy and advertises
+healthy, tariff-allowed kinds in model health. Consumers use Core's speech base
+URLs and models/full API tokens; runner service credentials stay on the provider.
+Speech engine execution remains in the Voice owner. See
+[speech API](stt-tts.md#speech-api-proxy).
 
 ## Public model execution boundary
 

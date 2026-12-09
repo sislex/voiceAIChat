@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: b48f9e29c
+checked: 061306728
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -142,6 +142,15 @@ conversation ownership, previous-binding validation and binding changes.
 authorized window intent to Reader. These Core checks do not replace the paired
 Make/Reader tests or local acceptance with an actual browser-runner restart.
 See [window recovery](features/make-browser.md#stand-window-recovery).
+
+## Speech proxy regression checks
+
+`npm run test:files -- apps/server/src/routes/speechRunner.test.ts scripts/public-build.test.mjs`
+covers speech scope/tariff refusal, service-token replacement, HTTP and WebSocket
+relay, unavailable/disabled proxy, limits, and real consumer clients against fake
+speech runners. Public-build tests cover optional discovery and explicit-setting
+precedence. These tests establish transport behavior, not production speech
+quality or a live production-token smoke test.
 
 ## Minimal stand regression checks
 

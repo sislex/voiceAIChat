@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: 061306728
 title: Клиенты и упаковка: web, desktop и agent-tray
 areas:
   - apps/server/src/github/routes.ts
@@ -59,6 +59,11 @@ legacy or dev descriptor does not bypass preparation. This changes runner select
 not the client response shapes. See [descriptor validation](architecture.md#user-machine-browser-windows).
 
 ## Remote speech capability admission
+
+Minimal dev/Docker builds using the model API discover speech through model
+health and reuse its token, unless speech settings are explicitly supplied.
+The server-side STT/TTS clients preserve the proxy base path. Client packaging
+and browser voice frames are unchanged; see [speech API](stt-tts.md#speech-api-proxy).
 
 Core does not apply its default local RAM threshold to configured remote speech
 runners. Explicit `VC_MIN_MEM_STT/TTS` values still apply, and health/model
