@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 9579fc8e
+checked: d179d6c13
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -333,7 +333,10 @@ The dependency installation step in Core development runs on Kanban machines is
 served by Kanban’s dependency store (SK-178, `@sislexa/task-runtime` 0.1.4).
 With an unchanged `package-lock.json`, the dependency set is attached from the
 store; the step log contains one line with the outcome (reused from the store,
-newly created, or bypassed with a reason) and elapsed time. Keep the recipe as
+newly created, or bypassed with a reason) and elapsed time. With Kanban SK-179,
+the step log also includes a phase breakdown (dependency set attachment time and
+executor overhead), and the expected step duration on a store hit is up to 2 seconds.
+Keep the recipe as
 `npm ci`, optionally preceded only by `set -eu; cd -- "$SLUG"`: any other wrapper
 makes Kanban treat it as a custom command and install outside the store.
 Details: `kanban:docs/kb/ci-qa-merge.md`.
