@@ -3,7 +3,7 @@ title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
 updated: 2026-12-09
-checked: 16587695f
+checked: f36263b6
 areas:
   - apps/server/src/claude
   - apps/server/src/codex
@@ -77,7 +77,9 @@ usage (Anthropic message_start/message_delta, OpenAI Responses and chat completi
 usage) is priced with the existing model catalog, including cache reads/writes;
 OpenAI cached input is subtracted from total input. Settlements use the same
 durable outbox and token sid attribution as model runs, appearing in token expenses.
-No usage means zero charge. The observer retains at most 4 MiB per JSON/SSE record;
+`billing/chatAccounting.ts` owns the provider-specific reservation/start/settle path;
+`routes/providerUsage.ts` only derives the priced settlement from bytes already
+forwarded to the caller. No usage means zero charge. The observer retains at most 4 MiB per JSON/SSE record;
 unparseable, oversized or unpriced records cannot produce a priced settlement.
 A process crash during a raw request has no runner execution receipt: its durable
 hold remains pending rather than querying the CLI receipt endpoint. Normal client

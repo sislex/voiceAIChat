@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: f36263b6
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -76,8 +76,9 @@ instead of skipping required coverage.
 
 Local-process memory thresholds do not apply to a configured remote speech
 runner unless `VC_MIN_MEM_STT` or `VC_MIN_MEM_TTS` explicitly overrides them.
-`server.ts` passes `speechMemOverrides` into `computeCapabilities`; the remote
-service uses its own host memory. Core probes both runners at `/v1/health` on startup, every 10 seconds, and on capability requests. The cached health results gate new speech sessions; a later successful probe restores availability without restarting Core. Missing TTS configuration remains a separate diagnostic, and one speech subsystem failing does not disable the other or text chat.
+`server.ts` passes `speechMemOverrides` into `computeCapabilities`; the helper in
+`system/capabilities.ts` substitutes zero only when the corresponding runner is
+remote and its explicit override is absent. The remote service uses its own host memory. Core probes both runners at `/v1/health` on startup, every 10 seconds, and on capability requests. The cached health results gate new speech sessions; a later successful probe restores availability without restarting Core. Missing TTS configuration remains a separate diagnostic, and one speech subsystem failing does not disable the other or text chat.
 
 Every STT HTTP request and the combined authorization/WebSocket connection attempt are limited to at most three seconds. TTS applies the same upper bound to each HTTP request, including reading its response body, so create, polling and audio retrieval fail quickly when the runner is unreachable. Transport failures produce the user messages `Распознавание речи пока недоступно` or `Озвучка пока недоступна` and preserve additive `code: runner_unavailable`, `retryable: true` metadata through capabilities and public speech error events.
 

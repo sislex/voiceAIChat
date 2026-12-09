@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 63ad2cbe2
+checked: f36263b6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -111,7 +111,9 @@ initialization. It also registers `registerModelProvider` with the same verified
 metadata and Billing sessions. The opt-in `provider/anthropic/*` and
 `provider/openai/*` routes stream raw HTTP through the service-token runner;
 they have a separate concurrency allowance and settle observed usage without
-CLI execution receipts. Other private runner operations remain unregistered.
+CLI execution receipts. Registration passes the single `VC_LLM_RUNNER_URL` target
+and runner service token from config; it does not reuse the per-engine run clients.
+Other private runner operations remain unregistered.
 The existing REST usage callback reads completed model-token settlements from
 `AccountingStore`. Raw runner frame observation waits for the transport exit
 before invoking terminal handlers; ordinary chat keeps its existing early

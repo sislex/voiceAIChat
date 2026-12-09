@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 16587695f
+checked: f36263b6
 title: External agent access through API tokens
 areas:
   - packages/shared/src/protocol.ts
@@ -48,7 +48,9 @@ provider-specific routing belong to the runner. A local capture using installed 
 confirmed: Claude sends `POST /v1/messages?beta=true` beneath its base URL,
 Bearer authorization, `anthropic-version` and `anthropic-beta`; Codex with a custom
 Responses provider sends `POST /responses` beneath its base URL with Bearer
-authorization. The probe used isolated configuration and a dummy credential,
+authorization. Consequently the Core-visible paths are
+`provider/anthropic/v1/messages?beta=true` and `provider/openai/responses`; Core
+forwards those suffixes rather than translating one provider contract into another. The probe used isolated configuration and a dummy credential,
 and deliberately returned HTTP 400 without reaching a provider.
 These settings match the [Claude gateway documentation](https://code.claude.com/docs/en/llm-gateway-connect)
 and [Codex configuration reference](https://developers.openai.com/codex/config-reference/).
