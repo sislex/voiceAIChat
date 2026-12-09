@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 4d32aecad
+checked: 63ad2cbe2
 title: "Make: браузер ассистента"
 aliases:
   - headed-windows-on-the-users-machine

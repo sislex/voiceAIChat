@@ -5,6 +5,7 @@ import type { LlmBillingSession } from '@voicechat/shared'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 export interface AccountingJob {
+  providerProxy?: boolean
   modelApi?: boolean
   modelApiRunId?: string
   createdAt?: number

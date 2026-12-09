@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: e3bccd0c1
+checked: 63ad2cbe2
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -58,6 +58,15 @@ areas:
   - apps/server/src/routes/admin.ts
   - packages/shared/src/kb.ts
 ---
+
+## Raw model provider proxy
+
+The Core Compose service passes `VC_MODEL_API_PROVIDER_PROXY` (default false),
+`VC_MODEL_API_PROVIDER_CONCURRENCY` (default 8), and `VC_LLM_RUNNER_URL`
+(default `http://runner-work:8790`). It uses `VC_LLM_RUNNER_TOKEN` for private
+runner authentication and requires the runner's `capabilities.providerProxy`.
+Enabling the flag alone does not add that capability to an older runner.
+See [the provider transport and billing contract](llm.md#api-моделей).
 
 ## Release owner image verification
 

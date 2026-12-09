@@ -1,9 +1,9 @@
 ---
+updated: 2026-12-09
+checked: 63ad2cbe2
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
-updated: 2026-12-09
-checked: 4d32aecad
 areas:
   - apps/server/src/llm
   - apps/server/src/config.ts
@@ -83,6 +83,16 @@ reported to the caller. This retry applies to a refused run, not to an already
 executing model turn or system-prompt capability negotiation.
 
 ## Public Core adapter
+
+The raw provider adapter is separate from `/run`: when
+`VC_MODEL_API_PROVIDER_PROXY=true`, `routes/modelProvider.ts` streams
+`provider/anthropic/*` and `provider/openai/*` to `VC_LLM_RUNNER_URL` using
+`VC_LLM_RUNNER_TOKEN`. It requires runner `capabilities.providerProxy`, uses a
+separate per-token concurrency default of 8, and bills observed JSON/SSE usage
+through Core's outbox. It does not expose private runner administration or receipts.
+Tool transit liveness is probed every 20 seconds; two silent periods drop the
+socket. A pre-dispatch 409 `tool_transit_unavailable` can trigger one retry after
+an acknowledgement of the replacement connection (up to eight seconds).
 
 A second Core can use another Core's `/api/model-runner` URL with a user API
 token through the existing RemoteLlmClient. The public adapter preserves raw

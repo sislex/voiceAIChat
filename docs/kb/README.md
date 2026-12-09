@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1696. Последние:
+Всего записей: 1698. Последние:
 
 - [2026-12-09-mac-tooling-parallel-reconciliation.md](log/2026-12-09-mac-tooling-parallel-reconciliation.md) — tooling-parallel-reconciliation
 - [2026-12-09-mac-tooling-parallel-merge-verification.md](log/2026-12-09-mac-tooling-parallel-merge-verification.md) — tooling-parallel-merge-verification
 - [2026-12-09-mac-sisl-917-gate-reconciliation.md](log/2026-12-09-mac-sisl-917-gate-reconciliation.md) — sisl-917-gate-reconciliation
 - [2026-12-09-mac-server-test-critical-path.md](log/2026-12-09-mac-server-test-critical-path.md) — server-test-critical-path
 - [2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md](log/2026-12-09-mac-release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6.md) — release-train-039a0279-9c99-4acb-bb1e-6f38d41a9db6
+- [2026-12-09-mac-provider-proxy-kb-reconciliation.md](log/2026-12-09-mac-provider-proxy-kb-reconciliation.md) — provider-proxy-kb-reconciliation
+- [2026-12-09-mac-provider-proxy-gap-reconciliation.md](log/2026-12-09-mac-provider-proxy-gap-reconciliation.md) — provider-proxy-gap-reconciliation
 - [2026-12-09-mac-protected-fixture-kb-repair.md](log/2026-12-09-mac-protected-fixture-kb-repair.md) — protected-fixture-kb-repair
-- [2026-12-09-mac-model-login.md](log/2026-12-09-mac-model-login.md) — model-login
+- [2026-12-09-mac-model-provider-proxy.md](log/2026-12-09-mac-model-provider-proxy.md) — model-provider-proxy
 - [2026-12-09-alexeys-macbook-air-2-tooling-chain-parallel.md](log/2026-12-09-alexeys-macbook-air-2-tooling-chain-parallel.md) — tooling-chain-parallel
-- [2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md](log/2026-12-09-alexeys-macbook-air-2-thin-client-one-command.md) — thin-client-one-command
-- [2026-12-09-alexeys-macbook-air-2-storage-on-m6.md](log/2026-12-09-alexeys-macbook-air-2-storage-on-m6.md) — storage-on-m6
 
 ## Исторические планы
 

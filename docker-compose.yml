@@ -145,6 +145,7 @@ services:
       VC_RELEASED_AT: ${VC_RELEASED_AT:-}
       VC_RELEASE_COMMIT: ${VC_RELEASE_COMMIT:-}
       VC_RELEASE_TASK: ${VC_RELEASE_TASK:-}
+      VC_LLM_RUNNER_URL: ${VC_LLM_RUNNER_URL:-http://runner-work:8790}
       VC_LLM_RUNNER_CLAUDE_URL: ${VC_LLM_RUNNER_CLAUDE_URL:-http://runner-work:8790}
       VC_LLM_RUNNER_CODEX_URL: ${VC_LLM_RUNNER_CODEX_URL:-http://runner-work:8790}
       VC_LLM_RUNNER_TOKEN: ${VC_LLM_RUNNER_TOKEN:-voicechat-runner-local-token}
@@ -169,6 +170,8 @@ services:
       # Tool transit for applications that reach models through this Core's model API: the
       # application keeps its own MCP tools, Core only relays the calls. Off unless set to true.
       VC_MODEL_API_TOOL_TRANSIT: ${VC_MODEL_API_TOOL_TRANSIT:-false}
+      VC_MODEL_API_PROVIDER_PROXY: ${VC_MODEL_API_PROVIDER_PROXY:-false}
+      VC_MODEL_API_PROVIDER_CONCURRENCY: ${VC_MODEL_API_PROVIDER_CONCURRENCY:-8}
       # Адрес сервера для изолированного Chromium: по нему он открывает прокси
       # превью в браузерных проверках задач. Должен совпадать с
       # VC_BROWSER_PREVIEW_ORIGIN у browser-runner — иначе SSRF-гейт раннера
