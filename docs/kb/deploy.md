@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 814759499
+checked: 2a85c459e
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -203,6 +203,35 @@ default 3 GiB, so file data cannot consume the release headroom of the host). Co
 `VC_FILE_STORAGE_MODE=remote` and gets `storage=<https://host:8799>` in `VC_APPLICATIONS`; the browser
 opens the service on Caddy port 8799 and the blob node is reachable on 8795 (`tls internal`, same local CA as the stand ports; the node answers 401 without its bearer token), so Core installations on other hosts such as the dev stands can use this storage with `VC_FILE_STORAGE_NODES` pointing at `https://host:8795` (node id `node-1`) and the node and core-service tokens of `/etc/voicechat/storage/`. The overlay is
 inert until provisioned: its secrets and paths use `${VAR:?}`.
+
+### Production storage runs on m6 (2026-12-09)
+
+Owner decision: the file storage of production runs on the `m6` Mac, like the speech runners. On m6
+(natively, no Docker): clone `~/.sislexa/dev/storage` at the release pinned by `VC_STORAGE_IMAGE`,
+`~/.sislexa/share/storage/run-storage.sh service|node|core-forward`, launchd services
+`com.sislexa.storage-service` (127.0.0.1:28799), `com.sislexa.storage-node` (127.0.0.1:28795, blobs in
+`~/.sislexa/share/storage/blobs`, capacity 50 GB) and `com.sislexa.storage-core-forward`; settings in
+`~/.sislexa/config/storage.env`, tokens and the Caddy root certificate in `~/.sislexa/config/storage/`.
+Metadata is SQLite (`~/.sislexa/share/storage/db/storage.sqlite`); the Postgres and SQLite schemas
+have the same columns, so the move copied each table as JSON (`import.mjs` beside the launcher).
+
+Network: production reaches m6 over Tailscale (`100.109.148.61`). tailscaled on m6 runs in userspace
+mode, so a process there cannot open tailnet addresses; `core-forward` listens on `127.0.0.1:28787`
+and carries each connection to Core's own port on the production host with `tailscale nc`
+(`STORAGE_CORE_URL` — the public origin refuses `/internal/*`). Identity is reached at the public
+`:8443` origin with the Caddy root certificate.
+
+On production `/etc/voicechat/storage-external.yml` (last in `COMPOSE_FILE`) points Core
+(`VC_FILE_STORAGE_URL`, `VC_FILE_STORAGE_NODES`) and Caddy (`VC_CADDY_STORAGE_UPSTREAM`,
+`VC_CADDY_STORAGE_NODE_UPSTREAM`) at m6; the browser origin `:8799` is unchanged. The local `storage`
+and `storage-node` containers were stopped with their data intact (database `storage`, volume
+`vc-storage-blobs`, state of 2026-12-09); a deployment starts them again and they stay unused.
+Recreating `voicechat` and `caddy` by hand needs `VC_RELEASE_VERSION` and `VC_RELEASE_COMMIT` of the
+running release in the environment (`docker compose up -d --no-build --no-deps voicechat caddy`):
+the deployment supplies them and `production.env` does not. Rollback: restore
+`production.env.bak-storage-m6-20261209`, start both containers and recreate `voicechat` and `caddy`;
+files written after the move exist only on m6. Known gaps: m6 has no ImageMagick (thumbnails answer
+415 and clients show the original), and storage is unavailable while m6 is off.
 
 The published `ghcr.io/sislex/storage` image is arm64-only; an amd64 host builds its own with
 `scripts/prod/storage-image-build.sh` (clones sislex/storage with `VC_GITHUB_TOKEN`, builds the pinned commit,
