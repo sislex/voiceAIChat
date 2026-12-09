@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
 updated: 2026-12-09
-checked: 4f37c559a
+checked: 6b63e9c3
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -102,8 +102,12 @@ parameters do not expand the allowed operation.
 
 Consumer `RemoteSttClient` model delete/download and `RemoteTtsClient.deleteVoice`
 reject a 403 as an ordinary operation error; subsequent health, listing and
-speech operations remain available. Proxy integration tests exercise these real
-clients against a fake runner and assert that denied requests never reach it.
+speech operations remain available. When an STT model download is started through
+`ModelDownloadManager`, that rejection changes the manager state to `error` and
+emits `stt.downloadError` with the client error message, without emitting
+`stt.downloadDone`. Proxy integration tests exercise these real clients and the
+download manager against a fake runner and assert that denied requests never
+reach it.
 
 The default limits per token
 (shared across both kinds) are eight concurrent connections and 120 requests
