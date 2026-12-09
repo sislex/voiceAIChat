@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 3e0da8a6f
+checked: b2b8fca33
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -31,8 +31,10 @@ repository root: `apps/server` suites `src/mcp/runProcesses.test.ts` and
 kinds at the same time and prints one line per kind with its time and exit code; a failing kind
 prints its full output. `apps/server/vitest.config.ts` excludes the listed server suites unless
 `VC_EXTRA_TESTS=1`; the script suites are simply absent from `test:tooling` and `test:tooling:dev`.
-A change still runs the extra suite it touches: `test:files` and the quick gate's related runs set
-`VC_EXTRA_TESTS=1`, and `relatedTooling` selects a script suite when its script changes.
+No full gate (`gate`, `gate:all`, `gate:app`, `gate:release`) ever runs an extra suite:
+`relatedToolingTests` drops the group even when the script it covers changed. Only the quick gate
+(`gate:quick`, `test:files`) still runs the extra suite a change touches: its file and related runs
+set `VC_EXTRA_TESTS=1`, and its `relatedTooling` selects a script suite when its script changes.
 `test:coverage` sets the variable too, so the coverage ratchet keeps counting these suites. To move
 a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling` chain for a script
 suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
