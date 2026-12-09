@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: bfedf6512
+updated: 2026-12-09
+checked: 814759499
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -38,7 +38,10 @@ artifact pins. The Release Center manager runs in Kanban; release updates arrive
 through `KanbanService.board.subscribeReleases`. See
 [release gate selection](release-gate-plan.md) for the current Core planner.
 Development plans separate Kanban stand browser suites into `releaseE2eFiles`
-and use development tooling plus related changed-script tests. Release plans
+and use `test:tooling:dev -- --extra <related files>` when additional
+changed-script suites are selected. Development and complete release tooling
+both use `scripts/tooling-tests.mjs` to run independent parts concurrently,
+with separate temporary homes and reports. Release plans
 include those suites and complete tooling; `gate:release:full` passes
 `--release` to `gate:all`.
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 3e0da8a6f
+checked: ddc65cf25
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -31,8 +31,10 @@ repository root: `apps/server` suites `src/mcp/runProcesses.test.ts` and
 kinds at the same time and prints one line per kind with its time and exit code; a failing kind
 prints its full output. `apps/server/vitest.config.ts` excludes the listed server suites unless
 `VC_EXTRA_TESTS=1`; the script suites are simply absent from `test:tooling` and `test:tooling:dev`.
-A change still runs the extra suite it touches: `test:files` and the quick gate's related runs set
-`VC_EXTRA_TESTS=1`, and `relatedTooling` selects a script suite when its script changes.
+No full gate (`gate`, `gate:all`, `gate:app`, `gate:release`) ever runs an extra suite:
+`relatedToolingTests` drops the group even when the script it covers changed. Only the quick gate
+(`gate:quick`, `test:files`) still runs the extra suite a change touches: its file and related runs
+set `VC_EXTRA_TESTS=1`, and its `relatedTooling` selects a script suite when its script changes.
 `test:coverage` sets the variable too, so the coverage ratchet keeps counting these suites. To move
 a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling` chain for a script
 suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
@@ -886,6 +888,34 @@ promotion and merges) and the release regression (`gate:release`) differ in two 
   The narrowed application plan (`plan.tooling`) does the same:
   `test:tooling:dev` plus related suites, complete `test:tooling` under `plan.release`.
 
+Both inventories remain in `package.json` as a quoted chain passed to
+`scripts/tooling-tests.mjs`. It splits independent top-level parts and starts
+all of them together, then waits for all results (a failure does not cancel
+siblings). The first TS Node group is distributed across three pools with
+`--test-concurrency=4`. The environment Python suite is partitioned into four
+processes using `TOOLING_TEST_SHARD=index/4`; its loader and the runner regression
+verify that the partitions cover every original case exactly once. Other Python
+parts, KB tools, the second Node group and release A07 run alongside those pools.
+
+Related suites enter the same runner through `--extra`, deduplicated against
+the inventory. Each part gets a private temporary `HOME`/`SISLEXA_HOME` outside
+the checkout, with `DELIVERY_ATTEMPT_ROOT` and `NODE_TEST_CONTEXT` cleared.
+Node reports use distinct paths in a unique `artifacts/gate-timings/tooling-*`
+directory; cleanup follows collection of every result. Python failures record
+the invoked Python test file. `[tooling:timing]` identifies each part and
+`[tooling:file]` reports Node file durations. Direct failure output includes the
+failed part names and `GATE-FAILED-TESTS`; parent gates consume the aggregate report.
+
+The initial m6 profile on 2026-12-09 found `dev-stand-local.test.mjs` at 51.7 s,
+`browser-ui-release.test.mjs` at 32.1 s, `release-train-run.test.mjs` at 22.3 s
+and `application-build.test.mjs` at 10.4 s. Independent local-stand and UI-delivery
+scenarios now run with concurrency three; controlled deployment scenarios in
+`affected-check.test.mjs` do likewise, with the SIGKILL observation kept serial.
+For the package-script-only diff, `gate:quick -- --base 7b170cf64` measured
+19.13 s total / 18.80 s tooling; `gate:fast` measured 19.22 s / 18.96 s.
+A broader gate measured 29.96 s tooling and 61.31 s total, with server tests
+at 49.09 s. These are measurements of those scopes, not a bound for loaded hosts.
+
 ## Матрица проверок
 
 | Область | Typecheck | Tests | Дополнительно |
@@ -1689,8 +1719,9 @@ Workspace output is buffered and printed in manifest order, all failing workspac
 and `[gate:timing] tests/<workspace>` records individual durations.
 Full-gate test runners write isolated `GATE_TEST_REPORT` JSON files (node:test
 file lists for tooling, Vitest JSON for workspaces and browser batches). Tooling
-keeps the manifest command chain and gives each node:test invocation its own
-report, including prefixed package tests. Reports are collected before temporary
+keeps the manifest suite inventory while executing its independent parts
+concurrently, and gives each node:test invocation its own report, including
+prefixed package tests. Reports are collected before temporary
 files are removed; failed repository-relative paths are deduplicated across
 completed tasks. On failure, the last two lines are exactly
 `GATE-FAILED-STAGE: <stage>` followed by `GATE-FAILED-TESTS: <json array>`.
@@ -1699,7 +1730,8 @@ functional browser tests, or the other full-gate stage name. Non-test failures
 (for example, typecheck), missing reports and incomplete reports produce an
 empty file list when no failed files were identified. Success adds no markers.
 The ordinary
-`npm run test` command remains sequential for local use. Errors and signals stop every stage; timing artifacts live
+`npm run test` command still runs tooling before workspace tests; parts within
+tooling are parallel. Errors and signals stop every stage; timing artifacts live
 in `artifacts/gate-timings/`. Functional Core browser suites use at most two workers;
 resource timing and native Electron input remain serial. Successful full Core
 fallbacks suppress duplicate functional suites, but never suppress explicitly

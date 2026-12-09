@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { extraTestFiles, extraTestRuns, extraTests, main } from './extra-tests.mjs'
+import { fullGateStages, relatedToolingTests } from './full-gate.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -43,4 +44,14 @@ test('the group runs its server and script suites together and fails when either
   assert.ok(lines.includes('why it failed'))
   rmSync(join(repository, 'scripts/b.test.mjs'))
   await assert.rejects(main(repository, async () => assert.fail('must not run')), /missing file/)
+})
+
+test('a full gate never selects an extra suite, even when the script it covers changed', () => {
+  const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).scripts
+  const changed = ['scripts/dev-stand-local.mjs', 'scripts/dev-stand-local.test.mjs', 'scripts/browser-ui-release.mjs', 'scripts/browser-ui-release.test.mjs']
+  const selected = relatedToolingTests(root, changed, scripts['test:tooling:dev'])
+  for (const file of extraTestFiles()) assert.ok(!selected.includes(file), file)
+  // No stage of the full gate calls the extra command either.
+  for (const release of [false, true]) assert.ok(!JSON.stringify(fullGateStages(release)).includes('test:extra'))
+  for (const name of ['gate', 'gate:all', 'gate:release', 'gate:quick', 'gate:task', 'test', 'test:tooling', 'test:tooling:dev']) assert.ok(!(scripts[name] ?? '').includes('test:extra'), name)
 })

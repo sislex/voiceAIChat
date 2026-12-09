@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isTest, relatedTooling, repositoryFile } from './test-files.mjs'
@@ -14,7 +14,13 @@ export const RELEASE_TOOLING_SCRIPT = 'test:tooling'
 /** Tooling suites owned by changed scripts; only changes under scripts/ select them. */
 export function relatedToolingTests(root, changed, developmentScript) {
   const listed = new Set(developmentScript.match(/scripts\/[\w./-]+\.test\.mjs/g) ?? [])
-  return relatedTooling(changed.filter(file => file.startsWith('scripts/')), root).filter(file => !listed.has(file)).sort()
+  // The extra group (extra-tests.json) never joins a full gate, even when its own script changed.
+  let extra = new Set()
+  if (existsSync(resolve(root, 'extra-tests.json'))) {
+    const groups = JSON.parse(readFileSync(resolve(root, 'extra-tests.json'), 'utf8'))
+    extra = new Set([...(groups.server ?? []).map(file => `apps/server/${file}`), ...(groups.tooling ?? [])])
+  }
+  return relatedTooling(changed.filter(file => file.startsWith('scripts/')), root).filter(file => !listed.has(file) && !extra.has(file)).sort()
 }
 
 /** Files changed since the development base; null when the diff cannot be proven. */
@@ -43,22 +49,28 @@ export function parallelChain(parts) {
 
 export function toolingCommand(root, report, name = RELEASE_TOOLING_SCRIPT, extra = []) {
   const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
+  if (manifest.scripts[name].startsWith('node scripts/tooling-tests.mjs '))
+    return `GATE_TEST_REPORT=${shellQuote(report)} GATE_REPOSITORY_ROOT=${shellQuote(root)} ${manifest.scripts[name]}${extra.length ? ` --extra ${extra.map(shellQuote).join(' ')}` : ''}`
   const chain = manifest.scripts[name] + (extra.length ? ` && node --import tsx --test ${extra.map(shellQuote).join(' ')}` : '')
-  let index = 0
-  // The manifest chain has no nested `&&`: split it first, then expand each part on its own.
-  return parallelChain(chain.split(' && ').map((part) => {
-    let script = part.replace(/npm test --prefix ([\w./-]+)/g, (_match, path) => {
-      const child = JSON.parse(readFileSync(resolve(root, path, 'package.json'), 'utf8'))
-      return `(cd ${shellQuote(path)} && ${child.scripts.test})`
-    })
-    // The tooling chain also delegates node tests through named scripts (gate:a07).
-    script = script.replace(/npm run ([\w:-]+)/g, (match, name) => {
-      const command = manifest.scripts[name]
-      return command?.startsWith('node ') && /\s--test\s/.test(command) ? `(${command})` : match
-    })
-    return script.replace(/\bnode\s+([^&;]*?--test)(?=\s)/g, (_match, args) =>
-      `GATE_TEST_REPORT=${shellQuote(`${report}.${index++}.json`)} node ${args} --test-reporter ${shellQuote(resolve(root, 'scripts/test-failure-reporter.mjs'))}`)
-  }))
+  const counter = { value: 0 }
+  return parallelChain(chain.split(' && ').map(part => instrumentToolingCommand(root, report, part, counter)))
+}
+
+/** Instrument one tooling part, including delegated npm Node test commands. */
+export function instrumentToolingCommand(root, report, chain, counter = { value: 0 }) {
+  const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
+  let script = chain.replace(/npm test --prefix ([\w./-]+)/g, (_match, path) => {
+    const child = JSON.parse(readFileSync(resolve(root, path, 'package.json'), 'utf8'))
+    return `(cd ${shellQuote(path)} && ${child.scripts.test})`
+  })
+  // The tooling chain also delegates node tests through named scripts (gate:a07).
+  script = script.replace(/npm run ([\w:-]+)/g, (match, name) => {
+    const command = manifest.scripts[name]
+    return command?.startsWith('node ') && /\s--test\s/.test(command) ? `(${command})` : match
+  })
+  return script.replace(/\bnode\s+([^&;]*?--test(?: --test-concurrency=\d+)?)(?=\s)/g, (_match, args) =>
+    `GATE_TEST_REPORT=${shellQuote(`${report}.${counter.value++}.json`)} node ${args} --test-reporter ${shellQuote(resolve(root, 'scripts/test-failure-reporter.mjs'))}`)
+
 }
 
 export function collectTestReports(directory, repository) {
@@ -71,7 +83,7 @@ export function collectTestReports(directory, repository) {
       for (const file of files) {
         try {
           const normalized = repositoryFile(file, repository)
-          if (isTest(normalized)) failed.add(normalized)
+          if (isTest(normalized) || /^scripts\/prod\/(?:test_[\w]+|[\w]+_test)\.py$/.test(normalized)) failed.add(normalized)
         } catch { /* Ignore paths outside the repository. */ }
       }
     } catch { /* An unreadable report cannot identify failed files. */ }

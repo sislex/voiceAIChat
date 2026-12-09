@@ -415,12 +415,10 @@ export function applicationPlanCommands(plan) {
   if (plan.full) add('npm', ['run', 'gate:all', ...(plan.release ? ['--', '--release'] : [])])
   const releaseTooling = plan.tooling && !plan.full && plan.release
   if (plan.tooling && !plan.full) {
-    add('npm', ['run', plan.release ? RELEASE_TOOLING_SCRIPT : DEVELOPMENT_TOOLING_SCRIPT])
-    if (!plan.release) {
-      const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
-      const related = relatedToolingTests(root, [...(plan.toolingFiles ?? []), ...(plan.rootScriptPaths ?? [])], manifest.scripts[DEVELOPMENT_TOOLING_SCRIPT])
-      if (related.length) add(process.execPath, ['--import', 'tsx', '--test', ...related])
-    }
+    const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
+    const related = plan.release ? [] : relatedToolingTests(root, [...(plan.toolingFiles ?? []), ...(plan.rootScriptPaths ?? [])], manifest.scripts[DEVELOPMENT_TOOLING_SCRIPT])
+    add('npm', ['run', plan.release ? RELEASE_TOOLING_SCRIPT : DEVELOPMENT_TOOLING_SCRIPT,
+      ...(related.length ? ['--', '--extra', ...related] : [])])
   }
   // Pin integrity: archive bytes, provenance, lock entries and the Desktop renderer.
   if (plan.pinChecks && !plan.full && !releaseTooling) add(process.execPath, ['--import', 'tsx', '--test', ...OWNER_PIN_TESTS])
