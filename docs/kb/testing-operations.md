@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-09
-checked: 4203cdd0a
+checked: b8de41dd2
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
