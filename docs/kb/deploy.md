@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: f07a6bd7
+updated: 2026-12-10
+checked: 2d506d982
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4410,3 +4410,10 @@ internal Sislexa knowledge base is neither listed nor injected for public users.
 <!-- release-train:ac0da3dc-5865-483a-912b-14025d23e3ef -->
 
 <!-- release-train:67943991-c3ff-44e9-a73a-c5aef6d76234 -->
+
+**Speech in the minimal build.** Off by default (`VC_*_RUNNER_URL` empty, tariff `standard` grants only
+`chat.use`). `scripts/public-build.mjs` turns a kind on when the state `.env` holds both
+`PUBLIC_STT_RUNNER_URL`/`PUBLIC_STT_RUNNER_TOKEN` or `PUBLIC_TTS_RUNNER_URL`/`PUBLIC_TTS_RUNNER_TOKEN`:
+`speechEnvironment` passes them to Core (dev mode and `deploy/public/docker-compose.yml`) and `configureSql`
+adds `voice.stt` / `voice.tts` to the tariff. Without the tariff capability the UI reports the feature as
+denied by the tariff even with a healthy runner. Details: `deploy/public/README.md` «Speech (optional)».

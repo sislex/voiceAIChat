@@ -111,6 +111,23 @@ To update dev, start it again (it pulls `origin/dev` itself); to update Docker, 
   are `SISLEXA_MODEL_API_TOKEN(_FILE)`, `SISLEXA_MODEL_API_URL` and `SISLEXA_MODEL_API_CA`; without a
   token minimal refuses to start. Direct `public:dev`/`public:docker` still support ordinary runners.
 
+## Speech (optional)
+
+Voice input and read-aloud are off by default. To turn a kind on, add its runner and token to the
+state `.env` (`.public/dev/.env` or the Docker state directory) and start the build again:
+
+```
+PUBLIC_STT_RUNNER_URL=http://127.0.0.1:28791
+PUBLIC_STT_RUNNER_TOKEN=…
+PUBLIC_TTS_RUNNER_URL=http://127.0.0.1:28792
+PUBLIC_TTS_RUNNER_TOKEN=…
+```
+
+A kind with both values gets `VC_*_RUNNER_URL`/`VC_*_RUNNER_TOKEN` in Core and its `voice.stt` /
+`voice.tts` capability in the `standard` tariff; a URL without its token leaves the kind off. The
+runners are the `sislex/voice` services (the ones production uses); from a Docker build the address
+must be reachable from the Core container.
+
 ## Services
 
 | Service | Source | Notes |

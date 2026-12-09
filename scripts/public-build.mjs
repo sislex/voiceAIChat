@@ -38,6 +38,22 @@ export const DEFAULTS = {
 export const DEV_PORTS = { core: 29787, ui: 29273, identity: 29798, billing: 29800, storage: 29899, node: 29895 }
 const SIGNUP_ROLE = 'developer'
 const TARIFF_CAPABILITIES = ['chat.use']
+/**
+ * Speech is optional: a kind is on when the state `.env` names its runner and token
+ * (`PUBLIC_STT_RUNNER_URL`/`PUBLIC_STT_RUNNER_TOKEN`, `PUBLIC_TTS_RUNNER_URL`/`PUBLIC_TTS_RUNNER_TOKEN`).
+ */
+export const speechSettings = (env = {}) => ({
+  stt: Boolean(env.PUBLIC_STT_RUNNER_URL?.trim() && env.PUBLIC_STT_RUNNER_TOKEN?.trim()),
+  tts: Boolean(env.PUBLIC_TTS_RUNNER_URL?.trim() && env.PUBLIC_TTS_RUNNER_TOKEN?.trim())
+})
+/** Core environment of the speech runners; an unconfigured kind stays explicitly empty. */
+export const speechEnvironment = (env = {}) => {
+  const on = speechSettings(env)
+  return {
+    VC_STT_RUNNER_URL: on.stt ? env.PUBLIC_STT_RUNNER_URL.trim() : '', VC_STT_RUNNER_TOKEN: on.stt ? env.PUBLIC_STT_RUNNER_TOKEN.trim() : '',
+    VC_TTS_RUNNER_URL: on.tts ? env.PUBLIC_TTS_RUNNER_URL.trim() : '', VC_TTS_RUNNER_TOKEN: on.tts ? env.PUBLIC_TTS_RUNNER_TOKEN.trim() : ''
+  }
+}
 
 const secret = () => randomBytes(32).toString('base64url')
 const writePrivate = (file, value) => { writeFileSync(file, value, { mode: 0o600, flag: 'wx' }); chmodSync(file, 0o600) }
@@ -381,11 +397,16 @@ function prepareFromDev(state, opts) {
 }
 
 /** Settings Identity reads from Core's app_config and the tariff every personal tenant gets. */
-export const CONFIGURE_SQL = [
-  `INSERT INTO app_config(key, value) VALUES ('signup.enabled', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-  `INSERT INTO app_config(key, value) VALUES ('signup.role', '${SIGNUP_ROLE}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-  `UPDATE tariff_plans SET capabilities = '${JSON.stringify(TARIFF_CAPABILITIES)}' WHERE id = 'standard'`
-]
+export const configureSql = (env = {}) => {
+  const speech = speechSettings(env)
+  const capabilities = [...TARIFF_CAPABILITIES, ...(speech.stt ? ['voice.stt'] : []), ...(speech.tts ? ['voice.tts'] : [])]
+  return [
+    `INSERT INTO app_config(key, value) VALUES ('signup.enabled', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    `INSERT INTO app_config(key, value) VALUES ('signup.role', '${SIGNUP_ROLE}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    `UPDATE tariff_plans SET capabilities = '${JSON.stringify(capabilities)}' WHERE id = 'standard'`
+  ]
+}
+export const CONFIGURE_SQL = configureSql()
 
 async function waitHealthy(url, attempts = 90) {
   for (let i = 0; i < attempts; i++) {
@@ -415,7 +436,7 @@ async function docker(opts) {
     if (ready.stdout?.trim() === '2') break
     await new Promise(r => setTimeout(r, 2000))
   }
-  for (const sql of CONFIGURE_SQL) {
+  for (const sql of configureSql(env)) {
     if (compose(state, project, ['exec', '-T', 'postgres', 'psql', '-U', 'sislexa', '-d', 'sislexa', '-qc', sql]).status !== 0) throw Error('Configuration failed')
   }
   if (opts['test-users']) {
@@ -642,7 +663,7 @@ async function startDev(opts, state, children, stop) {
       VC_APPLICATIONS: `chat,identity,storage=http://127.0.0.1:${p.storage}`, VC_APPLICATION_STORAGE_TOKEN: env.PUBLIC_STORAGE_APP_TOKEN,
       VC_CHAT_MODELS: env.PUBLIC_CHAT_MODELS, VC_CHAT_TEXT_ONLY: 'true', VC_CHAT_REQUIRE_BILLING: 'true', VC_KANBAN_MODE: 'off',
       VC_DEFAULT_ASSISTANT_MODE: 'chat', VC_KB_ROOT: join(repository, 'deploy/public/kb'),
-      VC_TTS_RUNNER_URL: '', VC_STT_RUNNER_URL: '', VC_FILE_STORAGE_MODE: 'remote', VC_FILE_STORAGE_URL: `http://127.0.0.1:${p.storage}`,
+      ...speechEnvironment(env), VC_FILE_STORAGE_MODE: 'remote', VC_FILE_STORAGE_URL: `http://127.0.0.1:${p.storage}`,
       VC_FILE_STORAGE_SERVICE_TOKEN_FILE: join(storage, 'core-service.token'), VC_FILE_STORAGE_NODES: nodes,
       VC_FILE_STORAGE_DEFAULT_QUOTA_BYTES: env.PUBLIC_STORAGE_QUOTA_BYTES,
       VC_LLM_RUNNER_CLAUDE_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_CODEX_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_TOKEN: env.PUBLIC_RUNNER_TOKEN,
@@ -683,7 +704,7 @@ async function startDev(opts, state, children, stop) {
       try { await Promise.race([waitHealthy(health), exited]) } catch (error) { stop(); throw error }
     }
   }
-  configureDev(join(data, 'core'))
+  configureDev(join(data, 'core'), env)
   if (opts['test-users']) {
     const seeded = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', testUsersScript(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)], {
       cwd: dirs.identity, stdio: 'inherit', windowsHide: true,
@@ -694,7 +715,7 @@ async function startDev(opts, state, children, stop) {
 }
 
 /** Dev mode keeps Core and Identity on SQLite files in the state directory. */
-function configureDev(coreData) {
+function configureDev(coreData, env = {}) {
   const script = `
 const { DatabaseSync } = require('node:sqlite')
 const { readdirSync, existsSync } = require('node:fs')
@@ -709,7 +730,7 @@ for (const f of existsSync(identityDir) ? readdirSync(identityDir).filter(f => f
 }
 try { db.exec(sql[2]) } catch {}
 db.close()`
-  spawnSync(process.execPath, ['-e', script, JSON.stringify(CONFIGURE_SQL), coreData, join(coreData, '..', 'identity')], { stdio: 'inherit' })
+  spawnSync(process.execPath, ['-e', script, JSON.stringify(configureSql(env)), coreData, join(coreData, '..', 'identity')], { stdio: 'inherit' })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
