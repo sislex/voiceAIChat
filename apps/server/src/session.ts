@@ -293,6 +293,9 @@ export function createSession(deps: SessionDeps): WsHandlers {
           }
           break
         }
+        case 'claude.queue.control':
+          await deps.turns.queueControl(deps.user.name, msg)
+          break
         case 'claude.queue.edit':
           await deps.turns.editQueued(deps.user.name, msg.conversationId, msg.id, msg.text, msg.segments)
           break

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   appendQuestionsHint,
+  ensurePlanConfirmation,
+  ensureUserInputForm,
   formatAnswers,
   formatQuestionsBlock,
   parseQuestions,
@@ -117,4 +119,36 @@ describe('formatQuestionsBlock', () => {
     expect(parsed?.questions).toEqual(questions)
     expect(parsed?.body).toBe('Нужны уточнения.')
   })
+})
+
+describe('ensurePlanConfirmation', () => {
+  it('repairs the prose-only approval shown by the chat without dropping its plan', () => {
+    const text = 'План: исправить очередь.\n\nПодтверждаешь план исправления индикации ответа и очереди? (Да, реализуй / Нужно скорректировать план)'
+    const parsed = parseQuestions(ensurePlanConfirmation(text))
+    expect(parsed?.body).toBe('План: исправить очередь.')
+    expect(parsed?.questions[0]).toEqual({
+      q: 'Подтверждаешь план исправления индикации ответа и очереди?',
+      options: ['Да, реализовать план', 'Нужно скорректировать план', 'Пока не реализовывать']
+    })
+  })
+  it('preserves valid forms and does not turn examples or statements into questions', () => {
+    const form = formatQuestionsBlock([{ q: 'Реализовать план?', options: ['Да', 'Нет'] }])
+    expect(ensurePlanConfirmation(form)).toBe(form)
+    for (const text of ['План реализован.', 'Почему небо голубое?', '```text\nРеализовать план?\n```']) {
+      expect(ensurePlanConfirmation(text)).toBe(text)
+    }
+  })
+})
+
+it('turns an explicit clarification request into a form with free-text support', () => {
+  const parsed = parseQuestions(ensureUserInputForm('Нужны подробности.\n\nОпишите, пожалуйста, что на изображении.'))
+  expect(parsed?.body).toBe('Нужны подробности.')
+  expect(parsed?.questions[0].q).toBe('Опишите, пожалуйста, что на изображении.')
+  expect(parsed?.questions[0].options).toHaveLength(2)
+  expect(ensureUserInputForm('Почему небо голубое?')).toBe('Почему небо голубое?')
+})
+
+it('preserves the numbered alternatives from a prose-only choice request', () => {
+  const result = parseQuestions(ensureUserInputForm('Выберите вариант: (1 / 2)'))
+  expect(result?.questions).toEqual([{ q: 'Выберите вариант:', options: ['1', '2'] }])
 })

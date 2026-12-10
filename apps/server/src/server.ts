@@ -2407,7 +2407,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
               if (message.t === 'claude.send' && (message.attachments?.length || message.assistantContext || message.execTarget)) throw new DelegationDenied()
               const scope = ['claude.send', 'claude.queue.now'].includes(message.t) ? 'execute' : 'write'
               await delegation!.authorize(delegated, scope, message.conversationId)
-              const ids = 'ids' in message ? message.ids : 'id' in message ? [message.id] : []
+              const ids = message.t === 'claude.queue.reorder' ? message.ids
+                : message.t === 'claude.queue.edit' || message.t === 'claude.queue.delete' || message.t === 'claude.queue.now'
+                  ? [message.id] : []
               for (const id of ids) {
                 const payload = await db.chat.queuedTurnPayload(user.name, message.conversationId, id)
                 if (!payload?.delegation || payload.delegation.applicationId !== delegated.applicationId
