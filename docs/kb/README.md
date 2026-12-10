@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-09 | ⚠ 4 коммит(ов) в areas после проверенного SHA: e9f2266be chore(deps): pin verified Core UI 1.5.77 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-09 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 8e51c56f0 Merge preserved local development tools into dev … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e9f2266be chore(deps): pin verified Core UI 1.5.77 |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 8e51c56f0 Merge preserved local development tools into dev … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-09 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 471a8ee9c Merge Make chat queue changes for release … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ⚠ 6 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 2 коммит(ов) в areas после проверенного SHA: e9f2266be chore(deps): pin verified Core UI 1.5.77 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 8e51c56f0 Merge preserved local development tools into dev … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-09 | ⚠ 6 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
