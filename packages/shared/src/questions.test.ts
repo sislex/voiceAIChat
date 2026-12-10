@@ -128,7 +128,7 @@ describe('ensurePlanConfirmation', () => {
     expect(parsed?.body).toBe('План: исправить очередь.')
     expect(parsed?.questions[0]).toEqual({
       q: 'Подтверждаешь план исправления индикации ответа и очереди?',
-      options: ['Да, реализовать план', 'Нужно скорректировать план', 'Пока не реализовывать'], multi: false
+      options: ['Да, реализовать план', 'Нужно скорректировать план', 'Пока не реализовывать']
     })
   })
   it('preserves valid forms and does not turn examples or statements into questions', () => {
@@ -150,5 +150,5 @@ it('turns an explicit clarification request into a form with free-text support',
 
 it('preserves the numbered alternatives from a prose-only choice request', () => {
   const result = parseQuestions(ensureUserInputForm('Выберите вариант: (1 / 2)'))
-  expect(result?.questions).toEqual([{ q: 'Выберите вариант:', options: ['1', '2'], multi: false }])
+  expect(result?.questions).toEqual([{ q: 'Выберите вариант:', options: ['1', '2'] }])
 })

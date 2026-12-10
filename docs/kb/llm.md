@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: dbb54f44b
+updated: 2026-12-10
+checked: 471a8ee9c
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1021,6 +1021,16 @@ after completion. A repeated question pauses FIFO again. Questions-form submissi
 in Core UI explicitly selects its own acknowledged queue item once.
 No database schema migration or public protocol change is required.
 Regression cases are in `turns.test.ts`, VoiceBar DOM tests and chat-store integration tests.
+
+Delegated WebSocket admission selects queue IDs by command type: reorder supplies
+`ids`, while edit, delete and Send now supply one required `id`. The optional ID
+on `claude.queue.control` is not treated as an item identifier by this check;
+that command remains outside the delegated WebSocket allowlist.
+
+Queue preferences are stored in the chat-owned `conversation_queue_preferences`
+table and are excluded from environment snapshots alongside turn-control and
+queued-turn data. PostgreSQL conversion emits its conversation foreign key
+separately from the table definition.
 
 `QUESTIONS_HINT` requires structured plan approval and clarification requests.
 `ensureUserInputForm` also repairs explicit terminal prose requests (including
