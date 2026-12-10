@@ -5,8 +5,8 @@
       "package": "@sislexa/make",
       "workspace": "apps/make",
       "repository": "https://github.com/sislex/make",
-      "version": "1.8.41",
-      "commit": "da6d935973ac9c2386aeaabfd44222272cbcb631"
+      "version": "1.8.42",
+      "commit": "a81e3970e42d4c4492ed74e8e3291e285c1b88b8"
     },
     "playwright-reader": {
       "package": "@sislexa/playwright-reader",
@@ -33,15 +33,15 @@
       "package": "@sislexa/voice",
       "workspace": "apps/stt-runner",
       "repository": "https://github.com/sislex/voice",
-      "version": "1.1.2",
-      "commit": "ecf2a5f1f1c6016799f28be497d255ae437d83f8"
+      "version": "1.1.3",
+      "commit": "d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f"
     },
     "tts-runner": {
       "package": "@sislexa/voice",
       "workspace": "apps/tts-runner",
       "repository": "https://github.com/sislex/voice",
-      "version": "1.1.2",
-      "commit": "ecf2a5f1f1c6016799f28be497d255ae437d83f8"
+      "version": "1.1.3",
+      "commit": "d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f"
     },
     "identity": {
       "package": "@sislexa/identity",
@@ -75,8 +75,8 @@
       "package": "@sislexa/kanban",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/sislexa-kanban",
-      "version": "0.2.89",
-      "commit": "3098994e1eabd16f23830f218567cbca06a4c315"
+      "version": "0.2.90",
+      "commit": "c09166c636adbdfd0865b77820b71f45a204e73f"
     }
   }
 }

@@ -242,7 +242,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:da6d935973ac9c2386aeaabfd44222272cbcb631}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:a81e3970e42d4c4492ed74e8e3291e285c1b88b8}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -314,7 +314,7 @@ services:
   # (docs/plans/kanban-service.md). Профиль `kanban`: включается вместе с VC_KANBAN_MODE=remote
   # у ядра. Том данных общий — скриншоты QA и вложения читаются с /data напрямую, как у Make.
   kanban:
-    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:3098994e1eabd16f23830f218567cbca06a4c315}
+    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:c09166c636adbdfd0865b77820b71f45a204e73f}
     profiles: ["kanban"]
     mem_limit: 1g
     depends_on:
@@ -468,7 +468,7 @@ services:
 
   stt-runner:
     profiles: ["voice-runner"]
-    image: ${SISLEXA_STT_RUNNER_IMAGE:-ghcr.io/sislex/voice-stt:ecf2a5f1f1c6016799f28be497d255ae437d83f8}
+    image: ${SISLEXA_STT_RUNNER_IMAGE:-ghcr.io/sislex/voice-stt:d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f}
     mem_limit: 6g
     cpus: 2
     environment:
@@ -584,7 +584,7 @@ services:
 
   tts-runner:
     profiles: ["voice-runner"]
-    image: ${SISLEXA_TTS_RUNNER_IMAGE:-ghcr.io/sislex/voice-tts:ecf2a5f1f1c6016799f28be497d255ae437d83f8}
+    image: ${SISLEXA_TTS_RUNNER_IMAGE:-ghcr.io/sislex/voice-tts:d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f}
     environment:
       HOST: 0.0.0.0
       PORT: "8791"
