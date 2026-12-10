@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-10
+checked: c72307956
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -48,6 +48,23 @@ include those suites and complete tooling; `gate:release:full` passes
 The [ownership map](../projects.md#kanban-implementation-ownership) explains
 extracted paths in the retained detailed sections below. Manager and UI paths
 are owner migration references, not local Core implementations.
+
+## System browser preparation and nested test diagnostics
+
+Before owner system suites, `scripts/system-gate.mjs` prepares Chromium through
+Core's `ensure-playwright-browser.mjs` and passes one absolute
+`PLAYWRIGHT_BROWSERS_PATH` to every installed-subject owner. The default cache
+is Core's `node_modules/.cache/playwright`; relative overrides are resolved
+against Core, and the hermetic `0` setting becomes Core's explicit local
+browser directory. Missing browsers are downloaded before suites start.
+Offline/download-disabled settings remain enforced, and preparation failure
+stops all owner suites with the original error.
+
+`scripts/tooling-tests.mjs` labels nested `GATE-FAILED-TESTS` and
+`GATE-FAILED-STAGE` strings as fixture diagnostics before forwarding output.
+Its authoritative failed-file list still comes from structured test reports.
+This prevents a passing gate test's fictional filename from becoming a
+Release Center retry target when a later system stage fails.
 
 ## Portable development stands
 
