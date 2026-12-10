@@ -127,6 +127,14 @@ export function parseCodexActivity(line: string): ClaudeLogEntry | null {
     case 'turn.started':
     case 'turn.completed':
       return obj.type === 'turn.completed' ? { kind: 'result', summary: 'Готово', raw } : null
+    case 'item.started': {
+      const item = (obj.item ?? {}) as Record<string, unknown>
+      if (item.type !== 'command_execution' && item.type !== 'mcp_tool_call') return null
+      const name = item.type === 'command_execution' ? 'shell' : [item.server, item.tool].filter(Boolean).join(':') || 'mcp'
+      const summary = item.type === 'command_execution' ? '$ ' + truncate(String(item.command ?? '')) : name + ': ' + truncate(safeJson(item.arguments ?? {}))
+      // Completion remains tool_use for existing accounting; the UI pairs the raw lifecycle by ID.
+      return { kind: 'other', summary, raw, ...(typeof item.id === 'string' ? { toolUseId: item.id } : {}) }
+    }
     case 'item.completed': {
       const item = (obj.item ?? {}) as Record<string, unknown>
       const t = item.type
