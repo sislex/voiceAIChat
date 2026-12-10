@@ -57,7 +57,9 @@ export async function runTooling(chain, { root = resolve(import.meta.dirname, '.
       const python = part.command.match(/python3 (scripts\/[\w/.-]+\.py)/)?.[1]
       if (exitCode && python) writeFileSync(join(temporary, `python-${index}.json`), JSON.stringify([python]))
       log(`[tooling:part] ${part.name}`)
-      if (result.output) log(result.output.trimEnd())
+      // Nested gate fixtures are diagnostic text, never release retry instructions.
+      // Only structured reports below determine this runner's failed-file summary.
+      if (result.output) log(result.output.trimEnd().replace(/GATE-FAILED-(TESTS|STAGE):/g, '[tooling fixture] FAILED-$1:'))
       log(`[tooling:timing] ${part.name}: ${seconds}s (exit ${exitCode})`)
       return { name: part.name, seconds, exitCode }
     }))

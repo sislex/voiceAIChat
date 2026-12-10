@@ -99,6 +99,18 @@ test('Python environment shards cover the original suite exactly once', async ()
   assert.deepEqual(parts.map(part => part.command.split(' ')[0]), ['TOOLING_TEST_SHARD=0/4', 'TOOLING_TEST_SHARD=1/4', 'TOOLING_TEST_SHARD=2/4', 'TOOLING_TEST_SHARD=3/4'])
 })
 
+test('nested failure markers stay diagnostic and cannot select fictional retry files', async t => {
+  const root = fixture(t)
+  writeFileSync(join(root, 'package.json'), '{"scripts":{}}')
+  writeFileSync(join(root, 'scripts/fixture.test.mjs'), "import test from 'node:test'; test('nested gate fixture', () => { console.log('GATE-FAILED-TESTS: [\"scripts/broken.test.mjs\"]'); console.log('GATE-FAILED-STAGE: fake') })")
+  const output = []
+  const result = await runTooling('node --test scripts/fixture.test.mjs', { root, log: text => output.push(text), report: undefined })
+  assert.equal(result.status, 0)
+  assert.deepEqual(result.failedTests, [])
+  assert.doesNotMatch(output.join('\n'), /GATE-FAILED-(TESTS|STAGE):/)
+  assert.match(output.join('\n'), /tooling fixture.*scripts\/broken\.test\.mjs/)
+})
+
 test('spawn errors fail the part and still await every sibling', async t => {
   const root = fixture(t)
   writeFileSync(join(root, 'package.json'), '{"scripts":{}}')
