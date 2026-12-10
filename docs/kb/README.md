@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ⚠ 6 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 2 коммит(ов) в areas после проверенного SHA: e9f2266be chore(deps): pin verified Core UI 1.5.77 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: f07dabb0b fix(release): prepare system browsers and isolate fixture diagnostics … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-09 | ⚠ 6 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
