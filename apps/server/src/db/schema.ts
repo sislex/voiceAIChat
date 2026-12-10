@@ -144,6 +144,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_turn_queue_position
 CREATE INDEX IF NOT EXISTS idx_turn_queue_owner
   ON conversation_turn_queue(user_id, conversation_id, status, position);
 
+CREATE TABLE IF NOT EXISTS conversation_queue_preferences (
+  conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  auto_send INTEGER NOT NULL DEFAULT 1,
+  waiting INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS conversation_turn_control (
   conversation_id TEXT PRIMARY KEY,
   paused           INTEGER NOT NULL DEFAULT 0,

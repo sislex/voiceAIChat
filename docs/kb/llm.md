@@ -1003,6 +1003,34 @@ transfers, plan restrictions, traversal, symlinks and settings persistence.
 
 ## Договорённости в тексте ответа (fenced-блоки)
 
+Legacy prose choices: `pendingUserInput` also applies `ensureUserInputForm` when reading the latest published AI answer. Previously stored explicit requests such as «Выберите вариант: (1 / 2)» therefore hold automatic dispatch even without a questions fence or metadata. Explicit Send now may acknowledge the question with the selected queued message. The normalizer preserves 2–5 short parenthesized alternatives separated by `/`, `или` or `or`. This requires the updated Core process; editing source files alone does not activate the gate in an already running server.
+
+
+User-input queue gate (2026-12-09): a valid questions form in the final answer is
+persisted as `TurnMeta.userInput`. `ChatRepo.pendingUserInput` reads the latest
+published AI message, including legacy forms. Ordinary submissions queue even
+when no backlog exists; saving or submitting text does not acknowledge the question.
+Automatic dispatch, approval dialogs and reconnect preserve the barrier.
+Explicit Send now selects one existing queue item, publishes it after the question
+and passes an internal `answerQuestionId` into admission. Only a matching question
+can be acknowledged by `answerPendingUserInput`; public WS requests cannot set
+this marker. The selected message may answer the question or change topic.
+Access/accounting checks still run. A stale selection does not release the gate.
+Remaining items keep their relative order; manual mode asks for approval again
+after completion. A repeated question pauses FIFO again. Questions-form submission
+in Core UI explicitly selects its own acknowledged queue item once.
+No database schema migration or public protocol change is required.
+Regression cases are in `turns.test.ts`, VoiceBar DOM tests and chat-store integration tests.
+
+`QUESTIONS_HINT` requires structured plan approval and clarification requests.
+`ensureUserInputForm` also repairs explicit terminal prose requests (including
+the Russian plan-confirmation wording) before persistence. This is a conservative
+text fallback, not a semantic detector for every possible question. Valid forms
+are retained even when optional questions hints are disabled: user-input gating
+takes precedence over widget suppression. Other disabled widget blocks are stripped.
+Regression cases are in `questions.test.ts` and `turns.test.ts` (queue bypass,
+manager recreation, repeated questions and custom replies).
+
 Модель может завершить ответ fenced-блоком, который клиент вырезает и рендерит
 виджетом. Подсказки о блоках — **инструкции чата**: список `Settings.chatInstructions`
 (`ChatInstruction { id, title, description, enabled, kind?, text? }` в `types.ts`).

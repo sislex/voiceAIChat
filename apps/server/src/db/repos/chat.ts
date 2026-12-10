@@ -8,6 +8,7 @@ import { MESSAGES_FTS_SQL } from '../schema.js'
 import { toFtsMatchQuery, toPgTsQuery } from '../fts.js'
 import { BaseRepo } from './base.js'
 import { parseJsonValue } from './support.js'
+import { ensureUserInputForm, parseQuestions } from '@voicechat/shared/questions'
 import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
 import type { ConversationHistory } from '@voicechat/shared'
@@ -1157,6 +1158,55 @@ export class ChatRepo extends BaseRepo {
     const rows = (await this.sql.all(`SELECT DISTINCT conversation_id FROM conversation_turn_queue
        WHERE user_id = ? AND status IN ('queued','failed')`, [userId])) as Array<{ conversation_id: string }>
     return rows.map(row => row.conversation_id)
+  }
+
+
+  /** The latest published answer is the durable gate, independent of browser connections. */
+  async pendingUserInput(userId: string, conversationId: string): Promise<Message | undefined> {
+    if (!(await this.ownsConversation(userId, conversationId))) return undefined
+    const row = await this.sql.get<MessageRow>(
+      `SELECT ${this.messageColumns()} FROM messages WHERE conversation_id = ? AND state = 'published'
+       AND role = 'ai' ORDER BY history_position DESC, id DESC LIMIT 1`, [conversationId])
+    if (!row) return undefined
+    const message = this.messageRows([row])[0]
+    if (message.meta?.userInput?.answeredBy) return undefined
+    // Older answers may have been stored before prose requests were normalized.
+    return message.meta?.userInput || parseQuestions(ensureUserInputForm(message.text)) ? message : undefined
+  }
+
+  /** Queued/historical questions cannot impersonate the user's reply to a later form. */
+  async answerPendingUserInput(userId: string, conversationId: string, questionId: string, answerId: string): Promise<boolean> {
+    return this.sql.transaction(async () => {
+      if (!(await this.ownsConversation(userId, conversationId))) return false
+      await this.sql.run('UPDATE messages SET id = id WHERE id = ? AND conversation_id = ?', [questionId, conversationId])
+      const pending = await this.pendingUserInput(userId, conversationId)
+      if (!pending || pending.id !== questionId) return false
+      const answer = await this.sql.get<{ id: string }>(
+        `SELECT a.id FROM messages a JOIN messages q ON q.id = ? AND q.conversation_id = a.conversation_id
+         WHERE a.id = ? AND a.conversation_id = ? AND a.role <> 'ai' AND a.state = 'published'
+         AND a.history_position > q.history_position
+         AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue t WHERE t.message_id = a.id AND t.status IN ('queued','failed'))`,
+        [questionId, answerId, conversationId])
+      if (!answer) return false
+      const row = await this.sql.get<{ meta: string | null }>('SELECT meta FROM messages WHERE id = ?', [questionId])
+      const meta = { ...(row?.meta ? parseMeta(row.meta) : {}), userInput: { answeredBy: answerId } }
+      await this.sql.run('UPDATE messages SET meta = ? WHERE id = ? AND conversation_id = ?', [JSON.stringify(meta), questionId, conversationId])
+      return true
+    })
+  }
+
+  async queuePreferences(userId: string, conversationId: string): Promise<{ autoSend: boolean; waiting: boolean }> {
+    if (!await this.ownsConversation(userId, conversationId)) throw new Error('conversation not found')
+    const row = await this.sql.get<{ auto_send: number; waiting: number }>(
+      'SELECT auto_send, waiting FROM conversation_queue_preferences WHERE conversation_id = ?', [conversationId])
+    return { autoSend: row ? Boolean(row.auto_send) : true, waiting: Boolean(row?.waiting) }
+  }
+
+  async setQueuePreferences(userId: string, conversationId: string, autoSend: boolean, waiting: boolean): Promise<void> {
+    if (!await this.ownsConversation(userId, conversationId)) throw new Error('conversation not found')
+    await this.sql.run(`INSERT INTO conversation_queue_preferences (conversation_id, auto_send, waiting) VALUES (?, ?, ?)
+      ON CONFLICT(conversation_id) DO UPDATE SET auto_send = excluded.auto_send, waiting = excluded.waiting`,
+      [conversationId, autoSend ? 1 : 0, waiting ? 1 : 0])
   }
 
   async isTurnQueuePaused(userId: string, conversationId: string): Promise<boolean> {
