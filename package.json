@@ -14,8 +14,11 @@
   ],
   "scripts": {
     "minimal:dev": "node scripts/minimal.mjs dev",
+    "minimal:dev:keep": "node scripts/minimal.mjs dev --keep-branches",
     "minimal:prod": "node scripts/minimal.mjs prod",
     "minimal:stop": "node scripts/minimal.mjs stop",
+    "minimal:stop:all": "node scripts/minimal-stop-all.mjs",
+    "test:minimal-stop": "node --test scripts/minimal-stop-all.test.mjs",
     "minimal:status": "node scripts/minimal.mjs status",
     "thin": "node scripts/thin.mjs docker",
     "thin:dev": "node scripts/thin.mjs dev",

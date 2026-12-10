@@ -392,6 +392,14 @@ to containers. Startup logs report the selected source and manifest version/comm
 Unselected sources retain the installed artifact fallback. See
 [product panel artifacts](ui.md#независимые-артефакты-продуктовых-панелей).
 
+The local public dev launcher (`scripts/public-build.mjs`) reads
+`PUBLIC_CHAT_MODELS` from its state directory's `.env` and passes it to Core as
+`VC_CHAT_MODELS` when spawning the service. Changes to that local list require
+restarting the dev services; editing the UI catalog alone does not grant model
+access. `gpt-6-astra` is already present in the shared Codex catalog and can be
+included as `codex:gpt-6-astra` in the deployment list. User deny-list entries
+still apply independently.
+
 `VC_CHAT_MODELS` optionally narrows the chat catalog to comma-separated
 `provider:model-id` entries from the shared model catalog. For the first public
 chat deployment, use
@@ -4039,6 +4047,14 @@ The subsequent train releases the remaining owners without republishing Make.
 
 ## Public minimal build (sislexa.by)
 
+Native `public:dev` starts Core with `npx tsx src/index.ts` from `apps/server`,
+without watch mode (`scripts/public-build.mjs`, `startDev`). Changes to Core or
+shared TypeScript require a process restart; Vite updating Core UI does not restart
+Core. This differs from the Docker live-source supervisor described below.
+Use `public:dev:stop` and `public:dev` with the same state and workspace to restart
+the native development composition. Verify behavior through the actual browser
+target after restart; stand metadata alone does not establish which process serves it.
+
 Minimal, public builds and local stands share `scripts/sislexa-paths.mjs`: the root is
 resolved from trimmed `SISLEXA_HOME`, default `~/.sislexa`, with working copies in
 `<root>/dev` and stand runner settings in `<root>/config/dev-stand/runner.env`.
@@ -4072,6 +4088,17 @@ checks the dev supervisor PID and, when Docker is available, Compose `ps`.
 Dev startup calls `assertDevAvailable` before Git or `npm ci`; a live supervisor
 or occupied port refuses startup with instructions to stop the existing stand.
 Use the same `--state` for startup, status and stop.
+
+`npm run minimal:stop:all` is the dev-only recovery command. It first stops the
+supervisor, then terminates remaining TCP listeners on the six `DEV_PORTS` from
+`public-build.mjs`, including orphaned processes. Windows uses PowerShell and
+`taskkill /T`; Linux/macOS require `lsof`. Remaining listeners are force-stopped
+after a grace period; success is reported only after IPv4/IPv6 port probes pass.
+It preserves data and does not stop Docker. `--state <directory>` selects the
+supervisor state, while the reserved dev port set remains fixed. Any process
+occupying those reserved ports is stopped, even if started outside minimal.
+Parser and termination tests: `npm run test:minimal-stop`.
+
 
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
