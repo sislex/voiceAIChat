@@ -2,7 +2,13 @@ import type { SessionUser } from './types.js'
 
 export const APPLICATION_IDS = ['chat', 'make', 'projects', 'web-reader', 'playwright-reader', 'image-studio', 'identity', 'storage'] as const
 export type ApplicationId = typeof APPLICATION_IDS[number]
-export interface DeploymentApplication { id: ApplicationId; enabled: boolean; location: 'local' | 'external'; url?: string; openUrl?: string }
+export interface DeploymentApplication {
+  id: ApplicationId; enabled: boolean; location: 'local' | 'external'; url?: string; openUrl?: string
+  /** Pinned owner release metadata; omitted when unknown. */
+  version?: string
+  commit?: string
+  releasedAt?: string
+}
 export interface DeploymentManifest { coreId: string; applications: DeploymentApplication[] }
 export function isApplicationId(value: unknown): value is ApplicationId { return APPLICATION_IDS.includes(value as ApplicationId) }
 export function validateCoreId(value: string): string {

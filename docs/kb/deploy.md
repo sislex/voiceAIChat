@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-11
-checked: a120f103
+checked: 0eebfe771
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -426,6 +426,32 @@ release-environment operation until a distinct public target is configured.
 See the [reviewed publication sequence](../plans/public-chat-v1.md#reviewed-publication-sequence).
 
 ## Deployment application profiles
+
+### Application manifest release metadata
+
+`GET /api/system/applications` adds optional top-level `version`, `commit` and
+`releasedAt` strings to existing application rows. The Core UI version dialog
+can consume these fields without a UI change. Unknown values are omitted; no
+release date is inferred from file timestamps.
+
+`apps/server/src/deploymentApplications.ts` loads pins once when registering the
+route, relative to the deployed Core source tree (not the process cwd).
+Its explicit owner table maps projects to the kanban tool, voice to stt-runner,
+chat to the chat tool / `@voicechat/chat-app`, and storage to the storage tool /
+`@sislexa/file-storage`; make, image-studio, web-reader, playwright-reader,
+identity, billing and analytics use their matching tool IDs and owner packages.
+The table does not add application IDs to the deployment selector.
+
+Sources are tried in order: `deploy/tools.lock.json` tools,
+`vendor/owner-artifacts.json` packages, then
+`deploy/s3-provider-artifacts.json` providers. The first entry with nonempty
+release strings supplies the whole release; fields from different releases are
+never combined. Missing, unreadable or malformed files and absent entries do
+not fail the endpoint. Storage currently has no owner pin in these manifests,
+so its metadata remains absent. Only the three public release fields are copied,
+never artifact URLs, internal addresses or credentials. Existing enabled,
+location and ticket-entry fields remain unchanged.
+
 
 `VC_APPLICATIONS=chat` selects a chat-only Core. A public chat with account settings and
 quota display uses `VC_APPLICATIONS=chat,identity`; Identity provides the
