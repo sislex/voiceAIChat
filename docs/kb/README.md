@@ -17,7 +17,7 @@
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-09 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 471a8ee9 Merge Make chat queue changes for release … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a fix(chat): validate queue integration and snapshot ownership … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-11 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-09 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 5312c583 Pin release train 9e4579e4-efa2-4a63-8e80-8f773fde3a7d … |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-09 | ⚠ 9 коммит(ов) в areas после проверенного SHA: cd00aee0 chore(deps): pin LLM Runner 0.3.13 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-06 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a fix(chat): validate queue integration and snapshot ownership … |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a fix(chat): validate queue integration and snapshot ownership … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-09 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-10 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 5312c583 Pin release train 9e4579e4-efa2-4a63-8e80-8f773fde3a7d … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-10 | ⚠ 3 коммит(ов) в areas после проверенного SHA: cd00aee0 chore(deps): pin LLM Runner 0.3.13 … |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-06 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 547e2051 feat(chat): persist queue approval and user-input gates |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a fix(chat): validate queue integration and snapshot ownership … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
@@ -45,10 +45,10 @@
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-09 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 471a8ee9 Merge Make chat queue changes for release … |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a fix(chat): validate queue integration and snapshot ownership … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a fix(chat): validate queue integration and snapshot ownership … |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 5312c583 Pin release train 9e4579e4-efa2-4a63-8e80-8f773fde3a7d … |
+| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ⚠ 9 коммит(ов) в areas после проверенного SHA: cd00aee0 chore(deps): pin LLM Runner 0.3.13 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5312c583 Pin release train 9e4579e4-efa2-4a63-8e80-8f773fde3a7d … |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-09 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 5312c583 Pin release train 9e4579e4-efa2-4a63-8e80-8f773fde3a7d … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 8 коммит(ов) в areas после проверенного SHA: cd00aee0 chore(deps): pin LLM Runner 0.3.13 … |
+| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-09 | ⚠ 9 коммит(ов) в areas после проверенного SHA: cd00aee0 chore(deps): pin LLM Runner 0.3.13 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a fix(chat): validate queue integration and snapshot ownership … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
@@ -65,11 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1723. Последние:
+Всего записей: 1722. Последние:
 
 - [2026-12-11-mac-release-train-b8f33a43-4686-4954-a927-1960343f1b20.md](log/2026-12-11-mac-release-train-b8f33a43-4686-4954-a927-1960343f1b20.md) — release-train-b8f33a43-4686-4954-a927-1960343f1b20
 - [2026-12-11-mac-release-train-9e4579e4-efa2-4a63-8e80-8f773fde3a7d.md](log/2026-12-11-mac-release-train-9e4579e4-efa2-4a63-8e80-8f773fde3a7d.md) — release-train-9e4579e4-efa2-4a63-8e80-8f773fde3a7d
-- [2026-12-11-mac-release-train-15622727-7d5d-4854-8f50-905c7f4ee806.md](log/2026-12-11-mac-release-train-15622727-7d5d-4854-8f50-905c7f4ee806.md) — release-train-15622727-7d5d-4854-8f50-905c7f4ee806
 - [2026-12-11-mac-pin-llm-runner-0-3-13.md](log/2026-12-11-mac-pin-llm-runner-0-3-13.md) — pin-llm-runner-0-3-13
 - [2026-12-10-mac-release-train-2b66e5ba-a6ae-4b64-aba0-14632405535a.md](log/2026-12-10-mac-release-train-2b66e5ba-a6ae-4b64-aba0-14632405535a.md) — release-train-2b66e5ba-a6ae-4b64-aba0-14632405535a
 - [2026-12-10-desktop-qg5vao1-release-653-browser-preflight.md](log/2026-12-10-desktop-qg5vao1-release-653-browser-preflight.md) — release-653-browser-preflight
@@ -77,6 +76,7 @@
 - [2026-12-10-alexeys-macbook-air-2-speech-proxy-private-runner.md](log/2026-12-10-alexeys-macbook-air-2-speech-proxy-private-runner.md) — speech-proxy-private-runner
 - [2026-12-10-alexeys-macbook-air-2-minimal-speech.md](log/2026-12-10-alexeys-macbook-air-2-minimal-speech.md) — minimal-speech
 - [2026-12-09-mac-tooling-parallel-reconciliation.md](log/2026-12-09-mac-tooling-parallel-reconciliation.md) — tooling-parallel-reconciliation
+- [2026-12-09-mac-tooling-parallel-merge-verification.md](log/2026-12-09-mac-tooling-parallel-merge-verification.md) — tooling-parallel-merge-verification
 
 ## Исторические планы
 
