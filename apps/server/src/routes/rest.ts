@@ -1853,6 +1853,8 @@ export async function registerRest(
       // История изменилась — сбрасываем сессию Claude, чтобы следующий запрос
       // пересобрал контекст из БД (модель «забудет» удалённое).
       await db.chat.setClaudeSession(uid(req), req.params.id, null)
+      const history = await db.chat.listMessages(uid(req), req.params.id)
+      await opts.publishChatHistory?.(uid(req), req.params.id, await clientMessages(db, uid(req), req.params.id, history))
       return { ok: true }
     }
   )
