@@ -588,3 +588,14 @@ Owner archive pin replacement alone does not refresh dependencies or peers in
 an existing lock entry. Regenerate that entry from the new archive and verify a
 clean `npm ci` before accepting a composition. Never hide a peer mismatch with
 `--legacy-peer-deps`; align the owner declaration or the selected contract.
+
+## Codex command start telemetry
+
+parseCodexActivity retains item.started for command_execution and mcp_tool_call.
+The entry kind is other, with the original raw event, a readable command summary,
+and toolUseId from item.id. Completion remains tool_use to preserve existing CI
+call accounting. Consumers can pair the raw item lifecycle by ID and timestamp;
+a completed-only legacy record does not establish a command duration. Agent
+message starts remain ignored. No token allocation is inferred from cumulative
+turn.completed usage. Consumers running pinned older Shared parsers need an
+updated dependency before starts become available.
