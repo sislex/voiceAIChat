@@ -47,6 +47,7 @@ interface ConversationRow {
   cost_status?: string | null
   cost_prices_stamp?: number | null
   cost_dirty?: number
+  last_message_preview?: string | null
   last_exec_target?: string | null
   archived_at: number | null
   summary_text: string | null
@@ -719,7 +720,10 @@ export class ChatRepo extends BaseRepo {
     const rows = (await this.sql.all(`SELECT c.*,
                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count,
                 (SELECT m.exec_target FROM messages m WHERE m.conversation_id = c.id
-                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target
+                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target,
+                (SELECT substr(m.text, 1, 320) FROM messages m
+                 WHERE m.conversation_id = c.id AND m.state = 'published'
+                 ORDER BY m.history_position DESC, m.id DESC LIMIT 1) AS last_message_preview
          FROM conversations c
          WHERE c.user_id = @userId
            AND (@tenantId IS NULL OR c.tenant_id = @tenantId)
@@ -752,7 +756,10 @@ export class ChatRepo extends BaseRepo {
   async getConversation(userId: string, id: string, context?: { scope: ConversationScope; projectId?: string; tenantId?: string }): Promise<Conversation | null> {
     const row = (await this.sql.get(`SELECT c.*,
                        (SELECT m.exec_target FROM messages m WHERE m.conversation_id = c.id
-                        ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target
+                        ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target,
+                (SELECT substr(m.text, 1, 320) FROM messages m
+                 WHERE m.conversation_id = c.id AND m.state = 'published'
+                 ORDER BY m.history_position DESC, m.id DESC LIMIT 1) AS last_message_preview
                 FROM conversations c WHERE c.id = ? AND c.user_id = ?`, [id, userId])) as ConversationRow | undefined
     if (!row) return null
     if (context?.tenantId && row.tenant_id !== context.tenantId) return null
@@ -826,7 +833,10 @@ export class ChatRepo extends BaseRepo {
     const rows = (await this.sql.all(`SELECT c.*,
                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count,
                 (SELECT m.exec_target FROM messages m WHERE m.conversation_id = c.id
-                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target
+                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target,
+                (SELECT substr(m.text, 1, 320) FROM messages m
+                 WHERE m.conversation_id = c.id AND m.state = 'published'
+                 ORDER BY m.history_position DESC, m.id DESC LIMIT 1) AS last_message_preview
          FROM conversations c
          WHERE c.user_id = ?
            AND (? IS NULL OR c.tenant_id = ?)
@@ -1767,17 +1777,23 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
-  /** Удаляет одно сообщение по id (в рамках разговора пользователя). */
+  /** Удаляет выбранное сообщение и последующую историю в одной транзакции. */
   async deleteMessage(userId: string, conversationId: string, messageId: string): Promise<void> {
     if (!(await this.ownsConversation(userId, conversationId))) return
     await this.sql.transaction(async () => {
-      // Children move up to the deleted message's parent so the active path stays connected.
-      await this.sql.run(
-        `UPDATE messages SET parent_message_id = (SELECT parent_message_id FROM messages WHERE id = ? AND conversation_id = ?)
-         WHERE conversation_id = ? AND parent_message_id = ?`,
-        [messageId, conversationId, conversationId, messageId]
+      const source = await this.sql.get<{ history_position: number | null }>(
+        "SELECT history_position FROM messages WHERE id = ? AND conversation_id = ? AND state = 'published'",
+        [messageId, conversationId]
       )
-      await this.sql.run(`DELETE FROM messages WHERE id = ? AND conversation_id = ?`, [messageId, conversationId])
+      if (source?.history_position == null) return
+      await this.sql.run(
+        "DELETE FROM messages WHERE conversation_id = ? AND (history_position >= ? OR state IN ('queued', 'failed'))",
+        [conversationId, source.history_position]
+      )
+      await this.sql.run(
+        'UPDATE conversations SET claude_session_id = NULL, summary_text = NULL, summary_covers_message_id = NULL, summary_updated_at = NULL, summary_source = NULL, updated_at = ? WHERE id = ?',
+        [this.now(), conversationId]
+      )
     })
   }
 
@@ -2395,6 +2411,7 @@ export class ChatRepo extends BaseRepo {
       archivedAt: row.archived_at ?? null,
       groupIds: (await this.sql.all<{ group_id: string }>(`SELECT m.group_id FROM conversation_group_memberships m JOIN conversation_groups g ON g.id = m.group_id WHERE m.conversation_id = ? ORDER BY g.position, g.id`, [row.id])).map((entry) => entry.group_id),
       ...cost,
+      lastMessagePreview: row.last_message_preview?.replace(/\s+/g, ' ').trim() || null,
       lastExecTarget: row.last_exec_target ?? null
     }
   }

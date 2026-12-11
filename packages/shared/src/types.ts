@@ -904,6 +904,8 @@ export interface Conversation {
   createdAt: number
   updatedAt: number
   messageCount: number
+  /** Bounded opening text of the last published message on the active branch. */
+  lastMessagePreview?: string | null
   /** Rolling server-generated context for bounded cold starts. */
   summary?: ConversationSummary
   /** Fill of the current provider thread after its latest completed turn. */

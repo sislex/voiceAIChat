@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-11
-checked: 7ddef3133
+checked: 2a30a63d4
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -195,7 +195,10 @@ metadata does not grant machine ownership or replace request authorization; see
 `published` identifies the active path and `branched` hides inactive rows.
 The one-time `message_branches_v1` migration links legacy histories.
 System reset notes and promoted queued messages attach to the active leaf;
-deletion reconnects children to the deleted message's parent. Branch changes
+deletion removes rows at or after the selected published message's history position
+and all queued or failed rows in the conversation, within one transaction. Missing,
+unpublished and other-owner targets do not change history. Deletion clears the engine
+session and rolling summary; REST publishes the remaining active history. Branch changes
 reset the engine session and return the active history. See
 [the client protocol](protocol.md).
 
@@ -1812,3 +1815,13 @@ Kanban process but through the shared-service contract (`apps/server/src/server.
 accepted with `VC_APPLICATION_PROJECTS_TOKEN` (build-level `'service'` routes), and Core does
 not proxy `/api/projects*` or the board UI (`VC_KANBAN_MODE` stays off). Without the service
 token an external Kanban stays disabled in Core as before.
+
+### Conversation list message excerpts
+
+`Conversation.lastMessagePreview` is an optional nullable bounded text field.
+ChatRepo list, search and single-conversation queries select the first 320 characters
+of the last `published` message, ordered by `history_position DESC, id DESC`.
+Mapping collapses whitespace and returns null for empty text. Queued and branched
+messages do not override the visible conversation tail. This is derived data, so
+no schema migration or cache invalidation is required. Conversation ownership and
+tenant filtering remain on the enclosing conversation query.
