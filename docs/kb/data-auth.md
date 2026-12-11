@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-11
+checked: 7ddef3133
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -36,6 +36,27 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## Application manifest metadata boundary
+
+`DeploymentApplication` includes optional version, commit and releasedAt strings.
+The server projects only those release fields from pinned owner manifests.
+This adds no credential, internal artifact URL, database column or authorization
+grant. Existing enabled/location/openUrl fields, ticket redemption and shared-service
+RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
+
+## Queue control persistence
+
+`conversation_queue_preferences` stores auto_send (default 1) and waiting
+(default 0), keyed by conversation with cascading deletion. Chat owns this
+sensitive table; production environment snapshots exclude it.
+`ChatRepo.queuePreferences` and `setQueuePreferences` require conversation
+ownership. `pendingUserInput` reads the latest published AI answer and checks
+its persisted userInput metadata or normalized questions form.
+`answerPendingUserInput` rechecks that pending question transactionally and
+accepts only a newer published non-AI answer in the same conversation that is
+not still queued or failed; it records the answer ID in message metadata.
+See [queue control wiring](server-internals.md#queue-controls-and-user-input-gates).
 
 ## GitHub access
 

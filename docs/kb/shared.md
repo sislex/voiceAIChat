@@ -1,12 +1,31 @@
 ---
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-11
+checked: 7ddef3133
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Deployment application release metadata
+
+`DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields
+`version`, `commit` and `releasedAt`. Missing metadata is omitted. Existing
+application IDs, selectors, serialization and delegation contracts are unchanged.
+Shared performs no filesystem lookup; the server supplies pinned owner metadata.
+See [manifest sources](deploy.md#application-manifest-release-metadata).
+
+## Queue control contracts
+
+`protocol.ts` defines `QueueControlRequest` with read/auto/wait/approve actions
+and `QueueControlState` with autoSend, waiting and optional approvalId.
+The registered client frame is `claude.queue.control`; `claude.queue` carries
+optional control state, and `QueuePauseReason` includes `user-input`.
+`TurnMeta.userInput.answeredBy` records the admitted answer resolving a form.
+`ensurePlanConfirmation` and `ensureUserInputForm` in `questions.ts` normalize
+explicit terminal prose requests into questions blocks while preserving existing
+forms and ignoring fenced code. See [queue persistence](data-auth.md#queue-control-persistence).
 
 ## Speech proxy contract
 

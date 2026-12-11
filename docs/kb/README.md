@@ -15,7 +15,7 @@
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-09 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 7840584a7 chore(ui): pin Core UI 1.5.78 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-09 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 471a8ee9c Merge Make chat queue changes for release … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-11 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-11 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-09 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 0eebfe771 Pin release train 3da53d72-e28d-4669-a0f5-53fbf962e91b … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
@@ -43,8 +43,8 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-07 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 547e20511 feat(chat): persist queue approval and user-input gates |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-09 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 471a8ee9c Merge Make chat queue changes for release … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-09 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b531346a7 fix(chat): validate queue integration and snapshot ownership … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-11 | ✓ |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-11 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 0eebfe771 Pin release train 3da53d72-e28d-4669-a0f5-53fbf962e91b … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 17 коммит(ов) в areas после проверенного SHA: 0eebfe771 Pin release train 3da53d72-e28d-4669-a0f5-53fbf962e91b … |

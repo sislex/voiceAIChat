@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 39bfc9501
+updated: 2026-12-11
+checked: 7ddef3133
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -26,6 +26,27 @@ are admitted by their dedicated adapters. Route-specific authorization remains
 inside the owning router (for example admin pre-handlers, conversation ownership
 or the additional Make Desktop `req.user` check). The public contract belongs in
 [protocol.md](protocol.md); this topic records server composition and lifecycle.
+
+## Application manifest releases
+
+`registerDeploymentApplications` reads owner pins once at route registration
+and serves an enriched copy at `GET /api/system/applications` with no-store.
+Only nonempty version, commit and releasedAt strings are copied; missing or
+malformed sources do not fail registration. The original manifest continues to
+drive disabled-route checks and effective capabilities.
+See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
+
+## Queue controls and user-input gates
+
+`session.ts` dispatches `claude.queue.control` to `TurnManager.queueControl`.
+The account-access check applies the conversation's product capability to this
+command. Queue preferences persist through `db.chat`; wait disables automatic
+dispatch, auto updates that preference, and approve selects one exact item without
+interrupting an active turn. Admission reserves the conversation across asynchronous
+checks. A pending question pauses dispatch until an admitted answer resolves it;
+a stale send-now ID does not unpause or reprioritize unrelated work.
+See [queue persistence](data-auth.md#queue-control-persistence) and
+[user-input handling](llm.md).
 
 ## Make Desktop release adapter
 
