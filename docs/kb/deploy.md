@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-07
-checked: c23de709
+checked: 3bdc54802
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -977,6 +977,22 @@ reuses running processes only when their source root and launch configuration ma
 the hashed record in `run/<service>.source.json`; missing or changed records restart
 the service process group. Detaching Make also stops its frontend and watcher,
 and changing frontend routing restarts Core. Ports held by other processes are refused.
+On native Windows, the launcher resolves Node to `process.execPath` and runs npm/npx
+through their JavaScript entry points (using `npm_execpath` or the npm bundled next
+to Node). This preserves paths with spaces without invoking cmd.exe. Stopping a
+service uses `taskkill /PID <pid> /T /F`; POSIX retains process-group signals.
+New private stand directories use the component runtime's owner-only Windows ACL,
+and a non-portable runner file is checked with the same ACL validator instead of
+POSIX mode bits. A failed detached start also cleans up the stand's processes.
+
+Native Windows commissioning still requires compatible owner dependencies:
+older published `@voicechat/shared` and `@sislexa/component-runtime` packages
+reject drive-letter paths or lack Windows private-file handling. Local overlays
+of the already fixed package sources are temporary commissioning measures;
+`npm ci` removes them. Publish and pin compatible packages before treating this
+as a clean-install guarantee. Billing and Analytics contract file paths must use
+`fileURLToPath(new URL(..., import.meta.url))`, not URL `pathname`.
+
 Frontend servers take version, commit and apiVersion from the freshly built
 `dist/manifest.json`, rather than the launcher's static API defaults.
 The shared stand's Make frontend server also receives `VC_APPLICATION_DEV=1`;

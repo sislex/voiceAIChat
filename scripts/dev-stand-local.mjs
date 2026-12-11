@@ -30,6 +30,7 @@
 //                               services. The mode is remembered in <home>/mode.json; an empty value switches
 //                               back to the isolated stand. Stop the stand before switching.
 import { spawn, spawnSync } from 'node:child_process'
+import { launchArgs } from './dev-stand-process.mjs'
 import { createHash, randomBytes, scryptSync } from 'node:crypto'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -191,12 +192,13 @@ function coreUiEnv() { return { VC_API_PORT: P.core, VC_WEB_PORT: P.ui, SISLEXA_
   SISLEXA_STAND_MODEL_API: PORTABLE && env.SISLEXA_MODEL_API_URL && env.SISLEXA_MODEL_API_TOKEN ? '1' : '' } }
 
 function fail(message) {
-  if (process.argv[2] === 'run') throw new Error(message)
-  console.error('dev-stand: ' + message); process.exit(1)
+  throw new Error(message)
 }
+
 function sh(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', ...opts })
-  if (r.status !== 0 && !opts.allowFail) fail(`${cmd} ${args.slice(0, 3).join(' ')} failed: ${(r.stderr || r.stdout || '').trim().split('\n').slice(-3).join(' | ')}`)
+  const [executable, argv] = launchArgs(cmd, args)
+  const r = spawnSync(executable, argv, { encoding: 'utf8', windowsHide: true, ...opts })
+  if (r.status !== 0 && !opts.allowFail) fail(`${cmd} failed: ${r.error?.message ?? (r.stderr || r.stdout || '').trim().split('\n').slice(-3).join(' | ')}`)
   return r
 }
 const pidFile = id => join(dirs.run, id + '.pid')
@@ -275,6 +277,12 @@ function prepareSharedComponents(shared) {
   writeFileSync(join(shareDirs.data, 'core', 'session.secret'), readFileSync(secret), { mode: 0o600 })
 }
 
+function windowsPrivate(action, path) {
+  if (process.platform !== 'win32') return
+  const script = `import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); m[process.argv[2]](process.argv[3])`
+  sh(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script,
+    join(SELF_REPO, 'packages/component-runtime/src/windowsPrivate.ts'), action, path], { cwd: SELF_REPO })
+}
 function loadRunner() {
   if (PORTABLE) {
     const { values, configured } = portableRunner(env)
@@ -282,7 +290,8 @@ function loadRunner() {
     return values
   }
   if (!existsSync(RUNNER_FILE)) fail(`LLM Runner configuration not found: ${RUNNER_FILE}\n  Create it (mode 600) with VC_LLM_RUNNER_CLAUDE_URL, VC_LLM_RUNNER_CODEX_URL and VC_LLM_RUNNER_TOKEN.`)
-  if ((statSync(RUNNER_FILE).mode & 0o077) !== 0) fail(`${RUNNER_FILE} must not be readable by group or others (chmod 600)`)
+  if (process.platform === 'win32') windowsPrivate('assertWindowsPrivate', RUNNER_FILE)
+  else if ((statSync(RUNNER_FILE).mode & 0o077) !== 0) fail(`${RUNNER_FILE} must not be readable by group or others (chmod 600)`)
   const values = readEnvFile(RUNNER_FILE)
   const keys = ['VC_LLM_RUNNER_CLAUDE_URL', 'VC_LLM_RUNNER_CODEX_URL', 'VC_LLM_RUNNER_TOKEN']
   const missing = keys.filter(k => !values[k])
@@ -452,7 +461,8 @@ async function startService(s) {
   if (s.waitFor) rmSync(join(root, s.waitFor), { force: true })
   rotateLogs()
   const out = openSync(join(dirs.logs, s.id + '.log'), 'a')
-  const child = spawn(s.cmd[0], s.cmd.slice(1), { cwd, detached: true, stdio: ['ignore', out, out],
+  const [executable, argv] = launchArgs(s.cmd[0], s.cmd.slice(1))
+  const child = spawn(executable, argv, { cwd, detached: true, windowsHide: true, stdio: ['ignore', out, out],
     env: Object.fromEntries(Object.entries({ ...process.env, ...s.env, ...meta }).filter(([, v]) => v !== null).map(([k, v]) => [k, String(v)])) })
   closeSync(out)
   child.once('error', error => {
@@ -482,6 +492,7 @@ async function start() {
   writeFileSync(MODE_FILE, JSON.stringify({ share: SHARE }) + '\n')
   if (SHARE) return startShared()
   const runner = loadRunner()
+  if (!existsSync(join(dirs.private, 'secrets.json'))) windowsPrivate('protectWindowsDirectory', dirs.private)
   const secrets = loadSecrets()
   console.log(`dev-stand ${NAME} → ${HOME}`)
   prepareSources()
@@ -534,11 +545,19 @@ async function stopService(id) {
     let pid
     try { pid = Number(readFileSync(pidFile(id), 'utf8').trim()) } catch {}
     if (!Number.isInteger(pid) || pid <= 0) { rmSync(pidFile(id), { force: true }); return }
-    const groupAlive = () => alive(-pid) || alive(pid)
-    try { process.kill(-pid, 'SIGTERM') } catch { try { process.kill(pid, 'SIGTERM') } catch {} }
+    const groupAlive = () => process.platform === 'win32' ? alive(pid) : alive(-pid) || alive(pid)
+    if (process.platform === 'win32') {
+      const killed = spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, encoding: 'utf8' })
+      if (killed.status !== 0 && alive(pid)) throw Error('Could not stop service tree: ' + id)
+    } else {
+      try { process.kill(-pid, 'SIGTERM') } catch { try { process.kill(pid, 'SIGTERM') } catch {} }
+    }
     const until = Date.now() + 10_000
     while (groupAlive() && Date.now() < until) await new Promise(r => setTimeout(r, 200))
-    if (groupAlive()) try { process.kill(-pid, 'SIGKILL') } catch {}
+    if (groupAlive()) {
+      if (process.platform === 'win32') throw Error('Service tree is still running: ' + id)
+      try { process.kill(-pid, 'SIGKILL') } catch {}
+    }
     rmSync(pidFile(id), { force: true })
     rmSync(join(dirs.run, id + '.source.json'), { force: true })
     console.log(`  ${id} stopped`)
@@ -580,7 +599,13 @@ async function run() {
 
 const command = process.argv[2] ?? 'start'
 if (command === 'run') await run()
-else if (command === 'start') await start()
+else if (command === 'start') {
+  try { await start() } catch (error) {
+    console.error('dev-stand: ' + error.message)
+    await stop()
+    process.exitCode = 1
+  }
+}
 else if (command === 'status') await status()
 else if (command === 'stop') await stop()
 else fail(`unknown command ${command} (start | run | status | stop)`)
