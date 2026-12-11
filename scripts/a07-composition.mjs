@@ -9,8 +9,8 @@ import { ensureVendorArchive, isVendorRef } from './vendor-store.mjs'
 export const requiredSources = Object.freeze({
   '@sislexa/identity': ['sislex/identity', 'e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d'],
   '@sislexa/billing': ['sislex/billing', '810919d57c37886beade9f27a0179988d5edefa2'],
-  '@sislex/llm-runner': ['sislex/llm-runner', 'edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4'],
-  '@sislex/runner-contracts': ['sislex/llm-runner', 'edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4'],
+  '@sislex/llm-runner': ['sislex/llm-runner', 'a8460c129f57afba9936325e3d1f11ab16dc1499'],
+  '@sislex/runner-contracts': ['sislex/llm-runner', 'a8460c129f57afba9936325e3d1f11ab16dc1499'],
   '@sislexa/sdk': ['sislex/sdk', 'f6313db5ff58cc35fa8dacc90b9844f9706dcfba'],
   '@sislexa/analytics': ['sislex/analytics', 'a85d8ff1dc1e3b4d5f9e2c7bf289669f0e9da942']
 })

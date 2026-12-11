@@ -43,8 +43,8 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@sislex/llm-runner": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislex-llm-runner-0.3.8-a1063160bde1.tgz",
-    "@sislex/runner-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislex-runner-contracts-0.1.3-5b7a9498cd40.tgz",
+    "@sislex/llm-runner": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislex-llm-runner-0.3.13-e931b14f315e.tgz",
+    "@sislex/runner-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislex-runner-contracts-0.1.3-4227b78d356d.tgz",
     "@types/better-sqlite3": "^7.6.13",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.10.2",
