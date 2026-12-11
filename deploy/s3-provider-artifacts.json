@@ -45,12 +45,12 @@
     },
     {
       "name": "@sislex/llm-runner",
-      "version": "0.3.8",
+      "version": "0.3.13",
       "repository": "https://github.com/sislex/llm-runner",
-      "commit": "edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4",
-      "asset": "sislex-llm-runner-0.3.8-a1063160bde1.tgz",
-      "sha256": "a1063160bde1e3c85ba477cf2c04b7c68b1811f16a7bd6ab5e8b5cb605f41fb2",
-      "integrity": "sha512-6HVINieKISkicZcJOjHVt1J7tvTJxFEB9IWZTtgLnynNYOVgPMLeR7bu3JGEpkQ6KBb4i7sIKnRV7EKKDPFY6g==",
+      "commit": "a8460c129f57afba9936325e3d1f11ab16dc1499",
+      "asset": "sislex-llm-runner-0.3.13-e931b14f315e.tgz",
+      "sha256": "e931b14f315e1d512affe8a9e197682b819c2ad744425fa09e772404607b24fb",
+      "integrity": "sha512-lBRqlbeL2hyS179PV5XGVqOqseBKdogOpDg2kGPpjaHH9kPbYbt4I3yZ1/rxEEvJmde3YerdoT2sQjYRdngOWQ==",
       "producerTask": "A03",
       "interfaces": [
         "verified application attribution in claims and receipts"
@@ -58,16 +58,16 @@
       "consumers": [
         "A04"
       ],
-      "filename": "sislex-llm-runner-0.3.8.tgz"
+      "filename": "sislex-llm-runner-0.3.13.tgz"
     },
     {
       "name": "@sislex/runner-contracts",
       "version": "0.1.3",
       "repository": "https://github.com/sislex/llm-runner",
-      "commit": "edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4",
-      "asset": "sislex-runner-contracts-0.1.3-5b7a9498cd40.tgz",
-      "sha256": "5b7a9498cd40af8ac0e412bf6d22cd8854236fd5ce42476c97f5d28a5bfec841",
-      "integrity": "sha512-HTHa0KKbRJ28Hn6WCkS3JgK8EFY6WgZyfoNnDsDW5HKDbzw380l5GWKxNT6aewYyuY71AuQ5EDoeDRTEUuxFXA==",
+      "commit": "a8460c129f57afba9936325e3d1f11ab16dc1499",
+      "asset": "sislex-runner-contracts-0.1.3-4227b78d356d.tgz",
+      "sha256": "4227b78d356d8524df97bb6491ae3ad8ce42de0a8546a56216d193fbca598881",
+      "integrity": "sha512-qsZI6v2lvX4alaUEgOM3k4x9RL0duSG/eoe20L7DWvD6Qibei0K+oYo6ev0GS9+u+PBL8FimnSrfVjDBMyDTPQ==",
       "producerTask": "A03",
       "interfaces": [
         "runner attribution receipt contract"

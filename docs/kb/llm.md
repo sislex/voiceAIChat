@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-10
-checked: 471a8ee9c
+updated: 2026-12-11
+checked: adeba72a8
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -509,7 +509,7 @@ Mailpit acceptance observed one member after settlement. That journey must be
 repeated with member diagnostics on the fixed Runner composition.
 
 
-Core consumes LLM Runner 0.3.8 from `sislex/llm-runner`. The `apps/llm-runner`
+Core consumes LLM Runner 0.3.13 from `sislex/llm-runner`. The `apps/llm-runner`
 workspace, local CLI/profile wrappers and their internal suites are removed.
 `RemoteLlmClient` executes turns; `RunnerFsClient` reads login state, history,
 files and `/v1/mcp/servers` with the authenticated user namespace and configured

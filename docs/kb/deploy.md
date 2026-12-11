@@ -3657,7 +3657,7 @@ agree after the archive update.
 Identity and Billing are outside the automated release train for this reason: release them from
 the owner repository, publish with `scripts/owner-release-publish.mjs --source <clean clone>`, then
 run `scripts/release-composition.mjs apply --dir <downloaded releases>` and update this inventory and
-the `requiredSources` allowlist by hand (Billing 1.2.6 on 2026-11-21, Identity 1.6.3 on 2026-12-03;
+the `requiredSources` allowlist by hand (Billing 1.2.6 on 2026-11-21, Identity 1.6.3 on 2026-12-03, LLM Runner 0.3.13 on 2026-12-11;
 also the public compose image `deploy/public/docker-compose.yml`).
 
 These are development dependencies for A04 and do not deploy the S3 services.
