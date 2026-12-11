@@ -13,20 +13,25 @@
 // Dev always runs from the `dev` branch: this repository and every component working copy are
 // switched to `dev` and fast-forwarded to origin/dev before the start. Dependencies are (re)installed
 // whenever package-lock.json differs from the one of the last install by this script. A copy with uncommitted changes outside `dev` stops the start;
-// `--keep-branches` skips the switch and runs whatever is checked out.
+// `npm run minimal:dev -- --keep-branches` skips the switch and runs whatever is checked out.
 //
-// Models go through production Core with the thin client's full-access token by default: when no
-// --model-api-* option or SISLEXA_MODEL_API_* variable is given, the token comes from
-// <workspace>/sislexa-core-ui/apps/thin-client/server/.env and the private Core certificate from
-// <workspace>/env/prod-caddy-root.crt (when those files exist).
+// Models come from another Core and need its address and an API token. Both live in the project
+// .env (SISLEXA_CORE_URL, SISLEXA_TOKEN): every start prints the address and says that the token is
+// set, and asks in the console for whichever is missing, then saves the answer there. Explicit
+// --model-api-* options and SISLEXA_MODEL_API_* variables skip the questions and override everything.
+// Without a console (--detach from a service, CI) nothing is asked: the token saved by an earlier
+// start is kept, then <workspace>/sislexa-core-ui/apps/thin-client/server/.env is tried.
+// <workspace>/env/prod-caddy-root.crt, when present, is trusted as the Core's private certificate.
 //
 // Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
 // volume), never production. Every start ensures the users admin/123 and user/123.
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { devWorkspace } from './sislexa-paths.mjs'
+import { assertDevAvailable, DEFAULT_MODEL_API_URL, parseEnv } from './public-build.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -41,7 +46,7 @@ export const COMPONENTS = {
   'sislexa-core-ui': 'https://github.com/sislex/sislexa-core-ui.git'
 }
 
-function sh(cmd, args, cwd, { quiet = false } = {}) {
+export function sh(cmd, args, cwd, { quiet = false } = {}) {
   // npm/npx are .cmd shims on Windows and need a shell there.
   const result = spawnSync(cmd, args, { cwd, stdio: quiet ? 'ignore' : 'inherit', shell: WINDOWS && ['npm', 'npx'].includes(cmd), windowsHide: true })
   return result.status === 0
@@ -66,12 +71,12 @@ export function syncToDev(dir, run = git) {
     if (dirty) { console.warn(`[minimal] ${dir}: uncommitted changes on dev, not updated`); return null }
     return run(dir, ['merge', '--ff-only', '--quiet', 'origin/dev']).ok ? null : 'local dev diverged from origin/dev'
   }
-  if (dirty) return `uncommitted changes on ${branch || 'a detached HEAD'}; commit or stash them, or pass --keep-branches`
+  if (dirty) return `uncommitted changes on ${branch || 'a detached HEAD'}; commit or stash them, or run npm run minimal:dev -- --keep-branches`
   // A dev branch checked out in another worktree cannot be checked out here: use a detached origin/dev.
   if (run(dir, ['checkout', '--quiet', 'dev']).ok) return run(dir, ['merge', '--ff-only', '--quiet', 'origin/dev']).ok ? null : 'local dev diverged from origin/dev'
   return run(dir, ['checkout', '--quiet', '--detach', 'origin/dev']).ok ? null : 'git checkout origin/dev failed'
 }
-function onDev(dir) {
+export function onDev(dir) {
   const problem = syncToDev(dir)
   if (problem) { console.error(`minimal: ${dir}: ${problem}`); process.exit(1) }
   const head = git(dir, ['rev-parse', '--short', 'HEAD']).out
@@ -84,11 +89,11 @@ export function installedFromLock(dir) {
   const stamp = join(dir, STAMP)
   return existsSync(stamp) && readFileSync(stamp, 'utf8') === createHash('sha256').update(lockOf(dir)).digest('hex')
 }
-function install(dir) {
+export function install(dir, run = sh) {
   if (installedFromLock(dir)) return
   // A missing stamp also covers node_modules left from another branch or an older lock file.
   console.log(`[minimal] installing dependencies in ${dir} (package-lock.json changed or not installed by minimal)`)
-  if (!sh('npm', ['ci', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
+  if (!run('npm', ['ci', '--allow-remote=all', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
   writeFileSync(join(dir, STAMP), createHash('sha256').update(lockOf(dir)).digest('hex'))
 }
 /** Reads --workspace from the forwarded options (the same option public-build.mjs uses). */
@@ -119,40 +124,136 @@ export function modelApiDefaults(args, root, environment = process.env, exists =
 }
 /** Local stands always get the test users admin/123 and user/123 (--test-users-password changes it). */
 const withTestUsers = args => args.includes('--test-users') ? args : [...args, '--test-users']
-function withModelApi(args) {
-  const root = workspaceOf(args)
-  const extra = modelApiDefaults(args, root)
-  if (extra.length) console.log(`[minimal] models through the thin client token: ${extra[1]}`)
-  else if (!args.some(arg => arg.startsWith('--model-api-'))) console.log('[minimal] no thin client token found; models use the configured runner (see deploy/public/README.md)')
-  return [...args, '--workspace', root, ...extra]
+const MODEL_API_PATH = '/api/model-runner'
+const explicitModelApi = (args, environment) => args.some(arg => arg.startsWith('--model-api-')) || Object.keys(environment).some(key => key.startsWith('SISLEXA_MODEL_API_'))
+export const readEnvFile = file => existsSync(file) ? parseEnv(readFileSync(file, 'utf8').replaceAll('\r', '')) : {}
+const tokenOf = values => (values.SISLEXA_MODEL_API_TOKEN || values.SISLEXA_TOKEN || '').trim()
+const coreOf = values => (values.SISLEXA_CORE_URL || '').trim().replace(/\/+$/, '')
+
+/** Sets KEY=value lines in an env file, keeping every other line; the file holds a secret. */
+export function saveEnvValues(file, values) {
+  mkdirSync(dirname(file), { recursive: true })
+  const lines = existsSync(file) ? readFileSync(file, 'utf8').split(/\r?\n/) : []
+  while (lines.length && !lines.at(-1).trim()) lines.pop()
+  for (const [key, value] of Object.entries(values)) {
+    const at = lines.findIndex(line => line.trim().startsWith(`${key}=`))
+    if (at >= 0) lines[at] = `${key}=${value}`
+    else lines.push(`${key}=${value}`)
+  }
+  writeFileSync(file, lines.join('\n') + '\n', { mode: 0o600 })
+  try { chmodSync(file, 0o600) } catch { /* Windows keeps the profile ACL */ }
+}
+
+/** Console questions; a secret answer is not echoed. */
+export function consoleAsk(question, { secret = false } = {}) {
+  return new Promise((resolveAnswer) => {
+    const io = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
+    let muted = false
+    const write = io._writeToOutput.bind(io)
+    io._writeToOutput = text => { if (!muted || /[\r\n]/.test(text)) write(muted ? text.replace(/[^\r\n]/g, '') : text) }
+    io.question(question, (answer) => { io.close(); if (secret) process.stdout.write('\n'); resolveAnswer(answer.trim()) })
+    muted = secret
+  })
+}
+
+/**
+ * The Core address and API token of the stand's models, kept in the project .env. Shows what is
+ * there (never the token itself) and asks for what is missing when there is a console to ask in.
+ */
+export async function ensureCredentials(args, mode, {
+  environment = process.env, project = repository, interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  ask = consoleAsk, log = console.log, modelApi = true
+} = {}) {
+  // `modelApi: false` — the thin client: no model API overrides, no stand state, SISLEXA_TOKEN only.
+  if (modelApi && explicitModelApi(args, environment)) return
+  const file = join(project, '.env')
+  const current = readEnvFile(file)
+  const saved = modelApi ? readEnvFile(join(stateOf(args, mode, project), '.env')) : {}
+  const savedToken = saved.PUBLIC_CHAT_MODEL_API === 'true' && Boolean(saved.PUBLIC_RUNNER_TOKEN?.trim())
+  let core = coreOf(current)
+  let token = modelApi ? tokenOf(current) : (current.SISLEXA_TOKEN || '').trim()
+  if (core) log(`Sislexa Core URL: ${core} (${file})`)
+  if (token) log(`Sislexa API token: already set in ${file}`)
+  if ((core && token) || !interactive) return
+  const answers = {}
+  if (!core) {
+    const suggested = (savedToken && saved.PUBLIC_RUNNER_URL?.endsWith(MODEL_API_PATH) ? saved.PUBLIC_RUNNER_URL : DEFAULT_MODEL_API_URL).slice(0, -MODEL_API_PATH.length)
+    for (;;) {
+      core = (await ask(`Sislexa Core URL [${suggested}]: `) || suggested).replace(/\/+$/, '')
+      if (URL.canParse(core) && /^https?:$/.test(new URL(core).protocol)) break
+      log('Enter an address such as https://core.example')
+    }
+    answers.SISLEXA_CORE_URL = core
+  }
+  if (!token) {
+    const hint = savedToken ? ' (Enter keeps the token of the previous start)' : ''
+    for (let attempt = 0; attempt < 3 && !token; attempt++) {
+      token = await ask(`Sislexa API token, full access${hint}: `, { secret: true })
+      if (!token && savedToken) break
+      if (/\s/.test(token)) { log('A token has no spaces'); token = '' }
+    }
+    if (!token && !savedToken) throw Error('An API token is required: create a full-access token in the Core profile and start again')
+    if (token) answers.SISLEXA_TOKEN = token
+  }
+  saveEnvValues(file, answers)
+  log(`Saved to ${file}`)
+}
+
+export function withModelApi(args, mode, environment = process.env, project = repository, exists = existsSync) {
+  const root = workspaceOf(args, homedir(), environment)
+  const saved = readEnvFile(join(stateOf(args, mode, project), '.env'))
+  const projectFile = join(project, '.env')
+  const projectEnv = readEnvFile(projectFile)
+  const savedToken = saved.PUBLIC_CHAT_MODEL_API === 'true' && Boolean(saved.PUBLIC_RUNNER_TOKEN?.trim())
+  const caFile = join(root, 'env', 'prod-caddy-root.crt')
+  const ca = exists(caFile) ? ['--model-api-ca', caFile] : []
+  // The project .env is where the owner keeps and edits the credentials, so it wins over the copy
+  // an earlier start saved in the state.
+  const extra = explicitModelApi(args, environment) ? []
+    : tokenOf(projectEnv) ? ['--model-api-token-file', projectFile, ...ca]
+      : savedToken ? (coreOf(projectEnv) ? ['--model-api-url', coreOf(projectEnv) + MODEL_API_PATH] : [])
+        : modelApiDefaults(args, root, environment)
+  return [...args, '--workspace', root, ...extra, '--require-model-api']
+}
+function stateOf(args, mode, project = repository) {
+  const index = args.indexOf('--state')
+  return resolve(index >= 0 ? args[index + 1] : join(project, '.public', mode === 'prod' ? 'docker' : 'dev'))
 }
 function build(command, args) {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })
+  const loader = ['dev', 'docker'].includes(command) ? ['--import', 'tsx'] : []
+  const result = spawnSync(process.execPath, [...loader, join(repository, 'scripts', 'public-build.mjs'), command, ...args], { cwd: repository, stdio: 'inherit', windowsHide: true })
   return result.status ?? 1
 }
 
-export function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2)) {
   const [mode, ...args] = argv
-  if (!['dev', 'prod', 'stop'].includes(mode)) {
-    console.error('Usage: node scripts/minimal.mjs dev|prod|stop [public-build options]')
+  if (!['dev', 'prod', 'stop', 'status'].includes(mode)) {
+    console.error('Usage: node scripts/minimal.mjs dev|prod|stop|status [public-build options]')
     return 2
   }
+  // Recovery and inspection must work even when node_modules is missing or damaged.
+  if (mode === 'stop' || mode === 'status') {
+    const dev = build(mode === 'stop' ? 'dev-stop' : 'dev-status', args)
+    const docker = sh('docker', ['info'], repository, { quiet: true })
+      ? build(mode === 'stop' ? 'docker-stop' : 'docker-status', args) : 0
+    return dev || docker
+  }
+  if (mode === 'dev') await assertDevAvailable(stateOf(args, mode))
   need('git', ['--version'], 'Git is required (https://git-scm.com)')
   const toDev = mode === 'dev' && !args.includes('--keep-branches')
   const forwarded = args.filter(arg => arg !== '--keep-branches')
+  // Asked first: the installs below take minutes and must not end in a question nobody is watching.
+  await ensureCredentials(forwarded, mode)
   if (toDev) onDev(repository)
   install(repository)
   if (mode === 'dev') {
     prepareWorkspace(workspaceOf(forwarded), toDev)
-    return build('dev', withTestUsers(withModelApi(forwarded)))
+    return build('dev', withTestUsers(withModelApi(forwarded, mode)))
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
-    return build('docker', withTestUsers(withModelApi(args)))
+    return build('docker', withTestUsers(withModelApi(args, mode)))
   }
-  const dev = build('dev-stop', args)
-  const docker = sh('docker', ['info'], repository, { quiet: true }) ? build('docker-stop', args) : 0
-  return dev || docker
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main()
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().then(code => { process.exitCode = code }).catch(error => { console.error(`minimal: ${error.message}`); process.exitCode = 1 })

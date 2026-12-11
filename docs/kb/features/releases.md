@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: a8e2c9af3
+updated: 2026-12-10
+checked: c72307956
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -38,13 +38,33 @@ artifact pins. The Release Center manager runs in Kanban; release updates arrive
 through `KanbanService.board.subscribeReleases`. See
 [release gate selection](release-gate-plan.md) for the current Core planner.
 Development plans separate Kanban stand browser suites into `releaseE2eFiles`
-and use development tooling plus related changed-script tests. Release plans
+and use `test:tooling:dev -- --extra <related files>` when additional
+changed-script suites are selected. Development and complete release tooling
+both use `scripts/tooling-tests.mjs` to run independent parts concurrently,
+with separate temporary homes and reports. Release plans
 include those suites and complete tooling; `gate:release:full` passes
 `--release` to `gate:all`.
 
 The [ownership map](../projects.md#kanban-implementation-ownership) explains
 extracted paths in the retained detailed sections below. Manager and UI paths
 are owner migration references, not local Core implementations.
+
+## System browser preparation and nested test diagnostics
+
+Before owner system suites, `scripts/system-gate.mjs` prepares Chromium through
+Core's `ensure-playwright-browser.mjs` and passes one absolute
+`PLAYWRIGHT_BROWSERS_PATH` to every installed-subject owner. The default cache
+is Core's `node_modules/.cache/playwright`; relative overrides are resolved
+against Core, and the hermetic `0` setting becomes Core's explicit local
+browser directory. Missing browsers are downloaded before suites start.
+Offline/download-disabled settings remain enforced, and preparation failure
+stops all owner suites with the original error.
+
+`scripts/tooling-tests.mjs` labels nested `GATE-FAILED-TESTS` and
+`GATE-FAILED-STAGE` strings as fixture diagnostics before forwarding output.
+Its authoritative failed-file list still comes from structured test reports.
+This prevents a passing gate test's fictional filename from becoming a
+Release Center retry target when a later system stage fails.
 
 ## Portable development stands
 
@@ -89,7 +109,9 @@ previous commit stops deployment before owner image pinning.
 Release-manager config and build invocations use `compose_env.py run --deployment`.
 This mode removes inherited runtime credentials before Compose interpolation, so
 rotated checkout `.env` values cannot be shadowed by stale deploy-runner secrets.
-The detached launcher's `app_compose` subshell applies the same name filter before
+The detached launcher resolves the adapter from `$REPO/scripts/prod/compose_env.py`,
+including when `deploy.sh` runs as an installed copy; a neighboring installed
+adapter is not used. Its `app_compose` subshell applies the same name filter before
 its authority-fenced Docker call. Release metadata, application selection, the
 image-pin `COMPOSE_FILE` chain and Docker connection overrides remain intact.
 Ordinary adapter `run` calls retain environment-provided credentials; an explicit

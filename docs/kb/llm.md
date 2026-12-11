@@ -1,10 +1,12 @@
 ---
+updated: 2026-12-11
+checked: adeba72a8
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
-updated: 2026-12-06
-checked: 7c68c494e
 areas:
+  - scripts/model-login.mjs
+  - scripts/model-login.test.mjs
   - apps/server/src/claude
   - apps/server/src/codex
   - apps/server/src/turns.ts
@@ -36,6 +38,86 @@ areas:
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
 
+## Local CLI authentication: subscription or Sislexa Core
+
+`scripts/model-login.mjs` is a standalone Node 22+ script (no npm dependencies).
+From a clone, these three commands connect both CLIs, inspect the connection and
+restore their previous configuration:
+
+```bash
+npm run model:login -- login
+npm run model:login -- status
+npm run model:login -- logout
+```
+
+A copied file works with `node model-login.mjs login|status|logout`.
+Login asks for the Core URL and a model token with terminal echo disabled.
+The URL defaults to `SISLEXA_MODEL_API_URL`, otherwise
+`https://89.125.68.35`, the production default used by the thin-client launcher
+(`DEFAULT_MODEL_API_URL` in `scripts/public-build.mjs`). A URL ending in
+`/api/model-runner` or `/api/model-runner/v1` is normalized to its Core base.
+For automation use `--core URL --token-file /private/model-token`, or pipe the
+token into stdin. There is deliberately no command-line token option. For a
+private Core CA, set `NODE_EXTRA_CA_CERTS` to the trusted PEM file before running
+Node and the CLIs; certificate verification is never disabled.
+
+Before changing settings, login calls `GET /api/model-runner/v1/health` with
+Bearer authentication, a ten-second timeout and no redirects. It requires the
+selected provider names in `capabilities.providerProxy` (an array, a
+`providers` array, or a map with true-valued provider names). HTTP errors,
+unreachable Core and missing capability leave CLI settings and the token alone.
+This client does not implement the Core provider routes.
+
+The shared token file is `~/.sislexa/config/core/model.token`, mode 0600;
+`SISLEXA_HOME` overrides the root. This is also the token-file integration
+contract for the Delivery Control worker: the worker reads the same file.
+The worker implementation belongs to Delivery Control, not this Core command.
+A small Node helper beside the token reads it when a CLI needs credentials.
+Neither CLI config nor helper arguments contain the token. Recovery state in
+`~/.sislexa/state/model-login.json` is also private (0600).
+
+Claude gets `env.ANTHROPIC_BASE_URL=<core>/api/model-runner/v1/provider/anthropic`
+and an `apiKeyHelper` command. The command temporarily clears the higher-priority
+API-key, bearer-token and third-party-provider environment settings; their original
+values are saved. It leaves `.credentials.json`, OAuth login and the OS keychain
+alone. The helper has priority over the stored subscription according to
+[Claude authentication precedence](https://code.claude.com/docs/en/authentication#authentication-precedence).
+The opt-in test verifies the actual request with synthetic stored OAuth credentials
+and inherited API credentials, without logging in to or calling a real provider.
+
+Codex gets `model_provider = "sislexa"`, the
+`/api/model-runner/v1/provider/openai` base, `wire_api = "responses"`, and
+`model_providers.sislexa.auth.command/args` for the file helper. Use a current
+Codex supporting [command-backed provider authentication](https://developers.openai.com/codex/config-reference/).
+Its current profile format is a sibling `sislexa.config.toml`, selectable with
+`codex --profile sislexa`; the main file also selects Sislexa for ordinary
+`codex`. An old top-level `profile` selector is saved and removed while connected.
+Other TOML text is retained without serialization. Existing Sislexa provider and
+profile settings are saved for restoration. `auth.json` is never changed.
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` overrides are respected.
+
+`--only claude|codex` limits initial connection or disconnection. This permits
+one CLI to use Sislexa while the other keeps its subscription; partial logout
+keeps the shared token until the last managed CLI is disconnected. Login is
+idempotent. Because the token and Core are shared, replacing either also updates
+already-connected CLIs, validating their providers first. Logout restores exact
+original bytes (or removes settings files that did not exist). It preserves
+unrelated Claude changes and appended Codex settings made while connected.
+Conflicting manual edits stop restoration before any credentials move; the
+saved before/after texts remain in the private state file for recovery.
+After the last CLI disconnects, logout archives the token as
+`state/model.token.<uuid>`; partial logout keeps it for the other CLI.
+The former subscription login is available again, subject to its normal expiry.
+Restart running CLI sessions after switching. Explicit CLI flags, project or
+managed settings can still override user settings; status reports the managed
+user configuration and an authenticated Core health check, never the token.
+
+Tests: `node --test scripts/model-login.test.mjs` uses temporary homes and a Core
+stub. `MODEL_LOGIN_LIVE_CLI=1 node --test scripts/model-login.test.mjs` additionally
+runs installed CLI binaries against loopback with synthetic credentials and a
+deliberate provider error, verifying routing and authentication without model
+spend. Verified on m6 with Claude Code 2.1.332 and Codex 0.172.0.
+
 ## Make window browser routing
 
 A selected embedded Make target uses the Make preview surface. When Make reports
@@ -59,7 +141,43 @@ See [stand configuration](deploy.md#стенд-за-3-шага).
 
 ## API моделей
 
-Core exposes only the chat subset of the runner protocol under the canonical
+Models/full API tokens also authorize the opt-in [speech API proxy](stt-tts.md#speech-api-proxy).
+Model health advertises available kinds in `capabilities.speechProxy`; speech keeps separate tariff checks and limits.
+
+Core also exposes opt-in raw provider routes:
+`ANY /api/model-runner/v1/provider/anthropic/*` and
+`ANY /api/model-runner/v1/provider/openai/*`. Set
+`VC_MODEL_API_PROVIDER_PROXY=true` (default false), `VC_LLM_RUNNER_URL`
+and `VC_LLM_RUNNER_TOKEN`. The separate per-token concurrency setting
+`VC_MODEL_API_PROVIDER_CONCURRENCY` defaults to 8. Before forwarding, Core
+requires the runner's `/v1/health.capabilities.providerProxy` to name the provider
+(`providerProxyProviders` in `routes/modelProvider.ts`: the runner sends the list of
+providers with a working login, e.g. `["anthropic","openai"]`; `true`, `{providers}`
+and a map of flags are accepted too); otherwise it returns 503
+`provider_proxy_unavailable`. The public `GET /api/model-runner/v1/health` repeats
+that list as `capabilities.providerProxy` while the flag is on, and omits it when
+the list is empty: `model:login` connects a CLI only when its provider is named.
+Until 0.1.648 Core compared the capability with `true` and did not advertise it,
+so runner 0.3.13 made every provider request answer 503 and `model:login` refuse. It forwards to the runner's matching
+`/v1/provider/*` path using its service credential, never the caller credential.
+Request and response bodies stream unchanged; disconnect aborts the upstream fetch.
+The existing LAN-only `/v1/messages` gateway is independent and unchanged.
+
+Provider admission uses the same account capability, blocked-account, legacy
+monetary limit and Billing reservation/start checks as model runs. JSON and SSE
+usage (Anthropic message_start/message_delta, OpenAI Responses and chat completion
+usage) is priced with the existing model catalog, including cache reads/writes;
+OpenAI cached input is subtracted from total input. Settlements use the same
+durable outbox and token sid attribution as model runs, appearing in token expenses.
+`billing/chatAccounting.ts` owns the provider-specific reservation/start/settle path;
+`routes/providerUsage.ts` only derives the priced settlement from bytes already
+forwarded to the caller. No usage means zero charge. The observer retains at most 4 MiB per JSON/SSE record;
+unparseable, oversized or unpriced records cannot produce a priced settlement.
+A process crash during a raw request has no runner execution receipt: its durable
+hold remains pending rather than querying the CLI receipt endpoint. Normal client
+cancellation settles the usage observed before cancellation.
+
+Core exposes the chat subset of the runner protocol under the canonical
 `MODEL_RUNNER_API_PREFIX` (`/api/model-runner/v1/`) from
 `packages/shared/src/protocol.ts`. `modelTokenAuthority` recognizes that prefix,
 and `routes/modelRunner.ts` registers the exact public endpoints
@@ -231,6 +349,12 @@ behind NAT holds an outgoing socket), contract `packages/shared/src/modelToolTra
   refuses the upgrade, the stand's `modelApiTools()` stays false and its turns remain text-only as
   before. A run that declares tools without a live transit is refused with 409
   `tool_transit_unavailable` rather than started without tools.
+- **Stale connection**: a provider restart or a sleeping machine can leave the application's socket
+  open on its side only. The application pings the socket every 20 s (`heartbeatMs`) and drops it
+  after two silent periods (`tool_transit_stale`); a 409 `tool_transit_unavailable` answer makes it
+  reconnect at once (`tool_transit_refused`) and send the run once more over the new connection:
+  the provider refuses before it starts or charges anything, so the resend cannot duplicate work.
+  The user sees the «Канал инструментов…» error only when the second attempt is refused as well.
 - **Trace**: `VC_TOOL_TRANSIT_TRACE=1` on the application prints `[tool-transit]` lines for every
   relayed request (server kind, JSON-RPC method and tool name, local handling time, status) to the
   process log. Stand measurements 2026-11-19: local handling 1–27 ms per request; each tool call
@@ -297,6 +421,9 @@ orphan sweeping; the wire/file protocol matches
 `sislexa-kanban:apps/server/src/ci/runProcesses.ts`. Both repositories have real
 process fixtures for port ownership, stage cleanup, cancellation, PID reuse,
 orphan cwd discovery and SIGTERM-to-SIGKILL escalation.
+Core's helper accepts `terminationGraceMs` in run scope and sweep options,
+defaulting to 10000 ms. Its regression uses 200 ms with a real process that
+records SIGTERM and exits by SIGKILL; production callers retain the default.
 
 Gradle uses a per-run home with daemon disabled by default; Kotlin compilation
 defaults to in-process. The helper only calls `gradlew --stop` against isolated
@@ -382,7 +509,7 @@ Mailpit acceptance observed one member after settlement. That journey must be
 repeated with member diagnostics on the fixed Runner composition.
 
 
-Core consumes LLM Runner 0.3.8 from `sislex/llm-runner`. The `apps/llm-runner`
+Core consumes LLM Runner 0.3.13 from `sislex/llm-runner`. The `apps/llm-runner`
 workspace, local CLI/profile wrappers and their internal suites are removed.
 `RemoteLlmClient` executes turns; `RunnerFsClient` reads login state, history,
 files and `/v1/mcp/servers` with the authenticated user namespace and configured
@@ -875,6 +1002,44 @@ transfers, plan restrictions, traversal, symlinks and settings persistence.
 (так пишут самодиагностики) подставляет эффективные движок и машину разговора.
 
 ## Договорённости в тексте ответа (fenced-блоки)
+
+Legacy prose choices: `pendingUserInput` also applies `ensureUserInputForm` when reading the latest published AI answer. Previously stored explicit requests such as «Выберите вариант: (1 / 2)» therefore hold automatic dispatch even without a questions fence or metadata. Explicit Send now may acknowledge the question with the selected queued message. The normalizer preserves 2–5 short parenthesized alternatives separated by `/`, `или` or `or`. This requires the updated Core process; editing source files alone does not activate the gate in an already running server.
+
+
+User-input queue gate (2026-12-09): a valid questions form in the final answer is
+persisted as `TurnMeta.userInput`. `ChatRepo.pendingUserInput` reads the latest
+published AI message, including legacy forms. Ordinary submissions queue even
+when no backlog exists; saving or submitting text does not acknowledge the question.
+Automatic dispatch, approval dialogs and reconnect preserve the barrier.
+Explicit Send now selects one existing queue item, publishes it after the question
+and passes an internal `answerQuestionId` into admission. Only a matching question
+can be acknowledged by `answerPendingUserInput`; public WS requests cannot set
+this marker. The selected message may answer the question or change topic.
+Access/accounting checks still run. A stale selection does not release the gate.
+Remaining items keep their relative order; manual mode asks for approval again
+after completion. A repeated question pauses FIFO again. Questions-form submission
+in Core UI explicitly selects its own acknowledged queue item once.
+No database schema migration or public protocol change is required.
+Regression cases are in `turns.test.ts`, VoiceBar DOM tests and chat-store integration tests.
+
+Delegated WebSocket admission selects queue IDs by command type: reorder supplies
+`ids`, while edit, delete and Send now supply one required `id`. The optional ID
+on `claude.queue.control` is not treated as an item identifier by this check;
+that command remains outside the delegated WebSocket allowlist.
+
+Queue preferences are stored in the chat-owned `conversation_queue_preferences`
+table and are excluded from environment snapshots alongside turn-control and
+queued-turn data. PostgreSQL conversion emits its conversation foreign key
+separately from the table definition.
+
+`QUESTIONS_HINT` requires structured plan approval and clarification requests.
+`ensureUserInputForm` also repairs explicit terminal prose requests (including
+the Russian plan-confirmation wording) before persistence. This is a conservative
+text fallback, not a semantic detector for every possible question. Valid forms
+are retained even when optional questions hints are disabled: user-input gating
+takes precedence over widget suppression. Other disabled widget blocks are stripped.
+Regression cases are in `questions.test.ts` and `turns.test.ts` (queue bypass,
+manager recreation, repeated questions and custom replies).
 
 Модель может завершить ответ fenced-блоком, который клиент вырезает и рендерит
 виджетом. Подсказки о блоках — **инструкции чата**: список `Settings.chatInstructions`

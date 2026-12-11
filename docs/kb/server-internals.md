@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 0b9c9a07
+updated: 2026-12-09
+checked: 39bfc9501
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -91,11 +91,49 @@ with text-only disabled retains the consumer's own workspace tools. The upstream
 Core remains responsible for admission and settlement.
 See [consumer configuration](llm.md#local-stand-consumer-mode).
 
+For locally initialized ChatAccounting, `buildServer` supplies `logAdmissionFailure`,
+which emits warning event `chat_accounting_admission_failed` with status and a safe
+reason code. See [accounting diagnostics](data-auth.md#model-api-stand-billing);
+this wiring does not alter admission, settlement or the model API bypass.
+
+The consumer's `llm/toolTransitClient.ts` probes sockets every 20 seconds and
+drops them after two silent periods; messages and pong replies refresh liveness.
+A provider's pre-start 409 `tool_transit_unavailable` makes `RemoteLlmClient`
+wait up to eight seconds for a fresh transit acknowledgement, redeclare tools
+and retry once. Cancellation suppresses that retry; failure to redeclare reports
+unavailability instead of sending a run without its tools.
+
+## Speech API registration
+
+`buildServer` registers `registerSpeechRunner` with the effective authenticator,
+verified model token metadata and the configured STT/TTS runner pairs.
+`VC_SPEECH_API_PROXY` defaults off. `speechProxyCapabilities` probes configured
+runners; the model health callback filters the result by the caller's voice
+capabilities. HTTP streaming and WebSocket relay are implemented separately
+from model accounting. See [speech API](stt-tts.md#speech-api-proxy).
+
+The route's `onRequest` hook checks the Voice-contract operation allowlist after
+authentication, proxy enablement and tariff checks, before resolving the runner
+URL, reserving connection slots or opening upstream HTTP/WebSocket connections.
+It checks the raw path before URL normalization and rejects unsafe run IDs.
+Forbidden operations return 403 `speech_proxy_forbidden`; the only permitted
+WebSocket upgrade is STT transcription. `speechRunnerBase` accepts the operator's
+configured HTTP or HTTPS endpoint, including private-network HTTP, while still
+rejecting URL credentials, queries and fragments. The adjacent integration tests
+verify rejected requests never reach the runner and consumer errors leave
+permitted operations usable.
+
 ## Model API registration
 
 `buildServer` installs `modelTokenAuthority` before `registerAuthGuard` and
 passes its verified token metadata to `registerModelRunner` after accounting
-initialization. Only the explicit run/cancel/health/models routes are registered.
+initialization. It also registers `registerModelProvider` with the same verified
+metadata and Billing sessions. The opt-in `provider/anthropic/*` and
+`provider/openai/*` routes stream raw HTTP through the service-token runner;
+they have a separate concurrency allowance and settle observed usage without
+CLI execution receipts. Registration passes the single `VC_LLM_RUNNER_URL` target
+and runner service token from config; it does not reuse the per-engine run clients.
+Other private runner operations remain unregistered.
 The existing REST usage callback reads completed model-token settlements from
 `AccountingStore`. Raw runner frame observation waits for the transport exit
 before invoking terminal handlers; ordinary chat keeps its existing early
@@ -864,11 +902,11 @@ Observer-модули как код живут и на сервере, и в и�
 
 ## STT, TTS и ресурсы
 
-`system/resources.ts` читает cgroup v1/v2 лимиты CPU/RAM с fallback на host. `capabilities.ts` сравнивает их с default или `VC_MIN_MEM_STT/TTS`. Недоступность отражается в API и блокирует запуск.
+`system/resources.ts` читает cgroup v1/v2 лимиты CPU/RAM с fallback на host. `capabilities.ts` сравнивает их с default или `VC_MIN_MEM_STT/TTS`. Недоступность отражается в API и блокирует запуск. The threshold describes engines inside the Core process: for a service served by a remote runner (STT/TTS Runner) it is dropped unless `VC_MIN_MEM_STT/TTS` is set explicitly (`speechMemOverrides`).
 
 Сервер не запускает Whisper и не имеет доступа к STT-моделям. `RemoteSttClient` проксирует PCM и lifecycle в защищённый WS `stt-runner /v1/transcribe`. Недоступность runner меняет только `capabilities.stt`, не TTS или текстовый чат.
 
-Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Если URL или токен runner не настроены, capabilities помечает только TTS недоступным; STT и текстовый чат не блокируются.
+Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Core marks TTS unavailable when its URL/token is missing or its periodic health probe fails; STT and text chat remain independent. Both speech clients bound transport attempts to three seconds and expose retryable `runner_unavailable` errors. See [speech availability](stt-tts.md#доступность-функций) for recovery and diagnostics.
 
 ## Конфигурация
 
@@ -877,6 +915,14 @@ Observer-модули как код живут и на сервере, и в и�
 Под Vitest autodiscovery отключён, чтобы тест удаления модели/голоса не затронул реальные repo assets.
 
 ## Проверка
+
+The former conversation REST suite has five files sharing `routes/restHarness.ts`;
+all 113 cases remain. Deployment frontend cases use
+`deploymentApplicationsHarness.ts` from two suites (28 and 24 cases), each
+case owning its server, database, temporary directory and fetch stub.
+See [REST suite locations](protocol.md#rest-regression-suites),
+[DB regression details](data-auth.md) and
+[process termination](features/ci-runner.md#temporary-cleanup-process-registry-sk-93).
 
 HTTP-тесты используют `app.inject()`, WS-тесты — временно слушающий Fastify и `ws` client, DB — `:memory:`. Spawn/fetch/fs/resources передаются как зависимости. Реальные Claude, Codex, Whisper и Piper в тестах не запускаются.
 
@@ -1750,8 +1796,14 @@ tool (make-contracts `userStandGitOperationSchema`): `status`, `branches`,
 `checkout {name}`, `create_branch {name, from?}`, `commit {message, files?}` (no
 files = `add -A`), `diff {path?}`. The folder is resolved to its realpath by the
 program's `check` action and must be the repository root (`rev-parse
---show-toplevel` equals it, else exit 64 → `not_a_repository`), so `add -A` and
-checkout never reach outside the stand. Paths reuse the folder-relative schema
+--show-toplevel` identifies the same directory via Bash `-ef`, else exit 64 →
+`not_a_repository`), so `add -A` and checkout never reach outside the stand.
+Directory identity permits Git for Windows forward slashes and Node backslashes
+without allowing a repository subfolder. The fixed preview/check program is
+transferred as gzip + base64 and decoded by a short Node bootstrap. This keeps
+the program compact and avoids passing its nested supervisor quoting directly
+through Windows/Git Bash; the previous command failed with an unmatched quote
+and was reported as `machine_unavailable` even while the machine was online. Paths reuse the folder-relative schema
 (no `..`, no `.git`), branch names `isValidGitBranchName`; scripts come from
 `userStandGitScript` (status/branches/diff) and `git/scripts.ts`
 (checkout/create_branch/commit), user data only in `VC_GIT_*` variables. Every

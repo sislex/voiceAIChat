@@ -1,6 +1,7 @@
 // TTS per-connection: preserves browser FIFO while synthesis is owned by TTS Runner.
 import type { ServerMessage } from '@voicechat/shared'
 import type { TtsClient } from './client/types.js'
+import { TtsRunnerUnavailableError } from './client/remoteTtsClient.js'
 
 export interface TtsSessionDeps { client:TtsClient;send:(msg:ServerMessage)=>void;ownerId?:string }
 export interface TtsSession { speak(text:string,voice:string):void;cancel():void;dispose():void }
@@ -17,7 +18,7 @@ export function createTtsSession(deps:TtsSessionDeps):TtsSession {
     const audio=await deps.client.audio(run.runId)
     if(gen!==generation)break
     deps.send({t:'tts.audio',audio:Buffer.from(audio).toString('base64')})
-   }catch(err){if(gen!==generation)break;deps.send({t:'tts.error',message:err instanceof Error?err.message:String(err)})}
+   }catch(err){if(gen!==generation)break;deps.send({t:'tts.error',message:err instanceof Error?err.message:String(err),...(err instanceof TtsRunnerUnavailableError?{code:err.code,retryable:err.retryable}:{})})}
    finally{activeRunId=null}
   }
   processing=false

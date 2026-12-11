@@ -16,7 +16,7 @@ afterEach(() => { if (home) rmSync(home, { recursive: true, force: true }) })
 
 function stands(access: Array<{ agentId: string; name: string; access: 'owner' | 'full' | 'read' }> = [{ agentId: 'm1', name: 'Mac', access: 'owner' }], extra: { gate?: (input: { command: string }) => Promise<{ allowed: boolean }>; releaseAccess?: (user: string, stand: string) => Promise<void>; previewAccess?: (user: string, stand: string) => Promise<{ url: string }> } = {}) {
   home = mkdtempSync(path.join(tmpdir(), 'us-'))
-  const folder = path.join(home, 'stand')
+  const folder = path.join(home, "stand with 'quotes'")
   mkdirSync(folder, { recursive: true })
   const machines = {
     isOnline: () => true,

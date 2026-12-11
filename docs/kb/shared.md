@@ -1,12 +1,30 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-09
+checked: 061306728
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Speech proxy contract
+
+`protocol.ts` exports `SPEECH_RUNNER_API_PREFIX`, `SpeechProxyKind` (`stt|tts`),
+`SpeechProxyCapabilities` and `SPEECH_PROXY_LIMITS` (8 connections, 120 requests
+per minute, 16 MiB body/frame limit). These describe Core's proxy; Voice still
+owns the runner schemas. See [speech transport](protocol.md#speech-runner-api).
+
+## Speech error metadata
+
+`protocol.ts` adds optional `code` and `retryable` to `CapabilityStatus` and
+`stt.error` / `tts.error`; `ipc.ts` adds the same fields to speech error events.
+Existing message text remains required. These additive fields do not change
+message discriminants or their registries. See [voice configuration](protocol.md#voice-module-configuration).
+
+`componentConfig.ts` validates absolute private paths using POSIX, Windows drive
+and UNC syntax. It rejects relative paths, control characters and paths longer
+than 4096 characters; host filesystem/ACL validation belongs to Component Runtime.
 
 ## Make Desktop release contract
 
@@ -570,3 +588,14 @@ Owner archive pin replacement alone does not refresh dependencies or peers in
 an existing lock entry. Regenerate that entry from the new archive and verify a
 clean `npm ci` before accepting a composition. Never hide a peer mismatch with
 `--legacy-peer-deps`; align the owner declaration or the selected contract.
+
+## Codex command start telemetry
+
+parseCodexActivity retains item.started for command_execution and mcp_tool_call.
+The entry kind is other, with the original raw event, a readable command summary,
+and toolUseId from item.id. Completion remains tool_use to preserve existing CI
+call accounting. Consumers can pair the raw item lifecycle by ID and timestamp;
+a completed-only legacy record does not establish a command duration. Agent
+message starts remain ignored. No token allocation is inferred from cumulative
+turn.completed usage. Consumers running pinned older Shared parsers need an
+updated dependency before starts become available.

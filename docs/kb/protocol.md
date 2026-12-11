@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 073840a17
+updated: 2026-12-09
+checked: 39bfc9501
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -26,6 +26,15 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## REST regression suites
+
+The 113 cases formerly collected in `routes/rest.conversations.test.ts` are
+distributed across that file and `rest.conversationMessages.test.ts`,
+`rest.conversationSettings.test.ts`, `rest.conversationContext.test.ts` and
+`rest.conversationAgents.test.ts`. Message tests include full-text search.
+All use `restHarness.ts` with an isolated server/database per test; this
+reorganization does not change REST routes, payloads or authorization.
 
 ## Make Desktop distribution
 
@@ -163,6 +172,24 @@ Its version/path validation adds no fields or credentials to the public preparat
 REST/WS contract. A rejected dev descriptor follows the same preparation path.
 See [discovery validation](architecture.md#user-machine-browser-windows).
 
+## Speech runner API
+
+Shared exports `SPEECH_RUNNER_API_PREFIX = '/api/speech-runner/v1/'`,
+`SpeechProxyKind`, `SpeechProxyCapabilities` and `SPEECH_PROXY_LIMITS`.
+The `stt/*` and `tts/*` routes preserve runner HTTP bodies; STT also relays
+WebSocket frames. Model health advertises only healthy, tariff-allowed kinds in
+`capabilities.speechProxy`. Models/full Bearer authority, service-token
+replacement, limits and failure codes are described in
+[speech API](stt-tts.md#speech-api-proxy). Runner wire schemas remain Voice-owned.
+
+The speech proxy permits only HTTP GET health/model/voice lists, TTS run
+creation, status, audio and cancellation, and WebSocket STT transcription.
+Methods and paths are matched against the Voice contracts. Other combinations,
+including voice/model deletion and downloads, return HTTP 403 with
+`{error: "speech_proxy_forbidden"}` without reaching the runner.
+The provider's configured runner address may use HTTP or HTTPS, including
+private-network HTTP; this does not expand the public operation allowlist.
+
 ## Model runner API
 
 POST `run` accepts optional `systemPrompt`: a string of at most 100,000
@@ -177,10 +204,17 @@ the exit frame. Chat `TurnMeta` additionally has optional `stopped` and
 these flags; cold-start history excludes empty messages.
 
 Shared exports `MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'`.
-Core publishes POST `run`, DELETE `run/:id`, GET `health` and GET `models`.
+Core publishes POST `run`, DELETE `run/:id`, GET `run/:id`, GET `health` and GET `models`.
+The opt-in raw routes accept ANY method at `provider/anthropic/*` and
+`provider/openai/*`. Anthropic also accepts `x-api-key` when Authorization is
+absent; verification still uses Identity token metadata. The provider path/query
+and body are forwarded to the runner, while its service credential replaces caller
+authentication. Disabled proxy or absent runner `capabilities.providerProxy`
+returns 503 `provider_proxy_unavailable`. See [provider configuration](llm.md#api-моделей).
 The run response preserves runner NDJSON frames and `x-run-id`; filesystem,
 lifecycle, preview grants and MCP inventory are not public routes.
-Bearer `models` tokens cannot access the other Core APIs; `full` tokens can
+Bearer `models` tokens can also access the opt-in speech API below, but cannot
+access unrelated Core APIs; `full` tokens can
 use this subset with their user's active tenant. See [the complete transport
 and accounting boundary](llm.md#api-моделей).
 
@@ -415,6 +449,13 @@ runner URL and credential configuration, independently of health, model files,
 memory limits and the user's tariff. A connected service that is offline or
 denied by the tariff remains configured; `available` and `reason` describe its
 current usability. Older servers omit this additive field.
+
+`CapabilityStatus`, public `stt.error` / `tts.error`, and the corresponding IPC
+error payloads add optional `code` and `retryable`. Runner outages use
+`runner_unavailable`, `retryable: true`, and the messages `Распознавание речи пока
+недоступно` / `Озвучка пока недоступна`. Capability model and tariff failures use
+`model_unavailable` and `tariff_denied` with `retryable: false`. Health refresh
+restores availability without restarting Core; see [speech availability](stt-tts.md#доступность-функций).
 
 The browser can suppress voice onboarding when both modules are unconfigured
 without treating a temporary service outage as module removal. The endpoint

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-09
+checked: 49f7c95c8
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -54,6 +54,11 @@ step through promotion or a pull request.
 - Keep dependencies explicit and justified. Shared declares published owner-contract
   packages; its logic remains free of DOM/network/filesystem/process access.
   Core uses npm workspaces without turbo/nx/lerna.
+- Root `.npmrc` explicitly permits remote owner archives with `allow-remote=all`.
+  Core's `package.json` `allowScripts` list permits `better-sqlite3`, `esbuild`,
+  `electron` and `fsevents` installation scripts on npm 12. Minimal forwards the
+  remote-archive flag to component installs; its stop/status paths do not install
+  dependencies or require `tsx`. See [minimal installation](deploy.md#public-minimal-build-sislexa-by).
 
 ## Stand fixture conventions
 
@@ -115,7 +120,13 @@ Desktop are pinned owner artifacts, not extra installs under `apps/`.
 change limited to npm scripts selects referenced tooling tests; it does not
 force the full application gate. Other unknown/config changes retain fallback.
 Development tooling uses `test:tooling:dev` plus related changed-script tests;
-release plans select complete tooling. Kanban stand browser suites are retained
+release plans select complete tooling. Both npm commands use the parallel
+`scripts/tooling-tests.mjs` runner. Application/full gates pass related suites
+through `--extra` in the same invocation. A script-only root manifest change
+referencing that runner makes `gate:quick` run `test:tooling:dev` with related
+suites, including the KB and Python parts. The quick executor forwards a child
+gate's final `GATE-FAILED-TESTS` list instead of replacing it with an empty list.
+Kanban stand browser suites are retained
 in `releaseE2eFiles` and run in development only when explicitly changed.
 `gate:release:full` passes `--release` to the full gate.
 
@@ -123,7 +134,13 @@ The separately named `gate:dev-release` script runs root typecheck, root build
 and `apps/server/src/server.test.ts`; it is not the task's diff-based gate.
 The current root scripts also expose `minimal:dev`, `minimal:prod` and
 `minimal:stop` through `scripts/minimal.mjs`, with its regression file included
-in both tooling test lists. These additions do not change the task planner.
+in both tooling test lists. `thin`, `thin:dev` and `thin:stop` delegate to
+`scripts/thin.mjs`; `thin.test.mjs` is also in both tooling inventories.
+`model:login` delegates to the standalone `scripts/model-login.mjs`; its
+`model-login.test.mjs` suite is listed in both tooling inventories as a plain
+Node test. The tests use temporary homes and a local Core stub; installed-provider
+CLI checks require the explicit `MODEL_LOGIN_LIVE_CLI=1` opt-in.
+These command additions do not change application ownership.
 
 
 ## Portable stand exclusions

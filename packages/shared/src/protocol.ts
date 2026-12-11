@@ -1,5 +1,10 @@
 /** Public, user-authenticated subset of the private LLM Runner v1 contract. */
 export const MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'
+/** Transparent speech runner transport; append the runner's /v1 paths to a kind base. */
+export const SPEECH_RUNNER_API_PREFIX = '/api/speech-runner/v1/'
+export type SpeechProxyKind = 'stt' | 'tts'
+export interface SpeechProxyCapabilities { speechProxy?: SpeechProxyKind[] }
+export const SPEECH_PROXY_LIMITS = { concurrency: 8, requestsPerMinute: 120, bodyBytes: 16 * 1024 * 1024 } as const
 
 import type { BoardRequestOptions } from './projects'
 import type { MakePresenceClient } from '@voicechat/make-contracts/make'
@@ -60,6 +65,8 @@ export interface SttStatus {
 export interface CapabilityStatus {
   /** A voice engine or service is configured, independently of health, resources and user access. Omitted by older servers. */
   configured?: boolean
+  code?: string
+  retryable?: boolean
   /** Функция разрешена (ресурсов достаточно). */
   available: boolean
   /** Причина недоступности для показа в UI ('' — если доступно). */
@@ -777,6 +784,18 @@ export interface ServerFileInfo {
 
 /** Серверная запись очереди следующего хода. Payload хранится в SQLite, поэтому
  * карточка и вложения восстанавливаются после reconnect/restart. */
+export interface QueueControlRequest {
+  conversationId: string
+  action: 'read' | 'auto' | 'wait' | 'approve'
+  autoSend?: boolean
+  id?: string
+}
+export interface QueueControlState {
+  autoSend: boolean
+  waiting: boolean
+  approvalId?: string
+}
+
 export interface QueueTurnPayload {
   delegation?: import('./chatContract').ChatDelegationReference
   billingSession?: import('./llmAccounting').LlmBillingSession
@@ -850,6 +869,7 @@ export type ClientMessage =
   | { t: 'claude.queue.delete'; conversationId: string; id: string }
   /** Полный желаемый порядок ожидающих элементов; сервер применяет его атомарно. */
   | { t: 'claude.queue.reorder'; conversationId: string; ids: string[] }
+  | ({ t: 'claude.queue.control' } & QueueControlRequest)
   | { t: 'claude.queue.now'; conversationId: string; id: string }
   | { t: 'tts.speak'; text: string; voice: string }
   | { t: 'tts.cancel' }
@@ -892,7 +912,7 @@ export type ServerMessage =
   | { t: 'auth.status'; v: 1; status: LoginStatusMap }
   | { t: 'stt.partial'; update: SttUpdate }
   | { t: 'stt.final'; update: SttUpdate }
-  | { t: 'stt.error'; message: string }
+  | { t: 'stt.error'; message: string; code?: string; retryable?: boolean }
   /** Ход стартовал: движок/модель/машина известны сразу, а не только в claude.done. */
   | ({ t: 'claude.start'; conversationId: string } & TurnTarget)
   | { t: 'claude.token'; conversationId: string; delta: string }
@@ -919,9 +939,9 @@ export type ServerMessage =
   | { t: 'claude.log'; conversationId: string; entry: ClaudeLogEntry }
   | { t: 'claude.usage'; conversationId: string; usage: TurnUsage }
   | { t: 'claude.active'; turns: ActiveTurn[] }
-  | { t: 'claude.queue'; conversationId: string; items: QueuedTurn[]; paused: boolean; pauseReason?: QueuePauseReason; published?: Message; removedMessageIds?: string[] }
+  | { t: 'claude.queue'; conversationId: string; items: QueuedTurn[]; paused: boolean; control?: QueueControlState; pauseReason?: QueuePauseReason; published?: Message; removedMessageIds?: string[] }
   | { t: 'tts.audio'; audio: string } // base64 WAV (или бинарный кадр — см. реализацию)
-  | { t: 'tts.error'; message: string }
+  | { t: 'tts.error'; message: string; code?: string; retryable?: boolean }
   | { t: 'tts.voiceProgress'; id: string; percent: number }
   | { t: 'tts.voiceDone'; id: string }
   | { t: 'tts.voiceError'; id: string; message: string }
@@ -1036,6 +1056,7 @@ export const CLIENT_MESSAGE_TYPES: ClientMessageType[] = [
   'claude.queue.delete',
   'claude.queue.reorder',
   'claude.queue.now',
+  'claude.queue.control',
   'tts.speak',
   'tts.cancel',
   'tts.downloadVoice',
@@ -1132,4 +1153,4 @@ export function makeDesignPreviewUrl(conversationId: string, path: string): stri
 }
 
 /** Why a queue is paused: `accounting` waits for the cost of the previous answer; absent means an error stopped it. */
-export type QueuePauseReason = 'accounting'
+export type QueuePauseReason = 'accounting' | 'user-input'

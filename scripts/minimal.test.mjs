@@ -1,13 +1,77 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
-import { COMPONENTS, installedFromLock, main, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
+import { COMPONENTS, ensureCredentials, install, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
 import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
+
+// Run the actual CLI with no installed packages and no npm/git/docker on PATH.
+function recoveryFixture(t, modules = false) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'minimal-recovery-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'scripts'))
+  for (const file of ['minimal.mjs', 'public-build.mjs', 'sislexa-paths.mjs']) {
+    copyFileSync(new URL(file, import.meta.url), join(root, 'scripts', file))
+  }
+  writeFileSync(join(root, 'package-lock.json'), '{"changed":true}')
+  if (modules) {
+    mkdirSync(join(root, 'node_modules'))
+    writeFileSync(join(root, 'node_modules', '.minimal-lock'), 'old-lock')
+    writeFileSync(join(root, 'node_modules', 'sentinel'), 'keep')
+  }
+  const state = join(root, 'state')
+  mkdirSync(state)
+  const run = mode => spawnSync(process.execPath, [join(root, 'scripts/minimal.mjs'), mode, '--state', state], {
+    cwd: root, env: { ...process.env, PATH: '' }, encoding: 'utf8', timeout: 10000
+  })
+  return { root, state, run }
+}
+
+test('stop with a changed lock stops a live supervisor without touching dependencies', async t => {
+  const { root, state, run } = recoveryFixture(t, true)
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill() })
+  const exited = once(child, 'exit')
+  writeFileSync(join(state, 'dev.pid'), String(child.pid))
+  const result = run('stop')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /Dev build stopped/)
+  await exited
+  assert.equal(readFileSync(join(root, 'node_modules', 'sentinel'), 'utf8'), 'keep')
+  assert.equal(readFileSync(join(root, 'node_modules', '.minimal-lock'), 'utf8'), 'old-lock')
+  assert.equal(existsSync(join(state, 'dev.pid')), false)
+})
+
+test('stop and status work without node_modules, npm or Git', t => {
+  const { root, state, run } = recoveryFixture(t)
+  writeFileSync(join(state, 'dev.pid'), String(process.pid))
+  const running = run('status')
+  assert.equal(running.status, 0, running.stderr)
+  assert.match(running.stdout, /Dev build is running/)
+  assert.equal(readFileSync(join(state, 'dev.pid'), 'utf8'), String(process.pid))
+  rmSync(join(state, 'dev.pid'))
+  for (const mode of ['stop', 'status']) {
+    const result = run(mode)
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /Dev build is not running/)
+  }
+  assert.equal(existsSync(join(root, 'node_modules')), false)
+})
+
+test('dev rejects a live stand before Git or npm ci despite a changed lock', t => {
+  const { root, state, run } = recoveryFixture(t, true)
+  writeFileSync(join(state, 'dev.pid'), String(process.pid))
+  const result = run('dev')
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /already running.*minimal:stop/)
+  assert.equal(readFileSync(join(root, 'node_modules', 'sentinel'), 'utf8'), 'keep')
+  assert.equal(readFileSync(join(root, 'node_modules', '.minimal-lock'), 'utf8'), 'old-lock')
+})
 
 test('workspace uses SISLEXA_HOME and explicit --workspace wins in both forms', t => {
   const home = mkdtempSync(join(tmpdir(), 'minimal-home-'))
@@ -48,9 +112,9 @@ test('dev clones every component the public dev build runs from', () => {
   for (const url of Object.values(COMPONENTS)) assert.match(url, /^https:\/\/github\.com\/sislex\/[a-z-]+\.git$/)
 })
 
-test('unknown modes print usage instead of running anything', () => {
-  assert.equal(main(['deploy']), 2)
-  assert.equal(main([]), 2)
+test('unknown modes print usage instead of running anything', async () => {
+  assert.equal(await main(['deploy']), 2)
+  assert.equal(await main([]), 2)
 })
 
 test('dev puts a working copy on origin/dev and refuses to drop local changes of another branch', () => {
@@ -79,6 +143,26 @@ test('dev puts a working copy on origin/dev and refuses to drop local changes of
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+test('component installation explicitly allows remote archives without a component npmrc', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'minimal-component-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'package-lock.json'), '{}')
+  let calls = 0
+  const run = (command, args, cwd) => {
+    calls++
+    assert.equal(command, 'npm')
+    assert.equal(cwd, dir)
+    assert.equal(args[0], 'ci')
+    assert.ok(args.includes('--allow-remote=all'))
+    mkdirSync(join(dir, 'node_modules'))
+    return true
+  }
+  install(dir, run)
+  assert.equal(installedFromLock(dir), true)
+  install(dir, run)
+  assert.equal(calls, 1)
+})
+
 test('node_modules from another branch or an older lock file is reinstalled', () => {
   const dir = mkdtempSync(join(tmpdir(), 'minimal-lock-'))
   try {
@@ -90,6 +174,72 @@ test('node_modules from another branch or an older lock file is reinstalled', ()
     writeFileSync(join(dir, 'package-lock.json'), '{"v":3}')
     assert.equal(installedFromLock(dir), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the project .env credentials win over the token saved by an earlier start', t => {
+  const project = mkdtempSync(join(tmpdir(), 'minimal-api-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const state = join(project, '.public', 'dev')
+  mkdirSync(state, { recursive: true })
+  const args = ['--workspace', project]
+  const ca = join(project, 'env', 'prod-caddy-root.crt')
+  writeFileSync(join(state, '.env'), 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved-token\n')
+  assert.equal(withModelApi(args, 'dev', {}, project).some(arg => arg.startsWith('--model-api-')), false)
+  writeFileSync(join(project, '.env'), 'SISLEXA_CORE_URL=https://core.example/\n')
+  assert.deepEqual(withModelApi(args, 'dev', {}, project).slice(-3), ['--model-api-url', 'https://core.example/api/model-runner', '--require-model-api'])
+  writeFileSync(join(project, '.env'), 'SISLEXA_MODEL_API_TOKEN=project-token\r\nSISLEXA_CORE_URL=https://core.example\r\n')
+  assert.deepEqual(withModelApi(args, 'dev', {}, project).slice(-3), ['--model-api-token-file', join(project, '.env'), '--require-model-api'])
+  assert.deepEqual(withModelApi(args, 'dev', {}, project, file => file === ca).slice(-5), ['--model-api-token-file', join(project, '.env'), '--model-api-ca', ca, '--require-model-api'])
+  assert.equal(withModelApi(args, 'dev', { SISLEXA_MODEL_API_TOKEN: 'override' }, project).includes('--model-api-token-file'), false)
+})
+
+test('a start shows the saved address, never the token, and asks only for what is missing', async t => {
+  const project = mkdtempSync(join(tmpdir(), 'minimal-ask-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const file = join(project, '.env')
+  const session = (answers = []) => {
+    const lines = [], questions = []
+    return { lines, questions, options: { environment: {}, project, interactive: true, log: line => lines.push(line),
+      ask: async (question, opts = {}) => { questions.push([question, Boolean(opts.secret)]); return answers.shift() ?? '' } } }
+  }
+  // Nothing saved: both are asked, the token without echo; an invalid address is asked again.
+  let run = session(['not an address', 'https://core.example/', 'secret-token'])
+  await ensureCredentials([], 'dev', run.options)
+  assert.deepEqual(run.questions.map(([, secret]) => secret), [false, false, true])
+  assert.match(run.questions[0][0], /\[https:\/\/89\.125\.68\.35\]/)
+  assert.equal(readFileSync(file, 'utf8'), 'SISLEXA_CORE_URL=https://core.example\nSISLEXA_TOKEN=secret-token\n')
+  assert.equal(run.lines.join('\n').includes('secret-token'), false)
+  // Both saved: nothing is asked, the address is shown and the token only acknowledged.
+  run = session()
+  await ensureCredentials([], 'dev', run.options)
+  assert.deepEqual(run.questions, [])
+  assert.match(run.lines[0], /^Sislexa Core URL: https:\/\/core\.example /)
+  assert.match(run.lines[1], /^Sislexa API token: already set in /)
+  assert.equal(run.lines.join('\n').includes('secret-token'), false)
+  // Only the token is missing: other lines of the file survive.
+  writeFileSync(file, '# mine\nOTHER=1\nSISLEXA_CORE_URL=https://core.example\n')
+  run = session(['next-token'])
+  await ensureCredentials([], 'dev', run.options)
+  assert.deepEqual(run.questions.map(([, secret]) => secret), [true])
+  assert.equal(readFileSync(file, 'utf8'), '# mine\nOTHER=1\nSISLEXA_CORE_URL=https://core.example\nSISLEXA_TOKEN=next-token\n')
+  // No answer and no earlier token: the start stops instead of running without models.
+  writeFileSync(file, 'SISLEXA_CORE_URL=https://core.example\n')
+  await assert.rejects(ensureCredentials([], 'dev', session().options), /API token is required/)
+  // Enter keeps the token an earlier start saved in the state.
+  mkdirSync(join(project, '.public', 'dev'), { recursive: true })
+  writeFileSync(join(project, '.public', 'dev', '.env'), 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved\nPUBLIC_RUNNER_URL=https://old.example/api/model-runner\n')
+  rmSync(file)
+  run = session(['', ''])
+  await ensureCredentials([], 'dev', run.options)
+  assert.match(run.questions[0][0], /\[https:\/\/old\.example\]/)
+  assert.equal(readFileSync(file, 'utf8'), 'SISLEXA_CORE_URL=https://old.example\n')
+  // No console, or explicit options: nothing is asked.
+  rmSync(file)
+  for (const options of [{ ...session().options, interactive: false }, { ...session().options, environment: { SISLEXA_MODEL_API_TOKEN: 't' } }]) {
+    await ensureCredentials([], 'dev', { ...options, ask: async () => assert.fail('must not ask') })
+  }
+  await ensureCredentials(['--model-api-token-file', 'x'], 'dev', { ...session().options, ask: async () => assert.fail('must not ask') })
+  assert.equal(existsSync(file), false)
 })
 
 test('models default to the thin client token of the workspace unless model API options are given', () => {

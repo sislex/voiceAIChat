@@ -11,7 +11,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
-import { tmpdir, totalmem } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { chromium, _electron, type Browser, type Page } from 'playwright'
@@ -39,13 +39,11 @@ async function startServer(): Promise<ChildProcess> {
     env: {
       ...process.env, PORT: '0', HOST: '127.0.0.1', VC_DATA_DIR: dataDir,
       VC_WEB_DIR: WEB_DIST, VC_ADMIN_PASSWORD: PASSWORD,
-      // STT reports the fixture outage. TTS availability uses resource thresholds,
-      // so exceed host memory to exercise its real configured-but-blocked contract.
+      // Both configured voice runners report the fixture outage through their health probes.
       VC_STT_RUNNER_URL: voiceConfigured ? voiceFixtureUrl : '',
       VC_STT_RUNNER_TOKEN: voiceConfigured ? 'settings-voice-fixture' : '',
       VC_TTS_RUNNER_URL: voiceConfigured ? voiceFixtureUrl : '',
-      VC_TTS_RUNNER_TOKEN: voiceConfigured ? 'settings-voice-fixture' : '',
-      VC_MIN_MEM_TTS: String(totalmem() * 2)
+      VC_TTS_RUNNER_TOKEN: voiceConfigured ? 'settings-voice-fixture' : ''
     },
     stdio: ['ignore', 'ignore', 'ignore', 'ipc']
   })
@@ -304,8 +302,8 @@ describe('Настройки E2E: релиз не сбрасывает выбо�
       const capabilities = await (await response).json()
       expect(await (await settingsResponse).json()).toMatchObject({ theme: before.theme, onboarded: true })
       expect(capabilities.stt).toMatchObject({ configured: true, available: false })
-      expect(capabilities.tts).toMatchObject({ configured: true, available: false })
-      expect(capabilities.tts.reason).toContain('Недостаточно памяти')
+      expect(capabilities.tts).toMatchObject({ configured: true, available: false,
+        code: 'runner_unavailable', retryable: true, reason: 'Озвучка пока недоступна' })
       await expect.poll(() => screen.locator('html').getAttribute('data-theme')).toBe(before.theme)
       await screen.getByRole('button', { name: 'Озвучка', exact: true, pressed: true }).waitFor()
       await screen.getByTestId('tts-blocked').waitFor()

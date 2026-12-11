@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-09
+checked: 061306728
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -333,7 +333,11 @@ are defined in that source rather than by the temporary-resource directory
 registry described below.
 
 Cleanup verifies PID, start time and PGID before signalling. It sends SIGTERM,
-waits up to ten seconds, then sends SIGKILL to survivors. A whole group is
+waits up to ten seconds by default, then sends SIGKILL to survivors. Core's
+`ProcessScope` and `stopTaskProcessesCommand` options accept
+`terminationGraceMs`; the Python helper defaults it to 10000. The real-process
+regression uses 200 ms, records receipt of SIGTERM and verifies exit by SIGKILL.
+A whole group is
 signalled only when all its members are owned; shared groups use individual
 PIDs. A sweep without a run filter also discovers unregistered processes by cwd
 inside the canonical task root. With `expiredOnly`, unexpired registrations
@@ -354,7 +358,7 @@ The [LLM execution section](../llm.md#kanban-run-process-ownership-sk-93) descri
 the Core MCP boundary and retention between model commands. Real process
 fixtures in `apps/server/src/mcp/runProcesses.test.ts` cover command completion,
 retention followed by sweep, cancellation, cwd orphan discovery, age filtering,
-PID identity, Gradle defaults and ten-second escalation. Automatic stage/card
+PID identity, Gradle defaults and ordered SIGTERM-to-SIGKILL escalation. Automatic stage/card
 lifecycle admission belongs to the external `sislexa-kanban` repository.
 
 ### Temporary directory resource lifecycle

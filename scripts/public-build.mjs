@@ -14,10 +14,13 @@
 //
 // Both modes use the same defaults (models, daily limit, storage quota) from DEFAULTS below.
 // Secrets live only in the private state directory and are never printed.
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
+import { createServer } from 'node:net'
+import { get as httpGet } from 'node:http'
+import { get as httpsGet } from 'node:https'
 import { devWorkspace } from './sislexa-paths.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -37,6 +40,22 @@ export const DEFAULTS = {
 export const DEV_PORTS = { core: 29787, ui: 29273, identity: 29798, billing: 29800, storage: 29899, node: 29895 }
 const SIGNUP_ROLE = 'developer'
 const TARIFF_CAPABILITIES = ['chat.use']
+/**
+ * Speech is optional: a kind is on when the state `.env` names its runner and token
+ * (`PUBLIC_STT_RUNNER_URL`/`PUBLIC_STT_RUNNER_TOKEN`, `PUBLIC_TTS_RUNNER_URL`/`PUBLIC_TTS_RUNNER_TOKEN`).
+ */
+export const speechSettings = (env = {}) => ({
+  stt: Boolean(env.PUBLIC_STT_RUNNER_URL?.trim() && env.PUBLIC_STT_RUNNER_TOKEN?.trim()),
+  tts: Boolean(env.PUBLIC_TTS_RUNNER_URL?.trim() && env.PUBLIC_TTS_RUNNER_TOKEN?.trim())
+})
+/** Core environment of the speech runners; an unconfigured kind stays explicitly empty. */
+export const speechEnvironment = (env = {}) => {
+  const on = speechSettings(env)
+  return {
+    VC_STT_RUNNER_URL: on.stt ? env.PUBLIC_STT_RUNNER_URL.trim() : '', VC_STT_RUNNER_TOKEN: on.stt ? env.PUBLIC_STT_RUNNER_TOKEN.trim() : '',
+    VC_TTS_RUNNER_URL: on.tts ? env.PUBLIC_TTS_RUNNER_URL.trim() : '', VC_TTS_RUNNER_TOKEN: on.tts ? env.PUBLIC_TTS_RUNNER_TOKEN.trim() : ''
+  }
+}
 
 const secret = () => randomBytes(32).toString('base64url')
 const writePrivate = (file, value) => { writeFileSync(file, value, { mode: 0o600, flag: 'wx' }); chmodSync(file, 0o600) }
@@ -148,6 +167,53 @@ export async function install(opts = {}) {
 }
 
 const load = state => parseEnv(readFileSync(join(state, '.env'), 'utf8'))
+/** Optional discovery must never stop a minimal installation from starting. */
+export async function applySpeechApi(state, healthRequest = modelApiHealth) {
+  const values = load(state)
+  if (values.PUBLIC_CHAT_MODEL_API !== 'true') return
+  let available = []
+  try {
+    const url = new URL(values.PUBLIC_RUNNER_URL)
+    if (url.username || url.password || (url.protocol !== 'https:' &&
+      !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) return
+    const health = await healthRequest(values, state).catch(() => ({}))
+    if (Array.isArray(health?.capabilities?.speechProxy)) available = health.capabilities.speechProxy
+    for (const kind of ['stt', 'tts']) {
+      const prefix = 'PUBLIC_' + kind.toUpperCase() + '_RUNNER_'
+      const fingerprint = () => createHash('sha256').update(JSON.stringify([values[prefix + 'URL'], values[prefix + 'TOKEN']])).digest('hex')
+      const automatic = values[prefix + 'API_AUTO'] === fingerprint()
+      // An operator edit, including an explicit empty value, takes precedence over discovery.
+      if (!automatic && (Object.hasOwn(values, prefix + 'URL') || Object.hasOwn(values, prefix + 'TOKEN'))) continue
+      if (automatic) { delete values[prefix + 'URL']; delete values[prefix + 'TOKEN']; delete values[prefix + 'API_AUTO'] }
+      if (!available.includes(kind)) continue
+      values[prefix + 'URL'] = url.origin + '/api/speech-runner/v1/' + kind
+      values[prefix + 'TOKEN'] = values.PUBLIC_RUNNER_TOKEN
+      values[prefix + 'API_AUTO'] = fingerprint()
+    }
+    writeFileSync(join(state, '.env'), renderEnv(values), { mode: 0o600 })
+    chmodSync(join(state, '.env'), 0o600)
+  } catch { /* Older or unreachable Core: keep speech optional. */ }
+}
+function modelApiHealth(values, state) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(values.PUBLIC_RUNNER_URL.replace(/\/+$/, '') + '/v1/health')
+    const caFile = join(state, 'model-api-ca.crt')
+    const ca = existsSync(caFile) ? readFileSync(caFile, 'utf8').trim() : ''
+    const request = (url.protocol === 'https:' ? httpsGet : httpGet)(url, {
+      headers: { authorization: 'Bearer ' + values.PUBLIC_RUNNER_TOKEN }, ...(ca ? { ca } : {})
+    }, response => {
+      let body = ''
+      response.on('data', chunk => { body += chunk; if (body.length > 65536) request.destroy(new Error('health_too_large')) })
+      response.on('error', reject)
+      response.on('end', () => {
+        clearTimeout(timer)
+        try { resolve(response.statusCode === 200 ? JSON.parse(body) : {}) } catch { reject(new Error('invalid_health')) }
+      })
+    })
+    const timer = setTimeout(() => request.destroy(new Error('health_timeout')), 3000)
+    request.on('error', error => { clearTimeout(timer); reject(error) })
+  })
+}
 /** Production Core's model API (same contract as an LLM runner), used instead of a runner. */
 export const DEFAULT_MODEL_API_URL = 'https://89.125.68.35/api/model-runner'
 /**
@@ -177,10 +243,15 @@ export function applyModelApi(state, opts = {}, environment = process.env) {
   if (ca) { writeFileSync(caFile, readFileSync(ca)); chmodSync(caFile, 0o600) }
   const tokenFile = opts['model-api-token-file'] ?? environment.SISLEXA_MODEL_API_TOKEN_FILE
   const fromFile = tokenFile ? readModelApiTokenFile(tokenFile) : {}
-  const token = fromFile.token ?? opts['model-api-token'] ?? environment.SISLEXA_MODEL_API_TOKEN ?? ''
-  const url = opts['model-api-url'] ?? environment.SISLEXA_MODEL_API_URL ?? fromFile.url ?? (token ? DEFAULT_MODEL_API_URL : '')
-  if (!token && !url) return false
-  if (!token) throw Error('Model API needs a token: --model-api-token-file FILE or SISLEXA_MODEL_API_TOKEN')
+  const saved = existsSync(join(state, '.env')) ? load(state) : {}
+  const savedApi = saved.PUBLIC_CHAT_MODEL_API === 'true'
+  const suppliedToken = fromFile.token ?? opts['model-api-token'] ?? environment.SISLEXA_MODEL_API_TOKEN
+  const token = suppliedToken ?? (savedApi ? saved.PUBLIC_RUNNER_TOKEN : '') ?? ''
+  const url = opts['model-api-url'] ?? environment.SISLEXA_MODEL_API_URL ?? fromFile.url ?? (savedApi && suppliedToken === undefined ? saved.PUBLIC_RUNNER_URL : undefined) ?? (token ? DEFAULT_MODEL_API_URL : '')
+  if (!token?.trim()) {
+    if (!url && !savedApi && !opts['require-model-api']) return false
+    throw Error('Model API needs a token. Copy SISLEXA_MODEL_API_TOKEN (or SISLEXA_TOKEN) and SISLEXA_CORE_URL into the project .env, or run npm run minimal:dev -- --model-api-token-file <path-to-.env>. Obtain a full-access API token in Core: Account → Spaces → API tokens.')
+  }
   const parsed = new URL(url)
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash) throw Error('Model API URL must be an HTTP(S) URL without query')
   const trusted = readFileSync(caFile, 'utf8').trim() ? '/run/public/model-api-ca.crt' : ''
@@ -375,11 +446,16 @@ function prepareFromDev(state, opts) {
 }
 
 /** Settings Identity reads from Core's app_config and the tariff every personal tenant gets. */
-export const CONFIGURE_SQL = [
-  `INSERT INTO app_config(key, value) VALUES ('signup.enabled', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-  `INSERT INTO app_config(key, value) VALUES ('signup.role', '${SIGNUP_ROLE}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-  `UPDATE tariff_plans SET capabilities = '${JSON.stringify(TARIFF_CAPABILITIES)}' WHERE id = 'standard'`
-]
+export const configureSql = (env = {}) => {
+  const speech = speechSettings(env)
+  const capabilities = [...TARIFF_CAPABILITIES, ...(speech.stt ? ['voice.stt'] : []), ...(speech.tts ? ['voice.tts'] : [])]
+  return [
+    `INSERT INTO app_config(key, value) VALUES ('signup.enabled', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    `INSERT INTO app_config(key, value) VALUES ('signup.role', '${SIGNUP_ROLE}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    `UPDATE tariff_plans SET capabilities = '${JSON.stringify(capabilities)}' WHERE id = 'standard'`
+  ]
+}
+export const CONFIGURE_SQL = configureSql()
 
 async function waitHealthy(url, attempts = 90) {
   for (let i = 0; i < attempts; i++) {
@@ -394,6 +470,7 @@ async function docker(opts) {
   const project = opts.project ?? 'sislexa-public'
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'docker', state })
   applyModelApi(state, opts)
+  await applySpeechApi(state)
   const env = load(state)
   if (opts.pinned) rmSync(join(state, 'from-dev.json'), { force: true })
   const prepared = opts['from-dev'] ? prepareFromDev(state, opts) : null
@@ -409,7 +486,7 @@ async function docker(opts) {
     if (ready.stdout?.trim() === '2') break
     await new Promise(r => setTimeout(r, 2000))
   }
-  for (const sql of CONFIGURE_SQL) {
+  for (const sql of configureSql(env)) {
     if (compose(state, project, ['exec', '-T', 'postgres', 'psql', '-U', 'sislexa', '-d', 'sislexa', '-qc', sql]).status !== 0) throw Error('Configuration failed')
   }
   if (opts['test-users']) {
@@ -496,6 +573,11 @@ function dockerStop(opts) {
   if (!existsSync(join(state, '.env'))) return console.log('Docker build is not installed')
   compose(state, opts.project ?? 'sislexa-public', ['stop'])
 }
+function dockerStatus(opts) {
+  const state = resolve(opts.state ?? defaultState('docker'))
+  if (!existsSync(join(state, '.env'))) return console.log('Docker build is not installed')
+  if (compose(state, opts.project ?? 'sislexa-public', ['ps']).status !== 0) throw Error('Docker status failed')
+}
 function dockerDown(opts) {
   const state = resolve(opts.state ?? defaultState('docker'))
   const project = opts.project ?? 'sislexa-public'
@@ -504,7 +586,38 @@ function dockerDown(opts) {
 
 /** Runs the same services from working copies; SQLite replaces Postgres. */
 const devPidFile = state => join(state, 'dev.pid')
-const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+const alive = pid => { if (!Number.isSafeInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true } catch { return false } }
+/** Fail before changing state or starting services, even when another checkout owns the ports. */
+export async function assertDevAvailable(state, ports = DEV_PORTS) {
+  const pidFile = devPidFile(state)
+  if (existsSync(pidFile) && alive(Number(readFileSync(pidFile, 'utf8')))) {
+    throw Error('Dev build is already running; use npm run minimal:stop (with the same --state)')
+  }
+  for (const [service, port] of Object.entries(ports)) {
+    // Vite may resolve localhost to IPv6 while the backend services bind IPv4.
+    for (const host of ['127.0.0.1', '::1']) await new Promise((resolve, reject) => {
+      const probe = createServer()
+      probe.once('error', error => {
+        if (host === '::1' && ['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)) return resolve()
+        reject(Error(`Dev port ${port} (${service}, ${host}) is unavailable: ${error.code}. Stop the existing stand with npm run minimal:stop or free this port.`))
+      })
+      probe.listen({ port, host, exclusive: true }, () => probe.close(resolve))
+    })
+  }
+}
+/** Both terminal and detached supervisors own the same exclusive PID file. */
+export function claimDevPid(state) {
+  mkdirSync(state, { recursive: true })
+  const file = devPidFile(state)
+  if (existsSync(file)) {
+    if (alive(Number(readFileSync(file, 'utf8')))) throw Error('Dev build is already running; use npm run minimal:stop')
+    rmSync(file, { force: true })
+  }
+  writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 })
+  return () => {
+    if (existsSync(file) && readFileSync(file, 'utf8') === String(process.pid)) rmSync(file, { force: true })
+  }
+}
 /** Background dev mode: the supervisor runs in its own session, so closing the terminal does not stop it. */
 async function devDetached(opts) {
   const state = resolve(opts.state ?? defaultState('dev'))
@@ -515,7 +628,7 @@ async function devDetached(opts) {
   const out = openSync(join(state, 'dev-supervisor.log'), 'a')
   const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...args], { detached: true, stdio: ['ignore', out, out], env: process.env, windowsHide: true })
   child.unref()
-  writeFileSync(pidFile, String(child.pid))
+  // The child claims dev.pid itself, identically to a terminal launch.
   const env = existsSync(join(state, '.env')) ? load(state) : null
   const url = env?.PUBLIC_URL ?? `http://localhost:${DEV_PORTS.ui}`
   for (let i = 0; i < 180 && alive(child.pid); i++) {
@@ -524,6 +637,11 @@ async function devDetached(opts) {
   }
   if (!alive(child.pid)) throw Error('Dev build stopped while starting; see ' + join(state, 'dev-supervisor.log'))
   console.log(`Public build (dev) runs in the background: ${url}; stop with npm run public:dev:stop`)
+}
+function devStatus(opts) {
+  const file = devPidFile(resolve(opts.state ?? defaultState('dev')))
+  const pid = existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0
+  console.log(alive(pid) ? `Dev build is running (PID ${pid})` : 'Dev build is not running')
 }
 function devStop(opts) {
   const state = resolve(opts.state ?? defaultState('dev'))
@@ -534,10 +652,22 @@ function devStop(opts) {
 }
 
 async function dev(opts) {
-  if (opts.detach) return devDetached(opts)
   const state = resolve(opts.state ?? defaultState('dev'))
+  await assertDevAvailable(state)
+  if (opts.detach) return devDetached(opts)
+  const releasePid = claimDevPid(state)
+  const children = []
+  const stop = () => { for (const child of children) killTree(child.pid); releasePid() }
+  process.once('exit', stop)
+  process.once('SIGINT', () => process.exit(0))
+  process.once('SIGTERM', () => process.exit(0))
+  try { await startDev(opts, state, children, stop) } catch (error) { stop(); throw error }
+}
+
+async function startDev(opts, state, children, stop) {
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
   applyModelApi(state, opts)
+  await applySpeechApi(state)
   const env = load(state)
   const root = resolve(opts.workspace ?? devWorkspace())
   const dirs = {
@@ -584,7 +714,7 @@ async function dev(opts) {
       VC_APPLICATIONS: `chat,identity,storage=http://127.0.0.1:${p.storage}`, VC_APPLICATION_STORAGE_TOKEN: env.PUBLIC_STORAGE_APP_TOKEN,
       VC_CHAT_MODELS: env.PUBLIC_CHAT_MODELS, VC_CHAT_TEXT_ONLY: 'true', VC_CHAT_REQUIRE_BILLING: 'true', VC_KANBAN_MODE: 'off',
       VC_DEFAULT_ASSISTANT_MODE: 'chat', VC_KB_ROOT: join(repository, 'deploy/public/kb'),
-      VC_TTS_RUNNER_URL: '', VC_STT_RUNNER_URL: '', VC_FILE_STORAGE_MODE: 'remote', VC_FILE_STORAGE_URL: `http://127.0.0.1:${p.storage}`,
+      ...speechEnvironment(env), VC_FILE_STORAGE_MODE: 'remote', VC_FILE_STORAGE_URL: `http://127.0.0.1:${p.storage}`,
       VC_FILE_STORAGE_SERVICE_TOKEN_FILE: join(storage, 'core-service.token'), VC_FILE_STORAGE_NODES: nodes,
       VC_FILE_STORAGE_DEFAULT_QUOTA_BYTES: env.PUBLIC_STORAGE_QUOTA_BYTES,
       VC_LLM_RUNNER_CLAUDE_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_CODEX_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_TOKEN: env.PUBLIC_RUNNER_TOKEN,
@@ -607,17 +737,14 @@ async function dev(opts) {
     const built = spawnSync('npx', ['vite', 'build'], { cwd: join(dirs.storage, 'apps/web'), stdio: 'inherit', shell: WINDOWS, windowsHide: true })
     if (built.status !== 0) throw Error('Storage web build failed')
   }
-  const children = []
   // Each service runs in its own process group, so npm and the servers it starts stop together.
-  const stop = () => { for (const child of children) killTree(child.pid) }
-  process.on('SIGINT', () => { stop(); process.exit(0) })
-  process.on('SIGTERM', () => { stop(); process.exit(0) })
   for (const service of services) {
     const log = join(logs, service.name + '.log')
     const child = spawn(service.cmd[0], service.cmd.slice(1), { cwd: service.cwd, env: { ...process.env, ...service.env }, stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, shell: shellFor(service.cmd[0]), windowsHide: true })
-    const sink = (await import('node:fs')).createWriteStream(log, { flags: 'a' })
+    const sink = createWriteStream(log, { flags: 'a' })
     child.stdout.pipe(sink); child.stderr.pipe(sink)
-    child.on('exit', code => console.log(`[public:dev] ${service.name} exited with ${code}; log ${log}`))
+    child.on('error', () => { console.error(`[public:dev] ${service.name} failed to spawn; log ${log}`); process.exit(1) })
+    child.on('exit', code => { console.error(`[public:dev] ${service.name} exited with ${code}; log ${log}`); process.exit(code || 1) })
     children.push(child)
     const health = { core: `http://127.0.0.1:${p.core}/api/health`, identity: `http://127.0.0.1:${p.identity}/v1/health` }[service.name]
     if (health) {
@@ -628,7 +755,7 @@ async function dev(opts) {
       try { await Promise.race([waitHealthy(health), exited]) } catch (error) { stop(); throw error }
     }
   }
-  configureDev(join(data, 'core'))
+  configureDev(join(data, 'core'), env)
   if (opts['test-users']) {
     const seeded = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', testUsersScript(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)], {
       cwd: dirs.identity, stdio: 'inherit', windowsHide: true,
@@ -639,7 +766,7 @@ async function dev(opts) {
 }
 
 /** Dev mode keeps Core and Identity on SQLite files in the state directory. */
-function configureDev(coreData) {
+function configureDev(coreData, env = {}) {
   const script = `
 const { DatabaseSync } = require('node:sqlite')
 const { readdirSync, existsSync } = require('node:fs')
@@ -654,13 +781,13 @@ for (const f of existsSync(identityDir) ? readdirSync(identityDir).filter(f => f
 }
 try { db.exec(sql[2]) } catch {}
 db.close()`
-  spawnSync(process.execPath, ['-e', script, JSON.stringify(CONFIGURE_SQL), coreData, join(coreData, '..', 'identity')], { stdio: 'inherit' })
+  spawnSync(process.execPath, ['-e', script, JSON.stringify(configureSql(env)), coreData, join(coreData, '..', 'identity')], { stdio: 'inherit' })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, ...rest] = process.argv.slice(2)
   const opts = options(rest)
-  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), limit: () => limit(opts) }[command]
+  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), 'dev-status': () => devStatus(opts), 'docker-status': () => dockerStatus(opts), limit: () => limit(opts) }[command]
   if (!run) { console.error('Usage: node scripts/public-build.mjs install|docker|update|docker-down|docker-stop|dev|dev-stop|limit [options]'); process.exit(2) }
   Promise.resolve(run()).catch(error => { console.error(`public-build: ${error.message}`); process.exitCode = 1 })
 }

@@ -1284,6 +1284,9 @@ export interface SessionUsage extends TurnUsage {
 
 /** Метаданные завершённого хода Claude (из result-события stream-json). */
 export interface TurnMeta extends TurnUsage {
+  /** Persisted user-input gate. Only a newly admitted user answer resolves it. */
+  userInput?: { answeredBy?: string }
+
   /** Provider session id (without the provider prefix), shared by Claude and Codex. */
   sessionId?: string
   /** Size summary for service data omitted from a client-facing message. */

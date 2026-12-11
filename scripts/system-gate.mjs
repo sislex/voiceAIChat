@@ -116,11 +116,25 @@ export function systemOwnersRoot(root, env = process.env, home = homedir()) {
   return join(home, '.cache/sislexa/system-owners', createHash('sha256').update(resolve(root)).digest('hex').slice(0, 16))
 }
 
+export function prepareSystemBrowser(root, env = process.env, spawn = spawnSync) {
+  // All installed-subject fixtures use Core's lockfile and the same browser cache.
+  const browserEnv = { ...env, PLAYWRIGHT_BROWSERS_PATH: env.PLAYWRIGHT_BROWSERS_PATH === '0'
+    ? join(root, 'node_modules/playwright-core/.local-browsers')
+    : resolve(root, env.PLAYWRIGHT_BROWSERS_PATH || 'node_modules/.cache/playwright') }
+  const result = spawn(process.execPath, ['--input-type=module', '-e',
+    "import { ensureChromium } from './scripts/ensure-playwright-browser.mjs'; ensureChromium()"],
+    { cwd: root, env: browserEnv, stdio: 'inherit' })
+  if (result.error || result.status !== 0) throw Object.assign(result.error ?? Error('System browser preparation failed'),
+    { exitCode: result.status || 1 })
+  return browserEnv
+}
+
 export function main(args = process.argv.slice(2), {
   root = resolve(import.meta.dirname, '..'),
   ownersRoot = systemOwnersRoot(root),
   spawn = spawnSync,
   prepareFixture = prepareCoreFixture,
+  prepareBrowser = prepareSystemBrowser,
   cleanOwner = cleanOwnerGitResidue,
   sleep = sleepSync,
 } = {}) {
@@ -154,6 +168,7 @@ export function main(args = process.argv.slice(2), {
     const result = spawn(command, args, { cwd, env, stdio: 'inherit' })
     if (result.error || result.status !== 0) throw Object.assign(result.error ?? Error(`System stage failed: ${command} ${args.join(' ')}`), { exitCode: result.status || 1 })
   }
+  const browserEnv = prepareBrowser(root)
   executeSystemPlan(plan, owner => {
     const started = Date.now(), checkout = join(ownersRoot, owner.repository, owner.commit)
     let exitCode = 0
@@ -174,7 +189,7 @@ export function main(args = process.argv.slice(2), {
       if (execFileSync('git', ['rev-parse', 'HEAD'], { cwd: checkout, encoding: 'utf8' }).trim() !== owner.commit) throw Error('System owner commit mismatch')
       prepareFixture(root, checkout, commit)
       // Installed-subject mode executes Core's locked packages; owner dependencies/builds are unnecessary.
-      run('npm', ['run', 'test:system'], checkout, { ...process.env, SISLEXA_TEST_CORE_COMMIT: commit, SISLEXA_TEST_SUBJECT: 'installed' })
+      run('npm', ['run', 'test:system'], checkout, { ...browserEnv, SISLEXA_TEST_CORE_COMMIT: commit, SISLEXA_TEST_SUBJECT: 'installed' })
     } catch (error) { exitCode = error.exitCode || 1; throw error }
     finally {
       results.push({ repository: owner.repository, commit: owner.commit, seconds: (Date.now() - started) / 1000, exitCode })

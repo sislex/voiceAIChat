@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-07
-checked: c23de709
+updated: 2026-12-09
+checked: 10a820c0
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -9,6 +9,12 @@ areas:
   - package-lock.json
   - apps/server/vitest.config.ts
   - apps/server/src/server.test.ts
+  - apps/server/src/db/chatSettings.test.ts
+  - apps/server/src/db/promiseAudit.test.ts
+  - apps/server/src/mcp/runProcesses.ts
+  - apps/server/src/mcp/runProcesses.test.ts
+  - extra-tests.json
+  - e2e/settings.e2e.test.ts
   - apps/server/src/playwrightReaderBridge
   - packages/shared/vitest.config.ts
   - Dockerfile
@@ -18,6 +24,84 @@ areas:
 ---
 
 # Разработка, тестирование, диагностика и эксплуатация
+
+
+## Extra test group (2026-12-09)
+
+Owner decision: long suites that start real processes or move large payloads form the **extra**
+group and run only when the owner asks for it — not in gates and not on a schedule. The list is `extra-tests.json` at the
+repository root: `apps/server` suites `src/mcp/runProcesses.test.ts` and
+`src/fileStorage/streaming.test.ts`, script suites `scripts/dev-stand-local.test.mjs` and
+`scripts/browser-ui-release.test.mjs`. `npm run test:extra` (`scripts/extra-tests.mjs`) runs both
+kinds at the same time and prints one line per kind with its time and exit code; a failing kind
+prints its full output. `apps/server/vitest.config.ts` excludes the listed server suites unless
+`VC_EXTRA_TESTS=1`; the script suites are simply absent from `test:tooling` and `test:tooling:dev`.
+No full gate (`gate`, `gate:all`, `gate:app`, `gate:release`) ever runs an extra suite:
+`relatedToolingTests` drops the group even when the script it covers changed. Only the quick gate
+(`gate:quick`, `test:files`) still runs the extra suite a change touches: its file and related runs
+set `VC_EXTRA_TESTS=1`, and its `relatedTooling` selects a script suite when its script changes.
+`test:coverage` sets the variable too, so the coverage ratchet keeps counting these suites. To move
+a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling` chain for a script
+suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
+
+## Server test critical path (2026-12-09)
+
+After the provider proxy regressions, the ordinary `@voicechat/server` Vitest run
+reports 2748 cases (2693 passed and 55 skipped in the SISL-918 gate):
+root `extra-tests.json` excludes `src/mcp/runProcesses.test.ts` (9 cases) and
+`src/fileStorage/streaming.test.ts` (10 cases). `VC_EXTRA_TESTS=1` restores
+both suites and the complete 2767-case inventory. This difference is test-group
+selection, not lost coverage; `npm run test:extra` is the explicit extra-suite
+entry point.
+
+The 113 conversation REST cases are split across five semantic suites sharing
+`routes/restHarness.ts`; the deployment frontend matrix is split between two
+suites through `deploymentApplicationsHarness.ts`. Every test case still owns
+its isolated server, database and temporary resources, while Vitest can schedule
+the smaller files independently.
+
+The multi-connection revision/restart case in
+`db/chatSettings.test.ts` was slow because both synchronous SQLite drivers share
+one event loop: the default busy wait prevented the lock holder from committing.
+Only that test sets `busy_timeout = 0`, so lock contention reaches the existing
+asynchronous retry immediately; it still checks competing writes, closes both
+connections and reopens the file to verify persistence. Production connection
+settings are unchanged.
+
+`db/promiseAudit.test.ts` builds its TypeScript program from production DB files
+as roots. TypeScript still resolves every imported dependency, so dependent types
+remain part of the audit. A successful result is cached under
+`node_modules/.cache/promise-audit.sha256`, fingerprinted by the complete resolved
+source graph, TypeScript version, compiler options and the audit test itself.
+Any changed dependency or rule invalidates the cache, and a failed audit is never
+cached.
+
+Process cleanup accepts `terminationGraceMs` for supervised run scope and sweep
+options, with the production default remaining 10000 ms. The real-process
+regression uses 200 ms and proves the signal order by recording SIGTERM before
+observing SIGKILL, without a real ten-second wait.
+
+## Tooling chain runs its parts at the same time (2026-12-09)
+
+`full-gate.mjs::toolingCommand` splits the `test:tooling` / `test:tooling:dev` chain of the manifest
+on ` && ` and `parallelChain` starts every part in the background, prints each part's output in the
+manifest order when all have finished and returns the first failing status. The chain's short
+circuit is gone: all parts always run. Measured on m6 (12 cores): 108 s in sequence, 53 s together.
+The floor is one file, `scripts/dev-stand-local.test.mjs` (52 s alone, its tests run in sequence);
+`scripts/browser-ui-release.test.mjs` takes 33 s alone, the rest of the first group 20 s. `npm run
+test:tooling` typed by hand still runs the chain in sequence.
+
+## Browser suites are switched off (2026-12-09)
+
+Owner decision: browser (Chromium) suites do not run anywhere for now. `e2e/vitest.config.ts` has an
+empty `include` with `passWithNoTests` unless `VC_BROWSER_TESTS=1`, so every entry point that uses
+that config — `test:browser`, `gate`/`gate:all`/`gate:release` browser stages, `gate:quick` and
+`gate:task` browser selections, `test:files` with `e2e/` paths, the `e2e:*` scripts — exits 0 without
+starting a browser. `scripts/browser-gate.mjs` also returns before preparing the Kanban stand or
+installing Chromium. Stage names and timings stay in the gate output (0 s). To run the suites:
+`VC_BROWSER_TESTS=1 npm run test:browser` (or any `e2e:*` script). Re-enabling is removing the switch in
+those two files. Measured on m6 (12 cores) before the switch: unit and tooling tests 70 s in parallel,
+browser stage about 160 s, of which `e2e/routeResources.e2e.test.ts` alone took 136 s.
 
 ## Make repository Core regression checks
 
@@ -59,6 +143,44 @@ authorized window intent to Reader. These Core checks do not replace the paired
 Make/Reader tests or local acceptance with an actual browser-runner restart.
 See [window recovery](features/make-browser.md#stand-window-recovery).
 
+## Speech proxy regression checks
+
+`npm run test:files -- apps/server/src/routes/speechRunner.test.ts scripts/public-build.test.mjs`
+covers speech scope/tariff refusal, service-token replacement, HTTP and WebSocket
+relay, unavailable/disabled proxy, limits, and real consumer clients against fake
+speech runners. Public-build tests cover optional discovery and explicit-setting
+precedence. These tests establish transport behavior, not production speech
+quality or a live production-token smoke test.
+
+## Minimal stand regression checks
+
+`node --test scripts/minimal.test.mjs scripts/public-build.test.mjs` covers saved API
+credentials, project `.env` selection, missing-token refusal, occupied IPv4/IPv6 ports,
+foreground PID registration and stopping a supervisor with child and grandchild processes.
+Minimal recovery fixtures run the real CLI without installed packages or npm/Git
+on PATH. They verify stop/status without dependencies, stopping a live supervisor
+with a changed lock while preserving dependency sentinel/stamp files, and rejecting
+dev startup before installation when the supervisor is alive. An injected installer
+checks `--allow-remote=all` for a component without `.npmrc` and lock-stamp reuse.
+`apps/server/src/billing/chatAccounting.test.ts` checks admission reason logging and exclusion
+of private prompts, credentials and arbitrary exception text. Native Windows process/port
+smoke checks do not establish that the complete multi-service stand is ready.
+
+## Local model CLI authentication checks
+
+`node --test scripts/model-login.test.mjs` covers the standalone login command
+using temporary homes, synthetic tokens and a loopback Core stub. It verifies
+byte-exact restoration, missing settings, partial connection/logout, token
+permissions and transport, health refusal, TOML preservation and status.
+The suite is included in both `test:tooling` and `test:tooling:dev`.
+
+`MODEL_LOGIN_LIVE_CLI=1 node --test scripts/model-login.test.mjs` additionally
+runs installed Claude and Codex against that stub. The stub deliberately rejects
+provider requests after their routing and authentication headers are observed;
+no production credentials or real model endpoint are used. Without the opt-in,
+that installed-client case is skipped. See
+[CLI authentication](llm.md#local-cli-authentication-subscription-or-sislexa-core).
+
 ## Stand model API regression checks
 
 `node --test scripts/stand.test.mjs` checks model API configuration precedence,
@@ -90,6 +212,19 @@ The fixture hashes are intentionally public test credentials, not secrets.
 See [generation and restore](deploy.md#clean-stand-database-fixture).
 
 ## Deployment failure regression checks
+
+Protected fixtures in `scripts/affected-check.test.mjs` and
+`scripts/browser-ui-release.test.mjs` use `scripts/protected-test-directory.mjs`.
+They live in `DELIVERY_ATTEMPT_ROOT/tmp` during delivery, otherwise in
+`SISLEXA_HOME/tmp` (default `~/.sislexa/tmp`, resolved by `sislexa-paths.mjs`),
+outside the candidate checkout. The base and new fixture directory have mode
+0700. Before creating a fixture, the helper removes directories of that test's
+prefix (`.delivery-fence-test-` or `.ui-delivery-test-`) with a six-character
+alphanumeric suffix and an mtime older than one hour. It preserves fresh
+directories, unrelated names, files and symbolic links. Normal teardown still
+removes each fixture; SIGKILL leftovers are reclaimed by a later creation after
+the age threshold. `node --test scripts/protected-test-directory.test.mjs`
+checks path precedence, permissions, a killed creator and selective cleanup.
 
 `scripts/prod/test_compose_env.py` checks the credential boundary in both
 `compose_env.py run --deployment` and the deploy shell's actual `app_compose`
@@ -146,6 +281,12 @@ resolver/unit checks and do not create or start an actual local stand. See
 [minimal build paths](deploy.md#public-minimal-build-sislexa-by) for the shared
 minimal/public-build/local-stand path convention.
 
+The credential tests also cover project `.env` precedence over a previously saved
+token, prompting only for missing Core URL/token values, hiding the token from
+output, preserving unrelated env lines, retaining a saved token on an empty
+answer, rejecting a missing token, and skipping prompts without a console or
+when explicit model API options/environment variables are supplied.
+
 `scripts/public-build.test.mjs` covers model API token/URL
 configuration and the generated Identity test-user setup script. These checks do
 not establish live model-provider access or a production database migration.
@@ -187,6 +328,18 @@ A saturated or unverified comparison requires a new release version.
 <a id="task-gate-for-the-dev-lane"></a>
 
 ## Development gate: `npm run gate:fast`
+
+The dependency installation step in Core development runs on Kanban machines is
+served by Kanban’s dependency store (SK-178, `@sislexa/task-runtime` 0.1.4).
+With an unchanged `package-lock.json`, the dependency set is attached from the
+store; the step log contains one line with the outcome (reused from the store,
+newly created, or bypassed with a reason) and elapsed time. With Kanban SK-179,
+the step log also includes a phase breakdown (dependency set attachment time and
+executor overhead), and the expected step duration on a store hit is up to 2 seconds.
+Keep the recipe as
+`npm ci`, optionally preceded only by `set -eu; cd -- "$SLUG"`: any other wrapper
+makes Kanban treat it as a custom command and install outside the store.
+Details: `kanban:docs/kb/ci-qa-merge.md`.
 
 `gate:fast` uses `scripts/application-gate.mjs --worktree`, which differs
 from the bounded task gate below. `planAllApplicationChecks` returns the full
@@ -331,10 +484,11 @@ Settings/onboarding browser integration distinguishes missing voice modules
 from configured but unavailable ones. `e2e/settings.e2e.test.ts` starts a
 loopback STT/TTS fixture that returns 503 for the diagnostic and progress
 scenarios; the real Core capability response must still report `configured:
-true`. TTS availability does not probe that endpoint's health: the isolated
-fixture sets `VC_MIN_MEM_TTS` above available memory to exercise its actual
-resource diagnostic and disabled controls with `configured: true, available:
-false`. STT unavailability is exercised by the endpoint's 503 response.
+true`. Both STT and TTS now probe endpoint health, so the fixture's 503 response
+produces the retryable runner-outage diagnostic with `configured: true,
+available: false`. The fixture no longer raises `VC_MIN_MEM_TTS`: it asserts
+`code: runner_unavailable`, `retryable: true` and `reason: Озвучка пока недоступна`
+for TTS, then checks disabled controls and unchanged settings.
 Its chat-only scenario restarts Core with both voice endpoints absent and verifies
 that the published UI hides automatic and manual onboarding, including the absent
 TTS settings deep link, while preserving `onboarded: false`, saved progress and
@@ -383,9 +537,17 @@ Keep only vendor archives referenced by repository package manifests/lockfiles, 
 
 For S4 browser consumers, `scripts/core-contracts-release.mjs` packages the
 committed Shared contract at the explicitly supplied release version with bounded
-Identity `>=1.4.2 <1.6.0` and SDK `>=1.2.0 <1.4.0` peers. The committed Core
-lockfile must contain an explicitly reviewed baseline: Identity 1.5.1 or 1.5.2,
-and SDK 1.2.0; other peers remain exact. Version 0.1.11 is the release-tool
+Identity `>=1.4.2 <1.7.0` and SDK `>=1.2.0 <1.4.0` reviewed ranges in provenance; published peers are optional and non-binding (`*`). The committed Core
+lockfile must contain an explicitly reviewed baseline: Identity 1.5.1, 1.5.2, 1.6.1, 1.6.2 or 1.6.3,
+and SDK 1.2.0; other peer versions remain exact in provenance.
+The pinned Identity 1.6.3 archive (`e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d`)
+requires Shared `>=0.1.45 <0.2.0`. Its lock metadata must retain that minimum.
+Core's linked Shared workspace and existing legacy chat consumer overrides use
+0.1.45, aligned with the published Shared archive from ancestor
+`e5d9748f8aa4c9133fa56963f182ce42d7777225`; changing an archive version alone does
+not update the workspace. Review the actual pinned archive before accepting a new
+Identity baseline. The regression rejects an unreviewed 1.6.x version even inside
+the recorded range. Clean `npm ci --strict-peer-deps` verifies the composition. Version 0.1.11 is the release-tool
 test fixture, not a fixed publication version.
 The release-tool test checks the packed manifest and source commit. Run it again
 after committing a baseline pin change because it packages committed `HEAD`.
@@ -454,7 +616,7 @@ owner consumer against the workspace contracts.
 `dependency-snapshots.json` pins the 13 supplied S2 owner archives by package,
 version, source commit, SHA-256 and npm integrity. Content-addressed archives live
 in `vendor/`; package manifests and the lockfile select the same builds. Core's
-Shared workspace is version 0.1.10; the consumer fixture separately extracts the
+Shared workspace is version 0.1.45; the consumer fixture separately extracts the
 published Shared 0.1.10 archive, without aliases to workspace source.
 
 `npm run gate:shared-chat` verifies archive provenance, installed package bytes,
@@ -803,6 +965,34 @@ promotion and merges) and the release regression (`gate:release`) differ in two 
   `origin/dev` (fallback `origin/main`), it runs the complete chain.
   The narrowed application plan (`plan.tooling`) does the same:
   `test:tooling:dev` plus related suites, complete `test:tooling` under `plan.release`.
+
+Both inventories remain in `package.json` as a quoted chain passed to
+`scripts/tooling-tests.mjs`. It splits independent top-level parts and starts
+all of them together, then waits for all results (a failure does not cancel
+siblings). The first TS Node group is distributed across three pools with
+`--test-concurrency=4`. The environment Python suite is partitioned into four
+processes using `TOOLING_TEST_SHARD=index/4`; its loader and the runner regression
+verify that the partitions cover every original case exactly once. Other Python
+parts, KB tools, the second Node group and release A07 run alongside those pools.
+
+Related suites enter the same runner through `--extra`, deduplicated against
+the inventory. Each part gets a private temporary `HOME`/`SISLEXA_HOME` outside
+the checkout, with `DELIVERY_ATTEMPT_ROOT` and `NODE_TEST_CONTEXT` cleared.
+Node reports use distinct paths in a unique `artifacts/gate-timings/tooling-*`
+directory; cleanup follows collection of every result. Python failures record
+the invoked Python test file. `[tooling:timing]` identifies each part and
+`[tooling:file]` reports Node file durations. Direct failure output includes the
+failed part names and `GATE-FAILED-TESTS`; parent gates consume the aggregate report.
+
+The initial m6 profile on 2026-12-09 found `dev-stand-local.test.mjs` at 51.7 s,
+`browser-ui-release.test.mjs` at 32.1 s, `release-train-run.test.mjs` at 22.3 s
+and `application-build.test.mjs` at 10.4 s. Independent local-stand and UI-delivery
+scenarios now run with concurrency three; controlled deployment scenarios in
+`affected-check.test.mjs` do likewise, with the SIGKILL observation kept serial.
+For the package-script-only diff, `gate:quick -- --base 7b170cf64` measured
+19.13 s total / 18.80 s tooling; `gate:fast` measured 19.22 s / 18.96 s.
+A broader gate measured 29.96 s tooling and 61.31 s total, with server tests
+at 49.09 s. These are measurements of those scopes, not a bound for loaded hosts.
 
 ## Матрица проверок
 
@@ -1607,8 +1797,9 @@ Workspace output is buffered and printed in manifest order, all failing workspac
 and `[gate:timing] tests/<workspace>` records individual durations.
 Full-gate test runners write isolated `GATE_TEST_REPORT` JSON files (node:test
 file lists for tooling, Vitest JSON for workspaces and browser batches). Tooling
-keeps the manifest command chain and gives each node:test invocation its own
-report, including prefixed package tests. Reports are collected before temporary
+keeps the manifest suite inventory while executing its independent parts
+concurrently, and gives each node:test invocation its own report, including
+prefixed package tests. Reports are collected before temporary
 files are removed; failed repository-relative paths are deduplicated across
 completed tasks. On failure, the last two lines are exactly
 `GATE-FAILED-STAGE: <stage>` followed by `GATE-FAILED-TESTS: <json array>`.
@@ -1617,7 +1808,8 @@ functional browser tests, or the other full-gate stage name. Non-test failures
 (for example, typecheck), missing reports and incomplete reports produce an
 empty file list when no failed files were identified. Success adds no markers.
 The ordinary
-`npm run test` command remains sequential for local use. Errors and signals stop every stage; timing artifacts live
+`npm run test` command still runs tooling before workspace tests; parts within
+tooling are parallel. Errors and signals stop every stage; timing artifacts live
 in `artifacts/gate-timings/`. Functional Core browser suites use at most two workers;
 resource timing and native Electron input remain serial. Successful full Core
 fallbacks suppress duplicate functional suites, but never suppress explicitly

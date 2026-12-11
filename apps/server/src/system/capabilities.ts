@@ -73,3 +73,15 @@ export function computeCapabilities(
     }
   }
 }
+
+/**
+ * Memory thresholds describe speech engines running inside this process. A remote runner uses its own
+ * machine's memory, so the local limit says nothing about it: without an explicit override the
+ * threshold is dropped for a service served by a runner.
+ */
+export function speechMemOverrides(configured: MemOverrides, remote: { stt: boolean; tts: boolean }): MemOverrides {
+  return {
+    stt: configured.stt ?? (remote.stt ? 0 : undefined),
+    tts: configured.tts ?? (remote.tts ? 0 : undefined)
+  }
+}

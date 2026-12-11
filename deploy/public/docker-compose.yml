@@ -66,8 +66,11 @@ services:
       VC_CHAT_REQUIRE_BILLING: "true"
       VC_MACHINES_MODE: embedded
       VC_KANBAN_MODE: "off"
-      VC_TTS_RUNNER_URL: ""
-      VC_STT_RUNNER_URL: ""
+      # Speech is off unless the state .env names a runner and its token for the kind.
+      VC_TTS_RUNNER_URL: ${PUBLIC_TTS_RUNNER_URL:-}
+      VC_TTS_RUNNER_TOKEN: ${PUBLIC_TTS_RUNNER_TOKEN:-}
+      VC_STT_RUNNER_URL: ${PUBLIC_STT_RUNNER_URL:-}
+      VC_STT_RUNNER_TOKEN: ${PUBLIC_STT_RUNNER_TOKEN:-}
       VC_FILE_STORAGE_MODE: remote
       # Local dates (attachment folders, message times) follow the public time zone, not UTC.
       TZ: ${PUBLIC_TIME_ZONE:-Europe/Minsk}

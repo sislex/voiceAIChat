@@ -1,9 +1,9 @@
 ---
+updated: 2026-12-09
+checked: 061306728
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
-updated: 2026-12-06
-checked: 7c68c494e
 areas:
   - apps/server/src/llm
   - apps/server/src/config.ts
@@ -71,7 +71,33 @@ Health therefore preserves `/api/model-runner` and the bearer token instead of
 resolving `/v1/health` against the origin. The stand supplies both provider URLs
 and the token from its model API pair; see [stand setup](../deploy.md#стенд-за-3-шага).
 
+## Tool transit recovery
+
+`ToolTransitClient` probes its socket every 20 seconds and drops it after two
+silent periods. Messages and pong frames refresh liveness; stale socket events
+cannot clear a replacement connection. When Core refuses a declared run with
+HTTP 409 `tool_transit_unavailable`, `RemoteLlmClient` waits up to eight seconds
+for a new transit acknowledgement, declares the tools again and resends once.
+Cancellation during that wait prevents the resend. Failure to reconnect is
+reported to the caller. This retry applies to a refused run, not to an already
+executing model turn or system-prompt capability negotiation.
+
 ## Public Core adapter
+
+Model health also advertises healthy, tariff-allowed speech kinds in
+`capabilities.speechProxy` when the separate speech flag is enabled. Speech
+transport uses its own runner credentials and limits; it does not expose LLM
+runner operations. See [speech API](../stt-tts.md#speech-api-proxy).
+
+The raw provider adapter is separate from `/run`: when
+`VC_MODEL_API_PROVIDER_PROXY=true`, `routes/modelProvider.ts` streams
+`provider/anthropic/*` and `provider/openai/*` to `VC_LLM_RUNNER_URL` using
+`VC_LLM_RUNNER_TOKEN`. It requires runner `capabilities.providerProxy`, uses a
+separate per-token concurrency default of 8, and bills observed JSON/SSE usage
+through Core's outbox. It does not expose private runner administration or receipts.
+Tool transit liveness is probed every 20 seconds; two silent periods drop the
+socket. A pre-dispatch 409 `tool_transit_unavailable` can trigger one retry after
+an acknowledgement of the replacement connection (up to eight seconds).
 
 A second Core can use another Core's `/api/model-runner` URL with a user API
 token through the existing RemoteLlmClient. The public adapter preserves raw

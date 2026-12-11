@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ProjectPreviews, type ProjectPreviewRunResult } from './projectPreview.js'
+import { previewCommand, ProjectPreviews, type ProjectPreviewRunResult } from './projectPreview.js'
 
 const freePort = () => new Promise<number>(resolve => {
   const server = createServer().listen(0, '127.0.0.1', () => { const port = (server.address() as { port: number }).port; server.close(() => resolve(port)) })
@@ -33,6 +33,23 @@ function previews(config: unknown, gateAllowed = true) {
 }
 
 describe('ProjectPreviews', () => {
+  it('checks a folder with spaces and quotes through the machine shell', async () => {
+    home = mkdtempSync(path.join(tmpdir(), 'pp-shell-'))
+    const root = path.join(home, "repo with 'quote'")
+    mkdirSync(root)
+    const machines = {
+      exec: (_agent: string, command: string) => new Promise<{ exitCode: number; output: string; timedOut: boolean }>((resolve, reject) => {
+        execFile('bash', ['-c', command], (error, stdout, stderr) => {
+          if (error) reject(new Error(stderr || error.message))
+          else resolve({ exitCode: 0, output: stdout, timedOut: false })
+        })
+      })
+    }
+    expect(await previewCommand(machines as never, 'u', 'a', { action: 'check', id: 'shell-check', root, relative: '.' }))
+      .toMatchObject({ root: realRoot(root), directory: true })
+  })
+
+
   it('starts the owner command, reports running and stops its process group', async () => {
     const port = await freePort()
     const command = `node -e "require('http').createServer((q,s)=>s.end('ok')).listen(+process.env.PORT,'127.0.0.1')"`

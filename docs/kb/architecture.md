@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-09
+checked: 061306728
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -87,6 +87,28 @@ See [consumer configuration](llm.md#local-stand-consumer-mode).
 While the provider relays tool calls (`VC_MODEL_API_TOOL_TRANSIT` there), the stand keeps workspace
 tool assembly: its own MCP endpoints and machines serve the model through the
 [tool transit](llm.md#tool-transit-the-application-keeps-its-own-tools).
+The transit client uses heartbeat liveness and reconnects stale connections.
+A run refused before execution with HTTP 409 `tool_transit_unavailable` may be
+resent once after reconnecting and declaring its tools again; failure to restore
+the declaration fails the run rather than sending it without tools.
+
+## Local model CLI connection boundary
+
+`npm run model:login` runs the dependency-free `scripts/model-login.mjs` on
+the user's machine. It configures Claude and Codex to call Core's provider proxy,
+after checking authenticated health and the requested provider capability.
+The command owns local settings, private shared token storage and reversible
+login/logout state; it neither installs a runner nor implements provider routes.
+Subscription credentials remain owned by the CLIs. See
+[CLI authentication](llm.md#local-cli-authentication-subscription-or-sislexa-core).
+
+## Speech API boundary
+
+Core registers a separate opt-in speech HTTP/WebSocket proxy and advertises
+healthy, tariff-allowed kinds in model health. Consumers use Core's speech base
+URLs and models/full API tokens; runner service credentials stay on the provider.
+Speech engine execution remains in the Voice owner. See
+[speech API](stt-tts.md#speech-api-proxy).
 
 ## Public model execution boundary
 
@@ -95,6 +117,10 @@ Core exposes the authenticated, billed runner subset at `/api/model-runner/v1/`.
 the routes to the existing remote LLM clients and ChatAccounting. The private
 runner remains behind Core; callers cannot supply machine or MCP authority of the provider. With the
 tool transit enabled a caller may declare its own MCP endpoints, which the provider only relays.
+The separate opt-in raw provider boundary lets a machine-local CLI send HTTP
+through `routes/modelProvider.ts`; execution tools stay on that machine. Core
+checks token authority and Billing admission, forwards to the configured private
+runner and settles observed usage through the same token-attributed outbox.
 See [model API](llm.md#api-моделей) and [token authority](agent-api-access.md#api-моделей).
 
 Module details: `voice:README.md`
@@ -434,6 +460,18 @@ Make, Playwright Reader and Web Reader have independent repositories at
 Web Reader also owns the iframe recorder. Their root distribution packages are
 `@sislexa/make`, `@sislexa/playwright-reader` and `@sislexa/web-reader`.
 
+Core permits these remote archives through root `.npmrc` (`allow-remote=all`);
+minimal also supplies this permission when installing independent component copies.
+Install-time script permissions are explicit in Core's `package.json` `allowScripts`.
+Recovery commands (`minimal:stop`, `minimal:status`) use plain Node before any
+installation. See [minimal installation](deploy.md#public-minimal-build-sislexa-by).
+
+The root `thin`, `thin:dev` and `thin:stop` commands delegate to
+`scripts/thin.mjs`; the thin client and its local proxy live in the Core UI
+owner repository. Core's root tooling inventory is executed by
+`scripts/tooling-tests.mjs` in parallel, independently of workspace test processes.
+See [tooling execution](testing-operations.md#development-and-release-scope-of-the-full-gate).
+
 Core consumes immutable owner archives directly; the former application, UI and
 contract adapters have been removed. `vendor/owner-artifacts.json` records release
 commits and integrity; npm locks archive bytes. Product contract packages retain
@@ -476,6 +514,11 @@ migration in the sislexa plan remains separate.
 PCM, VAD and playback implementation. Core imports the published browser module
 and injects host playback telemetry; speech runner and browser-audio compatibility
 workspaces are removed. Chat's voice state orchestration and composer remain in the host.
+Core probes both speech runners, caches availability for session admission, and
+forwards retryable outage errors through its public contracts. Health recovery
+requires no Core restart; see [speech availability](stt-tts.md#доступность-функций).
+Default local memory thresholds do not disable configured remote speech runners;
+explicit `VC_MIN_MEM_STT`/`VC_MIN_MEM_TTS` overrides still apply.
 `https://github.com/sislex/image-studio` owns the Image Studio API and UI panel.
 Its Core bridge retains identity, conversation and model-execution ownership.
 Both repositories install independently using shared snapshots and publish source

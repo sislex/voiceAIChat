@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { planApplicationChecks, scriptReferences } from './application-gate.mjs'
-import { quickPlanCommands, relatedTooling } from './quick-gate.mjs'
+import { executeQuickPlan, quickPlanCommands, relatedTooling } from './quick-gate.mjs'
 const plan = files => quickPlanCommands(planApplicationChecks(files), files)
 test('source edits select typecheck, build and workspace-local related tests', () => {
   const steps = plan(['apps/server/src/identityBridge.ts'])
@@ -54,6 +54,22 @@ test('a root package.json that only edits npm scripts runs the newly referenced 
   assert.equal(replaced.rootScriptPaths, undefined)
   assert.deepEqual(quickPlanCommands(replaced, ['package.json']), [{ command: 'npm', args: ['run', 'gate:all'] }])
 })
+test('a changed parallel tooling inventory runs the development chain once, including non-Node parts', () => {
+  const pins = { packages: [], tools: [], images: false, archives: [], rootScripts: [
+    { name: 'test:tooling', before: 'node --test scripts/full-gate.test.mjs', after: "node scripts/tooling-tests.mjs 'node --test scripts/full-gate.test.mjs'" }
+  ] }
+  const files = ['package.json']
+  const steps = quickPlanCommands(planApplicationChecks(files, { pins }), files)
+  assert.equal(steps.filter(step => step.args?.includes('test:tooling:dev')).length, 1)
+  assert.equal(steps.filter(step => step.runner === 'node').length, 0)
+})
+
+test('quick gate preserves the final failed-file list of a child tooling gate', () => {
+  const script = 'console.log(\'GATE-FAILED-TESTS: ["scripts/broken.test.mjs"]\'); process.exit(7)'
+  assert.throws(() => executeQuickPlan([{ command: process.execPath, args: ['-e', script] }]),
+    error => error.exitCode === 7 && error.failedTests[0] === 'scripts/broken.test.mjs')
+})
+
 test('a script run as a child process selects its sibling test', () => {
   assert.ok(relatedTooling(['scripts/dev-stand-local.mjs']).includes('scripts/dev-stand-local.test.mjs'))
 })

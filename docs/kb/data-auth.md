@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-09
+checked: 061306728
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -136,6 +136,9 @@ GitHub token forms.
 ## Component credential storage on Windows
 
 Component Runtime validates Windows ACLs instead of POSIX permission bits on Windows.
+The ACL is read through PowerShell, which blocks the process for hundreds of milliseconds, so a passed
+verdict is reused for 60 seconds while the file's identity and NTFS change time stay the same; a failed
+verdict is never reused (`createPrivateAclCheck` in `windowsPrivate.ts`).
 A new installation root grants the current user inheritable full control and disables inherited
 permissions. Validation accepts only the current user, SYSTEM and Administrators as owners or
 effective allow-rule principals; it also requires an effective grant for the current user.
@@ -183,21 +186,38 @@ Admission and settlement belong to the upstream Core and token owner. This flag
 is set by the portable stand launcher; ordinary provider Core accounting remains
 unchanged. Disabling `VC_CHAT_REQUIRE_BILLING` alone does not skip local accounting.
 
+When local accounting is active, `ChatAccounting.logAdmissionFailure` reports a status and
+allowlisted reason code to Core's warning log (`event: chat_accounting_admission_failed`).
+This includes `accounting_runner_required`, known Billing denials and missing user sessions.
+Unrecognized failures become `accounting_unavailable`; arbitrary exception text, prompts,
+URLs and credentials are not logged. The public user-facing refusal messages remain unchanged.
+
 ## Model API authority and spend
+
+Speech shares verified model token authority but has separate `voice.stt` and
+`voice.tts` tariff checks. Its proxy audits calls without text/audio or bearer
+credentials; model usage settlement is unchanged. See [speech API](stt-tts.md#speech-api-proxy).
 
 `auth/modelTokens.ts` consumes verified Identity metadata (`access`, `sid`,
 `tenantId`) or the verified legacy session row. Missing access means `full`.
-The global scope hook rejects `models` outside `/api/model-runner/v1/` with
+The global scope hook rejects `models` outside `/api/model-runner/v1/` and
+`/api/speech-runner/v1/` with
 403 `token_scope_denied`, including otherwise public routes. Model API
 authentication ignores the caller's tenant header and requires a Bearer token;
-the request body cannot select the CLI user or payer.
+the request body cannot select the CLI user or payer. On the raw Anthropic
+provider route only, `x-api-key` is normalized to Bearer when Authorization is
+absent, before verified Identity metadata is resolved.
 
 `routes/modelRunner.ts` reuses ChatAccounting admission and durable settlement.
 The outbox stores the session's token SID and tenant plus `modelApi` and
 `createdAt`; completed settlements feed the personal usage token breakdown.
-Cancellation and disconnect cancel the underlying operation, whose actual usage
-is reconciled through the existing receipt path. Billing remains the monetary
-authority. See [API models](agent-api-access.md#api-моделей).
+For `/run`, a disconnected caller's execution finishes in the background and
+settles through the receipt path. For raw provider routes,
+`ChatAccounting.provider` reserves and starts with the same Billing authority,
+then stores observed usage as a settlement with token attribution. Disconnect
+aborts the upstream HTTP request and settles usage already observed; absent usage
+costs zero. A process crash before saving that settlement leaves a pending hold,
+since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
 
 ## File storage metadata and quotas
 

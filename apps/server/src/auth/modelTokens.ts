@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import type { SessionUser } from '@voicechat/shared'
+import { SPEECH_RUNNER_API_PREFIX, type SessionUser } from '@voicechat/shared'
 import type { AuthenticateFn } from '@sislexa/identity/server/users/auth'
 
 import { MODEL_RUNNER_API_PREFIX as MODEL_API_PREFIX } from '@voicechat/shared'
@@ -16,11 +16,19 @@ export function modelTokenAuthority(
   const tokens = new WeakMap<object, ModelToken>()
   const verdicts = new WeakMap<object, Awaited<ReturnType<AuthenticateFn>>>()
   const verify: AuthenticateFn = async req => {
-    const modelPath = req.url.split('?')[0]!.startsWith(MODEL_API_PREFIX)
+    const modelPath = [MODEL_API_PREFIX, SPEECH_RUNNER_API_PREFIX].some(prefix => req.url.split('?')[0]!.startsWith(prefix))
     // Delegation authentication intentionally annotates the original headers.
     const headers = modelPath ? { ...req.headers } : req.headers
     if (modelPath) delete headers['x-sislexa-tenant-id']
-    const verdict = await authenticate({ method: req.method, url: req.url, headers })
+    if (req.url.split('?')[0]!.startsWith(MODEL_API_PREFIX + 'provider/anthropic/') &&
+        !headers.authorization && typeof headers['x-api-key'] === 'string') {
+      headers.authorization = 'Bearer ' + headers['x-api-key']
+      req.headers.authorization = headers.authorization
+    }
+    // Identity versions that predate speech recognize the models authority only by this prefix.
+    // Speech uses that same authority; Core still validates scope, tenant and tariff separately.
+    const authorityUrl = req.url.startsWith(SPEECH_RUNNER_API_PREFIX) ? MODEL_API_PREFIX + 'health' : req.url
+    const verdict = await authenticate({ method: req.method, url: authorityUrl, headers })
     if (!verdict.ok) return verdict
     const metadata = verdict as typeof verdict & Verified
     const old = metadata.sid ? undefined : await legacy(req)
@@ -56,7 +64,7 @@ export function modelTokenAuthority(
     register(app: FastifyInstance) {
       // Identity's generic guard skips public endpoints and WebSocket upgrades.
       app.addHook('preHandler', async (req, reply) => {
-        if (!req.headers.authorization && !req.headers.cookie) return
+        if (!req.headers.authorization && !req.headers.cookie && !req.headers['x-api-key']) return
         const verdict = await wrapped(req)
         if (!verdict.ok && verdict.error === 'token_scope_denied') return reply.code(403).send({ error: verdict.error })
       })

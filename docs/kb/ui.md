@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-09
+checked: 061306728
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -41,6 +41,25 @@ disabled Make/KB/Kanban MCP and spending from the token owner's balance.
 Core enforces tool suppression when model API transit is unavailable or
 `chatTextOnly` is enabled. With available transit and text-only disabled, the
 consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
+
+## Speech availability consumer contract
+
+Minimal builds can discover speech from the upstream model API and configure
+Core's existing remote speech clients. Browser voice frames and renderer
+ownership remain unchanged. See [speech API](stt-tts.md#speech-api-proxy).
+
+Core capabilities and speech error frames now include optional `code` and
+`retryable`. Configured but unreachable runners report the user-facing messages
+`Распознавание речи пока недоступно` and `Озвучка пока недоступна`; availability
+recovers after a successful health probe. See [the wire contract](protocol.md#voice-module-configuration).
+Core's default local RAM threshold no longer disables configured remote speech
+runners unless explicitly overridden with `VC_MIN_MEM_STT/TTS`. Runner health
+and model diagnostics remain authoritative; see [speech availability](stt-tts.md#доступность-функций).
+Rendering and retry controls remain owned by Core UI; this change publishes no UI artifact.
+
+The contracts packager in `scripts/core-contracts-release.mjs` accepts the
+reviewed Identity 1.6.3 lock while retaining its `>=1.4.2 <1.7.0` peer range.
+This updates the packaging compatibility baseline, not a renderer artifact.
 
 ## Current Core consumer contracts
 

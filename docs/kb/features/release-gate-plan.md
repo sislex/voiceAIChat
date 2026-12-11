@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-13
-checked: e8f70a79e
+updated: 2026-12-09
+checked: 814759499
 title: "Проверки по замене закреплённых архивов"
 areas:
   - scripts/owner-pins.mjs
@@ -43,7 +43,10 @@ immutable vendor-release URLs (and legacy `file:vendor/...` references) в `pack
 classification, and contract-test discovery skips `.stand`, `node_modules` and
 `.git`. Owner clones under `.stand/repos` therefore do not become Core changes.
 Development plans retain deferred browser suites in `releaseE2eFiles` and select
-`test:tooling:dev` plus related changed-script tests. Release execution sets
+`test:tooling:dev` with related changed-script tests passed through `--extra`
+to the same parallel tooling invocation. The runner deduplicates extra files
+against its inventory and waits for every part before aggregating failures.
+Release execution sets
 `release: true`, includes those deferred suites and selects complete tooling;
 its full command is `npm run gate:all -- --release`.
 

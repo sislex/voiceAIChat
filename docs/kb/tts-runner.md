@@ -1,7 +1,7 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
-updated: 2026-12-06
-checked: 7c68c494e
+updated: 2026-12-09
+checked: 061306728
 areas:
   - apps/server/src/tts
   - apps/server/src/tts/client/types.ts
@@ -19,9 +19,9 @@ Module details: `voice:README.md`
 ## Core image build boundary
 
 Core's Dockerfile retries transient npm archive downloads three times with
-10–60 second backoff. It does not build the extracted Voice runner. The reviewed
-`server.ts` changes wire Make user stands; the voice clients, session protocol,
-runner URLs/tokens and Compose wiring are unchanged.
+10–60 second backoff. It does not build the extracted Voice runner. Runner
+URLs/tokens and Voice Compose wiring remain unchanged by the Core availability
+repair; Core now reports runner outages through additive public error metadata.
 
 ## Граница подсистемы
 
@@ -37,9 +37,34 @@ runner URLs/tokens and Compose wiring are unchanged.
 
 Публичные маршруты голосов проксируются через `TtsClient`, поэтому сервер не вычисляет пути и не удаляет файлы сам. Если URL или токен runner не настроены, `capabilities.tts` становится недоступной независимо от STT и текстового чата.
 
+## Core proxy base paths
+
+`RemoteTtsClient` appends health, synthesis, status and audio paths to its runner
+base, preserving `/api/speech-runner/v1/tts` when another Core supplies speech.
+The consumer uses its models/full token and the provider checks `voice.tts`
+before substituting its service token. See [speech API](stt-tts.md#speech-api-proxy).
+
+## Health and transport failures
+
+Core's `speechMemOverrides` removes the default local memory threshold for a
+configured remote speech runner. An explicit `VC_MIN_MEM_STT/TTS` override still
+applies; runner health, model availability and authorization remain independent
+checks. See [speech availability](stt-tts.md#доступность-функций).
+
+
+Core calls `/v1/health` at startup, every ten seconds and on capabilities requests.
+The cached result controls session admission and recovers without restart.
+`RemoteTtsClient` bounds HTTP requests including response bodies to three seconds;
+network errors and HTTP 5xx responses become `TtsRunnerUnavailableError`.
+Create, status polling and audio retrieval therefore report `Озвучка пока недоступна`
+with `code: runner_unavailable` and `retryable: true` through `tts.error`.
+Failed synthesis resources retain their own messages, including missing voices.
+Missing URL/token configuration remains a separate capability diagnostic.
+
 ## Конфигурация и контейнер
 
-Сервер получает только внутренние `VC_TTS_RUNNER_URL` и `VC_TTS_RUNNER_TOKEN`.
+Core receives `VC_TTS_RUNNER_URL` and `VC_TTS_RUNNER_TOKEN`; these may identify
+a private runner or another Core's speech proxy and API token.
 
 The UI displays TTS errors through `voiceStore.applyTtsError` → shell banner.
 

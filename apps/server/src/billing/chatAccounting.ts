@@ -19,6 +19,7 @@ export interface ChatAccountingOptions {
   /** The user has no unsettled operation left (a held public chat queue may continue). */
   onUserSettled?: (userId: string) => void
   now?: () => number
+  logAdmissionFailure?: (entry: { reason: string; status: number }) => void
 }
 export interface AccountingTurn {
   modelApi?: boolean
@@ -129,6 +130,7 @@ export class ChatAccounting {
             throw Error('billing_principal_mismatch')
           }
           if (!authorization || !principal) {
+            this.opts.logAdmissionFailure?.({ reason: 'user_session_required', status: 401 })
             turn.onAdmissionError?.(401, 'user_session_required')
             error('Для запуска очереди нужно восстановить исходную сессию входа. Откройте чат в ней или отправьте запрос заново.'); return
           }
@@ -174,6 +176,12 @@ export class ChatAccounting {
           turn.onDispatch?.(job.id)
           inner = client.send({ ...request, accounting: this.context(job) }, forwarded)
         } catch (failure) {
+          // Never log arbitrary error messages, request bodies, credentials or URLs.
+          const candidate = failure instanceof Error ? failure.message : ''
+          const knownReasons = ['accounting_runner_required', 'accounting_stopping', 'billing_principal_mismatch', 'billing_claim_not_acquired',
+            'billing_unavailable', 'user_session_required', 'delegation_denied', 'component_access_denied', ...Object.keys(messages)]
+          const reason = knownReasons.includes(candidate) ? candidate : 'accounting_unavailable'
+          this.opts.logAdmissionFailure?.({ reason, status: failure instanceof AdmissionError ? failure.status : 503 })
           turn.onAdmissionError?.(failure instanceof AdmissionError ? failure.status : 503,
             failure instanceof AdmissionError ? failure.reason : 'accounting_unavailable')
           if (job && job.state === 'admitting' && failure instanceof AdmissionError && failure.status >= 400 && failure.status < 500) {
@@ -203,6 +211,43 @@ export class ChatAccounting {
         if (job && inner) { this.active.delete(job.id); void this.reconcile(job.id).catch(() => {}) }
       } }
     } }
+  }
+  /** Raw provider calls share Billing admission and the durable token spending outbox. */
+  async provider(turn: AccountingTurn, target: AccountingJob['target']) {
+    const authorization = this.opts.sessions.authorization(turn.login, turn.session)
+    if (this.stopping || !authorization || !turn.session) throw new AdmissionError(503, 'accounting_unavailable')
+    const id = randomUUID()
+    const job: AccountingJob = { id, providerProxy: true, modelApi: true, createdAt: this.now(),
+      login: turn.login, session: { ...turn.session }, originModuleId: turn.originModuleId,
+      application: turn.application, target, model: '', state: 'admitting',
+      input: { operationId: id, maxMicroUsd: 0, executionBound: 'unbounded', expiresAt: this.now() + 60_000 } }
+    this.active.add(id)
+    this.opts.store.save(job)
+    try {
+      const admitted = await this.call<BillingReservation>('reservations', { ...job.input,
+        application: job.application, originModuleId: job.originModuleId }, authorization)
+      this.assertReservation(job, admitted)
+      job.reservation = admitted; job.state = 'claiming'; this.opts.store.save(job)
+      const started = await this.call<BillingReservation & { transitioned: boolean }>('reservations/' + admitted.id + '/start', {}, authorization)
+      this.assertReservation(job, started)
+      if (!started.transitioned || started.state !== 'running') throw Error('billing_claim_not_acquired')
+      job.state = 'dispatching'; this.opts.store.save(job)
+    } catch (error) {
+      this.active.delete(id)
+      if (job.state === 'admitting' && error instanceof AdmissionError && error.status < 500) {
+        job.state = 'done'; this.opts.store.save(job)
+      } else await this.reconcile(id).catch(() => {})
+      throw error
+    }
+    let finished = false
+    return async (settlement?: Omit<NonNullable<AccountingJob['settlement']>, 'eventId'>) => {
+      if (finished) return
+      finished = true
+      job.settlement = { eventId: 'provider:' + id, actualMicroUsd: 0, ...settlement }
+      job.state = 'settling'; this.opts.store.save(job)
+      this.active.delete(id)
+      await this.reconcile(id).catch(() => {})
+    }
   }
   async reconcileAll(): Promise<void> {
     for (const job of this.opts.store.pending()) {
@@ -256,6 +301,8 @@ export class ChatAccounting {
       job.state = 'settling'; this.opts.store.save(job)
     }
     if (!job.settlement) {
+      // Interrupted raw streams have no executor receipt; retain an uncertain hold for reconciliation.
+      if (job.providerProxy) return
       const runner = await this.opts.resolveRunner(job.target)
       if (!runner || runner.accountingTarget.baseUrl !== job.target.baseUrl || runner.accountingTarget.kind !== job.target.kind) return
       const context = this.context(job), receipt = await runner.executionReceipt(context)

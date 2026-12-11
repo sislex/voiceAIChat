@@ -1,7 +1,7 @@
 ---
+updated: 2026-12-09
+checked: 061306728
 title: Клиенты и упаковка: web, desktop и agent-tray
-updated: 2026-12-06
-checked: 0301de092
 areas:
   - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
@@ -58,6 +58,19 @@ Discovery first validates the agent installation path, version and marker; a
 legacy or dev descriptor does not bypass preparation. This changes runner selection,
 not the client response shapes. See [descriptor validation](architecture.md#user-machine-browser-windows).
 
+## Remote speech capability admission
+
+Minimal dev/Docker builds using the model API discover speech through model
+health and reuse its token, unless speech settings are explicitly supplied.
+The server-side STT/TTS clients preserve the proxy base path. Client packaging
+and browser voice frames are unchanged; see [speech API](stt-tts.md#speech-api-proxy).
+
+Core does not apply its default local RAM threshold to configured remote speech
+runners. Explicit `VC_MIN_MEM_STT/TTS` values still apply, and health/model
+checks still determine the capabilities shown by clients. This changes Core
+admission, without changing client packaging or the public capability shape.
+See [speech availability](stt-tts.md#доступность-функций).
+
 ## Portable stand model warning
 
 The portable launcher passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
@@ -76,7 +89,10 @@ A server-side client can set both `VC_LLM_RUNNER_CLAUDE_URL` and
 and bills the token owner. By default execution is tool-free; the provider's
 opt-in tool transit and per-token grant can relay the application's own MCP tools.
 Its `models` token cannot be used for browser sessions, conversations or
-other Core APIs. See [API models](llm.md#api-моделей).
+other Core APIs. Machine-local CLI clients can instead use the opt-in raw
+`provider/anthropic` or `provider/openai` base beneath `/api/model-runner/v1/`;
+they keep their local execution tools. This server change does not publish a UI
+artifact. See [API models](llm.md#api-моделей).
 
 Module details: `web-reader:README.md`
 Module details: `core-ui:README.md`

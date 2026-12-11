@@ -1,4 +1,5 @@
 agents
+conversation_queue_preferences
 conversation_turn_control
 conversation_turn_queue
 email_verifications

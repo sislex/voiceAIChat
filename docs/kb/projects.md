@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
-updated: 2026-12-06
-checked: bbce6383e
+updated: 2026-12-07
+checked: 197b55cf5
 
 areas:
   - apps/server/src/github
@@ -39,6 +39,9 @@ installation, repository and permissions inside GithubService; this does not add
 persistent project credentials or bypass repository ownership and machine write
 checks. Repeated git commands for the same repository reuse that scoped token
 until its five-minute expiry margin. See [token refresh](protocol.md#github).
+For an already enabled workflow-built Pages site, publishing dispatches `pages.yml`
+on the repository default branch and reports `building`. Repository-scoped App
+tokens request `actions: write` for that dispatch (`GithubService.pages`).
 
 `makeRepositoryConversation` allocates an empty Make conversation idempotently
 through the existing draft-request ledger, without a synthetic first message or

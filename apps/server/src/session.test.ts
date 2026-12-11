@@ -611,7 +611,7 @@ describe('WS: блок STT/TTS при нехватке ресурсов конт
     })
     ws.send(JSON.stringify({ t: 'audio.start', sampleRate: 16000 }))
     const m = await err
-    expect(m.message).toContain('распознавания')
+    expect(m).toMatchObject({ message: 'Распознавание речи пока недоступно', code: 'runner_unavailable', retryable: true })
     ws.close()
     await bapp.close()
     bdb.close()

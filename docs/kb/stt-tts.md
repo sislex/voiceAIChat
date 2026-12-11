@@ -1,12 +1,15 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-11-09
-checked: 927d6bc37
+updated: 2026-12-09
+checked: 6b63e9c3
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
   - apps/server/src/tts
+  - apps/server/src/routes/speechRunner.ts
+  - apps/server/src/auth/modelTokens.ts
   - apps/server/src/system
+  - scripts/public-build.mjs
   - scripts/dev-web.sh
 ---
 
@@ -72,9 +75,84 @@ CLI and TTS remain real services. The test records boundary timestamps and waits
 for actual AudioContext playback completion. Missing prerequisites fail the test
 instead of skipping required coverage.
 
+## Speech API proxy
+
+Set `VC_SPEECH_API_PROXY=true` on the providing Core (default false).
+`ANY /api/speech-runner/v1/stt/*` and `/tts/*` forward to the configured
+`VC_STT_RUNNER_URL/TOKEN` and `VC_TTS_RUNNER_URL/TOKEN`. Use a models or full
+API Bearer token; the token's tenant must match its verified account, with
+`voice.stt` or `voice.tts` respectively. Core replaces the caller credential
+with the runner service credential. The pinned Identity version recognizes
+`access=models` only under the model API prefix, so `auth/modelTokens.ts`
+authenticates a speech request against the equivalent model-health authority,
+then validates the original request's models/full scope, verified tenant and
+speech tariff inside Core. This compatibility mapping does not grant access to
+other Core APIs.
+
+The proxy accepts the configured runner address as is, over `http:` or `https:` (no loopback-only rule): it is the operator's own setting, the same one Core's speech clients use, and production reaches its runners over plain HTTP inside the private network. An HTTPS-or-loopback check here made production answer `runner_unavailable` and hide `speechProxy` (0.1.649).
+
+The proxy defaults to deny before opening an upstream connection. Allowed
+operations use `STT_RUNNER` and `TTS_RUNNER` from `@voicechat/voice-contracts`:
+HTTP GET health, STT models and TTS voices; TTS POST runs, GET run status/audio
+and DELETE a single run (cancellation); WebSocket GET STT transcribe only.
+Other method/path/transport combinations return 403 `speech_proxy_forbidden`,
+including voice/model deletion, model downloads and voice-download resources.
+Resource IDs cannot contain encoded separators or traversal segments. Query
+parameters do not expand the allowed operation.
+
+Consumer `RemoteSttClient` model delete/download and `RemoteTtsClient.deleteVoice`
+reject a 403 as an ordinary operation error; subsequent health, listing and
+speech operations remain available. When an STT model download is started through
+`ModelDownloadManager`, that rejection changes the manager state to `error` and
+emits `stt.downloadError` with the client error message, without emitting
+`stt.downloadDone`. Proxy integration tests exercise these real clients and the
+download manager against a fake runner and assert that denied requests never
+reach it.
+
+The default limits per token
+(shared across both kinds) are eight concurrent connections and 120 requests
+per minute; HTTP bodies and WebSocket frames are limited to 16 MiB. HTTP bytes,
+status and application headers and WebSocket text/binary frames pass through
+without body transformation or whole-response buffering. Hop-by-hop headers,
+cookies, credentials and redirect locations are not forwarded. Establishing
+the upstream HTTP response or WebSocket takes at most 2.5 seconds; caller speech
+clients retain their three-second deadlines. Disabled proxy returns 503
+`speech_proxy_unavailable`; missing/unreachable runner returns 503
+`runner_unavailable`; tariff refusal returns 403 `tariff_denied`.
+
+The model API health advertises `capabilities.speechProxy: ["stt","tts"]`
+only for configured, healthy runners allowed by the caller's tariff. A consumer
+uses `<Core origin>/api/speech-runner/v1/stt` or `/tts` as its runner base
+and the same models token. `RemoteSttClient` strips the leading slash from both
+HTTP and WebSocket runner paths before resolving them against the normalized
+base; `RemoteTtsClient` does the same for every HTTP operation. This is required:
+resolving the Voice contracts' absolute `/v1/*` paths directly would discard the
+speech-proxy prefix and address the provider Core root instead.
+Core currently has no speech usage settlement: proxy calls log owner, token ID,
+kind and status, without tokens, paths, text or audio.
+
+Minimal dev and Docker startup discover this capability when
+`PUBLIC_CHAT_MODEL_API=true`, using the configured CA if present. Discovery
+is optional and failure does not stop startup. Explicit speech URL or token
+keys in the state `.env`, including empty values, take precedence.
+See [minimal deployment](deploy.md#public-minimal-build-sislexa-by).
+
 ## Доступность функций
 
-`system/resources.ts` и `system/capabilities.ts` по-прежнему считают ресурсные пороги TTS и STT для публичного API. Сервер дополнительно опрашивает health STT Runner; недоступный runner или отсутствующая выбранная модель выключают только `capabilities.stt`. Отсутствующие URL или токен TTS Runner выключают только `capabilities.tts`. Отказ любой речевой подсистемы не блокирует текстовый чат, а отказ TTS не блокирует STT.
+Local-process memory thresholds do not apply to a configured remote speech
+runner unless `VC_MIN_MEM_STT` or `VC_MIN_MEM_TTS` explicitly overrides them.
+`server.ts` passes `speechMemOverrides` into `computeCapabilities`; the helper in
+`system/capabilities.ts` substitutes zero only when the corresponding runner is
+remote and its explicit override is absent. The remote service uses its own host
+memory. Core probes both runners at `/v1/health` on startup, every 10 seconds,
+and on capability requests. The cached health results gate new speech sessions;
+a later successful probe restores availability without restarting Core. Missing
+TTS configuration remains a separate diagnostic, and one speech subsystem
+failing does not disable the other or text chat.
+
+Every STT HTTP request and the combined authorization/WebSocket connection attempt are limited to at most three seconds. TTS applies the same upper bound to each HTTP request, including reading its response body, so create, polling and audio retrieval fail quickly when the runner is unreachable. Transport failures produce the user messages `Распознавание речи пока недоступно` or `Озвучка пока недоступна` and preserve additive `code: runner_unavailable`, `retryable: true` metadata through capabilities and public speech error events.
+
+Unavailable STT models remain distinct as `model_unavailable`; tariff denial overrides runner state with `tariff_denied`, and both are non-retryable. A TTS synthesis that reaches a terminal failure, including a missing voice, also preserves the runner's own diagnostic instead of being recast as an availability outage.
 
 ## Локальная сборка на macOS (проверено)
 
