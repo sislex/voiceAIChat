@@ -587,6 +587,23 @@ function dockerDown(opts) {
 /** Runs the same services from working copies; SQLite replaces Postgres. */
 const devPidFile = state => join(state, 'dev.pid')
 const alive = pid => { if (!Number.isSafeInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true } catch { return false } }
+/**
+ * Dev stand on an existing storage service (for example the production one) instead of its own:
+ * PUBLIC_STORAGE_EXTERNAL_URL with the node list and the token files of that service.
+ */
+export function externalStorage(env, read = file => readFileSync(file, 'utf8')) {
+  const url = env.PUBLIC_STORAGE_EXTERNAL_URL?.trim()
+  if (!url) return null
+  const nodes = env.PUBLIC_STORAGE_EXTERNAL_NODES?.trim()
+  const serviceTokenFile = env.PUBLIC_STORAGE_EXTERNAL_SERVICE_TOKEN_FILE?.trim(), appTokenFile = env.PUBLIC_STORAGE_EXTERNAL_APP_TOKEN_FILE?.trim()
+  if (!nodes || !serviceTokenFile || !appTokenFile) throw Error('External storage needs PUBLIC_STORAGE_EXTERNAL_NODES, PUBLIC_STORAGE_EXTERNAL_SERVICE_TOKEN_FILE and PUBLIC_STORAGE_EXTERNAL_APP_TOKEN_FILE')
+  let list
+  try { list = JSON.parse(nodes) } catch { throw Error('PUBLIC_STORAGE_EXTERNAL_NODES is not JSON') }
+  if (!Array.isArray(list) || !list.length || list.some(node => !node?.id || !node?.url || !node?.tokenFile)) throw Error('PUBLIC_STORAGE_EXTERNAL_NODES needs id, url and tokenFile for every node')
+  const appToken = read(appTokenFile).trim()
+  if (!appToken) throw Error('External storage application token file is empty')
+  return { url: url.replace(/\/+$/, ''), nodes: JSON.stringify(list), serviceTokenFile, appToken }
+}
 /** Fail before changing state or starting services, even when another checkout owns the ports. */
 export async function assertDevAvailable(state, ports = DEV_PORTS) {
   const pidFile = devPidFile(state)
@@ -684,7 +701,8 @@ async function startDev(opts, state, children, stop) {
   chmodSync(join(data, 'core', 'session.secret'), 0o600)
   const components = join(state, 'components'), storage = join(state, 'storage'), p = DEV_PORTS
   const nodes = JSON.stringify([{ id: 'node-1', url: `http://127.0.0.1:${p.node}`, tokenFile: join(storage, 'node.token') }])
-  const services = [
+  const external = externalStorage(env)
+  let services = [
     { name: 'storage-node', cwd: repository, cmd: ['npm', 'run', 'start', '-w', '@sislexa/file-storage'], env: {
       HOST: '127.0.0.1', PORT: String(p.node), VC_FILE_STORAGE_NODE_ID: 'node-1', VC_FILE_STORAGE_DIR: join(data, 'blobs'),
       VC_FILE_STORAGE_CAPACITY_BYTES: env.PUBLIC_STORAGE_CAPACITY_BYTES, VC_FILE_STORAGE_TOKEN_FILE: join(storage, 'node.token') } },
@@ -724,6 +742,13 @@ async function startDev(opts, state, children, stop) {
       VC_SMTP_URL: env.PUBLIC_SMTP_URL ?? '', VC_MAIL_FROM: env.PUBLIC_MAIL_FROM ?? '' } },
     { name: 'core-ui', cwd: dirs.ui, cmd: ['npm', 'run', 'dev'], env: { VC_API_PORT: String(p.core), VC_WEB_PORT: String(p.ui) } }
   ]
+  if (external) {
+    // The stand keeps its own users and database; only files live in the external service.
+    services = services.filter(service => !['storage-node', 'storage-web', 'storage'].includes(service.name))
+    Object.assign(services.find(service => service.name === 'core').env, {
+      VC_APPLICATIONS: `chat,identity,storage=${external.url}`, VC_APPLICATION_STORAGE_TOKEN: external.appToken,
+      VC_FILE_STORAGE_URL: external.url, VC_FILE_STORAGE_SERVICE_TOKEN_FILE: external.serviceTokenFile, VC_FILE_STORAGE_NODES: external.nodes })
+  }
   // Component peers verify each other's release metadata, as the stand's run.sh exports it.
   const meta = (dir, apiVersion) => {
     const commit = gitCommit(dir)
@@ -733,7 +758,7 @@ async function startDev(opts, state, children, stop) {
   const versions = { identity: meta(dirs.identity, '1.5.0'), billing: meta(dirs.billing, '1.2.0'), core: meta(repository, '1.1.0') }
   for (const service of services) if (versions[service.name]) Object.assign(service.env, versions[service.name])
   // A fresh working copy has no web bundle yet and the service refuses to start without it.
-  if (!existsSync(join(dirs.storage, 'apps/web/dist/index.html'))) {
+  if (!external && !existsSync(join(dirs.storage, 'apps/web/dist/index.html'))) {
     const built = spawnSync('npx', ['vite', 'build'], { cwd: join(dirs.storage, 'apps/web'), stdio: 'inherit', shell: WINDOWS, windowsHide: true })
     if (built.status !== 0) throw Error('Storage web build failed')
   }

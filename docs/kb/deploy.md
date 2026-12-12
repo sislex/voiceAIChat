@@ -4217,6 +4217,13 @@ occupying those reserved ports is stopped, even if started outside minimal.
 Parser and termination tests: `npm run test:minimal-stop`.
 
 
+The dev stand can keep files in an existing storage service instead of starting its own: put
+`PUBLIC_STORAGE_EXTERNAL_URL`, `PUBLIC_STORAGE_EXTERNAL_NODES` (JSON list of `id`, `url`, `tokenFile`),
+`PUBLIC_STORAGE_EXTERNAL_SERVICE_TOKEN_FILE` and `PUBLIC_STORAGE_EXTERNAL_APP_TOKEN_FILE` into the state `.env`
+(`externalStorage` in `scripts/public-build.mjs`). The local `storage-node`, `storage-web` and `storage` processes are then
+not started and Core points at the external service; users and the database stay local, so stand users with the same
+ids as users of that service see their files. Incomplete settings stop the start with a message.
+
 One-command entry (`scripts/minimal.mjs`, plain Node so it runs before `npm ci`): `npm run minimal:dev`
 (prepares Core dependencies, clones missing Identity/Billing/Storage/Core UI working copies from `dev`
 into the workspace, installs them, then `public:dev`), `npm run minimal:prod` (checks Docker, then
