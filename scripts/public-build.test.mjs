@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, speechEnvironment, testUsersScript } from './public-build.mjs'
+import { applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, externalStorage, speechEnvironment, testUsersScript } from './public-build.mjs'
 
 test('speech is discovered from Core and explicit settings survive', async () => {
   const state = mkdtempSync(join(tmpdir(), 'speech-api-'))
@@ -218,4 +218,14 @@ test('speech stays off until a runner and its token are named, then the tariff g
   const both = { ...half, PUBLIC_STT_RUNNER_TOKEN: 'stt' }
   assert.equal(speechEnvironment(both).VC_STT_RUNNER_URL, 'http://127.0.0.1:28791')
   assert.match(configureSql(both)[2], /capabilities = '\["chat\.use","voice\.stt","voice\.tts"\]'/)
+})
+
+test('dev stand can use an external storage service', () => {
+  assert.equal(externalStorage({}), null)
+  const env = { PUBLIC_STORAGE_EXTERNAL_URL: 'https://files.example:8799/', PUBLIC_STORAGE_EXTERNAL_NODES: '[{"id":"node-1","url":"https://files.example:8795","tokenFile":"/t/node.token"}]',
+    PUBLIC_STORAGE_EXTERNAL_SERVICE_TOKEN_FILE: '/t/core-service.token', PUBLIC_STORAGE_EXTERNAL_APP_TOKEN_FILE: '/t/app.token' }
+  assert.deepEqual(externalStorage(env, () => 'app-secret\n'), { url: 'https://files.example:8799', nodes: env.PUBLIC_STORAGE_EXTERNAL_NODES, serviceTokenFile: '/t/core-service.token', appToken: 'app-secret' })
+  assert.throws(() => externalStorage({ PUBLIC_STORAGE_EXTERNAL_URL: 'https://files.example' }), /needs PUBLIC_STORAGE_EXTERNAL_NODES/)
+  assert.throws(() => externalStorage({ ...env, PUBLIC_STORAGE_EXTERNAL_NODES: '[{"id":"node-1"}]' }, () => 'x'), /id, url and tokenFile/)
+  assert.throws(() => externalStorage(env, () => ' '), /token file is empty/)
 })
