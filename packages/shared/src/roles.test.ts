@@ -126,6 +126,7 @@ describe('меню моделей Codex', () => {
   it('повторяет список CLI по порядку; id = то, что уходит в `codex -m`', () => {
     expect(CODEX_MODELS).toEqual([
       { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol (default) — Fast, go-to model for coding and everyday work.' },
+      { id: 'gpt-6.3-astra', label: 'gpt-6.3-astra — Our most capable and intuitive model.' },
       { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra — Previous generation model for complex coding and professional work.' },
       { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra — Efficient model that excels at visual understanding and computer use.' },
       { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Previous generation model for coding and everyday work.' },
@@ -139,7 +140,7 @@ describe('меню моделей Codex', () => {
     expect(new Set(CODEX_MODELS.map(({ id }) => id)).size).toBe(CODEX_MODELS.length)
     expect(DEFAULT_CODEX_MODEL).toBe(CODEX_MODELS[0]?.id)
     expect(DEFAULT_SETTINGS.codexModel).toBe('gpt-6.2-sol')
-    expect(CODEX_MODELS.some(model => model.id === 'gpt-6.3-astra')).toBe(false)
+    expect(CODEX_MODELS[1]?.id).toBe('gpt-6.3-astra')
   })
 
   it('replaces stale models without bypassing the deny-list', () => {
@@ -147,7 +148,7 @@ describe('меню моделей Codex', () => {
       { provider: 'codex' as const, modelId: 'gpt-6.2-sol' }]
     expect(clampModel([], 'codex', 'gpt-5.5')).toBe(DEFAULT_CODEX_MODEL)
     expect(clampModel([], 'codex', '')).toBe(DEFAULT_CODEX_MODEL)
-    expect(clampModel(access, 'codex', 'gpt-5.5')).toBe('gpt-6.2-astra')
+    expect(clampModel(access, 'codex', 'gpt-5.5')).toBe('gpt-6.3-astra')
     expect(clampModel([{ provider: 'codex', modelId: '*' }], 'codex', 'gpt-5.5')).toBeNull()
   })
 })

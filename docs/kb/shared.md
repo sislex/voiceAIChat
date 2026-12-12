@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: aa63dbb3b
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -460,7 +460,7 @@ Model access uses the personal deny-list in `llmAccess.ts`, not the user's role.
 `allowedModels` filters the shared catalog; `clampModel` accepts only an allowed
 catalog entry and replaces a stale saved selection with the first allowed model,
 or returns null when none remain. `CODEX_MODELS` starts with `gpt-6.2-sol` and
-excludes `gpt-5.5` and `gpt-6.3-astra`. See [the catalog and fallback rules](llm.md#модель-вызывается-как-cli-а-не-по-api).
+excludes `gpt-5.5`; `gpt-6.3-astra` is second. See [the catalog and fallback rules](llm.md#модель-вызывается-как-cli-а-не-по-api).
 `contextUsage.ts` assigns 500,000 tokens to GPT-6.2 Sol, GPT-6.1 Terra and
 GPT-6.1 Sol, and 272,000 to the other GPT-6/GPT-5.6 models.
 

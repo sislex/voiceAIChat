@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: be37568a
+checked: aa63dbb3b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -568,10 +568,10 @@ The preview gateway removes caller-supplied user identity, cwd, MCP configuratio
 `ConversationSettings` редактирует LLM-переопределение конкретного разговора на адресуемой вкладке `/chat/:id/settings/general`: общий `LlmSettingsEditor` показывает исполнитель, провайдер и модель, а `showEngine` сохраняет видимость селектора даже при пустом каталоге персональных engine. Изменение записывает `llmEngineId`, `llmProvider` и `llmModel` только в разговор. Сброс выключает override и при сохранении передаёт для всех трёх полей `null`; это возвращает динамическое наследование эффективных проектных/пользовательских настроек. Вкладка `/chat/:id/settings/context` содержит `ContextInspector`, а legacy `/chat/:id/context` заменяется этим каноническим адресом. У
 Claude это `default` («Default (Fable 5.2)» — модель выбирает сам CLI; Claude Code 2.1.326 резолвит алиас в Fable 5.2, подсказка и цена в `pricing.ts` это повторяют),
 `opus[1m]` («Opus (1M context)»), `fable`, `sonnet`, `haiku`. The current Codex catalog
-is `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`,
+is `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`,
 `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
 `gpt-5.6-luna`; the first entry is `DEFAULT_CODEX_MODEL`. `gpt-5.5` is no longer
-selectable; `gpt-6.3-astra` has a price but is not in the CLI catalog.
+selectable; `gpt-6.3-astra` needs Codex CLI 0.177.3 (runner 0.3.14 or newer).
 The pure `chatModelMenu` projection treats a chat as new only when
 `messageCount === 0`. Its top level contains available `CODEX_MODELS`,
 «Скорость работы» and «Модели» with available `CLAUDE_MODELS`. После появления сообщения верхний уровень содержит текущую модель,
