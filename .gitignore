@@ -68,3 +68,7 @@ storybook-static/
 vendor/*.tgz
 vendor/android/*.apk
 /.public/
+
+# Temporary dependency worktrees and retirement markers created by merge runs.
+/.dependency-clone-*
+/.dependency-retired-*
