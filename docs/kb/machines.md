@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 2759d3c51
+checked: 6834ef5ac
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -62,11 +62,10 @@ skip relocation, so an offline storage machine does not append an error to an
 unrelated text answer. The separate text-only `systemPrompt` does not grant
 machine or remote-tool access.
 
-With `VC_CHAT_MODEL_API=true`, turn assembly disables workspace mode and does
-not resolve a conversation machine or attach remote execution tools. Saved machine
-bindings, agent connections, PTY/file APIs and their authorization are unchanged.
-The exception is a provider with the tool transit: while `modelApiTools()` is true the stand resolves
-its machine and attaches its own remote tools as usual (see `llm.md`, tool transit).
+On a model API stand, machine execution requires a live tool transit, workspace
+mode and `VC_CHAT_TEXT_ONLY` disabled. The [Chat file reader](llm.md#storage-backed-chat-attachments)
+uses Storage directly and never resolves a machine. Saved machine bindings,
+agent connections and PTY/file API authorization are independent of this choice.
 
 ## Operator handoff (SK-115)
 

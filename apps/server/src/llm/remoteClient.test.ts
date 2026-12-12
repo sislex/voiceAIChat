@@ -5,6 +5,14 @@ import { RemoteLlmClient } from './remoteClient.js'
 import type { RunnerRunBody } from './protocol.js'
 import type { LlmStreamHandlers } from '../claude/types.js'
 
+it.each(['claude', 'codex'] as const)('requires advertised visual input support for %s', async kind => {
+  for (const inputImages of [undefined, [], [kind], [kind === 'claude' ? 'codex' : 'claude']]) {
+    const client = new RemoteLlmClient({ kind, baseUrl: 'https://core.test/api/model-runner',
+      fetchImpl: async () => Response.json({ capabilities: { inputImages } }) })
+    expect(await client.supportsInputImages('u')).toBe(inputImages?.includes(kind) === true)
+  }
+})
+
 it('health retains the model API base path and token', async () => {
   const client = new RemoteLlmClient({ kind: 'claude', baseUrl: 'https://core.test/api/model-runner/', token: 'workspace-token',
     fetchImpl: async (url, options) => {

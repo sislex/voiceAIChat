@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 2759d3c51
+checked: 6834ef5ac
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -93,7 +93,11 @@ the new prefix does not alter their frame shapes. See
 Current context contracts include `ConversationAssistantMode`,
 `requiredContextItems`, configurable snapshot items and the `required` lock
 reason. `contextGating.ts` applies Required inheritance before tool exclusions;
-Chat mode omits workspace context. Message branch operations use
+Chat mode omits workspace context. A file-only grant can reuse `historyMcpUrl`
+for conversation list/read tools. `LlmClient.supportsInputImages` is optional,
+and `LlmRunnerHealth.capabilities.inputImages` lists the provider kinds accepting
+visual attachments in text-only requests. See [model runner API](protocol.md#model-runner-api).
+Message branch operations use
 `REST.messageBranch`; branch metadata accompanies projected messages.
 
 `packages/shared` defines Core contracts and pure logic consumed by the server and clients. It declares explicit owner-contract dependencies in `package.json` and exports TypeScript through `src/index.ts`. Its own logic does not access DOM, network, filesystem or processes. Changes to Core public behavior start here and are implemented on both sides of the transport; extracted protocols remain owned by their published packages.

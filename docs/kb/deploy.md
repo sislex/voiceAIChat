@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 2759d3c51
+checked: 532be7a81
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4171,6 +4171,15 @@ The subsequent train releases the remaining owners without republishing Make.
 
 
 ## Public minimal build (sislexa.by)
+
+`VC_CHAT_TEXT_ONLY=true` prohibits workspace tools but permits the conversation's
+read-only Storage tools. With `VC_CHAT_MODEL_API=true`, these use the application's
+existing live tool transit; without transit, visual input fallback requires the
+executor's per-provider `inputImages` health capability. Make retains its text
+file protocol and does not enter the Chat attachment path. See
+[Core file storage](server-internals.md#core-file-storage) for limits and preview
+support. A native stand must restart Core to pick up this behavior.
+
 
 Native `public:dev` starts Core with `npx tsx src/index.ts` from `apps/server`,
 without watch mode (`scripts/public-build.mjs`, `startDev`). Changes to Core or

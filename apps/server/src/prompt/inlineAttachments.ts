@@ -42,7 +42,7 @@ export function attachmentsExceedExecutorBudget(attachments: Pick<LlmAttachment,
  * - `oversize`: the turn has tools, but its attachments together are too large to be sent to the
  *   executor, so they degrade to the same prompt form instead of failing the turn with HTTP 413.
  */
-export type InlineAttachmentsMode = 'no-tools' | 'server-no-tools' | 'oversize'
+export type InlineAttachmentsMode = 'no-tools' | 'server-no-tools' | 'oversize' | 'storage'
 
 export function inlineAttachmentsPrompt(attachments: Pick<LlmAttachment, 'runnerName' | 'dataBase64'>[], mode: InlineAttachmentsMode = 'no-tools'): string {
   if (!attachments.length) return ''
@@ -53,7 +53,7 @@ export function inlineAttachmentsPrompt(attachments: Pick<LlmAttachment, 'runner
     const bytes = Buffer.from(attachment.dataBase64, 'base64')
     const name = attachment.runnerName
     if (IMAGE_NAME.test(name) && !/\.svg$/i.test(name)) {
-      notes.push(`- ${name} (${size(bytes.byteLength)}): ${mode === 'oversize' ? 'изображение; не передано из-за общего размера вложений' : mode === 'server-no-tools' ? 'изображение; на этом сервере модель изображений не получает' : 'изображение; в этом режиме модель изображений не получает'}`)
+      notes.push(`- ${name} (${size(bytes.byteLength)}): ${mode === 'storage' ? 'изображение; открой инструментом чтения файлов беседы' : mode === 'oversize' ? 'изображение; не передано из-за общего размера вложений' : mode === 'server-no-tools' ? 'изображение; на этом сервере модель изображений не получает' : 'изображение; в этом режиме модель изображений не получает'}`)
       continue
     }
     const text = bytes.byteLength <= INLINE_ATTACHMENT_FILE_BYTES && bytes.byteLength <= budget ? textOf(bytes) : null
@@ -68,7 +68,9 @@ export function inlineAttachmentsPrompt(attachments: Pick<LlmAttachment, 'runner
   const parts: string[] = []
   if (blocks.length) parts.push(`К сообщению приложены файлы, их содержимое ниже:\n${blocks.join('\n')}`)
   if (notes.length) {
-    parts.push(mode === 'oversize'
+    parts.push(mode === 'storage'
+      ? `Файлы для чтения инструментом mcp__history__chat_files_read (пути в перечне файлов беседы):\n${notes.join('\n')}\nОткрой их перед ответом; не выдумывай содержимое при ошибке чтения.`
+      : mode === 'oversize'
       ? `Приложены файлы, которые не переданы тебе: вместе вложения сообщения больше лимита одного запроса (${size(EXECUTOR_ATTACHMENT_BASE64_BUDGET / 4 * 3)}).\n${notes.join('\n')}\n` +
         'Не пытайся открыть эти файлы и не выдумывай их содержимое. Скажи пользователю, что вложения слишком велики, и попроси прислать их по частям или меньшего размера.'
       : mode === 'server-no-tools'

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 2759d3c51
+checked: 6834ef5ac
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -111,11 +111,12 @@ does not advertise the private accounting protocol. See
 
 ## Storage-backed uploads in Core
 
-Core resolves storage-upload bytes before sending the existing `LlmAttachment`
-transport (`serverPath`, `runnerName`, `dataBase64`, `preserveServerPath: true`).
-`resolveUpload` receives the current user ID and rejects another owner's upload.
-The synthetic `storage:<spaceId>/<path>` is preserved as the attachment identity;
-this integration does not add a new runner protocol or filesystem backend.
+When the conversation reader is enabled, `historyMcpUrl` serves only the two
+file tools. The executor must preserve MCP image blocks for the model. The
+ordinary Workspace attachment transport still uses `LlmAttachment` and the
+authoritative `storage:<spaceId>/<path>` identity. For visual inputs without
+transit, `RemoteLlmClient.supportsInputImages` checks the provider list in
+health and returns false on probe failure. See [Chat attachments](../llm.md#storage-backed-chat-attachments).
 
 ## Repository boundary
 

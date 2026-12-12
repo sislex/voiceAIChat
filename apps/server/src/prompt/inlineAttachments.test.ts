@@ -4,6 +4,15 @@ import { attachmentsExceedExecutorBudget, EXECUTOR_ATTACHMENT_BASE64_BUDGET, INL
 const file = (runnerName: string, content: string | Buffer) => ({ runnerName, dataBase64: Buffer.from(content).toString('base64') })
 
 describe('inlineAttachmentsPrompt', () => {
+  it('keeps small storage text inline and directs other stored files to the reader', () => {
+    const prompt = inlineAttachmentsPrompt([file('note.txt', 'hello'), file('image.png', Buffer.from([0, 1])), file('large.txt', 'x'.repeat(70_000))], 'storage')
+    expect(prompt).toContain('<attached-file name="note.txt">')
+    expect(prompt).toContain('mcp__history__chat_files_read')
+    expect(prompt).not.toContain('недоступно')
+    expect(prompt).not.toContain('модель изображений не получает')
+    expect(prompt).not.toContain('не пытайся')
+  })
+
   it('returns nothing without attachments', () => {
     expect(inlineAttachmentsPrompt([])).toBe('')
   })

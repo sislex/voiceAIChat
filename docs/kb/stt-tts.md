@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
 updated: 2026-12-12
-checked: 2759d3c51
+checked: 6834ef5ac
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts

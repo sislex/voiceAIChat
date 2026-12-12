@@ -2,6 +2,8 @@ import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voic
 import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
+import { chatFilesPrompt, chatInputImages, listChatFiles } from './fileStorage/chatRead.js'
+import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
 import { coldStartPrompt } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
 import { clientEvent } from './serviceData.js'
@@ -115,9 +117,10 @@ export interface TurnManagerDeps {
     }): void
     unregister(token: string): void
   }
+  chatFileStorage?: FileStorageService
   historyMcpBaseUrl?: string
   historyTool?: {
-    register(token: string, entry: { userId: string; conversationId: string }): void
+    register(token: string, entry: { userId: string; conversationId: string; filesOnly?: boolean }): void
     unregister(token: string): void
   }
   /**
@@ -146,7 +149,7 @@ export interface TurnManagerDeps {
   /** Подписанные токены ходов для инструментов превью (`reader/turnToken.ts`): проверяет их любой процесс. */
   previewTurns?: { issue(entry: { userId: string; conversationId: string }): string }
   /** Резолв id вложения → локальный путь либо уже прочитанные байты с машины. */
-  resolveUpload?: (id: string, userId: string) => string | LlmAttachment | null | undefined | Promise<string | LlmAttachment | null | undefined>
+  resolveUpload?: (id: string, userId: string, options?: { conversationId: string; storageTools: boolean }) => string | LlmAttachment | null | undefined | Promise<string | LlmAttachment | null | undefined>
   /** Короткоживущий контекст вложений для бинарного remote:image. */
   remoteFileTool?: {
     register(token: string, attachments: Array<{ path: string; name: string; uploadId?: string; dataBase64: string }>): void
@@ -741,7 +744,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Snapshot for the whole turn: a model API stand has tools only while the provider relays them.
     // A stand configured as text-only stays tool-free even when the provider offers the transit:
     // otherwise Make would lose both its tools and the text file protocol.
-    const modelApiNoTools = !!deps.chatModelApi && (!deps.modelApiTools?.() || !!deps.chatTextOnly)
+    const modelApiTransit = !deps.chatModelApi || !!deps.modelApiTools?.()
+    const modelApiNoTools = !!deps.chatModelApi && (!modelApiTransit || !!deps.chatTextOnly)
     // session-id хранится с префиксом провайдера ("claude:…"/"codex:…"); при
     // смене движка чужой resume-id игнорируем (свежий ход).
     // A text-only Claude run is started with `--no-session-persistence`: the runner keeps no session
@@ -766,10 +770,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Локальный `cwd` для CLI теперь не валидируем на сервере: исполнитель сам
     // решает, существует ли каталог и можно ли в него перейти.
     const desiredCwd = settings.workdir ?? undefined
+    const chatFilesCandidate = conv?.assistantKind !== 'make' && !req.delegation
+      && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
+      && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
+    const storedChatFiles = chatFilesCandidate
+      ? await listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => [])
+      : []
+    const chatFilesEnabled = storedChatFiles.length > 0
     const loadedAttachments = await Promise.all((req.attachments ?? []).map(async (uploadId) => ({
-      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId))
+      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId, storageTools: chatFilesEnabled }))
     })))
     const attachments = loadedAttachments.flatMap(({ attachment }) => attachment ? [attachment] : [])
+    const inputImages = !chatFilesEnabled && !!deps.chatFileStorage && !req.delegation && conv?.assistantKind !== 'make'
+      && (!modelApiTransit || !!deps.chatTextOnly || !isWorkspaceAssistantMode(conv?.assistantMode))
+      && attachments.some(att => att.serverPath.startsWith('storage:'))
+      && await selectedClient.supportsInputImages?.(userId).catch(() => false)
+      ? await chatInputImages(attachments.filter(att => att.serverPath.startsWith('storage:'))) : []
     const makeAttachmentLabels = loadedAttachments.flatMap(({ uploadId, attachment }) => attachment
       ? [JSON.stringify({ uploadId, name: attachment.runnerName })] : [])
     const attachmentPaths = attachments.map((att) => att.serverPath)
@@ -782,20 +798,26 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const oversizeAttachments = !toolFreeAttachments && conv?.assistantKind !== 'make' && attachmentsExceedExecutorBudget(attachments)
     const inlineAttachments = toolFreeAttachments || oversizeAttachments
     const promptAttachmentPaths = inlineAttachments ? [] : attachmentPaths
-    const inlineAttachmentText = inlineAttachments ? inlineAttachmentsPrompt(attachments, oversizeAttachments ? 'oversize'
+    const storedPaths = new Set(chatFilesEnabled ? storedChatFiles.map(file => file.path) : [])
+    const inputPaths = new Set(inputImages.map(image => image.serverPath))
+    const inlineAttachmentText = inlineAttachments ? inlineAttachmentsPrompt(
+      attachments.filter(att => !storedPaths.has(att.serverPath) && !inputPaths.has(att.serverPath)), oversizeAttachments ? 'oversize'
       // Advice to switch to Workspace is right only where Workspace has tools.
       : modelApiNoTools || deps.chatTextOnly ? 'server-no-tools' : 'no-tools') : ''
+    const storedFilesText = chatFilesEnabled ? chatFilesPrompt(storedChatFiles) + '\n\n' + inlineAttachmentsPrompt(attachments.filter(att => storedPaths.has(att.serverPath) && att.dataBase64.length > 0), 'storage') : ''
     // Есть сессия → продолжаем одним ходом (--resume). Нет (новый разговор или
     // сессия сброшена после удаления/правки) → пересобираем промпт из текущей
     // истории БД, чтобы контекст модели совпадал с видимым (без удалённых реплик).
     // Хинт о формате уточняющих вопросов (```questions) — форма ответов в чате;
     // ```image — созданная картинка показывается прямо в сообщении.
     let kbContext: TurnRequestInfo['kbContext']
-    let conversationPrompt = sessionId
+    let conversationPrompt = sessionId && !chatFilesEnabled
       ? buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
       : coldStartPrompt(await deps.db.chat.historyText(userId, conversationId, req.messageId,
           // A Make thread restarted after its summary carries the summary plus what followed it.
           conv?.assistantKind === 'make' && conv.summary ? { afterMessageId: conv.summary.coversUntilMessageId, minMessages: 4 } : undefined), conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths, conv?.summary?.text)
+    if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
+    if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
     if (inlineAttachmentText) conversationPrompt = conversationPrompt ? `${conversationPrompt}\n\n${inlineAttachmentText}` : inlineAttachmentText
     // Режимы БЗ разговора (одно место на все три ветки):
     //   auto   — авто-инъекция контекста ДА + инструменты mcp__kb__* ДА;
@@ -815,16 +837,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (!requiredContext.has(itemId)) disabledContext.add(itemId)
       }
     }
-    const workspaceMode = !modelApiNoTools && isWorkspaceAssistantMode(conv?.assistantMode)
+    const workspaceMode = !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
-    let basePrompt = textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : TOOL_FREE_TURN_HINT) : conversationPrompt
+    let basePrompt = textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'В этом ходе разрешены только инструменты чтения файлов текущей беседы. Shell, запись, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
     const effectiveSkills = workspaceMode ? enabledContextSkills(conv?.skillNames ?? [], disabledContext) : []
     // Любые MCP-источники, выключенные пользователем или модом
     // (remote/browser/console/make/kanban/kb/history), уходят в --disallowedTools.
-    const disallowedTools: string[] = [...disabledContext].map(toolNameForContextId).filter((tool): tool is string => tool !== null)
+    const disallowedTools: string[] = [...disabledContext].map(toolNameForContextId).filter((tool): tool is string => tool !== null && !(chatFilesEnabled && tool === 'mcp__history__*'))
     // Для цельных MCP-поверхностей deny-list остаётся защитой раннера, но
     // выключенная конфигурация не должна даже подключать сервер и рекламировать
     // его модели. Иначе модель видит подсказку об инструменте, который затем
@@ -1146,10 +1168,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     let historyToolGrantId: string | null = null
     let historyMcpUrl: string | undefined
-    if (historyEnabled) {
+    if (historyEnabled || chatFilesEnabled) {
       historyToolGrantId = randomUUID()
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
-      deps.historyTool!.register(historyToolGrantId, { userId, conversationId })
+      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия
     // выполняет браузер пользователя, машина-агент для них не нужна. Токен подписан
@@ -1371,13 +1393,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     turn.handle = client.send(
       {
         ...(req.delegation ? { application: deps.delegation!.attribution(req.delegation), ...(ticketDelegated ? {} : { textOnly: true }) } : {}),
-        ...(!workspaceMode || deps.chatTextOnly ? { textOnly: true } : {}),
+        ...(chatFilesEnabled ? { toolOnly: true } : !workspaceMode || deps.chatTextOnly ? { textOnly: true } : {}),
         ...(workspaceMode && makeChat ? { toolOnly: true } : {}),
         userId, prompt: textOnlyTurn ? conversationPrompt : prompt,
         ...(textOnlyTurn && prompt ? { systemPrompt: prompt } : {}),
-        sessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
+        sessionId: chatFilesEnabled ? null : sessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
         remote: ticketDelegated ? undefined : executionRemote, readOnlyRemote, executionDisabled: executionDisabled || ticketDelegated,
-        ...(!makeChat && !inlineAttachments && attachments.length ? { attachments } : {}),
+        ...(inputImages.length ? { attachments: inputImages } : !makeChat && !inlineAttachments && attachments.length ? { attachments } : {}),
         ...(disallowedTools.length ? { disallowedTools } : {}),
         ...(kbMcpUrl ? { kbMcpUrl, kbMode: kbMode === 'manual' ? ('manual' as const) : ('auto' as const) } : {}),
         ...(historyMcpUrl ? { historyMcpUrl } : {}),

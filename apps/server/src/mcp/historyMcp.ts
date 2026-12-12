@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { listChatFiles, readChatFile, type ChatFileContext } from '../fileStorage/chatRead.js'
+import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import type { FastifyInstance } from 'fastify'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -8,7 +10,7 @@ export const HISTORY_MCP_PATH = '/mcp/history'
 export const HISTORY_SEARCH_SNIPPET_CHARS = 400
 export const HISTORY_GET_MESSAGE_CHARS = 4_000
 
-export interface HistoryTurnEntry { userId: string; conversationId: string }
+export interface HistoryTurnEntry extends ChatFileContext { filesOnly?: boolean }
 
 export function createHistoryTurnBroker() {
   const entries = new Map<string, HistoryTurnEntry>()
@@ -35,7 +37,7 @@ export async function historyGet(db: VoiceChatDb, entry: HistoryTurnEntry, messa
   return messages.map(({ id: foundId, role, time, text }) => ({ messageId: foundId, role, time, text: truncate(text, HISTORY_GET_MESSAGE_CHARS) }))
 }
 
-export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb; secret: string }): void {
+export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb; secret: string; storage?: FileStorageService | null }): void {
   app.register(async (scope) => {
     scope.removeAllContentTypeParsers()
     scope.addContentTypeParser('*', (_req, _payload, done) => done(null, undefined))
@@ -44,6 +46,25 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
       const entry = historyTurnBroker.get(req.query.turn ?? '')
       const server = new McpServer({ name: 'history', version: '1.0.0' })
       const unavailable = { content: [{ type: 'text' as const, text: 'Контекст хода недоступен.' }], isError: true }
+      if (entry?.filesOnly) {
+        const run = async (action: (context: HistoryTurnEntry) => Promise<Awaited<ReturnType<typeof readChatFile>>>) => {
+          const live = historyTurnBroker.get(req.query.turn ?? '')
+          if (!live || !opts.storage) return unavailable
+          try { return await action(live) }
+          catch (error) { return { content: [{ type: 'text' as const, text: error instanceof Error ? error.message : 'file_read_failed' }], isError: true } }
+        }
+        server.registerTool('chat_files_list', {
+          description: 'List files belonging to this conversation only. Returns storage paths and metadata.',
+          inputSchema: { offset: z.number().int().min(0).default(0) }
+        }, async ({ offset }) => run(async context => {
+          const files = await listChatFiles({ db: opts.db, storage: opts.storage! }, context)
+          return { content: [{ type: 'text', text: JSON.stringify({ files: files.slice(offset, offset + 100), nextOffset: offset + 100 < files.length ? offset + 100 : null }) }] }
+        }))
+        server.registerTool('chat_files_read', {
+          description: 'Read a conversation file: bounded UTF-8 chunks or a visible image/first-page preview. No writes or arbitrary paths.',
+          inputSchema: { path: z.string().max(1200), offset: z.number().int().min(0).default(0) }
+        }, async ({ path, offset }) => run(context => readChatFile({ db: opts.db, storage: opts.storage! }, context, path, offset)))
+      } else {
       server.registerTool('history_search', {
         description: 'Полнотекстовый поиск только по опубликованным сообщениям текущего разговора, новые совпадения первыми.',
         inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(20).default(10) }
@@ -56,6 +77,7 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
       }, async ({ messageId, around }) => entry
         ? { content: [{ type: 'text', text: JSON.stringify(await historyGet(opts.db, entry, messageId, around)) }] }
         : unavailable)
+      }
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
       reply.hijack()
       try {

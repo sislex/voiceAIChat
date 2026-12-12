@@ -58,7 +58,8 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     // The raw provider routes: named per provider, so a client connects only a CLI that will work.
     const providerProxy = opts.providerProxy ? await opts.providerProxy().catch(() => []) : []
     const speechProxy = await opts.speechProxy?.(req).catch(() => []) ?? []
-    return { capabilities: { ...(speechProxy.length ? { speechProxy } : {}), systemPrompt: true, ...(toolTransit ? { toolTransit: true } : {}), ...(providerProxy.length ? { providerProxy } : {}) }, ok: !!opts.accounting && !!(claude?.ok || codex?.ok),
+    const inputImages = (['claude', 'codex'] as const).filter(kind => (kind === 'claude' ? claude : codex)?.capabilities?.inputImages?.includes(kind))
+    return { capabilities: { ...(inputImages.length ? { inputImages } : {}), ...(speechProxy.length ? { speechProxy } : {}), systemPrompt: true, ...(toolTransit ? { toolTransit: true } : {}), ...(providerProxy.length ? { providerProxy } : {}) }, ok: !!opts.accounting && !!(claude?.ok || codex?.ok),
       bins: { claude: claude?.bins?.claude ?? { present: false, version: null }, codex: codex?.bins?.codex ?? { present: false, version: null } },
       login: { claude: claude?.login?.claude ?? { loggedIn: false }, codex: codex?.login?.codex ?? { loggedIn: false } },
       runs: [...active.values()].filter(run => run.sid === opts.token(req)?.sid).length }
@@ -176,9 +177,25 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
         if (stream.writableLength > 1024 * 1024) { cancel(); return }
         stream.write(JSON.stringify(frame) + '\n')
       })
+      let inputImages: LlmRequest['attachments']
+      if (!transit && body.attachments !== undefined) {
+        if (!Array.isArray(body.attachments) || body.attachments.length > 4) return fail(400, 'invalid_images')
+        inputImages = []
+        for (const value of body.attachments) {
+          if (!value || typeof value !== 'object') return fail(400, 'invalid_images')
+          const image = value as Record<string, unknown>
+          if (typeof image.dataBase64 !== 'string' || image.dataBase64.length > 175_000 ||
+              !/^[A-Za-z0-9+/]+={0,2}$/.test(image.dataBase64) ||
+              !image.dataBase64.startsWith('/9j/')) return fail(400, 'invalid_images')
+          const name = 'input-' + inputImages.length + '.jpg'
+          inputImages.push({ serverPath: name, runnerName: name, dataBase64: image.dataBase64, preserveServerPath: true })
+        }
+        if (!await base.supportsInputImages(user.name)) return fail(400, 'input_images_unsupported')
+      }
       const request: LlmRequest = {
         userId: user.name, prompt: body.prompt, model: body.model || model!, sessionId: body.sessionId as string | null ?? null,
         ...(transit ? declared!.build(transit.url) : { textOnly: true, executionDisabled: true }),
+        ...(inputImages?.length ? { attachments: inputImages } : {}),
         ...(typeof body.systemPrompt === 'string' ? { systemPrompt: body.systemPrompt } : {}),
         ...(typeof body.deepThinking === 'boolean' ? { deepThinking: body.deepThinking } : {}),
         ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(String(body.reasoningEffort))
