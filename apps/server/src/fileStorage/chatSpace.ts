@@ -1,7 +1,7 @@
 import type { StorageSpace } from '@voicechat/shared/fileStorage'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 
-import { conversationLayout } from './chatLayout.js'
+import { conversationLayout, conversationSpaceId } from './chatLayout.js'
 
 const FALLBACK_TITLE = 'Chat files'
 
@@ -12,7 +12,12 @@ export function chatSpaceTitle(conversationTitle: string | null | undefined): st
 
 /** Chat spaces the user owns for one conversation (normally one). */
 export async function ownedChatSpaces(storage: FileStorageService, userId: string, conversationId: string): Promise<StorageSpace[]> {
-  return (await storage.listSpaces(userId)).filter(space => space.kind === 'chat' && space.ref === conversationId && space.ownerId === userId)
+  const legacy = (await storage.listSpaces(userId)).filter(space => space.kind === 'chat' && space.ref === conversationId && space.ownerId === userId)
+  // With the tool layout the files live in a folder of the tool space; the layout service exposes
+  // that folder as a virtual space of the conversation. It is absent until the first file.
+  if (!conversationLayout(storage)) return legacy
+  const folder = await storage.getSpace(userId, conversationSpaceId(conversationId)).catch(() => null)
+  return folder && folder.ownerId === userId ? [folder, ...legacy] : legacy
 }
 
 /** Opens the space of a conversation and keeps its title equal to the conversation title. */
