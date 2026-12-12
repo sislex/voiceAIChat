@@ -48,7 +48,8 @@ const run = command => new Promise(resolve => {
     if (!fs.existsSync('node_modules') || installed !== fingerprint()) {
       if (!a.allowInstall) throw new Error('preview_command_forbidden');
       report({ phase: 'installing' });
-      const code = await run(fs.existsSync('npm-shrinkwrap.json') || fs.existsSync('package-lock.json') ? 'npm ci' : 'npm install');
+      // Preserve npm diagnostics even when the parent environment or npmrc configures silent logging.
+      const code = await run(fs.existsSync('npm-shrinkwrap.json') || fs.existsSync('package-lock.json') ? 'npm --loglevel=error ci' : 'npm --loglevel=error install');
       if (code !== 0) { report({ status: 'failed', exitCode: code }); return; }
       fs.mkdirSync('node_modules', { recursive: true });
       fs.writeFileSync(marker, fingerprint());
@@ -237,7 +238,7 @@ export class ProjectPreviews {
       const verdict = await this.deps.gate({ command: target.command, userId: user, projectId: target.projectId ?? null, source: 'console' })
       const policy = this.deps.machines.policyOf(agentId)
       allowInstall = true
-      for (const command of ['npm ci', 'npm install']) {
+      for (const command of ['npm --loglevel=error ci', 'npm --loglevel=error install']) {
         const install = await this.deps.gate({ command, userId: user, projectId: target.projectId ?? null, source: 'console' })
         if (!install.allowed || (policy && !evaluateAgentCommand(policy, command).allowed)) allowInstall = false
       }

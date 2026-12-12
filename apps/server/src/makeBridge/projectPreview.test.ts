@@ -13,7 +13,7 @@ let home = ''
 const realRoot = (dir: string) => realpathSync(dir)
 afterEach(() => { if (home) rmSync(home, { recursive: true, force: true }) })
 
-function previews(config: unknown, gateAllowed = true) {
+function previews(config: unknown, gateAllowed = true, env: NodeJS.ProcessEnv = {}) {
   home = mkdtempSync(path.join(tmpdir(), 'pp-'))
   const root = path.join(home, 'repo')
   mkdirSync(path.join(root, 'web'), { recursive: true })
@@ -21,7 +21,7 @@ function previews(config: unknown, gateAllowed = true) {
     isOnline: () => true,
     policyOf: () => undefined,
     exec: (_agent: string, command: string) => new Promise<{ exitCode: number | null; output: string; timedOut: boolean }>(resolve => {
-      execFile('sh', ['-c', command], { env: { ...process.env, HOME: home } }, (error, stdout) =>
+      execFile('sh', ['-c', command], { env: { ...process.env, ...env, HOME: home } }, (error, stdout) =>
         resolve({ exitCode: error ? (typeof error.code === 'number' ? error.code : 1) : 0, output: stdout, timedOut: false }))
     })
   }
@@ -119,7 +119,7 @@ describe('ProjectPreviews', () => {
 
   it('installs once, repeats after lock changes, and records install failures', async () => {
     const port = await freePort()
-    const p = previews(null)
+    const p = previews(null, true, { npm_config_loglevel: 'silent' })
     const root = path.join(home, 'repo')
     writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'preview-fixture', version: '1.0.0',
       scripts: { postinstall: 'node -e "setTimeout(()=>{},500)"' } }))
@@ -148,8 +148,14 @@ describe('ProjectPreviews', () => {
       expect(await start()).toMatchObject({ result: { status: 'running' }, installing: true })
       expect(statSync(marker).mtimeMs).toBeGreaterThan(first)
       await p.runAt('u', 'a1', 'stop', target)
-      writeFileSync(lock, '{invalid')
+      // Keep the failing install observable while checking real npm diagnostics under silent config.
+      writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'preview-fixture', version: '1.0.0',
+        scripts: { postinstall: 'node -e "setTimeout(()=>process.exit(1),500)"' } }))
       expect(await start()).toMatchObject({ result: { status: 'failed', exitCode: 1, logs: expect.stringContaining('npm') }, installing: true })
+      await p.runAt('u', 'a1', 'stop', target)
+      writeFileSync(lock, '{invalid')
+      // Invalid lockfiles can fail before the first status poll; their diagnostics must still survive.
+      expect((await start()).result).toMatchObject({ status: 'failed', exitCode: 1, logs: expect.stringContaining('npm') })
     } finally { await p.runAt('u', 'a1', 'stop', target) }
   }, 60_000)
 
