@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1744. Последние:
+Всего записей: 1745. Последние:
 
+- [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md) — chat-generated-attachments-merge-verification
 - [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md) — chat-generated-attachments-kb
 - [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
 - [2026-12-12-mac-tool-conversation-file-layout-kb.md](log/2026-12-12-mac-tool-conversation-file-layout-kb.md) — tool-conversation-file-layout-kb
@@ -76,7 +77,6 @@
 - [2026-12-12-mac-preview-install-diagnostics.md](log/2026-12-12-mac-preview-install-diagnostics.md) — preview-install-diagnostics
 - [2026-12-12-mac-minimal-external-storage.md](log/2026-12-12-mac-minimal-external-storage.md) — minimal-external-storage
 - [2026-12-12-mac-codex-kb-gate-repair.md](log/2026-12-12-mac-codex-kb-gate-repair.md) — codex-kb-gate-repair
-- [2026-12-12-mac-codex-catalog-prices.md](log/2026-12-12-mac-codex-catalog-prices.md) — codex-catalog-prices
 
 ## Исторические планы
 
