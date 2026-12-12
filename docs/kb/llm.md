@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: b9c77a997
+checked: be37568a
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -29,6 +29,14 @@ areas:
   - packages/shared/src/kbGaps.ts
   - packages/shared/src/auth.ts
   - packages/shared/src/protocol.ts
+  - packages/shared/src/types.ts
+  - packages/shared/src/llmAccess.ts
+  - packages/shared/src/pricing.ts
+  - packages/shared/src/contextUsage.ts
+  - apps/server/src/chatModelPolicy.ts
+  - apps/server/src/db/database.ts
+  - apps/server/src/db/schema.ts
+  - apps/server/src/db/schemaPg.ts
   - packages/ui/src/remote/index.ts
   - packages/ui/src/App.tsx
   - packages/ui/src/components/SettingsModal.tsx
