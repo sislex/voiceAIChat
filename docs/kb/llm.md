@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-11
-checked: adeba72a8
+updated: 2026-12-12
+checked: b9c77a997
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -559,12 +559,14 @@ The preview gateway removes caller-supplied user identity, cwd, MCP configuratio
 совместимо, но раздел настроек, кнопка и клиентские actions помощника отсутствуют.
 `ConversationSettings` редактирует LLM-переопределение конкретного разговора на адресуемой вкладке `/chat/:id/settings/general`: общий `LlmSettingsEditor` показывает исполнитель, провайдер и модель, а `showEngine` сохраняет видимость селектора даже при пустом каталоге персональных engine. Изменение записывает `llmEngineId`, `llmProvider` и `llmModel` только в разговор. Сброс выключает override и при сохранении передаёт для всех трёх полей `null`; это возвращает динамическое наследование эффективных проектных/пользовательских настроек. Вкладка `/chat/:id/settings/context` содержит `ContextInspector`, а legacy `/chat/:id/context` заменяется этим каноническим адресом. У
 Claude это `default` («Default (Fable 5.2)» — модель выбирает сам CLI; Claude Code 2.1.326 резолвит алиас в Fable 5.2, подсказка и цена в `pricing.ts` это повторяют),
-`opus[1m]` («Opus (1M context)»), `fable`, `sonnet`, `haiku`. У Codex актуальный каталог
-состоит из `gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`,
-`gpt-5.5`; первый пункт является `DEFAULT_CODEX_MODEL`. Чистая проекция `chatModelMenu` считает чат
-новым только при `messageCount === 0`. Тогда верхний уровень содержит пять
-доступных `CODEX_MODELS`, пункт «Скорость работы» и пункт «Модели» с доступными
-`CLAUDE_MODELS`. После появления сообщения верхний уровень содержит текущую модель,
+`opus[1m]` («Opus (1M context)»), `fable`, `sonnet`, `haiku`. The current Codex catalog
+is `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`,
+`gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
+`gpt-5.6-luna`; the first entry is `DEFAULT_CODEX_MODEL`. `gpt-5.5` is no longer
+selectable; `gpt-6.3-astra` has a price but is not in the CLI catalog.
+The pure `chatModelMenu` projection treats a chat as new only when
+`messageCount === 0`. Its top level contains available `CODEX_MODELS`,
+«Скорость работы» and «Модели» with available `CLAUDE_MODELS`. После появления сообщения верхний уровень содержит текущую модель,
 «Скорость работы» и «Все модели» с объединённым каталогом Claude и Codex.
 Текущая модель и выбранная скорость отображаются статичным блоком
 «Выбранная модель»: он показывает модель и подпись «Скорость: …», не является
@@ -582,10 +584,22 @@ Claude это `default` («Default (Fable 5.2)» — модель выбирае
 
 Старые значения из БД/настроек не ломают ход: `normalizeClaudeModel` тянет их к пункту меню по
 префиксу алиаса (`opus`, `opus-4.5` → `opus[1m]`; неизвестное → `default`), а
-`turns.ts` нормализует Claude до проверки персонального доступа. Пустая модель
-codex (прежний пункт «По умолчанию (из codex)») по-прежнему допустима —
-UI показывает её отдельным пунктом, как
-любую модель не из пресетов.
+`turns.ts` нормализует Claude до проверки персонального доступа. For Codex, `deploymentModel` / shared `clampModel` resolve stale or empty saved
+account/conversation models to the first allowed catalog entry before dispatch.
+Old deny-list entries do not make a removed model selectable. No allowed model
+means no turn. Unknown model IDs in `VC_CHAT_MODELS` are skipped with a warning;
+malformed entries still fail validation. An explicit policy reduced to an empty
+list stays closed instead of silently enabling the full catalog.
+
+`contextUsage.ts` assigns 500,000 tokens to `gpt-6.2-sol`, `gpt-6.1-terra`
+and `gpt-6.1-sol`; other GPT-6 / GPT-5.6 models use 272,000.
+`pricing.ts` and `db/schema.ts` include Standard short/long rates for
+`gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`
+and the revised `gpt-5.6-sol` rates dated 2026-12-12. PostgreSQL derives its seed
+from the same schema. The shared startup migration
+`codex_standard_prices_20261212` updates GPT-5.6 Sol only when all old base
+rates, tiers, source and timestamps still match the original seed. Missing rows
+are inserted by the schema; administrator overrides survive startup.
 
 Дефолты новых пользователей — `DEFAULT_SETTINGS.model = 'default'` и
 `codexModel = DEFAULT_CODEX_MODEL`, то есть первый пункт каждого меню. Доступ

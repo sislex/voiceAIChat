@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { conversationContextUsage, DEFAULT_MODEL_WINDOW_TOKENS, modelWindowTokens } from './contextUsage'
 
 describe('conversation context usage', () => {
+  it.each(['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6.1-sol'])('%s has a 500k window', model => {
+    expect(modelWindowTokens(model)).toBe(500_000)
+  })
+
+  it.each(['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna',
+    'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'])('%s has a 272k window', model => {
+    expect(modelWindowTokens(model)).toBe(272_000)
+  })
+
   it('counts Claude input and both cache buckets', () => {
     expect(conversationContextUsage('claude', 'claude-sonnet-4-5', {
       inputTokens: 20, cacheReadTokens: 70, cacheCreationTokens: 10

@@ -2042,20 +2042,21 @@ export interface CodexModelInfo {
 }
 
 /**
- * Пресеты моделей Codex (порядок = порядок в меню). Список фиксированный (у
- * codex нет CLI для перечисления); если в настройках сохранена модель не из
- * списка — в том числе пустая строка старых настроек, означавшая модель из
- * ~/.codex/config.toml, — UI добавит её отдельным пунктом.
+ * Codex CLI presets followed by supported hidden legacy models.
+ * Stale saved selections (including the old empty default) are resolved to the
+ * first allowed catalog model by clampModel before a chat turn is dispatched.
  */
 export const CODEX_MODELS: CodexModelInfo[] = [
-  { id: 'gpt-6-astra', label: 'gpt-6-astra (default) — Most capable model for complex, demanding work.' },
-  { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Near-Astra performance for complex work at a lower cost.' },
-  { id: 'gpt-6-sol', label: 'gpt-6-sol — Previous Sol model for coding and agentic workflows.' },
-  { id: 'gpt-6-luna', label: 'gpt-6-luna — Efficient model for focused, high-volume tasks.' },
-  { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Reliable agentic workhorse for everyday tasks.' },
-  { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Balanced agentic coding model for everyday work.' },
-  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Fast and affordable agentic coding model.' },
-  { id: 'gpt-5.5', label: 'gpt-5.5 — Proven previous-generation model for coding and general work.' }
+  { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol (default) — Fast, go-to model for coding and everyday work.' },
+  { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra — Previous generation model for complex coding and professional work.' },
+  { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra — Efficient model that excels at visual understanding and computer use.' },
+  { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Previous generation model for coding and everyday work.' },
+  { id: 'gpt-6-astra', label: 'gpt-6-astra — Previous generation model for complex coding and professional work.' },
+  { id: 'gpt-6-sol', label: 'gpt-6-sol — Legacy model for coding and everyday work.' },
+  { id: 'gpt-6-luna', label: 'gpt-6-luna — Fast and affordable model for easier tasks.' },
+  { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Legacy model for coding and everyday work.' },
+  { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
+  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' }
 ]
 
 /** Модель Codex по умолчанию — первый пункт меню. */

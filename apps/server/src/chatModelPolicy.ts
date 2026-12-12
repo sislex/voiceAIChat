@@ -9,8 +9,11 @@ export function parseChatModelPolicy(value: string | undefined): ChatModelPolicy
   const result: ChatModelSelection[] = []
   for (const entry of value.split(',')) {
     const [provider, model, extra] = entry.trim().split(':')
-    if (extra !== undefined || (provider !== 'claude' && provider !== 'codex')
-      || !catalog[provider].some(item => item.id === model)) throw Error('Invalid VC_CHAT_MODELS')
+    if (extra !== undefined || (provider !== 'claude' && provider !== 'codex') || !model) throw Error('Invalid VC_CHAT_MODELS')
+    if (!catalog[provider].some(item => item.id === model)) {
+      console.warn('Skipping unavailable model in VC_CHAT_MODELS:', `${provider}:${model}`)
+      continue
+    }
     if (!result.some(item => item.provider === provider && item.model === model)) result.push({ provider, model })
   }
   return result

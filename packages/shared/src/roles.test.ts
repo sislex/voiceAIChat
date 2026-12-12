@@ -125,16 +125,29 @@ describe('меню моделей Codex', () => {
   // @testCase TC-REG-1
   it('повторяет список CLI по порядку; id = то, что уходит в `codex -m`', () => {
     expect(CODEX_MODELS).toEqual([
-      { id: 'gpt-6-astra', label: 'gpt-6-astra (default) — Most capable model for complex, demanding work.' },
-      { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Near-Astra performance for complex work at a lower cost.' },
-      { id: 'gpt-6-sol', label: 'gpt-6-sol — Previous Sol model for coding and agentic workflows.' },
-      { id: 'gpt-6-luna', label: 'gpt-6-luna — Efficient model for focused, high-volume tasks.' },
-      { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Reliable agentic workhorse for everyday tasks.' },
-      { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Balanced agentic coding model for everyday work.' },
-      { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Fast and affordable agentic coding model.' },
-      { id: 'gpt-5.5', label: 'gpt-5.5 — Proven previous-generation model for coding and general work.' }
+      { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol (default) — Fast, go-to model for coding and everyday work.' },
+      { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra — Previous generation model for complex coding and professional work.' },
+      { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra — Efficient model that excels at visual understanding and computer use.' },
+      { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Previous generation model for coding and everyday work.' },
+      { id: 'gpt-6-astra', label: 'gpt-6-astra — Previous generation model for complex coding and professional work.' },
+      { id: 'gpt-6-sol', label: 'gpt-6-sol — Legacy model for coding and everyday work.' },
+      { id: 'gpt-6-luna', label: 'gpt-6-luna — Fast and affordable model for easier tasks.' },
+      { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Legacy model for coding and everyday work.' },
+      { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
+      { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' }
     ])
     expect(new Set(CODEX_MODELS.map(({ id }) => id)).size).toBe(CODEX_MODELS.length)
     expect(DEFAULT_CODEX_MODEL).toBe(CODEX_MODELS[0]?.id)
+    expect(DEFAULT_SETTINGS.codexModel).toBe('gpt-6.2-sol')
+    expect(CODEX_MODELS.some(model => model.id === 'gpt-6.3-astra')).toBe(false)
+  })
+
+  it('replaces stale models without bypassing the deny-list', () => {
+    const access = [{ provider: 'codex' as const, modelId: 'gpt-5.5' },
+      { provider: 'codex' as const, modelId: 'gpt-6.2-sol' }]
+    expect(clampModel([], 'codex', 'gpt-5.5')).toBe(DEFAULT_CODEX_MODEL)
+    expect(clampModel([], 'codex', '')).toBe(DEFAULT_CODEX_MODEL)
+    expect(clampModel(access, 'codex', 'gpt-5.5')).toBe('gpt-6.2-astra')
+    expect(clampModel([{ provider: 'codex', modelId: '*' }], 'codex', 'gpt-5.5')).toBeNull()
   })
 })

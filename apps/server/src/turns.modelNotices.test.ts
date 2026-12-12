@@ -92,6 +92,15 @@ it.each([undefined, true])('preserves ordinary account model revocation warnings
   expect(result.text).toContain('Модель «gpt-6-astra» недоступна')
 })
 
+it.each(['account', 'conversation'] as const)('runs a stale %s Codex model through the current catalog', async scope => {
+  await db.settings.saveSettings(user, { ...await db.settings.getSettings(user), llmProvider: 'codex', codexModel: 'gpt-5.5' })
+  if (scope === 'conversation') await select('codex', 'gpt-5.5')
+  await db.identity.setUserLlmAccess(user, [{ provider: 'codex', modelId: 'gpt-5.5' }, { provider: 'codex', modelId: 'gpt-6.2-sol' }])
+  const result = await reply({ chatModels: undefined })
+  expect(result.request.model).toBe('gpt-6.2-astra')
+  expect(result.text).toContain('Модель «gpt-5.5» недоступна')
+})
+
 it('retains transport substitution warnings under the deployment model policy', async () => {
   await db.settings.saveSettings(user, { ...await db.settings.getSettings(user), llmEngineId: 'removed-transport' })
   const result = await reply()

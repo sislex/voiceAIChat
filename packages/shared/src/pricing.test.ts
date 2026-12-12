@@ -2,6 +2,14 @@ import { describe, it, expect } from 'vitest'
 import { estimateCostUsd, totalTokens } from './pricing'
 
 describe('estimateCostUsd', () => {
+  it.each([["gpt-6.3-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-sol",[2,0.1,2.5,10],[4,0.2,5,15]],["gpt-6.1-terra",[1,0.05,1.25,5],[2,0.1,2.5,7.5]],["gpt-5.6-sol",[5,0.5,6.25,30],[10,1,12.5,45]]] as const)('%s uses current Standard rates for each token bucket', (model, short, long) => {
+    for (const [contextTier, rates] of [['short', short], ['long', long]] as const) {
+      for (const [index, key] of ['inputTokens', 'cacheReadTokens', 'cacheCreationTokens', 'outputTokens'].entries()) {
+        expect(estimateCostUsd(model, { contextTier, [key]: 1_000_000 })).toBe(rates[index])
+      }
+    }
+  })
+
   // @testCase TC-NEG-1
   it('undefined без точного modelId или без прайса', () => {
     expect(estimateCostUsd(undefined, { inputTokens: 100 })).toBeUndefined()

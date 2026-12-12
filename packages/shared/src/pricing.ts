@@ -50,6 +50,22 @@ const CLAUDE_PRICES: { match: RegExp; price: ModelPrice; long?: ModelPrice }[] =
 
 /** Официальные OpenAI цены Standard; ключ — точный реальный modelId. */
 const OPENAI_PRICES: Record<string, { short: ModelPrice; long: ModelPrice }> = {
+  'gpt-6.3-astra': {
+    short: { input: 8, cacheRead: 0.4, cacheWrite: 10, output: 40 },
+    long: { input: 16, cacheRead: 0.8, cacheWrite: 20, output: 60 }
+  },
+  'gpt-6.2-astra': {
+    short: { input: 8, cacheRead: 0.4, cacheWrite: 10, output: 40 },
+    long: { input: 16, cacheRead: 0.8, cacheWrite: 20, output: 60 }
+  },
+  'gpt-6.2-sol': {
+    short: { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
+    long: { input: 4, cacheRead: 0.2, cacheWrite: 5, output: 15 }
+  },
+  'gpt-6.1-terra': {
+    short: { input: 1, cacheRead: 0.05, cacheWrite: 1.25, output: 5 },
+    long: { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 7.5 }
+  },
   'gpt-6.1-sol': {
     short: { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
     long: { input: 4, cacheRead: 0.2, cacheWrite: 5.0, output: 15.0 }
@@ -67,8 +83,8 @@ const OPENAI_PRICES: Record<string, { short: ModelPrice; long: ModelPrice }> = {
     long: { input: 20, cacheRead: 2, cacheWrite: 25, output: 75 }
   },
   'gpt-5.6-sol': {
-    short: { input: 4, cacheRead: 0.4, cacheWrite: 5, output: 20 },
-    long: { input: 8, cacheRead: 0.8, cacheWrite: 10, output: 30 }
+    short: { input: 5, cacheRead: 0.5, cacheWrite: 6.25, output: 30 },
+    long: { input: 10, cacheRead: 1, cacheWrite: 12.5, output: 45 }
   },
   'gpt-5.6-terra': {
     short: { input: 2, cacheRead: 0.2, cacheWrite: 2.5, output: 12 },

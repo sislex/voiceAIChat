@@ -239,6 +239,20 @@ export class VoiceChatDb {
     }
     await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_branch ON messages(conversation_id, parent_message_id, role, history_position, id)`)
     await this.sql.exec("UPDATE environment_links SET address = 'host.docker.internal:' || listener_port WHERE address = ''")
+    // Both SQL backends seed missing models above. Only replace the untouched old tariff.
+    await this.runOnce('codex_standard_prices_20261212', async () => {
+      await this.sql.run(`UPDATE model_prices
+        SET input_per_million = 5, cached_input_per_million = 0.5,
+          cache_write_per_million = 6.25, output_per_million = 30,
+          tiers_json = ?, effective_at = ?, updated_at = ?
+        WHERE provider = 'codex' AND model = 'gpt-5.6-sol'
+          AND input_per_million = 4 AND cached_input_per_million = 0.4
+          AND cache_write_per_million = 5 AND output_per_million = 20
+          AND tiers_json = ? AND source_url = ?
+          AND effective_at = 1788825600000 AND updated_at = 1788825600000`,
+        ['[{"mode":"standard","context":"long","inputPerMillion":10,"cachedInputPerMillion":1,"cacheWritePerMillion":12.5,"outputPerMillion":45}]', 1797033600000, 1797033600000,
+          '[{"mode":"standard","context":"long","inputPerMillion":8,"cachedInputPerMillion":0.8,"cacheWritePerMillion":10,"outputPerMillion":30}]', 'https://developers.openai.com/api/docs/pricing'])
+    })
     await this.migrateIntegrationTokenProjectIds()
     const personalTenant = async (userName: string): Promise<string | null> =>
       (await this.ctx.repos.identity.getAccountAccess(userName))?.tenant.id ?? null

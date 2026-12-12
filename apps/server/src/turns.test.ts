@@ -1433,13 +1433,13 @@ describe('turns: движок и модель разговора приорит�
     const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
-    await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-5-codex')
+    await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
 
     const { claude, codex, run } = managers(db)
     await run(conv.id)
 
     expect(claude.last()).toBeNull()
-    expect(codex.last()?.model).toBe('gpt-5-codex')
+    expect(codex.last()?.model).toBe('gpt-6.2-astra')
     db.close()
   })
 

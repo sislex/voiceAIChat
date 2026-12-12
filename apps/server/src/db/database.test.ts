@@ -27,6 +27,65 @@ const OPENAI_PRICE_EFFECTIVE_AT = 1_788_825_600_000
 
 // @testCase TC-INT-1
 describe('начальные тарифы OpenAI', () => {
+  it.each([["gpt-6.3-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-sol",[2,0.1,2.5,10],[4,0.2,5,15]],["gpt-6.1-terra",[1,0.05,1.25,5],[2,0.1,2.5,7.5]]] as const)('seeds %s with exact short and long Standard rates', (model, short, long) => {
+    const raw = new Database(':memory:')
+    try {
+      raw.exec(SCHEMA_SQL)
+      const row = raw.prepare('SELECT * FROM model_prices WHERE provider = ? AND model = ?').get('codex', model) as Record<string, unknown>
+      expect([row.input_per_million, row.cached_input_per_million, row.cache_write_per_million, row.output_per_million]).toEqual(short)
+      expect(JSON.parse(row.tiers_json as string)).toEqual([{
+        mode: 'standard', context: 'long', inputPerMillion: long[0], cachedInputPerMillion: long[1],
+        cacheWritePerMillion: long[2], outputPerMillion: long[3]
+      }])
+      expect(row.source_url).toBe(OPENAI_PRICE_SOURCE)
+      expect(row.effective_at).toBe(1797033600000)
+    } finally { raw.close() }
+  })
+
+  it.skipIf(ON_POSTGRES).each(['untouched', 'base', 'tiers', 'timestamp'] as const)('upgrades old prices once and preserves %s overrides', async scenario => {
+    const dir = mkdtempSync(join(tmpdir(), 'codex-prices-'))
+    const path = join(dir, 'test.sqlite')
+    let db: VoiceChatDb | undefined
+    try {
+      const raw = new Database(path)
+      raw.exec(SCHEMA_SQL)
+      raw.prepare("DELETE FROM model_prices WHERE model IN ('gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra')").run()
+      const oldTiers = '[{"mode":"standard","context":"long","inputPerMillion":8,"cachedInputPerMillion":0.8,"cacheWritePerMillion":10,"outputPerMillion":30}]'
+      raw.prepare(`UPDATE model_prices SET input_per_million = ?, cached_input_per_million = 0.4,
+        cache_write_per_million = 5, output_per_million = 20, tiers_json = ?,
+        effective_at = 1788825600000, updated_at = ? WHERE model = 'gpt-5.6-sol'`)
+        .run(scenario === 'base' ? 123 : 4, scenario === 'tiers' ? '[]' : oldTiers,
+          scenario === 'timestamp' ? 1788825600001 : 1788825600000)
+      const previous = raw.prepare("SELECT * FROM model_prices WHERE model = 'gpt-5.6-sol'").get()
+      raw.close()
+      db = new VoiceChatDb(path)
+      await db.ready
+      await db.close()
+      db = undefined
+      const upgraded = new Database(path)
+      const row = upgraded.prepare("SELECT * FROM model_prices WHERE model = 'gpt-5.6-sol'").get()
+      if (scenario === 'untouched') expect(row).toMatchObject({
+        input_per_million: 5, cached_input_per_million: 0.5, cache_write_per_million: 6.25, output_per_million: 30,
+        tiers_json: '[{"mode":"standard","context":"long","inputPerMillion":10,"cachedInputPerMillion":1,"cacheWritePerMillion":12.5,"outputPerMillion":45}]',
+        effective_at: 1797033600000, updated_at: 1797033600000
+      })
+      else expect(row).toEqual(previous)
+      expect(upgraded.prepare("SELECT COUNT(*) AS n FROM model_prices WHERE model IN ('gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol','gpt-6.1-terra')").get()).toEqual({ n: 4 })
+      upgraded.prepare("UPDATE model_prices SET input_per_million = 321 WHERE model = 'gpt-5.6-sol'").run()
+      upgraded.close()
+      db = new VoiceChatDb(path)
+      await db.ready
+      await db.close()
+      db = undefined
+      const reopened = new Database(path)
+      expect(reopened.prepare("SELECT input_per_million FROM model_prices WHERE model = 'gpt-5.6-sol'").get()).toEqual({ input_per_million: 321 })
+      reopened.close()
+    } finally {
+      await db?.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('seeds new GPT-6 models without rounding or overwriting custom prices', () => {
     const raw = new Database(':memory:')
     try {
@@ -58,7 +117,7 @@ describe('начальные тарифы OpenAI', () => {
       `).all()
       expect(rows).toEqual([
         { provider: 'codex', model: 'gpt-6-astra', input: 10, cached: 1, cacheWrite: 12.5, output: 50, sourceUrl: OPENAI_PRICE_SOURCE, effectiveAt: OPENAI_PRICE_EFFECTIVE_AT },
-        { provider: 'codex', model: 'gpt-5.6-sol', input: 4, cached: 0.4, cacheWrite: 5, output: 20, sourceUrl: OPENAI_PRICE_SOURCE, effectiveAt: OPENAI_PRICE_EFFECTIVE_AT },
+        { provider: 'codex', model: 'gpt-5.6-sol', input: 5, cached: 0.5, cacheWrite: 6.25, output: 30, sourceUrl: OPENAI_PRICE_SOURCE, effectiveAt: 1797033600000 },
         { provider: 'codex', model: 'gpt-5.6-terra', input: 2, cached: 0.2, cacheWrite: 2.5, output: 12, sourceUrl: OPENAI_PRICE_SOURCE, effectiveAt: OPENAI_PRICE_EFFECTIVE_AT },
         { provider: 'codex', model: 'gpt-5.6-luna', input: 0.2, cached: 0.02, cacheWrite: 0.25, output: 1.2, sourceUrl: OPENAI_PRICE_SOURCE, effectiveAt: OPENAI_PRICE_EFFECTIVE_AT }
       ])

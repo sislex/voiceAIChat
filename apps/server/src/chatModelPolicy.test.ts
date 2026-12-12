@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { allowedModels } from '@voicechat/shared'
 import { deploymentModel, deploymentModelAccess, parseChatModelPolicy } from './chatModelPolicy.js'
 import { loadConfig } from './config.js'
@@ -25,10 +25,22 @@ describe('deployment model selection', () => {
   it('preserves the legacy catalog when no selector is supplied', () => {
     expect(parseChatModelPolicy(undefined)).toBeUndefined()
     expect(loadConfig({ VC_CHAT_MODELS: '' }).chatModels).toBeUndefined()
-    expect(deploymentModel([], 'codex', 'legacy-custom-model')).toBe('legacy-custom-model')
+    expect(deploymentModel([], 'codex', 'legacy-custom-model')).toBe('gpt-6.2-sol')
   })
 
-  it.each(['', '*', 'codex:unknown', 'other:gpt-5.6-luna', 'codex:gpt-5.6-luna:extra'])('fails startup on invalid selector %j', value => {
+  it('skips stale entries with a warning and keeps an empty explicit policy closed', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(loadConfig({ VC_CHAT_MODELS: 'codex:gpt-5.5,codex:gpt-6.2-sol' }).chatModels)
+        .toEqual([{ provider: 'codex', model: 'gpt-6.2-sol' }])
+      expect(warn).toHaveBeenCalledWith('Skipping unavailable model in VC_CHAT_MODELS:', 'codex:gpt-5.5')
+      const empty = parseChatModelPolicy('codex:gpt-5.5')!
+      expect(empty).toEqual([])
+      expect(deploymentModel(deploymentModelAccess([], empty), 'codex', 'gpt-5.5', empty)).toBeNull()
+    } finally { warn.mockRestore() }
+  })
+
+  it.each(['', '*', 'codex:', 'other:gpt-5.6-luna', 'codex:gpt-5.6-luna:extra'])('fails startup on invalid selector %j', value => {
     expect(() => parseChatModelPolicy(value)).toThrow('Invalid VC_CHAT_MODELS')
   })
 

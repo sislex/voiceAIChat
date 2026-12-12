@@ -5,6 +5,8 @@ export const DEFAULT_MODEL_WINDOW_TOKENS = 128_000
 
 const MODEL_WINDOWS: ReadonlyArray<[RegExp, number]> = [
   [/^claude-/i, 200_000],
+  [/^gpt-(6\.2-sol|6\.1-terra|6\.1-sol)$/i, 500_000],
+  [/^gpt-(6|5\.6)([.-]|$)/i, 272_000],
   [/^(gpt-5|codex)/i, 400_000]
 ]
 

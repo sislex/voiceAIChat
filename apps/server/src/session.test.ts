@@ -652,7 +652,7 @@ describe('WS: блок STT/TTS при нехватке ресурсов конт
 describe('WS: выбор движка Codex', () => {
   it('llmProvider=codex → используется codex-клиент; session-id с префиксом codex', async () => {
     const cdb = new VoiceChatDb(':memory:')
-    await cdb.settings.saveSettings(U, { ...(await cdb.settings.getSettings(U)), llmProvider: 'codex', codexModel: 'gpt-5-codex' })
+    await cdb.settings.saveSettings(U, { ...(await cdb.settings.getSettings(U)), llmProvider: 'codex', codexModel: 'gpt-6.2-sol' })
     const mockCodex: LlmClient = {
       send(req, h) {
         // модель берётся из codexModel
@@ -685,7 +685,7 @@ describe('WS: выбор движка Codex', () => {
     // движок ответа запечён в событие claude.done
     expect(doneMsg.engine).toBe('codex')
     // session-id сохранён с префиксом codex и моделью из codexModel
-    expect((await cdb.chat.getConversation(U, conv.id))?.claudeSessionId).toBe('codex:thread-gpt-5-codex')
+    expect((await cdb.chat.getConversation(U, conv.id))?.claudeSessionId).toBe('codex:thread-gpt-6.2-sol')
     await capp.close()
     cdb.close()
   })

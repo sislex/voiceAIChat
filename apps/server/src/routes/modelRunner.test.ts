@@ -161,7 +161,7 @@ it('preserves ordinary OpenAI responses and does not charge provider errors with
   expect(error.json()).toEqual({ error: { type: 'invalid_request_error' } })
   await vi.waitFor(async () => {
     const usage = await f.app.inject({ url: '/api/me/usage', headers: f.headers })
-    expect(usage.json().tokens).toEqual([expect.objectContaining({ actualMicroUsd: 528, requests: 2 })])
+    expect(usage.json().tokens).toEqual([expect.objectContaining({ actualMicroUsd: 710, requests: 2 })])
   })
 })
 it('fails closed without flag, capability, authentication or balance', async () => {
@@ -251,7 +251,7 @@ it('a second Core uses the first as its runner, with token profile and settled s
   await vi.waitFor(async () => {
     const usage = await f.app.inject({ url: '/api/me/usage', headers: f.headers })
     expect(usage.statusCode).toBe(200)
-    expect(usage.json().tokens).toEqual([{ sid: verifyToken(f.token, 'secret')!.sid, tenantId: expect.any(String), requests: 1, actualMicroUsd: 600 }])
+    expect(usage.json().tokens).toEqual([{ sid: verifyToken(f.token, 'secret')!.sid, tenantId: expect.any(String), requests: 1, actualMicroUsd: 800 }])
   })
   // A runner reached with a master token rejects application attribution; the token stays in Billing and the outbox.
   expect(f.bodies[0].accounting).toMatchObject({ userId: expect.any(String), tenantId: expect.any(String) })
@@ -288,7 +288,7 @@ it('a second Core chats over WebSocket using only runner URL and token configura
     await vi.waitFor(async () => {
       const usage = await upstream.app.inject({ url: '/api/me/usage', headers: upstream.headers })
       expect(usage.json().tokens).toEqual([{ sid: verifyToken(upstream.token, 'secret')!.sid,
-        tenantId: expect.any(String), requests: 1, actualMicroUsd: 600 }])
+        tenantId: expect.any(String), requests: 1, actualMicroUsd: 800 }])
     })
     expect(upstream.bodies[0]).toMatchObject({ textOnly: true, executionDisabled: true })
   } finally { socket.terminate() }
@@ -322,7 +322,7 @@ it('limits concurrent token runs and settles actual usage after cancellation', a
   expect(JSON.parse(cancelled.trim().split('\n').at(-1)!)).toEqual({ t: 'exit', code: null })
   await vi.waitFor(async () => {
     const access = await f.db.identity.getAccountAccess('admin')
-    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(1200)
+    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(1600)
   })
 })
 
@@ -358,7 +358,7 @@ it('lets the run finish after the calling Core disconnects, settles it and frees
   release()
   await vi.waitFor(async () => {
     const access = await f.db.identity.getAccountAccess('admin')
-    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(600)
+    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(800)
   }, { timeout: 10_000 })
   const next = await f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run', headers: f.headers, payload: f.payload })
   expect(next.statusCode, next.body).toBe(200)
@@ -377,7 +377,7 @@ it('reports a stopped run as settling while it finishes in the background, then 
   await response
   await vi.waitFor(async () => expect(await client.runOutcome('stopped-run')).toEqual({ state: 'settling' }))
   release()
-  await vi.waitFor(async () => expect(await client.runOutcome('stopped-run')).toEqual({ state: 'done', costUsd: 0.0006 }), { timeout: 10_000 })
+  await vi.waitFor(async () => expect(await client.runOutcome('stopped-run')).toEqual({ state: 'done', costUsd: 0.0008 }), { timeout: 10_000 })
   expect(await client.runOutcome('unknown-run')).toBeUndefined()
   expect((await f.app.inject({ url: '/api/model-runner/v1/run/stopped-run' })).statusCode).not.toBe(200)
 })

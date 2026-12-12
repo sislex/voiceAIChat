@@ -152,7 +152,7 @@ it('admits a real HTTP model request with stable identity and settles once after
   expect(f.runs()).toBe(1)
   expect(f.lastRequest()).toMatchObject({ userId: 'login', application,
     accounting: { userId: 'subject', tenantId: 'tenant', originModuleId: 'chat', application } })
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 600, active: 0 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 800, active: 0 })
   expect(f.outbox.pending()).toHaveLength(1)
   expect(f.outbox.pending()[0]?.application).toEqual(application)
   f.revoke()
@@ -163,10 +163,10 @@ it('admits a real HTTP model request with stable identity and settles once after
   // A held public chat queue of this subject may continue now.
   expect(settled).toEqual(['subject'])
   expect(f.outbox.get(f.lastRequest()!.runId!)?.application).toEqual(application)
-  expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(600)
+  expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(800)
   expect(f.ledger.usageReport({ userId: 'subject', tenantId: 'tenant', environmentId: 'test' },
     Date.now() - 60_000, Date.now() + 60_000)).toMatchObject({
-    applications: [{ applicationId: 'delegated-app', events: 1, actualMicroUsd: 600 }]
+    applications: [{ applicationId: 'delegated-app', events: 1, actualMicroUsd: 800 }]
   })
 })
 
@@ -290,7 +290,7 @@ it('executes a token-only paid turn through published Billing with attribution a
   const job = f.outbox.get(f.lastRequest()!.runId!)!
   expect(job.session).toEqual({ userId: 'subject', tenantId: 'tenant', delegationId: 'grant' })
   expect(JSON.stringify(job)).not.toContain(delegatedCredential.slice(7))
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 600, active: 0 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 800, active: 0 })
 })
 
 it.each(['revoke', 'revokeAfterReserve', 'revokeAfterStart', 'foreignAccount'] as const)('denies delegated execution on %s', async action => {
@@ -314,7 +314,7 @@ it('settles delegated usage after revocation and denies replay when the in-memor
   expect(f.runs()).toBe(1)
   expect(f.ledger.usageReport({ userId: 'subject', tenantId: 'tenant', environmentId: 'test' },
     Date.now()-60_000, Date.now()+60_000)).toMatchObject({
-    applications: [{ applicationId: application.originApplicationId, events: 1, actualMicroUsd: 600 }]
+    applications: [{ applicationId: application.originApplicationId, events: 1, actualMicroUsd: 800 }]
   })
 })
 
@@ -331,7 +331,7 @@ it('lets the admitted response cross the daily threshold and blocks the next run
   const account = await fetch(f.billingUrl + '/api/billing/account', { headers: { authorization: userCredential } })
   expect(account.status).toBe(200)
   expect(await account.json()).toMatchObject({ dailyUser: { limitMicroUsd: 5_000_000,
-    spentMicroUsd: 5_000_100, remainingMicroUsd: 0, active: 0, timeZone: 'Europe/Minsk' } })
+    spentMicroUsd: 5_000_300, remainingMicroUsd: 0, active: 0, timeZone: 'Europe/Minsk' } })
   expect((await execute(f)).error).toContain('Дневной лимит')
   expect(f.runs()).toBe(1)
   expect(f.outbox.pending()).toHaveLength(0)
@@ -362,7 +362,7 @@ it('stops public output without cancelling its HTTP executor, keeps admission cl
   expect(f.runs()).toBe(1)
   expect(f.deletes()).toBe(0); expect(f.disconnected()).toBe(false)
   held.release()
-  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 }))
+  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 }))
   next.onDone('Duplicate'); next.onError('Duplicate')
   await f.accounting.reconcileAll()
   expect(run.handlers.onDelta.mock.calls).toEqual([['Visible partial']])
@@ -371,7 +371,7 @@ it('stops public output without cancelling its HTTP executor, keeps admission cl
   expect(f.accounting.hasPendingUser('subject')).toBe(false)
   expect(await execute(f)).toEqual({ text: 'done' })
   expect(f.runs()).toBe(2)
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 1200 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 1600 })
 })
 
 it('cancels before dispatch with an authoritative no-spawn zero settlement', async () => {
@@ -439,13 +439,13 @@ it('waits for a stopped background executor and reconciliation before shutdown c
   held.release(); await shutdown
   expect(closed).toBe(true)
   expect(f.outbox.pending()).toHaveLength(0)
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 })
   expect(f.deletes()).toBe(0)
 })
 
 it('suppresses a terminal callback when Stop arrives while its settlement response is pending', async () => {
   const f = await fixture(5_000_000, true), held = f.holdSettlement(), run = publicTurn(f)
-  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(600))
+  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(800))
   expect(f.outbox.pending()[0]?.state).toBe('settling')
   run.handle.cancel(); run.handle.cancel()
   run.forwarded().onDone('Duplicate terminal')
@@ -453,7 +453,7 @@ it('suppresses a terminal callback when Stop arrives while its settlement respon
   expect(run.handlers.onDone).not.toHaveBeenCalled()
   expect(run.handlers.onError).not.toHaveBeenCalled()
   expect(f.deletes()).toBe(0)
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 })
   expect(f.outbox.pending()).toHaveLength(0)
 })
 
@@ -467,6 +467,6 @@ it('reconciles authoritative usage when a stopped executor terminates with an er
   expect(terminalError).toHaveBeenCalledTimes(1)
   expect(run.handlers.onDone).not.toHaveBeenCalled()
   expect(run.handlers.onError).not.toHaveBeenCalled()
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 })
   expect(f.outbox.pending()).toHaveLength(0)
 })

@@ -11,7 +11,7 @@ const receipt = (): LlmExecutionReceipt => ({ version: 1, runId: 'op', kind: 'co
 it('normalizes resumed Codex tokens as disjoint per-turn deltas using the admission quote', () => {
   const result = receiptSettlement(receipt(), 'gpt-5.6-sol', estimatePrices('gpt-5.6-sol'))!
   expect(result.usage.tokens).toEqual({ inputTokens: 100, outputTokens: 20, cacheReadTokens: 100, cacheWriteTokens: 0 })
-  expect(result).toMatchObject({ actualMicroUsd: 840, usage: { costSource: 'estimate' } })
+  expect(result).toMatchObject({ actualMicroUsd: 1150, usage: { costSource: 'estimate' } })
   for (const change of [{ baseline: undefined }, { finalUsage: false }, { state: 'uncertain' as const },
     { model: 'different-model' }, { baseline: { ...receipt().baseline, inputTokens: 400 } }]) {
     expect(receiptSettlement({ ...receipt(), ...change }, 'gpt-5.6-sol', estimatePrices('gpt-5.6-sol'))).toBeUndefined()
