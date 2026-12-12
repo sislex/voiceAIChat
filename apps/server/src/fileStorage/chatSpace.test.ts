@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
-import { chatSpaceTitle, chatUploadPath, deleteChatSpaces, localDate, openChatSpace, orphanChatSpaces, renameChatSpaces, syncLegacyChatSpaceTitles } from './chatSpace.js'
+import { chatSpaceTitle, deleteChatSpaces, openChatSpace, orphanChatSpaces, renameChatSpaces, syncLegacyChatSpaceTitles } from './chatSpace.js'
 import { chatFilesUseStorage } from './chatSpace.js'
 
 const space = (id: string, over: Record<string, unknown> = {}) => ({ id, kind: 'chat', ownerId: 'u', title: 'Chat files', ref: 'c1', ...over })
 const storage = (over: Record<string, unknown>) => over as unknown as FileStorageService
-const day = Date.UTC(2026, 10, 18, 12)
 
 describe('chat storage space', () => {
   it('names the space after the conversation and falls back for an empty title', () => {
@@ -31,23 +30,6 @@ describe('chat storage space', () => {
     expect(updateSpace.mock.calls).toEqual([['u', 's1', { title: 'Новое имя' }]])
     expect(await deleteChatSpaces(service, 'u', 'c1')).toBe(1)
     expect(deleteSpace.mock.calls).toEqual([['u', 's1']])
-  })
-
-  it('puts attachments into a dated folder and never hands out one path twice', async () => {
-    const listEntries = async () => ({ entries: [{ path: '2026-11-18/report.pdf' }] })
-    const service = storage({ listEntries })
-    expect(await chatUploadPath(service, 'u', 'sp-a', 'notes.txt', day)).toBe('2026-11-18/notes.txt')
-    expect(await chatUploadPath(service, 'u', 'sp-a', 'notes.txt', day)).toBe('2026-11-18/notes (2).txt')
-    expect(await chatUploadPath(service, 'u', 'sp-a', 'report.pdf', day)).toBe('2026-11-18/report (2).pdf')
-    expect(await chatUploadPath(service, 'u', 'sp-a', 'a/b\\c', day)).toBe('2026-11-18/a_b_c')
-    expect(await chatUploadPath(service, 'u', 'sp-b', 'notes.txt', day)).toBe('2026-11-18/notes.txt')
-  })
-
-  it('dates attachment folders in the server time zone, not UTC', () => {
-    // Prod check 2026-11-22: a file sent at 01:10 in Minsk landed in the previous day's folder.
-    const lateUtc = Date.UTC(2026, 10, 21, 22, 10)
-    expect(localDate(lateUtc, 'UTC')).toBe('2026-11-21')
-    expect(localDate(lateUtc, 'Europe/Minsk')).toBe('2026-11-22')
   })
 
   it('renames legacy «Chat files» spaces to their conversation title once listed', async () => {

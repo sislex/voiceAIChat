@@ -1,6 +1,8 @@
 import type { StorageSpace } from '@voicechat/shared/fileStorage'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 
+import { conversationLayout } from './chatLayout.js'
+
 const FALLBACK_TITLE = 'Chat files'
 
 /** The space of a conversation carries the conversation title, so the storage UI can tell them apart. */
@@ -15,6 +17,8 @@ export async function ownedChatSpaces(storage: FileStorageService, userId: strin
 
 /** Opens the space of a conversation and keeps its title equal to the conversation title. */
 export async function openChatSpace(storage: FileStorageService, userId: string, conversationId: string, conversationTitle: string | null | undefined): Promise<StorageSpace> {
+  const layout = conversationLayout(storage)
+  if (layout) return layout.open(userId, conversationId, conversationTitle)
   const title = chatSpaceTitle(conversationTitle)
   const space = await storage.createSpace(userId, { kind: 'chat', title, ref: conversationId })
   if (space.title === title || space.ownerId !== userId) return space
@@ -23,6 +27,8 @@ export async function openChatSpace(storage: FileStorageService, userId: string,
 }
 
 export async function renameChatSpaces(storage: FileStorageService, userId: string, conversationId: string, conversationTitle: string): Promise<void> {
+  const layout = conversationLayout(storage)
+  if (layout) return layout.rename(userId, conversationId, conversationTitle)
   const title = chatSpaceTitle(conversationTitle)
   for (const space of await ownedChatSpaces(storage, userId, conversationId))
     if (space.title !== title) await storage.updateSpace(userId, space.id, { title })
@@ -46,6 +52,8 @@ export async function syncLegacyChatSpaceTitles(storage: FileStorageService, use
 
 /** Removes the files of a deleted conversation; they would otherwise stay in the owner's quota. */
 export async function deleteChatSpaces(storage: FileStorageService, userId: string, conversationId: string): Promise<number> {
+  const layout = conversationLayout(storage)
+  if (layout) return layout.remove(userId, conversationId)
   const spaces = await ownedChatSpaces(storage, userId, conversationId)
   for (const space of spaces) await storage.deleteSpace(userId, space.id)
   return spaces.length
@@ -58,44 +66,10 @@ export async function deleteChatSpaces(storage: FileStorageService, userId: stri
 export async function orphanChatSpaces(storage: FileStorageService, userId: string, conversationExists: (conversationId: string) => Promise<boolean>): Promise<StorageSpace[]> {
   const orphans: StorageSpace[] = []
   for (const space of await storage.listSpaces(userId)) {
-    if (space.kind !== 'chat' || space.ownerId !== userId || !space.ref) continue
+    if (space.kind !== 'chat' || space.ownerId !== userId || !space.ref || space.ref.startsWith('tool:')) continue
     if (!await conversationExists(space.ref)) orphans.push(space)
   }
   return orphans
-}
-
-const reserved = new Map<string, number>()
-const RESERVE_MS = 10 * 60_000
-
-function withSuffix(name: string, index: number): string {
-  if (index === 1) return name
-  const dot = name.lastIndexOf('.')
-  return dot > 0 ? `${name.slice(0, dot)} (${index})${name.slice(dot)}` : `${name} (${index})`
-}
-
-/** `YYYY-MM-DD` in the server time zone (`TZ`, Europe/Minsk on the public stack), not UTC: a file sent at 01:00 belongs to that day. */
-export function localDate(time: number, timeZone?: string): string {
-  // en-CA formats as YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(time)
-}
-
-/**
- * Path of a new chat attachment: `YYYY-MM-DD/<name>`, with ` (2)`, ` (3)`… when the name is taken
- * that day. Paths handed out recently are reserved in memory, because several attachments of one
- * message are uploaded in parallel and their bodies are streams that cannot be retried.
- */
-export async function chatUploadPath(storage: FileStorageService, userId: string, spaceId: string, name: string, now = Date.now()): Promise<string> {
-  const folder = localDate(now)
-  const safe = name.replace(/[/\\]/g, '_').replace(/^\.+$/, '_') || 'file'
-  const taken = new Set((await storage.listEntries(userId, spaceId, folder + '/')).entries.map(entry => entry.path))
-  for (const [key, until] of reserved) if (until < now) reserved.delete(key)
-  for (let index = 1; ; index++) {
-    const path = `${folder}/${withSuffix(safe, index)}`
-    const key = `${spaceId}\u0000${path}`
-    if (taken.has(path) || reserved.has(key)) continue
-    reserved.set(key, now + RESERVE_MS)
-    return path
-  }
 }
 
 /**

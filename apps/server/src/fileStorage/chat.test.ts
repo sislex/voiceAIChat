@@ -104,7 +104,8 @@ it('round trips both chat backends and preserves storage history through a Core 
   const dir = mkdtempSync(join(tmpdir(), 'storage-chat-'))
   const blobs = new Map<string, Uint8Array>()
   const nodes = [{id:'node', health: async () => ({nodeId:'node', capacityBytes:60e9, usedBytes:0, freeBytes:60e9}),
-    put: async (id: string, bytes: Uint8Array) => {blobs.set(id, bytes)}, get: async (id: string) => blobs.get(id)!,
+    put: async (id: string, bytes: Uint8Array) => {blobs.set(id, bytes)},
+    putStream: async (id: string, source: AsyncIterable<Uint8Array>) => { const chunks: Uint8Array[] = []; for await (const chunk of source) chunks.push(chunk); blobs.set(id, Buffer.concat(chunks)) }, get: async (id: string) => blobs.get(id)!,
     delete: async (id: string) => {blobs.delete(id)} }]
   const config = loadConfig({VC_DATA_DIR:dir, VC_FILE_STORAGE_MODE:'embedded', PORT:'0'})
   let db = new VoiceChatDb(join(dir, 'core.sqlite'))
@@ -126,21 +127,38 @@ it('round trips both chat backends and preserves storage history through a Core 
     const response = responses[0]
     expect(response.statusCode, response.body).toBe(200)
     const stored = response.json()
-    expect(stored.storage).toMatchObject({spaceId: expect.any(String), path: expect.any(String)})
+    expect(stored.storage).toMatchObject({spaceId: expect.any(String), path: 'Files/note.txt'})
+    const panel = await call('GET', '/api/conversations/' + c.id + '/storage')
+    expect(panel.statusCode, panel.body).toBe(200)
+    expect(panel.json()).toMatchObject({ backend: 'storage', prefix: 'Files/' })
+    expect(panel.json().entries).toHaveLength(3)
     const fileUrl = '/api/storage/spaces/' + stored.storage.spaceId + '/file?path=' + encodeURIComponent(stored.storage.path)
     expect((await call('GET', fileUrl)).body).toBe('hello')
     const message = await call('POST', '/api/conversations/' + c.id + '/messages', {
       role:'user', text:'Attached', time:'12:00', attachments:[{...stored, uploadId:stored.id}],
     })
     expect(message.statusCode, message.body).toBe(200)
+    // Seed a pre-layout space as it existed before this Core version.
+    const legacy = 'legacy-chat-space'
+    blobs.set('legacy-blob', Buffer.from('old message file'))
+    await db.storageMetadata().transaction(async tx => {
+      await tx.putSpace({ id: legacy, kind: 'chat', ownerId: 'admin', ref: c.id, title: 'Files', createdAt: 1, updatedAt: 1 })
+      await tx.putEntry({ spaceId: legacy, path: '2026-12-11/note.txt', blobId: 'legacy-blob', nodeId: 'node',
+        size: 16, mimeType: 'text/plain', revision: 1, updatedAt: 1, updatedBy: 'admin' })
+    })
     await app.close(); await db.close()
     db = new VoiceChatDb(join(dir, 'core.sqlite'))
     app = await buildServer({config, db, storageNodes:nodes, sessionSecret:'storage-test'})
     expect((await call('GET', fileUrl)).body).toBe('hello')
+    const oldLink = await call('GET', '/api/storage/spaces/legacy-chat-space/file?path=2026-12-11%2Fnote.txt')
+    expect(oldLink.statusCode, oldLink.body).toBe(200)
+    expect(oldLink.body).toBe('old message file')
+    const migratedPanel = (await call('GET', '/api/conversations/' + c.id + '/storage')).json()
+    expect(migratedPanel.entries.map((entry: {path:string}) => entry.path)).toContain('Files/note (4).txt')
     const messages = await db.chat.listMessages('admin', c.id)
     expect(messages.some(m => m.attachments?.some(a => a.storage?.spaceId === stored.storage.spaceId))).toBe(true)
     const spaces = (await call('GET', '/api/storage/spaces')).json()
-    expect(spaces.filter((s: {kind:string; ref:string}) => s.kind === 'chat' && s.ref === c.id)).toHaveLength(1)
+    expect(spaces.filter((s: {kind:string; ref:string}) => s.kind === 'chat' && s.ref === 'tool:chat')).toHaveLength(1)
   } finally {await app.close(); await db.close(); rmSync(dir, {recursive:true, force:true})}
 }, 60_000)
 

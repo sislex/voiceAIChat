@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1736. Последние:
+Всего записей: 1737. Последние:
 
+- [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
 - [2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md](log/2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md) — release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e
 - [2026-12-12-mac-project-preview-npm-diagnostics-kb.md](log/2026-12-12-mac-project-preview-npm-diagnostics-kb.md) — project-preview-npm-diagnostics-kb
 - [2026-12-12-mac-preview-install-diagnostics.md](log/2026-12-12-mac-preview-install-diagnostics.md) — preview-install-diagnostics
@@ -76,7 +77,6 @@
 - [2026-12-12-mac-codex-catalog-20261212.md](log/2026-12-12-mac-codex-catalog-20261212.md) — codex-catalog-20261212
 - [2026-12-12-alexeys-macbook-air-2-release-train-f5c28c46-3791-4a0e-91d1-73fd53b93499.md](log/2026-12-12-alexeys-macbook-air-2-release-train-f5c28c46-3791-4a0e-91d1-73fd53b93499.md) — release-train-f5c28c46-3791-4a0e-91d1-73fd53b93499
 - [2026-12-12-alexeys-macbook-air-2-codex-gpt-6-3-astra.md](log/2026-12-12-alexeys-macbook-air-2-codex-gpt-6-3-astra.md) — codex-gpt-6-3-astra
-- [2026-12-11-mac-release-train-b8f33a43-4686-4954-a927-1960343f1b20.md](log/2026-12-11-mac-release-train-b8f33a43-4686-4954-a927-1960343f1b20.md) — release-train-b8f33a43-4686-4954-a927-1960343f1b20
 
 ## Исторические планы
 

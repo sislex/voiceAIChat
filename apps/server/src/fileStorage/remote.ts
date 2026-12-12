@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Readable } from 'node:stream'
-import { STORAGE_REST, STORAGE_ERROR_STATUS, type StorageError, type StorageEntry, type StorageThumbnailSize } from '@voicechat/shared/fileStorage'
+import { STORAGE_REST, STORAGE_ERROR_STATUS, type StorageError, type StorageEntry, type StorageSpace, type StorageThumbnailSize } from '@voicechat/shared/fileStorage'
 import type { FileStorageService, WriteStorageFileOptions } from '../../../../packages/file-storage/src/service.js'
 import { StorageServiceError } from '../../../../packages/file-storage/src/errors.js'
 import { storageBytes, type StorageBody } from '../../../../packages/file-storage/src/client.js'
@@ -99,7 +99,11 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
     completeUpload: (u:string,s:string,id:string) => json(u, STORAGE_REST.uploadComplete(s,id), 'POST', {}),
     async abortUpload(u:string,s:string,id:string) { await call(u, STORAGE_REST.upload(s,id), {method:'DELETE'}) },
     usage: (u:string) => json(u, STORAGE_REST.usage), cluster: (u:string) => json(u, STORAGE_REST.cluster),
-    listSpaces: (u:string) => json(u, STORAGE_REST.spaces), createSpace: (u:string,r:Json) => json(u, STORAGE_REST.spaces,'POST',r),
+    async listSpaces(u: string) {
+      const result = await json<StorageSpace[] | { spaces: StorageSpace[] }>(u, STORAGE_REST.spaces)
+      return Array.isArray(result) ? result : result.spaces
+    },
+    createSpace: (u:string,r:Json) => json(u, STORAGE_REST.spaces,'POST',r),
     getSpace: (u:string,s:string) => json(u, STORAGE_REST.space(s)), updateSpace: (u:string,s:string,r:Json) => json(u, STORAGE_REST.space(s),'PATCH',r),
     mergeDuplicates: (u:string,s:string,r:Json) => json(u, STORAGE_REST.mergeDuplicates(s),'POST',r),
     async deleteSpace(u:string,s:string) { await call(u, STORAGE_REST.space(s),{method:'DELETE'}) },
@@ -123,7 +127,7 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
       }
     },
     writeFile,
-    async deleteFile(u:string,s:string,path:string) { await call(u,query(STORAGE_REST.file(s),{path}),{method:'DELETE'}) },
+    async deleteFile(u:string,s:string,path:string,options:WriteStorageFileOptions={}) { await call(u,query(STORAGE_REST.file(s),{path}),{method:'DELETE',headers:options.ifMatch === undefined ? {} : {'if-match':String(options.ifMatch)}}) },
     move: (u:string,s:string,from:string,to:string) => json(u,STORAGE_REST.move(s),'POST',{from,to}),
     listShares: (u:string,s:string) => json(u,STORAGE_REST.shares(s)), createShare: (u:string,s:string,r:Json) => json(u,STORAGE_REST.shares(s),'POST',r),
     async revokeShare(u:string,s:string,id:string) { await call(u,STORAGE_REST.share(s,id),{method:'DELETE'}) },

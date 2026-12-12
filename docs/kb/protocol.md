@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: 532be7a81
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -241,6 +241,29 @@ and the caller's `storageUsage`; `AdminUserInfo.storageAdminUrl` links user rows
 to Storage administration, and the quota `PATCH` above returns 409.
 
 ## Core file storage and chat settings
+
+Conversation attachments now return `UploadInfo.storage` pointing to the tool
+space and `<conversation folder>/<filename>`, without a date directory.
+Tool spaces retain kind `chat` with stable refs `tool:chat`, `tool:make`,
+`tool:console` or another writing application's ID. The list exposes these
+spaces with localized titles. For Storage-backed conversations,
+`GET /api/conversations/:id/storage` returns `ConversationFileStorageView`:
+`{backend:"storage", conversationId, spaceId, prefix, space, entries}`.
+Entries are restricted to that conversation's prefix. If files remain in legacy
+spaces, optional `legacySpaces` contains their separate space and entry lists,
+using the original ACLs. An empty conversation returns null until first use.
+The machine-backed
+response remains `ChatStorageView | null`.
+
+Legacy application calls to create a `chat` space with a conversation ID receive
+an opaque conversation-scoped space ID. Use it unchanged in Storage routes;
+listing and writes resolve inside its mapped folder. Creating a share for such
+an ID is rejected, since Storage supports space ACLs only. Files generated
+through these calls and attachments share the layout functions. Saved URLs from
+before migration or rename remain readable through Core, including thumbnails.
+DELETE file accepts an optional numeric `If-Match` revision; stale revisions
+return 409. Migration startup/report configuration and retained legacy shares
+are documented in [Core storage](server-internals.md#core-file-storage).
 
 Make owner MCP requests may send `x-sislexa-mcp-token` with the corresponding
 service bearer. This is a Storage admission path, not a replacement for browser

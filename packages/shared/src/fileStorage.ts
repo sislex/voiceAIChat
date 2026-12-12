@@ -156,7 +156,7 @@ export interface StorageSpace {
   kind: StorageSpaceKind
   ownerId: string
   title: string
-  /** conversationId for `chat` and `make-project`, null for `personal`. */
+  /** `tool:<applicationId>` for chat tools, conversation ID for legacy chat and make-project, null for personal. */
   ref: string | null
   usedBytes: number
   fileCount: number

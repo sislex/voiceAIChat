@@ -152,6 +152,25 @@ export class SettingsRepo extends BaseRepo {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [settingsKey(userId), JSON.stringify(settings)])
   }
 
+  /** Core-owned layout journal; CAS prevents concurrent hosts from allocating the same folder. */
+  async readStorageLayout(userId: string): Promise<string | null> {
+    const row = await this.sql.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [`storage-layout-v1:${userId}`])
+    return row?.value ?? null
+  }
+
+  async compareStorageLayout(userId: string, previous: string | null, next: string): Promise<boolean> {
+    return this.sql.transaction(async () => {
+      const key = `storage-layout-v1:${userId}`
+      if (previous === null) {
+        await this.sql.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, next])
+      } else {
+        await this.sql.run('UPDATE settings SET value = ? WHERE key = ? AND value = ?', [next, key, previous])
+      }
+      const row = await this.sql.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])
+      return row?.value === next
+    })
+  }
+
   async getAppConfig(key: string): Promise<string | null> {
     const r = (await this.sql.get(`SELECT value FROM app_config WHERE key = ?`, [key])) as { value: string } | undefined
     return r?.value ?? null
@@ -165,5 +184,6 @@ export class SettingsRepo extends BaseRepo {
   async deleteUserSettings(userId: string): Promise<void> {
     await this.sql.run(`DELETE FROM settings WHERE key = ?`, [settingsKey(userId)])
     await this.sql.run('DELETE FROM settings WHERE key = ?', [canonicalKey(userId)])
+    await this.sql.run('DELETE FROM settings WHERE key = ?', [`storage-layout-v1:${userId}`])
   }
 }

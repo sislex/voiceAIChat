@@ -75,7 +75,7 @@ import type {
   TaskPriority,
   WorkItemDefaultSkills,
   MachineStorage,
-  ChatStorageBinding, ChatStorageView,
+  ChatStorageBinding, ChatStorageView, ConversationFileStorageView,
   ProjectMachineDirectoryAssignments,
   ProjectMachineDirectoryKind
 } from './projects'
@@ -331,7 +331,7 @@ export interface IpcInvokeMap {
     }
     result: Conversation
   }
-  'conversations:getStorage': { arg: { id: string }; result: ChatStorageView | null }
+  'conversations:getStorage': { arg: { id: string }; result: ChatStorageView | ConversationFileStorageView | null }
   'conversations:setStorage': { arg: { id: string; machineId: string; storageId: string; relativePath?: string }; result: ChatStorageBinding }
   'conversations:delete': { arg: { id: string }; result: void }
   'messages:add': { arg: AddMessageArgs; result: Message }

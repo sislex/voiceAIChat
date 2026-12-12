@@ -56,6 +56,15 @@ const call = (method: 'GET'|'POST'|'PUT'|'PATCH'|'DELETE', url: string, user = '
   app.inject({method, url, payload, headers: {...(user ? {authorization: user} : {}), ...headers}})
 const space = async () => (await call('POST', '/api/storage/spaces', 'owner', {kind: 'personal', title: 'Files'})).json().id as string
 
+it('requires the current revision when deleting a migration source', async () => {
+  const id = await space(), url = '/api/storage/spaces/' + id + '/file?path=source.txt'
+  await call('PUT', url, 'owner', 'first', { 'content-type': 'text/plain' })
+  await call('PUT', url, 'owner', 'second', { 'content-type': 'text/plain' })
+  expect((await call('DELETE', url, 'owner', undefined, { 'if-match': '1' })).statusCode).toBe(409)
+  expect((await call('GET', url)).body).toBe('second')
+  expect((await call('DELETE', url, 'owner', undefined, { 'if-match': '2' })).statusCode).toBe(204)
+})
+
 it('revalidates revisions without reading the node and streams single byte ranges', async () => {
   const id = await space(), base = `/api/storage/spaces/${id}/file?path=video.mp4`
   await call('PUT', base, 'owner', '0123456789', {'content-type': 'video/mp4'})

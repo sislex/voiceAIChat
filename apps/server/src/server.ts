@@ -84,7 +84,8 @@ import { syncProjectWithRetry } from './projectSync.js'
 
 import { registerAuth, registerAuthGuard, type AuthenticateFn, requireAdmin, uid } from "@sislexa/identity/server/users/auth"
 import { createManagedChatStorage } from './chatStorage.js'
-import { chatFilesUseStorage, chatUploadPath, openChatSpace } from './fileStorage/chatSpace.js'
+import { chatFilesUseStorage } from './fileStorage/chatSpace.js'
+import { ChatLayout } from './fileStorage/chatLayout.js'
 import { GitWorkspaceService } from './git/workspaceService.js'
 import { registerProjectGitRoutes } from './routes/projectGit.js'
 import { registerProjectComponentsRoutes } from './routes/projectComponents.js'
@@ -845,7 +846,49 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const storageRuntime = opts.config.fileStorage?.mode === 'embedded'
     ? await createStorageRuntime(db, opts.config.fileStorage, opts.storageNodes)
     : opts.config.fileStorage?.mode === 'remote' ? await createRemoteStorageRuntime(opts.config.fileStorage, oauth?.storageToken) : undefined
-  const fileStorage = storageRuntime?.service
+  const chatLayout = storageRuntime ? new ChatLayout(storageRuntime.service, db.settings,
+    (user, id) => db.chat.getConversation(user, id)) : undefined
+  const fileStorage = chatLayout?.service
+  if (chatLayout) {
+    const reportOnly = opts.config.fileStorage?.chatLayoutMigration === 'report'
+    const migrateOwner = async (user: string) => {
+      try {
+        const report = await chatLayout.migrate(user, reportOnly)
+        // Fastify logging is disabled. Keep report mode observable even for empty owners.
+        if (reportOnly || report.spaces.length) console.info('[chat-storage] migration', JSON.stringify(report))
+      } catch (error) {
+        console.error('[chat-storage] migration paused, journal retained', user, error)
+      }
+    }
+    if (oauth && opts.config.fileStorage?.mode === 'remote') {
+      // Identity can exchange a Storage token only inside the owner's authenticated request.
+      const migrations = new Map<string, Promise<void>>()
+      let queue = Promise.resolve()
+      app.addHook('preHandler', async req => {
+        if (!req.user || req.authUser?.claims.sub !== req.user.name) return
+        const user = req.user.name
+        if (!migrations.has(user)) {
+          queue = queue.then(() => migrateOwner(user))
+          migrations.set(user, queue)
+        }
+        await migrations.get(user)
+      })
+    } else {
+      for (const user of await db.identity.listUsers()) await migrateOwner(user.name)
+    }
+    app.addHook('preHandler', async (req, reply) => {
+      const match = req.method === 'GET' && /^\/api\/conversations\/([^/?]+)\/storage(?:\?|$)/.exec(req.url)
+      if (!match) return
+      const user = uid(req)
+      if (!chatFilesUseStorage({ storage: true, oauth: Boolean(oauth), setting: (await db.settings.getSettings(user)).chatFilesBackend, capabilities: req.user?.account?.capabilities })) return
+      const id = decodeURIComponent(match[1])
+      const conversation = await db.chat.getConversation(user, id)
+      if (!conversation || conversation.tenantId && conversation.tenantId !== req.user?.account?.tenantId)
+        return reply.code(404).send({ error: 'conversation not found' })
+      try { return reply.send(await chatLayout.panel(user, id)) }
+      catch (error) { return storageError(reply, error) }
+    })
+  }
   if (storageRuntime) app.addHook('onClose', async () => storageRuntime.close())
   registerFileStorageRoutes(app, fileStorage, async (userId, conversationId) => (await db.chat.getConversation(userId, conversationId))?.title)
   // The upload registry is created further down; the admin route reaches the sweep through this holder.
@@ -1605,11 +1648,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (fileStorage && chatFilesUseStorage({ storage: true, oauth: Boolean(oauth), setting: (await db.settings.getSettings(userId)).chatFilesBackend, capabilities: req.user?.account?.capabilities })) {
         if (!conversationId) return reply.code(400).send({ error: 'conversation required' }) as never
         try {
-          const space = await openChatSpace(fileStorage, userId, conversationId, (await db.chat.getConversation(userId, conversationId))?.title)
-          const path = await chatUploadPath(fileStorage, userId, space.id, uploadName)
-          const entry = await fileStorage.writeFile(userId, space.id, path, upload.bytes, { mimeType: safeMime, createOnly: true })
+          const { entry, spaceId, path } = await chatLayout!.write(userId, conversationId, uploadName, upload.bytes, { mimeType: safeMime }, 'attached')
           const thumbnailAvailable = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(entry.mimeType.toLowerCase())
-          const rec = uploads.saveStorage(uploadName, {spaceId: space.id, path, thumbnailAvailable}, entry.size, entry.mimeType, userId, conversationId)
+          const rec = uploads.saveStorage(uploadName, {spaceId, path, thumbnailAvailable}, entry.size, entry.mimeType, userId, conversationId)
           rec.tenantId = req.user?.account?.tenantId
           uploads.track(rec)
           return { id: rec.id, name: rec.name, path: rec.path, size: rec.size, mimeType: rec.mimeType, storage: rec.storage, thumbnailAvailable }

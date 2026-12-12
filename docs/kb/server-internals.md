@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: e305fe1b
+checked: 532be7a81
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -384,22 +384,45 @@ SQL mapping, while legacy duplicate spaces remain listable. See
 [idempotent spaces and cleanup](data-auth.md#idempotent-chat-and-make-spaces-sisl-808).
 The default backend remains `machine`.
 
-Chat space lifecycle (`fileStorage/chatSpace.ts`): the space title equals the
-conversation title (synced on upload and on rename; legacy spaces still titled
-«Chat files» are renamed to their conversation title the first time
-`GET /api/storage/spaces` lists them), a new attachment is stored
-as `YYYY-MM-DD/<name>` — the date in the server time zone (`TZ`; the public stack
-sets it from `PUBLIC_TIME_ZONE`, default Europe/Minsk), not UTC — with ` (2)`, ` (3)`… for a repeated name (recently issued
-paths are reserved in memory, because parallel upload bodies are streams), and
-`DELETE /api/conversations/:id` removes the owner's `chat` spaces of that
-conversation so the files stop counting against the quota. A storage failure is
-logged and never undoes the deletion. Older attachments keep their
-`<hash>/<name>` paths; an upload record stores the path, so both layouts resolve.
-Spaces left by earlier deletions are found by `orphanChatSpaces` and removed with
-`POST /api/admin/storage/orphan-chat-spaces` (admin; body `{ userId?, apply?, draftMaxAgeMs? }`,
-a dry run that only lists the spaces unless `apply` is `true`). The answer also carries `draftUploads`:
-unbound attachment uploads of that user older than `draftMaxAgeMs` (default — the sweep threshold), removed
-with `apply`.
+Conversation files use `fileStorage/chatLayout.ts`. Each owner has one `chat`
+space per application, identified by `tool:<applicationId>`: `tool:chat` is
+«Чаты», `tool:make` is «Make», and `console-reader` maps to `tool:console`
+(«Консоль»). Other application IDs are adopted on first write. Storage's
+idempotent create-space identity protects concurrent creation.
+
+Core keeps conversation-ID-to-folder mappings and a transfer/URL journal in
+`settings[storage-layout-v1:<userId>]`, using SQL compare-and-swap. A folder uses
+the sanitized conversation title (fallback «Chat files»); duplicate folder
+names receive ` (2)`. New files use `<folder>/<filename>`, without a date.
+Filename reservations are persisted before consuming a stream, so independent
+Core coordinators cannot assign the same name. Repeated names receive ` (2)`,
+` (3)` before the extension. Failed reservations remain reserved to prevent old
+addresses from being rebound. `ChatLayout.write` is the single origin hook for
+`attached` and `generated`; no Storage labels are sent yet.
+
+Renaming journals the old prefix, moves only that folder and keeps historical
+addresses resolving through the conversation ID. Deletion tombstones the mapping
+and deletes only that folder (plus any retained legacy spaces of that conversation).
+Storage still checks ACLs and quotas. Legacy orphan-space cleanup excludes
+`tool:*` spaces; its admin endpoint and draft-upload cleanup remain unchanged.
+
+Core runs migration at startup, one owner at a time. Remote Storage with OAuth
+requires a request-scoped token exchange. In that mode Core queues each owner
+on their first authenticated OAuth request after startup. Migration reports go
+to stdout and failures to stderr (Fastify logging is disabled). Set
+`VC_CHAT_STORAGE_MIGRATION=report` for a read-only report; the default `apply`
+journals each destination before streaming a copy, verifies SHA-256, records the
+old URL alias and deletes the source with its revision precondition. Only
+top-level `YYYY-MM-DD/` prefixes are flattened; other nested paths are preserved.
+Collisions use filename suffixes. Empty source spaces are deleted. A restart
+resumes incomplete transfers without allocating duplicate destinations, including
+a crash after copy or source deletion. Temporary copies count against Storage's
+quota; insufficient space pauses migration safely and is logged for retry.
+Storage currently cannot grant access to a folder: spaces with shares are retained
+unchanged and reported with `shared-space-retained` and the share IDs, never
+converted into tool-wide access. Owners whose migration fails are logged and
+retried at the next startup. Historical file, stream and thumbnail reads use the
+same Core alias resolver; message attachments need no JSON rewrite.
 
 The space list never fails on the title sync: a storage answer that is not an array (or holds empty entries) is returned unchanged, and a failed conversation lookup or rename keeps the old title.
 

@@ -189,7 +189,13 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
       ifMatch: revision, createOnly: none === '*', mimeType: r.headers['content-type'] ?? 'application/octet-stream',
     })
   }, 'stream')
-  route('DELETE', path(STORAGE_REST.file), async (s, r, reply) => { await s.deleteFile(uid(r), r.params.id, string(r.query.path)); return reply.code(204).send() })
+  route('DELETE', path(STORAGE_REST.file), async (s, r, reply) => {
+    const match = r.headers['if-match']
+    const revision = match === undefined ? undefined : Number(String(match).replace(/^"|"$/g, ''))
+    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) throw new StorageServiceError('revision_conflict')
+    await s.deleteFile(uid(r), r.params.id, string(r.query.path), { ifMatch: revision })
+    return reply.code(204).send()
+  })
   route('POST', path(STORAGE_REST.move), (s, r) => { const b = body(r); return s.move(uid(r), r.params.id, string(b.from), string(b.to)) })
   route('GET', path(STORAGE_REST.shares), (s, r) => s.listShares(uid(r), r.params.id))
   route('POST', path(STORAGE_REST.shares), (s, r) => {
