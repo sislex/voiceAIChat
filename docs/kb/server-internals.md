@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 532be7a81
+checked: ef6193e45
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -216,16 +216,24 @@ See [metadata and quotas](data-auth.md#file-storage-metadata-and-quotas).
 
 Chat/Required and text-only turns with files in their owned chat space can expose
 only `chat_files_list` and `chat_files_read` through the existing history MCP
-transport slot. `HistoryTurnEntry.filesOnly` replaces the history tool inventory;
-the turn token is revoked on completion. Every file call rechecks the conversation
-owner and Storage ACLs, and rejects other spaces, conversations and noncanonical
-paths. `fileStorage/chatRead.ts` bounds text reads to 64 KiB, image sources to
-32 MiB, outputs to 1 MiB per image, and each turn to 20 reads / 8 MiB.
-Images are resized; PDF/office reads use Storage's thumbnail endpoint and explicitly
-identify the preview as first-page only. The current Storage port has no page
-selector. Unsupported previews and missing files remain different errors.
-Small text uploads remain inline; other storage uploads are resolved as metadata
-when tools are available rather than loaded into the executor request.
+transport slot. `HistoryTurnEntry.filesOnly` replaces the history tool inventory,
+so this exception to `VC_CHAT_TEXT_ONLY` does not grant history search, shell,
+write, network or other workspace tools. The turn is sent as `toolOnly` with
+execution disabled and a fresh conversation prompt; its grant is revoked on
+completion. The prompt inventories the whole conversation's stored files, including
+attachments from earlier messages, and tells the model to list/read them and to
+open an image before describing it.
+
+Every file call rechecks the conversation owner and Storage ACLs, and rejects other
+spaces, conversations and noncanonical paths. `fileStorage/chatRead.ts` bounds
+text reads to 64 KiB, image sources to 32 MiB, outputs to 1 MiB per image, and each
+turn to 20 reads / 8 MiB. Images are resized. PDF and office reads call the
+`FileStorageService.readThumbnail` port, whose signature accepts a thumbnail size
+but no document page or time selector; Core therefore returns only the available
+single preview and explicitly labels non-image document previews as first-page
+only. Unsupported previews and missing files remain different errors. Small text
+uploads remain inline; other storage uploads are resolved as metadata when tools
+are available rather than loaded into the executor request.
 
 The model API transit uses this deployment's endpoint, never provider tools.
 Without transit, image attachments are sent as bounded JPEG visual inputs only
