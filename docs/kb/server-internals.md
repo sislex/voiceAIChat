@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 985fe3677
+checked: e305fe1b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1780,9 +1780,11 @@ process group. The command passes Core's command gate and the machine policy
 before start. The detached Node supervisor installs npm dependencies before the
 dev command when package.json exists and node_modules or its successful fingerprint
 is missing, or package.json/npm lockfile contents changed. It uses npm ci with
-npm-shrinkwrap.json/package-lock.json, otherwise npm install. Both invocations
-explicitly set `--loglevel=error` before the subcommand so inherited
-`npm_config_loglevel=silent` or npmrc settings cannot suppress npm error diagnostics.
+npm-shrinkwrap.json/package-lock.json, otherwise npm install. The previously empty
+failure log was caused by inherited `npm_config_loglevel=silent`, not by a race
+between process exit and log reading. Both invocations explicitly set
+`--loglevel=error` before the subcommand, so environment or npmrc settings cannot
+suppress npm error diagnostics.
 The command gate and machine policy check these same command strings. stdout and
 stderr go directly to the private log file. The regression test sets inherited
 logging to silent and checks npm diagnostics for both a failing lifecycle script
