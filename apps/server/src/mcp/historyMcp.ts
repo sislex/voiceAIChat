@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { listChatFiles, readChatFile, type ChatFileContext } from '../fileStorage/chatRead.js'
+import { listChatFiles, readChatFile, writeChatFile, type ChatOutput, type ChatFileContext } from '../fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import type { FastifyInstance } from 'fastify'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -10,13 +10,17 @@ export const HISTORY_MCP_PATH = '/mcp/history'
 export const HISTORY_SEARCH_SNIPPET_CHARS = 400
 export const HISTORY_GET_MESSAGE_CHARS = 4_000
 
-export interface HistoryTurnEntry extends ChatFileContext { filesOnly?: boolean }
+export interface HistoryTurnEntry extends ChatFileContext { filesOnly?: boolean; output?: ChatOutput }
 
 export function createHistoryTurnBroker() {
   const entries = new Map<string, HistoryTurnEntry>()
   return {
     register(token: string, entry: HistoryTurnEntry) { entries.set(token, entry) },
-    unregister(token: string) { entries.delete(token) },
+    unregister(token: string) {
+      const output = entries.get(token)?.output
+      entries.delete(token)
+      output?.cancel?.()
+    },
     get(token: string) { return entries.get(token) }
   }
 }
@@ -52,6 +56,20 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
           if (!live || !opts.storage) return unavailable
           try { return await action(live) }
           catch (error) { return { content: [{ type: 'text' as const, text: error instanceof Error ? error.message : 'file_read_failed' }], isError: true } }
+        }
+        if (entry.output) {
+          const save = (input: Parameters<typeof writeChatFile>[3]) => run(context =>
+            writeChatFile({ db: opts.db, storage: opts.storage! }, context, entry.output!, input,
+              () => historyTurnBroker.get(req.query.turn ?? '') === entry))
+          server.registerTool('chat_files_write', {
+            description: 'Create a conversation attachment. Supply one of text or base64 and a bare MIME type.',
+            inputSchema: { name: z.string().min(1).max(200), mimeType: z.string().max(128),
+              text: z.string().optional(), base64: z.string().optional() }
+          }, save)
+          server.registerTool('chat_image_generate', {
+            description: 'Generate and attach a PNG from a description. Optional size WIDTHxHEIGHT up to 2048x2048.',
+            inputSchema: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional() }
+          }, save)
         }
         server.registerTool('chat_files_list', {
           description: 'List files belonging to this conversation only. Returns storage paths and metadata.',

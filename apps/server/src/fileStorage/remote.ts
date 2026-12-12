@@ -78,7 +78,7 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
       catch (error) { sourceError = error; throw error }
     })()
     let response: Response
-    try { response=await call(u,query(STORAGE_REST.file(s),{path}),{method:'PUT',body:sent as never,duplex:'half',headers:{'content-type':options.mimeType ?? 'application/octet-stream',...(options.size===undefined?{}:{'content-length':String(options.size)}),...(options.ifMatch===undefined?{}:{'if-match':String(options.ifMatch)}),...(options.createOnly?{'if-none-match':'*'}:{})}} as RequestInit) }
+    try { response=await call(u,query(STORAGE_REST.file(s),{path,labels:options.labels?.join(',')}),{method:'PUT',body:sent as never,duplex:'half',headers:{'content-type':options.mimeType ?? 'application/octet-stream',...(options.size===undefined?{}:{'content-length':String(options.size)}),...(options.ifMatch===undefined?{}:{'if-match':String(options.ifMatch)}),...(options.createOnly?{'if-none-match':'*'}:{})}} as RequestInit) }
     catch (error) {
       if (sourceError) throw sourceError
       if (!(error instanceof StorageServiceError) || (error.code !== 'storage_unavailable' && error.code !== 'quota_exceeded')) throw error

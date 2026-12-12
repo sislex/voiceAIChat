@@ -63,6 +63,12 @@ export interface MessageAttachment {
   retouch?: import('@voicechat/image-studio-contracts/imageRetouch').ImageRetouchRecord
 }
 
+/** Assistant output references immutable message metadata, with bytes served by Storage. */
+export interface GeneratedChatAttachment extends MessageAttachment {
+  origin: 'generated'
+  storage: NonNullable<MessageAttachment['storage']>
+}
+
 export interface Message {
   id: string
   conversationId: string

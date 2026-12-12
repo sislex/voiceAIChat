@@ -2,6 +2,7 @@
 // приложенными исходниками, модель РИСУЕТ инструментами (скриптом в sandbox
 // workspace-write — без права исполнения CLI не способен создать PNG) и
 // показывает результат штатным fenced-блоком image; сервер читает файл.
+import sharp from 'sharp'
 import type { LlmClient } from '../claude/types.js'
 import { IMAGE_HINT, parseImages, type LlmAttachment } from '@voicechat/shared'
 
@@ -13,8 +14,11 @@ export function llmImageStudioGenerator(opts: {
   model: string
   /** Желаемая рабочая директория рана; исполнитель сам решает, можно ли в неё перейти. */
   cwd?: string
+} & ({
+  chatSize: { width: number; height: number }
+} | {
   readGenerated(path: string): Promise<{ dataBase64: string } | null>
-}): ImageStudioGenerator {
+})): ImageStudioGenerator {
   return async ({ prompt, source, sourceName, mask, targetSize, references, onCancel }) => {
     const sourcePath = `/studio/${sourceName ?? 'source.png'}`
     const maskPath = '/studio/mask.png'
@@ -24,7 +28,13 @@ export function llmImageStudioGenerator(opts: {
       ...(mask ? [{ serverPath: maskPath, runnerName: 'mask.png', dataBase64: mask.toString('base64') }] : []),
       ...(references ?? []).map((ref, index) => ({ serverPath: referencePaths[index]!, runnerName: `reference-${index + 1}-${ref.name}`, dataBase64: ref.data.toString('base64') }))
     ]
-    const lines = source && mask && targetSize
+    const size = 'chatSize' in opts ? opts.chatSize : undefined
+    const lines = size ? [
+      'Draw the requested illustration. Return just a self-contained SVG, without markdown.',
+      `Use width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}".`,
+      'Use only basic shapes, paths, groups and text. No references, CSS, filters, scripts or external resources.',
+      prompt
+    ] : source && mask && targetSize
       ? [
           `Retouch the attached ${sourcePath} strictly according to the user prompt below.`,
           `${maskPath} marks editable pixels in white; black pixels are context and must remain visually compatible.`,
@@ -61,7 +71,7 @@ export function llmImageStudioGenerator(opts: {
         sessionId: null,
         model: opts.model,
         // Рисование требует инструментов; пишем только в workspace (cwd).
-        permissionMode: 'acceptEdits',
+        ...(size ? { executionDisabled: true, textOnly: true } : { permissionMode: 'acceptEdits' }),
         ...(opts.cwd ? { cwd: opts.cwd } : {}),
         ...(attachments.length ? { attachments } : {})
       }, { onDelta: async () => {}, onSession: async () => {}, onDone: resolve, onError: reject })).then((started) => {
@@ -69,6 +79,15 @@ export function llmImageStudioGenerator(opts: {
         if (cancelled) handle.cancel()
       }, reject)
     })
+    if ('chatSize' in opts) {
+      // Chat has no CLI filesystem or execution privileges. Rasterize a bounded, static drawing.
+      const svg = fullText.match(/<svg\b[\s\S]*?<\/svg>/)?.[0]
+      if (!svg || svg.length > 200_000 || /<(?!\/?(?:svg|g|circle|ellipse|path|rect|line|polygon|polyline|text|tspan|title|desc)\b)|href|url\s*\(|style\s*=|&|\\/i.test(svg)) {
+        throw Error('Модель не вернула поддерживаемый рисунок.')
+      }
+      return sharp(Buffer.from(svg), { limitInputPixels: 4096 ** 2 })
+        .resize(opts.chatSize.width, opts.chatSize.height, { fit: 'contain' }).png().toBuffer()
+    }
     const image = parseImages(fullText).images[0]
     if (!image) {
       // Без сниппета ответа причина «модель не нарисовала» недиагностируема:

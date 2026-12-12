@@ -196,7 +196,7 @@ export class ChatLayout {
     }
     return { spaceId: folder.spaceId, path: destination }
   }
-  /** One origin hook for attachments and tool output; Storage labels can be added here. */
+  /** Reserve a unique path and label the file at creation. */
   async write(user: string, id: string, name: string, bytes: StorageBody | AsyncIterable<Uint8Array>, options: WriteStorageFileOptions = {}, origin: 'attached' | 'generated' = 'generated') {
     return this.serial(user, async () => {
       const conversation = await this.lookup(user, id)
@@ -215,8 +215,7 @@ export class ChatLayout {
           return candidate
         }
       })
-      void origin
-      const entry = await this.raw.writeFile(user, folder.spaceId, path, bytes, { ...options, createOnly: true })
+      const entry = await this.raw.writeFile(user, folder.spaceId, path, bytes, { ...options, labels: [origin], createOnly: true })
       return { entry, spaceId: folder.spaceId, path }
     })
   }

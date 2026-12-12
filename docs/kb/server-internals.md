@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 6e17f208d
+checked: 5942d61d3
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -214,11 +214,14 @@ See [metadata and quotas](data-auth.md#file-storage-metadata-and-quotas).
 
 ## Core file storage
 
-Chat/Required and text-only turns with files in their owned chat space can expose
-only `chat_files_list` and `chat_files_read` through the existing history MCP
-transport slot. `HistoryTurnEntry.filesOnly` replaces the history tool inventory,
+Chat/Required and text-only turns with Storage and tool transit expose
+`chat_files_list`, `chat_files_read`, `chat_files_write` and `chat_image_generate`
+through the existing history MCP transport slot. Both output tools recheck
+ownership and use the conversation tenant. They share a 10-file, 20 MiB turn
+budget in addition to Storage quota. ChatLayout sends attached/generated labels
+to embedded Storage and via the remote PUT labels query parameter. `HistoryTurnEntry.filesOnly` replaces the history tool inventory,
 so this exception to `VC_CHAT_TEXT_ONLY` does not grant history search, shell,
-write, network or other workspace tools. The turn is sent as `toolOnly` with
+arbitrary filesystem writes, network or other workspace tools. The turn is sent as `toolOnly` with
 execution disabled and a fresh conversation prompt; its grant is revoked on
 completion. The prompt inventories the whole conversation's stored files, including
 attachments from earlier messages, and tells the model to list/read them and to
@@ -448,7 +451,7 @@ Filename reservations are persisted before consuming a stream, so independent
 Core coordinators cannot assign the same name. Repeated names receive ` (2)`,
 ` (3)` before the extension. Failed reservations remain reserved to prevent old
 addresses from being rebound. `ChatLayout.write` is the single origin hook for
-`attached` and `generated`; no Storage labels are sent yet.
+`attached` and `generated`. Both labels are applied at file creation.
 
 Renaming journals the old prefix, moves only that folder and keeps historical
 addresses resolving through the conversation ID. Deletion tombstones the mapping

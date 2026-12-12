@@ -33,6 +33,7 @@ export interface FileStoragePorts {
   thumbnail?(bytes: Uint8Array, size: StorageThumbnailSize): Promise<{ bytes: Uint8Array; mimeType: 'image/webp' | 'image/jpeg' }>
 }
 export interface WriteStorageFileOptions {
+  labels?: string[]
   size?: number
   mimeType?: string
   ifMatch?: number
@@ -434,6 +435,7 @@ export function createFileStorageService(ports: FileStoragePorts) {
           if (!nodes.some(n => n.online)) fail('node_unavailable')
           const node = pickStorageNode(nodes, declared ?? 0) ?? fail('storage_full')
           const entry: StoredEntry = { spaceId, path: normalized, size: declared ?? 0,
+            ...(options.labels ? { labels: options.labels } : {}),
             mimeType: options.mimeType ?? 'application/octet-stream', revision: (previous?.revision ?? 0) + 1,
             updatedAt: ports.now(), updatedBy: userId, blobId: ports.newId(), nodeId: node.id }
           // Do not destroy the old blob before both storage and metadata commit.

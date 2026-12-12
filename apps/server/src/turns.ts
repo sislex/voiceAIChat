@@ -2,7 +2,8 @@ import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voic
 import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
-import { chatFilesPrompt, chatInputImages, listChatFiles } from './fileStorage/chatRead.js'
+import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
+import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
 import { coldStartPrompt } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
@@ -120,7 +121,7 @@ export interface TurnManagerDeps {
   chatFileStorage?: FileStorageService
   historyMcpBaseUrl?: string
   historyTool?: {
-    register(token: string, entry: { userId: string; conversationId: string; filesOnly?: boolean }): void
+    register(token: string, entry: import('./mcp/historyMcp.js').HistoryTurnEntry): void
     unregister(token: string): void
   }
   /**
@@ -776,7 +777,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const storedChatFiles = chatFilesCandidate
       ? await listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => [])
       : []
-    const chatFilesEnabled = storedChatFiles.length > 0
+    const chatFilesEnabled = chatFilesCandidate
     const loadedAttachments = await Promise.all((req.attachments ?? []).map(async (uploadId) => ({
       uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId, storageTools: chatFilesEnabled }))
     })))
@@ -840,7 +841,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const workspaceMode = !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
-    let basePrompt = textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'В этом ходе разрешены только инструменты чтения файлов текущей беседы. Shell, запись, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt
+    let basePrompt = textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
     const effectiveSkills = workspaceMode ? enabledContextSkills(conv?.skillNames ?? [], disabledContext) : []
@@ -1168,10 +1169,21 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     let historyToolGrantId: string | null = null
     let historyMcpUrl: string | undefined
+    const chatOutput: ChatOutput = {
+      files: [],
+      generate: async (prompt, chatSize) => {
+        if (chatOutput.cancel) throw Error('Дождитесь завершения генерации.')
+        try {
+          return await llmImageStudioGenerator({ client, userId, model, chatSize })({
+            prompt, onCancel: cancel => { chatOutput.cancel = cancel }
+          })
+        } finally { chatOutput.cancel = undefined }
+      }
+    }
     if (historyEnabled || chatFilesEnabled) {
       historyToolGrantId = randomUUID()
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
-      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true } : {}) })
+      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия
     // выполняет браузер пользователя, машина-агент для них не нужна. Токен подписан
@@ -1494,6 +1506,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           // Модель явно запрашивает выбор через структурированный блок. Сам блок
           // служебный: в историю и видимый ответ он не попадает.
           const taskLaunch = parseTaskLaunchRequest(rawText)
+          if (chatOutput.warning && !taskLaunch.text.includes(chatOutput.warning)) {
+            taskLaunch.text = [taskLaunch.text, chatOutput.warning].filter(Boolean).join('\n\n')
+          }
+          if (chatOutput.files.length && !taskLaunch.text.trim()) taskLaunch.text = 'Файлы сохранены.'
           // An unreachable Make prompt section means the model was never told about file blocks.
           if (makeText && makeTextBlock) taskLaunch.text = await applyMakeFileBlocks(makeText.call, taskLaunch.text, makeText.readOnly)
           if (taskLaunch.request) merged.taskLaunch = taskLaunch.request
@@ -1527,7 +1543,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               provider,
               merged,
               requestedTarget,
-              undefined,
+              chatOutput.files.length ? chatOutput.files : undefined,
               undefined,
               conversationContextUsage(provider, resolvedModel, merged, now())
             )
@@ -1570,7 +1586,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           pendingSaves.add(finalize)
 
           const prepared = (async (): Promise<string> => {
-            if (!hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
+            if (chatFilesEnabled || !hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
             const a = deps.agents
             // Чат без привязки к хранилищу: перед первой записью файла привязываем его к ChatAI машины по умолчанию.
             const binding = await deps.db.machines.getChatStorageBinding(userId, conversationId)

@@ -16,7 +16,7 @@ async function database() {
 afterEach(async () => { await Promise.all(databases.splice(0).map((db) => db.close())) })
 
 describe('history MCP data adapter', () => {
-  it('advertises only the two file tools and revokes their authority at turn end', async () => {
+  it('advertises only conversation file tools and revokes their authority at turn end', async () => {
     const db = await database()
     const conv = await db.chat.createConversation('alice', 'files')
     const app = Fastify()
@@ -25,7 +25,7 @@ describe('history MCP data adapter', () => {
       listEntries: async () => ({ entries: [{ path: 'image.png', mimeType: 'image/png', size: 12 }] })
     } as unknown as FileStorageService })
     const url = await app.listen({ port: 0, host: '127.0.0.1' })
-    historyTurnBroker.register('files-test', { userId: 'alice', conversationId: conv.id, filesOnly: true })
+    historyTurnBroker.register('files-test', { userId: 'alice', conversationId: conv.id, filesOnly: true, output: { files: [], generate: async () => Buffer.alloc(0) } })
     const call = async (method: string, params = {}) => {
       const response = await fetch(url + '/mcp/history?k=secret&turn=files-test', { method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
@@ -33,7 +33,7 @@ describe('history MCP data adapter', () => {
       return response.json() as Promise<{ result?: { tools?: Array<{ name: string }>; isError?: boolean; content?: unknown[] }; error?: unknown }>
     }
     try {
-      expect((await call('tools/list')).result?.tools?.map(tool => tool.name).sort()).toEqual(['chat_files_list', 'chat_files_read'])
+      expect((await call('tools/list')).result?.tools?.map(tool => tool.name).sort()).toEqual(['chat_files_list', 'chat_files_read', 'chat_files_write', 'chat_image_generate'])
       const listed = await call('tools/call', { name: 'chat_files_list', arguments: {} })
       expect(JSON.stringify(listed)).toContain('storage:s/image.png')
       expect((await call('tools/call', { name: 'history_search', arguments: { query: 'secret' } })).result?.isError).toBe(true)

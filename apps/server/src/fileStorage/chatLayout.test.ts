@@ -4,6 +4,10 @@ import { VoiceChatDb } from '../db/database.js'
 import { createFileStorageService, type FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import { StorageServiceError } from '../../../../packages/file-storage/src/errors.js'
 import { ChatLayout } from './chatLayout.js'
+import { writeChatFile, listChatFiles, readChatFile, type ChatOutput } from './chatRead.js'
+import { createTurnManager } from '../turns.js'
+import { createHistoryTurnBroker } from '../mcp/historyMcp.js'
+import sharp from 'sharp'
 
 let db: VoiceChatDb, raw: FileStorageService, layout: ChatLayout
 const conversations = new Map<string, {title: string; assistantKind?: string}>()
@@ -28,6 +32,72 @@ beforeEach(async () => {
 afterEach(async () => { await db.close() })
 const write = (id: string, name = 'note.txt') => layout.write('owner', id, name, Buffer.from(id), { mimeType: 'text/plain' }, 'attached')
 const text = async (space: string, path: string) => Buffer.from((await layout.service.readFile('owner', space, path)).bytes).toString()
+
+it('checks authority, quota, paths and combined turn limits before publishing output', async () => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'Results')
+  conversations.set(id, { title: 'Results' })
+  const output: ChatOutput = { files: [], generate: vi.fn() }
+  const save = (name: string, value: string, userId = 'owner') => writeChatFile({ db, storage: layout.service },
+    { userId, conversationId: id }, output, { name, text: value, mimeType: 'text/plain' }, () => true)
+  await expect(save('note.txt', 'x', 'stranger')).rejects.toThrow('forbidden')
+  await expect(save('../note.txt', 'x')).rejects.toThrow('invalid_name')
+  await expect(save('large.txt', 'a'.repeat(1000001))).rejects.toMatchObject({ message: 'Недостаточно места в хранилище.' })
+  expect(output.files).toHaveLength(0)
+  output.bytes = 20 * 1024 * 1024 - 1
+  await expect(save('note.txt', 'я')).rejects.toThrow('20 МиБ')
+  output.bytes = 0
+  const results = await Promise.allSettled(Array.from({ length: 11 }, () => save('note.txt', 'ok')))
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(10)
+  expect(output.files.map(file => file.name)).toContain('note (2).txt')
+  expect((await layout.list('owner', id)).entries.every(entry => entry.labels?.includes('generated'))).toBe(true)
+})
+
+it('creates files on an empty minimal Chat turn and restores the answer from SQL', async () => {
+  const userId = 'owner'
+  await db.identity.createUser(userId, '', 'admin')
+  const { id: conversationId } = await db.chat.createConversation(userId, 'Draw')
+  conversations.set(conversationId, { title: 'Draw' })
+  await db.chat.setConversationAssistantMode(userId, conversationId, 'chat')
+  const ports = { db, storage: layout.service }
+  const broker = createHistoryTurnBroker()
+  let done!: () => void
+  let grant = ''
+  const turns = createTurnManager({
+    db, chatTextOnly: true, chatModelApi: true, modelApiTools: () => true,
+    historyTool: broker, historyMcpBaseUrl: 'http://local/mcp/history?k=key', chatFileStorage: layout.service,
+    claude: { send(request, handlers) {
+      if (request.historyMcpUrl) {
+        expect(request.prompt).toContain('chat_image_generate')
+        grant = new URL(request.historyMcpUrl).searchParams.get('turn')!
+        done = () => { void handlers.onDone('') }
+      } else {
+        expect(request).toMatchObject({ textOnly: true, executionDisabled: true, sessionId: null })
+        void handlers.onDone('<svg width="64" height="64"><circle cx="32" cy="32" r="28" fill="red"/></svg>')
+      }
+      return { cancel() {} }
+    } }
+  })
+  await turns.start({ userId, conversationId, segments: [{ speakerId: 1, text: 'Draw' }] })
+  const context = broker.get(grant)!
+  const live = () => broker.get(grant) === context
+  await writeChatFile(ports, context, context.output!, {
+    name: 'notes.txt', base64: Buffer.from('one\ntwo\nthree').toString('base64'), mimeType: 'text/plain'
+  }, live)
+  await writeChatFile(ports, context, context.output!, { prompt: 'red circle', size: '64x64' }, live)
+  done()
+  await turns.idle()
+  expect(live()).toBe(false)
+  const files = (await db.chat.listMessages(userId, conversationId)).at(-1)?.attachments!
+  expect(files.map(file => file.name)).toEqual(['notes.txt', 'image.png'])
+  expect(files[1]).toMatchObject({ origin: 'generated', storage: { path: 'Draw/image.png' }, thumbnailAvailable: true })
+  expect(await text(files[0].storage!.spaceId, files[0].storage!.path)).toBe('one\ntwo\nthree')
+  const data = (await layout.service.readFile(userId, files[1].storage!.spaceId, files[1].storage!.path)).bytes
+  expect(await sharp(data).metadata()).toMatchObject({ width: 64, height: 64, format: 'png' })
+  expect((await listChatFiles(ports, context)).map(file => file.path)).toContain(files[1].path)
+  vi.spyOn(layout.service, 'readThumbnail').mockResolvedValue({ bytes: data, mimeType: 'image/png' } as never)
+  expect((await readChatFile(ports, context, files[1].path)).content[1].type).toBe('image')
+})
 
 it('allocates one tool space and distinct named folders across independent Core coordinators', async () => {
   const other = new ChatLayout(raw, db.settings, lookup)

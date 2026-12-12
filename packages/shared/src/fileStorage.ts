@@ -166,6 +166,7 @@ export interface StorageSpace {
 }
 
 export interface StorageEntry {
+  labels?: string[]
   path: string
   size: number
   mimeType: string

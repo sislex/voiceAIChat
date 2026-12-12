@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 6e17f208d
+checked: 5942d61d3
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -400,8 +400,14 @@ from the stored history (`isLostCodexThread`, `isLostClaudeSession` in `turns.ts
 
 ## Storage-backed chat attachments
 
-For Chat/Required with owned Storage files, Core issues a fresh turn grant on
-`historyMcpUrl`. The grant exposes only `chat_files_list` and `chat_files_read`.
+With Storage and a working tool channel, Chat/Required gets a fresh grant on
+`historyMcpUrl` even for an empty conversation. The inventory includes
+`chat_files_list`, `chat_files_read`, `chat_files_write` and `chat_image_generate`.
+Chat uses the selected turn client for a separate, accounted text-only drawing
+request. The Core image generator renders static SVG to PNG with Sharp without
+granting shell access or enabling Image Studio in a minimal deployment.
+The model sees conversation-scoped paths. Assistant messages persist Storage
+references and metadata, including generated origin, without file bytes.
 Core rebuilds history and sends `sessionId: null`, `toolOnly: true` and
 `executionDisabled: true`. Small text uploads can also appear inline. Other
 stored files are described by metadata and opened on demand. The tool returns
