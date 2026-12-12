@@ -46,8 +46,8 @@
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-12 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-12 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-09 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 0eebfe771 Pin release train 3da53d72-e28d-4669-a0f5-53fbf962e91b … |
-| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 19 коммит(ов) в areas после проверенного SHA: ac60bef71 chore(ui): pin Core UI 1.5.80 … |
+| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: b678e71a1 feat(minimal): dev stand can use an external storage service |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-09 | ⚠ 20 коммит(ов) в areas после проверенного SHA: b678e71a1 feat(minimal): dev stand can use an external storage service … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-09 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 0eebfe771 Pin release train 3da53d72-e28d-4669-a0f5-53fbf962e91b … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-12 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
