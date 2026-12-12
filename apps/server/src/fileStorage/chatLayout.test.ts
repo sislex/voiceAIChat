@@ -162,3 +162,18 @@ it('reports unsupported folder grants and preserves the old ACL and data', async
   expect(Buffer.from((await layout.service.readFile('reader', old.id, '2026-12-12/a.txt')).bytes).toString()).toBe('shared')
   expect(await raw.listSpaces('owner')).toHaveLength(2)
 })
+
+it('lets the chat file reader list and read an attachment stored in the conversation folder', async () => {
+  const { listChatFiles, readChatFile } = await import('./chatRead.js')
+  await write('a')
+  await write('b', 'other.txt')
+  const ports = { db: { chat: { getConversation: async (user: string, id: string) => user === 'owner' && conversations.has(id) ? { id, tenantId: null } : null } }, storage: layout.service } as unknown as Parameters<typeof listChatFiles>[0]
+  const context = { userId: 'owner', conversationId: 'a' }
+  const files = await listChatFiles(ports, context)
+  expect(files.map(f => f.name)).toEqual(['note.txt'])
+  const result = await readChatFile(ports, context, files[0].path)
+  expect(JSON.parse(result.content[0].text as string)).toMatchObject({ text: 'a' })
+  // A conversation without files has no folder yet.
+  conversations.set('c', { title: 'Пусто' })
+  expect(await listChatFiles(ports, { userId: 'owner', conversationId: 'c' })).toEqual([])
+})

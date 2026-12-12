@@ -17,6 +17,8 @@ export type LayoutReport = { userId: string; dryRun: boolean; spaces: Array<{ sp
 const empty = (): State => ({ version: 1, nonce: '', folders: {}, aliases: {}, transfers: {} })
 const key = (space: string, path: string) => JSON.stringify([space, path])
 const virtualId = (id: string) => 'conversation:' + encodeURIComponent(id)
+/** Id under which the layout service exposes the folder of one conversation as a space. */
+export const conversationSpaceId = virtualId
 const virtualConversation = (id: string) => id.startsWith('conversation:') ? decodeURIComponent(id.slice(13)) : null
 const missing = (e: unknown) => e instanceof StorageServiceError && e.code === 'not_found'
 const layouts = new WeakMap<FileStorageService, ChatLayout>()
