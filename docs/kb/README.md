@@ -37,13 +37,13 @@
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-13 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-03 | ✓ |
-| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-12 | ✓ |
+| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-13 | ✓ |
 | [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-13 | ✓ |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ✓ |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-13 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-12 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-13 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-13 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1743. Последние:
+Всего записей: 1744. Последние:
 
+- [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md) — chat-generated-attachments-kb
 - [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
 - [2026-12-12-mac-tool-conversation-file-layout-kb.md](log/2026-12-12-mac-tool-conversation-file-layout-kb.md) — tool-conversation-file-layout-kb
 - [2026-12-12-mac-sisl-927-storage-review.md](log/2026-12-12-mac-sisl-927-storage-review.md) — sisl-927-storage-review
@@ -76,7 +77,6 @@
 - [2026-12-12-mac-minimal-external-storage.md](log/2026-12-12-mac-minimal-external-storage.md) — minimal-external-storage
 - [2026-12-12-mac-codex-kb-gate-repair.md](log/2026-12-12-mac-codex-kb-gate-repair.md) — codex-kb-gate-repair
 - [2026-12-12-mac-codex-catalog-prices.md](log/2026-12-12-mac-codex-catalog-prices.md) — codex-catalog-prices
-- [2026-12-12-mac-codex-catalog-20261212.md](log/2026-12-12-mac-codex-catalog-20261212.md) — codex-catalog-20261212
 
 ## Исторические планы
 

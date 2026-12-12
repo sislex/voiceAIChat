@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 5942d61d3
+updated: 2026-12-13
+checked: df47ccc18
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -228,7 +228,13 @@ attachments from earlier messages, and tells the model to list/read them and to
 open an image before describing it.
 
 Every file call rechecks the conversation owner and Storage ACLs, and rejects other
-spaces, conversations and noncanonical paths. `fileStorage/chatRead.ts` bounds
+spaces, conversations and noncanonical paths. `chat_files_read` does not trust or
+reconstruct a path through `ChatLayout`: `fileStorage/chatRead.ts` parses the
+`storage:<space>/<path>` reference, normalizes the relative path, then verifies that
+the Storage space is owned by the caller, has kind `chat`, and refers to the current
+conversation. Listing similarly walks only `ownedChatSpaces`; `ChatLayout` remains
+the write-side folder allocator and filename reserver.
+`fileStorage/chatRead.ts` bounds
 text reads to 64 KiB, image sources to 32 MiB, outputs to 1 MiB per image, and each
 turn to 20 reads / 8 MiB. Images are resized. PDF and office reads call the
 `FileStorageService.readThumbnail` port, whose signature accepts a thumbnail size

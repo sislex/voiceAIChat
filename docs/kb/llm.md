@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 5942d61d3
+updated: 2026-12-13
+checked: df47ccc18
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -409,7 +409,13 @@ granting shell access or enabling Image Studio in a minimal deployment.
 The model sees conversation-scoped paths. Assistant messages persist Storage
 references and metadata, including generated origin, without file bytes.
 Core rebuilds history and sends `sessionId: null`, `toolOnly: true` and
-`executionDisabled: true`. Small text uploads can also appear inline. Other
+`executionDisabled: true`. Both CLI adapters attach the `history` MCP server from
+`historyMcpUrl`; Claude explicitly auto-approves the four conversation-file tools
+(including `chat_files_write` and `chat_image_generate`), while Codex applies its
+approval policy to the MCP server rather than maintaining a parallel tool-name
+list. Core's per-turn grant remains the authority that decides which history tools
+are actually advertised.
+Small text uploads can also appear inline. Other
 stored files are described by metadata and opened on demand. The tool returns
 UTF-8 ranges or an MCP image block from a Storage preview. Document previews
 cover only the first page. See [limits and authorization](server-internals.md#core-file-storage).
