@@ -1,7 +1,7 @@
 ---
 title: Структурированное ручное QA
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-12
+checked: 491d226c3
 areas:
   - packages/shared/src/qa.ts
   - packages/shared/src/projects.ts

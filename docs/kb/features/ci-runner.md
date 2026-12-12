@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-12
+checked: 491d226c3
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -77,6 +77,14 @@ rows, the pinned Kanban Compose image, and the additive widget-confirmation
 expiry message/type registry. These do not change Core CI stage selection.
 The shared protocol sends optional `expiresAt` on confirmation requests and
 `widget.action.expired` on timeout; a timeout is not user rejection.
+
+## Shared Codex catalog
+
+`ciModelKnown` in `packages/shared/src/ci.ts` uses `CODEX_MODELS`; it now
+recognizes GPT-6.2 Sol/Astra and GPT-6.1 Terra and rejects GPT-5.5. The shared
+price estimator includes GPT-6.3 Astra without adding it to that catalog.
+This changes the Core contract only; execution hooks and owner UI artifact
+publication remain in their separate repositories. See [model catalog](../llm.md).
 
 ## Current Core boundary
 

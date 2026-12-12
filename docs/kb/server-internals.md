@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-11
-checked: 7ddef3133
+updated: 2026-12-12
+checked: 491d226c3
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,16 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## Codex catalog and startup compatibility
+
+`chatModelPolicy.ts` skips unavailable model IDs in `VC_CHAT_MODELS` with a
+warning, while malformed entries still fail startup. An explicitly empty result
+stays closed. Before dispatch, `deploymentModel` / shared `clampModel` select an
+allowed catalog model for stale account or conversation preferences. The default
+is `gpt-6.2-sol`. Database startup seeds new prices on both SQL backends and
+runs the guarded `codex_standard_prices_20261212` migration; see
+[price persistence](data-auth.md) and [the model catalog](llm.md).
 
 ## HTTP-маршруты
 

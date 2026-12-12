@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-12
+checked: 491d226c3
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -60,6 +60,15 @@ Rendering and retry controls remain owned by Core UI; this change publishes no U
 The contracts packager in `scripts/core-contracts-release.mjs` accepts the
 reviewed Identity 1.6.3 lock while retaining its `>=1.4.2 <1.7.0` peer range.
 This updates the packaging compatibility baseline, not a renderer artifact.
+
+## Codex catalog consumer contract
+
+The shared catalog defaults to `gpt-6.2-sol`; `gpt-5.5` is removed and
+`gpt-6.3-astra` is priced but not selectable. Core resolves stale account and
+conversation selections to the first allowed catalog model before dispatch.
+The renderer consumes the separately published Shared artifact; this Core
+change does not build or pin that artifact in Core UI.
+See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
 
 ## Current Core consumer contracts
 

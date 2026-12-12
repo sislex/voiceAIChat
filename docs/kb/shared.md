@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-11
-checked: 7ddef3133
+updated: 2026-12-12
+checked: 491d226c3
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -456,7 +456,13 @@ selected/required/invalid у описания элемента и узла a11y.
 
 `Settings` описывает пользовательские настройки голоса, микрофона, Whisper, TTS, hands-free/VAD, поведения интерфейса и TTL временных managed-генераций. `generatedFilesTtlDays` задаётся целым числом 1–3650, а `DEFAULT_SETTINGS` устанавливает 30 дней; сервер валидирует и сохраняет значение на пользователя, UI использует тот же общий контракт.
 
-Роль пользователя ограничивает доступные LLM. `isModelAllowed` проверяет выбор, `clampModelForRole` приводит сохранённую или запрошенную модель к разрешённой. Проверять нужно и UI, и сервер: скрытая кнопка не является границей безопасности.
+Model access uses the personal deny-list in `llmAccess.ts`, not the user's role.
+`allowedModels` filters the shared catalog; `clampModel` accepts only an allowed
+catalog entry and replaces a stale saved selection with the first allowed model,
+or returns null when none remain. `CODEX_MODELS` starts with `gpt-6.2-sol` and
+excludes `gpt-5.5` and `gpt-6.3-astra`. See [the catalog and fallback rules](llm.md#модель-вызывается-как-cli-а-не-по-api).
+`contextUsage.ts` assigns 500,000 tokens to GPT-6.2 Sol, GPT-6.1 Terra and
+GPT-6.1 Sol, and 272,000 to the other GPT-6/GPT-5.6 models.
 
 ## REST и WebSocket
 
@@ -507,7 +513,7 @@ Opus и fable сверены с `total_cost_usd`, который CLI назва�
 один `cache_creation_input_tokens` без разбивки `ephemeral_5m`/`ephemeral_1h`, —
 а пятиминутный тариф с фактом не сходится. Строки sonnet и haiku остаются непроверенными по фактической цене CLI. Для
 OpenAI/Codex `pricing.ts` теперь содержит отдельные официальные записи по точному
-modelId (`gpt-6-astra`, модели `gpt-5.6` и прежние каталоговые id), а не семейный
+modelId (including GPT-6.3 Astra, GPT-6.2 Astra/Sol, GPT-6.1 Terra and legacy IDs), а не семейный
 regex: неизвестная или пустая модель остаётся unpriced. Без явных метаданных
 выбирается Standard/short context; Standard/long применяется только при
 `usage.contextTier = 'long'`, а неизвестный специальный режим не подменяется

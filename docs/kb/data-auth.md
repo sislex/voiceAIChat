@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-11
-checked: 2a30a63d4
+updated: 2026-12-12
+checked: 491d226c3
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1262,7 +1262,16 @@ SQL-комментариях внутри него **нельзя обратны
 
 Sources: [pricing](https://developers.openai.com/api/docs/pricing), [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol), [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna).
 
-**Начальные тарифы OpenAI на 08.09.2026.** Точные Standard/short-context ставки и официальный URL хранятся в seed-блоке `apps/server/src/db/schema.ts`; для `gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` это соответственно `10/1/12.5/50`, `4/0.4/5/20`, `2/0.2/2.5/12`, `0.2/0.02/0.25/1.2` USD за 1M токенов в порядке input/cached input/cache write/output. `INSERT OR IGNORE` делает повторное применение схемы идемпотентным: ручная цена не перезаписывается, а удалённая seed-строка восстанавливается. Контракт новой базы закреплён сценариями `TC-INT-1` и `TC-INT-2` в `apps/server/src/db/database.test.ts`.
+**OpenAI Standard seeds, 2026-12-12.** `db/schema.ts` stores exact short-context
+rates in input/cached input/cache write/output order: GPT-6.3 Astra and GPT-6.2
+Astra `8/0.4/10/40`, GPT-6.2 Sol `2/0.1/2.5/10`, GPT-6.1 Terra `1/0.05/1.25/5`,
+and GPT-5.6 Sol `5/0.5/6.25/30` USD per 1M tokens. Long rates are in `tiers_json`.
+PostgreSQL derives the same seed through `schemaPg.ts`. `INSERT OR IGNORE` adds
+missing rows without overwriting existing prices. The startup migration
+`codex_standard_prices_20261212` changes GPT-5.6 Sol only when all old rates,
+tiers, source URL and timestamps match the original seed. Administrator overrides
+survive both migration and subsequent restarts. `db/database.test.ts` verifies
+new seeds, old-database upgrades, base/tier/timestamp overrides and reopening.
 
 | `kb_usage_queries` | обращение к базе знаний: `seq` (монотонный курсор внутри разговора — по нему клиент отсекает устаревшие кадры `kb.usage`), `source` (`auto`/`tool_*`), `status`, `chars`/`est_tokens`, `prompt_chars`, `project_id` — СНИМОК проекта на момент обращения, `ci_run_id`/`ci_step_id` — ран и шаг CI-раннера, если обращение случилось в его ходе (NULL — обычный чат); каскад по разговору |
 | `kb_usage_sections` | разделы одного обращения (`document_id`+`anchor`, символы и оценка токенов), каскад по обращению |
