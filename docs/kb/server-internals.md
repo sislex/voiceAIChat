@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: ef6193e45
+checked: 6e17f208d
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -244,6 +244,25 @@ unavailable-content prompt. The external runner must implement visual inputs in
 text-only mode before advertising this capability; its code is not changed here.
 Tool reads remain in the ordinary model run and its usage/accounting pipeline.
 
+`fileStorage/chatLayout.ts` places every conversation under a stable per-tool `chat`
+space (`tool:chat`, `tool:make`, `tool:console`, or the writing application ID).
+The persisted compare-and-swap layout journal maps conversation IDs to sanitized,
+collision-suffixed folders, reserves duplicate filenames, and records aliases and
+in-progress transfers. Renames move the folder while aliases keep saved file and
+thumbnail URLs readable; deleting a conversation removes only its folder. The
+single `write` entry point records whether a file is `attached` or `generated`, so
+Storage labels can later be added there without splitting the write paths.
+
+Migration runs one owner at a time, removes the legacy date component, reserves
+collision suffixes, verifies a copied file before deleting its source, and resumes
+from the persisted transfer journal after failure. `report` mode performs no
+mutation. In remote OAuth mode, Storage token exchange needs the context of an
+authenticated request by that owner, so Core queues the owner's migration on their
+first such request after startup; other storage modes iterate users during startup.
+Legacy conversation spaces with Storage shares cannot be represented as folder ACLs:
+Core leaves those spaces intact, reports their share IDs with status
+`shared-space-retained`, and the conversation panel exposes them separately through
+`legacySpaces` under their original ACLs.
 
 `authenticateRaw` admits Make owner MCP authority on `/api/storage/*` before
 session authentication. It verifies the service credential, MCP signature,

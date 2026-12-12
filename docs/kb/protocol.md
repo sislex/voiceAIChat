@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 6834ef5ac
+checked: 6e17f208d
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -260,7 +260,10 @@ spaces with localized titles. For Storage-backed conversations,
 `{backend:"storage", conversationId, spaceId, prefix, space, entries}`.
 Entries are restricted to that conversation's prefix. If files remain in legacy
 spaces, optional `legacySpaces` contains their separate space and entry lists,
-using the original ACLs. An empty conversation returns null until first use.
+using the original ACLs. This includes old conversation spaces with shares: Storage
+has space ACLs but no folder ACLs, so migration retains those spaces, records their
+share IDs in the migration report, and never widens the grant to the shared tool
+space. An empty conversation returns null until first use.
 The machine-backed
 response remains `ChatStorageView | null`.
 

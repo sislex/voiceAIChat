@@ -65,8 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1739. Последние:
+Всего записей: 1742. Последние:
 
+- [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
+- [2026-12-12-mac-tool-conversation-file-layout-kb.md](log/2026-12-12-mac-tool-conversation-file-layout-kb.md) — tool-conversation-file-layout-kb
+- [2026-12-12-mac-sisl-927-storage-review.md](log/2026-12-12-mac-sisl-927-storage-review.md) — sisl-927-storage-review
 - [2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md](log/2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md) — release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e
 - [2026-12-12-mac-project-preview-npm-diagnostics-kb.md](log/2026-12-12-mac-project-preview-npm-diagnostics-kb.md) — project-preview-npm-diagnostics-kb
 - [2026-12-12-mac-preview-install-diagnostics.md](log/2026-12-12-mac-preview-install-diagnostics.md) — preview-install-diagnostics
@@ -74,9 +77,6 @@
 - [2026-12-12-mac-codex-kb-gate-repair.md](log/2026-12-12-mac-codex-kb-gate-repair.md) — codex-kb-gate-repair
 - [2026-12-12-mac-codex-catalog-prices.md](log/2026-12-12-mac-codex-catalog-prices.md) — codex-catalog-prices
 - [2026-12-12-mac-codex-catalog-20261212.md](log/2026-12-12-mac-codex-catalog-20261212.md) — codex-catalog-20261212
-- [2026-12-12-mac-chat-storage-kb-review.md](log/2026-12-12-mac-chat-storage-kb-review.md) — chat-storage-kb-review
-- [2026-12-12-mac-chat-storage-files-only-kb.md](log/2026-12-12-mac-chat-storage-files-only-kb.md) — chat-storage-files-only-kb
-- [2026-12-12-mac-chat-storage-attachments.md](log/2026-12-12-mac-chat-storage-attachments.md) — chat-storage-attachments
 
 ## Исторические планы
 
