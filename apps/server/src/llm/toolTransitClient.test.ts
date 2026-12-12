@@ -33,6 +33,20 @@ function harness(heartbeatMs = 1000) {
 
 afterEach(() => { vi.useRealTimers() })
 
+it('relays the Chat file-only endpoint without adding provider tools', () => {
+  const { client, sockets } = harness()
+  client.start()
+  sockets[0]!.ready('files')
+  const prepared = client.prepare({ prompt: 'Read the image', model: 'm', sessionId: null,
+    toolOnly: true, executionDisabled: true, historyMcpUrl: 'http://app/mcp/history?turn=secret' })
+  expect(prepared?.req.historyMcpUrl).toMatch(/^transit:/)
+  expect(prepared?.req).toMatchObject({ toolOnly: true, executionDisabled: true, transit: { id: 'files' } })
+  expect(prepared?.req.remote).toBeUndefined()
+  expect(prepared?.req.kbMcpUrl).toBeUndefined()
+  prepared?.release()
+  client.stop()
+})
+
 it('keeps a connection that answers the liveness probe', async () => {
   vi.useFakeTimers()
   const { client, sockets } = harness()

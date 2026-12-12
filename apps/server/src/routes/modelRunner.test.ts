@@ -70,8 +70,9 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
     if (!reply.raw.destroyed) reply.raw.end(providerChunks[1])
   })
   })
+  let inputImages: string[] | undefined
   let onRun: ((body: LlmRunBody) => Promise<void>) | undefined
-  runner.get('/v1/health', async () => ({ ok: true, accountingVersion: 1, capabilities: { systemPrompt: true, providerProxy: providerCapability }, application: { version: '0.3.8' },
+  runner.get('/v1/health', async () => ({ ok: true, accountingVersion: 1, capabilities: { systemPrompt: true, providerProxy: providerCapability, inputImages }, application: { version: '0.3.8' },
     bins: { codex: { present: true, version: null }, claude: { present: true, version: null } }, login: {}, runs: 0 }))
   runner.get<{ Params: { id: string } }>('/v1/execution-receipts/:id', async (req, reply) =>
     receipts.get(req.params.id) ?? reply.code(404).send({ error: 'not_found' }))
@@ -120,6 +121,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   token = created.json().token
   headers.authorization = 'Bearer ' + token
   return { app, url, headers, token, payload, db, ledger, bodies, providerBodies, providerChunks, providerRaw,
+    inputImages(value: string[]) { inputImages = value },
     noProvider() { providerCapability = false },
     providerCapability(value: unknown) { providerCapability = value },
     get providerClosed() { return providerClosed },
@@ -130,6 +132,26 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
 }
 
 const providerPath = '/api/model-runner/v1/provider/anthropic/v1/messages'
+it('forwards only bounded visual inputs when the executor advertises support', async () => {
+  const f = await fixture()
+  f.inputImages(['codex'])
+  const health = await f.app.inject({ url: '/api/model-runner/v1/health', headers: f.headers })
+  expect(health.json().capabilities.inputImages).toEqual(['codex'])
+  const sharp = (await import('sharp')).default
+  const jpeg = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } }).jpeg().toBuffer()
+  const response = await f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run', headers: f.headers,
+    payload: { ...f.payload, attachments: [{ serverPath: '/private/file', runnerName: '../file.jpg', dataBase64: jpeg.toString('base64') }] } })
+  expect(response.statusCode).toBe(200)
+  expect(f.bodies[0]).toMatchObject({ textOnly: true, executionDisabled: true, attachments: [
+    { serverPath: 'input-0.jpg', runnerName: 'input-0.jpg', dataBase64: jpeg.toString('base64') }
+  ] })
+  f.inputImages([])
+  const denied = await f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run', headers: f.headers,
+    payload: { ...f.payload, attachments: [{ dataBase64: jpeg.toString('base64') }] } })
+  expect(denied.statusCode).toBe(400)
+  expect(denied.json().error).toBe('input_images_unsupported')
+})
+
 it('streams provider bytes before completion and bills token usage including cache', async () => {
   const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true' })
   const release = f.hold()

@@ -1337,7 +1337,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     },
     deployTrigger
   })
-  registerHistoryMcp(app, { db, secret: mcpSecret })
+  registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage })
   // Действия веб-превью (mcp__browser__*): relay «сервер → клиенты пользователя»,
   // сессии WS подписываются на подключении; сам MCP собирает модуль ридера ниже.
   const previewRelay = opts.previewRelay ?? new PreviewActionRelay()
@@ -1960,10 +1960,20 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     kbToolEnabled: opts.config.kbToolEnabled,
     kbTool: kbToolBroker,
     historyTool: historyTurnBroker,
-    resolveUpload: async (id, userId) => {
+    chatFileStorage: fileStorage ?? undefined,
+    resolveUpload: async (id, userId, options) => {
       const upload = uploads.get(id)
       if (!upload || upload.ownerId && upload.ownerId !== userId) return null
       if (upload.storage && fileStorage && upload.ownerId) {
+        if (options) {
+          const space = await fileStorage.getSpace(userId, upload.storage.spaceId)
+          if (space.ownerId !== userId || space.kind !== 'chat' || space.ref !== options.conversationId) return null
+          if (options.storageTools) {
+            const entry = await fileStorage.statFile(userId, space.id, upload.storage.path)
+            if (entry.size > 64 * 1024 || !/^(text\/|application\/(json|xml|javascript))/.test(entry.mimeType))
+              return { serverPath: upload.path, runnerName: upload.name, dataBase64: '', preserveServerPath: true }
+          }
+        }
         const file = await fileStorage.readFile(upload.ownerId, upload.storage.spaceId, upload.storage.path)
         return { serverPath: upload.path, runnerName: upload.name, dataBase64: Buffer.from(file.bytes).toString('base64'), preserveServerPath: true }
       }

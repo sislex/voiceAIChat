@@ -198,6 +198,18 @@ export class RemoteLlmClient implements LlmClient {
         ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
   }
+  async supportsInputImages(userId: string): Promise<boolean> {
+    try {
+      const response = await (this.opts.fetchImpl ?? fetch)(runnerBase(this.opts.baseUrl) + '/v1/health?userId=' + encodeURIComponent(userId), {
+        headers: this.opts.token ? { authorization: 'Bearer ' + this.opts.token } : {},
+        signal: AbortSignal.timeout(3000)
+      })
+      if (!response.ok) return false
+      const health = await response.json() as import('@voicechat/shared').LlmRunnerHealth
+      return health.capabilities?.inputImages?.includes(this.opts.kind) === true
+    } catch { return false }
+  }
+
   async health(userId: string): Promise<import('@voicechat/shared').LlmRunnerHealth> {
     const response = await this.accountingFetch('/v1/health?userId=' + encodeURIComponent(userId))
     if (!response.ok) throw Error('runner_unavailable')

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: e305fe1b
+checked: 532be7a81
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -213,6 +213,29 @@ return 503. Validation and authorization coverage lives in `rest.auth.test.ts`.
 See [metadata and quotas](data-auth.md#file-storage-metadata-and-quotas).
 
 ## Core file storage
+
+Chat/Required and text-only turns with files in their owned chat space can expose
+only `chat_files_list` and `chat_files_read` through the existing history MCP
+transport slot. `HistoryTurnEntry.filesOnly` replaces the history tool inventory;
+the turn token is revoked on completion. Every file call rechecks the conversation
+owner and Storage ACLs, and rejects other spaces, conversations and noncanonical
+paths. `fileStorage/chatRead.ts` bounds text reads to 64 KiB, image sources to
+32 MiB, outputs to 1 MiB per image, and each turn to 20 reads / 8 MiB.
+Images are resized; PDF/office reads use Storage's thumbnail endpoint and explicitly
+identify the preview as first-page only. The current Storage port has no page
+selector. Unsupported previews and missing files remain different errors.
+Small text uploads remain inline; other storage uploads are resolved as metadata
+when tools are available rather than loaded into the executor request.
+
+The model API transit uses this deployment's endpoint, never provider tools.
+Without transit, image attachments are sent as bounded JPEG visual inputs only
+when executor health explicitly announces `capabilities.inputImages` containing
+the provider kind. Core forwards this capability and validates at most four
+JPEG attachments on the model API route. Older executors keep the honest
+unavailable-content prompt. The external runner must implement visual inputs in
+text-only mode before advertising this capability; its code is not changed here.
+Tool reads remain in the ordinary model run and its usage/accounting pipeline.
+
 
 `authenticateRaw` admits Make owner MCP authority on `/api/storage/*` before
 session authentication. It verifies the service credential, MCP signature,
@@ -772,8 +795,10 @@ projection's `serviceData` marker and reduced request never replace stored diagn
 `conversations.assistant_mode` defaults to `workspace`, including migrated rows.
 The Shared modes are `chat`, `workspace`, `make` and `console`. Both the context snapshot
 and `turns.ts` use `isWorkspaceAssistantMode`: Chat excludes workspace context,
-KB, skills, machine execution and MCP tools and sends `textOnly: true` to the
-runner. Workspace and Make retain extended context with the existing authority
+KB, skills, machine execution and workspace MCP tools. Normally it sends
+`textOnly: true`; owned storage attachments instead use `toolOnly: true` with
+only the conversation file reader (including Required). This exception does not
+enable the history search tools or workspace context. Workspace and Make retain extended context with the existing authority
 checks. The built-in `mode:required` configuration uses Chat plus the
 `required-only` disabled-context marker, while its editable base set lives in
 `Settings.requiredContextItems`. Workspace, Chat and user presets inherit that

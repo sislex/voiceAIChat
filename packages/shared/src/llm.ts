@@ -94,7 +94,7 @@ export interface LlmRequest {
    * хода. Передаётся и БЕЗ `remote`: БЗ read-only и от машины не зависит.
    */
   kbMcpUrl?: string
-  /** Conversation-scoped, read-only search over published chat history. */
+  /** Conversation-scoped read-only MCP. The turn grant selects history search or attachment list/read only. */
   historyMcpUrl?: string
   /**
    * Режим БЗ разговора для системного хинта: 'manual' — авто-контекста нет,
@@ -193,6 +193,8 @@ export interface ModelApiRunStatus {
 
 /** Клиент к LLM. Потоковый: результаты приходят через handlers. */
 export interface LlmClient {
+  /** Explicit executor support for image attachments as visual inputs even in textOnly mode. */
+  supportsInputImages?(userId: string): Promise<boolean>
   send(req: LlmRequest, handlers: LlmStreamHandlers): LlmHandle
 }
 
@@ -266,8 +268,8 @@ export interface LlmRunnerBinStatus {
 
 /** Ответ `GET /v1/health` исполнителя. */
 export interface LlmRunnerHealth {
-  /** `toolTransit`: the model API relays tool calls back to the application (modelToolTransit.ts). */
-  capabilities?: { systemPrompt?: boolean; toolTransit?: boolean }
+  /** toolTransit relays application MCP calls; inputImages names providers accepting attachments as visual inputs even with textOnly. */
+  capabilities?: { systemPrompt?: boolean; toolTransit?: boolean; inputImages?: LlmRunKind[] }
   ok: boolean
   bins: Record<LlmRunKind, LlmRunnerBinStatus>
   /** Статус входа обоих CLI в общем профиле исполнителя. */

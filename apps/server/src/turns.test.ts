@@ -1706,6 +1706,71 @@ describe('turns: conversation history MCP', () => {
 })
 
 describe('turns: режим Chat', () => {
+  it.each([true, false])('uses visual fallback only with executor support=%s', async supported => {
+    const db = await freshDb()
+    const conv = await db.chat.createConversation(U, 'Fallback')
+    await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+    const rec = recorder()
+    const sharp = (await import('sharp')).default
+    const bytes = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'red' } }).png().toBuffer()
+    const turns = createTurnManager({
+      db, claude: { ...rec.client, supportsInputImages: async () => supported },
+      chatTextOnly: true, chatModelApi: true, modelApiTools: () => false,
+      chatFileStorage: {} as never,
+      resolveUpload: () => ({ serverPath: 'storage:s/image.png', runnerName: 'image.png', dataBase64: bytes.toString('base64') })
+    })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Что на картинке?' }], attachments: ['upload'] })
+    await turns.idle()
+    expect(rec.last()?.textOnly).toBe(true)
+    expect(rec.last()?.historyMcpUrl).toBeUndefined()
+    if (supported) {
+      expect(rec.last()?.attachments).toHaveLength(1)
+      expect(rec.last()?.prompt).toContain('визуальные входы')
+      expect(rec.last()?.prompt).not.toContain('модель изображений не получает')
+    } else {
+      expect(rec.last()?.attachments).toBeUndefined()
+      expect(rec.last()?.prompt).toContain('модель изображений не получает')
+    }
+    await db.close()
+  })
+
+  it.each(['claude', 'codex'].flatMap(provider => [false, true].flatMap(chatTextOnly => [false, true].map(chatModelApi => ({ provider, chatTextOnly, chatModelApi })))))('gives $provider only conversation file tools (textOnly=$chatTextOnly, modelApi=$chatModelApi)', async ({ provider, chatTextOnly, chatModelApi }) => {
+    const db = await freshDb()
+    const conv = await db.chat.createConversation(U, 'Files')
+    await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+    await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: provider as 'claude' | 'codex' })
+    await db.chat.replaceConversationDisabledContext(U, conv.id, chatTextOnly ? ['required-only'] : ['mcp-history'])
+    const rec = recorder()
+    const tool = { register: vi.fn(), unregister: vi.fn() }
+    const storage = {
+      listSpaces: async () => [{ id: 'space', kind: 'chat', ownerId: U, ref: conv.id }],
+      listEntries: async () => ({ entries: [{ path: 'image.png', size: 123, mimeType: 'image/png' }] })
+    } as unknown as import('../../../packages/file-storage/src/service.js').FileStorageService
+    const turns = createTurnManager({
+      db, claude: rec.client, codex: rec.client, chatTextOnly, chatModelApi, modelApiTools: () => true,
+      chatFileStorage: storage, historyTool: tool, historyMcpBaseUrl: 'http://local/mcp/history?k=secret',
+      resolveUpload: () => ({ serverPath: 'storage:space/image.png', runnerName: 'image.png', dataBase64: '' })
+    })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Что на картинке?' }], attachments: ['upload'] })
+    await turns.idle()
+    expect(rec.last()).toMatchObject({ toolOnly: true, executionDisabled: true, sessionId: null })
+    expect(rec.last()?.textOnly).toBeUndefined()
+    expect(rec.last()?.remote).toBeUndefined()
+    expect(rec.last()?.kbMcpUrl).toBeUndefined()
+    expect(rec.last()?.makeMcpUrl).toBeUndefined()
+    expect(rec.last()?.previewMcpUrl).toBeUndefined()
+    expect(rec.last()?.attachments).toBeUndefined()
+    expect(rec.last()?.disallowedTools ?? []).not.toContain('mcp__history__*')
+    expect(rec.last()?.historyMcpUrl).toContain('/mcp/history')
+    expect(rec.last()?.prompt).toContain('storage:space/image.png')
+    expect(rec.last()?.prompt).toContain('mcp__history__chat_files_read')
+    expect(rec.last()?.prompt).not.toContain('модель изображений не получает')
+    expect(rec.last()?.systemPrompt).not.toContain(TOOL_FREE_TURN_HINT)
+    expect(tool.register).toHaveBeenCalledWith(expect.any(String), { userId: U, conversationId: conv.id, filesOnly: true })
+    expect(tool.unregister).toHaveBeenCalled()
+    await db.close()
+  })
+
   it('оставляет только диалог и инструкции без MCP, навыков и машины', async () => {
     const db = await freshDb()
     const conversation = await db.chat.createConversation(U, 'Chat mode')
