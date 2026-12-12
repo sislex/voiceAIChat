@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-12
+checked: 6834ef5ac
 title: Клиенты и упаковка: web, desktop и agent-tray
 areas:
   - apps/server/src/github/routes.ts
@@ -77,7 +77,9 @@ The portable launcher passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
 when both model API settings are present. The warning rendering belongs to the
 Core UI owner; this does not upgrade the pinned browser artifact. The stand Core
 uses upstream billing. The portable launcher's `VC_CHAT_TEXT_ONLY=true` disables
-workspace model tools; a consumer with text-only disabled and an available tool
+workspace model tools. The stand can relay [conversation file reads](llm.md#storage-backed-chat-attachments)
+through an authorized transit even with this flag enabled.
+A consumer with text-only disabled and an available tool
 transit can retain its own workspace tools. See
 [consumer mode](llm.md#local-stand-consumer-mode).
 

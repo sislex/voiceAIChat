@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: 6834ef5ac
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -203,6 +203,12 @@ reset the engine session and return the active history. See
 [the client protocol](protocol.md).
 
 ## Model API stand billing
+
+The conversation file reader checks the user-owned conversation on each call,
+then runs Storage operations in its tenant context. Only an owned chat space
+referencing that conversation qualifies, even if the user can read another space
+through a share. The file grant ends with the turn. Model usage for these calls
+stays on the same billed run.
 
 `VC_CHAT_MODEL_API=true` makes the consuming stand skip local ChatAccounting
 initialization, including its local accounting store and reconciliation timer.

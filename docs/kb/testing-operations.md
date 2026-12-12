@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 10a820c0
+updated: 2026-12-12
+checked: 6834ef5ac
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -154,6 +154,13 @@ quality or a live production-token smoke test.
 
 ## Minimal stand regression checks
 
+The external Storage fixture in `scripts/public-build.test.mjs` checks URL normalization,
+node descriptors, required token settings and an empty application token.
+`npm run test:minimal-stop` exercises the separate dev listener recovery command.
+`scripts/system-gate.test.mjs` covers Chromium preparation before owner tests and
+the shared absolute browser cache. Nested gate markers remain diagnostic in
+`scripts/tooling-tests.test.mjs`.
+
 `node --test scripts/minimal.test.mjs scripts/public-build.test.mjs` covers saved API
 credentials, project `.env` selection, missing-token refusal, occupied IPv4/IPv6 ports,
 foreground PID registration and stopping a supervisor with child and grandchild processes.
@@ -187,7 +194,11 @@ that installed-client case is skipped. See
 mandatory URL/token pairing, catalog doctor errors (including 401/402), and
 status warning/credential forwarding without a network probe. The runner client
 health test preserves the API base path and bearer token. `turns.test.ts` checks
-that explicit workspace mode cannot enable MCP in model API mode.
+that workspace tools require authorized transit on a model API stand.
+The Chat/Required cases cover the separate file-only grant, including text-only
+deployments, and verify that visual fallback requires executor support.
+`fileStorage/chatRead.test.ts` covers ownership, limits, UTF-8 ranges and previews.
+`mcp/historyMcp.test.ts` checks the tool inventory and grant revocation.
 
 `npm run test:files -- apps/server/src/routes/modelRunner.test.ts` includes a
 two-Core WebSocket test with a local Billing transport that must never be called,

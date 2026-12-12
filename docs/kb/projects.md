@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
 updated: 2026-12-12
-checked: 491d226c3
+checked: 6834ef5ac
 
 areas:
   - apps/server/src/github
@@ -64,8 +64,9 @@ machine access is insufficient (`machine_forbidden`).
 
 Queue restoration includes every conversation with queued or failed turns through
 `ChatRepo.listTurnQueueConversationIds`, including Kanban and Make scopes.
-Prompt separation is confined to tool-free turns; project/task context and Kanban
-tool authority remain governed by effective workspace mode.
+Chat also separates instructions from conversation text when a file-only grant
+is active. The grant keeps workspace mode off, so neither project/task context
+nor Kanban tools accompany these file reads.
 
 A model API consumer disables workspace context assembly in `turns.ts` when
 transit is unavailable or `chatTextOnly` is enabled, including project/task context

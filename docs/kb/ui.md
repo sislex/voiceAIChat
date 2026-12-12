@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: aa63dbb3b
+checked: 6834ef5ac
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -38,8 +38,9 @@ Core project. This Core change publishes no UI archive.
 `dev-stand-local.mjs` passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
 for the portable model API configuration. The owner renders the warning about
 disabled Make/KB/Kanban MCP and spending from the token owner's balance.
-Core enforces tool suppression when model API transit is unavailable or
-`chatTextOnly` is enabled. With available transit and text-only disabled, the
+Core suppresses workspace tools when model API transit is unavailable or
+`chatTextOnly` is enabled. A live transit can still expose [read-only Chat
+attachments](llm.md#storage-backed-chat-attachments). With available transit and text-only disabled, the
 consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
 
 ## Speech availability consumer contract

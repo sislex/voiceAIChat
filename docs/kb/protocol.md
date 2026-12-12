@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: 6834ef5ac
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -191,6 +191,15 @@ The provider's configured runner address may use HTTP or HTTPS, including
 private-network HTTP; this does not expand the public operation allowlist.
 
 ## Model runner API
+
+GET `health` includes `capabilities.inputImages` for providers whose selected
+executor advertises that provider kind. Without transit, POST `run` accepts
+up to four JPEG attachments for a supporting executor. Core checks the base64
+alphabet, JPEG prefix and 175,000-character limit per item, assigns its own
+`input-N.jpg` names and keeps execution disabled. Invalid payloads return
+400 `invalid_images`. Missing executor support returns 400 `input_images_unsupported`.
+The [conversation file tools](llm.md#storage-backed-chat-attachments) use the
+existing application transit when available.
 
 POST `run` accepts optional `systemPrompt`: a string of at most 100,000
 UTF-16 code units, rejected with HTTP 400 when malformed or oversized.

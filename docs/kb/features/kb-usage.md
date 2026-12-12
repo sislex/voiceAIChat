@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: 6834ef5ac
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -137,8 +137,9 @@ telemetry record. Required context inheritance is resolved before this filtering
 Effective assistant configuration also gates individual KB calls.
 `turns.ts` supplies `disabledTools` for search/document/topics after Required
 inheritance; `packages/knowledge/src/mcp.ts` rejects a disabled call before
-opening its usage tracker. Chat mode supplies no KB tool context. Model API
-requests are tool-free and do not relay the caller's KB MCP URL.
+opening its usage tracker. Chat mode supplies no KB tool context.
+The conversation file reader uses its own grant on the history endpoint.
+Only eligible workspace turns can relay KB tools through model API transit.
 
 Stateless MCP-эндпоинт `/mcp/kb`: доступ по секрету процесса `?k=`, ход адресуется токеном `?turn=` через in-memory `kbToolBroker`. Токен выдаёт `TurnManager` и снимает во всех выходах хода (готово, ошибка, отмена, `flushInterrupted`) — иначе каждый отменённый ход оставлял бы живой токен. `mcp__kb__document` режет раздел чистой функцией `sectionOf` и обрезает его на 8000 символах: без капа один вызов вливает в контекст всю базу.
 

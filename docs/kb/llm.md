@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: aa63dbb3b
+checked: 6834ef5ac
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -215,7 +215,8 @@ cancellation.
 `routes/modelRunner.ts` selects the authenticated login's CLI profile and
 Identity tenant; request `userId`, accounting context, cwd, permission overrides
 and direct caller MCP URLs are discarded. An allowlist forwards prompt, model,
-session ID and reasoning preferences. Without an authorized transit, the request
+session ID, system instructions, reasoning preferences and validated visual inputs
+for supported executors. Without an authorized transit, the request
 enforces `textOnly` and `executionDisabled`. With transit, declared placeholders
 are replaced by per-run provider relay URLs for the application's own tools;
 see the tool-transit section below.
@@ -380,9 +381,9 @@ snapshot above 60 files — a stand working copy) and tells the model that write
 the file. The same edit is 3 calls (ToolSearch, `make_edit_file`, final), 8.9 s, $0.0018; the text
 protocol is 1 call, 6.5–6.9 s, $0.0005–0.0012. The remaining gap is the ToolSearch round — the runner
 defers MCP schemas in `toolOnly` runs — and the final answer call after the tool result.
-- The stand must not set `VC_CHAT_TEXT_ONLY=true` if it wants tools: that flag disables them on its
-  own. Built-in CLI tools (Read/Bash on the runner) are never available to an application; files and
-  commands go through the application's `remote` MCP and its machines.
+- `VC_CHAT_TEXT_ONLY=true` suppresses workspace tools. A live transit can still relay
+  the application's conversation file reader described below. The provider does
+  not grant access to its machines or CLI tools.
 
 **Right of the token.** The server flag alone opens the transit to nobody. Identity knows only the
 access class of a token (`full`, `read`, `models`), so the right lives in Core: table
@@ -399,12 +400,18 @@ from the stored history (`isLostCodexThread`, `isLostClaudeSession` in `turns.ts
 
 ## Storage-backed chat attachments
 
-`turns.ts` передаёт `userId` в `resolveUpload`. Core отклоняет upload другого
-владельца; для storage-upload читает байты через сервис с правами владельца и
-возвращает `LlmAttachment` с `serverPath`, `runnerName`, `dataBase64` и
-`preserveServerPath: true`. Синтетический путь `storage:<spaceId>/<path>` также
-распознаётся в `readServerFile` с проверкой прав текущего пользователя.
-Транспорт раннера не меняется; см. [server-internals](server-internals.md).
+For Chat/Required with owned Storage files, Core issues a fresh turn grant on
+`historyMcpUrl`. The grant exposes only `chat_files_list` and `chat_files_read`.
+Core rebuilds history and sends `sessionId: null`, `toolOnly: true` and
+`executionDisabled: true`. Small text uploads can also appear inline. Other
+stored files are described by metadata and opened on demand. The tool returns
+UTF-8 ranges or an MCP image block from a Storage preview. Document previews
+cover only the first page. See [limits and authorization](server-internals.md#core-file-storage).
+
+For a model API consumer without transit, Core can send up to four JPEG visual
+inputs through `attachments` when health advertises the selected provider in
+`capabilities.inputImages`. Unsupported executors keep the text fallback.
+Make and delegated turns are excluded from the conversation reader.
 
 Module details: `llm-runner:README.md`
 
