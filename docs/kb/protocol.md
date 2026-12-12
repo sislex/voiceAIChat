@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -250,6 +250,13 @@ and the caller's `storageUsage`; `AdminUserInfo.storageAdminUrl` links user rows
 to Storage administration, and the quota `PATCH` above returns 409.
 
 ## Core file storage and chat settings
+
+The persisted assistant message and the message in `claude.done` carry generated
+files in `attachments`. Each generated attachment has `origin: 'generated'`,
+name, MIME type, size and a Storage reference. Fetch bytes using the reference's
+space ID and path. The model receives a conversation-scoped path for subsequent
+reads. Storage entries can carry `labels`. Core sends `attached` or `generated`
+in the remote file PUT query parameter `labels` when writing via ChatLayout.
 
 Conversation attachments now return `UploadInfo.storage` pointing to the tool
 space and `<conversation folder>/<filename>`, without a date directory.

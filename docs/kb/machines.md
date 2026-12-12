@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -63,8 +63,9 @@ unrelated text answer. The separate text-only `systemPrompt` does not grant
 machine or remote-tool access.
 
 On a model API stand, machine execution requires a live tool transit, workspace
-mode and `VC_CHAT_TEXT_ONLY` disabled. The [Chat file reader](llm.md#storage-backed-chat-attachments)
-uses Storage directly and never resolves a machine. Saved machine bindings,
+mode and `VC_CHAT_TEXT_ONLY` disabled. The [Chat file tools](llm.md#storage-backed-chat-attachments)
+use Storage directly. Chat saves generated PNGs and other files without
+resolving a machine or relocating images to machine storage. Saved machine bindings,
 agent connections and PTY/file API authorization are independent of this choice.
 
 ## Operator handoff (SK-115)

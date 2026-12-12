@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -94,7 +94,7 @@ Current context contracts include `ConversationAssistantMode`,
 `requiredContextItems`, configurable snapshot items and the `required` lock
 reason. `contextGating.ts` applies Required inheritance before tool exclusions;
 Chat mode omits workspace context. A file-only grant can reuse `historyMcpUrl`
-for conversation list/read tools. `LlmClient.supportsInputImages` is optional,
+to list, read and create conversation files and generate images. `LlmClient.supportsInputImages` is optional,
 and `LlmRunnerHealth.capabilities.inputImages` lists the provider kinds accepting
 visual attachments in text-only requests. See [model runner API](protocol.md#model-runner-api).
 Message branch operations use
@@ -161,6 +161,10 @@ transaction; read/write grants do not authorize renaming. The request cannot
 change the owner, kind or conversation ref. Files and shares remain attached
 to the same space. See [Core storage routes](server-internals.md#core-file-storage)
 and [the coordinator](architecture.md#file-storage-service).
+
+The optional `MessageAttachment.origin` distinguishes attached and generated
+files. `GeneratedChatAttachment` requires both a generated origin and a Storage
+reference. `StorageEntry.labels` is an optional string array.
 
 `MessageAttachment` and `UploadInfo` have an optional `storage: StorageFileRef`
 (`spaceId`, `path`). For such an attachment the machine `path` is display-only

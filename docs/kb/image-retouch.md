@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Локальная AI-ретушь изображений
 areas:
   - packages/shared/src/types.ts
@@ -13,6 +13,10 @@ areas:
 # Локальная AI-ретушь изображений
 
 ## Core admission
+
+Chat image generation uses a separate [conversation file tool](llm.md#storage-backed-chat-attachments).
+It creates a PNG from a text-only drawing request and does not enable the
+retouch endpoint. The saved attachment carries a Storage reference in history.
 
 `server.ts` rejects retouch with HTTP 503 `auxiliary_model_disabled` when
 `chatTextOnly` is enabled. Otherwise it checks conversation ownership and obtains

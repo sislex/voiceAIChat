@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -138,7 +138,8 @@ Effective assistant configuration also gates individual KB calls.
 `turns.ts` supplies `disabledTools` for search/document/topics after Required
 inheritance; `packages/knowledge/src/mcp.ts` rejects a disabled call before
 opening its usage tracker. Chat mode supplies no KB tool context.
-The conversation file reader uses its own grant on the history endpoint.
+Conversation file reads, writes and image generation use a separate history grant.
+These calls do not enable KB tools or open a KB usage tracker.
 Only eligible workspace turns can relay KB tools through model API transit.
 
 Stateless MCP-эндпоинт `/mcp/kb`: доступ по секрету процесса `?k=`, ход адресуется токеном `?turn=` через in-memory `kbToolBroker`. Токен выдаёт `TurnManager` и снимает во всех выходах хода (готово, ошибка, отмена, `flushInterrupted`) — иначе каждый отменённый ход оставлял бы живой токен. `mcp__kb__document` режет раздел чистой функцией `sectionOf` и обрезает его на 8000 символах: без капа один вызов вливает в контекст всю базу.

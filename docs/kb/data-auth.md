@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -207,8 +207,12 @@ reset the engine session and return the active history. See
 The conversation file reader checks the user-owned conversation on each call,
 then runs Storage operations in its tenant context. Only an owned chat space
 referencing that conversation qualifies, even if the user can read another space
-through a share. The file grant ends with the turn. Model usage for these calls
-stays on the same billed run.
+through a share. The file grant ends with the turn. Writes also check conversation
+ownership and use its tenant. ChatLayout reserves a unique name and writes with
+the generated label. The combined limit of 10 files and 20 MiB per turn applies
+in addition to Storage quota. Image generation makes a separate text-only
+request through the selected turn client, including its accounting wrapper
+when configured.
 
 `VC_CHAT_MODEL_API=true` makes the consuming stand skip local ChatAccounting
 initialization, including its local accounting store and reconciliation timer.

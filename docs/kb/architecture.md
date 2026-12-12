@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -82,7 +82,9 @@ A portable stand can consume the production Core model API without a local LLM
 Runner. The stand's `VC_CHAT_MODEL_API` mode disables local chat accounting;
 the upstream Core bills the API token owner. Workspace tools are suppressed when
 tool transit is unavailable or `VC_CHAT_TEXT_ONLY` is enabled.
-A live transit can still relay the stand's [read-only conversation files](llm.md#storage-backed-chat-attachments).
+With Storage and live transit, even an empty Chat conversation can use
+[conversation file tools](llm.md#storage-backed-chat-attachments) to list,
+read and create files and generate PNG images.
 Storage authorization stays with the consuming Core.
 See [consumer configuration](llm.md#local-stand-consumer-mode).
 

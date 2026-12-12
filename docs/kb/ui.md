@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -39,8 +39,8 @@ Core project. This Core change publishes no UI archive.
 for the portable model API configuration. The owner renders the warning about
 disabled Make/KB/Kanban MCP and spending from the token owner's balance.
 Core suppresses workspace tools when model API transit is unavailable or
-`chatTextOnly` is enabled. A live transit can still expose [read-only Chat
-attachments](llm.md#storage-backed-chat-attachments). With available transit and text-only disabled, the
+`chatTextOnly` is enabled. A live transit can still expose [Chat file tools](llm.md#storage-backed-chat-attachments)
+for reading and creating files and generating images. With available transit and text-only disabled, the
 consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
 
 ## Speech availability consumer contract
@@ -133,6 +133,11 @@ this API change does not update the pinned UI artifact. See
 [the admin contract](protocol.md#admin-storage-quota-contract).
 
 ## Core chat file backend contract
+
+Generated files arrive in the saved assistant message's `attachments`, including
+on history reload. Core UI uses each `storage` reference to retrieve previews
+and downloads independently of the answer text. The UI implementation belongs
+to `sislexa-core-ui`.
 
 The Core endpoint supports raw/multipart uploads in addition to legacy
 JSON/base64; [the protocol](protocol.md#core-file-storage-and-chat-settings)

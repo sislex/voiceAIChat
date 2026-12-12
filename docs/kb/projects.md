@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-13
+checked: d36ab0e7f
 
 areas:
   - apps/server/src/github
@@ -66,7 +66,8 @@ Queue restoration includes every conversation with queued or failed turns throug
 `ChatRepo.listTurnQueueConversationIds`, including Kanban and Make scopes.
 Chat also separates instructions from conversation text when a file-only grant
 is active. The grant keeps workspace mode off, so neither project/task context
-nor Kanban tools accompany these file reads.
+nor Kanban tools accompany file reads, writes or image generation. Make and
+delegated turns are excluded from this grant.
 
 A model API consumer disables workspace context assembly in `turns.ts` when
 transit is unavailable or `chatTextOnly` is enabled, including project/task context
