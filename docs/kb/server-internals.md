@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: 985fe3677
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1780,8 +1780,16 @@ process group. The command passes Core's command gate and the machine policy
 before start. The detached Node supervisor installs npm dependencies before the
 dev command when package.json exists and node_modules or its successful fingerprint
 is missing, or package.json/npm lockfile contents changed. It uses npm ci with
-npm-shrinkwrap.json/package-lock.json, otherwise npm install; both commands must
-pass the command gate and machine policy. The fingerprint is written inside
+npm-shrinkwrap.json/package-lock.json, otherwise npm install. Both invocations
+explicitly set `--loglevel=error` before the subcommand so inherited
+`npm_config_loglevel=silent` or npmrc settings cannot suppress npm error diagnostics.
+The command gate and machine policy check these same command strings. stdout and
+stderr go directly to the private log file. The regression test sets inherited
+logging to silent and checks npm diagnostics for both a failing lifecycle script
+and an invalid lockfile. A delayed lifecycle failure makes `phase=installing`
+observable; an invalid lockfile can fail before the first status poll, so that
+case checks the terminal status, exit code and npm log instead.
+The fingerprint is written inside
 node_modules only after success. The private progress file records installation
 and dev-command exit codes. User stand replies add optional phase=installing,
 exitCode and logs (last 8 KiB / 30 lines) to the existing status contract.
