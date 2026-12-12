@@ -97,7 +97,7 @@ it.each(['account', 'conversation'] as const)('runs a stale %s Codex model throu
   if (scope === 'conversation') await select('codex', 'gpt-5.5')
   await db.identity.setUserLlmAccess(user, [{ provider: 'codex', modelId: 'gpt-5.5' }, { provider: 'codex', modelId: 'gpt-6.2-sol' }])
   const result = await reply({ chatModels: undefined })
-  expect(result.request.model).toBe('gpt-6.2-astra')
+  expect(result.request.model).toBe('gpt-6.3-astra')
   expect(result.text).toContain('Модель «gpt-5.5» недоступна')
 })
 

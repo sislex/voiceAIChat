@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: aa63dbb3b
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -64,7 +64,7 @@ This updates the packaging compatibility baseline, not a renderer artifact.
 ## Codex catalog consumer contract
 
 The shared catalog defaults to `gpt-6.2-sol`; `gpt-5.5` is removed and
-`gpt-6.3-astra` is priced but not selectable. Core resolves stale account and
+`gpt-6.3-astra` is selectable (runner 0.3.14 or newer). Core resolves stale account and
 conversation selections to the first allowed catalog model before dispatch.
 The renderer consumes the separately published Shared artifact; this Core
 change does not build or pin that artifact in Core UI.

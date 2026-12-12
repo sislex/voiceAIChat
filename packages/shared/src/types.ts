@@ -2048,6 +2048,7 @@ export interface CodexModelInfo {
  */
 export const CODEX_MODELS: CodexModelInfo[] = [
   { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol (default) — Fast, go-to model for coding and everyday work.' },
+  { id: 'gpt-6.3-astra', label: 'gpt-6.3-astra — Our most capable and intuitive model.' },
   { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra — Previous generation model for complex coding and professional work.' },
   { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra — Efficient model that excels at visual understanding and computer use.' },
   { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Previous generation model for coding and everyday work.' },
