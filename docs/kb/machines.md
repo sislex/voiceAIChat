@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: 2759d3c51
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -91,10 +91,10 @@ Module details: `core-ui:README.md`
 
 ## Выбор backend для файлов чата
 
-`Settings.chatFilesBackend` по умолчанию равен `machine`. При значении `storage`
-и включённом Core file storage загрузки идут в `chat`-пространство разговора и
-возвращают storage-ссылку без `agentId`. Чтение выполняет Core через сервис с
-правами пользователя; существующие machine/workspace bindings этим не меняются.
+With Core file storage enabled and `Settings.chatFilesBackend=storage`, uploads
+go into the conversation folder of the owner's tool space (`kind=chat`,
+`ref=tool:<applicationId>`). They return a storage reference without `agentId`.
+Core checks user access on reads. Machine and workspace bindings are unchanged.
 См. [server-internals](server-internals.md) и [shared](shared.md#filestorage-contract).
 
 ## Managed task process cleanup
@@ -1066,7 +1066,7 @@ and then deletes the record.
 Пользователю каталог показывает `ChatStorageCard` (`packages/ui/src/components/ChatStorageCard.tsx`):
 чип `📁 <relativePath>` в шапке чата (клик — проводник машины в каталоге чата) и карточка в разделе
 «Файлы чата» настроек разговора с абсолютными путями вложений/артефактов/`.generated`, кнопками
-«Скопировать путь» и «Открыть в проводнике». Данные — `GET /api/conversations/:id/storage`, который
+«Скопировать путь» и «Открыть в проводнике». В режиме машинного хранилища `GET /api/conversations/:id/storage`
 возвращает `ChatStorageView`: привязка + `rootPath`, `status` хранилища (`offline`, если машина не в
 сети) и `directories` (`chatStorageDirectories` в `packages/shared/src/projects.ts`). App перечитывает
 привязку при смене чата, закрытии настроек и смене состояния хода — так чип появляется сразу после
@@ -1134,7 +1134,10 @@ MachineStorage полностью отсутствует. Неожиданные
 
 Файловая директория разговора хранится отдельно от `conversations.workdir` в
 `chat_storage_bindings`: `conversationId + machineId + storageId + relativePath`.
-GET `/api/conversations/:id/storage` first checks conversation ownership. An existing owned conversation without a machine storage binding returns HTTP 200 with JSON `null`, matching the nullable `conversations:getStorage` IPC result. Missing or inaccessible conversations return 404. A bound conversation returns its existing `ChatStorageView`; the read does not create a binding.
+GET `/api/conversations/:id/storage` first checks conversation ownership. For the Storage backend, the GET returns `ConversationFileStorageView` or null
+before first use. Entries are scoped to the mapped folder. Unmigrated spaces
+are listed separately in `legacySpaces`. See [the file API](protocol.md#core-file-storage-and-chat-settings).
+For the machine backend, an existing owned conversation without a machine storage binding returns HTTP 200 with JSON `null`, matching the nullable `conversations:getStorage` IPC result. Missing or inaccessible conversations return 404. A bound conversation returns its existing `ChatStorageView`; the read does not create a binding.
 
 Контракт доступен через `GET/PUT /api/conversations/:id/storage`; при пустом
 `relativePath` сервер выбирает изолированный путь обычного, проектного или task-чата.

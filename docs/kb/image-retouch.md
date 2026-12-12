@@ -1,7 +1,7 @@
 ---
 title: Локальная AI-ретушь изображений
 updated: 2026-12-12
-checked: 491d226c3
+checked: 2759d3c51
 areas:
   - packages/shared/src/types.ts
   - packages/shared/src/ipc.ts
@@ -30,9 +30,10 @@ Module details: `image-studio:README.md`
 для того же пользователя и разговора. Проверка сравнивает `path`, `agentId`
 и оба поля storage-ссылки: `spaceId` и `path`.
 Редактор загружает новые референсы через `uploads:add` с `conversationId`.
-При включённом сервисе и `chatFilesBackend=storage` сервер сохраняет файл в
-`chat`-пространстве разговора; ретушь читает `file.storage` через
-`fileStorage.readFile(userId, spaceId, path)` с проверкой доступа.
+For Storage uploads, the reference lives in the conversation folder of the
+tool's `chat` space. Retouch reads `file.storage` through
+`fileStorage.readFile(userId, spaceId, path)` with access checks. Core resolves
+historical addresses after migration and folder renames.
 В режиме `machine` без явного `agentId` сервер разрешает машину разговора и
 сохраняет файл в её `.voicechat_uploads`. Вложения без storage-ссылки и `agentId`
 читаются из runner/server storage с ограниченными корнями, а удалённые — через

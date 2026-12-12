@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: 491d226c3
+checked: 2759d3c51
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -450,7 +450,11 @@ identity is `(ownerId, kind, ref)` and a repeated or parallel call returns the
 existing canonical space. Omitted and null refs are equivalent, while an empty
 string is distinct; kind and owner remain separate scopes. Personal spaces are
 always new. Existing titles, IDs, timestamps, entries and shares are preserved.
-The chat upload path calls this same coordinator method to ensure its chat space.
+Chat uploads call this method with `ref=tool:<applicationId>`. Core stores
+the conversation ID to folder mapping, historical aliases and pending copies
+in `settings` under `storage-layout-v1:<userId>`. Updates compare the previous
+value in a transaction. Account settings deletion removes the journal.
+See [migration and shared spaces](server-internals.md#core-file-storage).
 
 SQL stores canonical identities in `storage_space_refs`, with the unique
 `storage_space_refs_unique` index on `(owner_id, kind, ref_key)` on SQLite and
@@ -1256,7 +1260,7 @@ SQL-комментариях внутри него **нельзя обратны
 | `llm_engines` | реестр HTTP-исполнителей LLM для админки: `name`, `kind` (`claude`/`codex`), `base_url`, открытый `token`, `enabled`, `allowed_roles` (JSON-массив ролей), `is_default`, `created_at` |
 | `model_prices` | поддерживаемые тарифы Codex/OpenAI: USD за 1M обычных, кэшированных, записанных в кэш и выходных токенов; базовые колонки означают Standard/short context, а `tiers_json` хранит дополнительные сочетания Standard/Batch/Flex/Fast mode и short/long context с nullable-ставками; источник и даты тарифа/обновления; стартовые строки обновляются только через `INSERT OR IGNORE` |
 
-**Фиксированный каталог Codex/OpenAI.** Источник продуктового порядка — `CODEX_MODELS` в `packages/shared/src/types.ts`: `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`. `DEFAULT_CODEX_MODEL` всегда берётся из первого элемента, поэтому модель по умолчанию — `gpt-6-astra`; неизвестная сохранённая модель остаётся отдельным пунктом UI, но не становится частью каталога. При смене движка в настройках CI выбирается первая разрешённая ролью модель, а при отсутствии разрешённой — первый каталоговый Codex-пресет.
+**Фиксированный каталог Codex/OpenAI.** Источник продуктового порядка — `CODEX_MODELS` в `packages/shared/src/types.ts`: `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`. `DEFAULT_CODEX_MODEL` всегда берётся из первого элемента, поэтому модель по умолчанию — `gpt-6.2-sol`; неизвестная сохранённая модель остаётся отдельным пунктом UI, но не становится частью каталога. При смене движка в настройках CI выбирается первая разрешённая ролью модель, а при отсутствии разрешённой — первый каталоговый Codex-пресет.
 
 **OpenAI catalog check, 2026-10-25.** Shared's catalog and Standard estimator now include GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna. Official model pages publish input/cached/cache-write/output rates of `2/0.1/2.5/10`, `2/0.2/2.5/10` and `0.1/0.01/0.125/0.5` USD per million tokens. Long-context rates double input/cache and multiply output by 1.5. The schema seeds these exact rates plus Batch/Flex (0.5x) and Fast (2x), for both contexts; existing manually edited rows are preserved. The effective date records this catalog review, not a claimed provider launch date. The REST price editor accepts up to six decimals, including Luna's fractional cache rates. Shared's fallback estimator still supports Standard only. The current contract does not distinguish 30-minute/12-hour cache writes, regional processing or Ultrafast; the seeded cache-write rate is the default 30-minute rate. Specialized audio, image and restricted-access research models are not general Codex presets. Core UI consumers need a published Shared update to receive the new presets.
 

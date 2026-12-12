@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: aa63dbb3b
+checked: 2759d3c51
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -114,6 +114,13 @@ with `{ name, storageQuotaBytes }` and an `AdminUserInfo` result.
 See [the admin API](protocol.md#admin-storage-quota-contract).
 
 ## fileStorage contract
+
+The IPC result of `conversations:getStorage` is
+`ChatStorageView | ConversationFileStorageView | null`. The Storage variant in
+`projects.ts` has `backend: 'storage'`, `conversationId`, `spaceId`, `space`,
+`prefix` and `entries`. Optional `legacySpaces` keeps each original space
+with its own entries. A tool space has kind `chat` and ref `tool:<applicationId>`.
+Use the returned paths for reads, including historical message links.
 
 `ChatUploadMetadata`, `ChatUploadJsonRequest`, `CHAT_UPLOAD_METADATA_HEADERS`
 and `MAX_CHAT_UPLOAD_BYTES` extend `src/fileStorage.ts` for chat upload request

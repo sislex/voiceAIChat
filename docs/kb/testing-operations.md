@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 10a820c0
+updated: 2026-12-12
+checked: 2759d3c51
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -153,6 +153,11 @@ precedence. These tests establish transport behavior, not production speech
 quality or a live production-token smoke test.
 
 ## Minimal stand regression checks
+
+The external Storage test in `scripts/public-build.test.mjs` checks that the
+stand omits the local Storage services when configured with an external URL,
+nodes and token files. `scripts/minimal-stop-all.test.mjs` covers discovery
+and termination of listeners on the reserved development ports.
 
 `node --test scripts/minimal.test.mjs scripts/public-build.test.mjs` covers saved API
 credentials, project `.env` selection, missing-token refusal, occupied IPv4/IPv6 ports,
@@ -679,6 +684,10 @@ four authenticated published-panel loading checks. `webReaderProject` and
 `webReaderOwnProject` remain Core consumer checks for remote authentication and
 the Core project-resource bridge. No product scenario is silently skipped.
 
+Core's `scripts/system-gate.mjs` prepares Chromium once and passes the absolute
+browser cache path to installed owner tests. Preparation failure stops the run
+before owner commands execute.
+
 Owner `test:system` uses a pinned Core commit as an isolated fixture and overlays
 a freshly built owner package. `gate:release`/`pack:release` include it. Core
 `gate:system` uses `system-tests/owners.json` to run those owner-maintained scenarios
@@ -982,7 +991,9 @@ Node reports use distinct paths in a unique `artifacts/gate-timings/tooling-*`
 directory; cleanup follows collection of every result. Python failures record
 the invoked Python test file. `[tooling:timing]` identifies each part and
 `[tooling:file]` reports Node file durations. Direct failure output includes the
-failed part names and `GATE-FAILED-TESTS`; parent gates consume the aggregate report.
+failed part names and `GATE-FAILED-TESTS`. Parent gates consume the aggregate report.
+Nested fixture failure markers are escaped in diagnostic output. Only structured
+reports select failed files for retry.
 
 The initial m6 profile on 2026-12-09 found `dev-stand-local.test.mjs` at 51.7 s,
 `browser-ui-release.test.mjs` at 32.1 s, `release-train-run.test.mjs` at 22.3 s

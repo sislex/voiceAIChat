@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
 updated: 2026-12-12
-checked: 491d226c3
+checked: 2759d3c51
 
 areas:
   - apps/server/src/github

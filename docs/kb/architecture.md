@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 061306728
+updated: 2026-12-12
+checked: 2759d3c51
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -202,6 +202,11 @@ remains Core infrastructure even in a chat-only deployment.
 
 
 ## File storage service
+
+Core's `ChatLayout` wraps both embedded and remote Storage. Core maps each
+conversation to a folder in the owner's tool space and resolves old links.
+Storage enforces space permissions and quota. The journal lives in Core so
+a restart can resume incomplete transfers.
 
 `packages/file-storage` (`@sislexa/file-storage`) owns the Fastify blob node,
 HTTP node client and coordinator library. It imports no `apps/server` code.

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-12
-checked: b678e71a1
+checked: 2759d3c51
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -342,7 +342,15 @@ removed with their source file.
 Core metadata lives in its existing SQLite/Postgres database and migrates
 additively on startup. Back up both metadata and node volumes. Selecting
 `chatFilesBackend=storage` in account settings opts chat uploads into the
-service; machine storage remains the default.
+service. The default setting is machine. Identity sessions and plans without
+machine capability use Storage when enabled.
+
+Core defaults to `VC_CHAT_STORAGE_MIGRATION=apply`. Set it to `report` before
+startup to inspect legacy spaces without moving files. Reports go to stdout
+and include share IDs for spaces retained with their existing grants. Errors
+go to stderr. Remote OAuth deployments start migration on the owner's first
+authenticated request because token exchange needs request context.
+See [Core storage](server-internals.md#core-file-storage) for restart behavior.
 Raw/multipart chat uploads require no new environment variables or schema
 migration. Core adds `@fastify/multipart` for its scoped upload parser and uses
 the existing storage node URL/token configuration for streaming HTTP writes.
