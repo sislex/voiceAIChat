@@ -440,9 +440,9 @@ it('opens a kanban message by its explicit context after reload', async () => {
   const dialog = await open('KanbanMessageNeedle', [hit])
   await dialog.getByRole('group', { name: SEARCH_LABELS.messages }).getByRole('option').first().click()
   await expect.poll(() => page.url()).toContain(hit.href)
-  await page.getByText('KanbanMessageNeedle', { exact: true }).waitFor()
+  await page.getByTestId('scroll').getByText('KanbanMessageNeedle', { exact: true }).waitFor()
   await page.reload()
-  await page.getByText('KanbanMessageNeedle', { exact: true }).waitFor()
+  await page.getByTestId('scroll').getByText('KanbanMessageNeedle', { exact: true }).waitFor()
 })
 
 // @testCase TC-1

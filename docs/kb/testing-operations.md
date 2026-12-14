@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6834ef5ac
+updated: 2026-12-14
+checked: b4f661d28
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -492,6 +492,19 @@ allocates a copied database/data directory, writes the manifest and checks LAN
 and Tailscale reachability on the assigned gateway port.
 
 ## Core UI test ownership
+
+In `e2e/routeResources.e2e.test.ts`, mobile Account, Settings and Machines open
+the shared sidebar by touch. The test hit-checks the toggle before scrolling,
+checks the selected item (Расходы, LLM or Обзор парка), closes the drawer by
+touch and checks that the route is unchanged. The published per-section menu
+buttons and the shared toolbar toggle both open this drawer. The Account period
+filter has a separate hit test after closing. A generic content button can be
+below the fold on these screens even when navigation is usable.
+
+Core UI runs the Core browser suites from the revision in
+`system-tests/core-fixture.json` or `SISLEXA_TEST_CORE_COMMIT`. With a Core
+revision that defaults browser tests off, use `VC_BROWSER_TESTS=1 npm run gate:release`
+in Core UI and verify that both routeResources and universalSearch actually ran.
 
 Settings/onboarding browser integration distinguishes missing voice modules
 from configured but unavailable ones. `e2e/settings.e2e.test.ts` starts a

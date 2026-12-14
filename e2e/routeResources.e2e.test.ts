@@ -173,7 +173,26 @@ it('keeps routes navigable in both themes at all five sizes with touch and keybo
           await page.keyboard.press('Enter')
           expect(await page.getByRole('main').evaluate(node => node === document.activeElement)).toBe(true)
         }
-        if (width <= 720) {
+        if (width <= 720 && ['Account', 'Machines', 'Settings'].includes(section.name)) {
+          // The shared toolbar and legacy section menus open the same mobile drawer.
+          const toggle = page.getByRole('button', { name: /^(Открыть боковую панель|☰ Разделы аккаунта|Разделы настроек|☰ Машины)$/ })
+          expect(await toggle.evaluate(node => {
+            const box = node.getBoundingClientRect()
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+            return node.contains(hit)
+          }), `${section.name} navigation is reachable before scrolling`).toBe(true)
+          await toggle.tap()
+          const sidebar = page.locator('#app-sidebar')
+          const current = section.name === 'Account'
+            ? sidebar.getByRole('link', { name: 'Расходы', exact: true })
+            : sidebar.getByRole('button', { name: section.name === 'Settings' ? 'LLM' : 'Обзор парка', exact: true })
+          await current.waitFor({ state: 'visible', timeout: 5000 })
+          if (section.name === 'Settings') expect(await current.getAttribute('aria-pressed')).toBe('true')
+          else expect(await current.getAttribute('aria-current')).toBe('page')
+          await sidebar.getByRole('button', { name: 'Закрыть боковую панель' }).tap()
+          await page.locator('#app-sidebar[aria-hidden="true"]').waitFor({ state: 'attached', timeout: 5000 })
+          expect(await page.evaluate(() => location.hash)).toBe('#' + section.route)
+        } else if (width <= 720) {
           const overlay = page.locator('[data-testid="overlay"]:visible, [data-testid="onboarding-overlay"]:visible').last()
           // The closed mobile sidebar keeps its buttons rendered off-screen; tap the
           // first control that is actually inside the viewport.
@@ -186,7 +205,7 @@ it('keeps routes navigable in both themes at all five sizes with touch and keybo
             const box = node.getBoundingClientRect()
             return box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight
           }))
-          expect(index, 'a tappable control is inside the viewport').toBeGreaterThanOrEqual(0)
+          expect(index, `${section.name} ${width}×${height} ${theme}: a tappable control is inside the viewport`).toBeGreaterThanOrEqual(0)
           const button = scope.locator('button:visible').nth(index)
           await button.tap()
           await page.keyboard.press('Escape')
