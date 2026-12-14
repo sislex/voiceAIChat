@@ -860,7 +860,7 @@ export class ChatRepo extends BaseRepo {
     const result = await this.sql.run(
       `UPDATE conversations SET title = ? WHERE id = ? AND user_id = ? AND title = ?`,
       [title, id, userId, expected])
-    return result.changes ? this.getConversation(userId, id) : null
+    return result.changes ? await this.getConversation(userId, id) : null
   }
 
   async renameConversation(userId: string, id: string, title: string): Promise<void> {
