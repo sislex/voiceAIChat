@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-14
+checked: e09a42ea3
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -145,7 +145,7 @@ defines metadata and limits. The switch in Core UI remains owner work: this
 server change modifies no UI artifact, renderer bridge or attachment response.
 
 Core принимает настройку `chatFilesBackend: machine | storage` (по умолчанию
-`machine`) и возвращает `UploadInfo.storage` при загрузке через включённый сервис.
+`storage`; `machine` — только явный выбор) и возвращает `UploadInfo.storage` при загрузке через включённый сервис.
 Это серверный контракт; элементы выбора backend и отображение вложений принадлежат
 UI owner. Изменение FS-2 не обновляет закреплённый UI-артефакт.
 

@@ -116,6 +116,8 @@ it('round trips both chat backends and preserves storage history through a Core 
     expect((await app.inject('/api/storage/usage')).statusCode).toBe(401)
     const c = (await call('POST', '/api/conversations', {title:'Files'})).json()
     const upload = {name:'note.txt', mimeType:'text/plain', conversationId:c.id, dataBase64:Buffer.from('hello').toString('base64')}
+    // Storage is the default; an explicit machine choice keeps files on the machine.
+    expect((await call('PUT', '/api/settings', {chatFilesBackend:'machine'})).json().chatFilesBackend).toBe('machine')
     const machine = (await call('POST', '/api/uploads', upload)).json()
     expect(machine.storage).toBeUndefined()
     expect((await call('GET', '/api/files/read?path=' + encodeURIComponent(machine.path))).statusCode).toBe(200)

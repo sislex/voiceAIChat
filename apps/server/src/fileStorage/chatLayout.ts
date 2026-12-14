@@ -165,14 +165,25 @@ export class ChatLayout {
     const existing = (await this.state(user)).folders[id]
     if (existing?.deleting) throw new StorageServiceError('not_found')
     if (existing) {
-      await this.renameFolder(user, id, title ?? '')
-      return (await this.state(user)).folders[id]
+      const present = await this.raw.getSpace(user, existing.spaceId).catch(error => {
+        if (missing(error)) return null
+        throw error
+      })
+      if (present) {
+        await this.renameFolder(user, id, title ?? '')
+        return (await this.state(user)).folders[id]
+      }
+      // Preserve the tool and old file aliases. A new upload must never reuse a stale reference.
+      tool = existing.tool
+      title ??= existing.title
     }
     const space = await this.raw.createSpace(user, { kind: 'chat', ref: 'tool:' + tool, title: toolTitle(tool) })
     const occupied = new Set((await this.raw.listEntries(user, space.id)).entries.map(e => e.path.split('/')[0]))
     const name = safeChatName(title ?? '')
     return this.change(user, state => {
-      if (state.folders[id]) return state.folders[id]
+      const current = state.folders[id]
+      if (current?.deleting) throw new StorageServiceError('not_found')
+      if (current && current.spaceId !== existing?.spaceId) return current
       for (const address of Object.keys(state.aliases)) { const [s, p] = JSON.parse(address) as [string, string]; if (s === space.id) occupied.add(p.split('/')[0]) }
       for (const f of Object.values(state.folders)) if (f.spaceId === space.id) { occupied.add(f.folder); if (f.previous) occupied.add(f.previous) }
       let folder = name

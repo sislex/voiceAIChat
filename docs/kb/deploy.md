@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-14
-checked: b22cdd86
+checked: 1077041a
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -341,8 +341,8 @@ removed with their source file.
 
 Core metadata lives in its existing SQLite/Postgres database and migrates
 additively on startup. Back up both metadata and node volumes. Selecting
-`chatFilesBackend=storage` in account settings opts chat uploads into the
-service. The default setting is machine. Identity sessions and plans without
+Chat uploads go to the service by default (`chatFilesBackend=storage`); an
+account that stores `machine` keeps them on its machine. Identity sessions and plans without
 machine capability use Storage when enabled.
 
 Core defaults to `VC_CHAT_STORAGE_MIGRATION=apply`. Set it to `report` before
@@ -4575,3 +4575,7 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 <!-- release-train:58750143-2486-417e-bfa1-0446389efc43 -->
 
 <!-- release-train:b58ae292-d964-40be-a95e-dce427ca7541 -->
+
+<!-- release-train:22af174b-22d8-494e-8a7f-92fe7d42db2c -->
+
+<!-- release-train:b4ddfbda-337f-4d4e-bb14-40b331e386d2 -->
