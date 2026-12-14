@@ -111,6 +111,23 @@ it('allocates one tool space and distinct named folders across independent Core 
   expect(await text(file.spaceId, file.path)).toBe('a')
 })
 
+it('lists separate Files spaces for same-title chats after their first upload', async () => {
+  await layout.open('owner', 'a', 'План')
+  const spaces = () => raw.listSpaces('owner').then(items => layout.conversationSpaces('owner', items))
+  expect(await spaces()).toEqual([])
+  await write('a')
+  await write('b')
+  await write('a', 'second.txt')
+  const views = await spaces()
+  expect(views).toHaveLength(2)
+  expect(views.find(s => s.ref === 'a')).toMatchObject({ title: 'План', fileCount: 2, usedBytes: 2 })
+  const other = views.find(s => s.ref === 'b')!
+  expect(other).toMatchObject({ title: 'План (2)', fileCount: 1, usedBytes: 1 })
+  expect((await layout.service.listEntries('owner', other.id)).entries.map(e => e.path)).toEqual(['note.txt'])
+  expect(await text(other.id, 'note.txt')).toBe('b')
+  expect(await layout.conversationSpaces('stranger', await raw.listSpaces('owner'))).toEqual([])
+})
+
 it('reserves duplicate streamed attachment names across coordinators before writing', async () => {
   const other = new ChatLayout(raw, db.settings, lookup)
   const files = await Promise.all(Array.from({ length: 8 }, (_, i) =>

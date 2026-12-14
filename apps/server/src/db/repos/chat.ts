@@ -855,6 +855,14 @@ export class ChatRepo extends BaseRepo {
     return await Promise.all(rows.map(async (r) => await this.mapConversation(r, r.message_count, costs.get(r.id))))
   }
 
+  // A concurrent manual rename wins, even from a different browser.
+  async setInitialChatTitle(userId: string, id: string, expected: string, title: string): Promise<Conversation | null> {
+    const result = await this.sql.run(
+      `UPDATE conversations SET title = ? WHERE id = ? AND user_id = ? AND title = ?`,
+      [title, id, userId, expected])
+    return result.changes ? this.getConversation(userId, id) : null
+  }
+
   async renameConversation(userId: string, id: string, title: string): Promise<void> {
     await this.sql.run(`UPDATE conversations SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?`, [title, this.now(), id, userId])
   }

@@ -9,6 +9,7 @@ import { StorageServiceError } from '../../../../packages/file-storage/src/error
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import { createBrotliCompress, createBrotliDecompress, createGunzip, createGzip } from 'node:zlib'
 import { withStorageTenant } from './remote.js'
+import { conversationLayout } from './chatLayout.js'
 import { syncLegacyChatSpaceTitles } from './chatSpace.js'
 
 export function storageError(reply: FastifyReply, error: unknown) {
@@ -107,7 +108,9 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
   })
   route('GET', STORAGE_REST.spaces, async (s, r) => {
     const spaces = await s.listSpaces(uid(r))
-    return conversationTitle ? syncLegacyChatSpaceTitles(s, uid(r), spaces, conversationTitle) : spaces
+    const named = conversationTitle ? await syncLegacyChatSpaceTitles(s, uid(r), spaces, conversationTitle) : spaces
+    const layout = conversationLayout(s)
+    return layout ? [...named, ...await layout.conversationSpaces(uid(r), named)] : named
   })
   route('POST', STORAGE_REST.spaces, (s, r) => {
     const b = body(r)

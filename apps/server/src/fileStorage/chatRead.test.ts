@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream'
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
-import { chatFilesPrompt, listChatFiles, readChatFile, CHAT_FILE_BYTES, CHAT_FILE_READS, type ChatFileContext } from './chatRead.js'
+import { chatFilesPrompt, listChatFiles, readChatFile, readChatImageBytes, CHAT_FILE_BYTES, CHAT_FILE_READS, type ChatFileContext } from './chatRead.js'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import type { VoiceChatDb } from '../db/database.js'
 
@@ -14,6 +14,7 @@ async function fixture() {
     getSpace: vi.fn(async () => space),
     listEntries: vi.fn(async () => ({ entries: [entry] })),
     statFile: vi.fn(async () => entry),
+    readFile: vi.fn(async () => ({ bytes: image, entry })),
     readThumbnail: vi.fn(async () => ({ bytes: image, mimeType: 'image/png' })),
     openFile: vi.fn(async () => ({ stream: Readable.from([Buffer.from('hello')]), contentRange: 'bytes 0-4/5' }))
   }
@@ -23,6 +24,18 @@ async function fixture() {
   return { storage, db, ports, context, entry, space }
 }
 describe('conversation file reads', () => {
+  it('reads original image bytes only within the size limit and current conversation', async () => {
+    const f = await fixture()
+    const path = 'storage:s/Проект 9/image (5).png'
+    await expect(readChatImageBytes(f.ports, f.context, path, f.entry.size - 1)).rejects.toThrow('image_size_limit')
+    expect(f.storage.readFile).not.toHaveBeenCalled()
+    const data = await readChatImageBytes(f.ports, f.context, path, f.entry.size)
+    expect(Buffer.from(data, 'base64').length).toBe(f.entry.size)
+    expect(f.storage.readFile).toHaveBeenCalledWith('u', 's', 'Проект 9/image (5).png')
+    f.space.ref = 'other'
+    await expect(readChatImageBytes(f.ports, f.context, path, f.entry.size)).rejects.toThrow('forbidden')
+    expect(f.storage.readFile).toHaveBeenCalledTimes(1)
+  })
   it('lists metadata and returns a real bounded image block', async () => {
     const f = await fixture()
     const files = await listChatFiles(f.ports, f.context)

@@ -344,6 +344,29 @@ const onlineAgents = {
   policyOf: () => DEFAULT_AGENT_POLICY
 }
 
+it('saves the first AI title separately and respects a concurrent rename', async () => {
+  const db = await freshDb()
+  try {
+    const chat = await db.chat.createConversation(U)
+    await db.chat.setConversationExecTarget(U, chat.id, undefined, undefined, undefined, 'claude', 'sonnet')
+    await db.chat.addMessage(U, chat.id, 'u1', 'привет', '10:00')
+    let instruction = ''
+    await runTurn({ send(req, h) {
+      instruction = [req.systemPrompt, req.prompt].join(' ')
+      void h.onDelta('<chat-ti')
+      void h.onDelta('tle>Знакомство с помощником</chat-title>\nПривет!')
+      void h.onDone('')
+      return { cancel: () => {} }
+    } }, db, chat.id)
+    expect(instruction).toContain('<chat-title>')
+    expect((await db.chat.getConversation(U, chat.id))?.title).toBe('Знакомство с помощником')
+    expect((await db.chat.listMessages(U, chat.id)).at(-1)?.text).toBe('Привет!')
+    await db.chat.renameConversation(U, chat.id, 'Моё название')
+    expect(await db.chat.setInitialChatTitle(U, chat.id, chat.title, 'Запоздалая тема')).toBeNull()
+    expect((await db.chat.getConversation(U, chat.id))?.title).toBe('Моё название')
+  } finally { await db.close() }
+})
+
 async function runTurn(client: LlmClient, db: VoiceChatDb, conversationId: string): Promise<void> {
   const turns = createTurnManager({
     db,
@@ -911,7 +934,7 @@ describe('turns: инструкции чата', () => {
     expect(rec.last()?.prompt).toContain('"uploadId":"upload-1"')
     expect(rec.last()?.prompt).toContain('photo.png')
     expect(rec.last()?.prompt).not.toContain('/runner/private.png')
-    expect(broker.register).toHaveBeenCalledWith(expect.any(String), [expect.objectContaining({ uploadId: 'upload-1' })])
+    expect(broker.register).toHaveBeenCalledWith(expect.any(String), [expect.objectContaining({ uploadId: 'upload-1' })], { userId: U, conversationId: conv.id })
     expect(broker.unregister).toHaveBeenCalled()
     await db.close()
   })

@@ -258,6 +258,30 @@ export class ChatLayout {
     }
     await this.change(user, s => { delete s.folders[id].previous })
   }
+  /** Expose conversation folders in Files without duplicating any stored bytes. */
+  async conversationSpaces(user: string, spaces: StorageSpace[]): Promise<StorageSpace[]> {
+    const tools = spaces.filter(s => s.kind === 'chat' && s.ownerId === user && s.ref === 'tool:chat')
+    if (!tools.length) return []
+    const { folders } = await this.state(user)
+    const result: StorageSpace[] = []
+    for (const space of tools) {
+      const byFolder = new Map<string, StorageSpace>()
+      for (const [id, folder] of Object.entries(folders)) {
+        if (folder.deleting || folder.spaceId !== space.id || folder.tool !== 'chat') continue
+        byFolder.set(folder.folder, { ...space, id: virtualId(id), ref: id, title: folder.folder, usedBytes: 0, fileCount: 0 })
+      }
+      if (!byFolder.size) continue
+      const { entries } = await this.raw.listEntries(user, space.id)
+      for (const entry of entries) {
+        const separator = entry.path.indexOf('/')
+        if (separator < 0) continue
+        const chat = byFolder.get(entry.path.slice(0, separator))
+        if (chat) { chat.fileCount++; chat.usedBytes += entry.size }
+      }
+      for (const chat of byFolder.values()) if (chat.fileCount) result.push(chat)
+    }
+    return result
+  }
   async panel(user: string, id: string) {
     const legacy = (await this.raw.listSpaces(user)).filter(space =>
       space.ownerId === user && space.kind === 'chat' && space.ref === id && !id.startsWith('tool:'))

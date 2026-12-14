@@ -7,6 +7,7 @@ import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles } from
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
 import { coldStartPrompt } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
+import { CHAT_TITLE_INSTRUCTION, chatTitleStream } from './chatTitle.js'
 import { clientEvent } from './serviceData.js'
 import type { ChatDelegation } from './auth/delegation.js'
 import { billingOriginForConversation, capabilityForConversation, CONVERSATION_GONE, TARIFF_DENIED } from './accountAccess.js'
@@ -154,7 +155,7 @@ export interface TurnManagerDeps {
   resolveUpload?: (id: string, userId: string, options?: { conversationId: string; storageTools: boolean }) => string | LlmAttachment | null | undefined | Promise<string | LlmAttachment | null | undefined>
   /** Короткоживущий контекст вложений для бинарного remote:image. */
   remoteFileTool?: {
-    register(token: string, attachments: Array<{ path: string; name: string; uploadId?: string; dataBase64: string }>): void
+    register(token: string, attachments: Array<{ path: string; name: string; uploadId?: string; dataBase64: string }>, scope?: { userId: string; conversationId: string }): void
     unregister(token: string): void
   }
   /** Онлайн-статус и политика машин-агентов (для проброса Bash на клиента). */
@@ -1270,7 +1271,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (workspaceMode && makeChat && needsMakeRemote && deps.remoteFileTool && deps.mcpBaseUrl) {
       remoteFileToken = randomUUID()
       deps.remoteFileTool.register(remoteFileToken, loadedAttachments.flatMap(({ uploadId, attachment }) => attachment
-        ? [{ uploadId, path: attachment.serverPath, name: attachment.runnerName, dataBase64: attachment.dataBase64 }] : []))
+        ? [{ uploadId, path: attachment.serverPath, name: attachment.runnerName, dataBase64: attachment.dataBase64 }] : []), { userId, conversationId })
       remote = {
         mcpUrl: deps.mcpBaseUrl + '&make=1&conv=' + encodeURIComponent(conversationId) +
           '&turn=' + encodeURIComponent(turnId) + '&files=' + encodeURIComponent(remoteFileToken) +
@@ -1340,6 +1341,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (kanbanMcpOnly) disallowedTools.push(...MAKE_ONLY_DISALLOWED_TOOLS.filter((t) => !disallowedTools.includes(t)))
     // Store history references, never duplicate the transcript in every reply.
     const historySummary = await deps.db.chat.historySummary(userId, conversationId)
+    const initialTitle = conv.title
+    const ordinaryChat = !req.delegation && !conv.assistantKind && conv.scope !== 'kanban' && !conv.taskId
+    const requestTitle = ordinaryChat && initialTitle.trim().toLowerCase() === 'новый разговор'
+      && historySummary.messageCount > 0 && historySummary.messageCount <= Math.max(1, req.segments.length)
+      && (!req.messageId || historySummary.lastMessageId === req.messageId)
+    if (requestTitle) prompt += '\n\n' + CHAT_TITLE_INSTRUCTION
+    // A resumed model may repeat the service prefix even after the first turn.
+    const titleStream = ordinaryChat ? chatTitleStream() : undefined
     // Детали запроса для панели «Подробнее» (всё, что мы отправили модели).
     const requestInfo: TurnRequestInfo = {
       provider,
@@ -1467,6 +1476,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         },
         onDelta: async (delta) => {
           if (turn.done) return
+          if (titleStream) delta = titleStream.push(delta)
+          if (!delta) return
           turn.partial += delta
           const visible = makeText ? makeText.live(delta) : delta
           if (visible) broadcast({ t: 'claude.token', conversationId, delta: visible }, userId)
@@ -1483,6 +1494,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (turn.done) return
           saving.add(conversationId)
           finish()
+          const parsedTitle = titleStream?.finish(text)
+          if (parsedTitle) text = parsedTitle.body
           const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
           // Итоговая модель: из потока CLI → из настроек → у Codex с пустой
           // настройкой модель берётся из его config.toml и наружу не видна.
@@ -1574,6 +1587,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               undefined,
               conversationContextUsage(provider, resolvedModel, merged, now())
             )
+            if (requestTitle && parsedTitle?.title) {
+              try {
+                const conversation = await deps.db.chat.setInitialChatTitle(userId, conversationId, initialTitle, parsedTitle.title)
+                if (conversation) broadcast(await clientEvent(deps.db, userId, { t: 'chat.conversation', conversation }), userId)
+              } catch {
+                console.warn('[chat] Could not save initial title', conversationId)
+              }
+            }
             // Итоги хода — в его обращения к БЗ: id сообщения (панель ведёт на
             // ход) и размеры промпта/входа (доля БЗ в промпте).
             await deps.kbUsage?.attachTurn({
