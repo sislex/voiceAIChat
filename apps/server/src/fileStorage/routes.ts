@@ -116,14 +116,27 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
     return s.createSpace(uid(r), b as unknown as CreateStorageSpaceRequest)
   })
   route('GET', path(STORAGE_REST.space), (s, r) => s.getSpace(uid(r), r.params.id))
-  route('PATCH', path(STORAGE_REST.space), (s, r) => s.updateSpace(uid(r), r.params.id, { title: string(body(r).title) }))
+  // Guard public space management only. Chat cleanup and migration use the service directly.
+  const requirePersonalSpace = async (s: FileStorageService, r: Request) => {
+    const space = await s.getSpace(uid(r), r.params.id)
+    if (space.kind !== 'personal' || space.access !== 'owner' || space.ownerId !== uid(r))
+      throw new StorageServiceError('forbidden')
+  }
+  route('PATCH', path(STORAGE_REST.space), async (s, r) => {
+    await requirePersonalSpace(s, r)
+    return s.updateSpace(uid(r), r.params.id, { title: string(body(r).title) })
+  })
   route('POST', path(STORAGE_REST.mergeDuplicates), (s, r) => {
     const b = body(r)
     if (b.dryRun !== undefined && typeof b.dryRun !== 'boolean') throw new StorageServiceError('invalid_path')
     if (b.previewToken !== undefined) string(b.previewToken)
     return s.mergeDuplicates(uid(r), r.params.id, { dryRun: b.dryRun as boolean | undefined, previewToken: b.previewToken as string | undefined })
   })
-  route('DELETE', path(STORAGE_REST.space), async (s, r, reply) => { await s.deleteSpace(uid(r), r.params.id); return reply.code(204).send() })
+  route('DELETE', path(STORAGE_REST.space), async (s, r, reply) => {
+    await requirePersonalSpace(s, r)
+    await s.deleteSpace(uid(r), r.params.id)
+    return reply.code(204).send()
+  })
   route('GET', path(STORAGE_REST.files), (s, r) => {
     if (r.query.withContent !== undefined && r.query.withContent !== 'small') throw new StorageServiceError('invalid_path')
     return s.listEntries(uid(r), r.params.id, r.query.prefix, r.query.withContent === 'small')

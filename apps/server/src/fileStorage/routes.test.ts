@@ -239,7 +239,7 @@ it('enforces owner/write/read/none on reads, mutations and share administration'
 })
 
 it('renames only as owner, preserving files, identity, ref and shares', async () => {
-  const original = (await call('POST', '/api/storage/spaces', 'owner', { kind: 'make-project', ref: 'conversation', title: 'Before' })).json()
+  const original = (await call('POST', '/api/storage/spaces', 'owner', { kind: 'personal', title: 'Before' })).json()
   const base = '/api/storage/spaces/' + original.id
   await call('PUT', base + '/file?path=index.html', 'owner', 'hello', { 'content-type': 'text/plain' })
   await call('POST', base + '/shares', 'owner', { userId: 'writer', permission: 'write' })
@@ -254,7 +254,7 @@ it('renames only as owner, preserving files, identity, ref and shares', async ()
   expect((await call('PATCH', base, 'owner', { title: 1 })).statusCode).toBe(400)
   const updated = await call('PATCH', base, 'owner', { title: ' Renamed ', ref: 'forged', ownerId: 'other' })
   expect(updated.statusCode).toBe(200)
-  expect(updated.json()).toMatchObject({ id: original.id, ownerId: 'owner', ref: 'conversation', title: 'Renamed', fileCount: 1 })
+  expect(updated.json()).toMatchObject({ id: original.id, ownerId: 'owner', ref: null, title: 'Renamed', fileCount: 1 })
   expect((await call('GET', base + '/file?path=index.html', 'writer')).body).toBe('hello')
   expect((await call('GET', '/api/storage/spaces')).json()[0].title).toBe('Renamed')
 })
@@ -383,4 +383,12 @@ it('accepts links only for signed-in users and revokes access immediately', asyn
   expect((await call('DELETE', base + '/shares/' + share.id)).statusCode).toBe(204)
   expect((await call('GET', base, 'reader')).statusCode).toBe(403)
   expect((await call('POST', link, 'reader')).statusCode).toBe(404)
+})
+
+it.each(['chat', 'make-project'])('protects %s spaces even from their owner', async kind => {
+  const created = await call('POST', '/api/storage/spaces', 'owner', { kind, title: 'System', ref: 'tool:' + kind })
+  const url = '/api/storage/spaces/' + created.json().id
+  expect((await call('PATCH', url, 'owner', { title: 'Changed' })).statusCode).toBe(403)
+  expect((await call('DELETE', url)).statusCode).toBe(403)
+  expect((await call('GET', url)).json().title).toBe('System')
 })
