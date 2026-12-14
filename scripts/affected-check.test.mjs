@@ -419,6 +419,17 @@ case "$*" in *test*) exit 1 ;; *) exit 0 ;; esac
   }
 })
 
+// The detached child re-executes $0. Keep both processes away from the host's
+// production.env without adding a configuration override to the real launcher.
+function fixtureLauncher(repository, root) {
+  const script = readFileSync(join(repository, 'scripts/prod/deploy.sh'), 'utf8')
+  const hostEnv = '/etc/voicechat/production.env'
+  assert.ok(script.includes(hostEnv))
+  const launcher = join(root, 'deploy.sh')
+  writeFileSync(launcher, script.replaceAll(hostEnv, '"${VC_REPO_DIR}/production.env"'), { mode: 0o755 })
+  return launcher
+}
+
 test('production deploy сохраняет версию защищённого релиза после setsid/nohup', async () => {
   const repository = dirname(dirname(fileURLToPath(import.meta.url)))
   const tempRoot = mkdtempSync(join(tmpdir(), 'voicechat-deploy-test-'))
@@ -455,7 +466,7 @@ esac
     executable('docker', `printf '%s|%s|%s' "$VC_RELEASE_VERSION" "$VC_RELEASE_VERSION_SOURCE" "$VC_RELEASE_COMMIT" >"$DEPLOY_TEST_MARKER"; printf '%s|%s|%s|%s' "$VC_APPLICATION_VERSION" "$VC_APPLICATION_API_VERSION" "$VC_APPLICATION_DATA_VERSION" "$VC_APPLICATION_COMMIT" >"$DEPLOY_TEST_MARKER.application"`)
     executable('curl', `printf '%s\\n' '{"ok":true}'`)
 
-    const result = spawnSync('bash', [join(repository, 'scripts/prod/deploy.sh')], {
+    const result = spawnSync('bash', [fixtureLauncher(repository, tempRoot)], {
       cwd: tempRoot,
       encoding: 'utf8',
       env: {
@@ -592,7 +603,7 @@ fi
 exit 2
 `)
 
-    const result = spawnSync('bash', [join(repository, 'scripts/prod/deploy.sh')], {
+    const result = spawnSync('bash', [fixtureLauncher(repository, tempRoot)], {
       cwd: tempRoot,
       encoding: 'utf8',
       env: {
@@ -708,16 +719,20 @@ test('controlled deployment pins a commit, persists detached completion and neve
   // Each operation scenario owns its checkout, host lock, state and protected envelope.
   const scenarios = []
   const schedule = (...args) => { scenarios.push(t.test(...args)) }
-  const launcher = join(dirname(dirname(fileURLToPath(import.meta.url))), 'scripts/prod/deploy.sh')
+  const repository = dirname(dirname(fileURLToPath(import.meta.url)))
   const head = 'a'.repeat(40), previous = 'b'.repeat(40)
-  async function scenario({ actual = head, failCompose = false, unchanged = false, wrongHealth = false, busy = false, killChild = false, dirty = false, statusFailure = false, tagConflict = false, releaseVersion = '0.1.77', fence = false, expectedPrevious = previous, rejectChild = false, revokeAfterDocker = false, changeEnvelope = false } = {}, check) {
+  async function scenario({ rotation = false, actual = head, failCompose = false, unchanged = false, wrongHealth = false, busy = false, killChild = false, dirty = false, statusFailure = false, tagConflict = false, releaseVersion = '0.1.77', fence = false, expectedPrevious = previous, rejectChild = false, revokeAfterDocker = false, changeEnvelope = false } = {}, check) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'controlled-deploy-')))
     const bin = join(root, 'bin'), state = join(root, 'operations'), calls = join(root, 'calls')
     mkdirSync(bin); mkdirSync(state, { mode: 0o700 }); mkdirSync(join(root, 'apps/server'), { recursive: true })
     writeFileSync(join(root, 'apps/server/release.json'), JSON.stringify({ apiVersion: '1.0.0', dataVersion: '1.0.0' }))
     // deploy.sh runs the checkout's compose adapter, so the fixture checkout carries it.
     mkdirSync(join(root, 'scripts/prod'), { recursive: true })
-    copyFileSync(join(dirname(launcher), 'compose_env.py'), join(root, 'scripts/prod/compose_env.py'))
+    const launcher = fixtureLauncher(repository, root)
+    copyFileSync(join(repository, 'scripts/prod/compose_env.py'), join(root, 'scripts/prod/compose_env.py'))
+    writeFileSync(join(root, 'scripts/prod/component-rotation.sh'),
+      'printf "%s\\n" "$@" >> "$VC_REPO_DIR/rotation-calls"\n')
+    if (rotation) writeFileSync(join(root, 'production.env'), 'SISLEXA_COMPONENTS_DIR=/fixture/components\n')
     const executable = (name, body) => { const path = join(bin, name); writeFileSync(path, '#!/bin/bash\nset -eu\n' + body); chmodSync(path, 0o755) }
     executable('setsid', 'exec "$@"'); executable('nohup', 'exec "$@"')
     executable('flock', busy ? 'exit 1' : 'exit 0')
@@ -769,7 +784,13 @@ test('controlled deployment pins a commit, persists detached completion and neve
     try { await check({ root, state, record, run, fencePath, calls: () => existsSync(calls) ? readFileSync(calls, 'utf8') : '' }) }
     finally { rmSync(root, { recursive: true, force: true }); if (protectedRoot) rmSync(protectedRoot, { recursive: true, force: true }) }
   }
-  schedule('success is observed at the exact SHA and an identical request is read-only', () => scenario({}, ({ record, run, calls }) => {
+  schedule('component rotation is installed once after a healthy deployment with components', () =>
+    scenario({ rotation: true }, ({ root, record }) => {
+      assert.equal(record.state, 'succeeded')
+      assert.equal(readFileSync(join(root, 'rotation-calls'), 'utf8'), '--install\n')
+    }))
+  schedule('success is observed at the exact SHA and an identical request is read-only', () => scenario({}, ({ root, record, run, calls }) => {
+    assert.equal(existsSync(join(root, 'rotation-calls')), false)
     assert.equal(record.state, 'succeeded'); assert.equal(record.composeCompleted, true)
     assert.equal(record.request.expectedCommit, head); assert.equal(record.previousCommit, previous)
     assert.equal(JSON.parse(run('--status-operation', 'one').stdout).state, 'succeeded')

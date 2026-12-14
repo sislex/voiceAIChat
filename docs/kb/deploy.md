@@ -3934,6 +3934,16 @@ case retains its own temporary directory. Controlled deployment scenarios in
 `affected-check.test.mjs` and UI delivery scenarios in `browser-ui-release.test.mjs`
 run with concurrency three; the SIGKILL observation case runs after the other
 controlled deployment scenarios to preserve its immediate-state assertion.
+Deployment tests run a temporary executable copy of `scripts/prod/deploy.sh`
+with `/etc/voicechat/production.env` redirected to the fixture checkout.
+The detached child reuses that copy via `$0`. The rotation stub records a
+single `--install` after a healthy deployment with `SISLEXA_COMPONENTS_DIR`
+configured. Without the fixture environment file it must receive no calls.
+For local Linux regression runs, set `TMPDIR` to a private directory outside
+the checkout, for example `TMPDIR="$(mktemp -d "$HOME/gate.XXXXXX")" npm run gate:release`
+under a private home. The tooling runner creates temporary homes there and
+clears `DELIVERY_ATTEMPT_ROOT`. A world-writable ancestor such as `/tmp`
+causes `delivery_authority_rejected` before rotation can be tested.
 The real Compose config-only test
 skips when Docker Compose is unavailable; it never starts services. Machine
 commissioning (Docker access, owner images, runner authentication, resources
