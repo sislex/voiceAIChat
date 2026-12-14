@@ -86,6 +86,8 @@ import { registerAuth, registerAuthGuard, type AuthenticateFn, requireAdmin, uid
 import { createManagedChatStorage } from './chatStorage.js'
 import { chatFilesUseStorage } from './fileStorage/chatSpace.js'
 import { ChatLayout } from './fileStorage/chatLayout.js'
+import { readChatImageBytes } from './fileStorage/chatRead.js'
+import { MAKE_FILE_MAX_BYTES } from './mcp/makeFiles.js'
 import { GitWorkspaceService } from './git/workspaceService.js'
 import { registerProjectGitRoutes } from './routes/projectGit.js'
 import { registerProjectComponentsRoutes } from './routes/projectComponents.js'
@@ -224,7 +226,7 @@ const RELEASE_TASK = process.env.VC_RELEASE_TASK?.trim() || null
 import { HistoricalEvidence, type HistoricalEvidencePort } from './mcp/historicalEvidence.js'
 
 import { createStorageRuntime } from './fileStorage/runtime.js'
-import { createRemoteStorageRuntime } from './fileStorage/remote.js'
+import { createRemoteStorageRuntime, withStorageTenant } from './fileStorage/remote.js'
 import { registerUploadParsers, readUpload, bufferUpload, declaredUploadTooLarge } from './uploadBody.js'
 import { registerFileStorageRoutes, storageError } from './fileStorage/routes.js'
 import type { StorageNodeClient } from '../../../packages/file-storage/src/client.js'
@@ -885,7 +887,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       const conversation = await db.chat.getConversation(user, id)
       if (!conversation || conversation.tenantId && conversation.tenantId !== req.user?.account?.tenantId)
         return reply.code(404).send({ error: 'conversation not found' })
-      try { return reply.send(await chatLayout.panel(user, id)) }
+      try { return reply.send(await withStorageTenant(req.user?.account?.tenantId, () => chatLayout.panel(user, id), req.user?.role)) }
       catch (error) { return storageError(reply, error) }
     })
   }
@@ -1106,6 +1108,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
           if (response.statusCode < 200 || response.statusCode >= 300) throw new Error('Make raw write failed: ' + response.statusCode)
         })
       }
+    },
+    async (token, conversationId, path) => {
+      const scope = remoteFileBroker.scope(token)
+      if (!fileStorage || !scope || scope.conversationId !== conversationId) throw new Error('forbidden')
+      return readChatImageBytes({ db, storage: fileStorage }, scope, path, MAKE_FILE_MAX_BYTES)
     }
   )
   // Консоль с ассистентом (mcp__console__*): ход адресуется query `conv`, а
@@ -1648,7 +1655,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (fileStorage && chatFilesUseStorage({ storage: true, oauth: Boolean(oauth), setting: (await db.settings.getSettings(userId)).chatFilesBackend, capabilities: req.user?.account?.capabilities })) {
         if (!conversationId) return reply.code(400).send({ error: 'conversation required' }) as never
         try {
-          const { entry, spaceId, path } = await chatLayout!.write(userId, conversationId, uploadName, upload.bytes, { mimeType: safeMime }, 'attached')
+          const { entry, spaceId, path } = await withStorageTenant(req.user?.account?.tenantId,
+            () => chatLayout!.write(userId, conversationId, uploadName, upload.bytes, { mimeType: safeMime }, 'attached'),
+            req.user?.role)
           const thumbnailAvailable = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(entry.mimeType.toLowerCase())
           const rec = uploads.saveStorage(uploadName, {spaceId, path, thumbnailAvailable}, entry.size, entry.mimeType, userId, conversationId)
           rec.tenantId = req.user?.account?.tenantId

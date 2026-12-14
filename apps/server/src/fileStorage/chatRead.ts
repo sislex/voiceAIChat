@@ -69,6 +69,23 @@ export async function listChatFiles(ports: Ports, context: ChatFileContext): Pro
 }
 
 /** Each invocation rechecks conversation ownership and Storage ACLs, including cached previews. */
+/** Original bytes for remote.image, scoped like history reads but without thumbnail conversion. */
+export async function readChatImageBytes(ports: Ports, context: ChatFileContext, path: string, maxBytes: number) {
+  const conversation = await authorize(ports, context)
+  return withStorageTenant(conversation.tenantId, async () => {
+    const match = /^storage:([^/]+)\/(.+)$/.exec(path)
+    if (!match || normalizeStoragePath(match[2]) !== match[2]) throw new Error('forbidden')
+    const target = await chatFileTarget(ports.storage, context, match[1], match[2])
+    if (!target) throw new Error('forbidden')
+    const { storage, spaceId, path: filePath } = target
+    const entry = await storage.statFile(context.userId, spaceId, filePath)
+    if (entry.size > maxBytes) throw new Error('image_size_limit')
+    const file = await storage.readFile(context.userId, spaceId, filePath)
+    if (file.bytes.byteLength > maxBytes) throw new Error('image_size_limit')
+    return Buffer.from(file.bytes).toString('base64')
+  })
+}
+
 export async function readChatFile(ports: Ports, context: ChatFileContext, path: string, offset = 0) {
   const conversation = await authorize(ports, context)
   return withStorageTenant(conversation.tenantId, async () => {

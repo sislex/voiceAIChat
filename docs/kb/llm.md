@@ -400,6 +400,13 @@ from the stored history (`isLostCodexThread`, `isLostClaudeSession` in `turns.ts
 
 ## Storage-backed chat attachments
 
+Make `remote.image` first uses bytes attached to the current turn. For older
+`storage:<space>/<path>` IDs from `make_attachments_list`, the live remote file
+token binds the user and conversation. Core rechecks conversation ownership,
+tenant and Storage scope via `chatFileTarget`, then reads original bytes within
+the 10 MiB Make limit and detects the image format by signature. A Storage ID
+never falls through to machine file lookup, including on access failure.
+
 With Storage and a working tool channel, Chat/Required gets a fresh grant on
 `historyMcpUrl` even for an empty conversation. The inventory includes
 `chat_files_list`, `chat_files_read`, `chat_files_write` and `chat_image_generate`.
