@@ -501,6 +501,11 @@ buttons and the shared toolbar toggle both open this drawer. The Account period
 filter has a separate hit test after closing. A generic content button can be
 below the fold on these screens even when navigation is usable.
 
+The Kanban message navigation scenario in `e2e/universalSearch.e2e.test.ts`
+checks the message inside the timeline (`data-testid="scroll"`) before and
+after reload. A matching last-message preview in the conversation list does
+not establish that the target conversation opened.
+
 Core UI runs the Core browser suites from the revision in
 `system-tests/core-fixture.json` or `SISLEXA_TEST_CORE_COMMIT`. With a Core
 revision that defaults browser tests off, use `VC_BROWSER_TESTS=1 npm run gate:release`
