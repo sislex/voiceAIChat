@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-14
+checked: e09a42ea3
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -171,7 +171,8 @@ reference. `StorageEntry.labels` is an optional string array.
 and `agentId` is absent. Core installs the authenticated `STORAGE_REST` routes
 through `apps/server/src/fileStorage/routes.ts`; the service is enabled with
 `VC_FILE_STORAGE_MODE=embedded` (default `off`). `Settings.chatFilesBackend`
-accepts `machine | storage`, defaults to `machine`, and is validated by
+accepts `machine | storage`, defaults to `storage` (only a stored `machine`
+keeps files on a machine), and is validated by
 `sanitizeSettingsPatch`, REST and settings persistence. See
 [server internals](server-internals.md) for the runtime and chat integration.
 The node/client/coordinator implementation is in `packages/file-storage`;
