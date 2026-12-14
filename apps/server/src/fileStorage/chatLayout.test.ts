@@ -95,7 +95,8 @@ it('creates files on an empty minimal Chat turn and restores the answer from SQL
   const data = (await layout.service.readFile(userId, files[1].storage!.spaceId, files[1].storage!.path)).bytes
   expect(await sharp(data).metadata()).toMatchObject({ width: 64, height: 64, format: 'png' })
   expect((await listChatFiles(ports, context)).map(file => file.path)).toContain(files[1].path)
-  vi.spyOn(layout.service, 'readThumbnail').mockResolvedValue({ bytes: data, mimeType: 'image/png' } as never)
+  // Chat reads resolve the conversation folder and then use the underlying storage.
+  vi.spyOn(raw, 'readThumbnail').mockResolvedValue({ bytes: data, mimeType: 'image/png' } as never)
   expect((await readChatFile(ports, context, files[1].path)).content[1].type).toBe('image')
 })
 

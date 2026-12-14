@@ -15,6 +15,38 @@ let agentRegistry: AgentRegistry
 beforeEach(() => { ({ app, db, agentRegistry } = harness) })
 
 describe('REST: conversation Context', () => {
+  it('показывает инструкцию UI только в предпросмотре или сохранённом моде тестирования Make', async () => {
+    const created = await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'UI QA', assistantKind: 'make' } })
+    const base = `/api/conversations/${created.json().id}`
+    const snapshot = async (query = '') => {
+      const response = await inj({ method: 'GET', url: base + '/context-snapshot' + query })
+      expect(response.statusCode).toBe(200)
+      return response.json()
+    }
+    const check = (value: Awaited<ReturnType<typeof snapshot>>, active: boolean) => {
+      const id = 'instruction-make-ui-qa'
+      const instructions = value.groups.find((group: { id: string }) => group.id === 'chat-instructions')
+      const matches = instructions.items.filter((item: { id: string }) => item.id === id)
+      expect(matches).toHaveLength(active ? 1 : 0)
+      if (active) expect(matches[0].includedInNextTurn).toBe(true)
+      const blocks = value.promptPreview.blocks.filter((block: { itemIds: string[] }) => block.itemIds.includes(id))
+      expect(blocks).toHaveLength(active ? 1 : 0)
+      if (active) expect(blocks[0].text).toContain('320×568')
+    }
+    check(await snapshot('?assistantMode=make&disabledContext=make-ui-test'), true)
+    check(await snapshot('?assistantMode=make'), false)
+    check(await snapshot(), false)
+    for (const active of [true, false]) {
+      const response = await inj({
+        method: 'POST', url: base + '/context-configuration',
+        payload: { assistantMode: 'make', disabled: active ? ['make-ui-test'] : [] }
+      })
+      expect(response.statusCode).toBe(200)
+      check(response.json(), active)
+      check(await snapshot(), active)
+    }
+  })
+
   it('снимок содержит группу «Инструкции чата»; тумблер выключает инструкцию только в разговоре', async () => {
     const conv = await db.chat.createConversation(U, 'Чат')
     const groupOf = (json: { groups: Array<{ id: string; items: Array<{ id: string; enabled: boolean; includedInNextTurn: boolean; toggleable: boolean; details?: Record<string, unknown> }> }> }) => json.groups.find((g) => g.id === 'chat-instructions')!

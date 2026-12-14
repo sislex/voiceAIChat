@@ -126,3 +126,24 @@ it('reports the unavailable transit when the provider refuses the resent run too
   expect(fetchImpl).toHaveBeenCalledTimes(2)
   client.stop()
 })
+
+it('omits only masks for absent servers in lean parallel requests', () => {
+  const { client, sockets } = harness()
+  client.start()
+  sockets[0]!.ready('lean')
+  const disallowedTools = ['mcp__history__*', 'mcp__make_design_*__*', 'Bash', 'mcp__kb__search']
+  const req = { prompt: 'Check', model: 'm', sessionId: null, makeMcpUrl: 'http://app/make?ro=1', disallowedTools }
+  for (const previewMcpUrl of [undefined, 'http://app/browser']) {
+    const run = client.prepare({ ...req, previewMcpUrl })
+    expect(run?.req.disallowedTools).toEqual(['Bash', 'mcp__kb__search'])
+    expect(run?.req.makeMcpUrl).toMatch(/^transit:/)
+    expect(run?.req.historyMcpUrl).toBeUndefined()
+    expect(run?.req.makeSources).toBeUndefined()
+    run?.release()
+  }
+  const connected = client.prepare({ ...req, historyMcpUrl: 'http://app/history' })
+  expect(connected?.req.disallowedTools).toEqual(['mcp__history__*', 'Bash', 'mcp__kb__search'])
+  expect(req.disallowedTools).toHaveLength(4)
+  connected?.release()
+  client.stop()
+})

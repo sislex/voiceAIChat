@@ -180,6 +180,12 @@ export class ChatLayout {
       return state.folders[id] = { spaceId: space.id, folder, title: name, tool }
     })
   }
+  /** Read-only lookup. A turn must never create a folder or rename it. */
+  async existingFolder(user: string, id: string) {
+    const folder = (await this.state(user)).folders[id]
+    return folder && !folder.deleting ? folder : undefined
+  }
+
   async resolve(user: string, spaceId: string, path: string): Promise<{ spaceId: string; path: string }> {
     const state = await this.state(user)
     const id = virtualConversation(spaceId)

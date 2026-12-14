@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CHAT_INSTRUCTIONS } from '@voicechat/shared'
-import { kanbanAutopilot, turnChatInstructions } from './chatInstructionFilter.js'
+import { instructionsForMakeTesting, kanbanAutopilot, turnChatInstructions } from './chatInstructionFilter.js'
 
 const kinds = (items: ReturnType<typeof turnChatInstructions>): Array<string | undefined> => items.map((item) => item.kind)
 
@@ -20,5 +20,23 @@ describe('turnChatInstructions', () => {
   it('treats a missing autonomy as autopilot, like the repository', () => {
     expect(kanbanAutopilot({})).toBe(true)
     expect(kanbanAutopilot({ assistantAutonomy: 'confirm' })).toBe(false)
+  })
+})
+
+describe('instructionsForMakeTesting', () => {
+  const qa = { assistantMode: 'make', assistantKind: 'make', disabledContext: ['make-ui-test'] } as const
+  const make = { ...qa, disabledContext: [...qa.disabledContext] }
+  it('only adds QA guidance in opt-in Make chats', () => {
+    const result = instructionsForMakeTesting([], make)
+    expect(result.map(item => item.id)).toEqual(['make-ui-qa'])
+    for (const phrase of [
+      'существующие компоненты', 'шрифтов', 'отступов', 'цветов', 'CSS-переменные',
+      '320×568', '844×390', 'обе ориентации', 'не наезжают', 'горизонтальной прокрутки'
+    ]) {
+      expect(result[0]?.text).toContain(phrase)
+    }
+    expect(instructionsForMakeTesting([], { ...make, disabledContext: [] })).toEqual([])
+    expect(instructionsForMakeTesting([], { ...make, assistantMode: 'chat' })).toEqual([])
+    expect(instructionsForMakeTesting([], { ...make, disabledContext: ['required-only', 'make-ui-test'] })).toEqual([])
   })
 })

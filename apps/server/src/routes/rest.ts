@@ -5,7 +5,7 @@ import { storageError } from '../fileStorage/routes.js'
 import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileStorage/chatSpace.js'
 import { coldStartPrompt } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel } from '@voicechat/shared'
-import { turnChatInstructions } from '../prompt/chatInstructionFilter.js'
+import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
 import { clientMessages, loadsServiceData } from '../serviceData.js'
 // REST-роуты поверх VoiceChatDb (Ф3): разговоры, сообщения, настройки.
 
@@ -142,6 +142,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const disabled = new Set(conversation.disabledContext ?? [])
   const settings = await db.settings.getSettings(userId)
+  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation)
   const requiredContext = new Set(settings.requiredContextItems ?? [])
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
   // Список deny должен совпадать с ходом: маркер Required разворачивается в
@@ -389,17 +390,17 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       // стояло `responseLanguage || responseStyle`, и в карточке было просто «normal».
       contextItem({ id: 'personalization', type: 'Персонализация', source: 'Настройки пользователя', scope: 'Ответы пользователю', priority: '3 · пользователь', title: 'Предпочтения ответа', description: personalizationSummary, explanation: 'Учитываются при сборке прикладных инструкций.', configured: Object.values(settings.personalization).some(Boolean), available: true, includedInNextTurn: Object.values(settings.personalization).some(Boolean), details: personalizationDetails })
     ] },
-    { id: 'chat-instructions', order: 2, title: 'Инструкции чата', description: 'Подсказки из «Настройки → Инструкции»; здесь их можно выключить только для этого разговора.', items: settings.chatInstructions.map((item) => contextItem({
-      id: instructionContextId(item.id), type: item.kind ? 'Встроенная инструкция' : 'Своя инструкция', source: 'Настройки пользователя', scope: 'Каждый ход', priority: '3 · инструкция чата',
+    { id: 'chat-instructions', order: 2, title: 'Инструкции чата', description: 'Подсказки из «Настройки → Инструкции»; здесь их можно выключить только для этого разговора.', items: chatInstructions.map((item) => contextItem({
+      id: instructionContextId(item.id), type: item.id === 'make-ui-qa' || item.kind ? 'Встроенная инструкция' : 'Своя инструкция', source: item.id === 'make-ui-qa' ? 'Мод «Тестирование UI»' : 'Настройки пользователя', scope: 'Каждый ход', priority: '3 · инструкция чата',
       title: item.title, description: item.description || (item.kind ? 'Стандартная подсказка.' : 'Текст пользователя.'),
-      explanation: item.enabled ? 'Включена в настройках; тумблер справа выключает её только в этом разговоре.' : 'Выключена в настройках пользователя — в ход не попадает независимо от тумблера.',
+      explanation: item.id === 'make-ui-qa' ? 'Добавляется при выборе мода «Тестирование UI» в Make.' : item.enabled ? 'Включена в настройках; тумблер справа выключает её только в этом разговоре.' : 'Выключена в настройках пользователя — в ход не попадает независимо от тумблера.',
       configured: item.enabled, available: true, includedInNextTurn: item.enabled,
       details: {
-        'Вид': item.kind ?? 'своя',
+        'Вид': item.id === 'make-ui-qa' ? 'инструкция мода' : item.kind ?? 'своя',
         // Где выключено: в общих настройках (тогда её нет во всех чатах) или
         // тумблером этого разговора. Раньше оба случая выглядели одинаково.
         'Где выключена': item.enabled ? (disabled.has(instructionContextId(item.id)) ? 'только в этом разговоре' : '—') : 'в общих настройках (во всех чатах)',
-        'Порядок в промпте': `${settings.chatInstructions.indexOf(item) + 1} из ${settings.chatInstructions.length}`,
+        'Порядок в промпте': `${chatInstructions.indexOf(item) + 1} из ${chatInstructions.length}`,
         'Символов в тексте': instructionText(item).length,
         'Текст': instructionText(item)
       }
@@ -566,7 +567,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // Одинаковый текст в двух инструкциях модель получает дважды: это не ошибка
   // конфигурации, но и не то, чего человек хотел — чаще след копирования.
   const instructionTexts = new Map<string, string[]>()
-  for (const entry of settings.chatInstructions.filter((item) => item.enabled)) {
+  for (const entry of chatInstructions.filter((item) => item.enabled)) {
     const text = instructionText(entry).trim()
     if (!text) continue
     instructionTexts.set(text, [...(instructionTexts.get(text) ?? []), entry.title])
@@ -583,7 +584,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   }
   // Инструкция обещает терминал или проводник, а инструменты машины выключены:
   // модель предложит открыть их, а выполнить не сможет.
-  const toolInstructionActive = settings.chatInstructions.some((entry) =>
+  const toolInstructionActive = chatInstructions.some((entry) =>
     entry.enabled && !disabled.has(instructionContextId(entry.id)) && (entry.kind === 'console' || entry.kind === 'explorer'))
   const remoteOff = ['mcp-remote-bash', 'mcp-remote-read', 'mcp-remote-edit'].every((id) => disabled.has(id))
   if (toolInstructionActive && remoteOff) {
@@ -601,11 +602,11 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   }
   // Много постоянных подсказок — это не ошибка, но каждая уходит в каждом ходе,
   // и десяток заметно съедает и место, и внимание модели.
-  const activeInstructions = settings.chatInstructions.filter((entry) => entry.enabled && !disabled.has(instructionContextId(entry.id)))
+  const activeInstructions = chatInstructions.filter((entry) => entry.enabled && !disabled.has(instructionContextId(entry.id)))
   if (activeInstructions.length > 10) {
     warnings.push({ itemId: null, level: 'notice', text: `Инструкций чата включено ${activeInstructions.length}: все они уходят в каждом ходе. Проверьте, нужны ли редкие из них постоянно.` })
   }
-  const disabledInstructions = settings.chatInstructions.filter((entry) => entry.enabled && disabled.has(instructionContextId(entry.id)))
+  const disabledInstructions = chatInstructions.filter((entry) => entry.enabled && disabled.has(instructionContextId(entry.id)))
   if (disabledInstructions.length) {
     warnings.push({ itemId: null, level: 'notice', text: `Инструкций чата выключено для этого разговора: ${disabledInstructions.length}. Их ответные блоки (терминал, вопросы, картинки) в ответе тоже не появятся.` })
   }
@@ -643,7 +644,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     // Фильтр по виду чата общий с ходом: в «Консоли с ассистентом» не уходит
     // подсказка про терминал, в Make — про терминал и заведение задачи, у
     // канбан-ассистента с «Автопилотом» — task-launch.
-    instructions: turnChatInstructions(effectiveChatInstructions(settings.chatInstructions, disabled), conversation, conversation.assistantKind === 'kanban'),
+    instructions: turnChatInstructions(effectiveChatInstructions(chatInstructions, disabled), conversation, conversation.assistantKind === 'kanban'),
     project: !workspaceMode || disabled.has('project-binding') ? null : project,
     projectId: !workspaceMode || disabled.has('project-binding') ? null : conversation.projectId ?? null,
     taskContext: workspaceMode ? await taskContext : null,
@@ -674,7 +675,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   }
   // Инструкция включена, но в чате этого вида не применяется. Раньше человек
   // видел её в списке «уйдёт» и не понимал, почему модель ведёт себя иначе.
-  const skippedByKind = effectiveChatInstructions(settings.chatInstructions, disabled)
+  const skippedByKind = effectiveChatInstructions(chatInstructions, disabled)
     .filter((item) => !turnChatInstructions([item], conversation, conversation.assistantKind === 'kanban').length)
   if (skippedByKind.length) {
     warnings.push({

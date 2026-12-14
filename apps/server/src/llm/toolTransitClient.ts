@@ -137,6 +137,22 @@ export class ToolTransitClient {
     if (!taken.length) return null
     delete next.attachments
     delete next.cwd
+    // Older model APIs reject wildcards. Tool-only transit exposes only
+    // declared servers, so a whole-server exclusion is redundant if absent.
+    if (req.disallowedTools && req.disallowedTools.length <= 400) {
+      next.disallowedTools = req.disallowedTools.filter(tool => {
+        switch (tool) {
+          case 'mcp__history__*': return !!next.historyMcpUrl
+          case 'mcp__make_design_*__*': return !!next.makeSources?.length
+          case 'mcp__browser__*': return !!next.previewMcpUrl
+          case 'mcp__console__*': return !!next.consoleMcpUrl
+          case 'mcp__make__*': return !!next.makeMcpUrl
+          case 'mcp__kanban__*': return !!next.kanbanMcpUrl
+          default: return true
+        }
+      })
+      if (!next.disallowedTools.length) delete next.disallowedTools
+    }
     next.toolOnly = true
     next.transit = { id }
     let released = false
