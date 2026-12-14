@@ -11,12 +11,12 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-12 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ee07a3c9 chore(ui): pin Core UI 1.5.81 |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-12 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ✓ |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ee07a3c9 chore(ui): pin Core UI 1.5.81 |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-13 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-13 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-12 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-14 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-12 | ✓ |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-12 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-13 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ee07a3c9 chore(ui): pin Core UI 1.5.81 |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-13 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1746. Последние:
+Всего записей: 1747. Последние:
 
+- [2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md](log/2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md) — release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028
 - [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md) — chat-generated-attachments-merge-verification
 - [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md) — chat-generated-attachments-kb
 - [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
@@ -76,7 +77,6 @@
 - [2026-12-12-mac-project-preview-npm-diagnostics-kb.md](log/2026-12-12-mac-project-preview-npm-diagnostics-kb.md) — project-preview-npm-diagnostics-kb
 - [2026-12-12-mac-preview-install-diagnostics.md](log/2026-12-12-mac-preview-install-diagnostics.md) — preview-install-diagnostics
 - [2026-12-12-mac-minimal-external-storage.md](log/2026-12-12-mac-minimal-external-storage.md) — minimal-external-storage
-- [2026-12-12-mac-codex-kb-gate-repair.md](log/2026-12-12-mac-codex-kb-gate-repair.md) — codex-kb-gate-repair
 
 ## Исторические планы
 
