@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1748. Последние:
+Всего записей: 1749. Последние:
 
 - [2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md](log/2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md) — release-train-ebecabfd-1c41-481e-af54-b7d553371334
 - [2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md](log/2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md) — release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028
+- [2026-12-14-alexeys-macbook-air-2-release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012.md](log/2026-12-14-alexeys-macbook-air-2-release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012.md) — release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012
 - [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md) — chat-generated-attachments-merge-verification
 - [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md) — chat-generated-attachments-kb
 - [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
@@ -76,7 +77,6 @@
 - [2026-12-12-mac-sisl-927-storage-review.md](log/2026-12-12-mac-sisl-927-storage-review.md) — sisl-927-storage-review
 - [2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md](log/2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md) — release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e
 - [2026-12-12-mac-project-preview-npm-diagnostics-kb.md](log/2026-12-12-mac-project-preview-npm-diagnostics-kb.md) — project-preview-npm-diagnostics-kb
-- [2026-12-12-mac-preview-install-diagnostics.md](log/2026-12-12-mac-preview-install-diagnostics.md) — preview-install-diagnostics
 
 ## Исторические планы
 
