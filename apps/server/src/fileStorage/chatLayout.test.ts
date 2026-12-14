@@ -248,3 +248,23 @@ it('lets the chat file reader list and read an attachment stored in the conversa
   conversations.set('c', { title: 'Пусто' })
   expect(await listChatFiles(ports, { userId: 'owner', conversationId: 'c' })).toEqual([])
 })
+
+it('recreates a missing tool space and separates conversations with equal titles', async () => {
+  const first = await write('a')
+  await write('b')
+  await raw.deleteSpace('owner', first.spaceId)
+  const next = await write('a', 'new.txt')
+  const other = await write('b', 'other.txt')
+  expect(next.spaceId).not.toBe(first.spaceId)
+  expect(next.path).toBe('План/new.txt')
+  expect(other.spaceId).toBe(next.spaceId)
+  expect(other.path).toBe('План (2)/other.txt')
+  expect(await raw.listSpaces('owner')).toMatchObject([{ ref: 'tool:chat' }])
+})
+
+it('does not replace a chat space on permission errors', async () => {
+  const first = await write('a')
+  vi.spyOn(raw, 'getSpace').mockRejectedValueOnce(new StorageServiceError('forbidden'))
+  await expect(write('a')).rejects.toMatchObject({ code: 'forbidden' })
+  expect((await layout.existingFolder('owner', 'a'))?.spaceId).toBe(first.spaceId)
+})
