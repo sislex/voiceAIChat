@@ -1,17 +1,21 @@
 import { readFile } from 'node:fs/promises'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Readable } from 'node:stream'
-import { STORAGE_REST, STORAGE_ERROR_STATUS, type StorageError, type StorageEntry, type StorageThumbnailSize } from '@voicechat/shared/fileStorage'
+import { STORAGE_REST, STORAGE_ERROR_STATUS, type StorageError, type StorageEntry, type StorageSpace, type StorageThumbnailSize } from '@voicechat/shared/fileStorage'
 import type { FileStorageService, WriteStorageFileOptions } from '../../../../packages/file-storage/src/service.js'
 import { StorageServiceError } from '../../../../packages/file-storage/src/errors.js'
 import { storageBytes, type StorageBody } from '../../../../packages/file-storage/src/client.js'
 import type { FileStorageConfig } from './config.js'
 
 type Json = Record<string, unknown> | unknown[]
-const tenantContext = new AsyncLocalStorage<string | undefined>()
-export function withStorageTenant<T>(tenantId: string | undefined, run: () => Promise<T>): Promise<T> {
-  return tenantContext.run(tenantId, run)
+const tenantContext = new AsyncLocalStorage<{ tenantId?: string; role?: string }>()
+/** `role` lets the storage service apply its own admin checks (cluster, quota administration). */
+export function withStorageTenant<T>(tenantId: string | undefined, run: () => Promise<T>, role?: string): Promise<T> {
+  return tenantContext.run({ tenantId, role }, run)
 }
+/** A preview is replaced by the original only for images a browser can scale itself. */
+const PREVIEW_FALLBACK_BYTES = 2 * 1024 * 1024
+const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} МБ`
 
 export async function createRemoteStorageRuntime(config: FileStorageConfig, userToken?: () => Promise<string>) {
   const token = userToken ? undefined : (await readFile(config.serviceTokenFile!, 'utf8')).trim()
@@ -19,9 +23,10 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
   const base = config.url!
   const headers = async (userId: string, extra?: Record<string, string>) => {
     if (userToken) return { authorization: `Bearer ${await userToken()}`, ...extra }
-    const tenant = tenantContext.getStore()
+    const context = tenantContext.getStore()
     return { authorization: `Bearer ${token}`, 'x-sislexa-user': userId,
-      ...(tenant ? {'x-sislexa-tenant': tenant} : {}), ...extra }
+      ...(context?.tenantId ? {'x-sislexa-tenant': context.tenantId} : {}),
+      ...(context?.role === 'admin' ? {'x-sislexa-role': 'admin'} : {}), ...extra }
   }
   const call = async (userId: string, path: string, init: RequestInit = {}) => {
     let response: Response
@@ -31,9 +36,13 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
       let error: Partial<StorageError> = {}
       try { error = await response.json() as StorageError } catch { /* invalid upstream error */ }
       const code = error.error
+      const detail = typeof error.message === 'string' && error.message.trim() && error.message.trim() !== code ? error.message.trim().slice(0, 300) : ''
       if (code && code in STORAGE_ERROR_STATUS)
-        throw new StorageServiceError(code)
-      throw new StorageServiceError(response.status === 503 ? 'storage_unavailable' : 'node_unavailable')
+        throw new StorageServiceError(code, detail || code)
+      // A failure the service does not classify is a service error, not an unavailable node: the
+      // node code is reserved for the service's own `node_unavailable`. The service text is kept so
+      // the user sees what failed.
+      throw new StorageServiceError('storage_unavailable', detail || `HTTP ${response.status}`)
     }
     return response
   }
@@ -58,7 +67,28 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
     return {stream: Readable.fromWeb(response.body! as never), contentLength:Number(response.headers.get('content-length') ?? 0), contentRange:response.headers.get('content-range') ?? undefined}
   }
   const writeFile = async (u:string,s:string,path:string,body:StorageBody,options:WriteStorageFileOptions={}) => {
-    const response=await call(u,query(STORAGE_REST.file(s),{path}),{method:'PUT',body:body as never,duplex:'half',headers:{'content-type':options.mimeType ?? 'application/octet-stream',...(options.size===undefined?{}:{'content-length':String(options.size)}),...(options.ifMatch===undefined?{}:{'if-match':String(options.ifMatch)}),...(options.createOnly?{'if-none-match':'*'}:{})}} as RequestInit)
+    // The service answers 413 as soon as a streamed body passes the quota and closes the socket, so
+    // fetch fails without a response. Count what was sent to tell a quota refusal from an outage.
+    let sentBytes = body instanceof Uint8Array ? body.byteLength : 0
+    // A failure of the source (for example the attachment size limit) also aborts fetch without a
+    // response; it must reach the caller as itself, not as a storage outage.
+    let sourceError: unknown
+    const sent = body instanceof Uint8Array ? body : (async function* () {
+      try { for await (const chunk of body as AsyncIterable<Uint8Array>) { sentBytes += chunk.byteLength; yield chunk } }
+      catch (error) { sourceError = error; throw error }
+    })()
+    let response: Response
+    try { response=await call(u,query(STORAGE_REST.file(s),{path,labels:options.labels?.join(',')}),{method:'PUT',body:sent as never,duplex:'half',headers:{'content-type':options.mimeType ?? 'application/octet-stream',...(options.size===undefined?{}:{'content-length':String(options.size)}),...(options.ifMatch===undefined?{}:{'if-match':String(options.ifMatch)}),...(options.createOnly?{'if-none-match':'*'}:{})}} as RequestInit) }
+    catch (error) {
+      if (sourceError) throw sourceError
+      if (!(error instanceof StorageServiceError) || (error.code !== 'storage_unavailable' && error.code !== 'quota_exceeded')) throw error
+      const usage = await json<{usedBytes:number;quotaBytes:number}>(u, STORAGE_REST.usage).catch(() => null)
+      if (!usage) throw error
+      const free = Math.max(0, usage.quotaBytes - usage.usedBytes)
+      if (error.code === 'quota_exceeded' || sentBytes > free)
+        throw new StorageServiceError('quota_exceeded', `Файл не помещается в хранилище: занято ${megabytes(usage.usedBytes)} из ${megabytes(usage.quotaBytes)}, свободно ${megabytes(free)}`, { usedBytes: usage.usedBytes, limitBytes: usage.quotaBytes })
+      throw error
+    }
     return response.json()
   }
   const service = {
@@ -69,7 +99,11 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
     completeUpload: (u:string,s:string,id:string) => json(u, STORAGE_REST.uploadComplete(s,id), 'POST', {}),
     async abortUpload(u:string,s:string,id:string) { await call(u, STORAGE_REST.upload(s,id), {method:'DELETE'}) },
     usage: (u:string) => json(u, STORAGE_REST.usage), cluster: (u:string) => json(u, STORAGE_REST.cluster),
-    listSpaces: (u:string) => json(u, STORAGE_REST.spaces), createSpace: (u:string,r:Json) => json(u, STORAGE_REST.spaces,'POST',r),
+    async listSpaces(u: string) {
+      const result = await json<StorageSpace[] | { spaces: StorageSpace[] }>(u, STORAGE_REST.spaces)
+      return Array.isArray(result) ? result : result.spaces
+    },
+    createSpace: (u:string,r:Json) => json(u, STORAGE_REST.spaces,'POST',r),
     getSpace: (u:string,s:string) => json(u, STORAGE_REST.space(s)), updateSpace: (u:string,s:string,r:Json) => json(u, STORAGE_REST.space(s),'PATCH',r),
     mergeDuplicates: (u:string,s:string,r:Json) => json(u, STORAGE_REST.mergeDuplicates(s),'POST',r),
     async deleteSpace(u:string,s:string) { await call(u, STORAGE_REST.space(s),{method:'DELETE'}) },
@@ -77,9 +111,23 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
     statFile,
     openFile,
     async readFile(u:string,s:string,path:string) { const entry=await statFile(u,s,path); const opened=await openFile(u,s,path); return {entry,bytes:await storageBytes(opened.stream as StorageBody)} },
-    async readThumbnail(u:string,s:string,path:string,size:StorageThumbnailSize) { const entry=await statFile(u,s,path); const response=await call(u,query(STORAGE_REST.thumbnail(s),{path,size})); return {entry,bytes:await storageBytes(Readable.fromWeb(response.body! as never)),mimeType:response.headers.get('content-type') ?? 'image/webp'} },
+    async readThumbnail(u:string,s:string,path:string,size:StorageThumbnailSize) {
+      const entry=await statFile(u,s,path)
+      try {
+        const response=await call(u,query(STORAGE_REST.thumbnail(s),{path,size}))
+        return {entry,bytes:await storageBytes(Readable.fromWeb(response.body! as never)),mimeType:response.headers.get('content-type') ?? 'image/webp'}
+      } catch (error) {
+        // The file itself is fine; only the preview tool of the storage host failed or is missing.
+        if (!(error instanceof StorageServiceError) || !['node_unavailable','storage_unavailable','preview_unavailable','unsupported_media_type'].includes(error.code)) throw error
+        const mimeType=entry.mimeType.toLowerCase()
+        if (entry.size>PREVIEW_FALLBACK_BYTES || !['image/png','image/jpeg','image/webp','image/gif'].includes(mimeType))
+          throw new StorageServiceError('preview_unavailable', 'Превью этого файла недоступно; сам файл можно скачать')
+        const opened=await openFile(u,s,path)
+        return {entry,bytes:await storageBytes(opened.stream as StorageBody),mimeType}
+      }
+    },
     writeFile,
-    async deleteFile(u:string,s:string,path:string) { await call(u,query(STORAGE_REST.file(s),{path}),{method:'DELETE'}) },
+    async deleteFile(u:string,s:string,path:string,options:WriteStorageFileOptions={}) { await call(u,query(STORAGE_REST.file(s),{path}),{method:'DELETE',headers:options.ifMatch === undefined ? {} : {'if-match':String(options.ifMatch)}}) },
     move: (u:string,s:string,from:string,to:string) => json(u,STORAGE_REST.move(s),'POST',{from,to}),
     listShares: (u:string,s:string) => json(u,STORAGE_REST.shares(s)), createShare: (u:string,s:string,r:Json) => json(u,STORAGE_REST.shares(s),'POST',r),
     async revokeShare(u:string,s:string,id:string) { await call(u,STORAGE_REST.share(s,id),{method:'DELETE'}) },

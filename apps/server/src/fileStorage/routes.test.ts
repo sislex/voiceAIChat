@@ -56,6 +56,15 @@ const call = (method: 'GET'|'POST'|'PUT'|'PATCH'|'DELETE', url: string, user = '
   app.inject({method, url, payload, headers: {...(user ? {authorization: user} : {}), ...headers}})
 const space = async () => (await call('POST', '/api/storage/spaces', 'owner', {kind: 'personal', title: 'Files'})).json().id as string
 
+it('requires the current revision when deleting a migration source', async () => {
+  const id = await space(), url = '/api/storage/spaces/' + id + '/file?path=source.txt'
+  await call('PUT', url, 'owner', 'first', { 'content-type': 'text/plain' })
+  await call('PUT', url, 'owner', 'second', { 'content-type': 'text/plain' })
+  expect((await call('DELETE', url, 'owner', undefined, { 'if-match': '1' })).statusCode).toBe(409)
+  expect((await call('GET', url)).body).toBe('second')
+  expect((await call('DELETE', url, 'owner', undefined, { 'if-match': '2' })).statusCode).toBe(204)
+})
+
 it('revalidates revisions without reading the node and streams single byte ranges', async () => {
   const id = await space(), base = `/api/storage/spaces/${id}/file?path=video.mp4`
   await call('PUT', base, 'owner', '0123456789', {'content-type': 'video/mp4'})
@@ -230,7 +239,7 @@ it('enforces owner/write/read/none on reads, mutations and share administration'
 })
 
 it('renames only as owner, preserving files, identity, ref and shares', async () => {
-  const original = (await call('POST', '/api/storage/spaces', 'owner', { kind: 'make-project', ref: 'conversation', title: 'Before' })).json()
+  const original = (await call('POST', '/api/storage/spaces', 'owner', { kind: 'personal', title: 'Before' })).json()
   const base = '/api/storage/spaces/' + original.id
   await call('PUT', base + '/file?path=index.html', 'owner', 'hello', { 'content-type': 'text/plain' })
   await call('POST', base + '/shares', 'owner', { userId: 'writer', permission: 'write' })
@@ -245,7 +254,7 @@ it('renames only as owner, preserving files, identity, ref and shares', async ()
   expect((await call('PATCH', base, 'owner', { title: 1 })).statusCode).toBe(400)
   const updated = await call('PATCH', base, 'owner', { title: ' Renamed ', ref: 'forged', ownerId: 'other' })
   expect(updated.statusCode).toBe(200)
-  expect(updated.json()).toMatchObject({ id: original.id, ownerId: 'owner', ref: 'conversation', title: 'Renamed', fileCount: 1 })
+  expect(updated.json()).toMatchObject({ id: original.id, ownerId: 'owner', ref: null, title: 'Renamed', fileCount: 1 })
   expect((await call('GET', base + '/file?path=index.html', 'writer')).body).toBe('hello')
   expect((await call('GET', '/api/storage/spaces')).json()[0].title).toBe('Renamed')
 })
@@ -374,4 +383,12 @@ it('accepts links only for signed-in users and revokes access immediately', asyn
   expect((await call('DELETE', base + '/shares/' + share.id)).statusCode).toBe(204)
   expect((await call('GET', base, 'reader')).statusCode).toBe(403)
   expect((await call('POST', link, 'reader')).statusCode).toBe(404)
+})
+
+it.each(['chat', 'make-project'])('protects %s spaces even from their owner', async kind => {
+  const created = await call('POST', '/api/storage/spaces', 'owner', { kind, title: 'System', ref: 'tool:' + kind })
+  const url = '/api/storage/spaces/' + created.json().id
+  expect((await call('PATCH', url, 'owner', { title: 'Changed' })).statusCode).toBe(403)
+  expect((await call('DELETE', url)).statusCode).toBe(403)
+  expect((await call('GET', url)).json().title).toBe('System')
 })

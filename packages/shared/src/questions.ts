@@ -37,6 +37,9 @@ export const QUESTIONS_HINT = [
   'Если для продолжения тебе нужно задать пользователю уточняющие вопросы или пользователь',
   'прямо просит задать вопрос с вариантами, обязательно используй этот формат.',
   'Не заменяй форму обычным текстовым списком и не утверждай, что формат недоступен.',
+  'Если ты подготовил план и спрашиваешь, приступать ли к реализации, это тоже обязательная форма questions.',
+  'Предложи подтверждение, корректировку и отказ; пользователь также может написать свой ответ.',
+  'Вопрос, без ответа на который нельзя продолжать, всегда оформляй этой формой: она приостанавливает очередь чата.',
   'Добавь в самом конце ответа блок с JSON-массивом вопросов и вариантов ответа:',
   '```questions',
   '[{"q":"Текст вопроса?","options":["Вариант 1","Вариант 2"],"multi":false}]',
@@ -125,4 +128,45 @@ export function formatAnswers(answers: QuestionAnswer[]): string {
   if (filled.length === 0) return ''
   if (filled.length === 1) return filled[0].answer.trim()
   return filled.map((a, i) => `${i + 1}. ${a.q} — ${a.answer.trim()}`).join('\n')
+}
+
+/** Repair an explicit prose-only plan approval request; never interpret code as a request. */
+export function ensurePlanConfirmation(text: string): string {
+  if (parseQuestions(text)) return text
+  const prose = text.replace(/```[^\n]*\n[\s\S]*?```/g, '')
+  const tail = prose.trim().split(/\n\s*\n/).at(-1)?.trim() ?? ''
+  if (!tail || tail.length > 700) return text
+  const plan = /план|реализ|implement|implementation|plan\b/i.test(tail)
+  const request = /подтвержда(?:ешь|ете|йте)|подтверд(?:и|ите)|приступ(?:ать|аем)|нач(?:ать|инаем)|реализ(?:овать|уем)|нужно.*реализ|confirm|shall I|should I|proceed|would you like/i.test(tail)
+  if (!plan || !request || !(/[?？]/.test(tail) || /подтверд(?:и|ите)|please confirm/i.test(tail)) || !text.trimEnd().endsWith(tail)) return text
+  const end = Math.max(tail.lastIndexOf('?'), tail.lastIndexOf('？'))
+  const question = (end >= 0 ? tail.slice(0, end + 1) : tail).replace(/^[#*>\s]+/, '')
+  const english = !/[а-яё]/i.test(question)
+  const options = english ? ['Implement the plan', 'Revise the plan', 'Do not implement yet']
+    : ['Да, реализовать план', 'Нужно скорректировать план', 'Пока не реализовывать']
+  return text.trimEnd().slice(0, -tail.length).trimEnd() + '\n\n' + formatQuestionsBlock([{ q: question, options, multi: false }])
+}
+
+/** Repair explicit terminal clarification requests while leaving rhetorical prose alone. */
+export function ensureUserInputForm(text: string): string {
+  const planned = ensurePlanConfirmation(text)
+  if (parseQuestions(planned)) return planned
+  const prose = text.replace(/```[^\n]*\n[\s\S]*?```/g, '')
+  const tail = prose.trim().split(/\n\s*\n/).at(-1)?.trim() ?? ''
+  if (!tail || tail.length > 700 || !text.trimEnd().endsWith(tail)) return text
+  // Cyrillic words do not have JavaScript word boundaries; use an explicit delimiter.
+  const explicit = /(?:^|[\s,.!?])(?:уточни(?:те)?|укажи(?:те)?|опиши(?:те)?|выбери(?:те)?|пришли(?:те)?|подскажи(?:те)?|сообщи(?:те)?|подтверди(?:те)?)(?=[\s,.!?]|$)/iu.test(tail)
+    || /(?:please|could you|can you)\s+(?:provide|specify|choose|confirm|clarify|describe|send)\b/i.test(tail)
+  if (!explicit) return text
+  const english = !/[а-яё]/i.test(tail)
+  // Preserve explicit short alternatives, e.g. "Выберите вариант: (1 / 2)".
+  const choice = /^(.*?)\s*\(([^()]+)\)\s*[.!?]?$/.exec(tail)
+  const alternatives = choice?.[2].split(/\s*\/\s*|\s+или\s+|\s+or\s+/i).map(value => value.trim()).filter(Boolean)
+  const explicitOptions = alternatives && alternatives.length >= 2 && alternatives.length <= 5
+    && alternatives.every(value => value.length <= 100) ? alternatives : undefined
+  return text.trimEnd().slice(0, -tail.length).trimEnd() + '\n\n' + formatQuestionsBlock([{
+    q: explicitOptions ? choice![1].trim() : tail,
+    options: explicitOptions ?? (english ? ['Help me decide', 'Continue with reasonable assumptions']
+      : ['Помоги определиться', 'Продолжить с разумными допущениями']), multi: false
+  }])
 }

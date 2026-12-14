@@ -143,8 +143,8 @@ test('Kanban-stand suites are release-only unless the diff edits them', () => {
 test('development tooling adds only the suites of changed scripts', () => {
   const plan = planApplicationChecks(['scripts/long-run.mjs'])
   const commands = applicationPlanCommands(plan).map(([command, args]) => [command.split('/').pop(), args.join(' ')])
-  assert.ok(commands.some(([, args]) => args === 'run test:tooling:dev'))
-  assert.ok(commands.some(([, args]) => args.startsWith('--import tsx --test') && args.includes('scripts/long-run.test.mjs')))
+  assert.ok(commands.some(([, args]) => args === 'run test:tooling:dev -- --extra scripts/long-run.test.mjs'))
+  assert.ok(!commands.some(([, args]) => args.startsWith('--import tsx --test')))
   assert.ok(!commands.some(([, args]) => args.includes('scripts/dev-stand.test.mjs')))
 })
 test('narrow tooling scope never hides another changed critical file', () => {

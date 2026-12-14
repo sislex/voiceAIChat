@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -9,9 +9,7 @@ import { buildGates, consumersOf, createCommandDiagnostics, dependenciesOf, fast
 import { gitHistoryPaths } from './kb.mjs'
 import { workspaceEntries } from './test-files.mjs'
 
-// Fixtures that must sit under protected (non-world-writable) ancestors. A
-// delivery attempt may write only inside its own root, so use its private tmp.
-const protectedTemporaryBase = () => process.env.DELIVERY_ATTEMPT_ROOT ? join(process.env.DELIVERY_ATTEMPT_ROOT, 'tmp') : homedir()
+import { createProtectedTestDirectory } from './protected-test-directory.mjs'
 
 const ids = (decision) => decision.packages.map((pkg) => pkg.id)
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -421,6 +419,17 @@ case "$*" in *test*) exit 1 ;; *) exit 0 ;; esac
   }
 })
 
+// The detached child re-executes $0. Keep both processes away from the host's
+// production.env without adding a configuration override to the real launcher.
+function fixtureLauncher(repository, root) {
+  const script = readFileSync(join(repository, 'scripts/prod/deploy.sh'), 'utf8')
+  const hostEnv = '/etc/voicechat/production.env'
+  assert.ok(script.includes(hostEnv))
+  const launcher = join(root, 'deploy.sh')
+  writeFileSync(launcher, script.replaceAll(hostEnv, '"${VC_REPO_DIR}/production.env"'), { mode: 0o755 })
+  return launcher
+}
+
 test('production deploy сохраняет версию защищённого релиза после setsid/nohup', async () => {
   const repository = dirname(dirname(fileURLToPath(import.meta.url)))
   const tempRoot = mkdtempSync(join(tmpdir(), 'voicechat-deploy-test-'))
@@ -457,7 +466,7 @@ esac
     executable('docker', `printf '%s|%s|%s' "$VC_RELEASE_VERSION" "$VC_RELEASE_VERSION_SOURCE" "$VC_RELEASE_COMMIT" >"$DEPLOY_TEST_MARKER"; printf '%s|%s|%s|%s' "$VC_APPLICATION_VERSION" "$VC_APPLICATION_API_VERSION" "$VC_APPLICATION_DATA_VERSION" "$VC_APPLICATION_COMMIT" >"$DEPLOY_TEST_MARKER.application"`)
     executable('curl', `printf '%s\\n' '{"ok":true}'`)
 
-    const result = spawnSync('bash', [join(repository, 'scripts/prod/deploy.sh')], {
+    const result = spawnSync('bash', [fixtureLauncher(repository, tempRoot)], {
       cwd: tempRoot,
       encoding: 'utf8',
       env: {
@@ -499,6 +508,8 @@ test('production deploy безопасно мигрирует постоянны
     const calls = join(tempRoot, 'docker-calls')
     mkdirSync(commandsDirectory)
     mkdirSync(volumesRoot)
+    mkdirSync(join(tempRoot, 'scripts/prod'), { recursive: true })
+    copyFileSync(join(repository, 'scripts/prod/compose_env.py'), join(tempRoot, 'scripts/prod/compose_env.py'))
     mkdirSync(join(tempRoot, 'apps/server'), { recursive: true })
     writeFileSync(join(tempRoot, 'apps/server/release.json'), JSON.stringify({ apiVersion: '1.1.0', dataVersion: '1.0.0' }))
     if (postgres) writeFileSync(join(tempRoot, '.env'), 'VC_DB_URL=postgres://fixture/voicechat\n')
@@ -592,7 +603,7 @@ fi
 exit 2
 `)
 
-    const result = spawnSync('bash', [join(repository, 'scripts/prod/deploy.sh')], {
+    const result = spawnSync('bash', [fixtureLauncher(repository, tempRoot)], {
       cwd: tempRoot,
       encoding: 'utf8',
       env: {
@@ -704,14 +715,24 @@ test('production compose закрепляет каноническое имя se
   assert.match(compose, /- vc-data:\/mnt\/server-data:ro/)
 })
 
-test('controlled deployment pins a commit, persists detached completion and never repeats an uncertain effect', async (t) => {
-  const launcher = join(dirname(dirname(fileURLToPath(import.meta.url))), 'scripts/prod/deploy.sh')
+test('controlled deployment pins a commit, persists detached completion and never repeats an uncertain effect', { concurrency: 3 }, async (t) => {
+  // Each operation scenario owns its checkout, host lock, state and protected envelope.
+  const scenarios = []
+  const schedule = (...args) => { scenarios.push(t.test(...args)) }
+  const repository = dirname(dirname(fileURLToPath(import.meta.url)))
   const head = 'a'.repeat(40), previous = 'b'.repeat(40)
-  async function scenario({ actual = head, failCompose = false, unchanged = false, wrongHealth = false, busy = false, killChild = false, dirty = false, statusFailure = false, tagConflict = false, releaseVersion = '0.1.77', fence = false, expectedPrevious = previous, rejectChild = false, revokeAfterDocker = false, changeEnvelope = false } = {}, check) {
+  async function scenario({ rotation = false, actual = head, failCompose = false, unchanged = false, wrongHealth = false, busy = false, killChild = false, dirty = false, statusFailure = false, tagConflict = false, releaseVersion = '0.1.77', fence = false, expectedPrevious = previous, rejectChild = false, revokeAfterDocker = false, changeEnvelope = false } = {}, check) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'controlled-deploy-')))
     const bin = join(root, 'bin'), state = join(root, 'operations'), calls = join(root, 'calls')
     mkdirSync(bin); mkdirSync(state, { mode: 0o700 }); mkdirSync(join(root, 'apps/server'), { recursive: true })
     writeFileSync(join(root, 'apps/server/release.json'), JSON.stringify({ apiVersion: '1.0.0', dataVersion: '1.0.0' }))
+    // deploy.sh runs the checkout's compose adapter, so the fixture checkout carries it.
+    mkdirSync(join(root, 'scripts/prod'), { recursive: true })
+    const launcher = fixtureLauncher(repository, root)
+    copyFileSync(join(repository, 'scripts/prod/compose_env.py'), join(root, 'scripts/prod/compose_env.py'))
+    writeFileSync(join(root, 'scripts/prod/component-rotation.sh'),
+      'printf "%s\\n" "$@" >> "$VC_REPO_DIR/rotation-calls"\n')
+    if (rotation) writeFileSync(join(root, 'production.env'), 'SISLEXA_COMPONENTS_DIR=/fixture/components\n')
     const executable = (name, body) => { const path = join(bin, name); writeFileSync(path, '#!/bin/bash\nset -eu\n' + body); chmodSync(path, 0o755) }
     executable('setsid', 'exec "$@"'); executable('nohup', 'exec "$@"')
     executable('flock', busy ? 'exit 1' : 'exit 0')
@@ -734,7 +755,7 @@ test('controlled deployment pins a commit, persists detached completion and neve
     delete env.VC_DEPLOY_CHILD
     // The operator envelope is outside the candidate checkout, with protected
     // ancestors. A conventional /tmp ancestor is intentionally not accepted.
-    const protectedRoot = fence ? realpathSync(mkdtempSync(join(protectedTemporaryBase(), '.delivery-fence-test-'))) : null
+    const protectedRoot = fence ? createProtectedTestDirectory('.delivery-fence-test-') : null
     const fencePath = protectedRoot && join(protectedRoot, 'fence.json')
     const verifier = join(root, 'verifier.cjs')
     if (fence) {
@@ -763,7 +784,13 @@ test('controlled deployment pins a commit, persists detached completion and neve
     try { await check({ root, state, record, run, fencePath, calls: () => existsSync(calls) ? readFileSync(calls, 'utf8') : '' }) }
     finally { rmSync(root, { recursive: true, force: true }); if (protectedRoot) rmSync(protectedRoot, { recursive: true, force: true }) }
   }
-  await t.test('success is observed at the exact SHA and an identical request is read-only', () => scenario({}, ({ record, run, calls }) => {
+  schedule('component rotation is installed once after a healthy deployment with components', () =>
+    scenario({ rotation: true }, ({ root, record }) => {
+      assert.equal(record.state, 'succeeded')
+      assert.equal(readFileSync(join(root, 'rotation-calls'), 'utf8'), '--install\n')
+    }))
+  schedule('success is observed at the exact SHA and an identical request is read-only', () => scenario({}, ({ root, record, run, calls }) => {
+    assert.equal(existsSync(join(root, 'rotation-calls')), false)
     assert.equal(record.state, 'succeeded'); assert.equal(record.composeCompleted, true)
     assert.equal(record.request.expectedCommit, head); assert.equal(record.previousCommit, previous)
     assert.equal(JSON.parse(run('--status-operation', 'one').stdout).state, 'succeeded')
@@ -771,36 +798,36 @@ test('controlled deployment pins a commit, persists detached completion and neve
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
     assert.notEqual(run('--operation-id', 'one', '--expected-commit', previous).status, 0)
   }))
-  await t.test('a moved checkout fails before Docker', () => scenario({ actual: previous }, ({ record, calls }) => {
+  schedule('a moved checkout fails before Docker', () => scenario({ actual: previous }, ({ record, calls }) => {
     assert.equal(record.state, 'failed'); assert.equal(record.exitCode, 65); assert.equal(calls(), '')
   }))
-  await t.test('a pinned version deploys without fetching conflicting historical tags', () => scenario({ tagConflict: true }, ({ root, record, calls }) => {
+  schedule('a pinned version deploys without fetching conflicting historical tags', () => scenario({ tagConflict: true }, ({ root, record, calls }) => {
     assert.equal(record.state, 'succeeded')
     assert.match(calls(), /compose up -d --build/)
     const gitCalls = readFileSync(join(root, 'git-calls'), 'utf8')
     assert.match(gitCalls, /^pull --no-tags --ff-only$/m)
     assert.doesNotMatch(gitCalls, /^fetch /m)
   }))
-  await t.test('without an explicit version, tag-fetch errors still stop before Docker', () => scenario({ tagConflict: true, releaseVersion: '' }, ({ root, record, calls }) => {
+  schedule('without an explicit version, tag-fetch errors still stop before Docker', () => scenario({ tagConflict: true, releaseVersion: '' }, ({ root, record, calls }) => {
     assert.equal(record.state, 'failed')
     assert.equal(calls(), '')
     assert.match(readFileSync(join(root, 'git-calls'), 'utf8'), /^fetch --tags origin$/m)
   }))
   for (const options of [{ dirty: true }, { statusFailure: true }]) {
-    await t.test('untracked source or unreadable Git status fails before Docker: ' + JSON.stringify(options), () => scenario(options, ({ record, calls }) => {
+    schedule('untracked source or unreadable Git status fails before Docker: ' + JSON.stringify(options), () => scenario(options, ({ record, calls }) => {
       assert.equal(record.state, 'failed'); assert.equal(calls(), '')
     }))
   }
-  await t.test('host-lock contention is a failed operation, not successful deployment', () => scenario({ busy: true }, ({ record, calls }) => {
+  schedule('host-lock contention is a failed operation, not successful deployment', () => scenario({ busy: true }, ({ record, calls }) => {
     assert.equal(record.state, 'failed'); assert.equal(record.exitCode, 75); assert.equal(calls(), '')
   }))
-  await t.test('unknown command completion blocks a new effect and cannot be cleared by healthy observation', () => scenario({ failCompose: true }, ({ record, run, calls }) => {
+  schedule('unknown command completion blocks a new effect and cannot be cleared by healthy observation', () => scenario({ failCompose: true }, ({ record, run, calls }) => {
     assert.equal(record.state, 'uncertain'); assert.equal(record.composeCompleted, undefined)
     assert.notEqual(run('--operation-id', 'two', '--expected-commit', head).status, 0)
     assert.notEqual(run('--reconcile-operation', 'one').status, 0)
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
   }))
-  await t.test('failed build at the previous SHA recovers and permits the next deployment', () => scenario({ failCompose: true, unchanged: true }, async ({ record, run, state }) => {
+  schedule('failed build at the previous SHA recovers and permits the next deployment', () => scenario({ failCompose: true, unchanged: true }, async ({ record, run, state }) => {
     assert.equal(record.state, 'recovered')
     assert.equal(record.exitCode, 1)
     assert.equal(record.composeCompleted, undefined)
@@ -819,20 +846,21 @@ test('controlled deployment pins a commit, persists detached completion and neve
     assert.equal(next.status, 0, next.stderr)
     await waitUntil(() => JSON.parse(readFileSync(join(state, 'two.json'), 'utf8')).state === 'recovered', 'Next deployment did not finish')
   }))
-  await t.test('SIGKILL leaves durable uncertainty and never launches a replacement', () => scenario({ killChild: true }, ({ record, run, calls }) => {
+  // Observe the immediate post-kill state without other synchronous probes delaying the poll.
+  const killedScenario = () => t.test('SIGKILL leaves durable uncertainty and never launches a replacement', () => scenario({ killChild: true }, ({ record, run, calls }) => {
     assert.equal(record.state, 'running'); assert.equal(record.composeCompleted, undefined)
     assert.notEqual(run('--operation-id', 'two', '--expected-commit', head).status, 0)
     assert.notEqual(run('--reconcile-operation', 'one').status, 0)
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
   }))
-  await t.test('wrong healthy runtime remains uncertain until observation proves completed recovery', () => scenario({ wrongHealth: true }, ({ record, run, calls }) => {
+  schedule('wrong healthy runtime remains uncertain until observation proves completed recovery', () => scenario({ wrongHealth: true }, ({ record, run, calls }) => {
     assert.equal(record.state, 'uncertain'); assert.equal(record.composeCompleted, true)
     assert.notEqual(run('--operation-id', 'two', '--expected-commit', head).status, 0)
     const observed = run('--reconcile-operation', 'one')
     assert.equal(observed.status, 0, observed.stderr); assert.equal(JSON.parse(observed.stdout).state, 'recovered')
     assert.equal(calls().split('compose up -d --build').length - 1, 1)
   }))
-  await t.test('detached source deployment verifies live authority before every Docker invocation', () => scenario({ fence: true }, ({ record, calls }) => {
+  schedule('detached source deployment verifies live authority before every Docker invocation', () => scenario({ fence: true }, ({ record, calls }) => {
     assert.equal(record.state, 'succeeded')
     assert.equal(record.request.delivery.expectedPreviousCommit, previous)
     const lines = calls().trim().split('\n')
@@ -841,20 +869,20 @@ test('controlled deployment pins a commit, persists detached completion and neve
     }
     assert.ok(lines.includes('compose up -d --build'))
   }))
-  await t.test('previous runtime mismatch under the host lock prevents all Docker effects', () => scenario({ fence: true, expectedPrevious: head }, ({ record, calls }) => {
+  schedule('previous runtime mismatch under the host lock prevents all Docker effects', () => scenario({ fence: true, expectedPrevious: head }, ({ record, calls }) => {
     assert.equal(record.state, 'failed'); assert.equal(record.exitCode, 65)
     assert.doesNotMatch(calls(), /volume |compose |run /)
   }))
   for (const options of [{ rejectChild: true }, { changeEnvelope: true }]) {
-    await t.test('authority lost between parent and child prevents deployment: ' + JSON.stringify(options), () => scenario({ fence: true, ...options }, ({ record, calls }) => {
+    schedule('authority lost between parent and child prevents deployment: ' + JSON.stringify(options), () => scenario({ fence: true, ...options }, ({ record, calls }) => {
       assert.equal(record.state, 'failed'); assert.doesNotMatch(calls(), /volume |compose |run /)
     }))
   }
-  await t.test('revocation after an effect preserves uncertainty and stops subsequent mutations', () => scenario({ fence: true, revokeAfterDocker: true }, ({ record, calls }) => {
+  schedule('revocation after an effect preserves uncertainty and stops subsequent mutations', () => scenario({ fence: true, revokeAfterDocker: true }, ({ record, calls }) => {
     assert.equal(record.state, 'uncertain'); assert.match(calls(), /volume create/)
     assert.doesNotMatch(calls(), /compose up/)
   }))
-  await t.test('reconciliation requires renewed live authority and the same immutable transition', () => scenario({ fence: true, wrongHealth: true }, ({ record, run, fencePath }) => {
+  schedule('reconciliation requires renewed live authority and the same immutable transition', () => scenario({ fence: true, wrongHealth: true }, ({ record, run, fencePath }) => {
     assert.equal(record.state, 'uncertain')
     assert.notEqual(run('--reconcile-operation', 'one').status, 0)
     const value = JSON.parse(readFileSync(fencePath, 'utf8'))
@@ -864,4 +892,6 @@ test('controlled deployment pins a commit, persists detached completion and neve
     assert.equal(result.status, 0, result.stderr)
     assert.equal(JSON.parse(result.stdout).state, 'recovered')
   }))
+  await Promise.all(scenarios)
+  await killedScenario()
 })

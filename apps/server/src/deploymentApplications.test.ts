@@ -1,12 +1,64 @@
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 import { parseApplications, type SessionUser } from '@voicechat/shared'
 import { loadConfig } from './config.js'
-import { effectiveCapabilities, effectiveUser, enabledMcp, registerDeploymentApplications } from './deploymentApplications.js'
+import { effectiveCapabilities, effectiveUser, enabledMcp, registerDeploymentApplications, readApplicationReleases } from './deploymentApplications.js'
 import { registerApplicationTickets } from './routes/applicationTickets.js'
 import { disabledMake, disabledPlaywrightReader } from './disabledApplications.js'
 
 describe('deployment application matrix', () => {
+  it('serves pinned public release fields without changing legacy application fields', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'application-releases-'))
+    const root = pathToFileURL(dir + '/')
+    const app = Fastify()
+    try {
+      mkdirSync(join(dir, 'deploy'))
+      mkdirSync(join(dir, 'vendor'))
+      writeFileSync(join(dir, 'deploy/tools.lock.json'), JSON.stringify({ tools: {
+        make: { version: '2.0.0', commit: 'make-sha', releasedAt: '2026-12-01T00:00:00Z', token: 'secret', url: 'http://internal' },
+        kanban: { version: '3.0.0', commit: 'kanban-sha' },
+        'stt-runner': { version: '4.0.0', commit: 'voice-sha' },
+      } }))
+      writeFileSync(join(dir, 'vendor/owner-artifacts.json'), JSON.stringify({ packages: [
+        { name: '@voicechat/chat-app', version: '1.0.0', commit: 'chat-sha' },
+        { name: '@sislexa/make', version: 'old', commit: 'old-sha' },
+        { name: '@sislexa/identity', version: '5.0.0', commit: 'identity-sha' },
+      ] }))
+      writeFileSync(join(dir, 'deploy/s3-provider-artifacts.json'), JSON.stringify({ providers: [
+        { name: '@sislexa/billing', version: '6.0.0', commit: 'billing-sha' },
+      ] }))
+      const releases = readApplicationReleases(root)
+      expect(releases.projects).toEqual({ version: '3.0.0', commit: 'kanban-sha' })
+      expect(releases.voice).toEqual({ version: '4.0.0', commit: 'voice-sha' })
+      expect(releases.billing).toEqual({ version: '6.0.0', commit: 'billing-sha' })
+      const manifest = { coreId: 'core-a', applications: parseApplications('chat,make,identity,storage') }
+      registerDeploymentApplications(app, manifest, releases)
+      const response = await app.inject('/api/system/applications')
+      expect(response.statusCode).toBe(200)
+      expect(response.headers['cache-control']).toBe('no-store')
+      const body = response.json()
+      expect(body.applications.find((a: { id: string }) => a.id === 'make')).toEqual({
+        id: 'make', enabled: true, location: 'local', version: '2.0.0', commit: 'make-sha', releasedAt: '2026-12-01T00:00:00Z',
+      })
+      expect(body.applications.find((a: { id: string }) => a.id === 'chat')).toMatchObject({ version: '1.0.0', commit: 'chat-sha' })
+      expect(body.applications.find((a: { id: string }) => a.id === 'identity')).toMatchObject({ version: '5.0.0', commit: 'identity-sha' })
+      expect(body.applications.find((a: { id: string }) => a.id === 'storage')).toEqual({ id: 'storage', enabled: true, location: 'local' })
+      expect(body.applications.map(({ version, commit, releasedAt, ...legacy }: Record<string, unknown>) => legacy)).toEqual(manifest.applications)
+      expect(JSON.stringify(body)).not.toMatch(/secret|internal/)
+      expect(manifest.applications.every(a => !('version' in a))).toBe(true)
+      writeFileSync(join(dir, 'deploy/tools.lock.json'), '{invalid')
+      expect(readApplicationReleases(root).make).toEqual({ version: 'old', commit: 'old-sha' })
+      writeFileSync(join(dir, 'vendor/owner-artifacts.json'), JSON.stringify({ packages: {} }))
+      writeFileSync(join(dir, 'deploy/s3-provider-artifacts.json'), 'null')
+      expect(Object.values(readApplicationReleases(root)).every(value => Object.keys(value).length === 0)).toBe(true)
+    } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
+    expect(Object.values(readApplicationReleases(root)).every(value => Object.keys(value).length === 0)).toBe(true)
+  })
+
   it.each([
     ['chat', 'off', 'off', 'off'],
     ['chat,make', 'embedded', 'off', 'off'],
@@ -44,7 +96,7 @@ describe('deployment application matrix', () => {
   it('returns disabled before authentication and preserves external ticket entry', async () => {
     const app = Fastify()
     const manifest = { coreId: 'core-a', applications: parseApplications('chat,make=https://make.example.org') }
-    registerDeploymentApplications(app, manifest)
+    registerDeploymentApplications(app, manifest, {})
     app.addHook('preHandler', async req => { req.user = { name: 'alice', role: 'admin' } })
     registerApplicationTickets(app, { manifest, credentials: { make: 'service-secret' } })
     app.get('/api/make/files', async () => { throw new Error('must not proxy') })

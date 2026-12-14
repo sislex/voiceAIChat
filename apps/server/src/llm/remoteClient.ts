@@ -18,6 +18,7 @@ import {
   parseRunnerLine,
   runnerCancelUrl,
   runnerRunUrl,
+  runnerBase,
   type RunnerKind,
   type RunnerRunBody
 } from './protocol.js'
@@ -33,9 +34,39 @@ export interface RemoteLlmClientOptions {
   connectTimeoutMs?: number
   /** Инъекция fetch (для тестов). */
   fetchImpl?: typeof fetch
+  /** Largest request body the executor accepts; a larger run is refused before it is sent. */
+  maxBodyBytes?: number
+  /** Core's authenticated model API forwards the original wire frames. */
+  onFrame?: (frame: import('./protocol.js').RunnerStreamEvent) => void
+  /**
+   * Model API stand: declares this deployment's MCP endpoints to the provider's tool transit and
+   * returns the request to put on the wire (toolTransitClient.ts). Null — send the request as is.
+   */
+  transit?: {
+    prepare(req: LlmRequest): { req: LlmRequest; release(): void } | null
+    /** The provider does not know the declared transit connection: reconnect before the retry. */
+    refused?(): void
+    /** `refused()` plus the wait for the new connection; true — tools may be declared again. */
+    reconnected?(timeoutMs?: number): Promise<boolean>
+  }
 }
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 20_000
+/** The runner accepts bodies up to 32 MiB (llm-runner `bodyLimit`); the margin covers headers and re-encoding. */
+export const DEFAULT_RUN_BODY_LIMIT_BYTES = 30 * 1024 * 1024
+/** Core's model API run route keeps Fastify's default 1 MiB body limit. */
+export const MODEL_API_RUN_BODY_LIMIT_BYTES = 1024 * 1024 - 16 * 1024
+
+function megabytes(bytes: number): string {
+  return (bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0).replace('.', ',')
+}
+
+/** One wording for a refused oversize run: before dispatch (limit known) and for an executor 413. */
+export function runTooLargeMessage(bodyBytes: number, hasAttachments: boolean, limitBytes?: number): string {
+  const subject = hasAttachments ? 'Вложения слишком велики для этого режима' : 'Запрос слишком велик для этого режима'
+  const advice = hasAttachments ? 'Уберите или уменьшите вложения и отправьте сообщение снова.' : 'Сократите сообщение или начните новый тред.'
+  return `${subject}: ${megabytes(bodyBytes)} МБ${limitBytes ? ` при лимите ${megabytes(limitBytes)} МБ` : ''}. ${advice}`
+}
 
 function label(kind: RunnerKind): string {
   return kind === 'codex' ? 'Codex' : 'Claude'
@@ -102,7 +133,15 @@ function describeTransportError(kind: RunnerKind, url: string, err: unknown): st
   }
 }
 
-const CODEX_THREAD_IN_USE_MESSAGE =
+/** The provider lost this deployment's tool transit between the declaration and the run. */
+export const TOOL_TRANSIT_UNAVAILABLE_MESSAGE =
+  'Канал инструментов к поставщику моделей недоступен: ход не запущен. Повторите запрос через несколько секунд.'
+
+/** The provider's administrator has not granted this token the tool transit right. */
+export const TOOL_TRANSIT_DENIED_MESSAGE =
+  'У токена моделей нет права на инструменты у поставщика: ход не запущен. Попросите администратора поставщика выдать право или отключите инструменты.'
+
+export const CODEX_THREAD_IN_USE_MESSAGE =
   'Этот Codex thread уже выполняется. Дождитесь завершения или остановите текущий ход либо сбросьте сессию.'
 
 function isCodexThreadInUse(status: number, body: string): boolean {
@@ -121,8 +160,14 @@ function isCodexThreadInUse(status: number, body: string): boolean {
 }
 
 /** Ненулевой HTTP-статус: чаще всего это токен или адрес, а не модель. */
+/** The model API of another Core limits concurrent runs per token; the turn is safe to repeat. */
+export const MODEL_API_BUSY_MESSAGE = 'Слишком много одновременных ходов через API моделей для этого токена. Повторите ход чуть позже.'
+
 function describeHttpError(kind: RunnerKind, url: string, status: number, body: string): string {
   if (kind === 'codex' && isCodexThreadInUse(status, body)) return CODEX_THREAD_IN_USE_MESSAGE
+  if (status === 409 && body.includes('tool_transit_unavailable')) return TOOL_TRANSIT_UNAVAILABLE_MESSAGE
+  if (status === 403 && body.includes('tool_transit_denied')) return TOOL_TRANSIT_DENIED_MESSAGE
+  if (status === 429 && body.includes('concurrency_limit_exceeded')) return MODEL_API_BUSY_MESSAGE
   const snippet = body.trim().slice(0, 300)
   if (status === 401 || status === 403) {
     return (
@@ -139,15 +184,36 @@ function describeHttpError(kind: RunnerKind, url: string, status: number, body: 
 export class RemoteLlmClient implements LlmClient {
   constructor(private readonly opts: RemoteLlmClientOptions) {}
 
+  observingFrames(onFrame: NonNullable<RemoteLlmClientOptions['onFrame']>): RemoteLlmClient {
+    return new RemoteLlmClient({ ...this.opts, onFrame })
+  }
+
   get accountingTarget(): { kind: RunnerKind; baseUrl: string } {
     return { kind: this.opts.kind, baseUrl: this.opts.baseUrl }
   }
   private async accountingFetch(path: string, body?: unknown): Promise<Response> {
-    return (this.opts.fetchImpl ?? fetch)(new URL(path, this.opts.baseUrl), {
+    return (this.opts.fetchImpl ?? fetch)(runnerBase(this.opts.baseUrl) + path, {
       method: body === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
       headers: { ...(this.opts.token ? { authorization: 'Bearer '+this.opts.token } : {}),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
+  }
+  async supportsInputImages(userId: string): Promise<boolean> {
+    try {
+      const response = await (this.opts.fetchImpl ?? fetch)(runnerBase(this.opts.baseUrl) + '/v1/health?userId=' + encodeURIComponent(userId), {
+        headers: this.opts.token ? { authorization: 'Bearer ' + this.opts.token } : {},
+        signal: AbortSignal.timeout(3000)
+      })
+      if (!response.ok) return false
+      const health = await response.json() as import('@voicechat/shared').LlmRunnerHealth
+      return health.capabilities?.inputImages?.includes(this.opts.kind) === true
+    } catch { return false }
+  }
+
+  async health(userId: string): Promise<import('@voicechat/shared').LlmRunnerHealth> {
+    const response = await this.accountingFetch('/v1/health?userId=' + encodeURIComponent(userId))
+    if (!response.ok) throw Error('runner_unavailable')
+    return response.json() as Promise<import('@voicechat/shared').LlmRunnerHealth>
   }
   async accountingReady(): Promise<boolean> {
     const response = await this.accountingFetch('/v1/health')
@@ -164,20 +230,54 @@ export class RemoteLlmClient implements LlmClient {
     return response.json() as Promise<LlmExecutionReceipt>
   }
 
+  /** Status of a model API run, `undefined` when the provider does not know it (or is not a model API). */
+  async runOutcome(runId: string): Promise<import('@voicechat/shared').ModelApiRunStatus | undefined> {
+    const response = await this.accountingFetch('/v1/run/' + encodeURIComponent(runId))
+    if (response.status === 404) return undefined
+    if (!response.ok) throw Error('run_status_unavailable')
+    const body = await response.json() as { state?: unknown; costUsd?: unknown }
+    if (body.state !== 'running' && body.state !== 'settling' && body.state !== 'done') return undefined
+    return { state: body.state, ...(typeof body.costUsd === 'number' && Number.isFinite(body.costUsd) ? { costUsd: body.costUsd } : {}) }
+  }
+
   send(req: LlmRequest, handlers: LlmStreamHandlers): LlmHandle {
     const runId = req.accounting?.operationId ?? randomUUID()
-    const sink = createSink(this.opts.kind, handlers)
+    let terminal: (() => void) | undefined
+    // Raw-frame consumers must see the exit frame even when a provider emits its
+    // semantic result before process exit. Ordinary chat retains its early result.
+    const sink = createSink(this.opts.kind, this.opts.onFrame ? {
+      ...handlers,
+      onDone: (text, meta) => { terminal = () => handlers.onDone(text, meta) },
+      onError: message => { terminal = () => handlers.onError(message) }
+    } : handlers)
     const abort = new AbortController()
     let cancelled = false
 
-    void this.pump(runId, req, sink, abort)
+    const transit = this.opts.transit
+    let declared = transit?.prepare(req) ?? null
+    const run = async (): Promise<void> => {
+      const first = await this.pump(runId, declared?.req ?? req, sink, abort, Boolean(declared && transit?.reconnected))
+      if (first !== 'transit_refused') return
+      // The provider refused the run before starting it (it no longer knows this connection), so
+      // nothing ran and nothing was charged: reconnect, declare the tools again, send it once more.
+      declared?.release()
+      declared = null
+      const live = await transit!.reconnected!()
+      if (cancelled) return
+      declared = live ? transit!.prepare(req) : null
+      if (!declared) { sink.fail(TOOL_TRANSIT_UNAVAILABLE_MESSAGE); return }
+      await this.pump(runId, declared.req, sink, abort, false)
+    }
+    void run().finally(() => { declared?.release(); if (!cancelled) terminal?.() })
 
     return {
+      outcome: () => this.runOutcome(runId),
       cancel: () => {
         if (cancelled) return
         cancelled = true
         // Приёмник глушим сразу: события после отмены хода никому не нужны.
         sink.detach()
+        declared?.release()
         // Сначала явная отмена у исполнителя (он убивает CLI), затем разрыв потока.
         void this.requestCancel(runId)
         abort.abort()
@@ -190,14 +290,43 @@ export class RemoteLlmClient implements LlmClient {
     runId: string,
     req: LlmRequest,
     sink: LlmStreamSink,
-    abort: AbortController
-  ): Promise<void> {
+    abort: AbortController,
+    retryTransit = false
+  ): Promise<'transit_refused' | void> {
     const fetchImpl = this.opts.fetchImpl ?? globalThis.fetch
     const url = runnerRunUrl(this.opts.baseUrl)
     // Поля запроса уходят ПЛОСКО: исполнитель валидирует `prompt`/`model`/`kind`
     // на верхнем уровне тела (apps/llm-runner/src/server.ts) и на конверт
     // `{ id, request }` отвечает `400 prompt обязателен`.
     const body: RunnerRunBody = { ...req, kind: this.opts.kind, runId }
+    if (req.systemPrompt) {
+      // Negotiate before dispatch: older runners/Core silently ignore unknown fields.
+      // Never retry a run, which could duplicate model work and accounting.
+      let supported = false
+      try {
+        const response = await fetchImpl(runnerBase(this.opts.baseUrl) + '/v1/health', {
+          headers: this.headers(), signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5_000)])
+        })
+        if (response.ok) {
+          const health = await response.json() as { capabilities?: { systemPrompt?: boolean } }
+          supported = health.capabilities?.systemPrompt === true
+        }
+      } catch { /* Legacy combined prompt remains usable when discovery fails. */ }
+      if (abort.signal.aborted) return
+      if (!supported) {
+        body.prompt = req.prompt + (req.systemPrompt.startsWith('\n') ? '' : '\n\n') + req.systemPrompt
+        delete body.systemPrompt
+      }
+    }
+    const payload = JSON.stringify(body)
+    const payloadBytes = Buffer.byteLength(payload)
+    const hasAttachments = (req.attachments?.length ?? 0) > 0
+    const maxBodyBytes = this.opts.maxBodyBytes ?? DEFAULT_RUN_BODY_LIMIT_BYTES
+    if (payloadBytes > maxBodyBytes) {
+      // The executor would answer 413 after the whole body was uploaded; say why before sending.
+      sink.fail(runTooLargeMessage(payloadBytes, hasAttachments, maxBodyBytes))
+      return
+    }
     const connectTimeoutMs = this.opts.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
     let timedOut = false
     const timer = setTimeout(() => {
@@ -210,7 +339,7 @@ export class RemoteLlmClient implements LlmClient {
       res = await fetchImpl(url, {
         method: 'POST',
         headers: this.headers({ 'content-type': 'application/json', accept: 'application/x-ndjson' }),
-        body: JSON.stringify(body),
+        body: payload,
         signal: abort.signal
       })
     } catch (err) {
@@ -227,7 +356,13 @@ export class RemoteLlmClient implements LlmClient {
 
     if (!res.ok) {
       const text = await res.text().catch(() => '')
-      sink.fail(describeHttpError(this.opts.kind, url, res.status, text))
+      if (res.status === 409 && text.includes('tool_transit_unavailable')) {
+        if (retryTransit) return 'transit_refused'
+        this.opts.transit?.refused?.()
+      }
+      sink.fail(res.status === 413
+        ? runTooLargeMessage(payloadBytes, hasAttachments)
+        : describeHttpError(this.opts.kind, url, res.status, text))
       return
     }
     if (!res.body) {
@@ -241,6 +376,7 @@ export class RemoteLlmClient implements LlmClient {
       for await (const line of createInterface({ input: stream })) {
         const ev = parseRunnerLine(line)
         if (!ev) continue
+        this.opts.onFrame?.(ev)
         if (ev.t === 'out') sink.line(ev.s)
         else if (ev.t === 'err') sink.stderrChunk(ev.s)
         else {

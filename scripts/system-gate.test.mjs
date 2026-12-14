@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { systemPlan, executeSystemPlan, selectSystemOwners, prepareCoreFixture, cleanOwnerGitResidue, assertNoActiveGit, systemOwnersRoot, main, retryGitFetch, TRANSIENT_GIT_FAILURE } from './system-gate.mjs'
+import { prepareSystemBrowser, systemPlan, executeSystemPlan, selectSystemOwners, prepareCoreFixture, cleanOwnerGitResidue, assertNoActiveGit, systemOwnersRoot, main, retryGitFetch, TRANSIENT_GIT_FAILURE } from './system-gate.mjs'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -196,6 +196,7 @@ test('selected owners clean before fetch and prepare before suites, after exact 
     main(selected, {
       root,
       ownersRoot,
+      prepareBrowser: () => ({ PLAYWRIGHT_BROWSERS_PATH: '/test/browser-cache' }),
       cleanOwner: path => { calls.push('clean'); cleanOwnerGitResidue(path, idle) },
       prepareFixture: (core, path, sha) => {
         assert.equal(git(path, 'rev-parse', 'HEAD'), plan[0].commit)
@@ -208,6 +209,7 @@ test('selected owners clean before fetch and prepare before suites, after exact 
           calls.push('suite')
           assert.equal(options.env.SISLEXA_TEST_CORE_COMMIT, commit)
           assert.equal(options.env.SISLEXA_TEST_SUBJECT, 'installed')
+          assert.equal(options.env.PLAYWRIGHT_BROWSERS_PATH, '/test/browser-cache')
           assert.equal(git(join(options.cwd, '.cache/core-system', commit), 'rev-parse', 'HEAD'), commit)
           return { status: 0 }
         }
@@ -238,6 +240,7 @@ test('local fetch failure prevents the suite and all later owners and records fa
   assert.throws(() => main([], {
     root,
     ownersRoot,
+    prepareBrowser: () => ({ PLAYWRIGHT_BROWSERS_PATH: '/test/browser-cache' }),
     prepareFixture: (core, path, sha) => { preparations++; prepareCoreFixture('/missing-local-core', path, sha) },
     spawn: (command, args, options) => {
       if (command === 'npm') { suites++; return { status: 0 } }
@@ -264,6 +267,7 @@ test('unsafe owner cleanup stops before fetch, fixture preparation and suites', 
     assert.throws(() => main([], {
       root,
       ownersRoot,
+      prepareBrowser: () => ({ PLAYWRIGHT_BROWSERS_PATH: '/test/browser-cache' }),
       cleanOwner: path => cleanOwnerGitResidue(path, directory => assertNoActiveGit(directory, inspect)),
       prepareFixture: () => assert.fail('prepared after unsafe cleanup'),
       spawn: () => assert.fail('executed after unsafe cleanup'),
@@ -283,7 +287,7 @@ test('dry-run preserves exact output and does no preparation, cleanup or executi
     const output = [], originalLog = console.log
     console.log = value => output.push(value)
     const unexpected = () => assert.fail('dry-run performed a mutation')
-    try { main(['--dry-run', ...selected], { root, ownersRoot, spawn: unexpected, prepareFixture: unexpected, cleanOwner: unexpected }) }
+    try { main(['--dry-run', ...selected], { root, ownersRoot, spawn: unexpected, prepareFixture: unexpected, cleanOwner: unexpected, prepareBrowser: unexpected }) }
     finally { console.log = originalLog }
     const expected = []
     if (snapshot) expected.push(JSON.stringify({ subject: 'exact-artifacts', command: [process.execPath, '--import', 'tsx', 'scripts/shared-chat-gate.mjs'] }))
@@ -315,6 +319,38 @@ test('release scenarios require pinned, known, unique repositories', () => {
   assert.throws(() => systemPlan(matrix, 'main'))
   for (const owners of [[], [owner], [owner, owner], [{ ...owner, commit: 'main' }], [{ ...owner, repository: '../core' }]]) assert.throws(() => systemPlan({ ...matrix, owners }, 'b'.repeat(40)))
 })
+test('system browser preparation shares an absolute cache and preserves download policy', () => {
+  for (const cache of [undefined, 'relative-cache', '0']) {
+    const root = resolveTestRoot()
+    const source = { PLAYWRIGHT_BROWSERS_PATH: cache, VC_PLAYWRIGHT_OFFLINE: '1' }
+    let called = false
+    const env = prepareSystemBrowser(root, source, (command, args, options) => {
+      called = true
+      assert.equal(command, process.execPath)
+      assert.ok(args.at(-1).includes('ensureChromium()'))
+      assert.equal(options.cwd, root)
+      assert.equal(options.env.VC_PLAYWRIGHT_OFFLINE, '1')
+      return { status: 0 }
+    })
+    assert.ok(called)
+    assert.equal(env.PLAYWRIGHT_BROWSERS_PATH, join(root, cache === '0'
+      ? 'node_modules/playwright-core/.local-browsers' : cache || 'node_modules/.cache/playwright'))
+    assert.equal(source.PLAYWRIGHT_BROWSERS_PATH, cache)
+  }
+})
+function resolveTestRoot() { return join(realpathSync(tmpdir()), 'system-browser-core') }
+
+test('failed browser preparation prevents every owner command and preserves its error', t => {
+  const { root, ownersRoot } = orchestrationFixture(t)
+  const failure = Object.assign(Error('Chromium download unavailable'), { exitCode: 23 })
+  assert.throws(() => main([], {
+    root, ownersRoot, prepareBrowser: () => { throw failure },
+    spawn: () => assert.fail('owner started before browser preparation'),
+  }), error => error === failure && error.exitCode === 23)
+  assert.throws(() => prepareSystemBrowser(root, {}, () => ({ status: 7 })),
+    error => error.exitCode === 7 && /browser preparation/.test(error.message))
+})
+
 test('one owner failure prevents later system stages', () => {
   const calls = []
   assert.throws(() => executeSystemPlan([owner, owner], row => { calls.push(row); throw Error('browser failed') }), /browser failed/)
@@ -362,6 +398,7 @@ test('system gate retries a dropped owner fetch before running the suite', t => 
   main([], {
     root,
     ownersRoot,
+    prepareBrowser: () => ({ PLAYWRIGHT_BROWSERS_PATH: '/test/browser-cache' }),
     sleep: ms => sleeps.push(ms),
     prepareFixture: () => {},
     spawn: (command, args, options) => {

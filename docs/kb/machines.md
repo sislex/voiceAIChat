@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -10,6 +10,7 @@ areas:
   - apps/server/src/mcp
   - apps/server/src/manifests.ts
   - apps/server/src/machines
+  - apps/server/src/machinesBridge
   - apps/server/src/routes/agents.ts
   - apps/server/src/routes/projects.ts
   - apps/server/src/routes/rest.ts
@@ -27,6 +28,45 @@ areas:
 ---
 
 # Машины: компаньон-агент, политика, PTY, проводник
+
+## GitHub access and git.run
+
+Core's GitHub service accepts an owned Make conversation ID or a legacy Core
+project ID. It requires `db.machines.canWriteAgent(user, machine, project)` before
+obtaining credentials; for Make, `project` is the conversation's optional project binding.
+`AgentRegistry.gitRun` forwards a structured `git.run` request, correlates both
+request and agent identity, and rejects disconnects/timeouts. The maximum
+operation timeout is 300 seconds, plus five seconds for delivery. It bypasses
+machine command/event logging and redacts output before resolving; agent error
+messages are replaced by fixed codes. The MachinesService port, internal RPC
+allowlist and HttpMachines bridge support the same method in remote mode.
+
+See [GitHub data and access](data-auth.md#github-access) for encryption and
+[wire contracts](protocol.md#github-access) for the exact envelope. Credential
+helpers, cwd sandboxing (`VC_AGENT_PROJECTS_DIR`, default `~/sislexa-projects`) and executing
+Git live in the agent (0.28.0+). Production passes `VC_GITHUB_APP_ID`,
+`VC_GITHUB_APP_INSTALLATION_ID`, `VC_GITHUB_APP_ORG`, `VC_GITHUB_APP_KEY_FILE` and
+`VC_GITHUB_TOKEN_KEY` from the checkout `.env` through `docker-compose.yml`; the App key lives in
+the Core data volume (`/data/secrets/github-app.pem`).
+
+
+## Browser window ensure transport
+
+`AgentRegistry.ensureBrowserWindow` sends `{t:'browserWindow.ensure', requestId, version, url}` to agents >= 0.26.0 unless `browserWindows` is `off`. It accepts validated `browserWindow.status` only for the matching request and agent. Ready/error settles the promise; timeout is ten minutes, and disconnect settles pending requests with `machine_disconnected`. `MachinesService` exposes the operation and subscription; the separate machines process forwards progress as `kind:'browserWindow'`, and `HttpMachines` mirrors it. Core's owner-scoped preparation and selection are documented in [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+## Model API stand execution
+
+Before resolving or writing chat image storage, `turns.ts` calls
+`hasImagesToRelocate`. Plain answers and images already associated with an agent
+skip relocation, so an offline storage machine does not append an error to an
+unrelated text answer. The separate text-only `systemPrompt` does not grant
+machine or remote-tool access.
+
+On a model API stand, machine execution requires a live tool transit, workspace
+mode and `VC_CHAT_TEXT_ONLY` disabled. The [Chat file tools](llm.md#storage-backed-chat-attachments)
+use Storage directly. Chat saves generated PNGs and other files without
+resolving a machine or relocating images to machine storage. Saved machine bindings,
+agent connections and PTY/file API authorization are independent of this choice.
 
 ## Operator handoff (SK-115)
 
@@ -51,11 +91,20 @@ Module details: `core-ui:README.md`
 
 ## Выбор backend для файлов чата
 
-`Settings.chatFilesBackend` по умолчанию равен `machine`. При значении `storage`
-и включённом Core file storage загрузки идут в `chat`-пространство разговора и
-возвращают storage-ссылку без `agentId`. Чтение выполняет Core через сервис с
-правами пользователя; существующие machine/workspace bindings этим не меняются.
+With Core file storage enabled and `Settings.chatFilesBackend=storage`, uploads
+go into the conversation folder of the owner's tool space (`kind=chat`,
+`ref=tool:<applicationId>`). They return a storage reference without `agentId`.
+Core checks user access on reads. Machine and workspace bindings are unchanged.
 См. [server-internals](server-internals.md) и [shared](shared.md#filestorage-contract).
+
+## Managed task process cleanup
+
+Core's `mcp/runProcesses.ts` accepts `terminationGraceMs` for both supervised
+commands and sweeps. It defaults to ten seconds between SIGTERM and SIGKILL;
+PID/start/PGID validation and exclusive-group ownership still guard signalling.
+The real-process fixture uses a 200 ms grace period. See the
+[process registry](features/ci-runner.md#temporary-cleanup-process-registry-sk-93)
+for lifecycle ownership and sweep admission.
 
 ## Agent artifact ownership
 
@@ -88,6 +137,49 @@ folders are never an installer discovery dependency.
 терминал и телеметрию.
 
 ## Подключение и жизненный цикл
+
+Core-terminated TCP streams (`agents/coreTunnel.ts`) install a permanent
+`error` listener in their constructor and log failures with the
+`[core-tunnel] stream failed:` prefix. `AgentRegistry.unregister` destroys
+only that machine's streams with `Machine disconnected`; the same listener
+handles the 15-second connection deadline and peer `tunnel.error` /
+`tunnel.connectionError` frames. It remains present before a consumer attaches
+and after the consumer removes its own listener, while subscribed consumers
+still receive the original error. Destruction clears the deadline and flow
+control poll, removes the registry entry and sends tunnel end/close frames.
+`coreTunnel.test.ts` covers all four failures with absent, subscribed and
+detached consumer listeners, and verifies another machine's tunnel stays open.
+
+Core probes registered sockets every 15 seconds (`monitorAgentSocket` in
+`agents/wsAgent.ts`). The pong deadline defaults to 45 seconds and is configured
+by `VC_AGENT_PONG_TIMEOUT_MS` (positive milliseconds; invalid values use the default).
+Every inbound application message refreshes a pending deadline synchronously,
+before queued application processing, so output cannot starve the pong behind it.
+Outgoing data and unmatched pong frames do not refresh it. A silent connection
+is removed within 60 seconds by default; ping failure also unregisters immediately.
+
+Transport disconnect preserves pending exec and execStream entries for
+`VC_AGENT_EXEC_RECONNECT_GRACE_MS` (default 30000 ms, zero disables grace).
+Registration of the same authenticated agent cancels the grace timers: subsequent
+chunks and completion use the original execId. Core never resends exec.start.
+Explicit disconnect/removal rejects immediately, including while already offline.
+Command guard deadlines and cancellation still apply during grace. This is a
+Core-side grace period, not a replay protocol: output/completion lost by the
+companion is not recovered, and an agent that cannot resume still reaches the
+original command timeout. Other RPCs and tunnels retain immediate cleanup. The remote-machines proxy monitors both its companion
+and upstream sockets because `ws` answers control frames on each local leg:
+an automatic pong from a healthy proxy is not evidence that the companion is
+reachable.
+Cleanup passes the socket identity to `AgentRegistry.unregister`; delayed close
+events and messages from a replaced socket cannot evict or affect its successor.
+
+The pinned companion already has a client-side heartbeat: ping every 15 seconds,
+terminate after 30 seconds without inbound frames, then reconnect with backoff
+starting at one second after successful registration. Core's
+`wsAgent.test.ts` exercises the published companion against a silent server,
+then verifies exec after automatic reconnect; server tests use fake time to
+verify silent eviction, delayed pong with continuous data, reconnect grace and replacement races.
+`machinesBridge/proxy.test.ts` covers silent upstream and downstream legs.
 
 Agent messages are serialized in `agents/wsAgent.ts`. An Identity audit RPC
 failure during registration, rejection or an update offer is logged and closes
@@ -122,16 +214,26 @@ Connection credentials are supplied at launch using `VC_AGENT_SERVER` and
 `VC_AGENT_TOKEN` or a connection string. Android uses Termux and the public
 `/api/agents/install-android.sh`, generated by the owner's `installers/androidInstall.ts`.
 
-Windows — PowerShell-установщик
-`/api/agents/install-windows.ps1` (`agents/windowsInstall.ts`): проверяет Node 22+
-(иначе кладёт последнюю портативную в `%LOCALAPPDATA%\voicechat-agent\node`),
-**проверяет bash.exe** (PATH → стандартные пути Git for Windows; не нашёл —
-качает портативный MinGit в каталог агента и пишет путь в `VC_PTY_SHELL` внутри
-`run.cmd`), скачивает `.cjs`, сохраняет строку подключения, настраивает автозапуск
-(HKCU `Run` → `wscript` → скрытый `run.cmd`) и запускает агента; подробности в
-`apps/agent/WINDOWS.md`. Скрипт отдаётся с BOM — иначе PowerShell 5.1 читает
-его в ANSI и портит русские строки; готовая команда копируется из настроек
-(«Команда для Windows») и рассчитана на вставку как в PowerShell, так и в обычный cmd.exe.
+Windows — cmd installer `/api/agents/install-windows.cmd` (owner:
+`installers/windowsInstall.ts` in `sislex/agent`, 0.27+). It needs **no PowerShell
+and no WSL**: downloads with the system `curl.exe`, unpacks with `tar.exe`, checks
+SHA-256 with `certutil`. It pins Node.js 22 and **PortableGit** (MinGit has no
+`bin\bash.exe`) under `%LOCALAPPDATA%\voicechat-agent`, writes `run.cmd` with
+`VC_PTY_SHELL` (Git Bash), Node on `PATH` and a pid file, and autostarts through
+HKCU `Run` → `wscript` → hidden `run.cmd`. The agent itself skips the WSL launcher
+(`System32\bash.exe`) when picking a shell, so terminal paths are Windows paths.
+`/api/agents/install-windows.ps1` stays as a compatibility wrapper that downloads
+and runs the cmd installer. The copied command (`installCommand`) is one
+`cmd /d /c "cd /d %LOCALAPPDATA% && curl.exe … && vc-agent-install.cmd <conn>"`
+line that works from cmd.exe and PowerShell. The public path list lives in Identity,
+so Core answers the cmd route in `onRequest`, before the auth guard.
+
+Self-update (`updateAgentOnMachine` → `windowsDetachedUpdate`) follows the shell in
+telemetry: Git Bash runs the same line with `MSYS2_ARG_CONV_EXCL='*'` (otherwise
+`/d` and `/c` turn into drive paths), a degraded cmd.exe agent runs it directly,
+both with `--detach` (the installer restarts itself via `start /min` and logs to
+`%USERPROFILE%\voicechat-update.log`). Agents without shell telemetry keep the old
+PowerShell path to the ps1 wrapper.
 
 Предупреждение обязано
 говорить цену вслух: агент на машине **останется запущенным**, но подключиться
@@ -374,7 +476,7 @@ IP подключения (`x-forwarded-for` → `remoteAddress`) из `server.t
 ## Установка и обновление агента (одна команда на ОС)
 
 Установщики генерируются сервером и публичны (curl с машины идёт до всякого логина):
-`install-android.sh`, `install-windows.ps1`, `install-linux.sh`, `install-macos.sh`
+`install-android.sh`, `install-windows.cmd` (+ `install-windows.ps1` wrapper), `install-linux.sh`, `install-macos.sh`
 (`apps/server/src/agents/*Install.ts`). Готовую строку собирает `installCommand`
 в `packages/shared/src/agentInstall.ts` — **единственный** источник команд для UI.
 
@@ -706,6 +808,23 @@ Remote-MCP кроме `bash` предоставляет модели специ�
 
 ## Выбор машины для чата
 
+Assistant configuration is applied before machine resolution in `turns.ts`.
+Chat mode disables execution and does not resolve a machine. Workspace-family
+modes retain the rules below; required context and disabled MCP items determine
+which tools and instructions reach the runner. Changing assistant mode or an
+effective context toggle clears the saved engine session and context usage in
+`db/repos/chat.ts`, preventing resume with stale tools. REST rejects Make and
+Console modes on conversations of another kind and rejects disabling inherited
+Required items. Context snapshot IPC accepts mode and disabled-context previews.
+
+The area review since `f82b55f09` also covers removal of Kanban workflow
+mutators from Core repositories and migration of fixture writers into
+`apps/server/src/test/seed.ts` (including environment link fixtures).
+These removals do not change the machine registry protocol. The chat usage
+query now accepts an optional project filter while retaining its user filter.
+Make browser routing in `turns.ts` prefers the selected embedded stand;
+a separate stand window retains its bound Reader session.
+
 Make conversations are an explicit exception to default-machine inheritance:
 only a saved `execTarget` grants machine access, and only its saved `workdir`
 is exposed. The remote MCP `make=1` scope has no other-machine selector.
@@ -915,6 +1034,15 @@ marker. Первое хранилище помечается основным. �
 машин и вручную действием «Повторить проверку»; write-probe сервер удаляет после
 успешной проверки.
 
+`DELETE /api/agents/:id/storages/:storageId` removes a storage record of the owner's
+machine (files on the machine stay). It refuses with `409 storage_in_use` and
+`usedBy` (`projects`, `chats`, `workspaces`, `environments`) while anything still
+references the storage, so a stale record (for example a deleted home directory)
+can be cleaned without unbinding a project. With `?moveTo=<storageId>` (another storage of
+the same machine) the route first re-points project machines, chat bindings, conversation
+workspaces and environments to that storage, rebasing absolute paths under the old root,
+and then deletes the record.
+
 ### Каталог ChatAI по умолчанию (`agents/defaultStorage.ts`)
 
 Хранилище больше не обязано создаваться руками. При первой телеметрии подключившейся
@@ -938,7 +1066,7 @@ marker. Первое хранилище помечается основным. �
 Пользователю каталог показывает `ChatStorageCard` (`packages/ui/src/components/ChatStorageCard.tsx`):
 чип `📁 <relativePath>` в шапке чата (клик — проводник машины в каталоге чата) и карточка в разделе
 «Файлы чата» настроек разговора с абсолютными путями вложений/артефактов/`.generated`, кнопками
-«Скопировать путь» и «Открыть в проводнике». Данные — `GET /api/conversations/:id/storage`, который
+«Скопировать путь» и «Открыть в проводнике». В режиме машинного хранилища `GET /api/conversations/:id/storage`
 возвращает `ChatStorageView`: привязка + `rootPath`, `status` хранилища (`offline`, если машина не в
 сети) и `directories` (`chatStorageDirectories` в `packages/shared/src/projects.ts`). App перечитывает
 привязку при смене чата, закрытии настроек и смене состояния хода — так чип появляется сразу после
@@ -1006,7 +1134,10 @@ MachineStorage полностью отсутствует. Неожиданные
 
 Файловая директория разговора хранится отдельно от `conversations.workdir` в
 `chat_storage_bindings`: `conversationId + machineId + storageId + relativePath`.
-GET `/api/conversations/:id/storage` first checks conversation ownership. An existing owned conversation without a machine storage binding returns HTTP 200 with JSON `null`, matching the nullable `conversations:getStorage` IPC result. Missing or inaccessible conversations return 404. A bound conversation returns its existing `ChatStorageView`; the read does not create a binding.
+GET `/api/conversations/:id/storage` first checks conversation ownership. For the Storage backend, the GET returns `ConversationFileStorageView` or null
+before first use. Entries are scoped to the mapped folder. Unmigrated spaces
+are listed separately in `legacySpaces`. See [the file API](protocol.md#core-file-storage-and-chat-settings).
+For the machine backend, an existing owned conversation without a machine storage binding returns HTTP 200 with JSON `null`, matching the nullable `conversations:getStorage` IPC result. Missing or inaccessible conversations return 404. A bound conversation returns its existing `ChatStorageView`; the read does not create a binding.
 
 Контракт доступен через `GET/PUT /api/conversations/:id/storage`; при пустом
 `relativePath` сервер выбирает изолированный путь обычного, проектного или task-чата.
@@ -1215,3 +1346,7 @@ self-update survives an APK upgrade. The same runtime restores
 90 seconds, then clears the pending marker. Consequently the self-updated JS bundle
 remains the delivery path for new Agent behavior on upgraded Android installs while
 APK bundle replacement is intentionally suppressed.
+
+The `read` machine tool resolves attachments of the current turn first (by upload id, printed path
+such as `storage:<space>/<path>`, or file name), the same way `image` does; such a file lives in file
+storage and has no machine cwd.

@@ -1,7 +1,7 @@
 ---
 title: Как устроена и ведётся база знаний
-updated: 2026-11-09
-checked: 2dfd7992
+updated: 2026-12-03
+checked: 37aae936b
 areas:
   - scripts/kb.mjs
   - scripts/kb-search.mjs
@@ -25,9 +25,11 @@ The footer retains `после сверки:`. The pinned KB CLI 0.1.1 used `п�
 both inside every commit-based diagnostic row and in the footer; owner/merge
 workflows split the stale section at the first occurrence, so the supplied owner
 gate lost the topic list instead of reporting the pre-existing stale topics.
-The row wording was changed without changing that workflow parser. Its regression
-test feeds real strict CLI output with three stale topics, including a nested path,
-through the same delimiter logic in `packages/kb-tools/cli.test.mjs`. All nine
+The compatibility fix is at the CLI producer: row wording changed while the
+workflow parser keeps the footer delimiter. Its regression test feeds real strict
+CLI output with three stale topics, including a nested path, through the same
+delimiter logic in `packages/kb-tools/cli.test.mjs`; it must retain the complete
+topic list while strict failures remain failures. All nine
 topics hidden in the affected run were reconciled with their source before the
 strict check passed. Strict mode still exits 1 for stale topics, missing package
 instructions or broken links.
@@ -215,6 +217,8 @@ same topic file. When `checked` is unavailable, it falls back to commit dates.
 `touch` records the current HEAD, so it can run before a combined code/topic
 commit without making that commit invalidate its own topic.
 
+This same-commit exclusion was added in KB CLI 0.1.1. The pinned 0.1.0 implementation collected every `areas` commit in `checked..HEAD`, including a commit that changed the topic itself; a topic reconciled in the same commit could therefore still appear stale. For a repository that remains on 0.1.0, verify the committed code first, then run `touch` and commit that metadata-only documentation change separately. Do not apply that workaround to the current in-tree CLI, which already excludes the topic's own commits.
+
 Compare each topic with its tracked implementation before touching it. For moved
 code, verify the current consumer port and replace deleted area paths with the
 actual Core contract/adapter. Preserve owner implementation notes until the owner
@@ -228,6 +232,21 @@ Kanban owns `MergeRunManager` and its model hooks. The Core copies of
 `apps/server/src/ci/modelHooks.ts` and `merge/` no longer exist; Core retains
 `kb/codeUpdate.ts`, `kb/modelDocs.ts` and its RPC boundary. Manager references in
 the merge-workflow section above refer to the extracted Kanban owner.
+
+## Portable stand directories
+
+Both CLI topic discovery (`packages/kb-tools/kb.mjs`) and lexical search/index
+preparation (`packages/kb-tools/search.mjs`) skip entries named `.stand`. The
+check happens at every recursive directory entry, before descending, so it also
+covers a `.stand` below a custom KB root rather than only Core's root directory.
+Local owner clones therefore cannot contribute duplicate topics or lexical chunks.
+The exclusion does not bypass checked-SHA freshness, package instructions or link
+validation for actual topics outside that subtree.
+
+A stand change can touch several topics through shared planner, config and CLI
+areas even when its main instructions live in `deploy.md`. Review and reconcile
+every affected topic, not only the deployment guide; record the checked source
+paths in the session log before regenerating the index.
 
 ## Почему нет merge-конфликтов
 

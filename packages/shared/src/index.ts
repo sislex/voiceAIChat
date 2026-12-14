@@ -1,7 +1,10 @@
 export * from './threadCost'
+export * from './github'
+export * from './testPlan'
 export * from './uiPerformance'
 
 export * from './androidRelease'
+export * from './makeDesktop'
 
 // @voicechat/shared — общие типы, контракт протокола и чистая логика,
 // переиспользуемые desktop/server/web.
@@ -11,6 +14,7 @@ export * from './releaseComposition'
 export * from './types'
 export * from './serviceData'
 
+export * from './browserWindow'
 export * from './protocol'
 export * from './chatContract'
 export * from './stateMachine'
@@ -69,6 +73,7 @@ export * from './temporaryResources'
 export * from './timeline'
 export * from './qa'
 export * from './llm'
+export * from './modelToolTransit'
 
 export * from './llmAccess'
 
@@ -103,6 +108,8 @@ export * from './llmAccounting'
 
 // Preserve the published Core contract while existing owner releases migrate.
 export * from './agentProtocol'
+// Agent contracts 1.6 also name their wire payload `BrowserWindowStatus`; Core's REST type wins here.
+export type { BrowserWindowStatus } from './browserWindow'
 export * from '@sislexa/agent-contracts/version'
 export * from '@sislexa/agent-contracts/gitAccess'
 export * from '@sislexa/agent-contracts/vpn'

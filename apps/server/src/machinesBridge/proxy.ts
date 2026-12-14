@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify'
 import { WebSocket, type RawData } from 'ws'
 import { REST } from '@voicechat/shared'
 import { registerServiceProxy } from '../makeBridge/proxy.js'
+import { monitorAgentSocket } from '../agents/wsAgent.js'
 
 /** Всё, что регистрируют `routes/agents.ts` и `storageMigration/routes.ts`; полноту держит `proxy.test.ts`. */
 export const MACHINES_PROXY_PREFIXES = ['/api/agents', '/api/login-application', '/api/app/desktop', '/api/app/android', '/api/storage-migrations', '/api/conversations/:id/storage', '/api/conversations/:id/machines'] as const
@@ -37,9 +38,24 @@ export function registerAgentWsProxy(app: FastifyInstance, opts: AgentWsProxyOpt
         else if (upstream.readyState === WebSocket.CONNECTING) queued.push([data, isBinary])
       })
       upstream.on('message', (data: RawData, isBinary: boolean) => { if (socket.readyState === socket.OPEN) socket.send(data, { binary: isBinary }) })
-      // Пинги процесса машин до агента не доходят (ws отвечает pong сам); last_seen обновляет пинг отсюда.
-      upstream.on('ping', () => { try { socket.ping() } catch { /* закрывается */ } })
-      const closeBoth = (): void => { try { upstream.close() } catch { /* уже закрыт */ } try { socket.close() } catch { /* уже закрыт */ } }
+      // ws answers control frames locally. Monitor each leg so a healthy proxy cannot
+      // keep a disconnected companion online in the machines service.
+      let closed = false
+      let stopUpstream = (): void => {}
+      let stopDownstream = (): void => {}
+      const closeBoth = (): void => {
+        if (closed) return
+        closed = true
+        stopUpstream()
+        stopDownstream()
+        upstream.terminate()
+        socket.terminate()
+      }
+      stopDownstream = monitorAgentSocket(socket, closeBoth)
+      upstream.on('open', () => {
+        if (closed) { upstream.terminate(); return }
+        stopUpstream = monitorAgentSocket(upstream, closeBoth)
+      })
       socket.on('close', closeBoth)
       socket.on('error', closeBoth)
       upstream.on('close', closeBoth)

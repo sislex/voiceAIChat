@@ -1,7 +1,7 @@
 ---
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Локальная AI-ретушь изображений
-updated: 2026-11-05
-checked: f82b55f09
 areas:
   - packages/shared/src/types.ts
   - packages/shared/src/ipc.ts
@@ -13,6 +13,10 @@ areas:
 # Локальная AI-ретушь изображений
 
 ## Core admission
+
+Chat image generation uses a separate [conversation file tool](llm.md#storage-backed-chat-attachments).
+It creates a PNG from a text-only drawing request and does not enable the
+retouch endpoint. The saved attachment carries a Storage reference in history.
 
 `server.ts` rejects retouch with HTTP 503 `auxiliary_model_disabled` when
 `chatTextOnly` is enabled. Otherwise it checks conversation ownership and obtains
@@ -30,9 +34,10 @@ Module details: `image-studio:README.md`
 для того же пользователя и разговора. Проверка сравнивает `path`, `agentId`
 и оба поля storage-ссылки: `spaceId` и `path`.
 Редактор загружает новые референсы через `uploads:add` с `conversationId`.
-При включённом сервисе и `chatFilesBackend=storage` сервер сохраняет файл в
-`chat`-пространстве разговора; ретушь читает `file.storage` через
-`fileStorage.readFile(userId, spaceId, path)` с проверкой доступа.
+For Storage uploads, the reference lives in the conversation folder of the
+tool's `chat` space. Retouch reads `file.storage` through
+`fileStorage.readFile(userId, spaceId, path)` with access checks. Core resolves
+historical addresses after migration and folder renames.
 В режиме `machine` без явного `agentId` сервер разрешает машину разговора и
 сохраняет файл в её `.voicechat_uploads`. Вложения без storage-ссылки и `agentId`
 читаются из runner/server storage с ограниченными корнями, а удалённые — через

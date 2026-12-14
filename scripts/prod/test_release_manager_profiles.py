@@ -24,8 +24,8 @@ class ReleaseManagerProfilesTest(unittest.TestCase):
         (root / 'apps/server/release.json').write_text(json.dumps({'apiVersion': '1.0.0', 'dataVersion': '1.0.0'}))
         for name in ['compose_env.py', 'local_image_pins.py']:
             shutil.copyfile(HERE / name, helpers / name)
-        (helpers / 'owner_image_switches.py').write_text('import json\nprint(json.dumps(' + repr({'browser-runner': BROWSER}) + '))\n')
-        (root / 'production.env').write_text('VC_REPO_DIR=' + str(root) + '\nCOMPOSE_FILE=' + str(root / 'base.yml') + '\n')
+        (helpers / 'owner_image_switches.py').write_text('import json, os\nassert os.environ["VC_RELEASE_PREVIOUS_COMMIT"] == "a" * 40\nassert os.environ["VC_RELEASE_EXPECTED_COMMIT"] == "b" * 40\nprint(json.dumps(' + repr({'browser-runner': BROWSER}) + '))\n')
+        (root / 'production.env').write_text('VC_REPO_DIR=' + str(root) + '\nCOMPOSE_FILE=' + str(root / 'base.yml') + '\nVC_RELEASE_EXPECTED_COMMIT=' + 'a' * 40 + '\nVC_RELEASE_VERSION=0.9.0\n')
         wrapper = (HERE / 'release-manager-deploy.sh').read_text()
         wrapper = wrapper.replace('/etc/voicechat/production.env', str(root / 'production.env'))
         wrapper = wrapper.replace('/etc/voicechat/release-overrides', str(root / 'overrides'))

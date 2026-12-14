@@ -12,12 +12,20 @@ checkout=$(pwd -P)
 [[ "$(git branch --show-current)" == "release/$VC_RELEASE_VERSION" ]]
 
 [[ -r /etc/voicechat/production.env ]]
+# Preserve the selected target while reading the installed release identity.
+selected_commit=$VC_RELEASE_EXPECTED_COMMIT
+selected_version=$VC_RELEASE_VERSION
+unset VC_RELEASE_EXPECTED_COMMIT
 set -a
 source /etc/voicechat/production.env
 set +a
+export VC_RELEASE_PREVIOUS_COMMIT=${VC_RELEASE_PREVIOUS_COMMIT:-${VC_RELEASE_EXPECTED_COMMIT:-}}
+export VC_RELEASE_EXPECTED_COMMIT=$selected_commit
+export VC_RELEASE_VERSION=$selected_version
 : "${VC_REPO_DIR:?Installed production checkout is required}"
 : "${COMPOSE_FILE:?Installed Compose chain is required}"
 old=$VC_REPO_DIR
+export VC_RELEASE_PREVIOUS_REPO=$old
 if [[ $old != "$checkout" ]]; then
   [[ $COMPOSE_FILE == *"$old"* ]]
   export COMPOSE_FILE=${COMPOSE_FILE//"$old"/"$checkout"}
@@ -42,7 +50,7 @@ operation="release-${VC_RELEASE_VERSION}-${VC_RELEASE_EXPECTED_COMMIT:0:12}-$(da
 override="$root/$operation.yml"
 config=$(mktemp "$root/.compose-XXXXXXXX.json")
 trap 'rm -f -- "$config"' EXIT
-docker compose config --format json > "$config"
+python3 scripts/prod/compose_env.py run --deployment -- config --format json > "$config"
 # A composed release moves owner images on purpose: pull exactly those before pinning, so `up`
 # itself still neither builds nor pulls, and a missing image stops the deploy before any switch.
 switches=$(mktemp "$root/.switches-XXXXXXXX.json")
@@ -56,7 +64,7 @@ done < <(python3 -c 'import json,sys; [print(f"{k}\t{v}") for k,v in json.load(o
 python3 scripts/prod/local_image_pins.py --switches "$switches" < "$config" > "$override"
 chmod 0600 "$override"
 export COMPOSE_FILE="$COMPOSE_FILE:$override"
-docker compose config --format json | python3 -c '
+python3 scripts/prod/compose_env.py run --deployment -- config --format json | python3 -c '
 import json,sys
 s=json.load(sys.stdin)["services"]
 assert "build" in s["voicechat"], "Core must build from the selected checkout"
@@ -72,5 +80,5 @@ export VC_APPLICATION_COMMIT=$VC_RELEASE_EXPECTED_COMMIT
 VC_APPLICATION_API_VERSION=$(python3 -c 'import json; print(json.load(open("apps/server/release.json"))["apiVersion"])')
 VC_APPLICATION_DATA_VERSION=$(python3 -c 'import json; print(json.load(open("apps/server/release.json"))["dataVersion"])')
 export VC_APPLICATION_API_VERSION VC_APPLICATION_DATA_VERSION
-docker compose build voicechat
+python3 scripts/prod/compose_env.py run --deployment -- build voicechat
 /usr/local/bin/voicechat-deploy --operation-id "$operation" --expected-commit "$VC_RELEASE_EXPECTED_COMMIT" --release-version "$VC_RELEASE_VERSION" --release-version-source release-manager

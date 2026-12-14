@@ -1,21 +1,38 @@
-import test from 'node:test'
+import test, { describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, readFile, rm, access, chmod, realpath, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+const execute = promisify(execFile)
 import { createServer } from 'node:net'
+import { randomInt } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { STAND_BASE_PORT_OFFSETS, STAND_DERIVED_PORT_OFFSETS } from './dev-stand-local-ports.mjs'
 
 const script = resolve('scripts/dev-stand-local.mjs')
 async function freePort() {
-  const server = createServer()
-  await new Promise(r => server.listen(0, '127.0.0.1', r))
-  const port = server.address().port
-  await new Promise(r => server.close(r))
-  return port
+  // Stay below the ephemeral client-port range: parallel HTTP readiness probes
+  // can otherwise occupy a derived port after discovery but before service startup.
+  for (;;) {
+    const server = createServer()
+    try {
+      await new Promise((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(randomInt(20000, 30000), '127.0.0.1', resolve)
+      })
+    } catch (error) {
+      if (error.code === 'EADDRINUSE') continue
+      throw error
+    }
+    const port = server.address().port
+    await new Promise(resolve => server.close(resolve))
+    return port
+  }
 }
+// Reserve the whole derived range between discovery and the service bind.
+const claimedPorts = new Set()
 async function freeBase() {
   for (;;) {
     const candidate = await freePort() - STAND_BASE_PORT_OFFSETS.core
@@ -32,7 +49,11 @@ async function freeBase() {
         ? new Promise(resolve => server.close(resolve))
         : undefined))
     }
-    if (available.every(Boolean)) return candidate
+    const ports = STAND_DERIVED_PORT_OFFSETS.map(offset => candidate + offset)
+    if (available.every(Boolean) && ports.every(port => !claimedPorts.has(port))) {
+      ports.forEach(port => claimedPorts.add(port))
+      return candidate
+    }
   }
 }
 async function until(check) {
@@ -80,7 +101,8 @@ else http.createServer((req,res) => res.end('ok')).listen(Number(process.env.POR
   await write(join(shared, 'data', 'session.secret'), 'fixture-secret')
   const base = await freeBase()
   let uiPort
-  do { uiPort = await freePort() } while (STAND_DERIVED_PORT_OFFSETS.some(offset => uiPort === base + offset))
+  do { uiPort = await freePort() } while (claimedPorts.has(uiPort))
+  claimedPorts.add(uiPort)
   let output = ''
   const launchEnv = { ...process.env, PATH: bin + ':' + process.env.PATH,
     // Core UI is configured through VC_WEB_PORT. An ambient PORT (for example
@@ -95,7 +117,7 @@ else http.createServer((req,res) => res.end('ok')).listen(Number(process.env.POR
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
     await exited
-    execFileSync(process.execPath, [script, 'stop'], { env: launchEnv })
+    await execute(process.execPath, [script, 'stop'], { env: launchEnv })
     for (const id of ['core', 'make', 'core-ui', 'make-ui', 'make-ui-build']) {
       try { const pid = Number(await readFile(join(home, 'run', id + '.pid'), 'utf8')); process.kill(-pid, 'SIGKILL') } catch {}
     }
@@ -112,6 +134,8 @@ else http.createServer((req,res) => res.end('ok')).listen(Number(process.env.POR
   }
   return { child, exited, pids, home, shared, root, launchEnv }
 }
+// Each scenario owns its checkout, home, ports and supervised processes.
+describe('local stand lifecycle', { concurrency: 3 }, () => {
 test('runs all three prepared conversation checkouts without creating stand worktrees', { timeout: 30000 }, async t => {
   const f = await fixture(t, true)
   const meta = JSON.parse(await readFile(join(f.shared, 'make', 'started.json'), 'utf8'))
@@ -130,13 +154,13 @@ test('runs all three prepared conversation checkouts without creating stand work
 test('restarts changed Make/Core UI sources, reuses unchanged processes and detaches frontend watchers', { timeout: 60000 }, async t => {
   const f = await fixture(t, false, 'start')
   assert.deepEqual(await f.exited, { code: 0, signal: null })
-  const start = env => execFileSync(process.execPath, [script, 'start'], { env, timeout: 30000 })
+  const start = env => execute(process.execPath, [script, 'start'], { env, timeout: 30000 })
   const pid = async id => Number(await readFile(join(f.home, 'run', id + '.pid'), 'utf8'))
-  start(f.launchEnv)
+  await start(f.launchEnv)
   assert.equal(await pid('make'), f.pids.make)
   assert.equal(await pid('core-ui'), f.pids['core-ui'])
   const attached = { ...f.launchEnv, SISLEXA_STAND_MAKE_SOURCE: join(f.shared, 'make'), SISLEXA_STAND_CORE_UI_SOURCE: join(f.shared, 'sislexa-core-ui') }
-  start(attached)
+  await start(attached)
   for (const id of ['make', 'core-ui']) {
     assert.notEqual(await pid(id), f.pids[id])
     assert.equal(alive(f.pids[id]), false)
@@ -144,7 +168,7 @@ test('restarts changed Make/Core UI sources, reuses unchanged processes and deta
   for (const repo of ['make', 'sislexa-core-ui'])
     assert.equal(JSON.parse(await readFile(join(f.shared, repo, 'started.json'), 'utf8')).cwd, join(f.shared, repo))
   const frontendPid = await pid('make-ui'), watcherPid = await pid('make-ui-build')
-  start(f.launchEnv)
+  await start(f.launchEnv)
   for (const repo of ['make', 'sislexa-core-ui'])
     assert.equal(JSON.parse(await readFile(join(f.home, 'src', repo, 'started.json'), 'utf8')).cwd, join(f.home, 'src', repo))
   assert.equal(alive(frontendPid), false)
@@ -154,10 +178,10 @@ test('restarts changed Make/Core UI sources, reuses unchanged processes and deta
 test('reports the failed frontend log without waiting for the readiness deadline', { timeout: 30000 }, async t => {
   const f = await fixture(t, true, 'start')
   await f.exited
-  execFileSync(process.execPath, [script, 'stop'], { env: f.launchEnv })
+  await execute(process.execPath, [script, 'stop'], { env: f.launchEnv })
   await writeFile(join(f.shared, 'make', 'scripts', 'application-frontend-server.mjs'), "throw new Error('frontend metadata mismatch probe')\n")
-  assert.throws(() => execFileSync(process.execPath, [script, 'start'], { env: f.launchEnv, timeout: 15000, stdio: 'pipe' }),
-    error => error.status === 1 && error.stderr.toString().includes('make-ui.log') && error.stderr.toString().includes('frontend metadata mismatch probe'))
+  await assert.rejects(execute(process.execPath, [script, 'start'], { env: f.launchEnv, timeout: 15000 }),
+    error => error.code === 1 && error.stderr.toString().includes('make-ui.log') && error.stderr.toString().includes('frontend metadata mismatch probe'))
 })
 test('rotates oversized service logs while the supervised stand runs', { timeout: 30000 }, async t => {
   const f = await fixture(t)
@@ -177,4 +201,6 @@ for (const id of ['core', 'core-ui']) test('run fails and stops the remaining pr
   process.kill(f.pids[id], 'SIGTERM')
   assert.deepEqual(await f.exited, { code: 1, signal: null })
   for (const pid of Object.values(f.pids)) assert.equal(alive(pid), false)
+})
+
 })

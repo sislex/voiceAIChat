@@ -1,0 +1,231 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
+import { applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, externalStorage, speechEnvironment, testUsersScript } from './public-build.mjs'
+
+test('speech is discovered from Core and explicit settings survive', async () => {
+  const state = mkdtempSync(join(tmpdir(), 'speech-api-'))
+  const file = join(state, '.env')
+  const initial = 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_URL=https://core.example/api/model-runner\nPUBLIC_RUNNER_TOKEN=secret\n'
+  try {
+    writeFileSync(file, initial)
+    await applySpeechApi(state, async () => ({ capabilities: { speechProxy: ['stt', 'tts'] } }))
+    const env = parseEnv(readFileSync(file, 'utf8'))
+    assert.equal(env.PUBLIC_STT_RUNNER_URL, 'https://core.example/api/speech-runner/v1/stt')
+    assert.equal(env.PUBLIC_TTS_RUNNER_TOKEN, 'secret')
+    assert.match(configureSql(env).join('\n'), /voice.stt/)
+    await applySpeechApi(state, async () => ({}))
+    assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_STT_RUNNER_URL, undefined)
+    for (const health of [async () => ({}), async () => { throw Error('offline') }]) {
+      writeFileSync(file, initial)
+      await applySpeechApi(state, health)
+      assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_STT_RUNNER_URL, undefined)
+    }
+    writeFileSync(file, initial + 'PUBLIC_STT_RUNNER_URL=\nPUBLIC_TTS_RUNNER_URL=https://custom\nPUBLIC_TTS_RUNNER_TOKEN=custom\n')
+    await applySpeechApi(state, async () => ({ capabilities: { speechProxy: ['stt', 'tts'] } }))
+    assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_STT_RUNNER_URL, '')
+    assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_TTS_RUNNER_TOKEN, 'custom')
+  } finally { rmSync(state, { recursive: true, force: true }) }
+})
+
+test('the daily limit script writes and then replaces Billing\'s saved policy', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'public-limit-'))
+  try {
+    const file = join(dir, 'billing.sqlite')
+    execFileSync(process.execPath, ['-e', dailyLimitPolicyScript(100000, 'Europe/Minsk'), file], { stdio: 'ignore' })
+    execFileSync(process.execPath, ['-e', dailyLimitPolicyScript(250000, 'UTC'), file], { stdio: 'ignore' })
+    const db = new DatabaseSync(file)
+    assert.deepEqual(JSON.parse(String(db.prepare('SELECT value FROM daily_admission_policy WHERE id = 1').get().value)), { limitMicroUsd: 250000, timeZone: 'UTC' })
+    db.close()
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a --from-dev build bundles the dev Identity UI package and restores the pinned copy', async () => {
+  const { withDevIdentityPackage } = await import('./public-build.mjs')
+  const { mkdirSync, writeFileSync, readFileSync, existsSync } = await import('node:fs')
+  const root = mkdtempSync(join(tmpdir(), 'public-identity-test-'))
+  try {
+    const ui = join(root, 'ui'), identity = join(root, 'identity')
+    for (const dir of [join(ui, 'node_modules', '@sislexa', 'identity'), join(ui, 'packages', 'app', 'node_modules', '@sislexa', 'identity'), identity]) mkdirSync(dir, { recursive: true })
+    for (const dir of [join(ui, 'node_modules', '@sislexa', 'identity'), join(ui, 'packages', 'app', 'node_modules', '@sislexa', 'identity')]) {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@sislexa/identity', version: '1.0.0' }))
+      writeFileSync(join(dir, 'marker.txt'), 'pinned')
+    }
+    writeFileSync(join(identity, 'package.json'), JSON.stringify({ name: '@sislexa/identity', version: '9.9.9', files: ['marker.txt'] }))
+    writeFileSync(join(identity, 'marker.txt'), 'dev')
+    const seen = []
+    withDevIdentityPackage(ui, identity, () => {
+      seen.push(readFileSync(join(ui, 'node_modules', '@sislexa', 'identity', 'marker.txt'), 'utf8'))
+      seen.push(readFileSync(join(ui, 'packages', 'app', 'node_modules', '@sislexa', 'identity', 'marker.txt'), 'utf8'))
+    })
+    assert.deepEqual(seen, ['dev', 'dev'])
+    assert.equal(readFileSync(join(ui, 'node_modules', '@sislexa', 'identity', 'marker.txt'), 'utf8'), 'pinned')
+    assert.throws(() => withDevIdentityPackage(ui, identity, () => { throw Error('build failed') }), /build failed/)
+    assert.equal(readFileSync(join(ui, 'packages', 'app', 'node_modules', '@sislexa', 'identity', 'marker.txt'), 'utf8'), 'pinned')
+    assert.equal(existsSync(join(ui, 'node_modules', '@sislexa', 'identity', 'package.json')), true)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('the live overlay mounts only existing source directories and runs every service under the restart supervisor', async () => {
+  const { liveOverlay } = await import('./public-build.mjs')
+  const { mkdirSync } = await import('node:fs')
+  const root = mkdtempSync(join(tmpdir(), 'public-live-'))
+  try {
+    const dirs = { core: join(root, 'core'), identity: join(root, 'identity'), billing: join(root, 'billing'), storage: join(root, 'storage'), script: join(root, 'live-run.sh') }
+    for (const dir of [join(dirs.core, 'apps/server/src'), join(dirs.core, 'packages/shared/src'), join(dirs.core, 'packages/kb-tools'), join(dirs.identity, 'apps/server/src'), join(dirs.billing, 'src'), join(dirs.storage, 'apps/service/src')]) mkdirSync(dir, { recursive: true })
+    const text = liveOverlay(dirs)
+    assert.equal((text.match(/usr\/local\/bin\/live-run\",\"/g) ?? []).length, 5)
+    assert.match(text, new RegExp(`${join(dirs.core, 'packages/shared/src')}:/app/packages/shared/src:ro`))
+    assert.doesNotMatch(text, /kb-tools/)
+    assert.match(text, new RegExp(`${join(dirs.billing, 'src')}:/app/src:ro`))
+    assert.match(text, /storage-node:\n {4}command: .*packages\/file-storage\/src\/node\/main\.ts/)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('the live supervisor script is valid shell and restarts only after the old process exited', async () => {
+  const { LIVE_RUN_SCRIPT } = await import('./public-build.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'public-live-run-'))
+  try {
+    const file = join(dir, 'live-run.sh')
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(file, LIVE_RUN_SCRIPT)
+    execFileSync('sh', ['-n', file])
+    assert.match(LIVE_RUN_SCRIPT, /kill "\$pid"; break[\s\S]*wait "\$pid"/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the model API takes the token and Core URL from a thin client .env instead of a runner', () => {
+  const state = mkdtempSync(join(tmpdir(), 'public-model-api-'))
+  try {
+    writeFileSync(join(state, '.env'), 'PUBLIC_RUNNER_URL=http://runner:9000\nPUBLIC_RUNNER_TOKEN=old\nPUBLIC_KEEP=1\n')
+    const thin = join(state, 'thin.env')
+    writeFileSync(thin, '# thin client\nSISLEXA_CORE_URL=https://core.example/\nSISLEXA_TOKEN="full-token"\n')
+    assert.equal(applyModelApi(state, { 'model-api-token-file': thin }, {}), true)
+    const env = readFileSync(join(state, '.env'), 'utf8')
+    assert.match(env, /PUBLIC_RUNNER_URL=https:\/\/core\.example\/api\/model-runner/)
+    assert.match(env, /PUBLIC_RUNNER_TOKEN=full-token/)
+    assert.match(env, /PUBLIC_CHAT_MODEL_API=true/)
+    assert.match(env, /PUBLIC_KEEP=1/)
+    assert.equal(readFileSync(join(state, 'model-api-ca.crt'), 'utf8'), '')
+
+    const bare = join(state, 'token')
+    writeFileSync(bare, 'bare-token\n')
+    applyModelApi(state, { 'model-api-token-file': bare }, {})
+    assert.match(readFileSync(join(state, '.env'), 'utf8'), new RegExp(`PUBLIC_RUNNER_URL=${DEFAULT_MODEL_API_URL.replace(/[.]/g, '\\.')}`))
+    assert.equal(applyModelApi(mkdtempSync(join(state, 'none-')), {}, {}), false)
+  } finally { rmSync(state, { recursive: true, force: true }) }
+})
+
+test('API state survives a missing source token and missing credentials fail closed', t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-api-state-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const file = join(state, '.env')
+  const saved = 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved\nPUBLIC_RUNNER_URL=https://core.example/api/model-runner\n'
+  writeFileSync(file, saved)
+  writeFileSync(join(state, 'model-api-ca.crt'), 'saved CA')
+  assert.equal(applyModelApi(state, { 'require-model-api': 'true' }, {}), true)
+  assert.match(readFileSync(file, 'utf8'), /PUBLIC_CHAT_MODEL_API=true/)
+  assert.match(readFileSync(file, 'utf8'), /PUBLIC_RUNNER_TOKEN=saved/)
+  assert.match(readFileSync(file, 'utf8'), /core.example/)
+  assert.equal(readFileSync(join(state, 'model-api-ca.crt'), 'utf8'), 'saved CA')
+  for (const settings of ['PUBLIC_CHAT_MODEL_API=true\n', 'PUBLIC_RUNNER_TOKEN=ordinary-runner\n']) {
+    writeFileSync(file, settings)
+    assert.throws(() => applyModelApi(state, { 'require-model-api': 'true' }, {}), /project .env/)
+    assert.equal(readFileSync(file, 'utf8'), settings)
+  }
+  writeFileSync(file, saved)
+  assert.throws(() => applyModelApi(state, { 'model-api-token': '' }, {}), /needs a token/)
+  assert.equal(readFileSync(file, 'utf8'), saved)
+})
+
+test('occupied ports and a live supervisor refuse start before state changes', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-ports-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const server = createServer().listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const port = server.address().port
+  try { await assert.rejects(assertDevAvailable(state, { core: port }), new RegExp(`port ${port}.*core.*EADDRINUSE`)) }
+  finally { await new Promise(resolve => server.close(resolve)) }
+  await assertDevAvailable(state, { core: port })
+  writeFileSync(join(state, 'dev.pid'), String(process.pid))
+  await assert.rejects(assertDevAvailable(state, {}), /already running/)
+})
+
+test('an IPv6-only localhost listener also refuses a new stand', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-ipv6-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const server = createServer().listen({ port: 0, host: '::1', ipv6Only: true })
+  try { await once(server, 'listening') } catch (error) {
+    if (['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)) { t.skip('IPv6 unavailable'); return }
+    throw error
+  }
+  try { await assert.rejects(assertDevAvailable(state, { ui: server.address().port }), /ui, ::1.*EADDRINUSE/) }
+  finally { await new Promise(resolve => server.close(resolve)) }
+})
+
+test('dev-stop stops a terminal supervisor and its child and grandchild', { timeout: 15000 }, async t => {
+  const state = mkdtempSync(join(tmpdir(), 'public-stop-'))
+  t.after(() => rmSync(state, { recursive: true, force: true }))
+  const moduleUrl = new URL('./public-build.mjs', import.meta.url).href
+  const leaf = "setInterval(() => {}, 1000)"
+  const branch = `const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['-e', ${JSON.stringify(leaf)}], { stdio: 'ignore' }); process.send({ pid: process.pid, leaf: child.pid }); setInterval(() => {}, 1000)`
+  const script = `import { spawn } from 'node:child_process';
+    import { claimDevPid, killTree } from ${JSON.stringify(moduleUrl)};
+    const release = claimDevPid(${JSON.stringify(state)});
+    const child = spawn(process.execPath, ['-e', ${JSON.stringify(branch)}], { detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    process.once('exit', () => { killTree(child.pid); release() });
+    process.once('SIGTERM', () => process.exit(0));
+    child.once('message', data => process.send(data));
+    setInterval(() => {}, 1000)`
+  const supervisor = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] })
+  const { killTree } = await import('./public-build.mjs')
+  t.after(() => killTree(supervisor.pid))
+  const [pids] = await once(supervisor, 'message')
+  t.after(() => { killTree(pids.pid); killTree(pids.leaf) })
+  assert.equal(Number(readFileSync(join(state, 'dev.pid'), 'utf8')), supervisor.pid)
+  const exited = once(supervisor, 'exit')
+  execFileSync(process.execPath, [fileURLToPath(new URL('./public-build.mjs', import.meta.url)), 'dev-stop', '--state', state])
+  await exited
+  const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+  for (let i = 0; i < 100 && (alive(pids.pid) || alive(pids.leaf)); i++) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(alive(pids.pid), false)
+  assert.equal(alive(pids.leaf), false)
+})
+
+test('the test users script ensures admin and user through the Identity store and resets their access', () => {
+  const script = testUsersScript('file:///identity/apps/server/src/store/open.ts')
+  assert.match(script, /import\("file:\/\/\/identity\/apps\/server\/src\/store\/open\.ts"\)/)
+  assert.match(script, /ensureAdmin\(password\)/)
+  assert.match(script, /createUser\('user', password, 'developer'\)/)
+  for (const call of ['setUserPassword', 'setUserBlocked', 'resetLoginFailures']) assert.match(script, new RegExp(call))
+  assert.doesNotThrow(() => new Function(`return async () => {${script.replace(/await import\([^)]*\)/, '({})')}}`))
+})
+
+test('speech stays off until a runner and its token are named, then the tariff grants that kind', () => {
+  assert.deepEqual(speechEnvironment({}), { VC_STT_RUNNER_URL: '', VC_STT_RUNNER_TOKEN: '', VC_TTS_RUNNER_URL: '', VC_TTS_RUNNER_TOKEN: '' })
+  assert.match(configureSql({})[2], /capabilities = '\["chat\.use"\]'/)
+  // A URL without its token is not a configuration.
+  const half = { PUBLIC_STT_RUNNER_URL: 'http://127.0.0.1:28791', PUBLIC_TTS_RUNNER_URL: 'http://127.0.0.1:28792', PUBLIC_TTS_RUNNER_TOKEN: ' tts ' }
+  assert.deepEqual(speechEnvironment(half), { VC_STT_RUNNER_URL: '', VC_STT_RUNNER_TOKEN: '', VC_TTS_RUNNER_URL: 'http://127.0.0.1:28792', VC_TTS_RUNNER_TOKEN: 'tts' })
+  assert.match(configureSql(half)[2], /capabilities = '\["chat\.use","voice\.tts"\]'/)
+  const both = { ...half, PUBLIC_STT_RUNNER_TOKEN: 'stt' }
+  assert.equal(speechEnvironment(both).VC_STT_RUNNER_URL, 'http://127.0.0.1:28791')
+  assert.match(configureSql(both)[2], /capabilities = '\["chat\.use","voice\.stt","voice\.tts"\]'/)
+})
+
+test('dev stand can use an external storage service', () => {
+  assert.equal(externalStorage({}), null)
+  const env = { PUBLIC_STORAGE_EXTERNAL_URL: 'https://files.example:8799/', PUBLIC_STORAGE_EXTERNAL_NODES: '[{"id":"node-1","url":"https://files.example:8795","tokenFile":"/t/node.token"}]',
+    PUBLIC_STORAGE_EXTERNAL_SERVICE_TOKEN_FILE: '/t/core-service.token', PUBLIC_STORAGE_EXTERNAL_APP_TOKEN_FILE: '/t/app.token' }
+  assert.deepEqual(externalStorage(env, () => 'app-secret\n'), { url: 'https://files.example:8799', nodes: env.PUBLIC_STORAGE_EXTERNAL_NODES, serviceTokenFile: '/t/core-service.token', appToken: 'app-secret' })
+  assert.throws(() => externalStorage({ PUBLIC_STORAGE_EXTERNAL_URL: 'https://files.example' }), /needs PUBLIC_STORAGE_EXTERNAL_NODES/)
+  assert.throws(() => externalStorage({ ...env, PUBLIC_STORAGE_EXTERNAL_NODES: '[{"id":"node-1"}]' }, () => 'x'), /id, url and tokenFile/)
+  assert.throws(() => externalStorage(env, () => ' '), /token file is empty/)
+})

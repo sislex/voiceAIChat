@@ -8,7 +8,7 @@ import { registerVpnRoutes } from '../machines/vpn/routes.js'
 import { VpnService } from '../machines/vpn/service.js'
 import { createReadStream, existsSync } from 'node:fs'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl } from '@voicechat/shared'
+import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl, windowsInstallCommand } from '@voicechat/shared'
 import { AGENT_VERSION, type FsCopyResult, type AgentInfo, type AgentPolicy, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
 import type { VoiceChatDb } from '../db/database.js'
 import { uid } from "@sislexa/identity/server/users/auth"
@@ -18,7 +18,7 @@ import { ensureDefaultStorage } from '../agents/defaultStorage.js'
 import type { CommandGate } from '../agents/commandGate.js'
 import { buildAgentScript, servedAgent } from '../agents/agentScript.js'
 import { buildAndroidInstallScript } from '@sislexa/agent/installers'
-import { buildWindowsInstallScript } from '@sislexa/agent/installers'
+import { buildWindowsCmdInstallScript, buildWindowsInstallScript } from '@sislexa/agent/installers'
 import { buildUnixInstallScript } from '@sislexa/agent/installers'
 
 /** Кавычим строку для одинарных кавычек bash. */
@@ -110,13 +110,11 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
         'Задайте VC_PUBLIC_URL или скопируйте команду обновления и запустите её на машине.'
     }
   }
-  // Установщик должен пережить смерть агента, который его запустил: на unix —
-  // setsid+nohup, на Windows — Start-Process (он и так отвязывает процесс).
+  // The installer must outlive the agent that started it: on unix setsid+nohup,
+  // on Windows the cmd installer's own `--detach` (`start /min`).
   const detached =
     os === 'windows'
-      ? `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $env:TEMP 'vc-agent-install.ps1'; ` +
-        `curl.exe -fsSLk ${installScriptUrl(os, base)} -o $p; ` +
-        `Start-Process -WindowStyle Hidden powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',$p -RedirectStandardOutput \"$env:USERPROFILE\\voicechat-update.log\" -RedirectStandardError \"$env:USERPROFILE\\voicechat-update.err.log\""`
+      ? windowsDetachedUpdate(installScriptUrl(os, base), telemetry?.os)
       : detachedUnixUpdate(installCommand(os, base))
   try {
     const res = await registry.exec(id, detached, UPDATE_EXEC_TIMEOUT_MS)
@@ -130,6 +128,29 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
       : ''
     return { status: 502, error: msg + hint }
   }
+}
+
+/**
+ * Windows self-update command for the shell the agent executes commands in.
+ * Git Bash (agent 0.27+ reports `os.shell`): cmd.exe with MSYS argument conversion
+ * off, otherwise `/d` and `/c` become drive paths. Degraded agents run cmd.exe
+ * directly. Older agents without shell telemetry keep the PowerShell path, which
+ * now downloads the same cmd installer through the ps1 compatibility wrapper.
+ */
+export function windowsDetachedUpdate(
+  cmdInstallerUrl: string,
+  os?: { shell?: string; shellDegraded?: boolean }
+): string {
+  if (os?.shell) {
+    const command = windowsInstallCommand(cmdInstallerUrl, '', '--detach')
+    return os.shellDegraded ? command : `MSYS2_ARG_CONV_EXCL='*' ${command}`
+  }
+  const ps1 = cmdInstallerUrl.replace(/install-windows\.cmd$/, 'install-windows.ps1')
+  return (
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Join-Path $env:TEMP 'vc-agent-install.ps1'; ` +
+    `curl.exe -fsSLk ${ps1} -o $p; ` +
+    `Start-Process -WindowStyle Hidden powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',$p -RedirectStandardOutput \"$env:USERPROFILE\\voicechat-update.log\" -RedirectStandardError \"$env:USERPROFILE\\voicechat-update.err.log\""`
+  )
 }
 
 /** Machines list row: the public `AgentInfo` plus Core's last agent self-update outcome. */
@@ -291,6 +312,26 @@ export async function registerAgentRoutes(
         return { ...storage, primary: index === 0, status: 'unavailable' as const, error: storageError(error) }
       }
     }))
+  })
+
+  // `?moveTo=<storageId>` first re-points every user of the storage to another storage of the
+  // same machine (paths under the old root are rebased), then deletes the record.
+  app.delete<{ Params: { id: string; storageId: string }; Querystring: { moveTo?: string } }>('/api/agents/:id/storages/:storageId', async (req, reply) => {
+    const moveTo = req.query.moveTo
+    if (moveTo) {
+      const moved = await db.machines.moveMachineStorageUsers(uid(req), req.params.id, req.params.storageId, moveTo)
+      if (!moved) return reply.code(404).send({ error: 'not found' })
+      await db.chat.moveWorkspacesStorage(req.params.storageId, moveTo, moved.fromRoot, moved.toRoot)
+      await db.environments.moveStorage(req.params.storageId, moveTo, moved.fromRoot, moved.toRoot)
+    }
+    const otherUsers = [
+      ...(await db.chat.countWorkspacesInStorage(req.params.storageId) ? ['workspaces'] : []),
+      ...(await db.environments.countInStorage(req.params.storageId) ? ['environments'] : [])
+    ]
+    const result = await db.machines.deleteUnusedMachineStorage(uid(req), req.params.id, req.params.storageId, otherUsers)
+    if (!result) return reply.code(404).send({ error: 'not found' })
+    if (!result.deleted) return reply.code(409).send({ error: 'storage_in_use', usedBy: result.usedBy })
+    return { ok: true }
   })
 
   app.post<{ Params: { id: string }; Body: { rootPath?: string } }>(
@@ -515,7 +556,7 @@ export async function registerAgentRoutes(
    */
 
 
-  // Установщики агента (Termux/Android — bash, Windows — PowerShell) с адресом сервера.
+  // Agent installers (Termux/Android and unix: bash, Windows: cmd plus a PowerShell wrapper) with the server address.
   // Строка подключения передаётся аргументом при запуске, в endpoint не вшивается.
   app.get(REST.agentInstallAndroid, async (req, reply) =>
     reply
@@ -527,6 +568,15 @@ export async function registerAgentRoutes(
       .header('content-type', 'text/x-powershell; charset=utf-8')
       .send(buildWindowsInstallScript(externalBase(req)))
   )
+  // cmd.exe installer: needs no PowerShell; the ps1 above only downloads and runs it.
+  // It is public like the other installers, but the public path list lives in
+  // Identity, so the reply is sent in `onRequest`, before the preHandler auth guard.
+  const sendWindowsCmdInstaller = async (req: FastifyRequest, reply: FastifyReply) =>
+    reply
+      .header('cache-control', 'no-store')
+      .header('content-type', 'text/plain; charset=utf-8')
+      .send(buildWindowsCmdInstallScript(externalBase(req)))
+  app.get(REST.agentInstallWindowsCmd, { onRequest: sendWindowsCmdInstaller }, sendWindowsCmdInstaller)
   app.get(REST.agentInstallLinux, async (req, reply) =>
     reply
       .header('cache-control', 'no-store')

@@ -1,10 +1,11 @@
 ---
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Контракт клиент↔сервер (REST, WS, мосты)
-updated: 2026-11-13
-checked: d676c82e
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts
+  - packages/shared/src/makeDesktop.ts
   - packages/shared/src/protocol.ts
   - packages/shared/src/fileStorage.ts
   - packages/shared/src/threadCost.ts
@@ -21,9 +22,215 @@ areas:
   - packages/shared/src/llm.ts
   - apps/server/src/ws.ts
   - apps/server/src/routes
+  - apps/server/src/github
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## REST regression suites
+
+The 113 cases formerly collected in `routes/rest.conversations.test.ts` are
+distributed across that file and `rest.conversationMessages.test.ts`,
+`rest.conversationSettings.test.ts`, `rest.conversationContext.test.ts` and
+`rest.conversationAgents.test.ts`. Message tests include full-text search.
+All use `restHarness.ts` with an isolated server/database per test; this
+reorganization does not change REST routes, payloads or authorization.
+
+## Make Desktop distribution
+
+Shared defines `MakeDesktopRelease` and `MakeDesktopPlatform` in
+`makeDesktop.ts`, re-exported by `index.ts`. `REST.makeDesktopLatest`,
+`REST.makeDesktopDownload(platform, version?)` and
+`REST.makeDesktopUpdate(file, channel?)` describe the authenticated GET API
+under `/api/make-desktop`. Latest returns version, publishedAt and platform,
+name, size, sha256 asset entries. Download accepts an optional stable numeric
+version for recovery. The updater serves `/update/stable/:file` and
+`/update/stable/vVERSION/:file`; feed references are pinned to their release.
+
+Installer and updater asset transfers have no total-duration limit. Each upstream
+hop allows 15 seconds for response headers, then 60 seconds per pending body
+read; slow downstream consumption does not trigger that idle timeout. Client
+disconnects cancel the upstream request. Range and partial-response headers
+remain supported. See [server lifecycle](server-internals.md#make-desktop-release-adapter).
+
+Feeds use the owner's JSON-compatible YAML representation. Unsupported channels
+or missing files return 404, invalid download versions 400, invalid byte ranges
+416 and unavailable/invalid upstream data 503 with a fixed error body.
+See [distribution and platform identifiers](clients.md#make-desktop-release-distribution).
+
+## GitHub
+
+Core's `apps/server/src/github/service.ts` caches App installation tokens in
+service memory by installation ID, repository and requested permissions.
+Repository operations request one repository with administration, contents,
+Pages, workflows and actions write permissions plus metadata read; the unscoped
+administration token remains a separate cache entry. Entries are reused only
+until five minutes before expiry. App configuration is captured at construction;
+restarting Core after changing the App ID or private key starts with an empty
+cache. Installation tokens are neither persisted nor logged.
+
+Token issuance retries a network failure or HTTP 5xx once after 200 ms; HTTP
+4xx is not retried. An authenticated GitHub REST 401 evicts the installation
+token and retries the request with a newly issued token once. Git relay results
+with a nonzero exit code and HTTP 401/authentication-failed stderr follow the
+same bounded refresh policy; a second authentication failure evicts the new
+token. Personal tokens are not refreshed this way. Git output masks both tokens
+used during a retry. A repeated REST 401 becomes `github_token_invalid`; a
+repeated git authentication failure is returned as the second relay result after
+the refreshed token is evicted, so neither path loops. Tests live beside the
+service in `service.test.ts`.
+
+
+## GitHub access
+
+`packages/shared/src/github.ts` defines GitHub metadata, write-only token input,
+repository/defaults/Pages results, errors and the additive `GithubMakeCore`
+port. Authenticated, no-store REST endpoints are GET/PUT/DELETE
+`/api/me/github-access`, POST `/api/me/github-access/verify`, and GET/PUT
+`/api/me/make-project-defaults`. Defaults are public, sislexa, html, Pages off.
+In `sislexa` mode (no user token) GET access reports `login` = the App
+organization with `permissionsOk: true` when the App is configured, and verify
+(optional body `{ token?, mode? }`) obtains an installation token, reusing the
+in-memory cache when valid, instead of checking a user token.
+Pages status: workflow-built Pages (`build_type: workflow`) have no legacy build
+record, so status comes from the latest `pages.yml` workflow run (`enabled`
+without runs, `building`, `built`, `errored`). Publishing an already enabled
+workflow-built site (`POST .../pages`, Make «Publish now») dispatches `pages.yml` on the
+default branch and returns `building`; re-saving the Pages source would not deploy.
+Repository installation tokens therefore include `actions: write`, and the
+«Sislexa Projects» App has Actions read/write (granted 2026-12-06).
+
+The schema-validated Make bridge dispatches `githubCreateRepository`,
+`githubCredentialFor`, `githubPagesEnable`, `githubPagesStatus`,
+`makeProjectDefaults`, and `githubGitRun`. The first argument is the
+authenticated Make service's user. For Make, projectRef is the owned Make
+conversation ID; legacy owned Core project IDs are also accepted. Credential responses are internal-only, no-store, and carry a
+60-second delivery lease. This lease also does not evict an App installation
+token from the service cache: consecutive authorized git commands for the same
+repository can receive the same cached credential while it remains outside the
+five-minute refresh margin. It does not change a PAT's GitHub expiration either;
+a user PAT cannot be exchanged for a shorter-lived PAT. Consumers must send
+the credential to the agent immediately and never persist or expose it.
+
+`makeRepositoryConversation` accepts `[userId, idempotencyKey, name]` and returns
+`{conversationId}`. The key is a 64-character hexadecimal Make operation hash.
+Allocation is transactional, user-scoped and replayable, without creating a Core
+project or adding a message. The additive method is validated locally while
+Make's contract archive remains pinned; missing support returns 409
+`github_unavailable`. The key must use lowercase hexadecimal; the name is
+validated by the local dispatcher (1–100 ASCII letters, digits, underscore,
+dot or hyphen, starting with a letter, digit or underscore). Invalid input returns
+400 `invalid_github_request`. See [storage and quotas](data-auth.md#github-access).
+
+The 409 above means an optional method is absent. If LocalMakeCore has the
+method but no injected GithubService, it returns 503 `github_unavailable`.
+`githubGitRun` requires machine write access; `cwd_forbidden` and `timeout`
+remain distinct 409 errors, alongside `agent_git_missing`, `push_rejected`
+and `agent_offline`. Core obtains credentials internally and masks Git output;
+Make does not need to deliver a `githubCredentialFor` response to run Git.
+The allocator validates the operation key's shape, but does not calculate the
+hash or validate a Make operation payload against it. Persisting and reusing the
+same operation key is the caller's responsibility. The RPC only returns a
+conversation ID, not an operation status or a machine/stand binding.
+
+`git.run` is an additive Agent wire request with requestId, cwd, args,
+credential {host, username, password}, and timeoutMs. The response is
+`git.run.result {requestId, result: {exitCode, stdout, stderr}}` or
+`git.run.error {requestId, code, message}`. The released agent (0.28.0, agent-contracts 1.7.0)
+answers with its owner envelope `git.result {requestId, exitCode, stdout, stderr, error?}`, where
+`error` is `agent_git_missing`, `cwd_forbidden` or `timeout`; the registry accepts it, masks the
+output and rejects with the error code. The `git.run.*` envelope stays accepted for compatibility.
+
+
+## Make stand window RPC
+
+Core's Make dispatcher accepts `standWindowStatus` and `closeStandWindow`
+with `[userId, conversationId, window]`, validating the window against
+`makeStandWindowSchema`. Missing implementations return 503
+`stand_window_unavailable`; malformed arguments return 400.
+Both operations require owned Make and Playwright Reader conversations.
+Close additionally verifies the current binding and the previous Reader before
+restoring it. The authorized Reader model target may carry `window: { url }`;
+see [window recovery](features/make-browser.md#stand-window-recovery).
+
+The local status fallback is `{ ready: false }` if no status callback is wired;
+this differs from the dispatcher's 503 for a missing method. Status checks owned
+conversation kinds but does not check the current Make binding. Close checks
+that binding and returns 409 `stand_window_binding_changed` on mismatch; an
+invalid owner/kind (including a previous Reader) returns 404
+`conversation_not_found`. A valid previous kind is `web-reader` or
+`playwright-reader`. Close restores the binding before stopping the runner.
+Open fails with 503 `browser_window_not_ready` unless start returns ready,
+and does not write the new binding in that case.
+
+## Browser window preparation
+
+`POST /api/browser/:id/start {window}` may return HTTP 202 with `BrowserWindowPreparing`: `status`, `machineId`, `machineName`, `phase`, and `percent`. `REST.browserWindowStatus(machineId)` encodes the machine id for authenticated GET `/api/browser/window-status`; foreign machines return 404 and owned machines without preparation return `idle`. `BrowserWindowStatusFrame` is server-to-client only and is registered in `ServerMessage` and `SERVER_MESSAGE_TYPES`. These credential-free types live in `packages/shared/src/browserWindow.ts`. See [state transitions and fallback](features/make-browser.md#headed-windows-on-the-users-machine).
+
+Runner discovery uses a private agent-read descriptor and installation marker.
+Its version/path validation adds no fields or credentials to the public preparation
+REST/WS contract. A rejected dev descriptor follows the same preparation path.
+See [discovery validation](architecture.md#user-machine-browser-windows).
+
+## Speech runner API
+
+Shared exports `SPEECH_RUNNER_API_PREFIX = '/api/speech-runner/v1/'`,
+`SpeechProxyKind`, `SpeechProxyCapabilities` and `SPEECH_PROXY_LIMITS`.
+The `stt/*` and `tts/*` routes preserve runner HTTP bodies; STT also relays
+WebSocket frames. Model health advertises only healthy, tariff-allowed kinds in
+`capabilities.speechProxy`. Models/full Bearer authority, service-token
+replacement, limits and failure codes are described in
+[speech API](stt-tts.md#speech-api-proxy). Runner wire schemas remain Voice-owned.
+
+The speech proxy permits only HTTP GET health/model/voice lists, TTS run
+creation, status, audio and cancellation, and WebSocket STT transcription.
+Methods and paths are matched against the Voice contracts. Other combinations,
+including voice/model deletion and downloads, return HTTP 403 with
+`{error: "speech_proxy_forbidden"}` without reaching the runner.
+The provider's configured runner address may use HTTP or HTTPS, including
+private-network HTTP; this does not expand the public operation allowlist.
+
+## Model runner API
+
+GET `health` includes `capabilities.inputImages` for providers whose selected
+executor advertises that provider kind. Without transit, POST `run` accepts
+up to four JPEG attachments for a supporting executor. Core checks the base64
+alphabet, JPEG prefix and 175,000-character limit per item, assigns its own
+`input-N.jpg` names and keeps execution disabled. Invalid payloads return
+400 `invalid_images`. Missing executor support returns 400 `input_images_unsupported`.
+The [conversation file tools](llm.md#storage-backed-chat-attachments) use the
+existing application transit when available.
+
+POST `run` accepts optional `systemPrompt`: a string of at most 100,000
+UTF-16 code units, rejected with HTTP 400 when malformed or oversized.
+GET `health` advertises `capabilities.systemPrompt: true`. Consumers negotiate
+this capability and retain a combined prompt with older endpoints. This adds no
+tool or filesystem authority and does not change the NDJSON frame shapes.
+
+A busy Codex thread is conveyed with `{t:"err",s:"model_api_thread_busy"}` before
+the exit frame. Chat `TurnMeta` additionally has optional `stopped` and
+`costPending` flags. A model API Stop can persist an empty assistant message for
+these flags; cold-start history excludes empty messages.
+
+Shared exports `MODEL_RUNNER_API_PREFIX = '/api/model-runner/v1/'`.
+Core publishes POST `run`, DELETE `run/:id`, GET `run/:id`, GET `health` and GET `models`.
+The opt-in raw routes accept ANY method at `provider/anthropic/*` and
+`provider/openai/*`. Anthropic also accepts `x-api-key` when Authorization is
+absent; verification still uses Identity token metadata. The provider path/query
+and body are forwarded to the runner, while its service credential replaces caller
+authentication. Disabled proxy or absent runner `capabilities.providerProxy`
+returns 503 `provider_proxy_unavailable`. See [provider configuration](llm.md#api-моделей).
+The run response preserves runner NDJSON frames and `x-run-id`; filesystem,
+lifecycle, preview grants and MCP inventory are not public routes.
+Bearer `models` tokens can also access the opt-in speech API below, but cannot
+access unrelated Core APIs; `full` tokens can
+use this subset with their user's active tenant. See [the complete transport
+and accounting boundary](llm.md#api-моделей).
+
+The existing personal usage response adds `tokens`, grouped by `sid` and
+`tenantId`, with `actualMicroUsd` and `requests` from completed model API
+settlements. A conversation filter returns an empty token breakdown.
+The usage endpoint itself requires ordinary/full authority.
 
 ## Admin storage quota contract
 
@@ -43,6 +250,39 @@ and the caller's `storageUsage`; `AdminUserInfo.storageAdminUrl` links user rows
 to Storage administration, and the quota `PATCH` above returns 409.
 
 ## Core file storage and chat settings
+
+The persisted assistant message and the message in `claude.done` carry generated
+files in `attachments`. Each generated attachment has `origin: 'generated'`,
+name, MIME type, size and a Storage reference. Fetch bytes using the reference's
+space ID and path. The model receives a conversation-scoped path for subsequent
+reads. Storage entries can carry `labels`. Core sends `attached` or `generated`
+in the remote file PUT query parameter `labels` when writing via ChatLayout.
+
+Conversation attachments now return `UploadInfo.storage` pointing to the tool
+space and `<conversation folder>/<filename>`, without a date directory.
+Tool spaces retain kind `chat` with stable refs `tool:chat`, `tool:make`,
+`tool:console` or another writing application's ID. The list exposes these
+spaces with localized titles. For Storage-backed conversations,
+`GET /api/conversations/:id/storage` returns `ConversationFileStorageView`:
+`{backend:"storage", conversationId, spaceId, prefix, space, entries}`.
+Entries are restricted to that conversation's prefix. If files remain in legacy
+spaces, optional `legacySpaces` contains their separate space and entry lists,
+using the original ACLs. This includes old conversation spaces with shares: Storage
+has space ACLs but no folder ACLs, so migration retains those spaces, records their
+share IDs in the migration report, and never widens the grant to the shared tool
+space. An empty conversation returns null until first use.
+The machine-backed
+response remains `ChatStorageView | null`.
+
+Legacy application calls to create a `chat` space with a conversation ID receive
+an opaque conversation-scoped space ID. Use it unchanged in Storage routes;
+listing and writes resolve inside its mapped folder. Creating a share for such
+an ID is rejected, since Storage supports space ACLs only. Files generated
+through these calls and attachments share the layout functions. Saved URLs from
+before migration or rename remain readable through Core, including thumbnails.
+DELETE file accepts an optional numeric `If-Match` revision; stale revisions
+return 409. Migration startup/report configuration and retained legacy shares
+are documented in [Core storage](server-internals.md#core-file-storage).
 
 Make owner MCP requests may send `x-sislexa-mcp-token` with the corresponding
 service bearer. This is a Storage admission path, not a replacement for browser
@@ -252,6 +492,13 @@ memory limits and the user's tariff. A connected service that is offline or
 denied by the tariff remains configured; `available` and `reason` describe its
 current usability. Older servers omit this additive field.
 
+`CapabilityStatus`, public `stt.error` / `tts.error`, and the corresponding IPC
+error payloads add optional `code` and `retryable`. Runner outages use
+`runner_unavailable`, `retryable: true`, and the messages `Распознавание речи пока
+недоступно` / `Озвучка пока недоступна`. Capability model and tariff failures use
+`model_unavailable` and `tariff_denied` with `retryable: false`. Health refresh
+restores availability without restarting Core; see [speech availability](stt-tts.md#доступность-функций).
+
 The browser can suppress voice onboarding when both modules are unconfigured
 without treating a temporary service outage as module removal. The endpoint
 does not expose runner addresses or credentials. Server HTTP regressions live
@@ -362,6 +609,13 @@ C02 owns preflight display and opening the cleanup chat. Building the shared
 archive and commissioning those integrations belong to the integrator.
 
 ## Dev stands (dev-lane-v1 B01)
+
+`REST.devStandAccess` (`POST /api/dev-stand-access`) and protected lease HTTP/WS
+requests accept a Core cookie session or a full-access API/session Bearer
+credential. The response remains `{url, expiresAt}`; credentials are not added
+to that URL. Read-only API tokens are rejected at admission, while project
+membership and lease ownership checks remain mandatory. See
+[stand proxy authentication](server-internals.md#dev-stand-access-proxy).
 
 The agent-facing Core gateway CLI and health contract are versioned separately
 as `DEV_GATEWAY_VERSION` in Shared. `scripts/dev-gateway.mjs --version` (run with
@@ -1440,7 +1694,7 @@ history references stored files through `MessageAttachment.storage` /
 
 ## Conversation message branches
 
-Messages form a server-side tree through messages.parent_message_id. Siblings with the same parent and role are alternatives; branch_selected records the selected child. Only the selected root-to-leaf path has state = published, so all existing history/context queries continue to send only the active path to the model. Other variants use state = branched and remain stored. Startup migration message_branches_v1 links legacy linear histories without changing their visible order. A message is active when it and every stored ancestor are selected; a missing parent ends the walk, so deleted rows reparent their children and system notes or dequeued turns attach to the current active leaf instead of disappearing. Ordinary appends only deselect siblings below the leaf and do not rescan the conversation.
+Messages form a server-side tree through messages.parent_message_id. Siblings with the same parent and role are alternatives; branch_selected records the selected child. Only the selected root-to-leaf path has state = published, so all existing history/context queries continue to send only the active path to the model. Other variants use state = branched and remain stored. Startup migration message_branches_v1 links legacy linear histories without changing their visible order. A message is active when it and every stored ancestor are selected; a missing parent ends the walk, and system notes or dequeued turns attach to the current active leaf instead of disappearing. Deleting a published message removes that message and the history suffix by history_position, including queued/failed rows, rather than reparenting children. It clears the resumable session and summary; REST publishes the remaining sanitized chat.history to the owner's connections. Ordinary appends only deselect siblings below the leaf and do not rescan the conversation.
 
 POST /api/conversations/:id/messages/:messageId/branch accepts { action: edit | retry | select, text? } and returns the complete active message path. edit is allowed for a user message and creates a sibling with copied attachments, metadata and execution target; retry is allowed for an AI message and temporarily ends the active path at its parent; the next saved AI reply becomes the selected sibling. select selects an existing sibling and restores its previously selected descendants. Every mutation clears the resumable model session.
 

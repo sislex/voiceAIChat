@@ -1,5 +1,6 @@
 import { DEFAULT_STORAGE_QUOTA_BYTES, storageMaxFileBytes } from '@voicechat/shared/fileStorage'
 export interface FileStorageConfig {
+  chatLayoutMigration?: 'apply' | 'report'
   partSize?: number
   mode: 'off' | 'embedded' | 'remote'
   url?: string
@@ -45,5 +46,7 @@ export function fileStorageConfig(env: NodeJS.ProcessEnv): FileStorageConfig {
   if (!Number.isSafeInteger(defaultQuotaBytes) || defaultQuotaBytes < 0) throw new Error('Invalid VC_FILE_STORAGE_DEFAULT_QUOTA_BYTES')
   const partSize = Number(env.VC_FILE_STORAGE_PART_SIZE_BYTES ?? 8 * 1024 * 1024)
   if (!Number.isSafeInteger(partSize) || partSize < 1 || partSize > 64 * 1024 * 1024) throw new Error('Invalid VC_FILE_STORAGE_PART_SIZE_BYTES')
-  return { mode, url, serviceTokenFile, nodes, defaultQuotaBytes, partSize, maxFileBytes: storageMaxFileBytes(env.VC_FILE_STORAGE_MAX_FILE_BYTES) }
+  const chatLayoutMigration = env.VC_CHAT_STORAGE_MIGRATION ?? 'apply'
+  if (chatLayoutMigration !== 'apply' && chatLayoutMigration !== 'report') throw new Error('Invalid VC_CHAT_STORAGE_MIGRATION')
+  return { mode, url, serviceTokenFile, nodes, defaultQuotaBytes, partSize, chatLayoutMigration, maxFileBytes: storageMaxFileBytes(env.VC_FILE_STORAGE_MAX_FILE_BYTES) }
 }

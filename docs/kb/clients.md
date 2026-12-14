@@ -1,8 +1,9 @@
 ---
+updated: 2026-12-12
+checked: 6e17f208d
 title: Клиенты и упаковка: web, desktop и agent-tray
-updated: 2026-11-05
-checked: f82b55f09
 areas:
+  - apps/server/src/github/routes.ts
   - apps/server/src/config.ts
   - apps/server/src/server.ts
   - scripts/core-ui-artifact.mjs
@@ -12,6 +13,88 @@ areas:
 ---
 
 # Клиенты и упаковка: web, desktop и agent-tray
+
+## Make Desktop release distribution
+
+Core owns authenticated GET /api/make-desktop/latest, /download/:platform and
+/update/stable/:file under the same prefix. The Shared MakeDesktopRelease contract
+contains version, publishedAt and platform/name/size/sha256 assets for mac-arm64,
+mac-x64, win-x64, win-arm64, linux-x64-appimage and linux-x64-deb.
+Core reads sislex/make-desktop's latest stable GitHub Release, caches metadata for
+five minutes and streams private release assets without exposing credentials or
+signed upstream URLs. SHA-256 values come from GitHub asset digests; missing
+digests fail closed. Asset names follow Sislexa-Make-VERSION-OS-ARCH.EXT.
+
+The owner emits JSON-compatible YAML feeds. Their references are rewritten to vVERSION/NAME and served through
+/update/stable/vVERSION/NAME, preserving the release selected by the feed.
+latest.yml, latest-arm64.yml, latest-mac.yml and latest-linux.yml support the
+owner's generic provider. /download/:platform?version=VERSION selects an explicit
+stable tag for recovery. Unsupported channels/assets return 404, invalid versions
+400, and unavailable/invalid upstream data 503. All routes require user auth.
+
+The make-desktop owner builds unsigned macOS DMG arm64/x64, Windows NSIS arm64/x64
+and Linux x64 AppImage/deb in its tag-triggered Actions workflow. The packaged
+client checks through its authenticated loopback proxy at startup and every six
+hours. Unsigned macOS only offers a manual download; Windows/Linux download and
+install at exit/restart. A persistent first-start marker is cleared after 60
+seconds with a responsive renderer; an uncleared marker on a subsequent new-version
+launch offers the previous healthy version. See the owner README for recovery
+and unsigned-install instructions. Local tests do not establish three-OS release
+or production acceptance.
+
+## GitHub access consumer boundary
+
+Core exposes personal GitHub access metadata and Make project defaults through
+the [GitHub REST contract](protocol.md#github-access). Token input is write-only;
+the credential-returning method belongs to internal Make RPC. The settings UI
+and Agent Git execution remain separate owner implementations. Make defaults use
+`html` as the template; Core accepts the Agent 0.28.0 `git.result` envelope.
+
+## Browser window preparation contract
+
+The Make window REST start can return HTTP 202 while Core asks the user's agent to install its headed runner. Clients can read `REST.browserWindowStatus(machineId)` and receive `browser.window.status`; the original REST request also schedules opening after ready. These Core contracts do not publish a new UI archive. The existing Make `openStandWindow` RPC still waits for preparation to preserve its owner response contract. See [headed windows](features/make-browser.md#headed-windows-on-the-users-machine).
+
+Discovery first validates the agent installation path, version and marker; a
+legacy or dev descriptor does not bypass preparation. This changes runner selection,
+not the client response shapes. See [descriptor validation](architecture.md#user-machine-browser-windows).
+
+## Remote speech capability admission
+
+Minimal dev/Docker builds using the model API discover speech through model
+health and reuse its token, unless speech settings are explicitly supplied.
+The server-side STT/TTS clients preserve the proxy base path. Client packaging
+and browser voice frames are unchanged; see [speech API](stt-tts.md#speech-api-proxy).
+
+Core does not apply its default local RAM threshold to configured remote speech
+runners. Explicit `VC_MIN_MEM_STT/TTS` values still apply, and health/model
+checks still determine the capabilities shown by clients. This changes Core
+admission, without changing client packaging or the public capability shape.
+See [speech availability](stt-tts.md#доступность-функций).
+
+## Portable stand model warning
+
+The portable launcher passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
+when both model API settings are present. The warning rendering belongs to the
+Core UI owner; this does not upgrade the pinned browser artifact. The stand Core
+uses upstream billing. The portable launcher's `VC_CHAT_TEXT_ONLY=true` disables
+workspace model tools. The stand can relay [conversation file reads](llm.md#storage-backed-chat-attachments)
+through an authorized transit even with this flag enabled.
+A consumer with text-only disabled and an available tool
+transit can retain its own workspace tools. See
+[consumer mode](llm.md#local-stand-consumer-mode).
+
+## Core as a model provider
+
+A server-side client can set both `VC_LLM_RUNNER_CLAUDE_URL` and
+`VC_LLM_RUNNER_CODEX_URL` to `<provider-core>/api/model-runner`, with
+`VC_LLM_RUNNER_TOKEN` holding the user's token. The provider Core authenticates
+and bills the token owner. By default execution is tool-free; the provider's
+opt-in tool transit and per-token grant can relay the application's own MCP tools.
+Its `models` token cannot be used for browser sessions, conversations or
+other Core APIs. Machine-local CLI clients can instead use the opt-in raw
+`provider/anthropic` or `provider/openai` base beneath `/api/model-runner/v1/`;
+they keep their local execution tools. This server change does not publish a UI
+artifact. See [API models](llm.md#api-моделей).
 
 Module details: `web-reader:README.md`
 Module details: `core-ui:README.md`

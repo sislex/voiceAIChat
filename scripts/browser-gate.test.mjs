@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { browserWorkers, browserBatches, browserArgs, developmentBrowserFiles, integrationBrowserFiles, runBrowserBatches, shortTmpdir, RELEASE_ONLY_BROWSER_FILES } from './browser-gate.mjs'
+import { browserTestsEnabled, browserWorkers, browserBatches, browserArgs, developmentBrowserFiles, integrationBrowserFiles, runBrowserBatches, shortTmpdir, RELEASE_ONLY_BROWSER_FILES } from './browser-gate.mjs'
 
 test('performance and native input stay isolated while reviewed functional suites share two workers', () => {
   const files = ['e2e/sessions.e2e.test.ts', 'e2e/routeResources.e2e.test.ts', 'e2e/settings.e2e.test.ts', 'e2e/routeBudgets.e2e.test.ts', 'e2e/toolIntegration.e2e.test.ts']
@@ -48,4 +48,10 @@ test('Kanban-stand suites run in release integration and in development only whe
   const files = ['e2e/settings.e2e.test.ts', ...RELEASE_ONLY_BROWSER_FILES]
   assert.deepEqual(developmentBrowserFiles(files), ['e2e/settings.e2e.test.ts'])
   assert.deepEqual(developmentBrowserFiles(files, ['e2e/gitPane.e2e.test.ts']), ['e2e/settings.e2e.test.ts', 'e2e/gitPane.e2e.test.ts'])
+})
+
+test('browser suites run only on an explicit request while they are switched off', () => {
+  assert.equal(browserTestsEnabled({}), false)
+  assert.equal(browserTestsEnabled({ VC_BROWSER_TESTS: '0' }), false)
+  assert.equal(browserTestsEnabled({ VC_BROWSER_TESTS: '1' }), true)
 })

@@ -15,17 +15,33 @@ describe('Make scoped files', () => {
       fsRead: vi.fn(async () => ({ dataBase64: png })),
       fsWrite: vi.fn(async () => ({}))
     }
+    const readStorage = vi.fn(async (_token: string, _conversation: string, path: string) => {
+      if (path !== 'storage:s/Проект 9/image (5).png') throw new Error('forbidden')
+      return png
+    })
     const files = { available: async () => available, read: vi.fn(async () => png), write: vi.fn(async () => {}) }
     const app = Fastify()
     registerRemoteBashMcp(app, registry as unknown as AgentRegistry, SECRET, undefined, undefined,
       token => token === 'live' ? [{ uploadId: 'upload', path: '/runner/a.png', name: 'a.png', dataBase64: png }] : undefined,
-      undefined, undefined, files)
+      undefined, undefined, files, readStorage)
     await app.ready()
     const call = async (name: string, args: object) => (await rpc(app,
       { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
       '?k=' + SECRET + '&make=1&conv=c&turn=t&files=live' + query)).json() as { result: { isError?: boolean; content: Array<{ type: string; data?: string; text?: string }> } }
-    return { app, call, registry, files }
+    return { app, call, registry, files, readStorage }
   }
+  it.each(['', '&agent=a1&cwd=C%3A%5Cchat'])('reads previous Storage images without a machine fallback %s', async query => {
+    const f = await fixture(query)
+    try {
+      const path = 'storage:s/Проект 9/image (5).png'
+      const result = (await f.call('image', { path })).result
+      expect(result.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png', data: png })
+      expect(f.readStorage).toHaveBeenCalledWith('live', 'c', path)
+      expect((await f.call('image', { path: 'storage:s/other/file.png' })).result.isError).toBe(true)
+      expect(f.registry.fsRead).not.toHaveBeenCalled()
+      expect(f.registry.exec).not.toHaveBeenCalled()
+    } finally { await f.app.close() }
+  })
   it('returns an image by upload id and imports it without a machine', async () => {
     const f = await fixture()
     try {
@@ -1140,6 +1156,29 @@ describe('remoteBashMcp: машины проекта (query project)', () => {
     const call = await rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'image', arguments: { path: '1.jpg' } } }, query)
     const content = (call.json() as { result: { content: Array<{ type: string; data?: string }> } }).result.content
     expect(content[0]).toMatchObject({ type: 'image', data: attachmentBytes })
+    expect(reads).toBe(0)
+  })
+
+  it('read returns a turn attachment by its storage path without touching the machine', async () => {
+    let reads = 0
+    const registry = {
+      fsRead: async () => { reads++; return { root: '/', cwd: '', dataBase64: Buffer.from('machine').toString('base64') } },
+      cancelAll: () => {}
+    } as unknown as AgentRegistry
+    const server = Fastify({ logger: false })
+    const path = 'storage:space-1/2026-11-18/code.txt'
+    registerRemoteBashMcp(server, registry, SECRET, undefined, async () => [
+      { agentId: 'a1', name: 'Мак', path: '/project' }
+    ], (token) => token === 'turn-files' ? [{ path, name: 'code.txt', dataBase64: Buffer.from('Кодовое слово: ФИЛИН').toString('base64') }] : undefined)
+    await server.ready(); app = server
+    const query = `${Q}&files=turn-files`
+    await rpc(app, INIT_BODY, query)
+    for (const requested of [path, 'code.txt']) {
+      const call = await rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'read', arguments: { path: requested } } }, query)
+      const result = (call.json() as { result: { isError?: boolean; content: Array<{ type: string; text?: string }> } }).result
+      expect(result.isError).not.toBe(true)
+      expect(result.content[0]?.text).toContain('ФИЛИН')
+    }
     expect(reads).toBe(0)
   })
 

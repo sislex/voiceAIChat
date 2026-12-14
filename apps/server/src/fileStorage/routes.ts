@@ -9,13 +9,19 @@ import { StorageServiceError } from '../../../../packages/file-storage/src/error
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import { createBrotliCompress, createBrotliDecompress, createGunzip, createGzip } from 'node:zlib'
 import { withStorageTenant } from './remote.js'
+import { conversationLayout } from './chatLayout.js'
+import { syncLegacyChatSpaceTitles } from './chatSpace.js'
 
 export function storageError(reply: FastifyReply, error: unknown) {
-  if (error instanceof StorageServiceError) return reply.code(STORAGE_ERROR_STATUS[error.code]).send({error: error.code, message: error.message})
+  if (error instanceof StorageServiceError) return reply.code(STORAGE_ERROR_STATUS[error.code]).send({error: error.code, message: error.message, ...error.details})
   throw error
 }
 type Request = FastifyRequest<{ Params: {id: string; uploadId: string; n: string; shareId: string; token: string}; Querystring: {path?: string; prefix?: string; size?: string; withContent?: string}; Body: unknown }>
-export function registerFileStorageRoutes(root: FastifyInstance, service?: FileStorageService): void {
+/**
+ * `conversationTitle` lets the space list show conversation titles for chat spaces created before
+ * spaces followed their conversation (titled «Chat files»): they are renamed once when listed.
+ */
+export function registerFileStorageRoutes(root: FastifyInstance, service?: FileStorageService, conversationTitle?: (userId: string, conversationId: string) => Promise<string | null | undefined>): void {
   root.register(async app => {
   app.setErrorHandler((error, _req, reply) => {
     const code = (error as {code?: string}).code
@@ -33,7 +39,7 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
         if (!service) return reply.code(503).send({error: 'storage_disabled', message: 'File storage is disabled'})
       },
       handler: async (req, reply) => {
-        try { return await withStorageTenant(req.user?.account?.tenantId, () => handler(service!, req as Request, reply)) }
+        try { return await withStorageTenant(req.user?.account?.tenantId, () => handler(service!, req as Request, reply), req.user?.role) }
         catch (error) { return storageError(reply, error) }
       },
     })
@@ -100,7 +106,12 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
     if (r.user?.role !== 'admin') throw new StorageServiceError('forbidden')
     return s.cluster(uid(r))
   })
-  route('GET', STORAGE_REST.spaces, (s, r) => s.listSpaces(uid(r)))
+  route('GET', STORAGE_REST.spaces, async (s, r) => {
+    const spaces = await s.listSpaces(uid(r))
+    const named = conversationTitle ? await syncLegacyChatSpaceTitles(s, uid(r), spaces, conversationTitle) : spaces
+    const layout = conversationLayout(s)
+    return layout ? [...named, ...await layout.conversationSpaces(uid(r), named)] : named
+  })
   route('POST', STORAGE_REST.spaces, (s, r) => {
     const b = body(r)
     string(b.title); string(b.kind)
@@ -108,14 +119,27 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
     return s.createSpace(uid(r), b as unknown as CreateStorageSpaceRequest)
   })
   route('GET', path(STORAGE_REST.space), (s, r) => s.getSpace(uid(r), r.params.id))
-  route('PATCH', path(STORAGE_REST.space), (s, r) => s.updateSpace(uid(r), r.params.id, { title: string(body(r).title) }))
+  // Guard public space management only. Chat cleanup and migration use the service directly.
+  const requirePersonalSpace = async (s: FileStorageService, r: Request) => {
+    const space = await s.getSpace(uid(r), r.params.id)
+    if (space.kind !== 'personal' || space.access !== 'owner' || space.ownerId !== uid(r))
+      throw new StorageServiceError('forbidden')
+  }
+  route('PATCH', path(STORAGE_REST.space), async (s, r) => {
+    await requirePersonalSpace(s, r)
+    return s.updateSpace(uid(r), r.params.id, { title: string(body(r).title) })
+  })
   route('POST', path(STORAGE_REST.mergeDuplicates), (s, r) => {
     const b = body(r)
     if (b.dryRun !== undefined && typeof b.dryRun !== 'boolean') throw new StorageServiceError('invalid_path')
     if (b.previewToken !== undefined) string(b.previewToken)
     return s.mergeDuplicates(uid(r), r.params.id, { dryRun: b.dryRun as boolean | undefined, previewToken: b.previewToken as string | undefined })
   })
-  route('DELETE', path(STORAGE_REST.space), async (s, r, reply) => { await s.deleteSpace(uid(r), r.params.id); return reply.code(204).send() })
+  route('DELETE', path(STORAGE_REST.space), async (s, r, reply) => {
+    await requirePersonalSpace(s, r)
+    await s.deleteSpace(uid(r), r.params.id)
+    return reply.code(204).send()
+  })
   route('GET', path(STORAGE_REST.files), (s, r) => {
     if (r.query.withContent !== undefined && r.query.withContent !== 'small') throw new StorageServiceError('invalid_path')
     return s.listEntries(uid(r), r.params.id, r.query.prefix, r.query.withContent === 'small')
@@ -181,7 +205,13 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
       ifMatch: revision, createOnly: none === '*', mimeType: r.headers['content-type'] ?? 'application/octet-stream',
     })
   }, 'stream')
-  route('DELETE', path(STORAGE_REST.file), async (s, r, reply) => { await s.deleteFile(uid(r), r.params.id, string(r.query.path)); return reply.code(204).send() })
+  route('DELETE', path(STORAGE_REST.file), async (s, r, reply) => {
+    const match = r.headers['if-match']
+    const revision = match === undefined ? undefined : Number(String(match).replace(/^"|"$/g, ''))
+    if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 1)) throw new StorageServiceError('revision_conflict')
+    await s.deleteFile(uid(r), r.params.id, string(r.query.path), { ifMatch: revision })
+    return reply.code(204).send()
+  })
   route('POST', path(STORAGE_REST.move), (s, r) => { const b = body(r); return s.move(uid(r), r.params.id, string(b.from), string(b.to)) })
   route('GET', path(STORAGE_REST.shares), (s, r) => s.listShares(uid(r), r.params.id))
   route('POST', path(STORAGE_REST.shares), (s, r) => {

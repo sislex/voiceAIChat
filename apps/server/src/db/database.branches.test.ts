@@ -20,6 +20,20 @@ for (const engine of ['sqlite', 'postgres'] as const) {
 
     const texts = async (conversationId: string) => (await db.chat.listMessages('owner', conversationId)).map(m => m.text)
 
+
+    it('previews the last published message of the selected branch', async () => {
+      const c = await db.chat.createConversation('owner')
+      expect((await db.chat.getConversation('owner', c.id))?.lastMessagePreview).toBeNull()
+      const question = await db.chat.addMessage('owner', c.id, 'u1', 'First question', '10:00')
+      await db.chat.addMessage('owner', c.id, 'ai', 'Last\n  answer', '10:01')
+      expect((await db.chat.listConversations('owner'))[0]?.lastMessagePreview).toBe('Last answer')
+      await db.chat.branchMessage('owner', c.id, question.id, 'edit', 'Changed question')
+      expect((await db.chat.getConversation('owner', c.id))?.lastMessagePreview).toBe('Changed question')
+      await db.chat.addMessage('owner', c.id, 'ai', 'x'.repeat(1000), '10:02')
+      expect((await db.chat.getConversation('owner', c.id))?.lastMessagePreview).toHaveLength(320)
+      expect(await db.chat.getConversation('other-owner', c.id)).toBeNull()
+    })
+
     it('edits, retries and selects branches without losing variants', async () => {
       const c = await db.chat.createConversation('owner')
       await db.chat.addMessage('owner', c.id, 'u1', 'Q1', '10:00')
@@ -44,7 +58,7 @@ for (const engine of ['sqlite', 'postgres'] as const) {
       expect(restored.map(m => m.text)).toEqual(['Q1', 'A1', 'Q2', 'A2'])
     })
 
-    it('keeps system notes, queued turns and messages after a deletion on the active path', async () => {
+    it('removes the history suffix and keeps the prefix usable after deletion', async () => {
       const c = await db.chat.createConversation('owner')
       await db.chat.addMessage('owner', c.id, 'u1', 'Q1', '10:00')
       const a1 = await db.chat.addMessage('owner', c.id, 'ai', 'A1', '10:00')
@@ -58,10 +72,15 @@ for (const engine of ['sqlite', 'postgres'] as const) {
       expect((await texts(c.id)).filter(t => !t.startsWith('Системная'))).toEqual(['Q1', 'A1', 'Q2', 'A2', 'Queued', 'A3'])
       expect(await texts(c.id)).toHaveLength(7)
 
+      await db.chat.deleteMessage('other-user', c.id, a1.id)
+      expect(await texts(c.id)).toHaveLength(7)
+      await db.chat.deleteMessage('owner', c.id, 'missing-id')
+      expect(await texts(c.id)).toHaveLength(7)
       await db.chat.deleteMessage('owner', c.id, a1.id)
+      expect(await texts(c.id)).toEqual(['Q1'])
       const q3 = await db.chat.addMessage('owner', c.id, 'u1', 'Q3', '10:04')
       await db.chat.branchMessage('owner', c.id, q3.id, 'edit', 'Q3 edited')
-      expect((await texts(c.id)).filter(t => !t.startsWith('Системная'))).toEqual(['Q1', 'Q2', 'A2', 'Queued', 'A3', 'Q3 edited'])
+      expect((await texts(c.id)).filter(t => !t.startsWith('Системная'))).toEqual(['Q1', 'Q3 edited'])
     })
   })
 }

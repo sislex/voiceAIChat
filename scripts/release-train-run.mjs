@@ -1,11 +1,11 @@
 // @ts-check
 import { execFile, spawnSync } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync, statSync, symlinkSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { planReleaseTrain, nextPatch, pinnedRelease } from './release-train.mjs'
+import { homedir } from 'node:os'
+import { planReleaseTrain, nextPatch, pinnedRelease, sislexaPaths } from './release-train.mjs'
 import { vendorArchives, removeUnusedVendorArchives } from './vendor-archives.mjs'
 
 const json = path => JSON.parse(readFileSync(path, 'utf8'))
@@ -53,17 +53,21 @@ export function executeAsync(binary, args, cwd, options = {}) {
 }
 
 export function parseRunArgs(args) {
-  const options = { apps: [], deploy: false, fromDev: false, resume: undefined }
+  const options = { apps: [], deploy: false, fromDev: false, noTests: false, resume: undefined }
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--deploy') options.deploy = true
     else if (args[i] === '--from-dev') options.fromDev = true
+    else if (args[i] === '--no-tests') options.noTests = true
     else if (['--apps', '--resume'].includes(args[i]) && args[i + 1] && !args[i + 1].startsWith('-')) {
       const flag = args[i++], value = args[i]
       if (flag === '--apps') options.apps = value.split(',')
       else options.resume = value
-    } else throw Error('Usage: release-train.mjs run [--apps a,b] [--deploy] [--from-dev] | run --resume <id>')
+    } else throw Error('Usage: release-train.mjs run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]] | run --resume <id>')
   }
-  if (options.resume && (options.deploy || options.fromDev || options.apps.length)) throw Error('Resume uses the journal selection, from-dev mode and deploy intent')
+  if (options.resume && (options.deploy || options.fromDev || options.noTests || options.apps.length)) throw Error('Resume uses the journal selection, from-dev mode and deploy intent')
+  // Dev releases only: a main release keeps its full gates.
+  if (options.noTests && !options.fromDev) throw Error('--no-tests requires --from-dev')
+  if (options.apps.includes('core') && options.apps.length > 1) throw Error('--apps core releases Core alone; list owner apps without core')
   if (options.resume && !/^[a-zA-Z0-9-]+$/.test(options.resume)) throw Error('Invalid journal id')
   return options
 }
@@ -96,8 +100,10 @@ export function recordFullKnowledgeCommit(path, commit) {
 
 export function createJournal(plan, options, repository) {
   if (options.apps.includes('desktop')) throw Error('Desktop is frozen and excluded from release trains')
-  for (const app of options.apps) if (!plan.applications.some(row => row.application === app)) throw Error(`Unknown app: ${app}`)
-  const selected = plan.applications.filter(row => row.application !== 'desktop' && row.repository !== 'sislex/desktop'
+  // `--apps core` selects no owner: Core is released with its current pins.
+  const coreOnly = options.apps.length === 1 && options.apps[0] === 'core'
+  if (!coreOnly) for (const app of options.apps) if (!plan.applications.some(row => row.application === app)) throw Error(`Unknown app: ${app}`)
+  const selected = coreOnly ? [] : plan.applications.filter(row => row.application !== 'desktop' && row.repository !== 'sislex/desktop'
     && (!options.apps.length || options.apps.includes(row.application)))
   // With --apps only the selected owners must be releasable: blockers of unrelated owners
   // (for example a stale pin of an application that is not released) do not stop the train.
@@ -116,13 +122,34 @@ export function createJournal(plan, options, repository) {
       reuseRelease: Boolean(row.reuseRelease),
       applications: plan.applications.filter(app => app.repository === row.repository).map(app => app.application) })
   }
-  return { schemaVersion: 1, id: randomUUID(), repository: resolve(repository), deploy: options.deploy, fromDev: Boolean(options.fromDev),
+  return { schemaVersion: 1, id: randomUUID(), repository: resolve(repository), deploy: options.deploy, fromDev: Boolean(options.fromDev), noTests: Boolean(options.noTests),
     core: plan.core, owners, results: Object.fromEntries(owners.flatMap((owner, index) => owner.reuseRelease ? [[`owner-${index}-publish`, owner.source]] : [])), status: 'running', pending: null }
+}
+
+// Use the last checkpoint's age, including legacy journals without timestamps.
+// Acquire the runner's lock before inspecting status: a failed train may be resuming.
+function cleanupFailedWorkspaces(directory, now = Date.now()) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^[a-zA-Z0-9-]+$/.test(entry.name)) continue
+    const file = join(directory, entry.name + '.json'), lock = file + '.lock'
+    let fd
+    try { fd = openSync(lock, 'wx', 0o600) } catch (error) {
+      if (error.code === 'EEXIST') continue
+      throw error
+    }
+    try {
+      let saved, modified
+      try { saved = json(file); modified = statSync(file).mtimeMs } catch { continue }
+      if (saved?.id === entry.name && saved.status === 'failed' && now - modified > 2 * 24 * 60 * 60 * 1000)
+        rmSync(join(directory, entry.name), { recursive: true, force: true })
+    } finally { closeSync(fd); rmSync(lock, { force: true }) }
+  }
 }
 
 // Atomic checkpoints plus an exclusive process lock. In-flight operations must reconcile
 // their external result before retrying (PRs, pushes, release branches and deployments).
 export async function executeJournal(journal, directory, adapter) {
+  if (!/^[a-zA-Z0-9-]+$/.test(journal.id)) throw Error('Invalid journal id')
   if (journal.owners.some(owner => owner.repository === 'sislex/desktop' || owner.applications.includes('desktop')))
     throw Error('Desktop is frozen and excluded from release trains')
   mkdirSync(directory, { recursive: true, mode: 0o700 })
@@ -178,6 +205,8 @@ export async function executeJournal(journal, directory, adapter) {
         ...(journal.deploy ? ['deploy', 'health'] : [])]) await step(action, null)
     }
     journal.status = 'completed'; save()
+    rmSync(join(directory, journal.id), { recursive: true, force: true })
+    cleanupFailedWorkspaces(directory)
     return journal
   } finally { closeSync(fd); rmSync(lock, { force: true }) }
 }
@@ -265,6 +294,15 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
   const withDocker = async callback => {
     const config = mkdtempSync(join(directory, 'docker-'))
     try {
+      const source = resolve(env.DOCKER_CONFIG || join(env.HOME || homedir(), '.docker'))
+      // Preserve build tooling and daemon selection without inheriting registry credentials.
+      for (const name of ['cli-plugins', 'contexts']) {
+        if (existsSync(join(source, name))) symlinkSync(join(source, name), join(config, name), 'dir')
+      }
+      if (existsSync(join(source, 'config.json'))) {
+        const { currentContext } = json(join(source, 'config.json'))
+        if (typeof currentContext === 'string' && currentContext) write(join(config, 'config.json'), { currentContext })
+      }
       const user = await gh('/user')
       const options = { env: { ...env, DOCKER_CONFIG: config, GITHUB_TOKEN: token } }
       await run('docker', ['login', 'ghcr.io', '--username', user.login, '--password-stdin'], repository, { ...options, input: token + '\n', timeout: remaining() })
@@ -364,7 +402,8 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
       await reconcileKnowledge(cwd, pkg, owner)
       journal.results[`owner-${index}-prepare`] = await git(cwd, 'rev-parse', 'HEAD')
       save()
-      if (journal.fromDev) {
+      if (journal.noTests) log(`${owner.repository}: tests skipped (--no-tests)`)
+      else if (journal.fromDev) {
         const gate = pkg.scripts?.['gate:quick'] ? 'gate:quick' : pkg.scripts?.['affected-check'] ? 'affected-check' : 'gate'
         if (!pkg.scripts?.[gate]) throw Error('Owner gate missing')
         await run('npm', ['run', gate, ...(gate === 'gate:quick' ? ['--', '--base', owner.pinnedCommit] : [])], cwd)
@@ -476,13 +515,15 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
     }
     if (action === 'coreGate') {
       await refreshCore(cwd, journal)
-      await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd)
+      if (journal.noTests) log('Core: tests skipped (--no-tests)')
+      else { await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd) }
       if ((await git(cwd, 'status', '--porcelain'))) throw Error('Core gate changed release inputs')
     }
     if (action === 'coreMerge' || action === 'corePush') {
       const coreGate = async () => {
         await refreshCore(cwd, journal)
-        await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd)
+        if (journal.noTests) log('Core: tests skipped (--no-tests)')
+        else { await run('npm', ['ci'], cwd); await run('npm', journal.fromDev ? ['run', 'gate:quick', '--', '--base', 'origin/main'] : ['run', 'gate'], cwd) }
         if ((await git(cwd, 'status', '--porcelain'))) throw Error('Core gate changed release inputs')
         journal.results.coreGate = null
       }
@@ -643,12 +684,12 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
 export async function runCli(args, env = process.env) {
   const options = parseRunArgs(args), repository = resolve(import.meta.dirname, '..')
   requireDependencies(repository)
-  const directory = join(homedir(), '.local/state/sislexa/release-train')
+  const { journalDirectory: directory, worktreeRoot } = sislexaPaths({ env, resume: options.resume })
   for (const name of ['RELEASE_CENTER_URL', 'RELEASE_CENTER_PROJECT_ID', 'RELEASE_CENTER_TOKEN']) if (!env[name]) throw Error(`${name} required`)
   if (!(env.GH_TOKEN || env.GITHUB_TOKEN)) throw Error('GitHub token required')
   let journal
   if (options.resume) journal = json(join(directory, `${options.resume}.json`))
-  else journal = createJournal(await planReleaseTrain({ repository, env, fromDev: options.fromDev }), options, repository)
+  else journal = createJournal(await planReleaseTrain({ repository, env, worktreeRoot, fromDev: options.fromDev }), options, repository)
   if (journal.schemaVersion !== 1 || journal.repository !== repository || (options.resume && journal.id !== options.resume)) throw Error('Journal does not belong to this checkout')
   const target = { url: env.RELEASE_CENTER_URL, project: env.RELEASE_CENTER_PROJECT_ID,
     agent: env.RELEASE_CENTER_AGENT_ID ?? null, health: env.RELEASE_HEALTH_URL ?? null }

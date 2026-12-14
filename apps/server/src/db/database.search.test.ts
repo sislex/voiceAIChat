@@ -214,11 +214,12 @@ describe('messages_fts — синхронизация триггерами', () 
   })
 
   it('удалённое сообщение исчезает из индекса — и точечно, и каскадом', async () => {
-    const id = await conv('alice', 'Беседа', ['удаляемое слово', 'остающееся слово'])
-    const [first] = await db.chat.listMessages('alice', id)
+    const id = await conv('alice', 'Беседа', ['остающееся слово', 'удаляемое слово', 'последующее слово'])
+    const [, first] = await db.chat.listMessages('alice', id)
 
     await db.chat.deleteMessage('alice', id, first.id)
     expect((await db.chat.searchMessages('alice', { q: 'удаляемое ' })).hits).toHaveLength(0)
+    expect((await db.chat.searchMessages('alice', { q: 'последующее ' })).hits).toHaveLength(0)
     expect((await db.chat.searchMessages('alice', { q: 'остающееся ' })).hits).toHaveLength(1)
 
     // Каскад от беседы тоже проходит через триггер AFTER DELETE.

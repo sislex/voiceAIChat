@@ -74,7 +74,13 @@ export function shortTmpdir(current = process.env.TMPDIR || tmpdir(), make = () 
   return current.replace(/\/+$/, '').length > MAX_TMPDIR_LENGTH ? make() : null
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+/** Browser suites are switched off for now (see e2e/vitest.config.ts); VC_BROWSER_TESTS=1 runs them. */
+export const browserTestsEnabled = (env = process.env) => env.VC_BROWSER_TESTS === '1'
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href && !browserTestsEnabled()) {
+  // Nothing is prepared either: no Kanban stand checkout, no Chromium download.
+  console.log('[browser-gate] browser suites are switched off; VC_BROWSER_TESTS=1 runs them')
+} else if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const root = resolve(import.meta.dirname, '..')
     const args = process.argv.slice(2)

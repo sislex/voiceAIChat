@@ -8,6 +8,7 @@ import { MESSAGES_FTS_SQL } from '../schema.js'
 import { toFtsMatchQuery, toPgTsQuery } from '../fts.js'
 import { BaseRepo } from './base.js'
 import { parseJsonValue } from './support.js'
+import { ensureUserInputForm, parseQuestions } from '@voicechat/shared/questions'
 import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
 import type { ConversationHistory } from '@voicechat/shared'
@@ -46,6 +47,7 @@ interface ConversationRow {
   cost_status?: string | null
   cost_prices_stamp?: number | null
   cost_dirty?: number
+  last_message_preview?: string | null
   last_exec_target?: string | null
   archived_at: number | null
   summary_text: string | null
@@ -216,6 +218,18 @@ function compactRequest(request: TurnRequestInfo): TurnRequestInfo {
   return { ...rest, ...(messages && rest.messageCount === undefined ? { messageCount: messages.length } : {}) }
 }
 
+/** Notes that replace or close a user-stopped answer in a cold-start prompt. */
+export const STOPPED_EMPTY_NOTE = '[Пользователь остановил этот ответ до его начала. Запрос выше не выполнен и отменён: не выполняй и не продолжай его, пока пользователь явно не попросит снова.]'
+export const STOPPED_PARTIAL_NOTE = '[Пользователь остановил ответ на этом месте. Не продолжай и не повторяй этот запрос, пока пользователь явно не попросит.]'
+
+function stoppedByUser(meta: unknown): boolean {
+  if (!meta) return false
+  try {
+    const value = typeof meta === 'string' ? JSON.parse(meta) as { stopped?: unknown } : meta as { stopped?: unknown }
+    return value?.stopped === true
+  } catch { return false }
+}
+
 export class ChatRepo extends BaseRepo {
   /** Always remove legacy diagnostics in SQL, before transferring/parsing history. */
   private messageColumns(alias = ''): string {
@@ -290,9 +304,40 @@ export class ChatRepo extends BaseRepo {
     return (await this.sql.get<{ id: string }>("SELECT id FROM messages WHERE conversation_id = ? AND state = 'published' AND role <> 'ai' ORDER BY history_position DESC, id DESC LIMIT 1", [conversationId]))?.id
   }
 
-  async historyText(userId: string, conversationId: string): Promise<Array<{ role: MessageRole; text: string }>> {
+  /**
+   * Conversation text for a cold-start prompt. `untilMessageId` bounds it at the message the turn
+   * answers: a message queued behind a running turn is already stored after it, and a prompt that
+   * ended with the queued question made the model answer that one instead.
+   */
+  async historyText(
+    userId: string, conversationId: string, untilMessageId?: string,
+    since?: { afterMessageId: string; minMessages: number }
+  ): Promise<Array<{ role: MessageRole; text: string }>> {
     if (!await this.ownsConversation(userId, conversationId)) return []
-    return this.sql.all("SELECT role, text FROM messages WHERE conversation_id = ? AND state = 'published' ORDER BY history_position ASC, id ASC", [conversationId])
+    const all = await this.sql.all<{ id: string; role: MessageRole; text: string; meta: string | null }>("SELECT id, role, text, meta FROM messages WHERE conversation_id = ? AND state = 'published' ORDER BY history_position ASC, id ASC", [conversationId])
+    const end = untilMessageId ? all.findIndex(row => row.id === untilMessageId) : -1
+    let rows = end >= 0 ? all.slice(0, end + 1) : all
+    // A summary covers everything up to its message: a fresh thread starts after it, keeping a short
+    // verbatim tail so the latest exchange is never known only through the summary.
+    if (since) {
+      const covered = rows.findIndex(row => row.id === since.afterMessageId)
+      if (covered >= 0) rows = rows.slice(Math.max(0, Math.min(covered + 1, rows.length - since.minMessages)))
+    }
+    return rows.flatMap((row) => {
+      const stopped = row.role === 'ai' && stoppedByUser(row.meta)
+      // A stopped answer must stay visible to the model as stopped: without the note a cold start
+      // sees an unanswered request and carries it out again together with the next question.
+      if (stopped) return [{ role: row.role, text: row.text.trim() ? `${row.text}\n\n${STOPPED_PARTIAL_NOTE}` : STOPPED_EMPTY_NOTE }]
+      // An answer interrupted before its first text for another reason is not a reply.
+      return row.text.trim() !== '' ? [{ role: row.role, text: row.text }] : []
+    })
+  }
+
+  /** Attachments of every message of the conversation in any state or branch (queued turns included). */
+  async conversationAttachments(userId: string, conversationId: string): Promise<MessageAttachment[]> {
+    if (!(await this.ownsConversation(userId, conversationId))) return []
+    const rows = await this.sql.all<{ attachments: string | null }>('SELECT attachments FROM messages WHERE conversation_id = ? AND attachments IS NOT NULL', [conversationId])
+    return rows.flatMap(row => parseAttachments(row.attachments) ?? [])
   }
 
   async historyFiles(userId: string, conversationId: string): Promise<Array<{ text: string; attachments?: MessageAttachment[] }>> {
@@ -368,7 +413,9 @@ export class ChatRepo extends BaseRepo {
     if (values.disabledContext !== undefined) {
       const disabled = values.disabledContext as string[]
       if (disabled.some(key => !isContextToggleable(key))) throw new InvalidChatSettings('Context item cannot be disabled')
-      for (const key of new Set([...(current.disabledContext ?? []), ...disabled])) {
+      // The Required marker goes first: removing it clears the whole list (see
+      // `setConversationContextEnabled`), and the wanted items are written after that.
+      for (const key of new Set([REQUIRED_ONLY_CONTEXT_ID, ...(current.disabledContext ?? []), ...disabled])) {
         await this.setConversationContextEnabled(userId, id, key, !disabled.includes(key))
       }
     }
@@ -456,10 +503,35 @@ export class ChatRepo extends BaseRepo {
     return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
   }
 
-  /**
-   * Единственная точка персистенции нового обычного чата: разговор, проектные
-   * настройки и первая реплика фиксируются одной SQLite-транзакцией.
-   */
+  /** Allocate a Make repository conversation exactly once, with no synthetic chat message or Core project. */
+  async makeRepositoryConversation(userId: string, key: string, title: string): Promise<{ conversationId: string }> {
+    const requestKey = 'make-repository:' + key
+    const replay = async () => {
+      const row = await this.sql.get<{ conversation_id: string }>(
+        'SELECT conversation_id FROM conversation_draft_requests WHERE user_id = ? AND idempotency_key = ?', [userId, requestKey])
+      if (!row) return null
+      const conversation = await this.getConversation(userId, row.conversation_id)
+      if (!conversation || conversation.assistantKind !== 'make') throw new Error('conversation_not_found')
+      return { conversationId: conversation.id }
+    }
+    try {
+      return await this.sql.transaction(async () => {
+        const previous = await replay()
+        if (previous) return previous
+        const conversation = await this.createConversation(userId, title, 'make')
+        await this.sql.run('INSERT INTO conversation_draft_requests (user_id, idempotency_key, conversation_id) VALUES (?, ?, ?)',
+          [userId, requestKey, conversation.id])
+        return { conversationId: conversation.id }
+      })
+    } catch (error) {
+      // A concurrent winner may have committed the unique request while our transaction rolled back.
+      const previous = await replay()
+      if (previous) return previous
+      throw error
+    }
+  }
+
+  /** Persist an ordinary chat, its project settings and first message in one transaction. */
   async createConversationDraft(
     userId: string,
     idempotencyKey: string,
@@ -648,7 +720,10 @@ export class ChatRepo extends BaseRepo {
     const rows = (await this.sql.all(`SELECT c.*,
                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count,
                 (SELECT m.exec_target FROM messages m WHERE m.conversation_id = c.id
-                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target
+                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target,
+                (SELECT substr(m.text, 1, 320) FROM messages m
+                 WHERE m.conversation_id = c.id AND m.state = 'published'
+                 ORDER BY m.history_position DESC, m.id DESC LIMIT 1) AS last_message_preview
          FROM conversations c
          WHERE c.user_id = @userId
            AND (@tenantId IS NULL OR c.tenant_id = @tenantId)
@@ -681,7 +756,10 @@ export class ChatRepo extends BaseRepo {
   async getConversation(userId: string, id: string, context?: { scope: ConversationScope; projectId?: string; tenantId?: string }): Promise<Conversation | null> {
     const row = (await this.sql.get(`SELECT c.*,
                        (SELECT m.exec_target FROM messages m WHERE m.conversation_id = c.id
-                        ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target
+                        ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target,
+                (SELECT substr(m.text, 1, 320) FROM messages m
+                 WHERE m.conversation_id = c.id AND m.state = 'published'
+                 ORDER BY m.history_position DESC, m.id DESC LIMIT 1) AS last_message_preview
                 FROM conversations c WHERE c.id = ? AND c.user_id = ?`, [id, userId])) as ConversationRow | undefined
     if (!row) return null
     if (context?.tenantId && row.tenant_id !== context.tenantId) return null
@@ -755,7 +833,10 @@ export class ChatRepo extends BaseRepo {
     const rows = (await this.sql.all(`SELECT c.*,
                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count,
                 (SELECT m.exec_target FROM messages m WHERE m.conversation_id = c.id
-                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target
+                 ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS last_exec_target,
+                (SELECT substr(m.text, 1, 320) FROM messages m
+                 WHERE m.conversation_id = c.id AND m.state = 'published'
+                 ORDER BY m.history_position DESC, m.id DESC LIMIT 1) AS last_message_preview
          FROM conversations c
          WHERE c.user_id = ?
            AND (? IS NULL OR c.tenant_id = ?)
@@ -772,6 +853,14 @@ export class ChatRepo extends BaseRepo {
          ORDER BY c.updated_at DESC`, [userId, opts?.tenantId ?? null, opts?.tenantId ?? null, scope, scope, opts?.projectId ?? null, opts?.groupId ?? 'all', opts?.groupId ?? 'all', opts?.groupId ?? 'all', opts?.groupId ?? 'all', opts?.includeCompleted ? 1 : 0, like, like])) as Array<ConversationRow & { message_count: number }>
     const costs = await this.conversationCosts(rows)
     return await Promise.all(rows.map(async (r) => await this.mapConversation(r, r.message_count, costs.get(r.id))))
+  }
+
+  // A concurrent manual rename wins, even from a different browser.
+  async setInitialChatTitle(userId: string, id: string, expected: string, title: string): Promise<Conversation | null> {
+    const result = await this.sql.run(
+      `UPDATE conversations SET title = ? WHERE id = ? AND user_id = ? AND title = ?`,
+      [title, id, userId, expected])
+    return result.changes ? await this.getConversation(userId, id) : null
   }
 
   async renameConversation(userId: string, id: string, title: string): Promise<void> {
@@ -908,6 +997,31 @@ export class ChatRepo extends BaseRepo {
    * применяются при сборке хода (turns.ts).
    */
   /**
+   * Writes the whole disabled list in one statement. A mode switch used to be a series of per-item
+   * requests; two switches in a row interleaved and left the conversation in the earlier mode.
+   * One write makes the last request win. Events are logged only for items that changed.
+   */
+  async replaceConversationDisabledContext(userId: string, id: string, disabledIds: string[], actor = userId): Promise<Conversation | null> {
+    const conversation = await this.getConversation(userId, id)
+    if (!conversation) return null
+    const next = [...new Set(disabledIds.filter(isContextToggleable))]
+    const before = new Set(conversation.disabledContext ?? [])
+    const after = new Set(next)
+    const changed = [...new Set([...before, ...after])].filter(itemId => before.has(itemId) !== after.has(itemId))
+    if (!changed.length) return conversation
+    // The engine thread fixed its instructions and tools at start, as in `setConversationContextEnabled`.
+    await this.sql.run(
+      `UPDATE conversations SET disabled_context_json = ?, claude_session_id = NULL, context_usage_json = NULL WHERE id = ? AND user_id = ?`,
+      [JSON.stringify(next), id, userId]
+    )
+    const at = this.now()
+    for (const itemId of changed) {
+      await this.sql.run(`INSERT INTO conversation_context_events (at, conversation_id, user_id, actor, item_id, enabled) VALUES (?, ?, ?, ?, ?, ?)`, [at, id, userId, actor, itemId, after.has(itemId) ? 0 : 1])
+    }
+    return await this.getConversation(userId, id)
+  }
+
+  /**
    * Тумблер пункта контекста. `actor` пишется в журнал: обычно это владелец, но
    * админ правит и чужие чаты, и «почему этот чат ведёт себя иначе» без имени
    * не ответить. Повторное выставление того же значения событие не пишет —
@@ -921,6 +1035,13 @@ export class ChatRepo extends BaseRepo {
     const was = !disabled.has(itemId)
     if (was === enabled) return conversation
     if (enabled) disabled.delete(itemId); else disabled.add(itemId)
+    // Leaving the built-in Required mode. While the marker is set no other item can be toggled
+    // (REST rejects it), so every other id in the list was written by applying Required itself.
+    // A client re-enables only the items its new snapshot lists, and the Chat snapshot lists
+    // fewer items than the Required one — the rest stayed disabled forever. The server owns
+    // the cleanup: without the marker the conversation is back to "nothing disabled", and a
+    // context preset chosen instead of Required writes its own list afterwards.
+    if (enabled && itemId === REQUIRED_ONLY_CONTEXT_ID) disabled.clear()
     // Набор system-инструкций и MCP фиксируется при старте Claude/Codex thread.
     // Без сброса resume продолжает старую сессию и реально сохраняет уже
     // выключенный инструмент — снимок обещает одно, а модель получает другое.
@@ -1008,7 +1129,7 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Clears the provider thread and leaves a visible, non-provider-authored audit note. */
-  async resetConversationThread(userId: string, id: string, tokensPerTurn?: number): Promise<Conversation | null> {
+  async resetConversationThread(userId: string, id: string, tokensPerTurn?: number, note?: string): Promise<Conversation | null> {
     const resetAt = this.now()
     const noteId = this.newId()
     await this.sql.transaction(async () => {
@@ -1018,7 +1139,7 @@ export class ChatRepo extends BaseRepo {
       await this.sql.run(`UPDATE conversations SET claude_session_id = NULL, context_usage_json = NULL, updated_at = ? WHERE id = ? AND user_id = ?`, [resetAt, id, userId])
       const parentId = await this.activeLeafId(id)
       await this.sql.run(`INSERT INTO messages (id, conversation_id, role, text, time, created_at, state, history_position, parent_message_id)
-        VALUES (?, ?, 'ai', ?, ?, ?, 'published', ?, ?)`, [noteId, id, tokensPerTurn === undefined ? 'Системная заметка: контекст потока сброшен. Следующий ход начнётся с ограниченной истории и резюме разговора.' : `Тред сброшен: было ${Math.round(tokensPerTurn)} токенов на ход`, new Date(resetAt).toISOString().slice(11, 16), resetAt, position, parentId])
+        VALUES (?, ?, 'ai', ?, ?, ?, 'published', ?, ?)`, [noteId, id, note !== undefined ? note : tokensPerTurn === undefined ? 'Системная заметка: контекст потока сброшен. Следующий ход начнётся с ограниченной истории и резюме разговора.' : `Тред сброшен: было ${Math.round(tokensPerTurn)} токенов на ход`, new Date(resetAt).toISOString().slice(11, 16), resetAt, position, parentId])
     })
     return await this.getConversation(userId, id)
   }
@@ -1050,10 +1171,82 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
+  /** Conversations of any scope that hold waiting or failed turns; the connect snapshot covers them all. */
+  async listTurnQueueConversationIds(userId: string): Promise<string[]> {
+    const rows = (await this.sql.all(`SELECT DISTINCT conversation_id FROM conversation_turn_queue
+       WHERE user_id = ? AND status IN ('queued','failed')`, [userId])) as Array<{ conversation_id: string }>
+    return rows.map(row => row.conversation_id)
+  }
+
+
+  /** The latest published answer is the durable gate, independent of browser connections. */
+  async pendingUserInput(userId: string, conversationId: string): Promise<Message | undefined> {
+    if (!(await this.ownsConversation(userId, conversationId))) return undefined
+    const row = await this.sql.get<MessageRow>(
+      `SELECT ${this.messageColumns()} FROM messages WHERE conversation_id = ? AND state = 'published'
+       AND role = 'ai' ORDER BY history_position DESC, id DESC LIMIT 1`, [conversationId])
+    if (!row) return undefined
+    const message = this.messageRows([row])[0]
+    if (message.meta?.userInput?.answeredBy) return undefined
+    // Older answers may have been stored before prose requests were normalized.
+    return message.meta?.userInput || parseQuestions(ensureUserInputForm(message.text)) ? message : undefined
+  }
+
+  /** Queued/historical questions cannot impersonate the user's reply to a later form. */
+  async answerPendingUserInput(userId: string, conversationId: string, questionId: string, answerId: string): Promise<boolean> {
+    return this.sql.transaction(async () => {
+      if (!(await this.ownsConversation(userId, conversationId))) return false
+      await this.sql.run('UPDATE messages SET id = id WHERE id = ? AND conversation_id = ?', [questionId, conversationId])
+      const pending = await this.pendingUserInput(userId, conversationId)
+      if (!pending || pending.id !== questionId) return false
+      const answer = await this.sql.get<{ id: string }>(
+        `SELECT a.id FROM messages a JOIN messages q ON q.id = ? AND q.conversation_id = a.conversation_id
+         WHERE a.id = ? AND a.conversation_id = ? AND a.role <> 'ai' AND a.state = 'published'
+         AND a.history_position > q.history_position
+         AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue t WHERE t.message_id = a.id AND t.status IN ('queued','failed'))`,
+        [questionId, answerId, conversationId])
+      if (!answer) return false
+      const row = await this.sql.get<{ meta: string | null }>('SELECT meta FROM messages WHERE id = ?', [questionId])
+      const meta = { ...(row?.meta ? parseMeta(row.meta) : {}), userInput: { answeredBy: answerId } }
+      await this.sql.run('UPDATE messages SET meta = ? WHERE id = ? AND conversation_id = ?', [JSON.stringify(meta), questionId, conversationId])
+      return true
+    })
+  }
+
+  async queuePreferences(userId: string, conversationId: string): Promise<{ autoSend: boolean; waiting: boolean }> {
+    if (!await this.ownsConversation(userId, conversationId)) throw new Error('conversation not found')
+    const row = await this.sql.get<{ auto_send: number; waiting: number }>(
+      'SELECT auto_send, waiting FROM conversation_queue_preferences WHERE conversation_id = ?', [conversationId])
+    return { autoSend: row ? Boolean(row.auto_send) : true, waiting: Boolean(row?.waiting) }
+  }
+
+  async setQueuePreferences(userId: string, conversationId: string, autoSend: boolean, waiting: boolean): Promise<void> {
+    if (!await this.ownsConversation(userId, conversationId)) throw new Error('conversation not found')
+    await this.sql.run(`INSERT INTO conversation_queue_preferences (conversation_id, auto_send, waiting) VALUES (?, ?, ?)
+      ON CONFLICT(conversation_id) DO UPDATE SET auto_send = excluded.auto_send, waiting = excluded.waiting`,
+      [conversationId, autoSend ? 1 : 0, waiting ? 1 : 0])
+  }
+
   async isTurnQueuePaused(userId: string, conversationId: string): Promise<boolean> {
     if (!(await this.ownsConversation(userId, conversationId))) return false
     const row = (await this.sql.get(`SELECT paused FROM conversation_turn_control WHERE conversation_id = ?`, [conversationId])) as { paused: number } | undefined
     return Boolean(row?.paused)
+  }
+
+  /** Persists the record of an uploaded chat attachment; `record` is the serialized upload. */
+  async saveUploadRecord(upload: { id: string; userId: string; conversationId: string; record: string; createdAt: number }): Promise<void> {
+    await this.sql.run(`INSERT INTO chat_uploads (id, user_id, conversation_id, record, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET record = excluded.record`, [upload.id, upload.userId, upload.conversationId, upload.record, upload.createdAt])
+  }
+
+  async deleteUploadRecord(id: string): Promise<void> {
+    await this.sql.run('DELETE FROM chat_uploads WHERE id = ?', [id])
+  }
+
+  async listUploadRecords(): Promise<Array<{ id: string; userId: string; conversationId: string; record: string; createdAt: number }>> {
+    const rows = await this.sql.all<{ id: string; user_id: string; conversation_id: string; record: string; created_at: number }>(
+      'SELECT id, user_id, conversation_id, record, created_at FROM chat_uploads ORDER BY created_at ASC, id ASC')
+    return rows.map(row => ({ id: row.id, userId: row.user_id, conversationId: row.conversation_id, record: row.record, createdAt: Number(row.created_at) }))
   }
 
   async setTurnQueuePaused(userId: string, conversationId: string, paused: boolean): Promise<void> {
@@ -1592,17 +1785,23 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
-  /** Удаляет одно сообщение по id (в рамках разговора пользователя). */
+  /** Удаляет выбранное сообщение и последующую историю в одной транзакции. */
   async deleteMessage(userId: string, conversationId: string, messageId: string): Promise<void> {
     if (!(await this.ownsConversation(userId, conversationId))) return
     await this.sql.transaction(async () => {
-      // Children move up to the deleted message's parent so the active path stays connected.
-      await this.sql.run(
-        `UPDATE messages SET parent_message_id = (SELECT parent_message_id FROM messages WHERE id = ? AND conversation_id = ?)
-         WHERE conversation_id = ? AND parent_message_id = ?`,
-        [messageId, conversationId, conversationId, messageId]
+      const source = await this.sql.get<{ history_position: number | null }>(
+        "SELECT history_position FROM messages WHERE id = ? AND conversation_id = ? AND state = 'published'",
+        [messageId, conversationId]
       )
-      await this.sql.run(`DELETE FROM messages WHERE id = ? AND conversation_id = ?`, [messageId, conversationId])
+      if (source?.history_position == null) return
+      await this.sql.run(
+        "DELETE FROM messages WHERE conversation_id = ? AND (history_position >= ? OR state IN ('queued', 'failed'))",
+        [conversationId, source.history_position]
+      )
+      await this.sql.run(
+        'UPDATE conversations SET claude_session_id = NULL, summary_text = NULL, summary_covers_message_id = NULL, summary_updated_at = NULL, summary_source = NULL, updated_at = ? WHERE id = ?',
+        [this.now(), conversationId]
+      )
     })
   }
 
@@ -2220,6 +2419,7 @@ export class ChatRepo extends BaseRepo {
       archivedAt: row.archived_at ?? null,
       groupIds: (await this.sql.all<{ group_id: string }>(`SELECT m.group_id FROM conversation_group_memberships m JOIN conversation_groups g ON g.id = m.group_id WHERE m.conversation_id = ? ORDER BY g.position, g.id`, [row.id])).map((entry) => entry.group_id),
       ...cost,
+      lastMessagePreview: row.last_message_preview?.replace(/\s+/g, ' ').trim() || null,
       lastExecTarget: row.last_exec_target ?? null
     }
   }
@@ -2301,4 +2501,21 @@ export class ChatRepo extends BaseRepo {
   async clearConversationWorkspacesOfMachine(machineId: string): Promise<void> {
     await this.sql.run(`DELETE FROM conversation_workspaces WHERE machine_id = ?`, [machineId])
   }
+
+  /** Number of git workspaces placed in the machine storage. */
+  async countWorkspacesInStorage(storageId: string): Promise<number> {
+    const row = (await this.sql.get(`SELECT COUNT(*) AS n FROM conversation_workspaces WHERE storage_id = ?`, [storageId])) as { n: number | string } | undefined
+    return Number(row?.n ?? 0)
+  }
+
+  /** Moves git workspaces to another machine storage, rewriting paths under the old root. */
+  async moveWorkspacesStorage(fromId: string, toId: string, fromRoot: string, toRoot: string): Promise<void> {
+    // Paths are rebased in code: Postgres has no substr(text, bigint) for bound integers.
+    const rows = (await this.sql.all(`SELECT conversation_id, repository_path AS path FROM conversation_workspaces WHERE storage_id = ?`, [fromId])) as Array<{ conversation_id: string; path: string }>
+    for (const row of rows) {
+      const path = row.path.startsWith(fromRoot + '/') ? toRoot + row.path.slice(fromRoot.length) : row.path
+      await this.sql.run(`UPDATE conversation_workspaces SET storage_id = ?, repository_path = ? WHERE conversation_id = ?`, [toId, path, row.conversation_id])
+    }
+  }
+
 }

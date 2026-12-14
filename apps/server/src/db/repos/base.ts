@@ -1,3 +1,4 @@
+import type { GithubRepo } from './github.js'
 import type { EnvironmentsRepo } from './environments.js'
 // Основа доменных репозиториев: общее соединение, генераторы id/времени и доступ к соседям.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
@@ -20,6 +21,7 @@ import type { KbRepo } from './kb.js'
 
 /** Все доменные репозитории одной БД; соседи доступны через this.repos, чтобы кросс-доменные обращения были видны глазами и гейту. */
 export interface Repos {
+  readonly github: GithubRepo
   readonly identity: IdentityRepo
   readonly settings: SettingsRepo
   readonly llm: LlmRepo

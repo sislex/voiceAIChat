@@ -1,6 +1,6 @@
 ---
-updated: 2026-11-11
-checked: 92494505
+updated: 2026-12-13
+checked: b31a1234a
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,173 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## Codex catalog and startup compatibility
+
+`chatModelPolicy.ts` skips unavailable model IDs in `VC_CHAT_MODELS` with a
+warning, while malformed entries still fail startup. An explicitly empty result
+stays closed. Before dispatch, `deploymentModel` / shared `clampModel` select an
+allowed catalog model for stale account or conversation preferences. The default
+is `gpt-6.2-sol`. Database startup seeds new prices on both SQL backends and
+runs the guarded `codex_standard_prices_20261212` migration; see
+[price persistence](data-auth.md) and [the model catalog](llm.md).
+
+## HTTP-маршруты
+
+`buildServer` in `apps/server/src/server.ts` is the composition root for Core HTTP:
+it installs request-wide infrastructure and the authentication guard before
+registering domain routers. The bulk REST API is registered from
+`routes/rest.ts`; narrower domains register their own routers or proxies from
+`routes/`, GitHub, Storage, KB, Make, Reader and machine modules. `index.ts` only
+loads configuration, calls `buildServer`, starts Fastify and handles shutdown.
+
+For `/api/*` and `/ws`, the early request hook enforces the configured browser
+Origin policy and answers allowed API preflights before authentication. The
+Identity guard then resolves the effective user for protected routes; public
+Identity/application endpoints and narrowly scoped service or delegation flows
+are admitted by their dedicated adapters. Route-specific authorization remains
+inside the owning router (for example admin pre-handlers, conversation ownership
+or the additional Make Desktop `req.user` check). The public contract belongs in
+[protocol.md](protocol.md); this topic records server composition and lifecycle.
+
+## Application manifest releases
+
+`registerDeploymentApplications` reads owner pins once at route registration
+and serves an enriched copy at `GET /api/system/applications` with no-store.
+Only nonempty version, commit and releasedAt strings are copied; missing or
+malformed sources do not fail registration. The original manifest continues to
+drive disabled-route checks and effective capabilities.
+See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
+
+## Queue controls and user-input gates
+
+`session.ts` dispatches `claude.queue.control` to `TurnManager.queueControl`.
+The account-access check applies the conversation's product capability to this
+command. Queue preferences persist through `db.chat`; wait disables automatic
+dispatch, auto updates that preference, and approve selects one exact item without
+interrupting an active turn. Admission reserves the conversation across asynchronous
+checks. A pending question pauses dispatch until an admitted answer resolves it;
+a stale send-now ID does not unpause or reprioritize unrelated work.
+See [queue persistence](data-auth.md#queue-control-persistence) and
+[user-input handling](llm.md).
+
+## Make Desktop release adapter
+
+`buildServer` registers `routes/makeDesktop.ts` under the existing Core auth
+guard. `BuildOptions.makeDesktop` injects fetch, token lookup and the clock for
+tests. Each registration owns a release metadata cache (five minutes, at most
+32 entries) and deduplicates in-flight release lookups. Files stream from GitHub
+through Core; the server-only token is not forwarded to signed asset URLs.
+The route preHandler additionally requires `req.user` and sets private/no-store.
+Binary asset requests (including update feeds and signed redirects) use a
+15-second response-header timeout per hop, cleared as soon as headers arrive.
+Body reads have a 60-second idle timeout; downstream backpressure does not count
+as upstream idle time. There is no total transfer deadline. Closing the client
+response aborts the upstream fetch and cancels its body reader. Completion and
+errors clear timers and remove the close listener. Range requests and upstream
+206/content-range/content-length/accept-ranges pass through unchanged.
+`MakeDesktopOptions.headerTimeoutMs` and `idleTimeoutMs` allow deterministic
+stream-lifetime tests without waiting real minutes.
+See [the API](protocol.md#make-desktop-distribution) and
+[deployment access](deploy.md#make-desktop-releases).
+
+## Make stand window wiring
+
+`buildServer` supplies live status and stop callbacks to `LocalMakeCore`.
+Status uses a read-only runner command with an empty incarnation and returns
+`ready: false` on runner failure. Open binds the Reader only after start
+returns `state: ready`. Close restores the previous binding before stopping the
+window; stop failures are tolerated. Reader model targets recover the saved
+window URL through the matching Make conversation and its authenticated stands
+route. See [the RPC contract](protocol.md#make-stand-window-rpc).
+
+## Headed browser window orchestration
+
+`WindowPreparation` retains error status for 30 seconds from the failure. The next eligible window preparation request then sends `ensureBrowserWindow` again and publishes fresh preparing status; status reads alone do not retry. Concurrent requests share the active attempt. Completed results from an older attempt cannot overwrite its replacement.
+
+`buildServer` creates `WindowPreparation` with owned-machine lookup, `defaultAgentId`, configured runner release and user-frame publishing. The REST intercept returns 202 and queues one opening per user/session; a newer start or DELETE cancels that pending opening. Ready rechecks ownership, capability and runner health before upstream start. The status route verifies machine ownership. Embedded Reader uses a preHandler and remote Reader uses the proxy intercept. The Make RPC uses the same preparation but awaits it before binding its Reader. See [Make browser](features/make-browser.md#headed-windows-on-the-users-machine).
+
+`buildServer` passes `browserWindowRunnerVersion` to `MachineWindowRunners`.
+Discovery rejects legacy/dev descriptors and mismatched versions or installation
+markers before probing health. The matching path is derived from agent telemetry,
+not accepted as an arbitrary announcement path. See
+[descriptor ownership and rollout](architecture.md#user-machine-browser-windows).
+
+## Consuming models from another Core
+
+Text-only turn assembly keeps history in `prompt` and Core instructions in
+`systemPrompt`; request diagnostics retain their combined text and character
+count. Make file snapshots remain user data, while Core applies the text output
+protocol through its own Make calls. See [transport](llm.md#text-only-claude-turns-never-resume)
+and [Make text execution](features/make-browser.md#model-api-stand-restriction).
+
+Model API Stop clears the saved runner session so the next message can start with
+rebuilt history while the upstream run finishes. It records `stopped` and
+`costPending`, even before the first text delta. Empty stopped messages are
+excluded by `historyText` and `coldStartPrompt` and do not trigger summarization.
+This differs from the paid local Chat queue pause described below.
+
+`loadConfig` reads `VC_CHAT_MODEL_API=true` into `chatModelApi`. `buildServer`
+passes it to turn assembly and skips local ChatAccounting initialization when
+it is enabled, even with a Billing transport. Turn assembly disables workspace
+tools if tool transit is unavailable or `chatTextOnly` is enabled. Available transit
+with text-only disabled retains the consumer's own workspace tools. The upstream
+Core remains responsible for admission and settlement.
+See [consumer configuration](llm.md#local-stand-consumer-mode).
+
+For locally initialized ChatAccounting, `buildServer` supplies `logAdmissionFailure`,
+which emits warning event `chat_accounting_admission_failed` with status and a safe
+reason code. See [accounting diagnostics](data-auth.md#model-api-stand-billing);
+this wiring does not alter admission, settlement or the model API bypass.
+
+The consumer's `llm/toolTransitClient.ts` probes sockets every 20 seconds and
+drops them after two silent periods; messages and pong replies refresh liveness.
+A provider's pre-start 409 `tool_transit_unavailable` makes `RemoteLlmClient`
+wait up to eight seconds for a fresh transit acknowledgement, redeclare tools
+and retry once. Cancellation suppresses that retry; failure to redeclare reports
+unavailability instead of sending a run without its tools.
+
+## Speech API registration
+
+`buildServer` registers `registerSpeechRunner` with the effective authenticator,
+verified model token metadata and the configured STT/TTS runner pairs.
+`VC_SPEECH_API_PROXY` defaults off. `speechProxyCapabilities` probes configured
+runners; the model health callback filters the result by the caller's voice
+capabilities. HTTP streaming and WebSocket relay are implemented separately
+from model accounting. See [speech API](stt-tts.md#speech-api-proxy).
+
+The route's `onRequest` hook checks the Voice-contract operation allowlist after
+authentication, proxy enablement and tariff checks, before resolving the runner
+URL, reserving connection slots or opening upstream HTTP/WebSocket connections.
+It checks the raw path before URL normalization and rejects unsafe run IDs.
+Forbidden operations return 403 `speech_proxy_forbidden`; the only permitted
+WebSocket upgrade is STT transcription. `speechRunnerBase` accepts the operator's
+configured HTTP or HTTPS endpoint, including private-network HTTP, while still
+rejecting URL credentials, queries and fragments. The adjacent integration tests
+verify rejected requests never reach the runner and consumer errors leave
+permitted operations usable.
+
+## Model API registration
+
+`buildServer` installs `modelTokenAuthority` before `registerAuthGuard` and
+passes its verified token metadata to `registerModelRunner` after accounting
+initialization. It also registers `registerModelProvider` with the same verified
+metadata and Billing sessions. The opt-in `provider/anthropic/*` and
+`provider/openai/*` routes stream raw HTTP through the service-token runner;
+they have a separate concurrency allowance and settle observed usage without
+CLI execution receipts. Registration passes the single `VC_LLM_RUNNER_URL` target
+and runner service token from config; it does not reuse the per-engine run clients.
+Other private runner operations remain unregistered.
+The existing REST usage callback reads completed model-token settlements from
+`AccountingStore`. Raw runner frame observation waits for the transport exit
+before invoking terminal handlers; ordinary chat keeps its existing early
+semantic-result behavior. See [model API](llm.md#api-моделей).
+
+The adjacent chat changes publish projected `chat.history` after branch
+edit/retry/select and strip service data from each message. Make's Core RPC
+dispatcher validates `currentContext`, `projectUsage` and
+`conversationAttachments` explicitly for compatibility with the pinned owner
+contract. These are separate authenticated APIs, unavailable to models tokens.
 
 ## Operator handoff integration (SK-115)
 
@@ -46,6 +213,65 @@ return 503. Validation and authorization coverage lives in `rest.auth.test.ts`.
 See [metadata and quotas](data-auth.md#file-storage-metadata-and-quotas).
 
 ## Core file storage
+
+Chat/Required and text-only turns with Storage and tool transit expose
+`chat_files_list`, `chat_files_read`, `chat_files_write` and `chat_image_generate`
+through the existing history MCP transport slot. Both output tools recheck
+ownership and use the conversation tenant. They share a 10-file, 20 MiB turn
+budget in addition to Storage quota. ChatLayout sends attached/generated labels
+to embedded Storage and via the remote PUT labels query parameter. `HistoryTurnEntry.filesOnly` replaces the history tool inventory,
+so this exception to `VC_CHAT_TEXT_ONLY` does not grant history search, shell,
+arbitrary filesystem writes, network or other workspace tools. The turn is sent as `toolOnly` with
+execution disabled and a fresh conversation prompt; its grant is revoked on
+completion. The prompt inventories the whole conversation's stored files, including
+attachments from earlier messages, and tells the model to list/read them and to
+open an image before describing it.
+
+Every file call rechecks the conversation owner and Storage ACLs, and rejects other
+spaces, conversations and noncanonical paths. `chat_files_read` does not trust or
+reconstruct a path through `ChatLayout`: `fileStorage/chatRead.ts` parses the
+`storage:<space>/<path>` reference, normalizes the relative path, then verifies that
+the Storage space is owned by the caller, has kind `chat`, and refers to the current
+conversation. Listing similarly walks only `ownedChatSpaces`; `ChatLayout` remains
+the write-side folder allocator and filename reserver.
+`fileStorage/chatRead.ts` bounds
+text reads to 64 KiB, image sources to 32 MiB, outputs to 1 MiB per image, and each
+turn to 20 reads / 8 MiB. Images are resized. PDF and office reads call the
+`FileStorageService.readThumbnail` port, whose signature accepts a thumbnail size
+but no document page or time selector; Core therefore returns only the available
+single preview and explicitly labels non-image document previews as first-page
+only. Unsupported previews and missing files remain different errors. Small text
+uploads remain inline; other storage uploads are resolved as metadata when tools
+are available rather than loaded into the executor request.
+
+The model API transit uses this deployment's endpoint, never provider tools.
+Without transit, image attachments are sent as bounded JPEG visual inputs only
+when executor health explicitly announces `capabilities.inputImages` containing
+the provider kind. Core forwards this capability and validates at most four
+JPEG attachments on the model API route. Older executors keep the honest
+unavailable-content prompt. The external runner must implement visual inputs in
+text-only mode before advertising this capability; its code is not changed here.
+Tool reads remain in the ordinary model run and its usage/accounting pipeline.
+
+`fileStorage/chatLayout.ts` places every conversation under a stable per-tool `chat`
+space (`tool:chat`, `tool:make`, `tool:console`, or the writing application ID).
+The persisted compare-and-swap layout journal maps conversation IDs to sanitized,
+collision-suffixed folders, reserves duplicate filenames, and records aliases and
+in-progress transfers. Renames move the folder while aliases keep saved file and
+thumbnail URLs readable; deleting a conversation removes only its folder. The
+single `write` entry point records whether a file is `attached` or `generated`, so
+Storage labels can later be added there without splitting the write paths.
+
+Migration runs one owner at a time, removes the legacy date component, reserves
+collision suffixes, verifies a copied file before deleting its source, and resumes
+from the persisted transfer journal after failure. `report` mode performs no
+mutation. In remote OAuth mode, Storage token exchange needs the context of an
+authenticated request by that owner, so Core queues the owner's migration on their
+first such request after startup; other storage modes iterate users during startup.
+Legacy conversation spaces with Storage shares cannot be represented as folder ACLs:
+Core leaves those spaces intact, reports their share IDs with status
+`shared-space-retained`, and the conversation panel exposes them separately through
+`legacySpaces` under their original ACLs.
 
 `authenticateRaw` admits Make owner MCP authority on `/api/storage/*` before
 session authentication. It verifies the service credential, MCP signature,
@@ -216,6 +442,71 @@ transaction. Chat and Make project identities use the same uniquely indexed
 SQL mapping, while legacy duplicate spaces remain listable. See
 [idempotent spaces and cleanup](data-auth.md#idempotent-chat-and-make-spaces-sisl-808).
 The default backend remains `machine`.
+
+Conversation files use `fileStorage/chatLayout.ts`. Each owner has one `chat`
+space per application, identified by `tool:<applicationId>`: `tool:chat` is
+«Чаты», `tool:make` is «Make», and `console-reader` maps to `tool:console`
+(«Консоль»). Other application IDs are adopted on first write. Storage's
+idempotent create-space identity protects concurrent creation.
+
+Core keeps conversation-ID-to-folder mappings and a transfer/URL journal in
+`settings[storage-layout-v1:<userId>]`, using SQL compare-and-swap. A folder uses
+the sanitized conversation title (fallback «Chat files»); duplicate folder
+names receive ` (2)`. New files use `<folder>/<filename>`, without a date.
+Filename reservations are persisted before consuming a stream, so independent
+Core coordinators cannot assign the same name. Repeated names receive ` (2)`,
+` (3)` before the extension. Failed reservations remain reserved to prevent old
+addresses from being rebound. `ChatLayout.write` is the single origin hook for
+`attached` and `generated`. Both labels are applied at file creation.
+
+Renaming journals the old prefix, moves only that folder and keeps historical
+addresses resolving through the conversation ID. Deletion tombstones the mapping
+and deletes only that folder (plus any retained legacy spaces of that conversation).
+Storage still checks ACLs and quotas. Legacy orphan-space cleanup excludes
+`tool:*` spaces; its admin endpoint and draft-upload cleanup remain unchanged.
+
+Core runs migration at startup, one owner at a time. Remote Storage with OAuth
+requires a request-scoped token exchange. In that mode Core queues each owner
+on their first authenticated OAuth request after startup. Migration reports go
+to stdout and failures to stderr (Fastify logging is disabled). Set
+`VC_CHAT_STORAGE_MIGRATION=report` for a read-only report; the default `apply`
+journals each destination before streaming a copy, verifies SHA-256, records the
+old URL alias and deletes the source with its revision precondition. Only
+top-level `YYYY-MM-DD/` prefixes are flattened; other nested paths are preserved.
+Collisions use filename suffixes. Empty source spaces are deleted. A restart
+resumes incomplete transfers without allocating duplicate destinations, including
+a crash after copy or source deletion. Temporary copies count against Storage's
+quota; insufficient space pauses migration safely and is logged for retry.
+Storage currently cannot grant access to a folder: spaces with shares are retained
+unchanged and reported with `shared-space-retained` and the share IDs, never
+converted into tool-wide access. Owners whose migration fails are logged and
+retried at the next startup. Historical file, stream and thumbnail reads use the
+same Core alias resolver; message attachments need no JSON rewrite.
+
+The space list never fails on the title sync: a storage answer that is not an array (or holds empty entries) is returned unchanged, and a failed conversation lookup or rename keeps the old title.
+
+Remote adapter (`fileStorage/remote.ts`): the user's `admin` role travels as
+`x-sislexa-role` (cluster and quota administration are authorized by the
+service); a streamed upload dropped by the service is reported as 413
+`quota_exceeded` with used/limit text when the sent bytes exceed the free quota,
+and stays `storage_unavailable` otherwise; a failed preview falls back to the
+original for PNG/JPEG/WebP/GIF up to 2 MB and answers 501
+`preview_unavailable` for anything else.
+
+A chat attachment is limited to `MAX_CHAT_UPLOAD_BYTES` (32 MB; the 64 MB body
+limit of `POST /api/uploads` only covers base64 inflation). Every over-limit
+path answers 413 `file_too_large` with `limitBytes` (`uploadTooLarge` in
+`uploadBody.ts`). The limit is enforced inside the streamed body, so the remote
+adapter rethrows a failure of the source instead of reporting a storage outage.
+
+Tool-free turns (Chat, Required, `VC_CHAT_TEXT_ONLY`, a model API stand) cannot
+open attachment paths. `prompt/inlineAttachments.ts` puts UTF-8 text attachments
+(64 KB each, 200 KB per turn) into the prompt, lists images, binary and larger
+files with the reason they are unreadable, and the files are not sent to the
+executor at all. Make conversations keep their own attachment labels.
+The system part of such a turn starts with `TOOL_FREE_TURN_HINT` (`turns.ts`):
+no tools, files or shell, answer with text only. Without it a model asked for
+something only a tool could do printed made-up tool calls. Make turns are exempt.
 Image uploads additionally expose `thumbnailAvailable`; consumers construct the
 preview URL from the storage reference rather than routing preview bytes through
 the transient upload map.
@@ -310,6 +601,50 @@ The explicit host ports are:
 | `KbRpcPorts.usage` | `kb/rpc.ts` | Authorized conversation/project/run/task usage reports |
 | `KbUsageTracker` | `kb/usage.ts` | MCP delivery telemetry and Core event publication |
 
+`DELETE /api/uploads/:id` removes an attachment that was taken out of an unsent draft: only the owner,
+and only while no message of the conversation (any state or branch, `conversationAttachments`) uses the
+file; otherwise 409 `upload_in_use`. A storage-backed upload deletes the file from the chat space, so the
+quota is released at once.
+
+Records of conversation uploads are durable (`chat_uploads`, written by `UploadStore.track`, loaded at start
+by `hydrate`), so a draft attachment can be sent or removed after a Core restart. `draftUploads.ts` sweeps
+attachments of abandoned drafts 30 s after start and then hourly: an upload older than
+`VC_DRAFT_UPLOAD_MAX_AGE_HOURS` (default 24, `0` turns the sweep off) that no message of its conversation
+uses is deleted from the chat space together with its record. Whether an upload is bound is derived from
+the messages at sweep time (queued turns, edits and branches included), not stored as a flag. Only files
+with an upload record are touched, so files put into a chat space through the storage panel are safe; a
+upload whose conversation is gone only loses its record, a bound upload keeps it. Machine and server
+uploads are reported but not deleted. Storage errors are logged and retried by the next sweep.
+
+`GET /api/conversations/:id/draft-uploads` returns `{ uploads }` — the uploads of the conversation that no
+message uses yet (`conversationDraftUploads`), so the composer can restore a draft after a page reload.
+Deleting a conversation (`conversationDeleted` → `removeConversationUploads`) removes its upload records
+at once and, in the background, the files Core stored for them on the server or on a machine (5 s per
+machine call; an offline machine keeps the file). Only files with an upload record are removed; records of
+bound uploads are kept by the sweep for exactly this purpose.
+
+`POST /api/uploads` refuses a body whose declared `Content-Length` already exceeds the attachment limit
+in `onRequest` (`declaredUploadTooLarge`: 413 `file_too_large`, `connection: close`). Without the early
+refusal the server drains the whole oversized body before the client reads the answer. A message or a
+command addressed to a missing conversation answers `CONVERSATION_GONE` («Беседа не найдена или удалена.»):
+404 on `POST /api/conversations/:id/messages` (`code: conversation_not_found`; `error` carries the text, because
+clients pinned to older contracts print `error` as it is), `claude.error` over WebSocket.
+
+The note about unreadable attachments of a tool-free turn (`inlineAttachmentsPrompt`) depends on why the
+turn has no tools: `no-tools` (the user chose Chat or Required) may advise Workspace; `server-no-tools`
+(`VC_CHAT_TEXT_ONLY`, model API stand) says the server cannot read such files and forbids that advice.
+
+Turn attachments and the executor body: a turn with tools sends files inside the run request (runner body
+limit 32 MiB). When the attachments of a turn exceed `EXECUTOR_ATTACHMENT_BASE64_BUDGET` (24 MiB of
+base64) they degrade to the prompt form of tool-free turns (`inlineAttachmentsPrompt(…, 'oversize')`):
+small text files inline, the rest named with the reason. `RemoteLlmClient` refuses a body above
+`maxBodyBytes` before dispatch (30 MiB for a runner, just under 1 MiB for a model API stand) and words an
+executor 413 the same way («Вложения слишком велики для этого режима: X МБ при лимите Y МБ»).
+
+Automatic context injection (`buildKbAutoContext`, chat turns and CI runs) sets `KbView.lexicalOnly`
+and never calls the reranker: it is a separate model run of 3.5–5 s in front of every Workspace and
+Make turn, and on production it lowered the share of injected turns. Explicit `kb:search` calls keep it.
+
 `createInProcessKbRpc` implements every method in Shared's B01
 `KB_SERVICE_RPC` registry. `createLocalKbRpc` binds concrete database/access
 adapters and `server.ts` exposes it as the `kbRpc` Fastify decorator. The host
@@ -341,6 +676,22 @@ Fastify's `onClose` clears it and waits for bounded in-flight operations.
 the scoped engine without changing `kb/access.ts`. File IDs are namespaced by
 module and relative Markdown path; legacy Core IDs remain read aliases.
 See [repository module configuration](features/project-knowledge-base.md#repository-modules).
+
+### Exec stream memory limits
+
+`internal/execStream.ts` splits output into at most 64 Ki UTF-16 code units
+without splitting surrogate pairs before JSON serialization. Slow HTTP consumers
+have an 8 MiB high-water / 1 MiB low-water queue; excess output is counted and
+reported with a drop marker, and terminal results wait for capacity.
+This is bounded load shedding, not lossless producer pause/resume.
+`AgentRegistry.execStream` forwards chunks without accumulating output.
+
+The HTTP client rejects NDJSON records above 2 MiB (including unfinished records),
+retains at most 200 characters of an HTTP error body and closes the producer on
+oversized records or invalid JSON. Normal exec output is capped at 200 KiB in
+the registry; the record limit allows worst-case JSON escaping.
+Tests cover slow consumers, a single 50 MiB chunk, endless error responses,
+malformed/oversized records, cancellation and terminal result delivery.
 
 ### HTTP response compression
 
@@ -501,10 +852,12 @@ projection's `serviceData` marker and reduced request never replace stored diagn
 ### Серверный снимок контекста разговора
 
 `conversations.assistant_mode` defaults to `workspace`, including migrated rows.
-The Shared modes are `chat`, `workspace` and `make`. Both the context snapshot
+The Shared modes are `chat`, `workspace`, `make` and `console`. Both the context snapshot
 and `turns.ts` use `isWorkspaceAssistantMode`: Chat excludes workspace context,
-KB, skills, machine execution and MCP tools and sends `textOnly: true` to the
-runner. Workspace and Make retain extended context with the existing authority
+KB, skills, machine execution and workspace MCP tools. Normally it sends
+`textOnly: true`; owned storage attachments instead use `toolOnly: true` with
+only the conversation file reader (including Required). This exception does not
+enable the history search tools or workspace context. Workspace and Make retain extended context with the existing authority
 checks. The built-in `mode:required` configuration uses Chat plus the
 `required-only` disabled-context marker, while its editable base set lives in
 `Settings.requiredContextItems`. Workspace, Chat and user presets inherit that
@@ -517,6 +870,20 @@ other configurable source dynamically; non-toggleable platform/application
 instructions, history and the current message remain. Settings presets may carry
 a mode and description; Make conversation creation selects Make mode independently
 of the ordinary-chat default and does not inherit the required-only marker.
+
+`POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
+mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The
+assistant mode and the whole disabled list (`replaceConversationDisabledContext`, one `UPDATE`) are
+written together, so the last request wins. A client that applies Required with one
+`context/:itemId` request per block needs about 12 s on production, and a switch back during that
+time interleaves with it and leaves the marker with every block disabled; clients must use the
+single request. While the marker is set, `context/:itemId` with `enabled: false` returns the snapshot
+(the block is already off); enabling a block is still rejected.
+
+Stop keeps the stopped answer even when no text arrived (`cancelTurn` in `turns.ts`): the empty
+message carries `meta.stopped` and stays out of the next prompt. A tool-free turn (Chat, Required,
+model API) does not record `permissionMode` in its request details; the runner still receives it
+because Codex uses it as the sandbox.
 
 Защищённый `GET /api/conversations/:id/context-snapshot` в `apps/server/src/routes/rest.ts` формирует preview сохранённого контекста следующего хода. Effective LLM разрешается атомарно по цепочке: явные provider/model разговора → собственная `ci_llm_config` привязанного проекта → пользовательские настройки. Проектная конфигурация читается только при отсутствии override provider разговора; если выбранный уровень не задаёт модель, fallback берётся из пользовательской модели соответствующего provider.
 
@@ -546,7 +913,7 @@ close. Regression tests cover ordering, initialization failure and early close.
 
 A Codex turn that fails with `no rollout found for thread id` (the runner lost the thread, for example after its volume was recreated) clears the conversation's stored `codex:` session and re-queues the same message without marking it failed, so it runs once more in a fresh thread; a second failure follows the normal error path (`isLostCodexThread` in `turns.ts`).
 
-`TurnManager` также публикует весь lifecycle хода и авторитетные снимки очереди всем сессиям владельца через подписку с `ownerUserId`. В `createSession.onOpen` подписка на ходы устанавливается до отправки `claude.active`, затем сессия подписывается на `UserFrameHub` до первого ожидания БД и вызывает `resumeQueues(userId)`. Поэтому reconnect получает накопленный active-turn, восстановленные из SQLite очереди и последующие `start/token/log/usage/done/error`; история сообщений остаётся авторитетным REST-снимком `conversations:get`, который клиент сливает с уже увиденными realtime-кадрами.
+`TurnManager` также публикует весь lifecycle хода и авторитетные снимки очереди всем сессиям владельца через подписку с `ownerUserId`. В `createSession.onOpen` подписка на ходы устанавливается до отправки `claude.active`, затем сессия подписывается на `UserFrameHub` до первого ожидания БД и вызывает `resumeQueues(userId)`. Поэтому reconnect получает накопленный active-turn, восстановленные из SQLite очереди и последующие `start/token/log/usage/done/error`; история сообщений остаётся авторитетным REST-снимком `conversations:get`, который клиент сливает с уже увиденными realtime-кадрами. `resumeQueues` обходит беседы области `chat` и, сверх них, все беседы пользователя с ожидающими или неудачными элементами очереди (`listTurnQueueConversationIds`): у бесед Make, Kanban и ридеров своя область, и без этого их очередь после перезагрузки страницы не приходила — неудачное сообщение выглядело отправленным без ответа.
 
 При подключении сервер отправляет активные LLM turns. Обрыв сокета закрывает микрофон, TTS, observer-tail и PTY подписки, но не модельный turn. Все callback-и должны быть сняты в одном cleanup, иначе reconnect удвоит события. В интеграционных тестах `ws.close()` только начинает closing handshake: перед `app.close()` нужно дождаться события `close`, поскольку именно оно запускает session cleanup. Локальные Fastify, WebSocket и SQLite ресурсы регистрируются в `afterEach`, чтобы assertion или timeout не оставляли worker с живым listener.
 
@@ -636,6 +1003,10 @@ unused workflow writers on production ports.
 оставляет заметку в ленте; следующий ход поэтому проходит через `coldStartPrompt`
 со свежим ограниченным хвостом и серверным резюме, а не через resume.
 
+For Claude the fill is the input of the last model call of the turn (`TurnMeta.contextInputTokens`, set by
+`createClaudeSink` from the per-message usage events). The result line carries the sum over all calls, so a
+turn with four tool calls used to show about four times the real fill (`197 453 / 128 000` in Make).
+
 ## LLM и MCP
 
 `ClaudeCli` и `CodexCli` реализуют общий `LlmClient` (`@voicechat/shared`, `llm.ts`): spawn, поток событий, cancel. Сами классы лежат в `apps/llm-runner/src/cli/`; сервер либо импортирует их из `@voicechat/llm-runner/cli` и спавнит локально, либо использует третью реализацию того же интерфейса — `llm/remoteClient.ts` (`RemoteLlmClient`), который шлёт ход по HTTP в контейнер-исполнитель (`POST /v1/run`, NDJSON, отмена — `DELETE /v1/run/:id`). В Docker этот transport смотрит на внутренние сервисы `runner-work` и `runner-personal`; серверный образ собственных `claude`/`codex` бинарников больше не содержит. Для соседних профильных задач у сервера есть отдельный клиент `llm/runnerFsClient.ts`: он проксирует `/api/auth/status`, `/api/cc/*`, `/api/cx/*`, `/api/files/read` и live-tail CC/Codex в `/v1/auth/status`, `/v1/fs/*` и `/v1/files/read`, переподключая SSE с `Last-Event-ID`. Разбор потока для удалённого транспорта живёт в `llm/sinks.ts`, выбор реализаций идёт по `VC_LLM_RUNNER_URL`/`VC_LLM_RUNNER_CLAUDE_URL`/`VC_LLM_RUNNER_CODEX_URL` в `config.ts`; подробности — `docs/kb/llm.md`. MCP-конфигурация Claude может включать `remoteBashMcp`, который адресует команду выбранной машине через registry.
@@ -646,11 +1017,11 @@ Observer-модули как код живут и на сервере, и в и�
 
 ## STT, TTS и ресурсы
 
-`system/resources.ts` читает cgroup v1/v2 лимиты CPU/RAM с fallback на host. `capabilities.ts` сравнивает их с default или `VC_MIN_MEM_STT/TTS`. Недоступность отражается в API и блокирует запуск.
+`system/resources.ts` читает cgroup v1/v2 лимиты CPU/RAM с fallback на host. `capabilities.ts` сравнивает их с default или `VC_MIN_MEM_STT/TTS`. Недоступность отражается в API и блокирует запуск. The threshold describes engines inside the Core process: for a service served by a remote runner (STT/TTS Runner) it is dropped unless `VC_MIN_MEM_STT/TTS` is set explicitly (`speechMemOverrides`).
 
 Сервер не запускает Whisper и не имеет доступа к STT-моделям. `RemoteSttClient` проксирует PCM и lifecycle в защищённый WS `stt-runner /v1/transcribe`. Недоступность runner меняет только `capabilities.stt`, не TTS или текстовый чат.
 
-Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Если URL или токен runner не настроены, capabilities помечает только TTS недоступным; STT и текстовый чат не блокируются.
+Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Core marks TTS unavailable when its URL/token is missing or its periodic health probe fails; STT and text chat remain independent. Both speech clients bound transport attempts to three seconds and expose retryable `runner_unavailable` errors. See [speech availability](stt-tts.md#доступность-функций) for recovery and diagnostics.
 
 ## Конфигурация
 
@@ -659,6 +1030,14 @@ Observer-модули как код живут и на сервере, и в и�
 Под Vitest autodiscovery отключён, чтобы тест удаления модели/голоса не затронул реальные repo assets.
 
 ## Проверка
+
+The former conversation REST suite has five files sharing `routes/restHarness.ts`;
+all 113 cases remain. Deployment frontend cases use
+`deploymentApplicationsHarness.ts` from two suites (28 and 24 cases), each
+case owning its server, database, temporary directory and fetch stub.
+See [REST suite locations](protocol.md#rest-regression-suites),
+[DB regression details](data-auth.md) and
+[process termination](features/ci-runner.md#temporary-cleanup-process-registry-sk-93).
 
 HTTP-тесты используют `app.inject()`, WS-тесты — временно слушающий Fastify и `ws` client, DB — `:memory:`. Spawn/fetch/fs/resources передаются как зависимости. Реальные Claude, Codex, Whisper и Piper в тестах не запускаются.
 
@@ -738,6 +1117,13 @@ Web Reader требует API ядра >=1.1.0; старое ядро без `co
 проекта в embedded и отдельном процессе Reader.
 
 ## Машины: модуль `machines/module.ts` и порт `MachinesService` (2026-09-07)
+
+`CoreTunnel` owns a permanent logging `error` listener, so machine disconnect,
+connection timeout and peer tunnel errors remain confined to the stream even
+without a consumer error listener. Consumers still receive the same error;
+cleanup clears timers and removes the tunnel from the registry. See
+[machine lifecycle](machines.md#подключение-и-жизненный-цикл) and the regression
+matrix in `agents/coreTunnel.test.ts`.
 
 Реестр онлайн-подключений (`agents/registry.ts`), WebSocket компаньон-агентов `/agent`, REST машин и
 установщиков (`routes/agents.ts`), политика команд, каталог ChatAI по умолчанию, журнал команд, watchdog и
@@ -921,6 +1307,31 @@ temporary readable files for both embedded and HTTP CLI execution.
 
 ## Make ↔ ядро: порты `MakeCore` и `MakeService` (2026-09-07)
 
+GitHub operations are additive local compatibility RPCs in `coreRpc.ts`:
+`githubCreateRepository`, `githubCredentialFor`, `githubPagesEnable/Status`,
+`makeProjectDefaults`, and `githubGitRun`. LocalMakeCore delegates to the
+injected GithubService; inputs and results are validated without echoing tokens
+in validation errors. `makeRepositoryConversation` allocates an idempotent empty
+Make conversation through db.chat; GitHub accepts that conversation ID directly,
+without a synthetic Core project. See [GitHub access](data-auth.md#github-access) and
+[the wire contract](protocol.md#github-access).
+
+GithubService retains installation tokens in memory with a five-minute expiry
+margin. REST 401 and git authentication failures evict the token and allow one
+refresh; Pages and repository creation continue with the refreshed REST token.
+Issuance retries network errors or 5xx once after 200 ms, never 4xx. Git output
+redacts both credentials used by a retry. The process restart clears this cache;
+see [token scope and lifecycle](protocol.md#github).
+
+
+`makeBridge/coreRpc.ts` explicitly dispatches `currentContext`,
+`projectUsage` and `conversationAttachments` with local compatibility schemas
+for the pinned contract. Invalid arguments return 400; a missing Core method
+returns 409. Results are validated before returning, and
+`makeBridge/coreRpc.test.ts` covers all three calls. The area review since
+`92494505` includes this dispatch fix and the CoreTunnel error boundary above;
+the `openStandWindow` argument type uses `z.infer<typeof standWindowArgs>`.
+
 Make stand working copies resolve through `stand:<conversationId>/<hostProjectId>/<standId>`
 (two UUIDs and a Kanban stand id such as `dev-5b9d0ce6-61b`). The Git workspace resolver requires the conversation owner and
 its Make project to match the caller and route project. It reads Kanban details
@@ -1091,9 +1502,44 @@ start/status/url and the minimal transfer result; Make clients must adopt the
 extended operations/results to expose them. Cross-project task design reads
 through Make's scoped MCP additionally require Make-owner support (its current
 scope validator requires the conversation's project to match the task).
-Stand provisioning, repository credentials and actual remote push/preview
-commissioning remain operator responsibilities; Core tests use fake HTTP and
-Git transports.
+For GitHub repository credentials, use the additive Core GitHub RPC described
+above; it accepts owned Make conversation IDs. Stand provisioning and live
+push/preview acceptance are separate from these injected Core transport tests.
+
+### Make project-mode and data-storage: repository backend boundary
+
+The Core part of Make git is implemented in `makeBridge/coreRpc.ts`,
+`makeBridge/localCore.ts`, `github/service.ts` and `db/repos/github.ts`.
+`makeRepositoryConversation` allocates an empty Make conversation, then its ID
+can be used as `projectRef` for repository creation, Git and Pages. The old
+Core-project-only restriction no longer applies. Repository persistence and
+recovery limits are in [data-auth](data-auth.md#github-access); machine policy
+is in [projects](projects.md#make-github-repository-bindings).
+
+This checkout delegates `/api/make` to the Make owner via
+`apps/server/src/makeBridge/proxy.ts`; it contains no owned `apps/make` or
+`packages/make-contracts` implementation. The requested create/publish,
+operation-status, push/git-status and Pages REST handlers, workshop export and
+read-only transition, template dev command and `make_publish_site` must be
+verified in `sislex/make` (owner KB: `make:project-mode.md` and
+`make:data-storage.md`, see [module resolution](modules.md)). The Core change
+alone does not establish those behaviors or end-to-end operation resumption.
+Core Pages enables workflow-based publishing and returns upstream status/URL;
+it does not generate or run the site's workflow. A status lookup of a repository
+without Pages returns `disabled`; enabling Pages for a private Sislexa-mode
+repository fails with `pages_requires_public` (`github/service.ts`).
+
+For the Make project-mode/data-storage lookup, distinguish the two implemented
+Core replay points (conversation allocation and an already saved repository)
+from the owner operation journal. Neither Core replay point resumes file export,
+clone/init, commit or push. The requested REST paths `/api/make/projects`,
+`/api/make/projects/:id/publish`, `/api/make/operations/:operationId`,
+`/api/make/projects/:id/push`, `/api/make/projects/:id/git-status` and
+`/api/make/projects/:id/pages` belong to the Make owner behind the proxy.
+Their implementation, `make_publish_site`, workshop read-only behavior and the
+HTML template's Node server cannot be established from this Core diff. Resolve
+`make:project-mode.md` and `make:data-storage.md` in the owner module before
+claiming the complete create/publish/push/Pages workflow is available.
 
 Серверная часть Make уже выделена в workspace `apps/make` (`@voicechat/make`) и умеет
 запускаться отдельно (`src/standalone/index.ts`). В compose это сервис `make:8788`, а ядро
@@ -1415,7 +1861,28 @@ through the agent exec bridge: realpath containment of `root/workdir` (root =
 `shell: true` spawn with `PORT`, adoption of a foreign listener on the port (never
 killed), status = own pid alive + HTTP probe (1 s), stop kills only its own
 process group. The command passes Core's command gate and the machine policy
-before start; command and log contents are never returned. Stand id is
+before start. The detached Node supervisor installs npm dependencies before the
+dev command when package.json exists and node_modules or its successful fingerprint
+is missing, or package.json/npm lockfile contents changed. It uses npm ci with
+npm-shrinkwrap.json/package-lock.json, otherwise npm install. The previously empty
+failure log was caused by inherited `npm_config_loglevel=silent`, not by a race
+between process exit and log reading. Both invocations explicitly set
+`--loglevel=error` before the subcommand, so environment or npmrc settings cannot
+suppress npm error diagnostics.
+The command gate and machine policy check these same command strings. stdout and
+stderr go directly to the private log file. The regression test sets inherited
+logging to silent and checks npm diagnostics for both a failing lifecycle script
+and an invalid lockfile. A delayed lifecycle failure makes `phase=installing`
+observable; an invalid lockfile can fail before the first status poll, so that
+case checks the terminal status, exit code and npm log instead.
+The fingerprint is written inside
+node_modules only after success. The private progress file records installation
+and dev-command exit codes. User stand replies add optional phase=installing,
+exitCode and logs (last 8 KiB / 30 lines) to the existing status contract.
+Status probes HTTP even without saved state; foreign listeners are never killed.
+The supervisor tests cover install caching, changed locks, install/start failures,
+and external adoption. MAKE_TEMPLATE_START_TESTS=1 additionally clones and starts
+both published Make npm templates on ephemeral ports, checking HTTP 200. Stand id is
 `pp-<agentId>`; the StandProxy `stand` resolver routes `pp-` ids to
 `ProjectPreviews.target` (port from config) and everything else to Kanban.
 `MakeProjectAdapters.standPreview` and `makeStand` (when the project has no
@@ -1423,6 +1890,8 @@ component and has a config) bypass Kanban dev-stands: options/create/status/atta
 start or probe the command and return the inspector lease URL; files/git act on
 the machine root; detach only unbinds. Without a config, options report
 `preview_command_missing`; `preview_*` error codes pass through to Make.
+
+Local URL stands (`us-<machine>-<port>`) may carry the stand URL host (`preview.host`, only `localhost`/`127.0.0.1` with the same port). The proxy then sends that Host and Origin to the lease root instead of `127.0.0.1:<port>`, and rewrites absolute redirects to that host into the lease origin. Servers that route by Host (Caddy virtual hosts, Vite `allowedHosts`) otherwise serve another site: the minimal sislexa.by build answered with its storage UI on `127.0.0.1`, which redirected to `localhost` outside the lease, and login in the frame failed.
 
 ### User stands (Make stands library)
 
@@ -1438,7 +1907,9 @@ where the user is an active member, `db.machines.listUserMachineAccess`),
 the absolute stand folder, state id `sha256(user, machine, folder, port)`, command
 gate with `projectId: null` and machine policy), `preview` (inspector lease; local stands may include up to 20 validated same-machine proxy routes `{path, port, targetHost, origin, stripPrefix}`) and
 `files` list/read/write (folder-relative paths, containment through the program's
-`check` action, 2 MiB limit, read returns `utf8` or `base64`). Start/stop/write need
+`check` action, 2 MiB limit, read returns `utf8` or `base64`; write passes
+`createParents`, so `check` creates missing parent folders after containment
+checks because agent `fs.write` does not create them). Start/stop/write need
 owner or `full` share access; `read` shares allow status, preview, list and read.
 Errors are `Error(code)` with an HTTP `statusCode`: `machine_unavailable`,
 `machine_forbidden`, `path_outside_stand`, `stand_command_forbidden`,
@@ -1450,8 +1921,14 @@ tool (make-contracts `userStandGitOperationSchema`): `status`, `branches`,
 `checkout {name}`, `create_branch {name, from?}`, `commit {message, files?}` (no
 files = `add -A`), `diff {path?}`. The folder is resolved to its realpath by the
 program's `check` action and must be the repository root (`rev-parse
---show-toplevel` equals it, else exit 64 → `not_a_repository`), so `add -A` and
-checkout never reach outside the stand. Paths reuse the folder-relative schema
+--show-toplevel` identifies the same directory via Bash `-ef`, else exit 64 →
+`not_a_repository`), so `add -A` and checkout never reach outside the stand.
+Directory identity permits Git for Windows forward slashes and Node backslashes
+without allowing a repository subfolder. The fixed preview/check program is
+transferred as gzip + base64 and decoded by a short Node bootstrap. This keeps
+the program compact and avoids passing its nested supervisor quoting directly
+through Windows/Git Bash; the previous command failed with an unmatched quote
+and was reported as `machine_unavailable` even while the machine was online. Paths reuse the folder-relative schema
 (no `..`, no `.git`), branch names `isValidGitBranchName`; scripts come from
 `userStandGitScript` (status/branches/diff) and `git/scripts.ts`
 (checkout/create_branch/commit), user data only in `VC_GIT_*` variables. Every
@@ -1610,8 +2087,17 @@ metadata, and exercise the Make push → delivery → sync flow on a real stand.
 
 ## Dev stand access proxy
 
+The implementation of **standProxy** is `apps/server/src/standProxy.ts`
+(`StandProxy`, `forward`, `admitted`, `standHeaders`, `standCookies`); assembly
+and Identity authentication are in `apps/server/src/server.ts`. Regression
+coverage is in `standProxy.test.ts`, `standProxyPool.test.ts` and
+`routes/rest.apiTokens.test.ts`. Before SCU-64, protected lease admission and
+its access handler accepted only the Core cookie, explaining a 401 for a
+thin-client iframe whose credentials lived on its backend.
+
 `standProxy.ts` registers `POST /api/dev-stand-access {projectId, standId}`
-outside Kanban's `/api/projects` proxy. It requires a Core session cookie and
+outside Kanban's `/api/projects` proxy. It accepts a Core session cookie or
+`Authorization: Bearer` with a full-access API token or session, and requires
 project membership, then reads `GET /api/projects/:id/dev-stands/:standId` from
 Kanban with an exact-request user capability. Only the returned `machineId`
 and validated `gateway.port` select the upstream; clients cannot supply a
@@ -1640,8 +2126,33 @@ segments:
 
 These requests forward no cookies, including lease-prefixed stand cookies.
 This supports credential-free manifest and SRI asset loading inside stand previews.
-Every other HTTP request and every WebSocket upgrade checks the current cookie
-session against the lease owner and rechecks project membership before opening a tunnel.
+Every other HTTP request and every WebSocket upgrade authenticates the cookie
+or Bearer credential against the lease owner and rechecks project membership
+before opening a tunnel. Bearer admission uses the mutating-method auth policy
+even for GET and upgrades, so read-only API tokens cannot enter an interactive
+stand. An explicit invalid Bearer does not fall back to a cookie. The credential
+is consumed by Core and stripped before forwarding to the stand; the existing
+`sxs_<leaseKey>_` stand cookie namespace remains independent.
+A positive check is reused for the same cookie and Authorization header for
+`ACCESS_CACHE_MS` (15 s); refusals are not cached. Membership and user-stand
+target lookup occur on cache misses, not on every admitted request. User-stand
+leases validate the current target through `userStand` and `sameTarget` instead
+of the project membership branch. Inspector loaders receive both arguments, but
+`server.ts` passes Authorization alone to `app.inject` when it is present;
+otherwise it passes the cookie.
+
+Machine HTTP requests go through a keep-alive pool per lease and machine port (`http.Agent`,
+`TUNNEL_POOL_SIZE` = 16 tunnels, LIFO): a tunnel is set up through the agent with several round trips,
+which took ~3 s per request from a loaded remote Mac (RTT ~255 ms), and Vite dev stands with hundreds of
+modules hit the 15 s `CoreTunnel` connect deadline (`Tunnel connection timed out`, 502) when every request
+opened its own tunnel. Extra requests wait for a free pooled tunnel; a tunnel ended by the stand (idle
+keep-alive close) is destroyed and leaves the pool; `connection`/`keep-alive` response headers of the
+pooled upstream are not passed to the browser; an interrupted response still destroys its tunnel.
+Idle pooled tunnels are dropped after `TUNNEL_IDLE_MS` (3 s), before the stand closes idle keep-alive
+connections (Node/Vite: 5 s), and a GET/HEAD whose pooled tunnel fails or gives no response headers
+within `POOLED_RESPONSE_TIMEOUT_MS` (20 s) is retried once on a fresh tunnel (prod 2026-12-03: two of
+~320 Vite modules got 502 and two hung, so the stand app never started).
+WebSocket upgrades keep one dedicated tunnel each. Tests: `standProxyPool.test.ts`.
 
 Lease cookie keys are the first 32 hex characters of HMAC-SHA256 using Core's
 persistent session signing secret and
@@ -1655,7 +2166,10 @@ secret changes the prefix. Core passes its existing session secret to
 
 Only cookies beginning with that lease's `sxs_<leaseKey>_` prefix pass
 upstream, with the prefix removed. Response Set-Cookie names receive the prefix
-and Domain attributes are removed. Core authorization and internal forwarding
+and Domain attributes are removed. If a request contains `x-vc-csrf`,
+`standHeaders` replaces its value with the matching stand's unprefixed
+`__Secure-vc_csrf` or `vc_csrf` cookie value. Without that stand cookie it does
+not forward the Core CSRF header. Core authorization and internal forwarding
 headers are stripped. Host becomes `127.0.0.1:<gatewayPort>`; an Origin equal
 to the leased proxy origin becomes the gateway origin, while foreign origins
 remain unchanged. SSE responses stream without buffering and WebSocket upgrades
@@ -1682,14 +2196,14 @@ responses, decodes gzip/Brotli/deflate, and inserts the external inspector befor
 `</head>` (or after the opening `<body>`). Its URL uses the lease's configured origin and the path
 `/api/make/inspector.js`, including behind TLS termination. On injected leases the proxy answers
 `GET /api/make/inspector.js` itself through `deps.inspectorScript` (Core injects its own
-route with the caller's cookie), so the stand's Core version never has to serve it;
+route with the caller's cookie and optional Authorization header), so the stand's Core version never has to serve it;
 ordinary leases forward that path to the stand. Inspector-enabled leases also
 inject `<script src="<lease origin>/__sislexa/preview-inspector.js"></script>`.
 Core serves that path through its Reader proxy at
 `/api/preview/inspector.js?parentOrigin=<encoded lease parent origin>` and forces
 `Cache-Control: no-store`. After authenticating the lease owner, the proxy passes
-both the saved parent origin and the request cookie to `previewInspectorScript`.
-Core forwards that cookie to `app.inject`, because its `/api/preview*` routes
+the saved parent origin, request cookie and optional Authorization header to
+`previewInspectorScript`. Core forwards those credentials to `app.inject`, because its `/api/preview*` routes
 require a session even when Web Reader serves the script publicly. Non-2xx
 script responses and retrieval exceptions become an empty HTTP 502 response,
 so upstream authorization errors are never served as JavaScript.
@@ -1732,6 +2246,19 @@ MachinesService port also supports remote Machines through the authenticated
 
 ## Automatic agent bundle offers
 
+The same agent WS handler uses `monitorAgentSocket` for liveness: a ping every
+15 seconds has a 45-second deadline (`VC_AGENT_PONG_TIMEOUT_MS`), refreshed by
+every inbound message. A silent timeout or ping failure unregisters the machine
+before terminating the socket. Running execs retain their IDs for a 30-second
+reconnect grace (`VC_AGENT_EXEC_RECONNECT_GRACE_MS`); other work fails immediately. `machinesBridge/proxy.ts` monitors each leg independently, since
+automatic proxy pong replies do not establish companion reachability.
+`AgentRegistry.unregister(agentId, socket)` checks socket identity, and
+`attachAgentWs` drops application messages from replaced connections.
+Late events therefore cannot remove or affect a successor connection.
+The WS tests cover bounded eviction, matching pong, replacement races and
+exec after automatic recovery of the published companion; proxy tests cover
+either leg becoming silent. See [agent lifecycle](machines.md#подключение-и-жизненный-цикл).
+
 `agents/wsAgent.ts` catches message and pong dependency failures, logs them and
 closes the affected socket with retryable code 1013. This includes a failed
 Identity `agent_update_sent` audit after the update offer was sent. Close cleanup
@@ -1755,3 +2282,33 @@ only the registration message's optional `supervisor` to include `android`, beca
 the pinned `@sislexa/agent-contracts` archive predates that owner-side extension.
 The server consumes this widened `AgentToServer` type; the remaining owner protocol
 and the dev-process extensions keep their existing sources.
+
+### Project copy sync before a turn: the fetch is throttled (2026-11-18)
+
+`ensureProjectMainCurrent` (`server.ts`, script `projectMainRefreshScript`) runs on the project machine
+before every Workspace turn of a Git project. Its only network step, `git fetch origin <base>`, used
+to run on every turn; over a slow link it added 8–9 s to each answer (measured on production: two
+`/internal/kanban/exec-stream` calls of 6.3 s and 2.3 s inside one turn while the CLI itself took
+1.7 s). The script now keeps a stamp `<git-dir>/vc-autosync-fetch-<branch>` and reuses a fetch that
+succeeded less than two minutes ago. Everything local still runs on each turn: the status check,
+the automatic stash, the return to the base branch and the fast-forward to the already fetched ref.
+A copy without the remote ref always fetches.
+
+The turn `onError` handler runs without an awaiting caller. A conversation deleted while its turn
+is failing rejects the queue writes (`conversation not found`); the handler catches that, logs
+`[turns] failed turn could not be queued` and still broadcasts `claude.error`. An escaping
+rejection there terminated the whole server process.
+
+### Cold-start history boundaries
+
+`ChatRepo.historyText(userId, conversationId, untilMessageId)` feeds every turn that has no engine
+session (Chat and Required, tool-free servers, model API applications). It stops at the message
+the turn answers: a message queued behind a running turn is stored after it, and an unbounded
+prompt made the model answer the queued question. A user-stopped answer (`meta.stopped`) stays in
+the prompt as a note (`STOPPED_EMPTY_NOTE`, or the partial text closed with
+`STOPPED_PARTIAL_NOTE`); without it the next turn saw an unanswered request and carried it out
+again.
+
+A question sent while a stopped public answer is still being settled (`hasPendingUser`) is no longer
+rejected with `ACCOUNTING_PENDING_MESSAGE`: a stored message (new, edited or retried) goes into the
+conversation queue, which is paused with `pauseReason: 'accounting'` and resumes after settlement.

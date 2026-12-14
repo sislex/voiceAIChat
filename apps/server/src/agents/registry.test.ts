@@ -23,6 +23,52 @@ function makeRegistry(): AgentRegistry {
 }
 
 describe('AgentRegistry', () => {
+  it.each(['abort', 'cancelAll', 'disconnect', 'timeout', 'grace'])('cleans up exec during reconnect grace: %s', async mode => {
+    vi.useFakeTimers()
+    vi.stubEnv('VC_AGENT_EXEC_RECONNECT_GRACE_MS', '20000')
+    try {
+      const reg = makeRegistry()
+      const socket = fakeSocket()
+      reg.register('a1', 'A', socket)
+      const controller = new AbortController()
+      const result = reg.exec('a1', 'pwd', mode === 'timeout' ? 1000 : 120000, controller.signal).catch(e => e)
+      reg.unregister('a1', socket)
+      expect(reg.isOnline('a1')).toBe(false)
+      if (mode === 'abort') controller.abort()
+      if (mode === 'cancelAll') reg.cancelAll('a1')
+      if (mode === 'disconnect') reg.disconnect('a1')
+      if (mode === 'timeout') await vi.advanceTimersByTimeAsync(11000)
+      if (mode === 'grace') await vi.advanceTimersByTimeAsync(20000)
+      if (mode === 'timeout') expect(await result).toMatchObject({ timedOut: true })
+      else expect(await result).toBeInstanceOf(Error)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.unstubAllEnvs(); vi.useRealTimers() }
+  })
+
+  it('resumes buffered exec by ID across repeated reconnects and ignores another agent', async () => {
+    vi.useFakeTimers()
+    try {
+      const reg = makeRegistry()
+      const first = fakeSocket()
+      reg.register('a1', 'A', first)
+      const result = reg.exec('a1', 'pwd', 120000)
+      await reg.handleMessage('a1', { t: 'exec.chunk', execId: 'exec-1', stream: 'stdout', data: 'before' })
+      reg.unregister('a1', first)
+      await vi.advanceTimersByTimeAsync(29000)
+      const second = fakeSocket()
+      reg.register('a1', 'A', second)
+      reg.unregister('a1', first)
+      reg.unregister('a1', second)
+      await vi.advanceTimersByTimeAsync(29000)
+      reg.register('a1', 'A', fakeSocket())
+      await reg.handleMessage('other', { t: 'exec.error', execId: 'exec-1', message: 'wrong agent' })
+      await reg.handleMessage('a1', { t: 'exec.chunk', execId: 'exec-1', stream: 'stdout', data: 'after' })
+      await reg.handleMessage('a1', { t: 'exec.done', execId: 'exec-1', exitCode: 0 })
+      expect(await result).toMatchObject({ exitCode: 0, output: 'beforeafter' })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
   it('contains rejected async change listeners without skipping other subscribers', async () => {
     const registry = makeRegistry()
     const error = Object.assign(new Error('Dependency unavailable'), { statusCode: 503 })

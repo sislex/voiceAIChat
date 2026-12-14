@@ -1,8 +1,9 @@
 ---
+updated: 2026-12-14
+checked: e09a42ea3
 title: Интерфейс: React, store, remote-мосты и голосовой UX
-updated: 2026-11-05
-checked: f82b55f09
 areas:
+  - packages/shared/src/github.ts
   - apps/server/src/browserUi
   - packages/shared/src/browserUiRelease.ts
   - scripts/application-frontend.mjs
@@ -23,6 +24,73 @@ areas:
 
 # Интерфейс: React, store, remote-мосты и голосовой UX
 
+## Make GitHub settings contract
+
+Core exposes GitHub access metadata and Make project defaults through
+[authenticated REST](protocol.md#github-access). These responses contain no
+token value. The internal credential RPC is for Make-to-Agent delivery;
+it is not a browser settings response. The default Make template is `html`.
+Repository allocation uses the Make conversation ID and creates no separate
+Core project. This Core change publishes no UI archive.
+
+## Model API stand warning
+
+`dev-stand-local.mjs` passes `SISLEXA_STAND_MODEL_API=1` to the source Core UI
+for the portable model API configuration. The owner renders the warning about
+disabled Make/KB/Kanban MCP and spending from the token owner's balance.
+Core suppresses workspace tools when model API transit is unavailable or
+`chatTextOnly` is enabled. A live transit can still expose [Chat file tools](llm.md#storage-backed-chat-attachments)
+for reading and creating files and generating images. With available transit and text-only disabled, the
+consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
+
+## Speech availability consumer contract
+
+Minimal builds can discover speech from the upstream model API and configure
+Core's existing remote speech clients. Browser voice frames and renderer
+ownership remain unchanged. See [speech API](stt-tts.md#speech-api-proxy).
+
+Core capabilities and speech error frames now include optional `code` and
+`retryable`. Configured but unreachable runners report the user-facing messages
+`Распознавание речи пока недоступно` and `Озвучка пока недоступна`; availability
+recovers after a successful health probe. See [the wire contract](protocol.md#voice-module-configuration).
+Core's default local RAM threshold no longer disables configured remote speech
+runners unless explicitly overridden with `VC_MIN_MEM_STT/TTS`. Runner health
+and model diagnostics remain authoritative; see [speech availability](stt-tts.md#доступность-функций).
+Rendering and retry controls remain owned by Core UI; this change publishes no UI artifact.
+
+The contracts packager in `scripts/core-contracts-release.mjs` accepts the
+reviewed Identity 1.6.3 lock while retaining its `>=1.4.2 <1.7.0` peer range.
+This updates the packaging compatibility baseline, not a renderer artifact.
+
+## Codex catalog consumer contract
+
+The shared catalog defaults to `gpt-6.2-sol`; `gpt-5.5` is removed and
+`gpt-6.3-astra` is selectable (runner 0.3.14 or newer). Core resolves stale account and
+conversation selections to the first allowed catalog model before dispatch.
+The renderer consumes the separately published Shared artifact; this Core
+change does not build or pin that artifact in Core UI.
+See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
+
+## Current Core consumer contracts
+
+Core sends `stopped` and `costPending` in assistant message metadata. On a
+model API stand it also persists an empty stopped answer when Stop precedes the
+first text delta; prompt history ignores that empty row. Reconnect restores
+queued/failed turns for Make, Kanban and Reader scopes as well as ordinary Chat.
+The text-only instruction split preserves combined prompt diagnostics and their
+character count; these backend contracts do not publish a new UI archive.
+
+Core now exposes the [model API](llm.md#api-моделей), but token creation UI is
+owned by Identity/Core UI. This backend change does not publish a new UI artifact.
+The personal usage response includes a per-token settlement breakdown; models
+tokens themselves cannot access that endpoint.
+
+The chat REST branch action returns the active message history and broadcasts
+`chat.history`. Core projects each message through `clientMessage` before
+delivery. Assistant configuration includes Required inheritance and Chat versus
+Workspace/Make/Console modes; disabled MCP families are omitted from turn
+assembly, and individual KB tools are checked at invocation.
+
 Module details: `core-ui:README.md`
 Module details: `web-reader:README.md`
 Module details: `playwright-reader:README.md`
@@ -30,6 +98,31 @@ Module details: `make:README.md`
 Module details: `ui:README.md`
 Module details: `kanban:README.md`
 Module details: `image-studio:README.md`
+
+## Active chat branches and Make windows
+
+Core publishes `chat.history` with the complete active message path after an
+edit/retry/select branch mutation; consumers replace that conversation's displayed
+history. Alternatives carry `Message.branch` navigation metadata. Core strips
+service-only metadata from the broadcast.
+
+Make's window controls live in its owner UI. Core provides authorized lifecycle
+RPCs and recovery intent, described in
+[Make browser integration](features/make-browser.md#stand-window-recovery);
+a saved window role alone is not a live-session signal.
+
+### editor-preview-ui
+
+For “How does a Make window recover after browser-runner restarts?”, distinguish
+persisted `roles.window` and `makeBrowserSessionId` from a live session. Core's
+status callback returns false unless the runner reports `state: ready`, including
+connection errors. Core passes the saved URL into the authorized Reader target;
+see [Reader recovery and release boundary](features/playwright-reader.md#shared-service).
+The Make owner UI owns panel-open checks, command-error refresh and reacting to
+assistant role changes. Those UI triggers and the “window closed” rendering are
+not verified in this Core merge or its installed Make 1.8.33 artifact. Consult
+`make:editor-preview-ui.md` before asserting their exact behavior; this Core RPC
+change does not itself publish an updated frontend.
 
 ## Admin storage quota consumer boundary
 
@@ -41,17 +134,47 @@ this API change does not update the pinned UI artifact. See
 
 ## Core chat file backend contract
 
+Generated files arrive in the saved assistant message's `attachments`, including
+on history reload. Core UI uses each `storage` reference to retrieve previews
+and downloads independently of the answer text. The UI implementation belongs
+to `sislexa-core-ui`.
+
 The Core endpoint supports raw/multipart uploads in addition to legacy
 JSON/base64; [the protocol](protocol.md#core-file-storage-and-chat-settings)
 defines metadata and limits. The switch in Core UI remains owner work: this
 server change modifies no UI artifact, renderer bridge or attachment response.
 
 Core принимает настройку `chatFilesBackend: machine | storage` (по умолчанию
-`machine`) и возвращает `UploadInfo.storage` при загрузке через включённый сервис.
+`storage`; `machine` — только явный выбор) и возвращает `UploadInfo.storage` при загрузке через включённый сервис.
 Это серверный контракт; элементы выбора backend и отображение вложений принадлежат
 UI owner. Изменение FS-2 не обновляет закреплённый UI-артефакт.
 
+## Thin-client stand preview without a Core cookie
+
+Core's `apps/server/src/standProxy.ts` accepts server-held full API/session
+Bearer credentials for protected lease HTTP requests and WebSocket upgrades.
+The access response remains `{url, expiresAt}` and does not embed credentials.
+Opening that URL directly in an iframe without a Core cookie or Authorization
+still returns 401; the Core change alone does not give the browser a session.
+A backend can supply Authorization on the browser's behalf; Core consumes it
+before forwarding to the stand. Preserve the lease's `sxs_<leaseKey>_` cookies
+and stand CSRF flow described in [standProxy](server-internals.md#dev-stand-access-proxy).
+
+The thin-client implementation is owned by Core UI. This Core checkout contains
+neither `apps/thin-client` nor its `server.test.mjs`; local URL rewriting in JSON
+or WS, local listener ports and Docker port publication cannot be verified here.
+Likewise, `App.tsx`, `runtime.logout` and configured-token versus captured-session
+logout handling belong to the owner's `shell-and-routes` topic. This Core patch
+changes no logout route and does not establish those client behaviors.
+
 ## Core UI owner and consumer boundary
+
+Core exposes message branching through `REST.messageBranch` and the
+`messages:branch` IPC contract (`edit | retry | select`). The REST handler
+returns the projected active history and publishes `chat.history`; service data
+is stripped from every returned message. `ChatRepo.branchMessage` checks
+ownership, changes sibling selection transactionally and clears the saved
+Claude session before returning history. UI rendering remains owner code.
 
 The browser client, Desktop renderer, shell, chat, projects, operations and administration views are owned by [`sislex/sislexa-core-ui`](https://github.com/sislex/sislexa-core-ui). Core has no UI source workspaces or internal frontend unit tests. Historical `packages/ui`, feature-package and `apps/web` paths below refer to that owner repository.
 

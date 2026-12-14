@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import Fastify from 'fastify'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { execOverHttp, serveExecStream, type ExecStreamRequest } from './execStream.js'
+import { EXEC_STREAM_MAX_RECORD_BYTES, execOverHttp, serveExecStream, type ExecStreamRequest } from './execStream.js'
 
 const PATH = '/internal/exec-stream'
 
@@ -35,6 +35,45 @@ afterEach(async () => {
 })
 
 describe('execOverHttp', () => {
+  it.each([false, true])('rejects oversized records and closes the producer (newline=%s)', async newline => {
+    let closed!: () => void
+    const closure = new Promise<void>(resolve => { closed = resolve })
+    const coreUrl = await serve((_req, res) => {
+      res.on('close', closed)
+      res.writeHead(200)
+      res.write('x'.repeat(EXEC_STREAM_MAX_RECORD_BYTES + 1) + (newline ? '\n' : ''))
+    })
+    await expect(execOverHttp({ baseUrl: coreUrl, token: 't', path: PATH },
+      { agentId: 'm', command: 'large', timeoutMs: 1000, stream: true })).rejects.toThrow('record exceeds memory limit')
+    await closure
+  })
+
+  it('rejects malformed JSON without leaving the remote command running', async () => {
+    let closed!: () => void
+    const closure = new Promise<void>(resolve => { closed = resolve })
+    const coreUrl = await serve((_req, res) => {
+      res.on('close', closed)
+      res.writeHead(200)
+      res.write('invalid\n')
+    })
+    await expect(execOverHttp({ baseUrl: coreUrl, token: 't', path: PATH },
+      { agentId: 'm', command: 'bad', timeoutMs: 1000, stream: true })).rejects.toThrow()
+    await closure
+  })
+
+  it('bounds HTTP error bodies and closes an endless error response', async () => {
+    let closed!: () => void
+    const closure = new Promise<void>(resolve => { closed = resolve })
+    const coreUrl = await serve((_req, res) => {
+      res.on('close', closed)
+      res.writeHead(502)
+      res.write('x'.repeat(1024 * 1024))
+    })
+    await expect(execOverHttp({ baseUrl: coreUrl, token: 't', path: PATH },
+      { agentId: 'm', command: 'error', timeoutMs: 1000, stream: true })).rejects.toThrow(/^exec-stream: HTTP 502 x{200}$/)
+    await closure
+  })
+
   it('собирает чанки и результат из NDJSON, передаёт Bearer и тело запроса', async () => {
     const coreUrl = await serve((_req, res) => {
       res.writeHead(200, { 'content-type': 'application/x-ndjson' })

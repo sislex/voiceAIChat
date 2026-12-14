@@ -20,8 +20,8 @@ export function allowedModels(access: UserLlmAccess[], provider: LlmProvider): A
 }
 
 export function clampModel(access: UserLlmAccess[], provider: LlmProvider, model: string): string | null {
-  if (isModelAllowedForUser(access, provider, model)) return model
-  return allowedModels(access, provider)[0]?.id ?? null
+  const models = allowedModels(access, provider)
+  return models.find(item => item.id === model)?.id ?? models[0]?.id ?? null
 }
 
 export function firstAllowedProvider(access: UserLlmAccess[]): LlmProvider | null {

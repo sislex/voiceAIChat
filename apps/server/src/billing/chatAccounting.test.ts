@@ -90,7 +90,8 @@ async function fixture(dailyLimit?: number, backgroundStop = false) {
   runner.delete('/v1/run/:id', async () => { deletes++; return { stopped: true } })
   const runnerUrl = await runner.listen({ host: '127.0.0.1', port: 0 }); cleanup.push(async () => runner.close())
   const client = new RemoteLlmClient({ kind: 'codex', baseUrl: runnerUrl })
-  const options = { store: outbox, sessions, environmentId: 'test', finishStoppedChatInBackground: backgroundStop, resolveRunner: async () => client,
+  const admissionLog = vi.fn()
+  const options = { logAdmissionFailure: admissionLog, store: outbox, sessions, environmentId: 'test', finishStoppedChatInBackground: backgroundStop, resolveRunner: async () => client,
     billing: { url: billingUrl, fetchImpl: (async (url, init) => {
       const headers = new Headers(init?.headers); headers.set('authorization', componentCredential)
       if (headers.has('x-sislexa-delegated-billing')) delegatedHeaders.push(headers)
@@ -116,7 +117,7 @@ async function fixture(dailyLimit?: number, backgroundStop = false) {
   cleanup.push(() => accounting.shutdown())
   cleanup.push(() => { runGate?.release(); startGate?.release(); settlementGate?.release() })
   return { runnerUrl, runnerServer: runner.server, closeRunner: () => runner.close(), billingUrl, authority, delegation, delegatedHeaders, revokeAfterStart: () => { revokeAfterStart = true }, revokeAfterReserve: () => { revokeAfterReserve = true },
-    foreignAccount: () => { foreignAccount = true }, ledger, outbox, sessions, session, client, options, accounting, receipts,
+    admissionLog, foreignAccount: () => { foreignAccount = true }, ledger, outbox, sessions, session, client, options, accounting, receipts,
     holdRunner: () => { runGate = gate(); return runGate }, holdStart: () => { startGate = gate(); return startGate },
     holdSettlement: () => { settlementGate = gate(); return settlementGate }, failRun: () => { runFailure = true },
     missingUsage: () => { finalUsage = false }, deletes: () => deletes, disconnected: () => disconnected,
@@ -130,24 +131,42 @@ const execute = (f: Awaited<ReturnType<typeof fixture>>, session = f.session): P
     f.accounting.wrap(f.client, { login: 'login', session, originModuleId: 'chat', application }).send(request, handlers)
   })
 
+it('logs admission reason codes without prompts, credentials or arbitrary errors', async () => {
+  const f = await fixture()
+  const ready = vi.spyOn(f.client, 'accountingReady').mockResolvedValue(false)
+  expect((await execute(f)).error).toContain('Не удалось подтвердить')
+  expect(f.admissionLog).toHaveBeenLastCalledWith({ reason: 'accounting_runner_required', status: 503 })
+  ready.mockRejectedValueOnce(Error('Bearer SECRET PRIVATE_PROMPT https://private.example'))
+  await execute(f)
+  expect(f.admissionLog).toHaveBeenLastCalledWith({ reason: 'accounting_unavailable', status: 503 })
+  ready.mockRestore()
+  f.revoke()
+  await execute(f)
+  expect(f.admissionLog).toHaveBeenLastCalledWith({ reason: 'user_session_required', status: 401 })
+  expect(JSON.stringify(f.admissionLog.mock.calls)).not.toMatch(/SECRET|PRIVATE_PROMPT|Bearer|private.example/)
+})
+
 it('admits a real HTTP model request with stable identity and settles once after a lost response', async () => {
   const f = await fixture(); f.loseSettlement()
   expect(await execute(f)).toEqual({ text: 'done' })
   expect(f.runs()).toBe(1)
   expect(f.lastRequest()).toMatchObject({ userId: 'login', application,
     accounting: { userId: 'subject', tenantId: 'tenant', originModuleId: 'chat', application } })
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 600, active: 0 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 800, active: 0 })
   expect(f.outbox.pending()).toHaveLength(1)
   expect(f.outbox.pending()[0]?.application).toEqual(application)
   f.revoke()
-  const recovered = new ChatAccounting(f.options)
+  const settled: string[] = []
+  const recovered = new ChatAccounting({ ...f.options, onUserSettled: userId => settled.push(userId) })
   await recovered.reconcileAll()
   expect(f.outbox.pending()).toHaveLength(0)
+  // A held public chat queue of this subject may continue now.
+  expect(settled).toEqual(['subject'])
   expect(f.outbox.get(f.lastRequest()!.runId!)?.application).toEqual(application)
-  expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(600)
+  expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(800)
   expect(f.ledger.usageReport({ userId: 'subject', tenantId: 'tenant', environmentId: 'test' },
     Date.now() - 60_000, Date.now() + 60_000)).toMatchObject({
-    applications: [{ applicationId: 'delegated-app', events: 1, actualMicroUsd: 600 }]
+    applications: [{ applicationId: 'delegated-app', events: 1, actualMicroUsd: 800 }]
   })
 })
 
@@ -187,21 +206,67 @@ it('reconciles a lost start response without execution and fences a possibly dis
   expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 2, active: 0, spentMicroUsd: 0 })
 })
 
-it('retains a concurrency hold when terminal usage cannot be priced or proved', async () => {
-  const f = await fixture(), id = 'unknown-result'
-  const input = { operationId: id, maxMicroUsd: 0, executionBound: 'unbounded' as const, expiresAt: Date.now()+60_000 }
+it('accepts a receipt bound to any runner credential of Core and rejects one without an owner', async () => {
+  for (const [owner, accepted] of [['master', true], ['chat-production', true], ['', false]] as const) {
+    const f = await fixture(), id = 'receipt-owner-' + (owner || 'none')
+    const input = { operationId: id, maxMicroUsd: 0, executionBound: 'unbounded' as const, expiresAt: Date.now()+60_000 }
+    const principal = { userId: 'subject', tenantId: 'tenant', environmentId: 'test', actorClientId: 'core', originModuleId: 'chat' }
+    const reservation = f.ledger.reserve(principal, input)
+    f.ledger.transition(principal, reservation.id, 'start')
+    f.outbox.save({ id, login: 'login', session: f.session, originModuleId: 'chat', input,
+      target: f.client.accountingTarget, model: 'unknown-model', reservation, state: 'dispatching' })
+    f.receipts.set(id, { version: 1, runId: id, kind: 'codex', state: 'finished', finalUsage: false,
+      context: { operationId: id, reservationId: reservation.id, userId: 'subject', tenantId: 'tenant', environmentId: 'test', originModuleId: owner },
+      createdAt: 1, updatedAt: 2 })
+    if (accepted) {
+      await f.accounting.reconcile(id)
+      expect(f.ledger.reservation(principal, reservation.id)).toMatchObject({ state: 'settled', actualMicroUsd: 0 })
+    } else {
+      await expect(f.accounting.reconcile(id)).rejects.toThrow('execution_receipt_mismatch')
+      expect(f.ledger.reservation(principal, reservation.id).state).toBe('running')
+    }
+  }
+})
+
+it('closes records dispatched before settlement started without a charge', async () => {
+  const f = await fixture(), id = 'dispatched-before-settlement'
+  const input = { operationId: id, maxMicroUsd: 0, executionBound: 'unbounded' as const, expiresAt: f.outbox.settleSince - 1 + 60_000 }
   const principal = { userId: 'subject', tenantId: 'tenant', environmentId: 'test', actorClientId: 'core', originModuleId: 'chat' }
-  const reservation = f.ledger.reserve(principal, input)
+  const reservation = f.ledger.reserve(principal, { ...input, expiresAt: Date.now()+60_000 })
   f.ledger.transition(principal, reservation.id, 'start')
-  f.outbox.save({ id, login: 'login', session: f.session, originModuleId: 'chat', input,
-    target: f.client.accountingTarget, model: 'unknown-model', reservation, state: 'dispatching' })
-  f.receipts.set(id, { version: 1, runId: id, kind: 'codex', state: 'finished', finalUsage: false,
-    context: { operationId: id, reservationId: reservation.id, userId: 'subject', tenantId: 'tenant', environmentId: 'test', originModuleId: 'core' },
-    createdAt: 1, updatedAt: 2 })
+  f.outbox.save({ id, login: 'login', session: f.session, originModuleId: 'chat', input: { ...input, expiresAt: reservation.expiresAt },
+    createdAt: f.outbox.settleSince - 1, target: f.client.accountingTarget, model: 'gpt-5.6-sol', reservation, state: 'dispatching' })
+  // No receipt exists for the record: it must not be consulted at all.
   await f.accounting.reconcile(id)
-  expect(f.ledger.reservation(principal, reservation.id).state).toBe('uncertain')
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 1, spentMicroUsd: 0 })
-  expect(f.outbox.pending()).toHaveLength(1)
+  expect(f.ledger.reservation(principal, reservation.id)).toMatchObject({ state: 'settled', actualMicroUsd: 0 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 0 })
+  expect(f.outbox.pending()).toHaveLength(0)
+})
+
+it('closes a finished run without final usage free and retains the hold of an uncertain one', async () => {
+  for (const state of ['finished', 'uncertain'] as const) {
+    const f = await fixture(), id = 'unknown-result-' + state
+    const input = { operationId: id, maxMicroUsd: 0, executionBound: 'unbounded' as const, expiresAt: Date.now()+60_000 }
+    const principal = { userId: 'subject', tenantId: 'tenant', environmentId: 'test', actorClientId: 'core', originModuleId: 'chat' }
+    const reservation = f.ledger.reserve(principal, input)
+    f.ledger.transition(principal, reservation.id, 'start')
+    f.outbox.save({ id, login: 'login', session: f.session, originModuleId: 'chat', input,
+      target: f.client.accountingTarget, model: 'unknown-model', reservation, state: 'dispatching' })
+    f.receipts.set(id, { version: 1, runId: id, kind: 'codex', state, finalUsage: false,
+      context: { operationId: id, reservationId: reservation.id, userId: 'subject', tenantId: 'tenant', environmentId: 'test', originModuleId: 'core' },
+      createdAt: 1, updatedAt: 2 })
+    await f.accounting.reconcile(id)
+    if (state === 'finished') {
+      // A rejected model or a failed turn: the process ended by itself and nothing can ever price it.
+      expect(f.ledger.reservation(principal, reservation.id)).toMatchObject({ state: 'settled', actualMicroUsd: 0 })
+      expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 0 })
+      expect(f.outbox.pending()).toHaveLength(0)
+    } else {
+      expect(f.ledger.reservation(principal, reservation.id).state).toBe('uncertain')
+      expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 1, spentMicroUsd: 0 })
+      expect(f.outbox.pending()).toHaveLength(1)
+    }
+  }
 })
 
 const executeDelegated = (f: Awaited<ReturnType<typeof fixture>>): Promise<{ text?: string; error?: string }> =>
@@ -225,7 +290,7 @@ it('executes a token-only paid turn through published Billing with attribution a
   const job = f.outbox.get(f.lastRequest()!.runId!)!
   expect(job.session).toEqual({ userId: 'subject', tenantId: 'tenant', delegationId: 'grant' })
   expect(JSON.stringify(job)).not.toContain(delegatedCredential.slice(7))
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 600, active: 0 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ requests: 1, spentMicroUsd: 800, active: 0 })
 })
 
 it.each(['revoke', 'revokeAfterReserve', 'revokeAfterStart', 'foreignAccount'] as const)('denies delegated execution on %s', async action => {
@@ -249,7 +314,7 @@ it('settles delegated usage after revocation and denies replay when the in-memor
   expect(f.runs()).toBe(1)
   expect(f.ledger.usageReport({ userId: 'subject', tenantId: 'tenant', environmentId: 'test' },
     Date.now()-60_000, Date.now()+60_000)).toMatchObject({
-    applications: [{ applicationId: application.originApplicationId, events: 1, actualMicroUsd: 600 }]
+    applications: [{ applicationId: application.originApplicationId, events: 1, actualMicroUsd: 800 }]
   })
 })
 
@@ -266,7 +331,7 @@ it('lets the admitted response cross the daily threshold and blocks the next run
   const account = await fetch(f.billingUrl + '/api/billing/account', { headers: { authorization: userCredential } })
   expect(account.status).toBe(200)
   expect(await account.json()).toMatchObject({ dailyUser: { limitMicroUsd: 5_000_000,
-    spentMicroUsd: 5_000_100, remainingMicroUsd: 0, active: 0, timeZone: 'Europe/Minsk' } })
+    spentMicroUsd: 5_000_300, remainingMicroUsd: 0, active: 0, timeZone: 'Europe/Minsk' } })
   expect((await execute(f)).error).toContain('Дневной лимит')
   expect(f.runs()).toBe(1)
   expect(f.outbox.pending()).toHaveLength(0)
@@ -297,7 +362,7 @@ it('stops public output without cancelling its HTTP executor, keeps admission cl
   expect(f.runs()).toBe(1)
   expect(f.deletes()).toBe(0); expect(f.disconnected()).toBe(false)
   held.release()
-  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 }))
+  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 }))
   next.onDone('Duplicate'); next.onError('Duplicate')
   await f.accounting.reconcileAll()
   expect(run.handlers.onDelta.mock.calls).toEqual([['Visible partial']])
@@ -306,7 +371,7 @@ it('stops public output without cancelling its HTTP executor, keeps admission cl
   expect(f.accounting.hasPendingUser('subject')).toBe(false)
   expect(await execute(f)).toEqual({ text: 'done' })
   expect(f.runs()).toBe(2)
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 1200 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 1600 })
 })
 
 it('cancels before dispatch with an authoritative no-spawn zero settlement', async () => {
@@ -349,20 +414,17 @@ it('closes the runner with a connected socket that has not sent HTTP headers', a
   }
 })
 
-it('retains the stable user hold when a stopped executor finishes without authoritative usage', async () => {
+it('releases the stable user hold free when a stopped executor finishes without final usage', async () => {
   const f = await fixture(5_000_000, true), held = f.holdRunner(), run = publicTurn(f)
   f.missingUsage()
   await vi.waitFor(() => expect(f.runs()).toBe(1))
   run.handle.cancel(); held.release()
   await vi.waitFor(() => expect(f.receipts.get(f.lastRequest()!.runId!)?.state).toBe('finished'))
-  await vi.waitFor(() => expect(f.ledger.reservation({ userId: 'subject', tenantId: 'tenant', environmentId: 'test', actorClientId: 'core', originModuleId: 'chat' },
-    f.outbox.pending()[0]!.reservation!.id).state).toBe('uncertain'))
-  expect((await execute(f)).error).toContain('учёта его стоимости')
+  await vi.waitFor(() => expect(f.outbox.pending()).toHaveLength(0))
+  expect(f.accounting.hasPendingUser('subject')).toBe(false)
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 0 })
   await f.accounting.shutdown()
-  expect(f.accounting.hasPendingUser('subject')).toBe(true)
   expect(f.runs()).toBe(1)
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 1, spentMicroUsd: 0 })
-  expect(f.outbox.pending()).toHaveLength(1)
 })
 
 it('waits for a stopped background executor and reconciliation before shutdown can close the outbox', async () => {
@@ -377,13 +439,13 @@ it('waits for a stopped background executor and reconciliation before shutdown c
   held.release(); await shutdown
   expect(closed).toBe(true)
   expect(f.outbox.pending()).toHaveLength(0)
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 })
   expect(f.deletes()).toBe(0)
 })
 
 it('suppresses a terminal callback when Stop arrives while its settlement response is pending', async () => {
   const f = await fixture(5_000_000, true), held = f.holdSettlement(), run = publicTurn(f)
-  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(600))
+  await vi.waitFor(() => expect(f.ledger.balance('test', 'tenant').spentMicroUsd).toBe(800))
   expect(f.outbox.pending()[0]?.state).toBe('settling')
   run.handle.cancel(); run.handle.cancel()
   run.forwarded().onDone('Duplicate terminal')
@@ -391,7 +453,7 @@ it('suppresses a terminal callback when Stop arrives while its settlement respon
   expect(run.handlers.onDone).not.toHaveBeenCalled()
   expect(run.handlers.onError).not.toHaveBeenCalled()
   expect(f.deletes()).toBe(0)
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 })
   expect(f.outbox.pending()).toHaveLength(0)
 })
 
@@ -405,6 +467,6 @@ it('reconciles authoritative usage when a stopped executor terminates with an er
   expect(terminalError).toHaveBeenCalledTimes(1)
   expect(run.handlers.onDone).not.toHaveBeenCalled()
   expect(run.handlers.onError).not.toHaveBeenCalled()
-  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 600 })
+  expect(f.ledger.balance('test', 'tenant')).toMatchObject({ active: 0, spentMicroUsd: 800 })
   expect(f.outbox.pending()).toHaveLength(0)
 })

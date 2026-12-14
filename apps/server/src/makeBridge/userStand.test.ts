@@ -16,7 +16,7 @@ afterEach(() => { if (home) rmSync(home, { recursive: true, force: true }) })
 
 function stands(access: Array<{ agentId: string; name: string; access: 'owner' | 'full' | 'read' }> = [{ agentId: 'm1', name: 'Mac', access: 'owner' }], extra: { gate?: (input: { command: string }) => Promise<{ allowed: boolean }>; releaseAccess?: (user: string, stand: string) => Promise<void>; previewAccess?: (user: string, stand: string) => Promise<{ url: string }> } = {}) {
   home = mkdtempSync(path.join(tmpdir(), 'us-'))
-  const folder = path.join(home, 'stand')
+  const folder = path.join(home, "stand with 'quotes'")
   mkdirSync(folder, { recursive: true })
   const machines = {
     isOnline: () => true,
@@ -74,6 +74,15 @@ describe('UserStands', () => {
     await expect(s.userStand('alice', { op: 'start', machineId: 'm1', folder, command: 'npm start', port: 4200 })).rejects.toThrow('machine_forbidden')
     await expect(s.userStand('alice', { op: 'files', machineId: 'm2', folder, action: 'list', dir: '.' })).rejects.toThrow('machine_forbidden')
   }, 20_000)
+
+  it('keeps the stand URL host for the lease root and refuses a host for another port', async () => {
+    const { stands: s } = stands(undefined, { previewAccess: async () => ({ url: 'http://core.example:24001/' }) })
+    await s.userStand('alice', { op: 'preview', machineId: 'm1', port: 29080, host: 'localhost:29080' })
+    expect(await s.target('alice', userStandId('m1', 29080))).toMatchObject({ machineId: 'm1', gatewayPort: 29080, host: 'localhost:29080' })
+    await s.userStand('alice', { op: 'preview', machineId: 'm1', port: 29080, host: 'localhost:3000' })
+    expect(await s.target('alice', userStandId('m1', 29080))).not.toHaveProperty('host')
+    await expect(s.userStand('alice', { op: 'preview', machineId: 'm1', port: 29080, host: 'evil.example:29080' } as never)).rejects.toThrow('invalid_user_stand')
+  })
 
   it('registers validated proxy routes on a local preview lease and clears them on release', async () => {
     const released: string[] = []

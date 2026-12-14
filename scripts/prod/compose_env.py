@@ -11,6 +11,12 @@ from typing import Dict
 from urllib.parse import urlsplit
 
 
+def is_compose_secret(key: str) -> bool:
+    """Runtime credentials belong to Compose's .env, never the deploy process."""
+    return key.startswith('VC_') and bool(
+        {'TOKEN', 'KEY', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'CREDENTIALS'} & set(key.split('_')))
+
+
 def application_settings(values: Dict[str, str]) -> Dict[str, str]:
     """Derive local services; an external application never activates a container."""
     voice = values.get('VC_VOICE', 'on')
@@ -75,6 +81,17 @@ def application_settings(values: Dict[str, str]) -> Dict[str, str]:
     return result
 
 
+def shadowed_secrets(values: Dict[str, str]) -> set:
+    """Inherited credentials that the checkout env file redefines.
+
+    The checkout file is the rotated source of truth for these keys, so a stale
+    copy exported by the deploy runner must not override it. Credentials that
+    exist only in the runner environment (for example a provisioned storage
+    token) still reach Compose.
+    """
+    return {key for key in os.environ if is_compose_secret(key) and key in values}
+
+
 def read_env(path: Path) -> Dict[str, str]:
     if not path.exists():
         return {}
@@ -115,6 +132,8 @@ def chain(path: Path) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    secret_keys = commands.add_parser("secret-keys")
+    secret_keys.add_argument("--file", type=Path, default=Path(".env"))
     get = commands.add_parser("get")
     get.add_argument("key")
     get.add_argument("--file", type=Path, default=Path(".env"))
@@ -124,18 +143,30 @@ def main() -> int:
     generate.add_argument('--file', type=Path, default=Path('.env'))
     run = commands.add_parser('run')
     run.add_argument('--file', type=Path, default=Path('.env'))
+    run.add_argument('--deployment', action='store_true', help='Read runtime credentials only from Compose env files')
     run.add_argument('args', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     try:
-        if args.command in ('applications', 'run'):
+        if args.command == 'secret-keys':
+            # Names only: shell callers unset these in a subshell before fenced Docker.
+            for key in shadowed_secrets(read_env(args.file)):
+                print(key)
+        elif args.command in ('applications', 'run'):
+            clean_secrets = args.command == 'run' and args.deployment
             values = read_env(args.file)
-            values.update({k: v for k, v in os.environ.items() if k == 'COMPOSE_PROFILES' or k.startswith('VC_')})
+            shadowed = shadowed_secrets(values) if clean_secrets else set()
+            inherited = {k: v for k, v in os.environ.items() if k not in shadowed}
+            values.update({k: v for k, v in inherited.items() if k == 'COMPOSE_PROFILES' or k.startswith('VC_')})
             settings = application_settings(values)
             if args.command == 'run':
-                environment = dict(os.environ)
-                environment.update(values)
+                # Let Compose parse deployment credentials, including quoting/interpolation.
+                environment = {k: v for k, v in values.items() if k not in shadowed}
+                # Preserve the release wrapper's image-pin chain and Docker connection.
+                environment.update(inherited)
                 environment.update(settings)
                 arguments = args.args[1:] if args.args[:1] == ['--'] else args.args
+                if args.file != Path('.env'):
+                    arguments = ['--env-file', str(args.file), *arguments]
                 return subprocess.run(['docker', 'compose', *arguments], env=environment).returncode
             for key, value in settings.items():
                 print(f'{key}={value}')

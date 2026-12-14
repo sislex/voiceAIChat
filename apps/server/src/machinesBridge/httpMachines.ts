@@ -39,6 +39,7 @@ export class HttpMachines implements MachinesService {
   private machines = new Map<string, MachineState>()
   private ptys = new Map<string, PtyState>()
   private readonly ptyEmits = new Map<string, (e: PtyEvent) => void>()
+  private readonly windowListeners = new Listeners<[string, import('../agents/browserWindowProtocol.js').AgentWindowStatus]>()
   private readonly changeListeners = new Listeners<[]>()
   private readonly readyListeners = new Listeners<[string]>()
   private readonly commandListeners = new Listeners<[MachineCommandReport]>()
@@ -109,6 +110,7 @@ export class HttpMachines implements MachinesService {
         break
       }
       case 'frame': this.opts.publish(event.message, event.userId); break
+      case 'browserWindow': this.windowListeners.emit(event.agentId, event.status); break
       case 'agentReady': this.readyListeners.emit(event.agentId); break
       case 'command': this.commandListeners.emit(event.report); break
       case 'tunnelAuthorize': {
@@ -181,6 +183,10 @@ export class HttpMachines implements MachinesService {
   onAgentReady(cb: (agentId: string) => Promise<void>): () => void { return this.readyListeners.add(cb) }
   onCommand(cb: (rec: MachineCommandReport) => Promise<void>): () => void { return this.commandListeners.add(cb) }
 
+  onBrowserWindowStatus(cb: (id: string, status: import('../agents/browserWindowProtocol.js').AgentWindowStatus) => void) { return this.windowListeners.add(cb) }
+  ensureBrowserWindow(agentId: string, release: import('../agents/browserWindowProtocol.js').WindowRunnerRelease) {
+    return this.rpc<import('../agents/browserWindowProtocol.js').AgentWindowStatus>('ensureBrowserWindow', [agentId, release], 11 * 60_000)
+  }
   // --- команды и файлы ---
   private get stream() { return { baseUrl: this.opts.machinesUrl, token: this.opts.token, path: MACHINES_INTERNAL_EXEC_STREAM_PATH } }
   exec(agentId: string, command: string, timeoutMs: number, signal?: AbortSignal, meta?: Parameters<MachinesService['exec']>[4]) {
@@ -191,6 +197,7 @@ export class HttpMachines implements MachinesService {
   }
   cancelAll(agentId: string): void { this.fire('cancelAll', agentId) }
   gitAccess(agentId: string, request: Parameters<MachinesService['gitAccess']>[1]) { return this.slow<Awaited<ReturnType<MachinesService['gitAccess']>>>('gitAccess', agentId, request) }
+  gitRun(agentId: string, request: import('@voicechat/shared').GitRunRequest) { return this.slow<import('@voicechat/shared').GitRunResult>('gitRun', agentId, request) }
   devProcess<M extends import('@voicechat/shared').DevProcessMethod>(agentId: string, method: M, request: import('@voicechat/shared').DevProcessRpc[M]['request']) { return this.slow<import('@voicechat/shared').DevProcessRpc[M]['result']>('devProcess', agentId, method, request) }
   fsList(agentId: string, path: string) { return this.slow<Awaited<ReturnType<MachinesService['fsList']>>>('fsList', agentId, path) }
   fsRead(agentId: string, path: string, mode?: 'prefix') { return this.slow<Awaited<ReturnType<MachinesService['fsRead']>>>('fsRead', agentId, path, ...(mode ? [mode] : [])) }

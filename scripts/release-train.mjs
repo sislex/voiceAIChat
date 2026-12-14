@@ -105,7 +105,26 @@ export function coreChanges(repository = root, run = command) {
   return { range: 'origin/main..origin/dev', main, dev, count: commits.length, commits }
 }
 
-export async function planReleaseTrain({ repository = root, worktreeRoot = join(homedir(), 'sislexa-worktrees'), env = process.env, run = command, fetcher = fetch, fromDev = false } = {}) {
+// Resolve without creating directories: plan remains read-only.
+export function sislexaPaths({ env = process.env, home = homedir(), resume, warn = console.warn } = {}) {
+  const root = resolve(env.SISLEXA_HOME?.trim() || join(home, '.sislexa'))
+  const legacy = []
+  const choose = (preferred, previous, journal) => {
+    const probe = journal ? path => join(path, `${journal}.json`) : path => path
+    if (!existsSync(probe(preferred)) && existsSync(probe(previous))) {
+      legacy.push(`${previous} (new location: ${preferred})`)
+      return previous
+    }
+    return preferred
+  }
+  const worktreeRoot = choose(join(root, 'worktrees'), join(home, 'sislexa-worktrees'))
+  const journalDirectory = choose(join(root, 'state/release-train'), join(home, '.local/state/sislexa/release-train'), resume)
+  if (legacy.length) warn(`Release train: using legacy paths: ${legacy.join('; ')}. Move them under SISLEXA_HOME when no train is running.`)
+  return { root, worktreeRoot, journalDirectory, envDirectory: join(root, 'env'), configDirectory: join(root, 'config') }
+}
+
+export async function planReleaseTrain({ repository = root, worktreeRoot, env = process.env, run = command, fetcher = fetch, fromDev = false } = {}) {
+  worktreeRoot ??= sislexaPaths({ env }).worktreeRoot
   const token = env.GH_TOKEN?.trim() || env.GITHUB_TOKEN?.trim()
   const prerequisites = {
     token: { ok: Boolean(token), detail: token ? 'GitHub token present' : 'GH_TOKEN or GITHUB_TOKEN required' },
@@ -192,7 +211,7 @@ export async function main(args = process.argv.slice(2)) {
     const { runCli } = await import('./release-train-run.mjs')
     return runCli(args.slice(1))
   }
-  if (args[0] !== 'plan' || args.slice(1).some(arg => !['--json', '--from-dev'].includes(arg))) throw Error('Usage: node scripts/release-train.mjs plan [--json] [--from-dev] | run [--apps a,b] [--deploy] [--from-dev] | run --resume <id>')
+  if (args[0] !== 'plan' || args.slice(1).some(arg => !['--json', '--from-dev'].includes(arg))) throw Error('Usage: node scripts/release-train.mjs plan [--json] [--from-dev] | run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]] | run --resume <id>')
   const plan = await planReleaseTrain({ fromDev: args.includes('--from-dev') })
   console.log(args.includes('--json') ? JSON.stringify(plan, null, 2) : formatPlan(plan))
   if (!plan.ready) process.exitCode = 1

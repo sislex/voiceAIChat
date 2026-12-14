@@ -1,12 +1,104 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-14
+checked: e09a42ea3
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Deployment application release metadata
+
+`DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields
+`version`, `commit` and `releasedAt`. Missing metadata is omitted. Existing
+application IDs, selectors, serialization and delegation contracts are unchanged.
+Shared performs no filesystem lookup; the server supplies pinned owner metadata.
+See [manifest sources](deploy.md#application-manifest-release-metadata).
+
+## Queue control contracts
+
+`protocol.ts` defines `QueueControlRequest` with read/auto/wait/approve actions
+and `QueueControlState` with autoSend, waiting and optional approvalId.
+The registered client frame is `claude.queue.control`; `claude.queue` carries
+optional control state, and `QueuePauseReason` includes `user-input`.
+`TurnMeta.userInput.answeredBy` records the admitted answer resolving a form.
+`ensurePlanConfirmation` and `ensureUserInputForm` in `questions.ts` normalize
+explicit terminal prose requests into questions blocks while preserving existing
+forms and ignoring fenced code. See [queue persistence](data-auth.md#queue-control-persistence).
+
+## Speech proxy contract
+
+`protocol.ts` exports `SPEECH_RUNNER_API_PREFIX`, `SpeechProxyKind` (`stt|tts`),
+`SpeechProxyCapabilities` and `SPEECH_PROXY_LIMITS` (8 connections, 120 requests
+per minute, 16 MiB body/frame limit). These describe Core's proxy; Voice still
+owns the runner schemas. See [speech transport](protocol.md#speech-runner-api).
+
+## Speech error metadata
+
+`protocol.ts` adds optional `code` and `retryable` to `CapabilityStatus` and
+`stt.error` / `tts.error`; `ipc.ts` adds the same fields to speech error events.
+Existing message text remains required. These additive fields do not change
+message discriminants or their registries. See [voice configuration](protocol.md#voice-module-configuration).
+
+`componentConfig.ts` validates absolute private paths using POSIX, Windows drive
+and UNC syntax. It rejects relative paths, control characters and paths longer
+than 4096 characters; host filesystem/ACL validation belongs to Component Runtime.
+
+## Make Desktop release contract
+
+`makeDesktop.ts` exports the six supported platform identifiers, their
+`MakeDesktopPlatform` union, `MakeDesktopRelease` metadata and
+`MAKE_DESKTOP_API`. `index.ts` re-exports them; `protocol.ts` supplies
+the latest, download and update REST helpers. This is a pure transport contract;
+GitHub access and release caching belong to Core's route adapter.
+See [the wire API](protocol.md#make-desktop-distribution).
+
+## GitHub and Agent compatibility contracts
+
+`github.ts`, exported by `index.ts`, declares access metadata and write-only
+token input, Make defaults, repository/Pages results, error codes, the internal
+`GithubMakeCore` port, and `git.run` wire envelopes. `agentProtocol.ts` adds
+these envelopes to the owner-protocol compatibility unions; `protocol.ts`
+defines the three personal REST paths.
+The default Make template is `html`. Agent 0.28.0 / contracts 1.7 replies with
+`git.result`; Core also accepts legacy `git.run.result` and `git.run.error`.
+The current result carries `exitCode` (nullable on failure), stdout/stderr and
+optional `agent_git_missing`, `cwd_forbidden` or `timeout`.
+See [GitHub transport](protocol.md#github-access).
+
+The Windows installer helper selects `REST.agentInstallWindowsCmd`;
+`windowsInstallCommand` launches `cmd /d /c`, downloads the CMD script with
+`curl.exe` and invokes it from LOCALAPPDATA. The PS1 REST constant remains for
+compatibility. The barrel explicitly exports Core's REST `BrowserWindowStatus`
+to disambiguate the same type name in Agent contracts 1.7.
+
+## Browser window preparation types
+
+`browserWindow.ts`, exported by `index.ts`, defines `BrowserWindowPreparing`, `BrowserWindowStatus`, `BrowserWindowStatusResponse` and `BrowserWindowStatusFrame`. Preparing phases are download/dependencies/browser/starting; terminal states are ready/error. The GET response additionally permits idle. `protocol.ts` owns `REST.browserWindowStatus` and the server-frame registration. See [the transport contract](protocol.md#browser-window-preparation).
+
+## Public model API prefix
+
+`llm.ts` adds optional `LlmRequest.systemPrompt` and
+`LlmRunnerHealth.capabilities.systemPrompt`. The HTTP boundary validates the
+instruction string at 100,000 UTF-16 code units; the frame union stays unchanged.
+`types.ts` adds optional `TurnMeta.stopped` and `costPending` to distinguish
+a user Stop from final settled usage. See [model transport](protocol.md#model-runner-api).
+
+`protocol.ts` exports `MODEL_RUNNER_API_PREFIX` for Core's user-authenticated
+runner subset. The existing `llm.ts` declares Core's runner wire types and parser;
+the new prefix does not alter their frame shapes. See
+[public transport](protocol.md#model-runner-api).
+
+Current context contracts include `ConversationAssistantMode`,
+`requiredContextItems`, configurable snapshot items and the `required` lock
+reason. `contextGating.ts` applies Required inheritance before tool exclusions;
+Chat mode omits workspace context. A file-only grant can reuse `historyMcpUrl`
+to list, read and create conversation files and generate images. `LlmClient.supportsInputImages` is optional,
+and `LlmRunnerHealth.capabilities.inputImages` lists the provider kinds accepting
+visual attachments in text-only requests. See [model runner API](protocol.md#model-runner-api).
+Message branch operations use
+`REST.messageBranch`; branch metadata accompanies projected messages.
 
 `packages/shared` defines Core contracts and pure logic consumed by the server and clients. It declares explicit owner-contract dependencies in `package.json` and exports TypeScript through `src/index.ts`. Its own logic does not access DOM, network, filesystem or processes. Changes to Core public behavior start here and are implemented on both sides of the transport; extracted protocols remain owned by their published packages.
 
@@ -26,6 +118,13 @@ with `{ name, storageQuotaBytes }` and an `AdminUserInfo` result.
 See [the admin API](protocol.md#admin-storage-quota-contract).
 
 ## fileStorage contract
+
+The IPC result of `conversations:getStorage` is
+`ChatStorageView | ConversationFileStorageView | null`. The Storage variant in
+`projects.ts` has `backend: 'storage'`, `conversationId`, `spaceId`, `space`,
+`prefix` and `entries`. Optional `legacySpaces` keeps each original space
+with its own entries. A tool space has kind `chat` and ref `tool:<applicationId>`.
+Use the returned paths for reads, including historical message links.
 
 `ChatUploadMetadata`, `ChatUploadJsonRequest`, `CHAT_UPLOAD_METADATA_HEADERS`
 and `MAX_CHAT_UPLOAD_BYTES` extend `src/fileStorage.ts` for chat upload request
@@ -63,12 +162,17 @@ change the owner, kind or conversation ref. Files and shares remain attached
 to the same space. See [Core storage routes](server-internals.md#core-file-storage)
 and [the coordinator](architecture.md#file-storage-service).
 
+The optional `MessageAttachment.origin` distinguishes attached and generated
+files. `GeneratedChatAttachment` requires both a generated origin and a Storage
+reference. `StorageEntry.labels` is an optional string array.
+
 `MessageAttachment` and `UploadInfo` have an optional `storage: StorageFileRef`
 (`spaceId`, `path`). For such an attachment the machine `path` is display-only
 and `agentId` is absent. Core installs the authenticated `STORAGE_REST` routes
 through `apps/server/src/fileStorage/routes.ts`; the service is enabled with
 `VC_FILE_STORAGE_MODE=embedded` (default `off`). `Settings.chatFilesBackend`
-accepts `machine | storage`, defaults to `machine`, and is validated by
+accepts `machine | storage`, defaults to `storage` (only a stored `machine`
+keeps files on a machine), and is validated by
 `sanitizeSettingsPatch`, REST and settings persistence. See
 [server internals](server-internals.md) for the runtime and chat integration.
 The node/client/coordinator implementation is in `packages/file-storage`;
@@ -368,7 +472,13 @@ selected/required/invalid у описания элемента и узла a11y.
 
 `Settings` описывает пользовательские настройки голоса, микрофона, Whisper, TTS, hands-free/VAD, поведения интерфейса и TTL временных managed-генераций. `generatedFilesTtlDays` задаётся целым числом 1–3650, а `DEFAULT_SETTINGS` устанавливает 30 дней; сервер валидирует и сохраняет значение на пользователя, UI использует тот же общий контракт.
 
-Роль пользователя ограничивает доступные LLM. `isModelAllowed` проверяет выбор, `clampModelForRole` приводит сохранённую или запрошенную модель к разрешённой. Проверять нужно и UI, и сервер: скрытая кнопка не является границей безопасности.
+Model access uses the personal deny-list in `llmAccess.ts`, not the user's role.
+`allowedModels` filters the shared catalog; `clampModel` accepts only an allowed
+catalog entry and replaces a stale saved selection with the first allowed model,
+or returns null when none remain. `CODEX_MODELS` starts with `gpt-6.2-sol` and
+excludes `gpt-5.5`; `gpt-6.3-astra` is second. See [the catalog and fallback rules](llm.md#модель-вызывается-как-cli-а-не-по-api).
+`contextUsage.ts` assigns 500,000 tokens to GPT-6.2 Sol, GPT-6.1 Terra and
+GPT-6.1 Sol, and 272,000 to the other GPT-6/GPT-5.6 models.
 
 ## REST и WebSocket
 
@@ -419,7 +529,7 @@ Opus и fable сверены с `total_cost_usd`, который CLI назва�
 один `cache_creation_input_tokens` без разбивки `ephemeral_5m`/`ephemeral_1h`, —
 а пятиминутный тариф с фактом не сходится. Строки sonnet и haiku остаются непроверенными по фактической цене CLI. Для
 OpenAI/Codex `pricing.ts` теперь содержит отдельные официальные записи по точному
-modelId (`gpt-6-astra`, модели `gpt-5.6` и прежние каталоговые id), а не семейный
+modelId (including GPT-6.3 Astra, GPT-6.2 Astra/Sol, GPT-6.1 Terra and legacy IDs), а не семейный
 regex: неизвестная или пустая модель остаётся unpriced. Без явных метаданных
 выбирается Standard/short context; Standard/long применяется только при
 `usage.contextTier = 'long'`, а неизвестный специальный режим не подменяется
@@ -519,3 +629,14 @@ Owner archive pin replacement alone does not refresh dependencies or peers in
 an existing lock entry. Regenerate that entry from the new archive and verify a
 clean `npm ci` before accepting a composition. Never hide a peer mismatch with
 `--legacy-peer-deps`; align the owner declaration or the selected contract.
+
+## Codex command start telemetry
+
+parseCodexActivity retains item.started for command_execution and mcp_tool_call.
+The entry kind is other, with the original raw event, a readable command summary,
+and toolUseId from item.id. Completion remains tool_use to preserve existing CI
+call accounting. Consumers can pair the raw item lifecycle by ID and timestamp;
+a completed-only legacy record does not establish a command duration. Agent
+message starts remain ignored. No token allocation is inferred from cumulative
+turn.completed usage. Consumers running pinned older Shared parsers need an
+updated dependency before starts become available.

@@ -209,10 +209,16 @@ export interface RemoteImageAttachment {
 
 /** Короткоживущий контекст файлов хода; токен снимается при любом завершении. */
 export class RemoteFileBroker {
-  private readonly entries = new Map<string, RemoteImageAttachment[]>()
-  register(token: string, attachments: RemoteImageAttachment[]): void { this.entries.set(token, attachments) }
+  private readonly entries = new Map<string, {
+    attachments: RemoteImageAttachment[]
+    scope?: { userId: string; conversationId: string }
+  }>()
+  register(token: string, attachments: RemoteImageAttachment[], scope?: { userId: string; conversationId: string }): void {
+    this.entries.set(token, { attachments, scope })
+  }
+  scope(token: string) { return this.entries.get(token)?.scope }
   unregister(token: string): void { this.entries.delete(token) }
-  get(token: string): RemoteImageAttachment[] | undefined { return this.entries.get(token) }
+  get(token: string): RemoteImageAttachment[] | undefined { return this.entries.get(token)?.attachments }
 }
 
 /**
@@ -238,7 +244,8 @@ export function registerRemoteBashMcp(
   fileContexts?: (token: string) => RemoteImageAttachment[] | undefined,
   commandGate?: CommandGate,
   historicalEvidence?: HistoricalEvidence,
-  makeFiles?: MakeFileTransfer
+  makeFiles?: MakeFileTransfer,
+  readStorageImage?: (token: string, conversationId: string, path: string) => Promise<string>
 ): void {
   // Тело читает сам транспорт, поэтому маршрут живёт в своей области видимости
   // с парсером-пустышкой: Fastify отдаёт управление, не трогая поток.
@@ -469,7 +476,7 @@ export function registerRemoteBashMcp(
             description:
               `Окно строк файла в рабочей директории (не весь файл): до ${toolLimits.readLines} строк и ${toolLimits.readChars} символов.`,
             inputSchema: {
-              path: z.string().describe('Путь относительно cwd рана или абсолютный внутри него'),
+              path: z.string().describe('Путь относительно cwd рана или абсолютный внутри него; вложение текущего хода — по его пути или имени'),
               offset: z.number().int().min(1).optional().describe('Первая строка (с 1)'),
               // Кап окна — настройка: `.max()` считается на запрос, поэтому
               // заниженный лимит модель видит сразу в схеме инструмента.
@@ -482,9 +489,19 @@ export function registerRemoteBashMcp(
             const { path, offset, limit } = args
             const machine = (args as { machine?: string }).machine
             try {
+              const window = Math.min(limit ?? DEFAULT_READ_LIMIT, toolLimits.readLines)
+              // An attachment of the current turn is addressed by the path printed in the prompt
+              // (`storage:<space>/<path>` with file storage) and lives outside any machine cwd.
+              const requested = path.trim()
+              const attachment = (req.query.files && fileContexts ? fileContexts(req.query.files) ?? [] : []).find((item) =>
+                item.uploadId === requested || item.path === requested || item.name === requested || imageName(item.path) === requested)
+              if (attachment) {
+                return {
+                  content: [{ type: 'text' as const, text: readWindow(fileText(attachment.dataBase64), offset ?? 1, window, toolLimits.readChars) }]
+                }
+              }
               const target = resolveMachine(machine)
               const result = await registry.fsRead(target.agentId, await safePath(target, path))
-              const window = Math.min(limit ?? DEFAULT_READ_LIMIT, toolLimits.readLines)
               return {
                 content: [{
                   type: 'text' as const,
@@ -512,17 +529,24 @@ export function registerRemoteBashMcp(
             const requested = args.path.trim()
             const machine = (args as { machine?: string }).machine
             try {
-              const target = resolveMachine(machine)
               const attachments = req.query.files && fileContexts ? fileContexts(req.query.files) ?? [] : []
               const attachment = attachments.find((item) =>
                 item.uploadId === requested || item.path === requested || item.name === requested || imageName(item.path) === requested
               )
               let dataBase64: string
               let resolvedPath: string
-              if (attachment) {
+              if (attachment?.dataBase64) {
                 dataBase64 = makeScoped ? checkedBytes(attachment.dataBase64) : attachment.dataBase64
                 resolvedPath = attachment.path
+              } else if (/^storage:/i.test(requested)) {
+                // Storage IDs are never machine paths, even when the grant is missing or expired.
+                if (!makeScoped || !req.query.files || !req.query.conv || !readStorageImage) {
+                  throw new Error('Вложение Storage недоступно в этом ходе')
+                }
+                resolvedPath = requested
+                dataBase64 = checkedBytes(await readStorageImage(req.query.files, req.query.conv, requested))
               } else {
+                const target = resolveMachine(machine)
                 const absolute = /^(?:[A-Za-z]:[\\/]|[\\/])/.test(requested)
                 const candidates: string[] = []
                 if (!absolute && target.cwd) candidates.push(remotePath(target.cwd, requested))

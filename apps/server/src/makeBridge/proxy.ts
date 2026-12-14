@@ -21,6 +21,8 @@ export interface MakeProxyOptions {
   /** Импорт ZIP шлёт base64 до 12 МБ; запас — на JSON-обёртку. */
   bodyLimit?: number
   timeoutMs?: number
+  /** Handles a request in Core instead of forwarding it; returns true when it replied. */
+  intercept?: (req: FastifyRequest, reply: FastifyReply) => Promise<boolean>
 }
 
 /** Общий прокси путей соседнего сервиса (Make, канбан): тот же перенос заголовков и тела. */
@@ -35,6 +37,8 @@ export interface ServiceProxyOptions {
   fetchImpl?: typeof fetch
   bodyLimit?: number
   timeoutMs?: number
+  /** Handles a request in Core instead of forwarding it; returns true when it replied. */
+  intercept?: (req: FastifyRequest, reply: FastifyReply) => Promise<boolean>
 }
 
 /** Заголовки hop-by-hop и те, что задаёт транспорт, не пересылаются ни туда, ни обратно. */
@@ -53,6 +57,7 @@ export function registerServiceProxy(app: FastifyInstance, opts: ServiceProxyOpt
   const fetchImpl = opts.fetchImpl ?? fetch
   const base = opts.baseUrl.replace(/\/+$/, '')
   const forward = async (req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
+    if (opts.intercept && await opts.intercept(req, reply)) return reply
     const headers = new Headers()
     for (const [name, value] of Object.entries(req.headers)) {
       if (SKIP_REQUEST.has(name) || value === undefined) continue

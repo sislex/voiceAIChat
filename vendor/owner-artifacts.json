@@ -3,45 +3,45 @@
   "packages": [
     {
       "name": "@sislexa/identity",
-      "version": "1.5.2",
-      "filename": "sislexa-identity-1.5.2.tgz",
-      "integrity": "sha512-gigz+0vR9sSCAMysTk9Nf3+A3jGB6NOnJfS9Q2HmHl81Da7sfHo6N5YwziG1yFHJkmpr/cdI7rYk077I84oYNg==",
-      "sha256": "d3e0e16d58cd6a67421e4d26a1bc127f7a46faf33f7fbd41d215671b1a85a851",
+      "version": "1.6.3",
+      "filename": "sislexa-identity-1.6.3.tgz",
+      "integrity": "sha512-TQ1/INJybA9CUVX1rs94ydVXDwf7NW9i572hU6curU9LhsmUxT/zuWAZkzsF1fh12YzVJRap7mxL7GnVUX2QOA==",
+      "sha256": "85df5218e2e915f1982d3447fc72cedd34c3a8a46fdc9962e7bded6e7995fa48",
       "repository": "https://github.com/sislex/identity",
-      "commit": "b71a98ec8ee2bb7ecedc2128a8c7f3184c3ff14e",
-      "asset": "sislexa-identity-1.5.2-d3e0e16d58cd.tgz"
+      "commit": "e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d",
+      "asset": "sislexa-identity-1.6.3-85df5218e2e9.tgz"
     },
     {
       "name": "@sislexa/make",
-      "version": "1.8.19",
-      "filename": "sislexa-make-1.8.19.tgz",
-      "asset": "sislexa-make-1.8.19-1421e3b50d44.tgz",
-      "sha256": "1421e3b50d44e8c3206bf97db6bba5736b27e5b5e28fb4b931177bd189b982f9",
-      "integrity": "sha512-bR91npBrWXGMu+L607oih13hso7VipYSJEFt76WeGiYXpuqEXEggsJjsDExcO2rXNj2mtWfipCA0uh7r+u+IUA==",
+      "version": "1.8.41",
+      "filename": "sislexa-make-1.8.41.tgz",
+      "asset": "sislexa-make-1.8.41-02db083d989d.tgz",
+      "sha256": "02db083d989df0701760e2fd6bbab0337193939c475d0f7f6aa8650147ee17b8",
+      "integrity": "sha512-qpkrXPcxFuZDBDsDfbANmYqjqCgOcNklmAdalIfjAvi2eYYRvdMp8AO02YT5AVRKjnIolBeiQr+4pGJzF7APWA==",
       "repository": "https://github.com/sislex/make",
-      "commit": "f48a6c6433820bcc6b6ac0e1355e69e020de7d2e",
+      "commit": "da6d935973ac9c2386aeaabfd44222272cbcb631",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "version": "1.8.19",
-        "commit": "f48a6c6433820bcc6b6ac0e1355e69e020de7d2e"
+        "version": "1.8.41",
+        "commit": "da6d935973ac9c2386aeaabfd44222272cbcb631"
       }
     },
     {
       "name": "@voicechat/make-contracts",
-      "version": "1.8.19",
-      "filename": "voicechat-make-contracts-1.8.19.tgz",
-      "asset": "voicechat-make-contracts-1.8.19-1e4513bceadf.tgz",
-      "sha256": "1e4513bceadffb4e109e25bcc777705b727347ce56627c96c8b4ae8b22a6c9ee",
-      "integrity": "sha512-jscdy2OKx3YdRuWRHLOJob0K1ur7tlN8KKhxE2Nm1qxqt+QJeZ2HqmlnahuukZJJC0mZabKUM/2d6K3BzxhPRQ==",
+      "version": "1.8.41",
+      "filename": "voicechat-make-contracts-1.8.41.tgz",
+      "asset": "voicechat-make-contracts-1.8.41-703d22499c0f.tgz",
+      "sha256": "703d22499c0f873056a29f3f7d9778a84f2e2e6bbaed1cba4a1f997584a3954d",
+      "integrity": "sha512-N0Ae03d7NrEw3dq/iuIY1rzqM3ClMc94I0Rq4pftcRPhQdWZkl1WBiHt6nVBchfA0BmnTjanrTOhinwel6dIvQ==",
       "repository": "https://github.com/sislex/make",
-      "commit": "f48a6c6433820bcc6b6ac0e1355e69e020de7d2e",
+      "commit": "da6d935973ac9c2386aeaabfd44222272cbcb631",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "commit": "f48a6c6433820bcc6b6ac0e1355e69e020de7d2e",
+        "commit": "da6d935973ac9c2386aeaabfd44222272cbcb631",
         "name": "@voicechat/make-contracts",
-        "version": "1.8.19",
+        "version": "1.8.41",
         "dirty": false,
         "command": "npm pack -w @voicechat/make-contracts"
       }
@@ -116,13 +116,13 @@
     },
     {
       "name": "@sislexa/billing",
-      "version": "1.2.4",
-      "filename": "sislexa-billing-1.2.4.tgz",
-      "integrity": "sha512-/EH8GdAkrCDC1LIh6Vam2LCB0O75Ol//+23Jm8vKtsl8pdQxpYuO1pTjQaB6TPPZSZ+IZ/b2rY6q1eqBxDBfUA==",
-      "sha256": "56b4cbab3a3327c146a58579d98f2688b7ea9da48ccf498df385ca4ebb25b250",
+      "version": "1.2.6",
+      "filename": "sislexa-billing-1.2.6.tgz",
+      "integrity": "sha512-/wZX2X/nWbzp7zHJunC1Unvyui7FIH1Kv40DV14gAGKhUPbE4cmuCOnHNjkaySr5+coNG4Y0OBvklFEKMxMcBw==",
+      "sha256": "bc8d70d917eeaf69eb853afabec66fb50a47b2b6dc494afd19c3499bab6a6e73",
       "repository": "https://github.com/sislex/billing",
-      "commit": "db6000b7a87cfb200bf7cc697dbafafde6a60171",
-      "asset": "sislexa-billing-1.2.4-56b4cbab3a33.tgz"
+      "commit": "810919d57c37886beade9f27a0179988d5edefa2",
+      "asset": "sislexa-billing-1.2.6-bc8d70d917ee.tgz"
     },
     {
       "name": "@sislexa/sdk",
@@ -188,37 +188,37 @@
     },
     {
       "name": "@sislex/llm-runner",
-      "version": "0.3.8",
-      "filename": "sislex-llm-runner-0.3.8.tgz",
-      "integrity": "sha512-6HVINieKISkicZcJOjHVt1J7tvTJxFEB9IWZTtgLnynNYOVgPMLeR7bu3JGEpkQ6KBb4i7sIKnRV7EKKDPFY6g==",
-      "sha256": "a1063160bde1e3c85ba477cf2c04b7c68b1811f16a7bd6ab5e8b5cb605f41fb2",
+      "version": "0.3.13",
+      "filename": "sislex-llm-runner-0.3.13.tgz",
+      "integrity": "sha512-lBRqlbeL2hyS179PV5XGVqOqseBKdogOpDg2kGPpjaHH9kPbYbt4I3yZ1/rxEEvJmde3YerdoT2sQjYRdngOWQ==",
+      "sha256": "e931b14f315e1d512affe8a9e197682b819c2ad744425fa09e772404607b24fb",
       "repository": "https://github.com/sislex/llm-runner",
-      "commit": "edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4",
-      "asset": "sislex-llm-runner-0.3.8-a1063160bde1.tgz"
+      "commit": "a8460c129f57afba9936325e3d1f11ab16dc1499",
+      "asset": "sislex-llm-runner-0.3.13-e931b14f315e.tgz"
     },
     {
       "name": "@sislex/runner-contracts",
       "version": "0.1.3",
       "filename": "sislex-runner-contracts-0.1.3.tgz",
-      "integrity": "sha512-HTHa0KKbRJ28Hn6WCkS3JgK8EFY6WgZyfoNnDsDW5HKDbzw380l5GWKxNT6aewYyuY71AuQ5EDoeDRTEUuxFXA==",
-      "sha256": "5b7a9498cd40af8ac0e412bf6d22cd8854236fd5ce42476c97f5d28a5bfec841",
+      "integrity": "sha512-qsZI6v2lvX4alaUEgOM3k4x9RL0duSG/eoe20L7DWvD6Qibei0K+oYo6ev0GS9+u+PBL8FimnSrfVjDBMyDTPQ==",
+      "sha256": "4227b78d356d8524df97bb6491ae3ad8ce42de0a8546a56216d193fbca598881",
       "repository": "https://github.com/sislex/llm-runner",
-      "commit": "edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4",
-      "asset": "sislex-runner-contracts-0.1.3-5b7a9498cd40.tgz"
+      "commit": "a8460c129f57afba9936325e3d1f11ab16dc1499",
+      "asset": "sislex-runner-contracts-0.1.3-4227b78d356d.tgz"
     },
     {
       "name": "@sislexa/core-ui",
-      "version": "1.5.50",
-      "filename": "sislexa-core-ui-1.5.50.tgz",
-      "asset": "sislexa-core-ui-1.5.50-3b499e63e145.tgz",
-      "sha256": "3b499e63e14536b8a2c49d784851685662fc91987e7341c0f5dc6b35b4e23999",
-      "integrity": "sha512-p2le3/v+kelWGy8XL5r3vkS63ynNIjLuZGH4/OqWhav9e6HMS72Rhsepr1mbZw16KhpimraA1fIvhpyg/b8veQ==",
+      "version": "1.5.84",
+      "filename": "sislexa-core-ui-1.5.84.tgz",
+      "asset": "sislexa-core-ui-1.5.84-7691f9ec5fd9.tgz",
+      "sha256": "7691f9ec5fd9c0700e46f1dbf1580206d9e48c09ef4266fe641d34b7819adca4",
+      "integrity": "sha512-SXDT6rv7YnecnV41pFs2Aahp4oWFrZ4Ylf2O6q0S23SYMCXcYh19ySljnZSQPuXsjgD3xjsHZgM2L7GCnSSZpQ==",
       "repository": "https://github.com/sislex/sislexa-core-ui",
-      "commit": "038cbe400e543d384ab79efc875cca1fa07eb757",
+      "commit": "f1951eebf057f57adc756ca928b501a67e606ac8",
       "provenance": {
         "repository": "https://github.com/sislex/sislexa-core-ui",
-        "version": "1.5.50",
-        "commit": "038cbe400e543d384ab79efc875cca1fa07eb757",
+        "version": "1.5.84",
+        "commit": "f1951eebf057f57adc756ca928b501a67e606ac8",
         "dirty": false,
         "requires": {
           "coreApi": "^1.0.0",

@@ -54,11 +54,19 @@ export interface MessageAttachment {
   agentId?: string
   /** File in the storage service; when set, `path` is display-only and `agentId` is absent. */
   storage?: import('./fileStorage').StorageFileRef
+  /** Storage provenance for user uploads and assistant output. */
+  origin?: 'attached' | 'generated'
   /** True when the storage-backed image can be read through STORAGE_REST.thumbnail. */
   thumbnailAvailable?: boolean
   caption?: string
   /** Параметры локальной ретуши результата; позволяют восстановить выделение из истории. */
   retouch?: import('@voicechat/image-studio-contracts/imageRetouch').ImageRetouchRecord
+}
+
+/** Assistant output references immutable message metadata, with bytes served by Storage. */
+export interface GeneratedChatAttachment extends MessageAttachment {
+  origin: 'generated'
+  storage: NonNullable<MessageAttachment['storage']>
 }
 
 export interface Message {
@@ -904,6 +912,8 @@ export interface Conversation {
   createdAt: number
   updatedAt: number
   messageCount: number
+  /** Bounded opening text of the last published message on the active branch. */
+  lastMessagePreview?: string | null
   /** Rolling server-generated context for bounded cold starts. */
   summary?: ConversationSummary
   /** Fill of the current provider thread after its latest completed turn. */
@@ -1012,7 +1022,7 @@ export interface MessageSearchResult {
 /**
  * Алиас модели Claude. В `claude --model` уходит именно алиас — конкретную
  * версию («latest») резолвит сам CLI, поэтому версии тут не фиксируем.
- * `default` — тот же пункт, что «Default (recommended)» в самом CLI: модель
+ * `default` — тот же пункт, что «Default (recommended)» в самом CLI (Claude Code 2.1.326 resolves it to Fable 5.2): модель
  * выбирает Claude Code. `opus[1m]` — суффикс окна 1M, который CLI понимает
  * наравне с голым алиасом.
  */
@@ -1033,11 +1043,11 @@ export interface ClaudeModelInfo {
  * меняется только резолв — правим подсказку здесь.
  */
 export const CLAUDE_MODELS: ClaudeModelInfo[] = [
-  { id: 'default', label: 'Default (recommended)' },
-  { id: 'opus[1m]', label: 'Opus (1M context)', hint: 'Opus 5 with 1M context' },
-  { id: 'fable', label: 'Fable', hint: 'Fable 5' },
-  { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5' },
-  { id: 'haiku', label: 'Haiku', hint: 'Haiku 4.5' }
+  { id: 'default', label: 'Default (Fable 5.2)', hint: 'Fable 5.2' },
+  { id: 'opus[1m]', label: 'Opus (1M context)', hint: 'Opus 5.5 with 1M context' },
+  { id: 'fable', label: 'Fable', hint: 'Fable 5.2' },
+  { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.5' },
+  { id: 'haiku', label: 'Haiku', hint: 'Haiku 5.5' }
 ]
 
 /**
@@ -1264,7 +1274,7 @@ export interface TurnUsage {
   pricingMode?: 'standard' | 'batch' | 'flex' | 'fast'
   /** Фактическая категория контекста, если её сообщил источник usage. */
   contextTier?: 'short' | 'long'
-  /** Latest turn input reported separately from cumulative Codex thread totals. */
+  /** Input of the latest model call: Codex thread totals and multi-call Claude turns are cumulative. */
   contextInputTokens?: number
 }
 
@@ -1284,6 +1294,9 @@ export interface SessionUsage extends TurnUsage {
 
 /** Метаданные завершённого хода Claude (из result-события stream-json). */
 export interface TurnMeta extends TurnUsage {
+  /** Persisted user-input gate. Only a newly admitted user answer resolves it. */
+  userInput?: { answeredBy?: string }
+
   /** Provider session id (without the provider prefix), shared by Claude and Codex. */
   sessionId?: string
   /** Size summary for service data omitted from a client-facing message. */
@@ -1306,6 +1319,12 @@ export interface TurnMeta extends TurnUsage {
   costUsd?: number
   /** Модель, которой отправлен ход (алиас claude / id codex). */
   model?: string
+  /**
+   * Real model id that answered a Claude turn, as reported by the CLI stream (`system/init`,
+   * or the single non-helper key of the result's `modelUsage`). `model` keeps the picked alias,
+   * so the two together show when an alias was served by another model. Codex does not report it.
+   */
+  resolvedModel?: string
   /**
    * Cumulative thread totals reported by Codex `turn.completed` (whole thread,
    * not this turn). Kept so the next turn of the thread can be priced as the
@@ -1331,6 +1350,13 @@ export interface TurnMeta extends TurnUsage {
    * набранная к этому моменту часть ответа.
    */
   interrupted?: boolean
+  /** The user pressed Stop; the saved text is the part produced so far. */
+  stopped?: boolean
+  /**
+   * The stopped run still finishes in the background on the model API and is charged by actual
+   * usage, so the cost of this message is not final.
+   */
+  costPending?: boolean
   /**
    * Сообщение не является ответом хода, а продублированный в чат вопрос
    * CI-рана: ответ на него уходит в ран, а не запускает новый ход чата.
@@ -2024,27 +2050,30 @@ export interface CodexModelInfo {
 }
 
 /**
- * Пресеты моделей Codex (порядок = порядок в меню). Список фиксированный (у
- * codex нет CLI для перечисления); если в настройках сохранена модель не из
- * списка — в том числе пустая строка старых настроек, означавшая модель из
- * ~/.codex/config.toml, — UI добавит её отдельным пунктом.
+ * Codex CLI presets followed by supported hidden legacy models.
+ * Stale saved selections (including the old empty default) are resolved to the
+ * first allowed catalog model by clampModel before a chat turn is dispatched.
  */
 export const CODEX_MODELS: CodexModelInfo[] = [
-  { id: 'gpt-6-astra', label: 'gpt-6-astra (default) — Most capable model for complex, demanding work.' },
-  { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Near-Astra performance for complex work at a lower cost.' },
-  { id: 'gpt-6-sol', label: 'gpt-6-sol — Previous Sol model for coding and agentic workflows.' },
-  { id: 'gpt-6-luna', label: 'gpt-6-luna — Efficient model for focused, high-volume tasks.' },
-  { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Reliable agentic workhorse for everyday tasks.' },
-  { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Balanced agentic coding model for everyday work.' },
-  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Fast and affordable agentic coding model.' },
-  { id: 'gpt-5.5', label: 'gpt-5.5 — Proven previous-generation model for coding and general work.' }
+  { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol (default) — Fast, go-to model for coding and everyday work.' },
+  { id: 'gpt-6.3-astra', label: 'gpt-6.3-astra — Our most capable and intuitive model.' },
+  { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra — Previous generation model for complex coding and professional work.' },
+  { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra — Efficient model that excels at visual understanding and computer use.' },
+  { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — Previous generation model for coding and everyday work.' },
+  { id: 'gpt-6-astra', label: 'gpt-6-astra — Previous generation model for complex coding and professional work.' },
+  { id: 'gpt-6-sol', label: 'gpt-6-sol — Legacy model for coding and everyday work.' },
+  { id: 'gpt-6-luna', label: 'gpt-6-luna — Fast and affordable model for easier tasks.' },
+  { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Legacy model for coding and everyday work.' },
+  { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
+  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' }
 ]
 
 /** Модель Codex по умолчанию — первый пункт меню. */
 export const DEFAULT_CODEX_MODEL = CODEX_MODELS[0].id
 
 export const DEFAULT_SETTINGS: Settings = {
-  chatFilesBackend: 'machine',
+  // Chat files go to the storage service when it is configured; a machine is an explicit choice.
+  chatFilesBackend: 'storage',
   model: 'default',
   whisperModel: 'large-v3-turbo',
   diarization: true,

@@ -1,9 +1,9 @@
 ---
+updated: 2026-12-12
+checked: 6e17f208d
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
-updated: 2026-11-05
-checked: f82b55f09
 areas:
   - apps/server/src/llm
   - apps/server/src/config.ts
@@ -31,13 +31,104 @@ aliases:
 
 # Исполнители LLM: контейнеры с claude/codex CLI
 
+## Make Claude context budget (SISL-10814)
+
+Core `turns.ts` already sends `toolOnly: true` for effective workspace Make
+turns. The paired llm-runner change in branch SISL-10814 replaces
+`--tools ""` with `--tools ToolSearch` in `claudeArgs`, while retaining strict
+MCP configuration and local-tool denials. Per-invocation settings force
+`ENABLE_TOOL_SEARCH=true` and disable auto memory; saved profiles are unchanged.
+Both runner execution paths share the builder. No Core protocol change or
+browser tool removal is required.
+
+The [Claude Code MCP reference](https://code.claude.com/docs/en/mcp#configure-tool-search)
+confirms that excluding ToolSearch forces eager loading of MCP descriptions.
+Discovery requires a supported model/provider and does not override managed
+policy. The runner change must be released separately before this behavior is
+available on a deployed stand. No deployment is implied by this Core KB update.
+
+Acceptance still requires an authenticated fresh Make session: sum the first
+assistant message's input, cache-creation and cache-read usage (target <= 40,000),
+then exercise Make write/check and browser preview inspection. Unit argv checks
+do not establish that token budget or live browser behavior.
+
+## Model API base paths
+
+The optional `LlmRequest.systemPrompt` carries instructions separately from the
+user prompt. `RemoteLlmClient` checks `capabilities.systemPrompt` at the same
+base-path-preserving health URL before dispatch (five-second discovery timeout).
+Missing support or discovery failure appends instructions back to the prompt and
+omits the field; cancellation during discovery prevents dispatch. No model run is
+retried by this negotiation. See [text-only transport](../llm.md#text-only-claude-turns-never-resume).
+
+The public model API defaults to four concurrent operations per token. A busy Codex
+thread is reported as an `err` frame containing `model_api_thread_busy`; the
+consumer maps it to the localized busy-thread message. Other internal runner
+errors are not forwarded as user-facing reason frames.
+
+`RemoteLlmClient.accountingFetch` appends the endpoint to `runnerBase(baseUrl)`.
+Health therefore preserves `/api/model-runner` and the bearer token instead of
+resolving `/v1/health` against the origin. The stand supplies both provider URLs
+and the token from its model API pair; see [stand setup](../deploy.md#стенд-за-3-шага).
+
+## Tool transit recovery
+
+Older Model API versions reject wildcard disallowedTools with HTTP 400
+`invalid_request` before dispatch. Make /lean can disable history and design
+sources via leanOmissions, producing `mcp__history__*` and
+`mcp__make_design_*__*` in both parallel branches. ToolTransitClient.prepare
+omits whole-server masks only for MCP servers absent from the tool-only
+declaration. Connected-server exclusions and individual names are preserved.
+The original request is unchanged. On the provider, transitRequest accepts
+exact masks derived from CONTEXT_MCP_ITEM_IDS via toolNameForContextId in
+packages/shared/src/contextGating.ts. Other names still require 1–160 word
+characters, dots, colons or hyphens. The limit remains 400 entries. Arbitrary
+wildcards are invalid. This validation is independent of model and provider.
+
+`ToolTransitClient` probes its socket every 20 seconds and drops it after two
+silent periods. Messages and pong frames refresh liveness; stale socket events
+cannot clear a replacement connection. When Core refuses a declared run with
+HTTP 409 `tool_transit_unavailable`, `RemoteLlmClient` waits up to eight seconds
+for a new transit acknowledgement, declares the tools again and resends once.
+Cancellation during that wait prevents the resend. Failure to reconnect is
+reported to the caller. This retry applies to a refused run, not to an already
+executing model turn or system-prompt capability negotiation.
+
+## Public Core adapter
+
+Model health also advertises healthy, tariff-allowed speech kinds in
+`capabilities.speechProxy` when the separate speech flag is enabled. Speech
+transport uses its own runner credentials and limits; it does not expose LLM
+runner operations. See [speech API](../stt-tts.md#speech-api-proxy).
+
+The raw provider adapter is separate from `/run`: when
+`VC_MODEL_API_PROVIDER_PROXY=true`, `routes/modelProvider.ts` streams
+`provider/anthropic/*` and `provider/openai/*` to `VC_LLM_RUNNER_URL` using
+`VC_LLM_RUNNER_TOKEN`. It requires runner `capabilities.providerProxy`, uses a
+separate per-token concurrency default of 8, and bills observed JSON/SSE usage
+through Core's outbox. It does not expose private runner administration or receipts.
+Tool transit liveness is probed every 20 seconds; two silent periods drop the
+socket. A pre-dispatch 409 `tool_transit_unavailable` can trigger one retry after
+an acknowledgement of the replacement connection (up to eight seconds).
+
+A second Core can use another Core's `/api/model-runner` URL with a user API
+token through the existing RemoteLlmClient. The public adapter preserves raw
+runner frames while deriving the user and tenant from authentication, performing
+Billing admission, and defaulting to tool-free execution. An explicitly enabled
+provider transit with a per-token grant can relay the application's declared MCP
+endpoints; it grants no access to the provider's own tools. It exposes no runner
+filesystem, administration or receipt endpoint. The health response deliberately
+does not advertise the private accounting protocol. See
+[API models](../llm.md#api-моделей).
+
 ## Storage-backed uploads in Core
 
-Core resolves storage-upload bytes before sending the existing `LlmAttachment`
-transport (`serverPath`, `runnerName`, `dataBase64`, `preserveServerPath: true`).
-`resolveUpload` receives the current user ID and rejects another owner's upload.
-The synthetic `storage:<spaceId>/<path>` is preserved as the attachment identity;
-this integration does not add a new runner protocol or filesystem backend.
+When the conversation reader is enabled, `historyMcpUrl` serves only the two
+file tools. The executor must preserve MCP image blocks for the model. The
+ordinary Workspace attachment transport still uses `LlmAttachment` and the
+authoritative `storage:<spaceId>/<path>` identity. For visual inputs without
+transit, `RemoteLlmClient.supportsInputImages` checks the provider list in
+health and returns false on probe failure. See [Chat attachments](../llm.md#storage-backed-chat-attachments).
 
 ## Repository boundary
 

@@ -4,6 +4,7 @@ node_modules
 **/dist
 
 # Локальные окружения/сборки.
+**/.stand
 .venv-piper
 **/release
 **/*.dmg
@@ -28,3 +29,4 @@ docker-compose.yml
 **/storybook-static
 **/test-results
 artifacts
+.public

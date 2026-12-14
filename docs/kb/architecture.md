@@ -1,14 +1,16 @@
 ---
-updated: 2026-11-09
-checked: 5ceebde17
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Архитектура: кто с кем разговаривает
 areas:
+  - apps/server/src/github
   - packages/file-storage
   - packages/shared/src/applicationCatalog.ts
   - scripts/affected-check.mjs
   - deploy/compose.file-storage.example.yml
   - apps/server/src/playwrightReaderBridge
   - apps/server/src/server.ts
+  - apps/server/src/makeBridge/machineWindowRunner.ts
   - apps/server/src/llm
   - apps/server/src/kanban
   - apps/server/src/kanbanBridge
@@ -19,10 +21,156 @@ areas:
 
 # Архитектура: кто с кем разговаривает
 
+## Make Desktop distribution boundary
+
+Core owns the authenticated release adapter and Shared wire contract for
+`sislex/make-desktop`. The Electron owner owns platform packaging and updater
+lifecycle; Core only retrieves private release metadata/assets and proxies them.
+See [client distribution](clients.md#make-desktop-release-distribution).
+
+## GitHub access for Make
+
+Core wires `GithubService` to `db.github`, authenticated personal REST routes,
+`LocalMakeCore` and `MachinesService`. Repository creation and Pages requests
+run in Core; Git execution is relayed to the user's authorized agent. Make uses
+its conversation ID as `projectRef`; Core allocates that conversation through an
+idempotent Make RPC and stores the binding in conversation-backed GitHub tables.
+It does not allocate a separate Core project. Installation tokens are cached only
+inside the Core GithubService instance; agents receive per-command credentials,
+not the App private key. Sislexa access verification obtains an App installation
+token and reports the organization, rather than calling the personal `/user` API.
+Token
+persistence and the internal credential boundary are described in
+[data and access](data-auth.md#github-access) and
+[transport](protocol.md#github-access).
+
+For workflow-built Pages, Core queries the latest `pages.yml` workflow run.
+Publishing an already enabled site dispatches that workflow on the repository's
+default branch; repository-scoped App tokens include `actions: write`.
+See [Pages transport](protocol.md#github-access).
+
+## User-machine browser windows
+
+Core owns headed-window preparation and relay routing; the Agent owns runner installation and supervision. `server.ts` composes `WindowPreparation`, the machine service and `MachineWindowRunners`; Playwright Reader still talks to its server runner, which delegates the session upstream to the selected machine. See [the complete lifecycle](features/make-browser.md#headed-windows-on-the-users-machine).
+
+The descriptor originates in Playwright Reader's browser-runner
+`apps/browser-runner/src/machineMode.ts`, not in Core. Only a release running
+from `~/.sislexa/browser-runner/<version>` with matching `.installed.json`
+and `package.json` versions publishes `~/.sislexa/browser-window-runner.json`.
+The Agent creates that installation marker after dependency/browser installation.
+Headed dev and stand processes do not publish a user-wide descriptor.
+
+Core's `makeBridge/machineWindowRunner.ts` requires the announced version and
+installationPath to match that directory under the agent-reported home, reads
+the matching installation marker through the agent, and checks authenticated
+health. When VC_BROWSER_WINDOW_RUNNER_VERSION is configured, it must also match.
+Legacy port/token-only announcements are ignored, allowing normal preparation
+to run. Rollout requires a new runner version/archive in Core's release configuration:
+the Agent reuses an installed version and does not reinstall it from a replaced URL.
+These checks identify an installation; they are not a cryptographic
+signature against processes running as the same OS user.
+
+## Model API stand boundary
+
+Tool-free turns separate Core instructions into `LlmRequest.systemPrompt` while
+conversation history stays in `prompt`. The HTTP client negotiates support and
+falls back to the combined prompt for older endpoints. This preserves the
+stand/upstream ownership boundary; see
+[instruction transport](llm.md#text-only-claude-turns-never-resume).
+
+A portable stand can consume the production Core model API without a local LLM
+Runner. The stand's `VC_CHAT_MODEL_API` mode disables local chat accounting;
+the upstream Core bills the API token owner. Workspace tools are suppressed when
+tool transit is unavailable or `VC_CHAT_TEXT_ONLY` is enabled.
+With Storage and live transit, even an empty Chat conversation can use
+[conversation file tools](llm.md#storage-backed-chat-attachments) to list,
+read and create files and generate PNG images.
+Storage authorization stays with the consuming Core.
+See [consumer configuration](llm.md#local-stand-consumer-mode).
+
+While the provider relays tool calls (`VC_MODEL_API_TOOL_TRANSIT` there), the stand keeps workspace
+tool assembly: its own MCP endpoints and machines serve the model through the
+[tool transit](llm.md#tool-transit-the-application-keeps-its-own-tools).
+The transit client uses heartbeat liveness and reconnects stale connections.
+A run refused before execution with HTTP 409 `tool_transit_unavailable` may be
+resent once after reconnecting and declaring its tools again; failure to restore
+the declaration fails the run rather than sending it without tools.
+
+## Local model CLI connection boundary
+
+`npm run model:login` runs the dependency-free `scripts/model-login.mjs` on
+the user's machine. It configures Claude and Codex to call Core's provider proxy,
+after checking authenticated health and the requested provider capability.
+The command owns local settings, private shared token storage and reversible
+login/logout state; it neither installs a runner nor implements provider routes.
+Subscription credentials remain owned by the CLIs. See
+[CLI authentication](llm.md#local-cli-authentication-subscription-or-sislexa-core).
+
+## Speech API boundary
+
+Core registers a separate opt-in speech HTTP/WebSocket proxy and advertises
+healthy, tariff-allowed kinds in model health. Consumers use Core's speech base
+URLs and models/full API tokens; runner service credentials stay on the provider.
+Speech engine execution remains in the Voice owner. See
+[speech API](stt-tts.md#speech-api-proxy).
+
+## Public model execution boundary
+
+Core exposes the authenticated, billed runner subset at `/api/model-runner/v1/`.
+`server.ts` registers its scope guard before the generic Identity guard and wires
+the routes to the existing remote LLM clients and ChatAccounting. The private
+runner remains behind Core; callers cannot supply machine or MCP authority of the provider. With the
+tool transit enabled a caller may declare its own MCP endpoints, which the provider only relays.
+The separate opt-in raw provider boundary lets a machine-local CLI send HTTP
+through `routes/modelProvider.ts`; execution tools stay on that machine. Core
+checks token authority and Billing admission, forwards to the configured private
+runner and settles observed usage through the same token-attributed outbox.
+See [model API](llm.md#api-моделей) and [token authority](agent-api-access.md#api-моделей).
+
 Module details: `voice:README.md`
 
 Module details: `playwright-reader:README.md`
 Module details: `core-ui:README.md`
+
+## Make window lifecycle boundary
+
+Core owns window authorization, browser binding and the authorized Reader model
+target. Make owns the persisted stand role and assistant lifecycle tool; Reader
+and browser-runner own the live Chromium session and recovery. A stored binding
+does not establish session readiness. See
+[Make window recovery](features/make-browser.md#stand-window-recovery).
+
+## Clean stand database ownership
+
+Core owns `fixtures/stand/seed.sql` and the `stand:seed:refresh` command.
+The generator initializes `VoiceChatDb` in a new temporary PostgreSQL database,
+including service tables created by Core, then provisions users through Identity.
+It does not copy production data or initialize separate owner-service databases.
+Identity creates the required personal tenants; the fixture adds one team space.
+The launcher consumes plain SQL at this path and is maintained separately.
+See [refresh and restore instructions](deploy.md#clean-stand-database-fixture).
+
+## Portable development checkout
+
+`npm run stand:create` uses the current Core checkout and keeps independent
+owner repositories on `dev` under `.stand/repos`. Billing and Analytics support
+the basic Identity/Core/Core UI/Kanban/Make profile; `--full` adds the other local
+services. These clones are runtime development state, not Core workspaces or
+release artifacts. The affected-package planner ignores `.stand/` paths. See
+[stand setup](deploy.md#стенд-за-3-шага) for configuration and lifecycle commands.
+
+## Turn context and Make browser composition
+
+`turns.ts` applies required-only context selection to personalization,
+knowledge mode, MCP surfaces and custom instructions. Disabled browser, console,
+Make and Kanban surfaces are not connected or advertised; individual KB tools
+are passed as disabled tools. A selected embedded Make stand takes precedence
+over a bound reader conversation. A separate stand window uses the bound
+Playwright Reader route. Core's `openStandWindow` callback checks the reader
+capability and Make conversation ownership, reuses or creates a reader
+conversation, starts its browser window and persists the binding.
+Core also supplies the deployment and browser-MCP availability to turn handling
+and publishes branch-history updates through the user-scoped frame channel.
 
 ## Core frontend ownership
 
@@ -58,6 +206,11 @@ remains Core infrastructure even in a chat-only deployment.
 
 
 ## File storage service
+
+Core's `ChatLayout` wraps both embedded and remote Storage. Core maps each
+conversation to a folder in the owner's tool space and resolves old links.
+Storage enforces space permissions and quota. The journal lives in Core so
+a restart can resume incomplete transfers.
 
 `packages/file-storage` (`@sislexa/file-storage`) owns the Fastify blob node,
 HTTP node client and coordinator library. It imports no `apps/server` code.
@@ -316,6 +469,18 @@ Make, Playwright Reader and Web Reader have independent repositories at
 Web Reader also owns the iframe recorder. Their root distribution packages are
 `@sislexa/make`, `@sislexa/playwright-reader` and `@sislexa/web-reader`.
 
+Core permits these remote archives through root `.npmrc` (`allow-remote=all`);
+minimal also supplies this permission when installing independent component copies.
+Install-time script permissions are explicit in Core's `package.json` `allowScripts`.
+Recovery commands (`minimal:stop`, `minimal:status`) use plain Node before any
+installation. See [minimal installation](deploy.md#public-minimal-build-sislexa-by).
+
+The root `thin`, `thin:dev` and `thin:stop` commands delegate to
+`scripts/thin.mjs`; the thin client and its local proxy live in the Core UI
+owner repository. Core's root tooling inventory is executed by
+`scripts/tooling-tests.mjs` in parallel, independently of workspace test processes.
+See [tooling execution](testing-operations.md#development-and-release-scope-of-the-full-gate).
+
 Core consumes immutable owner archives directly; the former application, UI and
 contract adapters have been removed. `vendor/owner-artifacts.json` records release
 commits and integrity; npm locks archive bytes. Product contract packages retain
@@ -358,6 +523,11 @@ migration in the sislexa plan remains separate.
 PCM, VAD and playback implementation. Core imports the published browser module
 and injects host playback telemetry; speech runner and browser-audio compatibility
 workspaces are removed. Chat's voice state orchestration and composer remain in the host.
+Core probes both speech runners, caches availability for session admission, and
+forwards retryable outage errors through its public contracts. Health recovery
+requires no Core restart; see [speech availability](stt-tts.md#доступность-функций).
+Default local memory thresholds do not disable configured remote speech runners;
+explicit `VC_MIN_MEM_STT`/`VC_MIN_MEM_TTS` overrides still apply.
 `https://github.com/sislex/image-studio` owns the Image Studio API and UI panel.
 Its Core bridge retains identity, conversation and model-execution ownership.
 Both repositories install independently using shared snapshots and publish source

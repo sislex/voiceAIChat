@@ -241,5 +241,24 @@ from test_deployment_recovery import UnchangedDeploymentRecoveryTest
 from test_release_manager_profiles import ReleaseManagerProfilesTest
 
 
+def load_tests(loader, tests, pattern):
+    """Shard independent temporary-directory fixtures across separate processes."""
+    shard = os.environ.get("TOOLING_TEST_SHARD")
+    if not shard:
+        return tests
+    index, count = map(int, shard.split("/"))
+    if not 0 <= index < count:
+        raise ValueError("Invalid TOOLING_TEST_SHARD")
+
+    def cases(suite):
+        for item in suite:
+            if isinstance(item, unittest.TestSuite):
+                yield from cases(item)
+            else:
+                yield item
+
+    return unittest.TestSuite(list(cases(tests))[index::count])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { GithubMakeCore } from '@voicechat/shared'
+import { githubDefaultsSchema, githubModeSchema, githubTokenSchema } from '../github/routes.js'
 import { createCoreRpcDispatcher, createTransferTaskSchema, projectPathSchema, standPreviewResultSchema, transferTaskResultSchema,
   makeStandResultSchema, makeStandOptionsSchema, validateMakeStandResult,
   RpcError, makeStandWindowSchema, type MakeCore, type RpcRequest } from '@voicechat/make-contracts'
@@ -60,6 +62,44 @@ export function createMakeCoreDispatcher(core: MakeCore) {
   const dispatch = createCoreRpcDispatcher(core)
   return async (request: RpcRequest): Promise<unknown> => {
     try {
+      if (request.method === 'makeRepositoryConversation') {
+        const parsed = z.tuple([rpcId, z.string().regex(/^[a-f0-9]{64}$/),
+          z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/)]).safeParse(request.args)
+        if (!parsed.success) throw new RpcError(400, 'invalid_github_request')
+        const fn = (core as MakeCore & { makeRepositoryConversation?: (user: string, key: string, name: string) => Promise<{ conversationId: string }> }).makeRepositoryConversation
+        if (typeof fn !== 'function') throw new RpcError(409, 'github_unavailable')
+        return z.object({ conversationId: rpcId }).strict().parse(await fn.call(core, ...parsed.data))
+      }
+      if (['githubCreateRepository', 'githubCredentialFor', 'githubPagesEnable', 'githubPagesStatus', 'makeProjectDefaults', 'githubGitRun'].includes(request.method)) {
+        const method = request.method as keyof GithubMakeCore
+        const fn = (core as MakeCore & Partial<GithubMakeCore>)[method]
+        if (typeof fn !== 'function') throw new RpcError(409, 'github_unavailable')
+        const argsSchema = method === 'githubCreateRepository' ? z.tuple([rpcId, z.object({
+          projectRef: rpcId, name: z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/),
+          description: z.string().max(1000).optional(), owner: githubModeSchema.optional(),
+          visibility: z.enum(['public', 'private']), token: githubTokenSchema.optional(),
+        }).strict()]) : method === 'makeProjectDefaults' ? z.tuple([rpcId])
+          : method === 'githubGitRun' ? z.tuple([rpcId, rpcId, z.object({
+            machineId: rpcId, cwd: z.string().min(1).max(4096), args: z.array(z.string().max(8192)).min(1).max(200),
+            timeoutMs: z.number().int().min(1).max(300000),
+          }).strict()]) : z.tuple([rpcId, rpcId])
+        const parsed = argsSchema.safeParse(request.args)
+        if (!parsed.success) throw new RpcError(400, 'invalid_github_request')
+        const result = await (fn as (...args: unknown[]) => Promise<unknown>).apply(core, parsed.data)
+        const schema = method === 'makeProjectDefaults' ? githubDefaultsSchema
+          : method === 'githubCredentialFor' ? z.object({
+            owner: rpcId, expiresAt: z.string().datetime(),
+            credential: z.object({ host: z.literal('github.com'), username: z.literal('x-access-token'), password: githubTokenSchema }).strict(),
+          }).strict()
+          : method === 'githubGitRun' ? z.object({ exitCode: z.number().int(), stdout: z.string(), stderr: z.string() }).strict()
+          : method === 'githubCreateRepository' ? z.object({
+            projectRef: rpcId, owner: rpcId, name: rpcId, mode: githubModeSchema,
+            visibility: z.enum(['public', 'private']), htmlUrl: z.string().url(), cloneUrl: z.string().url(),
+          }).strict() : z.object({ url: z.string().url().optional(), status: z.string() }).strict()
+        const validated = schema.safeParse(result)
+        if (!validated.success) throw new RpcError(502, 'invalid_github_response')
+        return validated.data
+      }
       if (request.method === 'standPreview' && Array.isArray(request.args)
         && ['live_on', 'live_off'].includes((request.args[2] as { op?: string })?.op ?? '')) {
         const parsed = liveArgs.safeParse(request.args)
@@ -110,6 +150,13 @@ export function createMakeCoreDispatcher(core: MakeCore) {
         const fn = (core as MakeCore & { userStand?: (user: string, op: UserStandOperation) => Promise<UserStandResult> }).userStand
         if (typeof fn !== 'function') throw new RpcError(409, 'Project mode is unavailable on this Core')
         return userStandResultSchema.parse(await fn.call(core, parsed.data[0], parsed.data[1] as UserStandOperation))
+      }
+      if (request.method === 'standWindowStatus' || request.method === 'closeStandWindow') {
+        const parsed = z.tuple([z.string().min(1), z.string().min(1), makeStandWindowSchema]).safeParse(request.args)
+        if (!parsed.success) throw new RpcError(400, 'Invalid stand window arguments')
+        const fn = (core as MakeCore & Partial<Record<'standWindowStatus' | 'closeStandWindow', (user: string, conversation: string, window: z.infer<typeof makeStandWindowSchema>) => Promise<unknown>>>)[request.method]
+        if (typeof fn !== 'function') throw new RpcError(503, 'stand_window_unavailable')
+        return await fn.call(core, ...parsed.data)
       }
       if (request.method === 'openStandWindow') {
         const parsed = standWindowArgs.safeParse(request.args)

@@ -1,6 +1,21 @@
 import { it, expect, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 import { RemoteSttClient } from './remoteClient.js'
+it('times out pending authorization and emits one public retryable session error', async () => {
+ const client = new RemoteSttClient({ baseUrl: 'http://127.0.0.1:1', token: '', connectTimeoutMs: 25, connection: () => new Promise(() => {}) })
+ const events = vi.fn()
+ const run = client.start(input, events)
+ await vi.waitFor(() => expect(events).toHaveBeenCalledTimes(1))
+ expect(events.mock.calls[0][0]).toMatchObject({ code: 'runner_unavailable', message: 'Распознавание речи пока недоступно', retryable: true })
+ run.cancel()
+})
+it('reports a refused socket without leaking technical details', async () => {
+ const events = vi.fn()
+ const run = new RemoteSttClient({ baseUrl: 'http://127.0.0.1:1', token: '' }).start(input, events)
+ await vi.waitFor(() => expect(events).toHaveBeenCalledTimes(1))
+ expect(events.mock.calls[0][0]).toMatchObject({ code: 'runner_unavailable', retryable: true })
+ run.cancel()
+})
 const input = { runId: 'managed-test', model: 'small' as const, language: 'en', diarization: false }
 it('does not open a socket after cancellation while authorization is pending', async () => {
   let authorize!: (value: { url: string; token: string }) => void

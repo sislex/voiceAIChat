@@ -1,13 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, cpSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, cpSync, readFileSync, writeFileSync, rmSync, chmodSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { buildApplicationFrontend, applicationFrontendDirectory } from './application-frontend.mjs'
 const require = createRequire(import.meta.url)
 const json = path => JSON.parse(readFileSync(path, 'utf8'))
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value))
+// Installed packages may be read-only links into the shared dependency store; copies keep that mode.
+function makeWritable(path) {
+  chmodSync(path, statSync(path).mode | 0o200)
+  if (statSync(path).isDirectory()) for (const name of readdirSync(path)) makeWritable(join(path, name))
+}
 
 function fixture(t, id = 'web-reader-ui') {
   const owner = id.slice(0, -3)
@@ -24,6 +29,7 @@ function fixture(t, id = 'web-reader-ui') {
   cpSync(source, join(pkg, 'release-source.json'))
   cpSync(join(dirname(originalFrontend), 'package.json'), join(dirname(frontend), 'package.json'))
   cpSync(originalFrontend, frontend, { recursive: true })
+  makeWritable(pkg)
   return {
     repo, id, frontend,
     ownerPackage: join(pkg, 'package.json'),

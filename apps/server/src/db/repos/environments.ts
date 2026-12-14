@@ -114,4 +114,21 @@ export class EnvironmentsRepo extends BaseRepo {
     const row = await this.sql.get(`SELECT * FROM environment_operations WHERE project_id = ? AND environment_id = ? AND ${active}`, [projectId, environmentId]) as OperationRow | undefined
     return row ? operation(row) : null
   }
+
+  /** Number of managed environments placed in the machine storage. */
+  async countInStorage(storageId: string): Promise<number> {
+    const row = (await this.sql.get(`SELECT COUNT(*) AS n FROM environments WHERE storage_id = ?`, [storageId])) as { n: number | string } | undefined
+    return Number(row?.n ?? 0)
+  }
+
+  /** Moves managed environments to another machine storage, rewriting checkout paths under the old root. */
+  async moveStorage(fromId: string, toId: string, fromRoot: string, toRoot: string): Promise<void> {
+    // Paths are rebased in code: Postgres has no substr(text, bigint) for bound integers.
+    const rows = (await this.sql.all(`SELECT project_id, id, checkout_path AS path FROM environments WHERE storage_id = ?`, [fromId])) as Array<{ project_id: string; id: string; path: string }>
+    for (const row of rows) {
+      const path = row.path.startsWith(fromRoot + '/') ? toRoot + row.path.slice(fromRoot.length) : row.path
+      await this.sql.run(`UPDATE environments SET storage_id = ?, checkout_path = ? WHERE project_id = ? AND id = ?`, [toId, path, row.project_id, row.id])
+    }
+  }
+
 }

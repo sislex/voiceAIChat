@@ -205,6 +205,18 @@ export interface ChatStorageDirectories {
   generated: string
 }
 
+/** Core file-storage view; entries are restricted to the conversation prefix. */
+export interface ConversationFileStorageView {
+  backend: 'storage'
+  conversationId: string
+  spaceId: string
+  prefix: string
+  space: import('./fileStorage.js').StorageSpace
+  entries: import('./fileStorage.js').StorageEntry[]
+  /** Unmigrated files keep their original space ID and ACL. */
+  legacySpaces?: import('./fileStorage.js').ListStorageEntriesResponse[]
+}
+
 /** Привязка чата к хранилищу вместе с абсолютными путями — то, что видит пользователь в карточке чата. */
 export interface ChatStorageView extends ChatStorageBinding {
   /** Корень хранилища; отсутствует, если хранилище удалено с машины/из БД. */

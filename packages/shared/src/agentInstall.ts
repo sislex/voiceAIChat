@@ -59,7 +59,7 @@ export function agentOsFromPlatform(platform: string, isAndroid = false): AgentO
 export function installPath(os: AgentOs): string {
   switch (os) {
     case 'windows':
-      return REST.agentInstallWindows
+      return REST.agentInstallWindowsCmd
     case 'macos':
       return REST.agentInstallMacos
     case 'linux':
@@ -81,19 +81,24 @@ export function installScriptUrl(os: AgentOs, base: string): string {
  */
 export function installCommand(os: AgentOs, base: string, conn = ''): string {
   const url = installScriptUrl(os, base)
-  if (os === 'windows') {
-    // Внешние двойные кавычки понимают и cmd.exe, и PowerShell. Внутри не
-    // используем $-переменные: родительский PowerShell раскрыл бы их до запуска
-    // дочернего процесса. Строка подключения base64url, поэтому одинарные кавычки безопасны.
-    const arg = conn ? ` '${conn}'` : ''
-    return (
-      `powershell -NoProfile -ExecutionPolicy Bypass -Command "` +
-      `Set-Location ([Environment]::GetEnvironmentVariable('TEMP')); ` +
-      `curl.exe -fsSLk ${url} -o vc-agent-install.ps1; & .\\vc-agent-install.ps1${arg}"`
-    )
-  }
+  if (os === 'windows') return windowsInstallCommand(url, conn)
   // bash -s -- <conn>: скрипт читается из stdin, строка подключения идёт аргументом.
   return conn ? `curl -fsSLk ${url} | bash -s -- '${conn}'` : `curl -fsSLk ${url} | bash`
+}
+
+/**
+ * Windows: one line for cmd.exe or PowerShell; PowerShell itself is not required.
+ * Only the outer quotes are used: PowerShell 5.1 mangles nested quotes, and inner
+ * cmd.exe strips the outer pair. `cd /d` takes a path with spaces without quotes,
+ * so the installer runs by a relative name. Variables are cmd's `%VAR%`, which a
+ * parent PowerShell leaves untouched. The connection string is base64url.
+ */
+export function windowsInstallCommand(url: string, conn = '', extraArg = ''): string {
+  const arg = [conn, extraArg].filter(Boolean).map((a) => ` ${a}`).join('')
+  return (
+    `cmd /d /c "cd /d %LOCALAPPDATA% && curl.exe -fsSLk ${url} -o vc-agent-install.cmd && ` +
+    `vc-agent-install.cmd${arg}"`
+  )
 }
 
 /**

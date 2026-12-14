@@ -75,7 +75,7 @@ import type {
   TaskPriority,
   WorkItemDefaultSkills,
   MachineStorage,
-  ChatStorageBinding, ChatStorageView,
+  ChatStorageBinding, ChatStorageView, ConversationFileStorageView,
   ProjectMachineDirectoryAssignments,
   ProjectMachineDirectoryKind
 } from './projects'
@@ -331,7 +331,7 @@ export interface IpcInvokeMap {
     }
     result: Conversation
   }
-  'conversations:getStorage': { arg: { id: string }; result: ChatStorageView | null }
+  'conversations:getStorage': { arg: { id: string }; result: ChatStorageView | ConversationFileStorageView | null }
   'conversations:setStorage': { arg: { id: string; machineId: string; storageId: string; relativePath?: string }; result: ChatStorageBinding }
   'conversations:delete': { arg: { id: string }; result: void }
   'messages:add': { arg: AddMessageArgs; result: Message }
@@ -950,7 +950,7 @@ export interface SttUpdate {
 export interface IpcEventMap {
   'stt:partial': SttUpdate
   'stt:final': SttUpdate
-  'stt:error': { message: string }
+  'stt:error': { message: string; code?: string; retryable?: boolean }
   /** Очередной фрагмент ответа Claude. */
   'claude:start': { conversationId: string } & TurnTarget
   'claude:token': { conversationId: string; delta: string }
@@ -973,7 +973,7 @@ export interface IpcEventMap {
   'claude:usage': { conversationId: string; usage: TurnUsage }
   /** Снапшот активных ходов при (пере)подключении — восстановление стрима. */
   'claude:active': { turns: ActiveTurn[] }
-  'claude:queue': { conversationId: string; items: QueuedTurn[]; paused: boolean; published?: Message; removedMessageIds?: string[] }
+  'claude:queue': { conversationId: string; items: QueuedTurn[]; paused: boolean; pauseReason?: 'accounting'; published?: Message; removedMessageIds?: string[] }
   /** Прогресс скачивания модели Whisper (0–100). */
   'stt:downloadProgress': { percent: number }
   /** Скачивание модели завершено. */
@@ -983,7 +983,7 @@ export interface IpcEventMap {
   /** Синтезированное аудио ответа (байты WAV) для воспроизведения в renderer. */
   'tts:audio': { audio: ArrayBuffer }
   /** Ошибка озвучки (синтеза). */
-  'tts:error': { message: string }
+  'tts:error': { message: string; code?: string; retryable?: boolean }
   /** Прогресс скачивания голоса (0–100). */
   'tts:voiceProgress': { id: string; percent: number }
   /** Голос скачан. */

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { execFile } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { promisify } from 'node:util'
 import { attachAgentWs } from './wsAgent'
 import { AgentRegistry } from './registry'
@@ -12,17 +13,202 @@ vi.mock('./agentScript.js', () => ({ servedAgent: () => served }))
 
 // Фейковый WebSocket: собираем отправленное и эмулируем входящие сообщения.
 function fakeSocket() {
-  const handlers = new Map<string, (...args: unknown[]) => void>()
+  const handlers = new EventEmitter()
   const sent: Array<{ t: string; reason?: string; version?: string; sha256?: string }> = []
   const socket = {
     OPEN: 1, readyState: 1,
     send: (d: string) => sent.push(JSON.parse(d)),
     close: vi.fn(),
+    terminate: vi.fn(),
     ping: vi.fn(),
-    on: (ev: string, cb: (...args: unknown[]) => void) => { handlers.set(ev, cb) }
+    on: handlers.on.bind(handlers),
+    off: handlers.off.bind(handlers)
   } as unknown as WebSocket
-  return { socket, sent, message: async (obj: object) => { await handlers.get('message')!(Buffer.from(JSON.stringify(obj)), false) } }
+  return { socket, sent, emit: async (event: string, ...args: unknown[]) => {
+    for (const listener of handlers.listeners(event)) await listener(...args)
+  }, message: async (obj: object) => { await handlers.listeners('message')[0]!(Buffer.from(JSON.stringify(obj)), false) } }
 }
+
+describe('attachAgentWs heartbeat and replacement', () => {
+  const db = {
+    machines: {
+      findAgentByTokenHash: async () => ({ id: 'm2', name: 'm2', userId: null, tokenExpiresAt: null }),
+      touchAgent: async () => {}
+    }
+  } as unknown as VoiceChatDb
+
+  async function connect(registry: AgentRegistry) {
+    const s = fakeSocket()
+    attachAgentWs(s.socket, db, registry)
+    await s.message({ t: 'agent.register', token: 'test', version: '0.26.0' })
+    return s
+  }
+
+  it('evicts a silent socket after 60 seconds and rejects work after reconnect grace', async () => {
+    vi.useFakeTimers()
+    try {
+      const registry = new AgentRegistry({ newId: () => 'command' })
+      const first = await connect(registry)
+      const pending = registry.exec('m2', 'pwd', 120_000).catch(error => error)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(first.socket.ping).toHaveBeenCalledTimes(1)
+      // Outbound commands and an unrelated pong must not hide a missing heartbeat reply.
+      await first.emit('pong', Buffer.from('unrelated'))
+      await vi.advanceTimersByTimeAsync(45_000)
+      expect(first.socket.terminate).toHaveBeenCalledTimes(1)
+      expect(registry.isOnline('m2')).toBe(false)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(await pending).toBeInstanceOf(Error)
+      const second = await connect(registry)
+      const result = registry.exec('m2', 'pwd', 120_000)
+      await second.message({ t: 'exec.chunk', execId: 'command', data: '/workspace' })
+      await second.message({ t: 'exec.done', execId: 'command', exitCode: 0, timedOut: false })
+      expect(await result).toMatchObject({ exitCode: 0, output: '/workspace', timedOut: false })
+      await second.emit('close')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  it.each([undefined, '12000', 'invalid'])('keeps incoming data alive with delayed pong (timeout %s)', async timeout => {
+    vi.useFakeTimers()
+    if (timeout !== undefined) vi.stubEnv('VC_AGENT_PONG_TIMEOUT_MS', timeout)
+    try {
+      const registry = new AgentRegistry()
+      const s = await connect(registry)
+      await vi.advanceTimersByTimeAsync(15_000)
+      for (let i = 0; i < 12; i++) {
+        await vi.advanceTimersByTimeAsync(10_000)
+        await s.emit('message', Buffer.from('{}'), false)
+      }
+      expect(s.socket.terminate).not.toHaveBeenCalled()
+      await s.emit('pong', Buffer.from(String(vi.mocked(s.socket.ping).mock.calls[0]![0])))
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(s.socket.terminate).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(timeout === '12000' ? 12_000 : 45_000)
+      expect(s.socket.terminate).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.unstubAllEnvs(); vi.useRealTimers() }
+  })
+
+  it.each(['close', 'replacement'])('preserves a running stream through %s without restarting it', async mode => {
+    vi.useFakeTimers()
+    try {
+      const registry = new AgentRegistry({ newId: () => 'command' })
+      const first = await connect(registry)
+      const chunks: string[] = []
+      const result = registry.execStream('m2', 'pwd', 120_000, chunk => chunks.push(chunk))
+      await first.message({ t: 'exec.chunk', execId: 'command', data: 'before' })
+      if (mode === 'close') {
+        await first.emit('close')
+        await vi.advanceTimersByTimeAsync(20_000)
+      }
+      const second = await connect(registry)
+      await first.emit('close')
+      await first.message({ t: 'exec.error', execId: 'command', message: 'stale' })
+      await second.message({ t: 'exec.chunk', execId: 'command', data: 'after' })
+      await second.message({ t: 'exec.done', execId: 'command', exitCode: 0 })
+      expect(await result).toMatchObject({ exitCode: 0, timedOut: false })
+      expect(chunks).toEqual(['before', 'after'])
+      expect(second.sent.some(msg => msg.t === 'exec.start')).toBe(false)
+      await second.emit('close')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('keeps responsive sockets online across deadlines and clears timers on close', async () => {
+    vi.useFakeTimers()
+    try {
+      const registry = new AgentRegistry()
+      const s = await connect(registry)
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(15_000)
+        const payload = vi.mocked(s.socket.ping).mock.calls.at(-1)![0]
+        await s.emit('pong', Buffer.from(String(payload)))
+      }
+      expect(registry.isOnline('m2')).toBe(true)
+      expect(s.socket.terminate).not.toHaveBeenCalled()
+      await s.emit('close')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('ignores late close and application messages from the replaced socket', async () => {
+    vi.useFakeTimers()
+    try {
+      const registry = new AgentRegistry({ newId: () => 'command' })
+      const first = await connect(registry)
+      const second = await connect(registry)
+      const result = registry.exec('m2', 'pwd', 120_000)
+      await first.message({ t: 'exec.error', execId: 'command', message: 'stale' })
+      await first.emit('close')
+      expect(registry.isCurrentSocket('m2', second.socket)).toBe(true)
+      await second.message({ t: 'exec.done', execId: 'command', exitCode: 0, timedOut: false })
+      expect(await result).toMatchObject({ exitCode: 0 })
+      await second.emit('close')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+  })
+})
+
+describe('published companion recovery', () => {
+  it('reconnects a half-open connection and runs exec without restarting the agent process', async () => {
+    const script = `
+      import assert from 'node:assert/strict'
+      import { once } from 'node:events'
+      import { mkdtemp, rm } from 'node:fs/promises'
+      import { tmpdir } from 'node:os'
+      import { join } from 'node:path'
+      import { WebSocketServer } from 'ws'
+      import { startConnection } from '@sislexa/agent/connection'
+      import { attachAgentWs } from ${JSON.stringify(new URL('./wsAgent.ts', import.meta.url).href)}
+      import { AgentRegistry } from ${JSON.stringify(new URL('./registry.ts', import.meta.url).href)}
+      const root = await mkdtemp(join(tmpdir(), 'agent-recovery-'))
+      const registry = new AgentRegistry()
+      const db = { machines: {
+        findAgentByTokenHash: async () => ({ id: 'm2', name: 'm2', userId: null, tokenExpiresAt: null }),
+        touchAgent: async () => {}
+      }}
+      let silent = false, registrations = 0, peer
+      const server = new WebSocketServer({ host: '127.0.0.1', port: 0, autoPong: false })
+      server.on('connection', socket => {
+        peer = socket
+        socket.on('ping', data => { if (!silent) socket.pong(data) })
+        attachAgentWs(socket, db, registry)
+      })
+      await once(server, 'listening')
+      let recovered
+      const recovery = new Promise(resolve => { recovered = resolve })
+      const agent = startConnection({
+        serverUrl: 'ws://127.0.0.1:' + server.address().port,
+        token: 'test', rootDir: root
+      }, { onRegistered: () => { if (++registrations === 2) recovered() } },
+      { heartbeatIntervalMs: 100, heartbeatTimeoutMs: 1000 })
+      try {
+        while (registrations === 0) await new Promise(resolve => setTimeout(resolve, 10))
+        const original = peer
+        silent = true
+        // Keep the TCP socket open while dropping replies, as a broken tunnel can.
+        await once(original, 'close')
+        silent = false
+        await recovery
+        assert.notEqual(peer, original)
+        const result = await registry.exec('m2', 'printf heartbeat-ok', 5000)
+        assert.equal(result.exitCode, 0)
+        assert.equal(result.output, 'heartbeat-ok')
+        console.log('reconnected and executed')
+      } finally {
+        agent.stop()
+        for (const socket of server.clients) socket.terminate()
+        await new Promise(resolve => server.close(resolve))
+        await rm(root, { recursive: true, force: true })
+      }
+    `
+    const { stdout } = await promisify(execFile)(process.execPath,
+      ['--unhandled-rejections=strict', '--import', 'tsx', '--input-type=module', '--eval', script],
+      { timeout: 15_000 })
+    expect(stdout).toContain('reconnected and executed')
+  }, 20_000)
+})
 
 describe('attachAgentWs dependency failures', () => {
   it('closes and cleans up when Identity fails after sending an update offer', async () => {
@@ -39,7 +225,7 @@ describe('attachAgentWs dependency failures', () => {
       attachAgentWs(s.socket, db, registry)
       await s.message({ t: 'agent.register', token: created.token, version: '0.1.0', supervisor: 'launchd' })
       expect(s.socket.close).toHaveBeenCalledWith(1013, expect.stringContaining('retry'))
-      expect(unregister).toHaveBeenCalledWith(created.id)
+      expect(unregister).toHaveBeenCalledWith(created.id, s.socket)
       expect(log).toHaveBeenCalled()
       await s.message({ t: 'agent.register', token: created.token })
       expect(audit).toHaveBeenCalledTimes(2)

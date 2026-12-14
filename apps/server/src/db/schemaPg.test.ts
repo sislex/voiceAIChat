@@ -13,7 +13,7 @@ describe('схема Postgres из SQLite-схемы', () => {
     // messages_fts — виртуальная таблица FTS5, у Postgres её нет.
     expect(names.sort()).toEqual([...owned].filter((t) => t !== 'messages_fts').sort())
     expect(PG_SCHEMA.tables.every((t) => /rowid (BIGSERIAL|BIGINT GENERATED ALWAYS AS \(id\) STORED)/.test(t))).toBe(true)
-    expect(PG_SCHEMA.tables.some((t) => /REFERENCES/i.test(t))).toBe(false)
+    expect(PG_SCHEMA.tables.some((t) => /\bREFERENCES\b/i.test(t))).toBe(false)
     expect(PG_SCHEMA.foreignKeys.length).toBeGreaterThan(100)
     expect(PG_SCHEMA.sql).not.toMatch(/\bINTEGER\b|\bREAL\b|AUTOINCREMENT/)
   })

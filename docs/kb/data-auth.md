@@ -1,8 +1,12 @@
 ---
-updated: 2026-11-05
-checked: f82b55f09
+updated: 2026-12-13
+checked: d36ab0e7f
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
+  - apps/server/src/github
+  - apps/server/src/makeBridge/coreRpc.ts
+  - apps/server/src/makeBridge/localCore.ts
+  - scripts/prod/snapshot-exclude.txt
   - packages/component-runtime/src/index.ts
   - packages/component-runtime/src/runtime.test.ts
   - packages/component-runtime/src/sharedServices.ts
@@ -33,9 +37,243 @@ areas:
 
 # Данные и доступ: SQLite, пользователи, роли
 
+## Application manifest metadata boundary
+
+`DeploymentApplication` includes optional version, commit and releasedAt strings.
+The server projects only those release fields from pinned owner manifests.
+This adds no credential, internal artifact URL, database column or authorization
+grant. Existing enabled/location/openUrl fields, ticket redemption and shared-service
+RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
+
+## Queue control persistence
+
+`conversation_queue_preferences` stores auto_send (default 1) and waiting
+(default 0), keyed by conversation with cascading deletion. Chat owns this
+sensitive table; production environment snapshots exclude it.
+`ChatRepo.queuePreferences` and `setQueuePreferences` require conversation
+ownership. `pendingUserInput` reads the latest published AI answer and checks
+its persisted userInput metadata or normalized questions form.
+`answerPendingUserInput` rechecks that pending question transactionally and
+accepts only a newer published non-AI answer in the same conversation that is
+not still queued or failed; it records the answer ID in message metadata.
+See [queue control wiring](server-internals.md#queue-controls-and-user-input-gates).
+
+## GitHub access
+
+Core owns `apps/server/src/github/` and the `db.github` port. `server.ts`
+constructs `GithubService`, registers its authenticated REST routes and injects
+it into `LocalMakeCore`; `makeBridge/coreRpc.ts` validates the additive Make
+methods. Repository and Pages calls execute in Core, while `githubGitRun` crosses
+`MachinesService` to the authorized agent through the direct `git.run` relay.
+
+Additive tables `github_users`, `github_projects`, and `github_audit` are
+installed by the SQLite schema and its PostgreSQL converter. User and project
+secrets cascade on deletion; audit project references become null so deleting
+a project cannot reset creation limits. Secret tables are excluded from
+environment snapshots.
+
+`VC_GITHUB_TOKEN_KEY` enables own-token mode. AES-256-GCM uses random IVs and
+authenticated user/project identifiers; missing configuration returns
+`github_own_unavailable`. REST exposes only mode, login, last four characters,
+expiration and permission status. Switching mode preserves the saved personal
+token for existing own-mode projects; DELETE removes it. Project overrides
+take precedence over the stored project creation mode; current user preference
+applies only to new projects. Make uses its conversation ID as `projectRef`.
+Operations require the owned conversation to have assistantKind=make; ordinary
+chat IDs and another user's conversation are rejected. Legacy Core project IDs
+remain supported for existing callers.
+
+The additive `github_make_projects` table references conversations directly
+(ON DELETE CASCADE), while `github_make_audit` retains audit rows with a null
+reference after conversation deletion. Both audit tables contribute to the
+same per-user hourly and organization quotas. The new secret table is excluded
+from environment snapshots. No Kanban/Core project is allocated for a Make
+repository. Git relay checks machine write access; for an existing linked
+conversation its projectId supplies the machine-sharing scope.
+
+`makeRepositoryConversation(user, key, name)` allocates an empty Make
+conversation transactionally using a namespaced conversation_draft_requests
+entry. Replays return the original conversation; no synthetic message is added.
+The Make compatibility dispatcher validates this optional RPC locally without
+changing the pinned Make archive. Missing methods return 409 github_unavailable.
+The ledger key is `make-repository:<key>` scoped by user; a concurrent loser
+rechecks the committed request after rollback. Replaying a key returns the
+original conversation without renaming it. The allocation ledger and repository
+binding have different identities: the former uses `(user, make-repository:key)`,
+while the latter uses `projectRef`. A saved repository replay returns the original
+metadata even if the caller changes name, visibility or token; it is not a
+repository update operation.
+
+Repository replay is narrower than a durable Make operation journal.
+`GithubService.createRepository` returns an existing saved binding before any
+GitHub request. GitHub creation and `saveProject` are not one transaction:
+a crash after remote creation but before persistence can leave an unbound remote
+repository. A pending reservation blocks retries with `rate_limited`; if creation
+is retried without a pending reservation, an existing remote name yields
+`repo_name_taken`. Core has no automatic adoption or cleanup in this path.
+Sources: `apps/server/src/github/service.ts` and `apps/server/src/db/repos/github.ts`.
+
+
+Personal-token verification calls `GET /user`. Without an explicit token,
+Sislexa verification uses the selected or stored mode, obtains an App installation
+token and reports the configured organization with `permissionsOk: true`.
+`getAccess` reports that organization when App settings are present; this metadata
+read does not validate the private key or contact GitHub. Classic tokens require `repo` and
+`workflow`; fine-grained tokens probe repositories, contents, workflows and
+Pages but retain `permissionsOk: false`, because read probes cannot certify
+write permissions. Actual operations enforce GitHub's authorization.
+Expiration is taken from `github-authentication-token-expiration`.
+
+Sislexa mode requires `VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID`
+and `VC_GITHUB_APP_KEY_FILE`. Missing settings/key return
+`github_app_unavailable`. Core signs a ten-minute RS256 JWT. Creation uses
+an installation token with administration permission; operation tokens request
+exactly one repository with administration, contents, pages, workflows and actions write
+permissions. GitHub token lifetime is capped at one hour. The organization is
+`VC_GITHUB_APP_ORG` (default `sislexa-projects`). Installation tokens stay in an
+in-memory cache keyed by installation, repository and permissions, with a
+five-minute expiry margin; they are neither logged nor persisted. The service
+snapshots App configuration when it is constructed, so replacing the service or
+restarting Core gives an empty cache and is required after changing the App ID or
+private key. Authorization and machine write checks still run before cached
+credentials are returned; cache reuse changes credential acquisition, not the
+ownership boundary. See [refresh and retry rules](protocol.md#github).
+
+Creation uses `POST /orgs/{org}/repos` or `POST /user/repos`. Transactional
+reservations serialize a user's limits across Core processes:
+`VC_GITHUB_CREATE_LIMIT_PER_HOUR` defaults to 10 attempts and
+`VC_GITHUB_ORG_USER_QUOTA` to 50 created/reserved repositories. Failed attempts
+consume the hourly budget, but release the organization reservation. A process
+crash keeps its reservation conservatively. Audit contains user, project,
+repository, operation and time, never credentials.
+
+Pages uses `build_type: workflow` and reads `/pages/builds/latest`; a private
+Sislexa repository returns `pages_requires_public`. Upstream errors become
+fixed error codes; network exception text and GitHub error bodies are never
+forwarded. Git output redacts exact credentials, URL credentials and common
+GitHub token forms.
+
+
+## Component credential storage on Windows
+
+Component Runtime validates Windows ACLs instead of POSIX permission bits on Windows.
+The ACL is read through PowerShell, which blocks the process for hundreds of milliseconds, so a passed
+verdict is reused for 60 seconds while the file's identity and NTFS change time stay the same; a failed
+verdict is never reused (`createPrivateAclCheck` in `windowsPrivate.ts`).
+A new installation root grants the current user inheritable full control and disables inherited
+permissions. Validation accepts only the current user, SYSTEM and Administrators as owners or
+effective allow-rule principals; it also requires an effective grant for the current user.
+POSIX owner/mode checks and file type, symlink, hardlink, size and credential-format checks remain.
+Shared accepts absolute POSIX, drive and UNC paths; container paths use POSIX separators.
+Native ACL coverage includes inherited secrets and rejection of an Everyone grant.
+
+## Make window ownership
+
+Window status and close validate both the Make conversation and the Playwright
+Reader conversation for the caller. Close rejects a changed browser binding with
+`stand_window_binding_changed`, validates ownership and kind of a non-null
+previous Reader, then restores that binding before stopping the current window.
+Window intent is read from the matching owned Make conversation's saved roles;
+see [the contract](protocol.md#make-stand-window-rpc).
+
+Reader window lookup uses `MakeRequestAuthority.run` for the exact
+`GET /api/make/:conversationId/stands` request. Its random in-memory bearer is
+bound to user, method and canonical URL, expires after 30 seconds and is removed
+in `finally`; authentication resolves the current user. This is not a persisted
+browser session or a replacement for Make service Storage credentials.
+The saved role must name the same Reader session as the Make binding before
+Core exposes its URL in `modelTarget`.
+
+Machine runner discovery additionally checks the versioned installation path and
+marker under the owned agent's reported home before health probing. Descriptor
+metadata does not grant machine ownership or replace request authorization; see
+[discovery validation](architecture.md#user-machine-browser-windows).
+
+## Message branch persistence
+
+`messages.parent_message_id` and `branch_selected` retain alternatives while
+`published` identifies the active path and `branched` hides inactive rows.
+The one-time `message_branches_v1` migration links legacy histories.
+System reset notes and promoted queued messages attach to the active leaf;
+deletion removes rows at or after the selected published message's history position
+and all queued or failed rows in the conversation, within one transaction. Missing,
+unpublished and other-owner targets do not change history. Deletion clears the engine
+session and rolling summary; REST publishes the remaining active history. Branch changes
+reset the engine session and return the active history. See
+[the client protocol](protocol.md).
+
+## Model API stand billing
+
+The conversation file reader checks the user-owned conversation on each call,
+then runs Storage operations in its tenant context. Only an owned chat space
+referencing that conversation qualifies, even if the user can read another space
+through a share. The file grant ends with the turn. Writes also check conversation
+ownership and use its tenant. ChatLayout reserves a unique name and writes with
+the generated label. The combined limit of 10 files and 20 MiB per turn applies
+in addition to Storage quota. Image generation makes a separate text-only
+request through the selected turn client, including its accounting wrapper
+when configured.
+
+`VC_CHAT_MODEL_API=true` makes the consuming stand skip local ChatAccounting
+initialization, including its local accounting store and reconciliation timer.
+Admission and settlement belong to the upstream Core and token owner. This flag
+is set by the portable stand launcher; ordinary provider Core accounting remains
+unchanged. Disabling `VC_CHAT_REQUIRE_BILLING` alone does not skip local accounting.
+
+When local accounting is active, `ChatAccounting.logAdmissionFailure` reports a status and
+allowlisted reason code to Core's warning log (`event: chat_accounting_admission_failed`).
+This includes `accounting_runner_required`, known Billing denials and missing user sessions.
+Unrecognized failures become `accounting_unavailable`; arbitrary exception text, prompts,
+URLs and credentials are not logged. The public user-facing refusal messages remain unchanged.
+
+## Model API authority and spend
+
+Speech shares verified model token authority but has separate `voice.stt` and
+`voice.tts` tariff checks. Its proxy audits calls without text/audio or bearer
+credentials; model usage settlement is unchanged. See [speech API](stt-tts.md#speech-api-proxy).
+
+`auth/modelTokens.ts` consumes verified Identity metadata (`access`, `sid`,
+`tenantId`) or the verified legacy session row. Missing access means `full`.
+The global scope hook rejects `models` outside `/api/model-runner/v1/` and
+`/api/speech-runner/v1/` with
+403 `token_scope_denied`, including otherwise public routes. Model API
+authentication ignores the caller's tenant header and requires a Bearer token;
+the request body cannot select the CLI user or payer. On the raw Anthropic
+provider route only, `x-api-key` is normalized to Bearer when Authorization is
+absent, before verified Identity metadata is resolved.
+
+`routes/modelRunner.ts` reuses ChatAccounting admission and durable settlement.
+The outbox stores the session's token SID and tenant plus `modelApi` and
+`createdAt`; completed settlements feed the personal usage token breakdown.
+For `/run`, a disconnected caller's execution finishes in the background and
+settles through the receipt path. For raw provider routes,
+`ChatAccounting.provider` reserves and starts with the same Billing authority,
+then stores observed usage as a settlement with token attribution. Disconnect
+aborts the upstream HTTP request and settles usage already observed; absent usage
+costs zero. A process crash before saving that settlement leaves a pending hold,
+since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
+
 ## File storage metadata and quotas
 
 ### Identity OAuth mode
+
+Stand lease authentication (`apps/server/src/standProxy.ts` and
+`standSession` in `server.ts`) accepts an explicit Authorization header
+through the same Identity session authenticator. Bearer verification uses a
+mutation-method check because leases include writes and WS upgrades, so
+read-only API tokens are rejected. Cookie authentication keeps its existing
+GET check; an explicit invalid Bearer never falls back to the cookie.
+HTTP/WS admission requires the authenticated user to equal the lease owner.
+A successful result, including project membership or the unchanged user-stand
+target, is reused for 15 seconds only for the exact Cookie/Authorization pair;
+a different credential or an expired cache triggers verification again. Refusals
+are not cached. This bounds how quickly revocation affects an already admitted
+credential; it is not an uncached membership lookup on every request.
+The access endpoint and both Make inspector script loaders also forward
+Bearer. Stand upstreams never receive Core Authorization: `standHeaders`
+strips it and forwards only the matching namespaced stand cookies and CSRF.
+Public application artifact handling on live machine leases is unchanged.
+
 
 Core checks explicit Bearer credentials through the existing Identity authentication
 port before consulting auth-client browser sessions. This preserves API session
@@ -222,7 +460,11 @@ identity is `(ownerId, kind, ref)` and a repeated or parallel call returns the
 existing canonical space. Omitted and null refs are equivalent, while an empty
 string is distinct; kind and owner remain separate scopes. Personal spaces are
 always new. Existing titles, IDs, timestamps, entries and shares are preserved.
-The chat upload path calls this same coordinator method to ensure its chat space.
+Chat uploads call this method with `ref=tool:<applicationId>`. Core stores
+the conversation ID to folder mapping, historical aliases and pending copies
+in `settings` under `storage-layout-v1:<userId>`. Updates compare the previous
+value in a transaction. Account settings deletion removes the journal.
+See [migration and shared spaces](server-internals.md#core-file-storage).
 
 SQL stores canonical identities in `storage_space_refs`, with the unique
 `storage_space_refs_unique` index on `(owner_id, kind, ref_key)` on SQLite and
@@ -670,6 +912,11 @@ managed Identity dependency, development/tests use the same external implementat
 embedded in Core. Historical SQLite migrations stay in Core; current identity DDL
 is imported from its owner. PostgreSQL initializers share the schema advisory lock.
 
+The advisory lock does not cover a sibling process that is already running on the same database (two
+stands sharing `sislexa_dev`): its writes can deadlock with schema DDL. `VoiceChatDb.init` therefore
+retries the whole Postgres init transaction on `40P01` (`retryOnDeadlock`, 5 attempts) and skips
+`DROP INDEX idx_environment_active_operation` once the index is gone, since the drop takes an exclusive table lock.
+
 Remote user deletion blocks the account/revokes sessions before idempotent Core
 cleanup callbacks. A failed callback leaves a blocked, retryable account; credentials
 are removed last. This is not a cross-service SQL transaction. Embedded mode retains
@@ -752,8 +999,10 @@ the hidden answer never replaces the saved partial. The selected model's hidden
 continuation can remain in the runner's thread history. New requests remain
 blocked for the same stable user across conversations and tenants until settlement.
 The queue stays paused after Stop and requires an explicit resume after settlement;
-attempts to resume early preserve its messages. Missing final usage keeps the
-uncertain hold. Graceful Core shutdown waits for these executions and their
+attempts to resume early preserve its messages. A run whose process ended on its own
+without final usage (rejected model, failed turn; receipt `finished`, `finalUsage: false`)
+settles as a zero charge (`no-usage:<id>`); only a receipt the runner itself marks
+`uncertain` (restart mid-run) keeps the hold. Graceful Core shutdown waits for these executions and their
 reconciliation before closing its outbox. A stop before dispatch reconciles the
 authoritative no-spawn zero charge. Other server modes, internal modules and
 delegated application turns retain hard cancellation; a request's `textOnly`
@@ -1021,13 +1270,22 @@ SQL-комментариях внутри него **нельзя обратны
 | `llm_engines` | реестр HTTP-исполнителей LLM для админки: `name`, `kind` (`claude`/`codex`), `base_url`, открытый `token`, `enabled`, `allowed_roles` (JSON-массив ролей), `is_default`, `created_at` |
 | `model_prices` | поддерживаемые тарифы Codex/OpenAI: USD за 1M обычных, кэшированных, записанных в кэш и выходных токенов; базовые колонки означают Standard/short context, а `tiers_json` хранит дополнительные сочетания Standard/Batch/Flex/Fast mode и short/long context с nullable-ставками; источник и даты тарифа/обновления; стартовые строки обновляются только через `INSERT OR IGNORE` |
 
-**Фиксированный каталог Codex/OpenAI.** Источник продуктового порядка — `CODEX_MODELS` в `packages/shared/src/types.ts`: `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`. `DEFAULT_CODEX_MODEL` всегда берётся из первого элемента, поэтому модель по умолчанию — `gpt-6-astra`; неизвестная сохранённая модель остаётся отдельным пунктом UI, но не становится частью каталога. При смене движка в настройках CI выбирается первая разрешённая ролью модель, а при отсутствии разрешённой — первый каталоговый Codex-пресет.
+**Фиксированный каталог Codex/OpenAI.** Источник продуктового порядка — `CODEX_MODELS` в `packages/shared/src/types.ts`: `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`. `DEFAULT_CODEX_MODEL` всегда берётся из первого элемента, поэтому модель по умолчанию — `gpt-6.2-sol`; неизвестная сохранённая модель остаётся отдельным пунктом UI, но не становится частью каталога. При смене движка в настройках CI выбирается первая разрешённая ролью модель, а при отсутствии разрешённой — первый каталоговый Codex-пресет.
 
 **OpenAI catalog check, 2026-10-25.** Shared's catalog and Standard estimator now include GPT-6.1 Sol, GPT-6 Sol and GPT-6 Luna. Official model pages publish input/cached/cache-write/output rates of `2/0.1/2.5/10`, `2/0.2/2.5/10` and `0.1/0.01/0.125/0.5` USD per million tokens. Long-context rates double input/cache and multiply output by 1.5. The schema seeds these exact rates plus Batch/Flex (0.5x) and Fast (2x), for both contexts; existing manually edited rows are preserved. The effective date records this catalog review, not a claimed provider launch date. The REST price editor accepts up to six decimals, including Luna's fractional cache rates. Shared's fallback estimator still supports Standard only. The current contract does not distinguish 30-minute/12-hour cache writes, regional processing or Ultrafast; the seeded cache-write rate is the default 30-minute rate. Specialized audio, image and restricted-access research models are not general Codex presets. Core UI consumers need a published Shared update to receive the new presets.
 
 Sources: [pricing](https://developers.openai.com/api/docs/pricing), [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol), [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna).
 
-**Начальные тарифы OpenAI на 08.09.2026.** Точные Standard/short-context ставки и официальный URL хранятся в seed-блоке `apps/server/src/db/schema.ts`; для `gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` это соответственно `10/1/12.5/50`, `4/0.4/5/20`, `2/0.2/2.5/12`, `0.2/0.02/0.25/1.2` USD за 1M токенов в порядке input/cached input/cache write/output. `INSERT OR IGNORE` делает повторное применение схемы идемпотентным: ручная цена не перезаписывается, а удалённая seed-строка восстанавливается. Контракт новой базы закреплён сценариями `TC-INT-1` и `TC-INT-2` в `apps/server/src/db/database.test.ts`.
+**OpenAI Standard seeds, 2026-12-12.** `db/schema.ts` stores exact short-context
+rates in input/cached input/cache write/output order: GPT-6.3 Astra and GPT-6.2
+Astra `8/0.4/10/40`, GPT-6.2 Sol `2/0.1/2.5/10`, GPT-6.1 Terra `1/0.05/1.25/5`,
+and GPT-5.6 Sol `5/0.5/6.25/30` USD per 1M tokens. Long rates are in `tiers_json`.
+PostgreSQL derives the same seed through `schemaPg.ts`. `INSERT OR IGNORE` adds
+missing rows without overwriting existing prices. The startup migration
+`codex_standard_prices_20261212` changes GPT-5.6 Sol only when all old rates,
+tiers, source URL and timestamps match the original seed. Administrator overrides
+survive both migration and subsequent restarts. `db/database.test.ts` verifies
+new seeds, old-database upgrades, base/tier/timestamp overrides and reopening.
 
 | `kb_usage_queries` | обращение к базе знаний: `seq` (монотонный курсор внутри разговора — по нему клиент отсекает устаревшие кадры `kb.usage`), `source` (`auto`/`tool_*`), `status`, `chars`/`est_tokens`, `prompt_chars`, `project_id` — СНИМОК проекта на момент обращения, `ci_run_id`/`ci_step_id` — ран и шаг CI-раннера, если обращение случилось в его ходе (NULL — обычный чат); каскад по разговору |
 | `kb_usage_sections` | разделы одного обращения (`document_id`+`anchor`, символы и оценка токенов), каскад по обращению |
@@ -1580,3 +1838,13 @@ Kanban process but through the shared-service contract (`apps/server/src/server.
 accepted with `VC_APPLICATION_PROJECTS_TOKEN` (build-level `'service'` routes), and Core does
 not proxy `/api/projects*` or the board UI (`VC_KANBAN_MODE` stays off). Without the service
 token an external Kanban stays disabled in Core as before.
+
+### Conversation list message excerpts
+
+`Conversation.lastMessagePreview` is an optional nullable bounded text field.
+ChatRepo list, search and single-conversation queries select the first 320 characters
+of the last `published` message, ordered by `history_position DESC, id DESC`.
+Mapping collapses whitespace and returns null for empty text. Queued and branched
+messages do not override the visible conversation tail. This is derived data, so
+no schema migration or cache invalidation is required. Conversation ownership and
+tenant filtering remain on the enclosing conversation query.

@@ -293,6 +293,9 @@ export function createSession(deps: SessionDeps): WsHandlers {
           }
           break
         }
+        case 'claude.queue.control':
+          await deps.turns.queueControl(deps.user.name, msg)
+          break
         case 'claude.queue.edit':
           await deps.turns.editQueued(deps.user.name, msg.conversationId, msg.id, msg.text, msg.segments)
           break
@@ -309,7 +312,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
         case 'audio.start': {
           const sttCap = (await deps.capabilities()).stt
           if (!sttCap.available) {
-            ctx.send({ t: 'stt.error', message: sttCap.reason })
+            ctx.send({ t: 'stt.error', message: sttCap.reason, code: sttCap.code, retryable: sttCap.retryable })
             break
           }
           stt?.dispose()
@@ -336,7 +339,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
         case 'tts.speak': {
           const ttsCap = (await deps.capabilities()).tts
           if (!ttsCap.available) {
-            ctx.send({ t: 'tts.error', message: ttsCap.reason })
+            ctx.send({ t: 'tts.error', message: ttsCap.reason, code: ttsCap.code, retryable: ttsCap.retryable })
             break
           }
           if (!tts) tts = createTtsSession({ client: deps.ttsClient, send: ctx.send, ownerId: deps.user.name })

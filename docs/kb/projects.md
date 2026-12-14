@@ -1,9 +1,10 @@
 ---
 title: Проекты и канбан-доска
-updated: 2026-11-09
-checked: 2d771f92
+updated: 2026-12-13
+checked: d36ab0e7f
 
 areas:
+  - apps/server/src/github
   - packages/shared/src/projects.ts
   - packages/shared/src/projectTypes.ts
   - packages/shared/src/qa.ts
@@ -23,6 +24,57 @@ areas:
 ---
 
 # Проекты и канбан-доска
+
+## Make GitHub repository bindings
+
+`projectRef` for Make is the owned Make conversation ID. `db.github` stores its
+repository metadata and encrypted token override in `github_make_projects`, with
+audit in `github_make_audit`; legacy Core project bindings retain their original
+tables. `GithubService` admits the Make conversation owner or the legacy project
+owner. Git relay additionally requires `db.machines.canWriteAgent`, using the
+conversation's optional project binding for machine policy. Deletion cascades the
+credential binding and clears the audit foreign key while retaining repository names.
+Creation quotas include both audit tables. App installation tokens are cached by
+installation, repository and permissions inside GithubService; this does not add
+persistent project credentials or bypass repository ownership and machine write
+checks. Repeated git commands for the same repository reuse that scoped token
+until its five-minute expiry margin. See [token refresh](protocol.md#github).
+For an already enabled workflow-built Pages site, publishing dispatches `pages.yml`
+on the repository default branch and reports `building`. Repository-scoped App
+tokens request `actions: write` for that dispatch (`GithubService.pages`).
+
+`makeRepositoryConversation` allocates an empty Make conversation idempotently
+through the existing draft-request ledger, without a synthetic first message or
+a new Core/Kanban project. Missing optional Make GitHub RPC methods return
+HTTP 409 `github_unavailable`.
+See [GitHub access](data-auth.md#github-access).
+
+For Make project-mode callers, the earlier requirement to allocate a Core project
+before GitHub creation is obsolete: use the returned conversationId directly.
+The allocator only creates the conversation; it does not bind a machine, workdir
+or stand. Those are separate Make operations. Sources:
+`apps/server/src/db/repos/chat.ts` and `apps/server/src/makeBridge/localCore.ts`.
+Without a linked project, Git authorization passes null as the sharing scope to
+`canWriteAgent`, not the conversation ID. A repository binding alone does not grant
+machine access: `githubGitRun` first resolves the owned repository, then checks
+write permission and agent availability before issuing credentials. Read-only
+machine access is insufficient (`machine_forbidden`).
+
+## Model API stand conversations
+
+Queue restoration includes every conversation with queued or failed turns through
+`ChatRepo.listTurnQueueConversationIds`, including Kanban and Make scopes.
+Chat also separates instructions from conversation text when a file-only grant
+is active. The grant keeps workspace mode off, so neither project/task context
+nor Kanban tools accompany file reads, writes or image generation. Make and
+delegated turns are excluded from this grant.
+
+A model API consumer disables workspace context assembly in `turns.ts` when
+transit is unavailable or `chatTextOnly` is enabled, including project/task context
+and Kanban MCP. Available transit with text-only disabled preserves the consumer's
+own workspace policy.
+Project bindings and board APIs remain stored and available independently.
+See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
 
 ## Kanban implementation ownership
 
@@ -46,7 +98,10 @@ paths describe the extracted Kanban implementation. `packages/ui` paths belong
 to `sislexa-core-ui`; Agent and LLM Runner source paths belong to their owners.
 Detailed migration notes are retained until owner KB coverage is available;
 Core freshness verifies Core contracts and integration, not every owner release.
-Owner document identifiers are listed in [modules.md](modules.md). The identifier
+`VC_KANBAN_BACKGROUND` controls Kanban's run restoration and related background
+timers; disabling it does not skip database initialization,
+`projectKnowledge.reconcile()`, or handlers for explicit requests. Owner document
+identifiers are listed in [modules.md](modules.md). The identifier
 `kanban:README.md` is not a path in the Core checkout: it resolves to the indexed
 `docs/kb/README.md` of the registered `sislex/sislexa-kanban` module. Inspect the
 module status and indexed SHA through the KB module API when that document is not

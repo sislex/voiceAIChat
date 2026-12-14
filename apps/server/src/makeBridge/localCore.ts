@@ -42,6 +42,7 @@ function safeEntryName(name: string): boolean {
 function fail(statusCode: number, message: string): never { throw Object.assign(new Error(message), { statusCode }) }
 
 export interface LocalMakeCoreDeps {
+  github?: import('../github/service.js').GithubService
   db: VoiceChatDb
   /** Файловый мост реестра машин; `isOnline` здесь синхронный — порт оборачивает его в Promise. */
   machineFs?: Omit<MakeMachineFs, 'isOnline'> & { isOnline(agentId: string): boolean }
@@ -52,10 +53,26 @@ export interface LocalMakeCoreDeps {
   makeStand?: (userId: string, conversationId: string, operation: MakeStandOperation) => Promise<MakeStandResult>
   /** User-scoped Make stands library (make-contracts 1.8.16 `MakeProjectCore.userStand`). */
   userStand?: (userId: string, operation: UserStandOperation) => Promise<UserStandResult>
+  standWindowStatus?: (window: MakeStandWindow) => Promise<{ ready: boolean }>
+  closeStandWindow?: (window: MakeStandWindow) => Promise<void>
   openStandWindow?: (userId: string, conversationId: string, standId: string, url: string, current?: MakeStandWindow | null) => Promise<MakeStandWindow>
 }
 
 export class LocalMakeCore implements MakeCore {
+  makeRepositoryConversation(userId: string, key: string, name: string) {
+    return this.deps.db.chat.makeRepositoryConversation(userId, key, name)
+  }
+  private githubService() {
+    if (!this.deps.github) return fail(503, 'github_unavailable')
+    return this.deps.github
+  }
+  githubCreateRepository(userId: string, input: import('@voicechat/shared').GithubCreateRepository) { return this.githubService().createRepository(userId, input) }
+  githubCredentialFor(userId: string, projectRef: string) { return this.githubService().credentialFor(userId, projectRef) }
+  githubPagesEnable(userId: string, projectRef: string) { return this.githubService().pages(userId, projectRef, true) }
+  githubPagesStatus(userId: string, projectRef: string) { return this.githubService().pages(userId, projectRef) }
+  makeProjectDefaults(userId: string) { return this.githubService().defaults(userId) }
+  githubGitRun(userId: string, projectRef: string, input: { machineId: string; cwd: string; args: string[]; timeoutMs: number }) { return this.githubService().gitRun(userId, projectRef, input) }
+
   async currentContext(userId: string, conversationId: string) {
     const conversation = await this.deps.db.chat.getConversation(userId, conversationId)
     if (!conversation) fail(404, 'conversation_not_found')
@@ -265,6 +282,26 @@ export class LocalMakeCore implements MakeCore {
   userStand(userId: string, operation: UserStandOperation): Promise<UserStandResult> { return this.deps.userStand ? this.deps.userStand(userId, operation) : fail(503, 'stand_proxy_unavailable') }
   openStandWindow(userId: string, conversationId: string, standId: string, url: string, current?: MakeStandWindow | null): Promise<MakeStandWindow> {
     return this.deps.openStandWindow ? this.deps.openStandWindow(userId, conversationId, standId, url, current) : fail(503, 'stand_window_unavailable')
+  }
+  private async authorizeWindow(userId: string, conversationId: string, window: MakeStandWindow) {
+    const conversation = await this.deps.db.chat.getConversation(userId, conversationId)
+    const reader = await this.deps.db.chat.getConversation(userId, window.sessionId)
+    if (conversation?.assistantKind !== 'make' || reader?.assistantKind !== 'playwright-reader') fail(404, 'conversation_not_found')
+    return conversation!
+  }
+  async standWindowStatus(userId: string, conversationId: string, window: MakeStandWindow) {
+    await this.authorizeWindow(userId, conversationId, window)
+    return this.deps.standWindowStatus ? this.deps.standWindowStatus(window) : { ready: false }
+  }
+  async closeStandWindow(userId: string, conversationId: string, window: MakeStandWindow) {
+    const conversation = await this.authorizeWindow(userId, conversationId, window)
+    if (conversation.makeBrowserSessionId !== window.sessionId) fail(409, 'stand_window_binding_changed')
+    if (window.previousSessionId) {
+      const previous = await this.deps.db.chat.getConversation(userId, window.previousSessionId)
+      if (!previous || !['web-reader', 'playwright-reader'].includes(previous.assistantKind ?? '')) fail(404, 'conversation_not_found')
+    }
+    await this.deps.db.chat.setConversationMakeBrowserSession(userId, conversationId, window.previousSessionId)
+    await this.deps.closeStandWindow?.(window)
   }
   // Project notes are not hosted by Core yet; Make reports the 501 to the assistant.
   projectNotesRead(): Promise<{ content: string }> { return fail(501, 'project_notes_unavailable') }

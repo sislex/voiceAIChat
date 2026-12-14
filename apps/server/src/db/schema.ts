@@ -144,11 +144,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_turn_queue_position
 CREATE INDEX IF NOT EXISTS idx_turn_queue_owner
   ON conversation_turn_queue(user_id, conversation_id, status, position);
 
+CREATE TABLE IF NOT EXISTS conversation_queue_preferences (
+  conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  auto_send INTEGER NOT NULL DEFAULT 1,
+  waiting INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS conversation_turn_control (
   conversation_id TEXT PRIMARY KEY,
   paused           INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
+
+-- Uploaded chat attachments. The record outlives a Core restart, so an attachment of an unsent
+-- draft can still be sent, removed, or swept together with its stored file when it is abandoned.
+CREATE TABLE IF NOT EXISTS chat_uploads (
+  id               TEXT PRIMARY KEY,
+  user_id          TEXT NOT NULL,
+  conversation_id  TEXT NOT NULL,
+  record           TEXT NOT NULL,
+  created_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_uploads_created ON chat_uploads(created_at);
 
 -- Редактируемый прайс моделей: USD за 1M токенов. Начальные строки Codex/OpenAI
 -- зафиксированы по developers.openai.com/api/docs/pricing (Standard, short context,
@@ -171,7 +188,11 @@ INSERT OR IGNORE INTO model_prices (provider, model, input_per_million, cached_i
   ('codex','gpt-6-sol',2,0.2,2.5,10,'[{"mode":"standard","context":"long","inputPerMillion":4,"cachedInputPerMillion":0.4,"cacheWritePerMillion":5.0,"outputPerMillion":15.0},{"mode":"batch","context":"short","inputPerMillion":1.0,"cachedInputPerMillion":0.1,"cacheWritePerMillion":1.25,"outputPerMillion":5.0},{"mode":"batch","context":"long","inputPerMillion":2.0,"cachedInputPerMillion":0.2,"cacheWritePerMillion":2.5,"outputPerMillion":7.5},{"mode":"flex","context":"short","inputPerMillion":1.0,"cachedInputPerMillion":0.1,"cacheWritePerMillion":1.25,"outputPerMillion":5.0},{"mode":"flex","context":"long","inputPerMillion":2.0,"cachedInputPerMillion":0.2,"cacheWritePerMillion":2.5,"outputPerMillion":7.5},{"mode":"fast","context":"short","inputPerMillion":4,"cachedInputPerMillion":0.4,"cacheWritePerMillion":5.0,"outputPerMillion":20},{"mode":"fast","context":"long","inputPerMillion":8,"cachedInputPerMillion":0.8,"cacheWritePerMillion":10.0,"outputPerMillion":30.0}]','https://developers.openai.com/api/docs/models/gpt-6-sol',1792886400000,1792886400000),
   ('codex','gpt-6-luna',0.1,0.01,0.125,0.5,'[{"mode":"standard","context":"long","inputPerMillion":0.2,"cachedInputPerMillion":0.02,"cacheWritePerMillion":0.25,"outputPerMillion":0.75},{"mode":"batch","context":"short","inputPerMillion":0.05,"cachedInputPerMillion":0.005,"cacheWritePerMillion":0.0625,"outputPerMillion":0.25},{"mode":"batch","context":"long","inputPerMillion":0.1,"cachedInputPerMillion":0.01,"cacheWritePerMillion":0.125,"outputPerMillion":0.375},{"mode":"flex","context":"short","inputPerMillion":0.05,"cachedInputPerMillion":0.005,"cacheWritePerMillion":0.0625,"outputPerMillion":0.25},{"mode":"flex","context":"long","inputPerMillion":0.1,"cachedInputPerMillion":0.01,"cacheWritePerMillion":0.125,"outputPerMillion":0.375},{"mode":"fast","context":"short","inputPerMillion":0.2,"cachedInputPerMillion":0.02,"cacheWritePerMillion":0.25,"outputPerMillion":1.0},{"mode":"fast","context":"long","inputPerMillion":0.4,"cachedInputPerMillion":0.04,"cacheWritePerMillion":0.5,"outputPerMillion":1.5}]','https://developers.openai.com/api/docs/models/gpt-6-luna',1792886400000,1792886400000),
   ('codex','gpt-6-astra',10,1,12.5,50,'[{"mode":"standard","context":"long","inputPerMillion":20,"cachedInputPerMillion":2,"cacheWritePerMillion":25,"outputPerMillion":75}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
-  ('codex','gpt-5.6-sol',4,0.4,5,20,'[{"mode":"standard","context":"long","inputPerMillion":8,"cachedInputPerMillion":0.8,"cacheWritePerMillion":10,"outputPerMillion":30}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
+  ('codex','gpt-6.3-astra',8,0.4,10,40,'[{"mode":"standard","context":"long","inputPerMillion":16,"cachedInputPerMillion":0.8,"cacheWritePerMillion":20,"outputPerMillion":60}]','https://developers.openai.com/api/docs/pricing',1797033600000,1797033600000),
+  ('codex','gpt-6.2-astra',8,0.4,10,40,'[{"mode":"standard","context":"long","inputPerMillion":16,"cachedInputPerMillion":0.8,"cacheWritePerMillion":20,"outputPerMillion":60}]','https://developers.openai.com/api/docs/pricing',1797033600000,1797033600000),
+  ('codex','gpt-6.2-sol',2,0.1,2.5,10,'[{"mode":"standard","context":"long","inputPerMillion":4,"cachedInputPerMillion":0.2,"cacheWritePerMillion":5,"outputPerMillion":15}]','https://developers.openai.com/api/docs/pricing',1797033600000,1797033600000),
+  ('codex','gpt-6.1-terra',1,0.05,1.25,5,'[{"mode":"standard","context":"long","inputPerMillion":2,"cachedInputPerMillion":0.1,"cacheWritePerMillion":2.5,"outputPerMillion":7.5}]','https://developers.openai.com/api/docs/pricing',1797033600000,1797033600000),
+  ('codex','gpt-5.6-sol',5,0.5,6.25,30,'[{"mode":"standard","context":"long","inputPerMillion":10,"cachedInputPerMillion":1,"cacheWritePerMillion":12.5,"outputPerMillion":45}]','https://developers.openai.com/api/docs/pricing',1797033600000,1797033600000),
   ('codex','gpt-5.6-terra',2,0.2,2.5,12,'[{"mode":"standard","context":"long","inputPerMillion":4,"cachedInputPerMillion":0.4,"cacheWritePerMillion":5,"outputPerMillion":18}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
   ('codex','gpt-5.6-luna',0.2,0.02,0.25,1.2,'[{"mode":"standard","context":"long","inputPerMillion":0.4,"cachedInputPerMillion":0.04,"cacheWritePerMillion":0.5,"outputPerMillion":1.8}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
   ('codex','gpt-5.5',5,0.5,0,30,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),
@@ -387,6 +408,15 @@ CREATE TABLE IF NOT EXISTS llm_engines (
   allowed_roles TEXT NOT NULL DEFAULT '["admin","developer","tester","observer"]',
   is_default    INTEGER NOT NULL DEFAULT 0,
   created_at    INTEGER NOT NULL
+);
+
+-- Rights of model API tokens that Identity does not model. A row exists only after an explicit
+-- administrator grant; \`sid\` is the Identity session id of the token.
+CREATE TABLE IF NOT EXISTS model_token_grants (
+  sid          TEXT PRIMARY KEY,
+  tool_transit INTEGER NOT NULL DEFAULT 0,
+  granted_by   TEXT NOT NULL DEFAULT '',
+  granted_at   INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_llm_engines_kind_enabled
@@ -2068,6 +2098,47 @@ CREATE TABLE IF NOT EXISTS project_stand_previews (
   updated_by  TEXT,
   updated_at  INTEGER
 );
+CREATE TABLE IF NOT EXISTS github_users (
+  user_id TEXT PRIMARY KEY REFERENCES users(name) ON DELETE CASCADE,
+  access_json TEXT NOT NULL DEFAULT '{"mode":"sislexa"}',
+  token_cipher TEXT,
+  defaults_json TEXT,
+  lock_version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS github_projects (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  repository_json TEXT NOT NULL,
+  token_cipher TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS github_audit (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  repository TEXT,
+  operation TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_github_audit_user_time ON github_audit(user_id, created_at);
+-- Make references conversations directly, without allocating a Kanban project.
+CREATE TABLE IF NOT EXISTS github_make_projects (
+  project_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  repository_json TEXT NOT NULL,
+  token_cipher TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS github_make_audit (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  project_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  repository TEXT,
+  operation TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_github_make_audit_user_time ON github_make_audit(user_id, created_at);
+
 -- The compose-project index is installed after column migration on existing SQLite databases.
 CREATE INDEX IF NOT EXISTS idx_environment_operations ON environment_operations(project_id, environment_id, started_at DESC);
 

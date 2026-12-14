@@ -1,3 +1,4 @@
+import { GithubRepo } from './repos/github.js'
 import { EnvironmentsRepo } from './repos/environments.js'
 // Точка входа слоя данных: открывает SQLite, применяет схему и миграции и раздаёт доменные
 // репозитории (db.chat, db.tasks, …). Сами запросы живут в ./repos/<домен>.ts — по одному
@@ -43,6 +44,18 @@ export type { Repos, RepoContext, AsyncPort, Ports, PortOverrides } from './repo
 import { createSqlMetadataStore } from '../fileStorage/metadata.js'
 import type { StorageMetadataStore } from '../../../../packages/file-storage/src/metadata.js'
 
+/** Retries an operation that lost a Postgres deadlock (40P01); other errors pass through. */
+export async function retryOnDeadlock<T>(operation: () => Promise<T>, attempts = 5, delayMs = 200): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await operation()
+    } catch (error) {
+      if ((error as { code?: string } | null)?.code !== '40P01' || attempt >= attempts) throw error
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt))
+    }
+  }
+}
+
 export class VoiceChatDb {
   /** Enter the reentrant domain lane before SQL, so Identity quota reads cannot deadlock behind it. */
   storageMetadata(): StorageMetadataStore {
@@ -77,6 +90,7 @@ export class VoiceChatDb {
   readonly impl: Repos
   /** @deprecated Старое имя `impl`: реализации больше не синхронные. Оставлено для тестов. */
   readonly sync: Repos
+  readonly github: AsyncPort<GithubRepo>
   readonly identity: AsyncPort<IdentityRepo>
   readonly settings: AsyncPort<SettingsRepo>
   readonly llm: AsyncPort<LlmRepo>
@@ -122,6 +136,7 @@ export class VoiceChatDb {
     // обращения остаются явными (см. ownership.ts и гейт ownership.test.ts).
     this.ctx = { sql: this.sql, newId: this.newId, now: this.now, closed: false, repos: undefined as unknown as Repos }
     this.ctx.repos = {
+      github: new GithubRepo(this.ctx),
       identity: new IdentityRepo(this.ctx),
       settings: new SettingsRepo(this.ctx),
       llm: new LlmRepo(this.ctx),
@@ -147,6 +162,7 @@ export class VoiceChatDb {
     const portOptions = { ready: () => (readyDone ? undefined : this.ready), ...(this.lane ? { lane: this.lane } : {}) }
     const gate = <K extends keyof Repos>(key: K): AsyncPort<Repos[K]> => asyncPort(this.ctx.repos[key], portOptions)
     const ports: Ports = {
+      github: gate('github'),
       identity: gate('identity'), settings: gate('settings'), llm: gate('llm'), chat: gate('chat'), machines: gate('machines'),
       projects: gate('projects'), environments: gate('environments'), tasks: gate('tasks'), ci: gate('ci'), qa: gate('qa'), releases: gate('releases'), kb: gate('kb')
     }
@@ -159,6 +175,7 @@ export class VoiceChatDb {
     // Тот же гейт, но под типами реализаций: подмена метода в тесте уходит в сам репозиторий.
     this.impl = ports as unknown as Repos
     this.sync = this.impl
+    this.github = ports.github
     this.identity = ports.identity
     this.settings = ports.settings
     this.llm = ports.llm
@@ -185,7 +202,9 @@ export class VoiceChatDb {
       // `CREATE TABLE IF NOT EXISTS …` у двух сессий берёт замки связанных таблиц в разном порядке — Postgres
       // валит одну deadlock-ом (40P01), а `CREATE SCHEMA IF NOT EXISTS` наперегонки даёт duplicate key. Схему
       // ставит тот, кто первым взял advisory-замок транзакции; остальные ждут и находят всё уже созданным.
-      await this.sql.transaction(async () => {
+      // A running sibling process (the other stand on the same database) writes tables that schema DDL
+      // locks exclusively, so the init transaction can still lose a deadlock (40P01). Retry it whole.
+      await retryOnDeadlock(() => this.sql.transaction(async () => {
         await this.sql.run(`SELECT pg_advisory_xact_lock(?)`, [PG_SCHEMA_LOCK_KEY])
         if (schema) await this.sql.exec(`CREATE SCHEMA IF NOT EXISTS ${schema}`)
         // Existing PostgreSQL tables are not changed by CREATE TABLE IF NOT EXISTS.
@@ -200,11 +219,14 @@ export class VoiceChatDb {
         if (upgrade.keys.has('tasks.auto_pilot_requires_manual_qa')) {
           await this.sql.exec(`UPDATE tasks SET auto_pilot_requires_manual_qa = COALESCE((SELECT autopilot_requires_manual_qa FROM projects WHERE projects.id = tasks.project_id), 0)`)
         }
-        await this.sql.exec('DROP INDEX IF EXISTS idx_environment_active_operation')
+        // DROP INDEX takes an exclusive table lock even when the index is already gone; skip it then.
+        if (await this.sql.get(`SELECT 1 AS present FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_environment_active_operation'`)) {
+          await this.sql.exec('DROP INDEX IF EXISTS idx_environment_active_operation')
+        }
         await this.sql.exec(PG_SCHEMA.afterColumnsSql)
         await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_history_page ON messages(conversation_id, state, history_position, id)`)
         await initializePersonalTenants(this.sql, this.now, this.newId)
-      })
+      }))
       await this.ctx.repos.projects.seedBuiltinProjectTypes()
     } else {
       // Старый model_prices ещё не знает tiers_json, а актуальный сид уже пишет в
@@ -217,6 +239,20 @@ export class VoiceChatDb {
     }
     await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_branch ON messages(conversation_id, parent_message_id, role, history_position, id)`)
     await this.sql.exec("UPDATE environment_links SET address = 'host.docker.internal:' || listener_port WHERE address = ''")
+    // Both SQL backends seed missing models above. Only replace the untouched old tariff.
+    await this.runOnce('codex_standard_prices_20261212', async () => {
+      await this.sql.run(`UPDATE model_prices
+        SET input_per_million = 5, cached_input_per_million = 0.5,
+          cache_write_per_million = 6.25, output_per_million = 30,
+          tiers_json = ?, effective_at = ?, updated_at = ?
+        WHERE provider = 'codex' AND model = 'gpt-5.6-sol'
+          AND input_per_million = 4 AND cached_input_per_million = 0.4
+          AND cache_write_per_million = 5 AND output_per_million = 20
+          AND tiers_json = ? AND source_url = ?
+          AND effective_at = 1788825600000 AND updated_at = 1788825600000`,
+        ['[{"mode":"standard","context":"long","inputPerMillion":10,"cachedInputPerMillion":1,"cacheWritePerMillion":12.5,"outputPerMillion":45}]', 1797033600000, 1797033600000,
+          '[{"mode":"standard","context":"long","inputPerMillion":8,"cachedInputPerMillion":0.8,"cacheWritePerMillion":10,"outputPerMillion":30}]', 'https://developers.openai.com/api/docs/pricing'])
+    })
     await this.migrateIntegrationTokenProjectIds()
     const personalTenant = async (userName: string): Promise<string | null> =>
       (await this.ctx.repos.identity.getAccountAccess(userName))?.tenant.id ?? null

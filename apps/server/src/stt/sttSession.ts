@@ -123,7 +123,7 @@ export function createSttSession(deps: SttSessionDeps): SttSession {
         if (gen !== startGen) return // за время чтения настроек началась новая запись
         const run = deps.client?.start({ runId: randomUUID(), model, language, diarization }, (event) => {
         if (event.t === 'partial' || event.t === 'final') deps.send({ t: event.t === 'partial' ? 'stt.partial' : 'stt.final', update: { text: event.text, segments: event.segments.map((segment) => ({ text: segment.text, speakerId: segment.speaker ?? 1, start: segment.startMs / 1000, end: segment.endMs / 1000 })) } })
-        else if (event.t === 'error') deps.send({ t: 'stt.error', message: event.message })
+        else if (event.t === 'error') { recording = false; chunks = []; deps.send({ t: 'stt.error', message: event.message, code: event.code, retryable: event.retryable }) }
       }) ?? null
         if (run) {
           // Чанки, пришедшие до готовности раннера, досылаем в том же порядке.

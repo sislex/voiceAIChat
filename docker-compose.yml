@@ -32,6 +32,10 @@ services:
         VC_APPLICATION_DATA_VERSION: ${VC_APPLICATION_DATA_VERSION:-}
         VC_APPLICATION_COMMIT: ${VC_APPLICATION_COMMIT:-}
     image: voicechat-server
+    # Core is PID 1 and never waits for processes it did not spawn. Helpers that git detaches during the
+    # knowledge base refresh were adopted by it and stayed zombies until the container's process limit was
+    # exhausted (about 43 hours): no spawn and no `docker exec` after that. The init process reaps them.
+    init: true
     command:
       - sh
       - -c
@@ -141,6 +145,7 @@ services:
       VC_RELEASED_AT: ${VC_RELEASED_AT:-}
       VC_RELEASE_COMMIT: ${VC_RELEASE_COMMIT:-}
       VC_RELEASE_TASK: ${VC_RELEASE_TASK:-}
+      VC_LLM_RUNNER_URL: ${VC_LLM_RUNNER_URL:-http://runner-work:8790}
       VC_LLM_RUNNER_CLAUDE_URL: ${VC_LLM_RUNNER_CLAUDE_URL:-http://runner-work:8790}
       VC_LLM_RUNNER_CODEX_URL: ${VC_LLM_RUNNER_CODEX_URL:-http://runner-work:8790}
       VC_LLM_RUNNER_TOKEN: ${VC_LLM_RUNNER_TOKEN:-voicechat-runner-local-token}
@@ -153,6 +158,8 @@ services:
       # 501, а панель показывает «изолированный Chromium недоступен».
       VC_BROWSER_RUNNER_URL: ${VC_BROWSER_RUNNER_URL:-http://browser-runner:8792}
       VC_BROWSER_RUNNER_TOKEN: ${VC_BROWSER_RUNNER_TOKEN:-voicechat-browser-local-token}
+      VC_BROWSER_WINDOW_RUNNER_VERSION: ${VC_BROWSER_WINDOW_RUNNER_VERSION:-}
+      VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL: ${VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL:-}
       # Host-side deploy API доступен только через примонтированный Unix-сокет.
       VC_DEPLOY_API_SOCKET: /run/voicechat/deploy-api.sock
       # Адрес, по которому MCP-эндпоинты сервера (remote-bash, kb, ci-commands)
@@ -160,6 +167,12 @@ services:
       # loopback, а в контейнере исполнителя на 127.0.0.1:8787 никого нет —
       # инструменты mcp__remote__*/mcp__kb__* тогда молча пропадают у модели.
       VC_MCP_PUBLIC_BASE: ${VC_MCP_PUBLIC_BASE:-http://voicechat:8787}
+      # Tool transit for applications that reach models through this Core's model API: the
+      # application keeps its own MCP tools, Core only relays the calls. Off unless set to true.
+      VC_MODEL_API_TOOL_TRANSIT: ${VC_MODEL_API_TOOL_TRANSIT:-false}
+      VC_SPEECH_API_PROXY: ${VC_SPEECH_API_PROXY:-false}
+      VC_MODEL_API_PROVIDER_PROXY: ${VC_MODEL_API_PROVIDER_PROXY:-false}
+      VC_MODEL_API_PROVIDER_CONCURRENCY: ${VC_MODEL_API_PROVIDER_CONCURRENCY:-8}
       # Адрес сервера для изолированного Chromium: по нему он открывает прокси
       # превью в браузерных проверках задач. Должен совпадать с
       # VC_BROWSER_PREVIEW_ORIGIN у browser-runner — иначе SSRF-гейт раннера
@@ -174,6 +187,13 @@ services:
       VC_PUBLIC_URL: ${VC_PUBLIC_URL:-}
       # Project knowledge base modules clone private owner repositories (kb.ensureModule).
       VC_GITHUB_TOKEN: ${VC_GITHUB_TOKEN:-}
+      # Make repositories: GitHub App of the sislexa-projects organization and the key that
+      # encrypts users' own GitHub tokens (apps/server/src/github, docs/kb/data-auth.md).
+      VC_GITHUB_APP_ID: ${VC_GITHUB_APP_ID:-}
+      VC_GITHUB_APP_INSTALLATION_ID: ${VC_GITHUB_APP_INSTALLATION_ID:-}
+      VC_GITHUB_APP_ORG: ${VC_GITHUB_APP_ORG:-sislexa-projects}
+      VC_GITHUB_APP_KEY_FILE: ${VC_GITHUB_APP_KEY_FILE:-}
+      VC_GITHUB_TOKEN_KEY: ${VC_GITHUB_TOKEN_KEY:-}
       # Outbound Delivery Control credentials for stand deliveries (docs/kb/server-internals.md)
       VC_STAND_DELIVERY_PROJECTS: ${VC_STAND_DELIVERY_PROJECTS:-}
       # Owner knowledge base modules from docs/kb/modules.md (cloned from GitHub at startup).
@@ -222,7 +242,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:f48a6c6433820bcc6b6ac0e1355e69e020de7d2e}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:a81e3970e42d4c4492ed74e8e3291e285c1b88b8}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -246,7 +266,7 @@ services:
   # разговоры и авторизация приходят от ядра, профили Chromium остаются в browser-runner.
   playwright-reader:
     profiles: ["playwright-reader"]
-    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:f70c70d5294bd09882867dcace00a756a85e405f}
+    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:c070351f4c821eacc299f1d794e5683a0e8f87a4}
     mem_limit: 256m
     depends_on:
       browser-runner: {condition: service_started, required: false}
@@ -270,7 +290,7 @@ services:
   # Студия картинок владеет /data/image-studio; авторизация и LLM остаются у ядра.
   image-studio:
     profiles: ["image-studio"]
-    image: ${SISLEXA_IMAGE_STUDIO_IMAGE:-ghcr.io/sislex/image-studio-api:9dca9c9357617d52754d32d480952f1ac9f3aa30}
+    image: ${SISLEXA_IMAGE_STUDIO_IMAGE:-ghcr.io/sislex/image-studio-api:358977a43d84e3844f9ea4a9e3de3217f90d1d1e}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -294,7 +314,7 @@ services:
   # (docs/plans/kanban-service.md). Профиль `kanban`: включается вместе с VC_KANBAN_MODE=remote
   # у ядра. Том данных общий — скриншоты QA и вложения читаются с /data напрямую, как у Make.
   kanban:
-    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:e096f39d4885b5eb074219cc9a8d6a246724bfee}
+    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:6507c2286d89d0466d7d59dc047000f229f0df03}
     profiles: ["kanban"]
     mem_limit: 1g
     depends_on:
@@ -420,7 +440,7 @@ services:
   # VC_READER_MODE=remote. Машины берёт у процесса машин (VC_MACHINES_URL) или у ядра; relay в панель
   # пользователя, ключи Chromium, список превью и кадры проверок — RPC к ядру. Общий том не нужен.
   reader:
-    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:d3d7be5cf110f4557b322a26cc37c6f26a78982e}
+    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:aa857c235dc09bbcd24c9276a928de279dd52cf3}
     profiles: ["reader"]
     mem_limit: 512m
     depends_on:
@@ -448,7 +468,7 @@ services:
 
   stt-runner:
     profiles: ["voice-runner"]
-    image: ${SISLEXA_STT_RUNNER_IMAGE:-ghcr.io/sislex/voice-stt:ecf2a5f1f1c6016799f28be497d255ae437d83f8}
+    image: ${SISLEXA_STT_RUNNER_IMAGE:-ghcr.io/sislex/voice-stt:d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f}
     mem_limit: 6g
     cpus: 2
     environment:
@@ -472,7 +492,7 @@ services:
   # публикуется — ходит к нему только сервер по внутренней сети compose.
   browser-runner:
     profiles: ["browser-runner"]
-    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:f70c70d5294bd09882867dcace00a756a85e405f}
+    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:c070351f4c821eacc299f1d794e5683a0e8f87a4}
     environment:
       HOST: 0.0.0.0
       PORT: "8792"
@@ -529,7 +549,7 @@ services:
 
   runner-work:
     profiles: ["local-runner"]
-    image: ${SISLEXA_LLM_RUNNER_IMAGE:-ghcr.io/sislex/llm-runner:edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4}
+    image: ${SISLEXA_LLM_RUNNER_IMAGE:-ghcr.io/sislex/llm-runner:a8460c129f57afba9936325e3d1f11ab16dc1499}
     environment:
       HOST: 0.0.0.0
       PORT: "8790"
@@ -548,7 +568,7 @@ services:
 
   runner-personal:
     profiles: ["local-runner"]
-    image: ${SISLEXA_LLM_RUNNER_IMAGE:-ghcr.io/sislex/llm-runner:edcfb71a3ddc7b6f8ecf00558a392ec1f85315f4}
+    image: ${SISLEXA_LLM_RUNNER_IMAGE:-ghcr.io/sislex/llm-runner:a8460c129f57afba9936325e3d1f11ab16dc1499}
     environment:
       HOST: 0.0.0.0
       PORT: "8790"
@@ -564,7 +584,7 @@ services:
 
   tts-runner:
     profiles: ["voice-runner"]
-    image: ${SISLEXA_TTS_RUNNER_IMAGE:-ghcr.io/sislex/voice-tts:ecf2a5f1f1c6016799f28be497d255ae437d83f8}
+    image: ${SISLEXA_TTS_RUNNER_IMAGE:-ghcr.io/sislex/voice-tts:d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f}
     environment:
       HOST: 0.0.0.0
       PORT: "8791"

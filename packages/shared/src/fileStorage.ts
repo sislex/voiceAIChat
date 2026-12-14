@@ -97,6 +97,8 @@ export type StorageErrorCode =
   | 'node_unavailable'
   | 'unsupported_media_type'
   | 'range_not_satisfiable'
+  /** The file is stored, but its preview cannot be built (no image tool on the storage host). */
+  | 'preview_unavailable'
 
 export const STORAGE_ERROR_STATUS: Record<StorageErrorCode, number> = {
   storage_disabled: 503,
@@ -111,6 +113,7 @@ export const STORAGE_ERROR_STATUS: Record<StorageErrorCode, number> = {
   node_unavailable: 503,
   unsupported_media_type: 415,
   range_not_satisfiable: 416,
+  preview_unavailable: 501,
 }
 
 /** HTTP validator used by Core for a stored file revision. */
@@ -153,7 +156,7 @@ export interface StorageSpace {
   kind: StorageSpaceKind
   ownerId: string
   title: string
-  /** conversationId for `chat` and `make-project`, null for `personal`. */
+  /** `tool:<applicationId>` for chat tools, conversation ID for legacy chat and make-project, null for personal. */
   ref: string | null
   usedBytes: number
   fileCount: number
@@ -163,6 +166,7 @@ export interface StorageSpace {
 }
 
 export interface StorageEntry {
+  labels?: string[]
   path: string
   size: number
   mimeType: string

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFile, spawnSync } from 'node:child_process'
@@ -11,9 +11,7 @@ import Fastify from 'fastify'
 import { registerBrowserUi } from '../apps/server/src/browserUi/routes.ts'
 import { main } from './browser-ui-release.mjs'
 
-// Fixtures that must sit under protected (non-world-writable) ancestors. A
-// delivery attempt may write only inside its own root, so use its private tmp.
-const protectedTemporaryBase = () => process.env.DELIVERY_ATTEMPT_ROOT ? join(process.env.DELIVERY_ATTEMPT_ROOT, 'tmp') : homedir()
+import { createProtectedTestDirectory } from './protected-test-directory.mjs'
 
 const execute = promisify(execFile)
 // External commands get a generous budget (the node test timeout is the real
@@ -109,9 +107,11 @@ test('production launcher only executes the running container, without rebuild/r
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('controlled UI owner binds generation, live authority and immutable operation recovery', async (t) => {
+test('controlled UI owner binds generation, live authority and immutable operation recovery', { concurrency: 3 }, async (t) => {
+  // Every scenario owns its protected directory, lock, journal and HTTP server.
+  const scenarios = []
   async function scenario(behavior, check) {
-    const root = realpathSync(mkdtempSync(join(protectedTemporaryBase(), '.ui-delivery-test-'))), bin = join(root, 'bin')
+    const root = createProtectedTestDirectory('.ui-delivery-test-'), bin = join(root, 'bin')
     mkdirSync(bin, { mode: 0o700 })
     const candidate = fixture(root)
     const write = (name, value) => writeFileSync(join(root, name), JSON.stringify(value), { mode: 0o600 })
@@ -174,7 +174,7 @@ print(json.dumps(nxt))
     try { await check({ root, run, renew, envelope, write, calls }) }
     finally { await new Promise(resolve => server.close(resolve)); rmSync(root, { recursive: true, force: true }) }
   }
-  await t.test('success, exact replay, cleanup and changed-envelope rejection', () => scenario({}, async x => {
+  scenarios.push(t.test('success, exact replay, cleanup and changed-envelope rejection', () => scenario({}, async x => {
     const result = await x.run(); assert.equal(result.state, 'succeeded'); assert.equal(result.cleanup, 'complete')
     assert.equal((await x.run()).generation, result.generation)
     assert.equal(x.calls().split('committed-activation').length - 1, 1)
@@ -183,51 +183,51 @@ print(json.dumps(nxt))
     x.envelope.operation.expectedGeneration = 'changed'; x.write('envelope.json', x.envelope)
     await assert.rejects(x.run(), /code=1 signal=null killed=false\nstderr: ui_delivery_rejected: step=journal: AssertionError\n/)
     assert.equal((await x.run('delivery-status', 'ui-one')).state, 'succeeded')
-  }))
-  await t.test('intent-bound previous generation prevents copying and activation', () => scenario({}, async x => {
+  })))
+  scenarios.push(t.test('intent-bound previous generation prevents copying and activation', () => scenario({}, async x => {
     x.envelope.operation.expectedGeneration = 'stale'; x.write('envelope.json', x.envelope)
     await assert.rejects(x.run()); assert.doesNotMatch(x.calls(), /docker cp |committed-activation/)
-  }))
-  await t.test('old CLI is rejected before effects despite ignoring new options', () => scenario({ oldOwner: true }, async x => {
+  })))
+  scenarios.push(t.test('old CLI is rejected before effects despite ignoring new options', () => scenario({ oldOwner: true }, async x => {
     await assert.rejects(x.run()); assert.doesNotMatch(x.calls(), /docker cp |committed-activation/)
-  }))
-  await t.test('revocation after staging blocks activation and recovery observes only', () => scenario({ revokeAfterCopy: true }, async x => {
+  })))
+  scenarios.push(t.test('revocation after staging blocks activation and recovery observes only', () => scenario({ revokeAfterCopy: true }, async x => {
     await assert.rejects(x.run()); assert.doesNotMatch(x.calls(), /committed-activation/)
     x.write('authority.json', true); x.renew()
     const recovered = await x.run(); assert.equal(recovered.state, 'recovered'); assert.equal(recovered.cleanup, 'complete')
     assert.equal((await x.run()).state, 'recovered'); assert.doesNotMatch(x.calls(), /committed-activation/)
-  }))
-  await t.test('lost activation reply reconciles the bound actor/generation without reactivation', () => scenario({ lostReply: true }, async x => {
+  })))
+  scenarios.push(t.test('lost activation reply reconciles the bound actor/generation without reactivation', () => scenario({ lostReply: true }, async x => {
     await assert.rejects(x.run()); x.renew()
     const result = await x.run(); assert.equal(result.state, 'succeeded')
     assert.equal(x.calls().split('committed-activation').length - 1, 1)
     assert.equal((await x.run()).generation, result.generation)
-  }))
-  await t.test('unknown activation completion retains the barrier for another operation', () => scenario({ failActivation: true }, async x => {
+  })))
+  scenarios.push(t.test('unknown activation completion retains the barrier for another operation', () => scenario({ failActivation: true }, async x => {
     await assert.rejects(x.run(), /stderr: ui_delivery_rejected: step=activation: CommandFailed\n/); x.renew(); assert.equal((await x.run()).state, 'uncertain')
     x.envelope.operation.id = 'another'; x.envelope.lease.id = 'another'; x.envelope.lease.action = 'deploy'; x.envelope.lease.epoch++
     x.write('envelope.json', x.envelope); await assert.rejects(x.run())
-  }))
-  await t.test('expired authority rejects before Docker and no-op never activates', () => scenario({}, async x => {
+  })))
+  scenarios.push(t.test('expired authority rejects before Docker and no-op never activates', () => scenario({}, async x => {
     x.envelope.lease.expiresAt = Date.now() - 1; x.write('envelope.json', x.envelope)
     await assert.rejects(x.run()); assert.doesNotMatch(x.calls(), /docker /)
     x.envelope.lease.expiresAt = Date.now() + 60000
     Object.assign(x.envelope.operation, { action: 'activate', targetRelease: null, sourceDirectory: null, manifestSha256: null })
     x.write('envelope.json', x.envelope)
     assert.equal((await x.run()).state, 'noop'); assert.doesNotMatch(x.calls(), /docker cp |committed-activation/)
-  }))
-  await t.test('changed artifact manifest rejects before copying or activation', () => scenario({}, async x => {
+  })))
+  scenarios.push(t.test('changed artifact manifest rejects before copying or activation', () => scenario({}, async x => {
     x.envelope.operation.manifestSha256 = '0'.repeat(64); x.write('envelope.json', x.envelope)
     await assert.rejects(x.run()); assert.doesNotMatch(x.calls(), /docker cp |committed-activation/)
-  }))
-  await t.test('revocation at terminal observation cannot clear the active barrier', () => scenario({ revokeAfterObservation: true }, async x => {
+  })))
+  scenarios.push(t.test('revocation at terminal observation cannot clear the active barrier', () => scenario({ revokeAfterObservation: true }, async x => {
     await assert.rejects(x.run())
     assert.equal(JSON.parse(readFileSync(join(x.root, 'operations/journal.json'), 'utf8')).active, 'ui-one')
     x.write('behavior.json', {}); x.write('authority.json', true); x.renew()
     assert.equal((await x.run()).state, 'succeeded')
     assert.equal(x.calls().split('committed-activation').length - 1, 1)
-  }))
-  await t.test('failed staging cleanup remains recorded and reconciliation retries it without activation', () => scenario({ failCleanup: true }, async x => {
+  })))
+  scenarios.push(t.test('failed staging cleanup remains recorded and reconciliation retries it without activation', () => scenario({ failCleanup: true }, async x => {
     await assert.rejects(x.run())
     const status = await x.run('delivery-status', 'ui-one')
     assert.equal(status.cleanup, 'failed'); assert.equal(status.staging, '/tmp/browser-ui.ABCDEFGH')
@@ -236,9 +236,10 @@ print(json.dumps(nxt))
     const result = await x.run(); assert.equal(result.state, 'succeeded'); assert.equal(result.cleanup, 'complete'); assert.equal(result.staging, undefined)
     assert.equal(x.calls().split('committed-activation').length - 1, 1)
     assert.equal(JSON.parse(readFileSync(join(x.root, 'operations/journal.json'), 'utf8')).active, null)
-  }))
-  await t.test('Core container replacement cannot become a successful UI-only receipt', () => scenario({ changeContainer: true }, async x => {
+  })))
+  scenarios.push(t.test('Core container replacement cannot become a successful UI-only receipt', () => scenario({ changeContainer: true }, async x => {
     await assert.rejects(x.run()); x.renew(); await assert.rejects(x.run())
     assert.notEqual((await x.run('delivery-status', 'ui-one')).state, 'succeeded')
-  }))
+  })))
+  await Promise.all(scenarios)
 })

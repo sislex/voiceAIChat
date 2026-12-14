@@ -4,7 +4,7 @@ import { isSafeRepoRelativePath, isValidGitBranchName, normalizeCommitMessage, s
 import type { MachineAccessLevel } from '@sislexa/agent-contracts'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
-import type { ProjectPreviews } from './projectPreview.js'
+import type { ProjectPreviews, ProjectPreviewRunResult } from './projectPreview.js'
 import { externalStandUrl, resolveExternalStand, type ExternalStandTarget, type StandLookup } from '../standExternal.js'
 import type { CommandGate } from '../agents/commandGate.js'
 import { buildShellCommand } from '../util/shell.js'
@@ -57,7 +57,9 @@ export const USER_STAND_GIT_OUTPUT_MAX = 200_000
 export const userStandOperationSchema = z.union([
   z.object({ op: z.literal('machines') }).strict(),
   z.object({ op: z.enum(['start', 'status', 'stop']), machineId, folder, command, port }).strict(),
-  z.object({ op: z.literal('preview'), machineId, port, routes: z.array(proxyRoute).max(20).optional() }).strict(),
+  // `host` is the stand URL host (`localhost:5173`); servers routing by Host (Caddy, Vite allowedHosts) need it, not 127.0.0.1.
+  z.object({ op: z.literal('preview'), machineId, port, routes: z.array(proxyRoute).max(20).optional(),
+    host: z.string().regex(/^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/).optional() }).strict(),
   // External http(s) stand (no machine): proxied through a `ue-` lease after the SSRF guard.
   z.object({ op: z.literal('preview'), url: z.string().min(1).max(4000) }).strict(),
   z.object({ op: z.literal('files'), machineId, folder, action: z.literal('list'), dir: relative }).strict(),
@@ -74,7 +76,7 @@ export const userStandOperationSchema = z.union([
 export const userStandArgsSchema = z.tuple([z.string().min(1), userStandOperationSchema])
 export const userStandResultSchema = z.union([
   z.object({ machines: z.array(z.object({ agentId: z.string(), name: z.string(), online: z.boolean() }).strict()) }).strict(),
-  z.object({ status: z.enum(['stopped', 'starting', 'running', 'failed']), error: z.string().optional() }).strict(),
+  z.object({ status: z.enum(['stopped', 'starting', 'running', 'failed']), error: z.string().optional(), phase: z.literal('installing').optional(), exitCode: z.number().int().nullable().optional(), logs: z.string().optional() }).strict(),
   z.object({ url: z.string().min(1), interactive: z.boolean() }).strict(),
   z.object({ entries: z.array(z.object({ path: z.string(), kind: z.enum(['file', 'directory']) }).strict()) }).strict(),
   z.object({ content: z.string(), encoding: z.enum(['utf8', 'base64']) }).strict(),
@@ -92,7 +94,7 @@ export type UserStandStatus = 'stopped' | 'starting' | 'running' | 'failed'
 export type UserStandOperation =
   | { op: 'machines' }
   | { op: 'start' | 'status' | 'stop'; machineId: string; folder: string; command: string; port: number }
-  | { op: 'preview'; machineId: string; port: number; routes?: UserStandProxyRoute[] }
+  | { op: 'preview'; machineId: string; port: number; routes?: UserStandProxyRoute[]; host?: string }
   | { op: 'preview'; url: string }
   | { op: 'files'; machineId: string; folder: string; action: 'list'; dir: string }
   | { op: 'files'; machineId: string; folder: string; action: 'read'; path: string }
@@ -108,7 +110,7 @@ export interface UserStandGitResult {
 }
 export type UserStandResult =
   | { machines: Array<{ agentId: string; name: string; online: boolean }> }
-  | { status: UserStandStatus; error?: string }
+  | ProjectPreviewRunResult
   | { url: string; interactive: boolean }
   | { entries: Array<{ path: string; kind: 'file' | 'directory' }> }
   | { content: string; encoding: 'utf8' | 'base64' }
@@ -169,6 +171,7 @@ export class UserStands {
   private readonly external = new Map<string, string>()
   /** Per-user route configuration of active local stand leases. */
   private readonly routes = new Map<string, UserStandProxyRoute[]>()
+  private readonly hosts = new Map<string, string>()
   constructor(private readonly deps: Deps) {}
 
   /** Usable machine of the user or `machine_forbidden`; `write` requires owner or full share access. */
@@ -197,9 +200,11 @@ export class UserStands {
     if (!parsed) throw Object.assign(new Error('stand_not_found'), { statusCode: 404 })
     await this.machine(user, parsed.machineId, false)
     const routes = this.routes.get(this.routeKey(user, standId))
+    const host = this.hosts.get(this.routeKey(user, standId))
     return {
       machineId: parsed.machineId,
       gatewayPort: this.port(parsed.port),
+      ...(host ? { host } : {}),
       ...(routes?.length ? { routes: routes.map(route => ({
         path: route.path, target: { machineId: parsed.machineId, gatewayPort: this.port(route.port) },
         targetHost: route.targetHost, origin: route.origin, stripPrefix: route.stripPrefix,
@@ -236,11 +241,17 @@ export class UserStands {
       const standId = userStandId(op.machineId, op.port)
       const routeKey = this.routeKey(user, standId)
       const previousRoutes = this.routes.get(routeKey)
+      const previousHost = this.hosts.get(routeKey)
       this.routes.delete(routeKey); this.routes.set(routeKey, op.routes ?? [])
+      this.hosts.delete(routeKey)
+      if (op.host && Number(new URL('http://' + op.host).port || 80) === op.port) this.hosts.set(routeKey, op.host)
+      if (this.hosts.size > 1000) this.hosts.delete(this.hosts.keys().next().value!)
       if (this.routes.size > 1000) this.routes.delete(this.routes.keys().next().value!)
       const lease = await this.deps.previewAccess(user, standId).catch((error: { statusCode?: number }) => {
         this.routes.delete(routeKey)
         if (previousRoutes) this.routes.set(routeKey, previousRoutes)
+        this.hosts.delete(routeKey)
+        if (previousHost) this.hosts.set(routeKey, previousHost)
         if (error?.statusCode === 403) userStandError('machine_forbidden')
         userStandError('stand_proxy_unavailable')
       })
@@ -254,6 +265,7 @@ export class UserStands {
         try { standId = externalUserStandId(new URL(op.url).origin) } catch { userStandError('invalid_user_stand') }
       } else standId = userStandId(op.machineId, op.port)
       this.routes.delete(this.routeKey(user, standId))
+      this.hosts.delete(this.routeKey(user, standId))
       await this.deps.releaseAccess?.(user, standId)
       return { ok: true }
     }
@@ -266,15 +278,17 @@ export class UserStands {
     // One state file per (user, machine, folder, port): the same folder on another port is another stand.
     const id = createHash('sha256').update(JSON.stringify(['user-stand', user, op.machineId, op.folder, op.port])).digest('hex')
     try {
-      const status = await this.deps.previews.runAt(user, op.machineId, op.op, { id, root: op.folder, command: op.command, port: op.port, projectId: null })
-      return status === 'failed' ? { status, error: 'stand_start_failed' } : { status }
+      let details: ProjectPreviewRunResult | undefined
+      const status = await this.deps.previews.runAt(user, op.machineId, op.op, { id, root: op.folder, command: op.command, port: op.port, projectId: null }, value => { details = value })
+      return { ...(details ?? {}), status, ...(status === 'failed' ? { error: 'stand_start_failed' } : {}) }
     } catch (error) { translate(error) }
   }
 
   private async files(user: string, op: Extract<UserStandOperation, { op: 'files' }>): Promise<UserStandResult> {
     await this.machine(user, op.machineId, op.action === 'write')
     const { machines, previews } = this.deps
-    const check = (relativePath: string, allowMissing = false) => previews.check(user, op.machineId, op.folder, relativePath, allowMissing).catch(translate)
+    const check = (relativePath: string, allowMissing = false, createParents = false) =>
+      previews.check(user, op.machineId, op.folder, relativePath, allowMissing, createParents).catch(translate)
     try {
       if (op.action === 'list') {
         const target = await check(op.dir)
@@ -296,7 +310,7 @@ export class UserStands {
       }
       const data = op.encoding === 'base64' ? Buffer.from(op.content, 'base64') : Buffer.from(op.content, 'utf8')
       if (data.length > USER_STAND_MAX_FILE_BYTES) userStandError('file_too_large')
-      const target = await check(op.path, true)
+      const target = await check(op.path, true, true)
       if (target.directory) userStandError('path_outside_stand')
       await machines.fsWrite(op.machineId, target.target, data.toString('base64'))
       return { ok: true }
@@ -360,7 +374,7 @@ const READ = 'git --no-optional-locks -c core.quotepath=false'
 export function userStandGitScript(git: UserStandGitOperation, user: string): GitScript {
   const guard = [
     `top=$(${READ} rev-parse --show-toplevel) || { printf '%s\\n' 'not_a_repository'; exit 64; }`,
-    `[ "$top" = "$VC_GIT_ROOT" ] || { printf '%s\\n' 'not_a_repository'; exit 64; }`
+    `[ "$top" -ef "$VC_GIT_ROOT" ] || { printf '%s\\n' 'not_a_repository'; exit 64; }`
   ]
   const branchSection = [mark('branch'), `${READ} symbolic-ref --short -q HEAD || true`]
   const wrap = (body: GitScript, after: string[] = []): GitScript => ({ env: body.env, script: [...guard, body.script, ...after].join('\n') })

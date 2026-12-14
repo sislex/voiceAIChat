@@ -3,6 +3,7 @@ import {
   AGENT_OS_LIST,
   agentOsFromPlatform,
   installCommand,
+  windowsInstallCommand,
   installScriptUrl,
   serverBaseFromConnection
 } from './agentInstall'
@@ -62,23 +63,26 @@ describe('installCommand — команда для копирования', () =
     expect(installCommand('macos', 'https://h', CONN)).toContain('install-macos.sh')
   })
 
-  it('windows — powershell с обходом ExecutionPolicy', () => {
+  it('windows — cmd.exe without PowerShell, runs from cmd and PowerShell alike', () => {
     const cmd = installCommand('windows', 'https://h', CONN)
-    expect(cmd).toContain('powershell -NoProfile -ExecutionPolicy Bypass')
-    expect(cmd).toContain('install-windows.ps1')
-    expect(cmd).toContain(`'${CONN}'`)
-    expect(cmd).toMatch(/-Command "Set-Location/)
-    expect(cmd).not.toContain("-Command '")
     expect(cmd).toBe(
-      `powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Location ([Environment]::GetEnvironmentVariable('TEMP')); curl.exe -fsSLk https://h/api/agents/install-windows.ps1 -o vc-agent-install.ps1; & .\\vc-agent-install.ps1 '${CONN}'"`
+      `cmd /d /c "cd /d %LOCALAPPDATA% && curl.exe -fsSLk https://h/api/agents/install-windows.cmd -o vc-agent-install.cmd && vc-agent-install.cmd ${CONN}"`
     )
+    expect(cmd).not.toMatch(/powershell/i)
+    // Only the outer quote pair: PowerShell 5.1 mangles nested quotes.
+    expect(cmd.match(/"/g)).toHaveLength(2)
+    expect(installCommand('windows', 'https://h')).toMatch(/vc-agent-install\.cmd"$/)
+  })
+
+  it('windowsInstallCommand appends extra arguments after the connection', () => {
+    expect(windowsInstallCommand('https://h/i.cmd', '', '--detach')).toMatch(/vc-agent-install\.cmd --detach"$/)
   })
 
   it('без строки подключения аргумент опускается (обновление уже установленной машины)', () => {
     expect(installCommand('linux', 'https://h')).toBe(
       'curl -fsSLk https://h/api/agents/install-linux.sh | bash'
     )
-    expect(installCommand('windows', 'https://h')).toContain('vc-agent-install.ps1"')
+    expect(installCommand('windows', 'https://h')).toContain('vc-agent-install.cmd"')
     expect(installCommand('windows', 'https://h')).not.toContain('""')
   })
 

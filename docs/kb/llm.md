@@ -1,8 +1,12 @@
 ---
+updated: 2026-12-14
+checked: 7703e343b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
-updated: 2026-11-05
-checked: f82b55f09
+aliases:
+  - /api/model-runner/v1
 areas:
+  - scripts/model-login.mjs
+  - scripts/model-login.test.mjs
   - apps/server/src/claude
   - apps/server/src/codex
   - apps/server/src/turns.ts
@@ -25,6 +29,14 @@ areas:
   - packages/shared/src/kbGaps.ts
   - packages/shared/src/auth.ts
   - packages/shared/src/protocol.ts
+  - packages/shared/src/types.ts
+  - packages/shared/src/llmAccess.ts
+  - packages/shared/src/pricing.ts
+  - packages/shared/src/contextUsage.ts
+  - apps/server/src/chatModelPolicy.ts
+  - apps/server/src/db/database.ts
+  - apps/server/src/db/schema.ts
+  - apps/server/src/db/schemaPg.ts
   - packages/ui/src/remote/index.ts
   - packages/ui/src/App.tsx
   - packages/ui/src/components/SettingsModal.tsx
@@ -34,14 +46,391 @@ areas:
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
 
+## Local CLI authentication: subscription or Sislexa Core
+
+`scripts/model-login.mjs` is a standalone Node 22+ script (no npm dependencies).
+From a clone, these three commands connect both CLIs, inspect the connection and
+restore their previous configuration:
+
+```bash
+npm run model:login -- login
+npm run model:login -- status
+npm run model:login -- logout
+```
+
+A copied file works with `node model-login.mjs login|status|logout`.
+Login asks for the Core URL and a model token with terminal echo disabled.
+The URL defaults to `SISLEXA_MODEL_API_URL`, otherwise
+`https://89.125.68.35`, the production default used by the thin-client launcher
+(`DEFAULT_MODEL_API_URL` in `scripts/public-build.mjs`). A URL ending in
+`/api/model-runner` or `/api/model-runner/v1` is normalized to its Core base.
+For automation use `--core URL --token-file /private/model-token`, or pipe the
+token into stdin. There is deliberately no command-line token option. For a
+private Core CA, set `NODE_EXTRA_CA_CERTS` to the trusted PEM file before running
+Node and the CLIs; certificate verification is never disabled.
+
+Before changing settings, login calls `GET /api/model-runner/v1/health` with
+Bearer authentication, a ten-second timeout and no redirects. It requires the
+selected provider names in `capabilities.providerProxy` (an array, a
+`providers` array, or a map with true-valued provider names). HTTP errors,
+unreachable Core and missing capability leave CLI settings and the token alone.
+This client does not implement the Core provider routes.
+
+The shared token file is `~/.sislexa/config/core/model.token`, mode 0600;
+`SISLEXA_HOME` overrides the root. This is also the token-file integration
+contract for the Delivery Control worker: the worker reads the same file.
+The worker implementation belongs to Delivery Control, not this Core command.
+A small Node helper beside the token reads it when a CLI needs credentials.
+Neither CLI config nor helper arguments contain the token. Recovery state in
+`~/.sislexa/state/model-login.json` is also private (0600).
+
+Claude gets `env.ANTHROPIC_BASE_URL=<core>/api/model-runner/v1/provider/anthropic`
+and an `apiKeyHelper` command. The command temporarily clears the higher-priority
+API-key, bearer-token and third-party-provider environment settings; their original
+values are saved. It leaves `.credentials.json`, OAuth login and the OS keychain
+alone. The helper has priority over the stored subscription according to
+[Claude authentication precedence](https://code.claude.com/docs/en/authentication#authentication-precedence).
+The opt-in test verifies the actual request with synthetic stored OAuth credentials
+and inherited API credentials, without logging in to or calling a real provider.
+
+Codex gets `model_provider = "sislexa"`, the
+`/api/model-runner/v1/provider/openai` base, `wire_api = "responses"`, and
+`model_providers.sislexa.auth.command/args` for the file helper. Use a current
+Codex supporting [command-backed provider authentication](https://developers.openai.com/codex/config-reference/).
+Its current profile format is a sibling `sislexa.config.toml`, selectable with
+`codex --profile sislexa`; the main file also selects Sislexa for ordinary
+`codex`. An old top-level `profile` selector is saved and removed while connected.
+Other TOML text is retained without serialization. Existing Sislexa provider and
+profile settings are saved for restoration. `auth.json` is never changed.
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` overrides are respected.
+
+`--only claude|codex` limits initial connection or disconnection. This permits
+one CLI to use Sislexa while the other keeps its subscription; partial logout
+keeps the shared token until the last managed CLI is disconnected. Login is
+idempotent. Because the token and Core are shared, replacing either also updates
+already-connected CLIs, validating their providers first. Logout restores exact
+original bytes (or removes settings files that did not exist). It preserves
+unrelated Claude changes and appended Codex settings made while connected.
+Conflicting manual edits stop restoration before any credentials move; the
+saved before/after texts remain in the private state file for recovery.
+After the last CLI disconnects, logout archives the token as
+`state/model.token.<uuid>`; partial logout keeps it for the other CLI.
+The former subscription login is available again, subject to its normal expiry.
+Restart running CLI sessions after switching. Explicit CLI flags, project or
+managed settings can still override user settings; status reports the managed
+user configuration and an authenticated Core health check, never the token.
+
+Tests: `node --test scripts/model-login.test.mjs` uses temporary homes and a Core
+stub. `MODEL_LOGIN_LIVE_CLI=1 node --test scripts/model-login.test.mjs` additionally
+runs installed CLI binaries against loopback with synthetic credentials and a
+deliberate provider error, verifying routing and authentication without model
+spend. Verified on m6 with Claude Code 2.1.332 and Codex 0.172.0.
+
+## Make window browser routing
+
+A selected embedded Make target uses the Make preview surface. When Make reports
+no embedded target for a separate stand window, the turn retains the bound
+Reader conversation route. Core supplies the saved window URL to the authorized
+Reader model target so the paired Reader can recover after a runner restart;
+see [window recovery](features/make-browser.md#stand-window-recovery).
+The `mcp-browser-preview` configuration still gates both routes.
+
+## Local stand consumer mode
+
+With `VC_CHAT_MODEL_API=true`, `server.ts` skips local ChatAccounting even when
+Billing is configured. `turns.ts` disables workspace context/tools when the
+consumer's tool transit is unavailable or `chatTextOnly` is enabled; otherwise
+its own workspace tool policy still applies. The upstream Core admits and settles the
+request against the API token owner. `scripts/stand.mjs` sets this flag together
+with `VC_CHAT_TEXT_ONLY=true` and `VC_CHAT_REQUIRE_BILLING=false` when the
+`SISLEXA_MODEL_API_URL`/`SISLEXA_MODEL_API_TOKEN` pair is configured. Setting only
+`VC_CHAT_REQUIRE_BILLING=false` does not bypass a configured local Billing service.
+See [stand configuration](deploy.md#стенд-за-3-шага).
+
+## API моделей
+
+Models/full API tokens also authorize the opt-in [speech API proxy](stt-tts.md#speech-api-proxy).
+Model health advertises available kinds in `capabilities.speechProxy`; speech keeps separate tariff checks and limits.
+
+Core also exposes opt-in raw provider routes:
+`ANY /api/model-runner/v1/provider/anthropic/*` and
+`ANY /api/model-runner/v1/provider/openai/*`. Set
+`VC_MODEL_API_PROVIDER_PROXY=true` (default false), `VC_LLM_RUNNER_URL`
+and `VC_LLM_RUNNER_TOKEN`. The separate per-token concurrency setting
+`VC_MODEL_API_PROVIDER_CONCURRENCY` defaults to 8. Before forwarding, Core
+requires the runner's `/v1/health.capabilities.providerProxy` to name the provider
+(`providerProxyProviders` in `routes/modelProvider.ts`: the runner sends the list of
+providers with a working login, e.g. `["anthropic","openai"]`; `true`, `{providers}`
+and a map of flags are accepted too); otherwise it returns 503
+`provider_proxy_unavailable`. The public `GET /api/model-runner/v1/health` repeats
+that list as `capabilities.providerProxy` while the flag is on, and omits it when
+the list is empty: `model:login` connects a CLI only when its provider is named.
+Until 0.1.648 Core compared the capability with `true` and did not advertise it,
+so runner 0.3.13 made every provider request answer 503 and `model:login` refuse. It forwards to the runner's matching
+`/v1/provider/*` path using its service credential, never the caller credential.
+Request and response bodies stream unchanged; disconnect aborts the upstream fetch.
+The existing LAN-only `/v1/messages` gateway is independent and unchanged.
+
+Provider admission uses the same account capability, blocked-account, legacy
+monetary limit and Billing reservation/start checks as model runs. JSON and SSE
+usage (Anthropic message_start/message_delta, OpenAI Responses and chat completion
+usage) is priced with the existing model catalog, including cache reads/writes;
+OpenAI cached input is subtracted from total input. Settlements use the same
+durable outbox and token sid attribution as model runs, appearing in token expenses.
+`billing/chatAccounting.ts` owns the provider-specific reservation/start/settle path;
+`routes/providerUsage.ts` only derives the priced settlement from bytes already
+forwarded to the caller. No usage means zero charge. The observer retains at most 4 MiB per JSON/SSE record;
+unparseable, oversized or unpriced records cannot produce a priced settlement.
+A process crash during a raw request has no runner execution receipt: its durable
+hold remains pending rather than querying the CLI receipt endpoint. Normal client
+cancellation settles the usage observed before cancellation.
+
+Core exposes the chat subset of the runner protocol under the canonical
+`MODEL_RUNNER_API_PREFIX` (`/api/model-runner/v1/`) from
+`packages/shared/src/protocol.ts`. `modelTokenAuthority` recognizes that prefix,
+and `routes/modelRunner.ts` registers the exact public endpoints
+`GET /api/model-runner/v1/models`, `GET /api/model-runner/v1/health`,
+`POST /api/model-runner/v1/run` and `DELETE /api/model-runner/v1/run/:id`.
+Filesystem, lifecycle/admin, preview grants, MCP inventory and executor accounting
+receipts remain private (404).
+
+To publish models, the provider Core must have Billing and a private remote runner
+configured. A consumer points `VC_LLM_RUNNER_CLAUDE_URL` and
+`VC_LLM_RUNNER_CODEX_URL` at `<provider-core>/api/model-runner` (without `/v1`)
+and supplies the user's API token through `VC_LLM_RUNNER_TOKEN`; the remote client
+appends the `/v1/*` operation path while preserving the Core API base path.
+
+The canonical private wire contract is documented in
+`llm-runner:docs/kb/http-api.md` and typed in
+`llm-runner:packages/contracts/src/llm.ts`. `POST /v1/run` has a flat body
+with `kind`, prompt, model and an optional caller-selected `runId`; the
+response carries `x-run-id` and line-delimited raw CLI frames
+`{t:'out'|'err',s}` followed by `{t:'exit',code}`. Blank heartbeat lines are
+not output. Supplying the run ID lets the caller address
+`DELETE /v1/run/:id` before response headers arrive. Core's public adapter
+preserves these frames and the public run ID for `RemoteLlmClient`, while
+using a separate internal operation ID for Billing, receipts and private runner
+cancellation.
+
+`routes/modelRunner.ts` selects the authenticated login's CLI profile and
+Identity tenant; request `userId`, accounting context, cwd, permission overrides
+and direct caller MCP URLs are discarded. An allowlist forwards prompt, model,
+session ID, system instructions, reasoning preferences and validated visual inputs
+for supported executors. Without an authorized transit, the request
+enforces `textOnly` and `executionDisabled`. With transit, declared placeholders
+are replaced by per-run provider relay URLs for the application's own tools;
+see the tool-transit section below.
+The catalog applies the same user/deployment model restrictions and engine role
+rules as chat, without exposing engine URLs or credentials.
+
+Admission requires `chat.use`, a non-observer role and configured ChatAccounting.
+Billing reserves and starts before streaming begins. Exhausted monetary policy
+returns 402 `insufficient_balance`; missing accounting fails closed with 503.
+Like ordinary chat, these CLI executors cannot guarantee a finite monetary
+bound: finite legacy limits and Billing's unbounded-execution rejection deny
+admission rather than bypassing the policy. This API does not introduce a
+separate balance ledger or payment collection.
+
+`routes/modelRunner.ts` registers the authenticated token session and wraps the
+remote client with `billing/chatAccounting.ts`: Billing admission and reservation
+complete before dispatch. The durable outbox in `billing/accountingStore.ts`
+stores the token sid, tenant, start timestamp and immutable settlement. The Billing
+reservation additionally carries `application.tokenId=sid`, with Core as
+origin/executor application. The runner context of a model API run carries no
+`application`: the runner accepts it only from a managed service token of Core
+and answers `invalid_accounting_context` to a master token, which is how Core
+reaches the runner on production and on stands. Thus spend belongs to the user and workspace selected
+from verified token authority, never to a `userId` supplied in the request body.
+
+Cancellation and socket disconnect send the internal runner DELETE;
+`ChatAccounting` then reconciles the authoritative execution receipt and settles
+the actual usage. The runner returns a receipt only to the
+credential that started the run and rebinds `originModuleId` to it (`master`, or the
+application of a managed service token: `core`, `chat-production`), so Core
+requires that field to be present but not to equal a fixed name; the other context
+fields must match exactly, otherwise `execution_receipt_mismatch` keeps the record
+pending. The outbox remembers when it first ran with this rule
+(`chat_accounting_meta.settleSince`): records dispatched earlier could never settle
+under the master token, so reconcile closes them with a zero settlement
+(`unsettled-before-accounting:<id>`) instead of charging users in arrears.
+Uncertain work retains its reservation, and pending receipts
+continue to occupy the token's concurrency allowance. `GET /api/me/usage`,
+called with an ordinary session or full token, adds `tokens` grouped by sid and
+tenant from completed model-API settlements; reporting can lag the last output
+frame until settlement. A models-scoped token cannot call that reporting route.
+
+A caller that disconnects or deletes a run does not stop the executor: the text-only run finishes in the
+background, its receipt settles the actual usage and only then the token slot is released (a killed CLI
+reports no final usage, which used to leave an `uncertain` hold on the slot forever).
+While such a run finishes, another run of the same conversation is refused by the runner (thread in use);
+the stream then carries `{t:'err', s:'model_api_thread_busy'}` before the exit frame and the calling Core shows
+«Предыдущий ответ в этой беседе ещё завершается…» instead of a bare CLI exit code. Other failure reasons are
+not forwarded to the caller.
+
+The calling Core (`VC_CHAT_MODEL_API=true`) does not wait for that run. On Stop it forgets the conversation's
+provider thread, so the next message starts at once on a fresh thread whose prompt is rebuilt from the saved
+history (the stopped part included). The stopped answer is saved with `meta.interrupted`, `meta.stopped` and
+`meta.costPending`; the model API owner settles the cost later and Core reconciles the message through the polling described below.
+A model API answer often arrives in one piece at the end, so Stop usually comes before any text: the stopped
+answer is then saved with an empty text (for its note) and is left out of the rebuilt prompt.
+`GET /api/model-runner/v1/run/:id` (same token sid) reports a run as `running`, `settling` (stopped, still
+finishing or not yet settled) or `done` with `costUsd` from the settlement; the accounting record keeps the
+public run id (`modelApiRunId`). After Stop the calling Core polls it through `LlmHandle.outcome()` every 30 s
+for up to an hour and replaces the pending note with the cost (`costPending: false`, `costUsd`, pushed as
+`chat.message`). Polling is in memory. A 404 (`run_not_found`: the run was stopped before admission and has
+no accounting record, so nothing is charged; or a provider without the route) clears the note without a cost.
+If a busy-thread refusal still arrives (for example a run abandoned by a restart), the thread is forgotten and
+the message is retried once on a fresh thread instead of failing in the queue.
+
+#### Text-only Claude turns never resume
+
+A text-only Claude run (`textOnly`: a chat outside workspace mode, `VC_CHAT_TEXT_ONLY`, or a model
+API stand) is started by the runner with `--no-session-persistence`, so there is no session to
+`--resume`: the second turn failed with "No conversation found with session ID". `turns.ts`
+therefore ignores the stored Claude session id for such turns and rebuilds the prompt from the
+stored history (`coldStartPrompt`). Codex keeps its thread in the user profile and still resumes.
+
+Text-only turns keep conversation history and the current message in `prompt`; Core chat
+instructions and hints travel separately in optional `systemPrompt`. Make's text output
+protocol is system content; current project files remain user data. The model API validates
+`systemPrompt` as a string of at most 100,000 UTF-16 code units and forwards it to the runner.
+Both health endpoints advertise `capabilities.systemPrompt: true`. Before dispatch,
+`RemoteLlmClient` checks this capability (also when the endpoint is another Core's model API).
+Missing capability or failed discovery preserves legacy behavior by appending the instructions
+to the user prompt and omitting the field. Discovery cancellation never dispatches a run;
+there is no model-run retry. Claude uses `--append-system-prompt`, including its early
+text-only branch. Codex prefixes the instructions to stdin and retains text-only restrictions
+and session resume. These changes require separate Core and runner rollout; an old hop still
+uses the legacy combined prompt.
+
+#### Make on a model API stand: files as text
+
+A tool-free model API run carries Make project
+files as text (`apps/server/src/makeTextFiles.ts`). Before the turn Core itself calls the Make MCP endpoint
+(`make_list_files`, `make_read_file`; stateless JSON-RPC `tools/call` with the same `k`/`conv`/`turn`/`note`
+address a model would get) and appends the protocol and the current text files (60 KB per file, 150 KB in
+total, other files by name only) to the prompt. The model answers with `<make-file path="…">full content</make-file>`
+and `<make-delete path="…"/>` blocks. After the answer Core writes them with one `make_apply_changes` call, so the
+per-turn snapshot, the compile rollback and `make.changed` behave as with model-driven tools. The saved answer keeps
+the text outside the blocks plus «Файлы проекта обновлены: …» or the refusal reason; the live stream shows
+`📄 path…` in place of file contents. An explicit «План» makes the turn read-only; the automatic plan of big
+requests is not applied in this mode. The toggle `mcp-make-files` switches the mode off, and an unreachable Make
+leaves the turn an ordinary text answer.
+`VC_MODEL_API_CONCURRENCY` defaults to 4 and
+`VC_MODEL_API_REQUESTS_PER_MINUTE` to 60 POST run attempts per token in a
+60-second window. Excess requests return 429. Rate windows and active public
+run IDs belong to one Core process; durable pending accounting survives restart.
+Tests in `routes/modelRunner.test.ts` exercise another Core's RemoteLlmClient
+over real HTTP, a fake executor and the published Billing server. A second
+buildServer instance also completes a WebSocket chat using only the runner URL
+and full-token configuration (upstream Core owns Billing in this composition).
+Coverage includes
+profile spoofing, 402/403/429, cancellation, disconnect and sid attribution.
+
+
+### Tool transit: the application keeps its own tools
+
+Production switch: `docker-compose.yml` passes `VC_MODEL_API_TOOL_TRANSIT` (default `false`) to the
+Core container; set it to `true` in the checkout `.env` and recreate the `voicechat` service.
+
+An application that uses the model API owns its tools and its chat context; the provider adds none
+and executes none. Because the model runs on the provider's runner, a tool call has to travel back.
+The mechanism repeats what production already does (runner → MCP address of Core; a machine agent
+behind NAT holds an outgoing socket), contract `packages/shared/src/modelToolTransit.ts`:
+
+- **Application** (`VC_CHAT_MODEL_API=true`, `llm/toolTransitClient.ts`): opens a WebSocket to
+  `/api/model-runner/v1/transit` with its model token. Before a run `RemoteLlmClient` replaces every
+  MCP address of the request (`kbMcpUrl`, `remote.mcpUrl`, `makeMcpUrl`, …) with an opaque
+  `transit:<slot>` placeholder, drops `attachments`/`cwd` and sets `toolOnly` and `transit.id`. While
+  the run lasts it answers relayed HTTP requests for its slots from its own local endpoints. The
+  provider never sees an address or a secret of the application.
+- **Provider** (`VC_MODEL_API_TOOL_TRANSIT=true`, off by default; `llm/toolTransit.ts`,
+  `llm/toolTransitRoutes.ts`): `POST …/run` with `transit` accepts placeholders only, opens run-scoped
+  addresses `<VC_MCP_PUBLIC_BASE>/mcp/transit/<run token>/<slot>` and starts the runner with
+  `toolOnly` — the application's MCP tools and no shell, file or web tool of the runner. Requests to
+  those addresses are relayed over the application's socket without parsing the MCP content. The
+  addresses stop resolving when the run ends; the log line `[model-api] tool transit` records the
+  number of calls without content.
+- **Limits** (`MODEL_TOOL_TRANSIT_LIMITS`): 24 endpoints per run, 4 MiB request, 16 MiB response,
+  330 s per call, 2000 calls and 16 concurrent calls per run. A disconnected application fails the
+  call with 502, a silent one with 504; the run itself continues and the model sees a tool error.
+- **Compatibility**: health advertises `capabilities.toolTransit`. A provider without the flag
+  refuses the upgrade, the stand's `modelApiTools()` stays false and its turns remain text-only as
+  before. A run that declares tools without a live transit is refused with 409
+  `tool_transit_unavailable` rather than started without tools.
+- **Stale connection**: a provider restart or a sleeping machine can leave the application's socket
+  open on its side only. The application pings the socket every 20 s (`heartbeatMs`) and drops it
+  after two silent periods (`tool_transit_stale`); a 409 `tool_transit_unavailable` answer makes it
+  reconnect at once (`tool_transit_refused`) and send the run once more over the new connection:
+  the provider refuses before it starts or charges anything, so the resend cannot duplicate work.
+  The user sees the «Канал инструментов…» error only when the second attempt is refused as well.
+- **Trace**: `VC_TOOL_TRANSIT_TRACE=1` on the application prints `[tool-transit]` lines for every
+  relayed request (server kind, JSON-RPC method and tool name, local handling time, status) to the
+  process log. Stand measurements 2026-11-19: local handling 1–27 ms per request; each tool call
+  costs one network round trip (~0.3–0.5 s from a Mac via Tailscale); MCP start-up of four servers is
+  five sequential round trips (`server/discover`, `initialize`, `notifications/initialized`, `GET`,
+  `tools/list`), about 0.3–0.6 s over a text-only start.
+
+**Speed of a Make turn with tools.** The cost of a tool turn is the number of model calls, not the
+relay: each call re-sends ~16 k tokens of CLI context (tools system prompt and deferred tool names),
+while the text protocol makes one ~5 k-token call. Before 2026-11-19 a Haiku edit of a new project
+took 6 calls (ToolSearch, `make_list_files`, `make_read_file`, edit, `make_check`, final answer),
+10.7 s end to end. Core now puts the same file snapshot as the text protocol into a Make turn with
+tools (`makeToolFilesContext`, limits `MAKE_TOOL_SNAPSHOT_LIMITS`: 20 KB per file, 40 KB total, no
+snapshot above 60 files — a stand working copy) and tells the model that write tools already check
+the file. The same edit is 3 calls (ToolSearch, `make_edit_file`, final), 8.9 s, $0.0018; the text
+protocol is 1 call, 6.5–6.9 s, $0.0005–0.0012. The remaining gap is the ToolSearch round — the runner
+defers MCP schemas in `toolOnly` runs — and the final answer call after the tool result.
+- `VC_CHAT_TEXT_ONLY=true` suppresses workspace tools. A live transit can still relay
+  the application's conversation file reader described below. The provider does
+  not grant access to its machines or CLI tools.
+
+**Right of the token.** The server flag alone opens the transit to nobody. Identity knows only the
+access class of a token (`full`, `read`, `models`), so the right lives in Core: table
+`model_token_grants`, keyed by the token `sid`. An administrator grants it with
+`PUT /api/admin/model-tokens/:sid/tool-transit` and body `{"enabled": true}` (`false` revokes,
+`GET` reads). Without the grant the socket is closed, `capabilities.toolTransit` is not announced and a
+run with `transit` answers 403 `tool_transit_denied`; the application stays text-only. A grant given
+later takes effect on the next reconnect of the application (15 s).
+
+**Sessions and a changed provider.** A stand resumes CLI sessions only in turns with tools. A session
+of a previous provider is unknown to the new runner: Codex answers `thread/resume failed`, Claude
+`No conversation found`. Both are forgotten and the message is retried once on a fresh thread built
+from the stored history (`isLostCodexThread`, `isLostClaudeSession` in `turns.ts`).
+
 ## Storage-backed chat attachments
 
-`turns.ts` передаёт `userId` в `resolveUpload`. Core отклоняет upload другого
-владельца; для storage-upload читает байты через сервис с правами владельца и
-возвращает `LlmAttachment` с `serverPath`, `runnerName`, `dataBase64` и
-`preserveServerPath: true`. Синтетический путь `storage:<spaceId>/<path>` также
-распознаётся в `readServerFile` с проверкой прав текущего пользователя.
-Транспорт раннера не меняется; см. [server-internals](server-internals.md).
+Make `remote.image` first uses bytes attached to the current turn. For older
+`storage:<space>/<path>` IDs from `make_attachments_list`, the live remote file
+token binds the user and conversation. Core rechecks conversation ownership,
+tenant and Storage scope via `chatFileTarget`, then reads original bytes within
+the 10 MiB Make limit and detects the image format by signature. A Storage ID
+never falls through to machine file lookup, including on access failure.
+
+With Storage and a working tool channel, Chat/Required gets a fresh grant on
+`historyMcpUrl` even for an empty conversation. The inventory includes
+`chat_files_list`, `chat_files_read`, `chat_files_write` and `chat_image_generate`.
+Chat uses the selected turn client for a separate, accounted text-only drawing
+request. The Core image generator renders static SVG to PNG with Sharp without
+granting shell access or enabling Image Studio in a minimal deployment.
+The model sees conversation-scoped paths. Assistant messages persist Storage
+references and metadata, including generated origin, without file bytes.
+Core rebuilds history and sends `sessionId: null`, `toolOnly: true` and
+`executionDisabled: true`. Both CLI adapters attach the `history` MCP server from
+`historyMcpUrl`; Claude explicitly auto-approves the four conversation-file tools
+(including `chat_files_write` and `chat_image_generate`), while Codex applies its
+approval policy to the MCP server rather than maintaining a parallel tool-name
+list. Core's per-turn grant remains the authority that decides which history tools
+are actually advertised.
+Small text uploads can also appear inline. Other
+stored files are described by metadata and opened on demand. The tool returns
+UTF-8 ranges or an MCP image block from a Storage preview. Document previews
+cover only the first page. See [limits and authorization](server-internals.md#core-file-storage).
+
+For a model API consumer without transit, Core can send up to four JPEG visual
+inputs through `attachments` when health advertises the selected provider in
+`capabilities.inputImages`. Unsupported executors keep the text fallback.
+Make and delegated turns are excluded from the conversation reader.
 
 Module details: `llm-runner:README.md`
 
@@ -66,6 +455,9 @@ orphan sweeping; the wire/file protocol matches
 `sislexa-kanban:apps/server/src/ci/runProcesses.ts`. Both repositories have real
 process fixtures for port ownership, stage cleanup, cancellation, PID reuse,
 orphan cwd discovery and SIGTERM-to-SIGKILL escalation.
+Core's helper accepts `terminationGraceMs` in run scope and sweep options,
+defaulting to 10000 ms. Its regression uses 200 ms with a real process that
+records SIGTERM and exits by SIGKILL; production callers retain the default.
 
 Gradle uses a per-run home with daemon disabled by default; Kotlin compilation
 defaults to in-process. The helper only calls `gradlew --stop` against isolated
@@ -151,7 +543,7 @@ Mailpit acceptance observed one member after settlement. That journey must be
 repeated with member diagnostics on the fixed Runner composition.
 
 
-Core consumes LLM Runner 0.3.8 from `sislex/llm-runner`. The `apps/llm-runner`
+Core consumes LLM Runner 0.3.13 from `sislex/llm-runner`. The `apps/llm-runner`
 workspace, local CLI/profile wrappers and their internal suites are removed.
 `RemoteLlmClient` executes turns; `RunnerFsClient` reads login state, history,
 files and `/v1/mcp/servers` with the authenticated user namespace and configured
@@ -200,13 +592,15 @@ The preview gateway removes caller-supplied user identity, cwd, MCP configuratio
 `POST /api/prompt/suggest` удалена; старые `aiAssist*` поля настроек читаются
 совместимо, но раздел настроек, кнопка и клиентские actions помощника отсутствуют.
 `ConversationSettings` редактирует LLM-переопределение конкретного разговора на адресуемой вкладке `/chat/:id/settings/general`: общий `LlmSettingsEditor` показывает исполнитель, провайдер и модель, а `showEngine` сохраняет видимость селектора даже при пустом каталоге персональных engine. Изменение записывает `llmEngineId`, `llmProvider` и `llmModel` только в разговор. Сброс выключает override и при сохранении передаёт для всех трёх полей `null`; это возвращает динамическое наследование эффективных проектных/пользовательских настроек. Вкладка `/chat/:id/settings/context` содержит `ContextInspector`, а legacy `/chat/:id/context` заменяется этим каноническим адресом. У
-Claude это `default` («Default (recommended)» — модель выбирает сам CLI),
-`opus[1m]` («Opus (1M context)»), `fable`, `sonnet`, `haiku`. У Codex актуальный каталог
-состоит из `gpt-6-astra`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`,
-`gpt-5.5`; первый пункт является `DEFAULT_CODEX_MODEL`. Чистая проекция `chatModelMenu` считает чат
-новым только при `messageCount === 0`. Тогда верхний уровень содержит пять
-доступных `CODEX_MODELS`, пункт «Скорость работы» и пункт «Модели» с доступными
-`CLAUDE_MODELS`. После появления сообщения верхний уровень содержит текущую модель,
+Claude это `default` («Default (Fable 5.2)» — модель выбирает сам CLI; Claude Code 2.1.326 резолвит алиас в Fable 5.2, подсказка и цена в `pricing.ts` это повторяют),
+`opus[1m]` («Opus (1M context)»), `fable`, `sonnet`, `haiku`. The current Codex catalog
+is `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`,
+`gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
+`gpt-5.6-luna`; the first entry is `DEFAULT_CODEX_MODEL`. `gpt-5.5` is no longer
+selectable; `gpt-6.3-astra` needs Codex CLI 0.177.3 (runner 0.3.14 or newer).
+The pure `chatModelMenu` projection treats a chat as new only when
+`messageCount === 0`. Its top level contains available `CODEX_MODELS`,
+«Скорость работы» and «Модели» with available `CLAUDE_MODELS`. После появления сообщения верхний уровень содержит текущую модель,
 «Скорость работы» и «Все модели» с объединённым каталогом Claude и Codex.
 Текущая модель и выбранная скорость отображаются статичным блоком
 «Выбранная модель»: он показывает модель и подпись «Скорость: …», не является
@@ -224,10 +618,22 @@ Claude это `default` («Default (recommended)» — модель выбира
 
 Старые значения из БД/настроек не ломают ход: `normalizeClaudeModel` тянет их к пункту меню по
 префиксу алиаса (`opus`, `opus-4.5` → `opus[1m]`; неизвестное → `default`), а
-`turns.ts` нормализует Claude до проверки персонального доступа. Пустая модель
-codex (прежний пункт «По умолчанию (из codex)») по-прежнему допустима —
-UI показывает её отдельным пунктом, как
-любую модель не из пресетов.
+`turns.ts` нормализует Claude до проверки персонального доступа. For Codex, `deploymentModel` / shared `clampModel` resolve stale or empty saved
+account/conversation models to the first allowed catalog entry before dispatch.
+Old deny-list entries do not make a removed model selectable. No allowed model
+means no turn. Unknown model IDs in `VC_CHAT_MODELS` are skipped with a warning;
+malformed entries still fail validation. An explicit policy reduced to an empty
+list stays closed instead of silently enabling the full catalog.
+
+`contextUsage.ts` assigns 500,000 tokens to `gpt-6.2-sol`, `gpt-6.1-terra`
+and `gpt-6.1-sol`; other GPT-6 / GPT-5.6 models use 272,000.
+`pricing.ts` and `db/schema.ts` include Standard short/long rates for
+`gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`
+and the revised `gpt-5.6-sol` rates dated 2026-12-12. PostgreSQL derives its seed
+from the same schema. The shared startup migration
+`codex_standard_prices_20261212` updates GPT-5.6 Sol only when all old base
+rates, tiers, source and timestamps still match the original seed. Missing rows
+are inserted by the schema; administrator overrides survive startup.
 
 Дефолты новых пользователей — `DEFAULT_SETTINGS.model = 'default'` и
 `codexModel = DEFAULT_CODEX_MODEL`, то есть первый пункт каждого меню. Доступ
@@ -448,6 +854,16 @@ Clients should refetch cost on opening a conversation and after `claude.done`;
 no new WS frame is required. Core UI is a separate owner and can hide its
 indicator on 404 until this Core contract is deployed.
 
+Make conversations also roll over automatically, independent of `threadReset`: before a turn, when
+the context of the latest completed turn (`contextUsage.usedTokens`, the input of its last model call)
+reaches `VC_MAKE_THREAD_ROLLOVER_TOKENS` (default 90 000; `0` turns it off), Core summarises the
+conversation, clears the provider thread and starts a fresh one. Above 100k input tokens Haiku bills the
+long-context rate, and every call of a long thread re-reads and re-writes its whole cache there (a Make
+turn at 106k cost $0.11 instead of ~$0.02). The note reads “Начат новый тред: контекст беседы превысил
+N тыс. токенов, предыдущее сохранено в сводке.” A cold Make start with a summary takes only the messages
+after `summary.coversUntilMessageId`, keeping at least the last four verbatim, plus the summary and the
+project file snapshot; other conversations keep the whole bounded history.
+
 
 `packages/shared/src/streamJson.ts` — построчный парсер stream-json:
 `session` (session_id + окружение хода), `delta` (текстовый дельта-токен),
@@ -635,6 +1051,44 @@ transfers, plan restrictions, traversal, symlinks and settings persistence.
 
 ## Договорённости в тексте ответа (fenced-блоки)
 
+Legacy prose choices: `pendingUserInput` also applies `ensureUserInputForm` when reading the latest published AI answer. Previously stored explicit requests such as «Выберите вариант: (1 / 2)» therefore hold automatic dispatch even without a questions fence or metadata. Explicit Send now may acknowledge the question with the selected queued message. The normalizer preserves 2–5 short parenthesized alternatives separated by `/`, `или` or `or`. This requires the updated Core process; editing source files alone does not activate the gate in an already running server.
+
+
+User-input queue gate (2026-12-09): a valid questions form in the final answer is
+persisted as `TurnMeta.userInput`. `ChatRepo.pendingUserInput` reads the latest
+published AI message, including legacy forms. Ordinary submissions queue even
+when no backlog exists; saving or submitting text does not acknowledge the question.
+Automatic dispatch, approval dialogs and reconnect preserve the barrier.
+Explicit Send now selects one existing queue item, publishes it after the question
+and passes an internal `answerQuestionId` into admission. Only a matching question
+can be acknowledged by `answerPendingUserInput`; public WS requests cannot set
+this marker. The selected message may answer the question or change topic.
+Access/accounting checks still run. A stale selection does not release the gate.
+Remaining items keep their relative order; manual mode asks for approval again
+after completion. A repeated question pauses FIFO again. Questions-form submission
+in Core UI explicitly selects its own acknowledged queue item once.
+No database schema migration or public protocol change is required.
+Regression cases are in `turns.test.ts`, VoiceBar DOM tests and chat-store integration tests.
+
+Delegated WebSocket admission selects queue IDs by command type: reorder supplies
+`ids`, while edit, delete and Send now supply one required `id`. The optional ID
+on `claude.queue.control` is not treated as an item identifier by this check;
+that command remains outside the delegated WebSocket allowlist.
+
+Queue preferences are stored in the chat-owned `conversation_queue_preferences`
+table and are excluded from environment snapshots alongside turn-control and
+queued-turn data. PostgreSQL conversion emits its conversation foreign key
+separately from the table definition.
+
+`QUESTIONS_HINT` requires structured plan approval and clarification requests.
+`ensureUserInputForm` also repairs explicit terminal prose requests (including
+the Russian plan-confirmation wording) before persistence. This is a conservative
+text fallback, not a semantic detector for every possible question. Valid forms
+are retained even when optional questions hints are disabled: user-input gating
+takes precedence over widget suppression. Other disabled widget blocks are stripped.
+Regression cases are in `questions.test.ts` and `turns.test.ts` (queue bypass,
+manager recreation, repeated questions and custom replies).
+
 Модель может завершить ответ fenced-блоком, который клиент вырезает и рендерит
 виджетом. Подсказки о блоках — **инструкции чата**: список `Settings.chatInstructions`
 (`ChatInstruction { id, title, description, enabled, kind?, text? }` в `types.ts`).
@@ -747,6 +1201,10 @@ open Make panel, requires `browser_capabilities` first and uses `screenshot`
 when supported, otherwise `read`. `make_preview_closed` asks the user to open
 that preview. Bound Reader browsers keep their own conversation token and
 `panel`/`chromium` surface. See [Make browser routing](features/make-browser.md#scoped-make-execution).
+
+The same prompt explains `make_stand_proxy_off`: a stand frame with the server proxy off (Make
+`boundProxy: false`) answers assistant actions with this code, and the model is told to enable the
+proxy with `stand_update` (`proxy: true`) instead of asking the user to reopen an open preview.
 
 Сборка блока контекста (порог `autoInjectAllowed`, формат разделов, точные
 символы каждого) живёт в `kb/autoContext.ts` — ОДНА на ход чата и на ход модели
@@ -900,6 +1358,16 @@ Windows-путь сходится без учёта регистра и напр
 
 
 ## Предпросмотр контекста обязан совпадать с ходом
+
+В Make мод «Тестирование UI» сохраняет assistantMode=make и маркер make-ui-test в disabledContext. В routes/rest.ts инспектор получает make-ui-qa через instructionsForMakeTesting. В turns.ts для временных этапов Core передаёт эту инструкцию в makeFlowClient, который добавляет её только к проверке UI. Она охватывает общие компоненты, CSS-переменные, мобильную раскладку, перекрытия и разные размеры экрана.
+
+Временные этапы Make (apps/server/src/makeFlow.ts, turns.ts) определяются по текущему запросу в беседе Make без required-only и делегирования. Постоянный мод беседы не меняется. Ручной выбор тестирования имеет приоритет над командами. Этапы запускаются с sessionId=null, их сессии не сохраняются в разговоре.
+
+- `/ui проверь форму` запускает тестирование. Отсутствие браузерного MCP или отключённая инструкция блокирует этап.
+- `/make-ui добавь форму` запускает разработку, затем UI с результатом разработки. Явный план исключает запись и последующий запуск UI. Запрос уточнения останавливает переход. Большая переделка может сначала попасть в автоматическое планирование.
+- `/parallel проверь код формы || проверь форму в превью` запускает два независимых вызова. Первый выполняет ревью, второй проверяет UI. Без разделителя обе проверки используют общее задание. Для обоих Make MCP получает ro=1, remote отключён. Браузер подключается только к UI. Результаты выводятся в порядке ревью, UI. Отмена распространяется на оба активных вызова.
+- Префикс `/lean` или «Сократи контекст» включает фильтрацию на один запрос. leanOmissions по ключевым словам исключает необязательные историю, макеты, браузер обычного Make и отдельные встроенные инструкции. Элементы Required из этой фильтрации исключены. Ограничения инструментов этапа действуют независимо от оптимизации.
+- Без команды распознаются отдельные формулировки, например «Добавь кнопку и протестируй» и «Параллельно проверь код и UI». Остальные запросы без маркера тестирования и без оптимизации идут обычным путём.
 
 Ход собирает системный текст сам (`turns.ts`), а инспектор — сборщиком
 `prompt/contextBlocks.ts`, поэтому любое правило, живущее только в `turns.ts`,
@@ -1078,3 +1546,65 @@ model to list and visually open files first, use localized retouch for people
 and objects, extract/edit/place isolated objects, and restore versions without
 destroying history. Plan turns receive the same endpoint with `ro=1`, enforced
 again by every mutating MCP handler.
+
+### Price table and model hints (2026-11-17)
+
+`packages/shared/src/pricing.ts` follows the official pages
+(<https://platform.claude.com/docs/en/about-claude/pricing>, <https://developers.openai.com/api/docs/pricing>).
+Claude rows are ordered: a version row (`claude-sonnet-5-5`) stands before its family row, and the first
+match wins. A bare alias (`fable`, `opus`, `sonnet`, `haiku`) is priced as the model the runner CLI
+resolves it to, so the alias moves to a new row together with the `CLAUDE_CLI_VERSION` pin of the LLM
+runner; the hints of `CLAUDE_MODELS` in `types.ts` change in the same step. With Claude Code 2.1.326 the
+aliases resolve to Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 (2.1.274 gave Fable 5.1, Opus 5,
+Sonnet 5 and Haiku 4.5 and rejected `claude-opus-5-5` / `claude-fable-5-2`). `cacheWrite` is the 1-hour
+rate because Claude Code writes its prompt cache with the 1-hour TTL (checked against `total_cost_usd`
+of real turns). Only Haiku 5.5 has a long-prompt premium among Claude models (over 100K tokens,
+`contextTier: 'long'`); GPT-5.5 and GPT-5.4 have long-context rates above 272K input tokens. Codex
+models do not know their exact version, so a model check must read the turn metadata, not the answer.
+
+### Real model of a turn, `default` alias, Required exit, provider switch (2026-11-18)
+
+**Real model (`TurnMeta.resolvedModel`).** `meta.model` of a Claude turn is the alias the user picked
+(`haiku`, `sonnet`, `default`, `opus[1m]`, `fable`); the price estimate and other code rely on it. The
+model that really answered is saved separately as `resolvedModel`: `turns.ts` takes it from the
+`system/init` event (`ClaudeInitInfo.model`), and `parseTurnMeta` in `streamJson.ts` overrides it from
+the result's `modelUsage` when exactly one key remains after skipping Haiku (the CLI's helper model).
+A stopped or interrupted turn keeps the init value. Codex does not report a resolved model, so the
+field is absent there. The field travels with the message meta to every client; a mismatch between
+`model` and `resolvedModel` means an alias was served and billed as another model.
+
+**`default` alias.** `CLAUDE_MODELS` shows `default` as «Default (Fable 5.2)» with the hint `Fable 5.2`,
+and `CLAUDE_PRICES` prices the bare `default` like Fable 5.2. When the runner CLI changes what
+`default` resolves to, update the label, the hint and the price row together.
+
+**Leaving Required.** The client applies Required by disabling every configurable block one by one and
+then setting the `required-only` marker; on the way back it removes the marker and re-enables only the
+items of its new snapshot, which lists fewer items in Chat. The server therefore owns the cleanup:
+`setConversationContextEnabled` clears the whole disabled list when the marker is removed (while the
+marker is set no other item can be toggled, so the rest of the list belongs to Required). A preset
+chosen instead writes its own list afterwards; the chat-settings patch and `context-copy` apply the
+marker first for the same reason. A custom disabled list that existed before Required is not kept:
+the client overwrites it before the marker is set.
+
+**Provider switch and thread resume.** A conversation has one session slot (`claudeSessionId`, with a
+`claude:`/`codex:` prefix). Every turn writes its own session there, so a Codex turn that follows a
+Claude turn finds a foreign id, starts a fresh thread and gets the whole stored history as the prompt.
+This is identical on a model-API stand and with a direct runner (pinned by a test in `turns.test.ts`)
+and is intentional: the earlier Codex thread never saw the turns of the other provider, and resuming
+it would silently drop them from the model's context. Cached input seen on such a turn is the
+provider's prefix cache, not a resumed thread. Resuming would need a per-provider thread slot with a
+watermark of the last message the thread saw, a catch-up prompt for the missed turns, and
+invalidation at every place that resets the session (edit/delete, context toggles, summary reset,
+Stop on a model-API stand, lost thread); OpenAI's prompt cache is also per model, so switching between
+Codex models gains little. Consecutive Codex turns resume the thread, also across Codex models.
+
+A failed Claude `result` event has no `result` text: `parseStreamJsonLine` takes the reason from its
+`errors` list. Without it a missing `--resume` session surfaced as the bare «Claude вернул ошибку»
+and the lost-session retry of a model API application never matched. HTTP 429
+`concurrency_limit_exceeded` from a model API is shown as `MODEL_API_BUSY_MESSAGE`.
+
+A model API stand with `VC_CHAT_TEXT_ONLY=true` stays tool-free even when the provider relays tools:
+Make then keeps the text file protocol (`makeTextFiles.ts`). Before this the transit switched the text
+protocol off while text-only switched the tools off, so Make had neither.
+
+After a background Stop of a public chat run (`chatTextOnly` with accounting) Core also forgets the conversation thread, as it does for model API runs: Codex reports thread-cumulative usage, and resuming the stopped thread charged the rest of the stopped answer to the next one.

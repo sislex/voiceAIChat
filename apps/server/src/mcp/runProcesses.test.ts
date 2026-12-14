@@ -113,17 +113,26 @@ it('disables Gradle and Kotlin daemons by default, isolates Gradle home and stop
   expect(readFileSync(join(f.cwd, 'gradle-stop.log'), 'utf8')).toContain(f.root + '/.gradle-run --stop')
 }, 30_000)
 
-it('escalates an ignored SIGTERM after ten seconds', async () => {
+it('sends SIGTERM before escalating to SIGKILL after the configured grace period', async () => {
   const f = fixture()
-  const script = `${shellQuote(process.execPath)} -e 'process.on("SIGTERM",()=>{});setInterval(()=>{},1000)' >ignore.log 2>&1 &\nsleep 2`
-  const start = Date.now()
-  const job = run(processCommand(script, f.cwd, {}, 30_000, { root: f.root, runId: 'run', stage: 'qa' }))
-  await vi.waitFor(() => expect(records(f.root).length).toBeGreaterThan(1), { timeout: 15_000 })
-  const owned = records(f.root)
-  const result = await job.done
+  const signalLog = join(f.cwd, 'signals.log')
+  const child = spawn(process.execPath, ['-e', `
+    const fs = require('node:fs')
+    process.on('SIGTERM', () => fs.appendFileSync('signals.log', 'SIGTERM\\n'))
+    fs.writeFileSync('signals.log', 'ready\\n')
+    setInterval(() => {}, 1000)
+  `], { cwd: f.cwd, detached: true, stdio: 'ignore' })
+  children.push(child.pid!)
+  const exited = new Promise<NodeJS.Signals | null>(resolve => child.on('exit', (_code, signal) => resolve(signal)))
+  await vi.waitFor(() => expect(readFileSync(signalLog, 'utf8')).toBe('ready\n'))
+  const cleanup = run(stopTaskProcessesCommand(f.root, { terminationGraceMs: 200 }))
+  await vi.waitFor(() => {
+    expect(readFileSync(signalLog, 'utf8')).toBe('ready\nSIGTERM\n')
+  })
+  const result = await cleanup.done
   expect(result.code, result.output).toBe(0)
-  expect(Date.now() - start).toBeGreaterThanOrEqual(10_000)
-  await vi.waitFor(() => expect(owned.every(r => !alive(r.pid))).toBe(true))
+  expect(await exited).toBe('SIGKILL')
+  expect(alive(child.pid!)).toBe(false)
 }, 30_000)
 
 it('limits ownership to canonical managed task paths', () => {

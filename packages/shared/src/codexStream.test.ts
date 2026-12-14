@@ -124,3 +124,19 @@ describe('parseCodexActivity', () => {
     expect(parseCodexActivity(JSON.stringify({ type: 'turn.completed' }))!.kind).toBe('result')
   })
 })
+
+describe('Codex command lifecycle telemetry', () => {
+  it('preserves a correlated start without double-counting tool calls', () => {
+    const item = { id: 'item_7', type: 'command_execution', command: 'pwd' }
+    expect(parseCodexActivity(JSON.stringify({ type: 'item.started', item }))).toMatchObject({
+      kind: 'other', toolUseId: 'item_7', summary: '$ pwd'
+    })
+    expect(parseCodexActivity(JSON.stringify({ type: 'item.completed', item }))).toMatchObject({
+      kind: 'tool_use', tool: 'shell'
+    })
+  })
+  it('preserves MCP starts but ignores message starts', () => {
+    expect(parseCodexActivity(JSON.stringify({ type: 'item.started', item: { id: 'm1', type: 'mcp_tool_call', server: 'remote', tool: 'read' } }))).toMatchObject({ kind: 'other', toolUseId: 'm1' })
+    expect(parseCodexActivity(JSON.stringify({ type: 'item.started', item: { id: 'a1', type: 'agent_message' } }))).toBeNull()
+  })
+})
