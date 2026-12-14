@@ -73,6 +73,18 @@ and the token from its model API pair; see [stand setup](../deploy.md#стенд
 
 ## Tool transit recovery
 
+Older Model API versions reject wildcard disallowedTools with HTTP 400
+`invalid_request` before dispatch. Make /lean can disable history and design
+sources via leanOmissions, producing `mcp__history__*` and
+`mcp__make_design_*__*` in both parallel branches. ToolTransitClient.prepare
+omits whole-server masks only for MCP servers absent from the tool-only
+declaration. Connected-server exclusions and individual names are preserved.
+The original request is unchanged. On the provider, transitRequest accepts
+exact masks derived from CONTEXT_MCP_ITEM_IDS via toolNameForContextId in
+packages/shared/src/contextGating.ts. Other names still require 1–160 word
+characters, dots, colons or hyphens. The limit remains 400 entries. Arbitrary
+wildcards are invalid. This validation is independent of model and provider.
+
 `ToolTransitClient` probes its socket every 20 seconds and drops it after two
 silent periods. Messages and pong frames refresh liveness; stale socket events
 cannot clear a replacement connection. When Core refuses a declared run with

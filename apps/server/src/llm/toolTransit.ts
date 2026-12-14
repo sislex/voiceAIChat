@@ -7,6 +7,7 @@
 
 import { randomBytes, randomUUID } from 'node:crypto'
 import {
+  CONTEXT_MCP_ITEM_IDS, toolNameForContextId,
   MODEL_TOOL_TRANSIT, MODEL_TOOL_TRANSIT_LIMITS, MODEL_TOOL_TRANSIT_REQUEST_HEADERS, MODEL_TOOL_TRANSIT_RESPONSE_HEADERS,
   parseModelToolTransitApplicationFrame, parseModelToolTransitPlaceholder,
   type LlmRequest, type ModelToolTransitProviderFrame
@@ -168,6 +169,9 @@ export class ToolTransitHub {
   }
 }
 
+// Accept only the wildcard patterns defined by the shared context catalog.
+const contextMasks = new Set(CONTEXT_MCP_ITEM_IDS.map(toolNameForContextId)
+  .filter((name): name is string => !!name && name.includes('*')))
 const PERMISSION_MODES = ['default', 'plan', 'acceptEdits', 'bypassPermissions']
 const URL_FIELDS = ['kbMcpUrl', 'historyMcpUrl', 'previewMcpUrl', 'consoleMcpUrl', 'makeMcpUrl', 'imageStudioMcpUrl', 'kanbanMcpUrl'] as const
 const short = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max
@@ -215,7 +219,7 @@ export function transitRequest(body: Record<string, unknown>): { slots: string[]
     }
   }
   const disallowed = body.disallowedTools
-  if (disallowed !== undefined && (!Array.isArray(disallowed) || disallowed.length > 400 || !disallowed.every((tool) => typeof tool === 'string' && /^[\w:.-]{1,160}$/.test(tool)))) return null
+  if (disallowed !== undefined && (!Array.isArray(disallowed) || disallowed.length > 400 || !disallowed.every((tool) => typeof tool === 'string' && (/^[\w:.-]{1,160}$/.test(tool) || contextMasks.has(tool))))) return null
   if (body.permissionMode !== undefined && !PERMISSION_MODES.includes(String(body.permissionMode))) return null
   if (!slots.length || new Set(slots).size !== slots.length) return null
   return {

@@ -71,6 +71,16 @@ describe('ToolTransitHub', () => {
 })
 
 describe('transitRequest', () => {
+  it('accepts shared MCP exclusions without allowing arbitrary patterns', () => {
+    const parse = (disallowedTools: unknown[]) => transitRequest({ makeMcpUrl: `transit:${SLOT}`, disallowedTools })
+    const masks = ['mcp__history__*', 'mcp__make_design_*__*', 'mcp__browser__*', 'mcp__console__*', 'mcp__make__*', 'mcp__kanban__*']
+    expect(parse(masks)?.build(() => 'http://core/make').disallowedTools).toEqual(masks)
+    for (const bad of ['*', 'Bash*', 'mcp__other__*', 'mcp__*__*', 'mcp__history__**', 'a'.repeat(161), 'a b', 1]) {
+      expect(parse([...masks, bad])).toBeNull()
+    }
+    expect(parse(Array(401).fill(masks[0]))).toBeNull()
+  })
+
   it('takes placeholders only and never gives the runner a built-in tool', () => {
     const built = transitRequest({ kbMcpUrl: `transit:${SLOT}`, kbMode: 'manual', permissionMode: 'bypassPermissions', disallowedTools: ['mcp__kb__search'], cwd: '/x', textOnly: false })!
     expect(built.slots).toEqual([SLOT])

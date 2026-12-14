@@ -25,14 +25,42 @@ async function authorize(ports: Ports, context: ChatFileContext) {
   if (!conversation) throw new Error('forbidden')
   return conversation
 }
+/** Check the physical address after resolving historical links. */
+export async function chatFileTarget(service: FileStorageService, context: ChatFileContext, id: string, path: string) {
+  const { userId, conversationId } = context
+  const layout = conversationLayout(service)
+  const storage = layout?.raw ?? service
+  const target = layout ? await layout.resolve(userId, id, path) : { spaceId: id, path }
+  if (!target.path || normalizeStoragePath(target.path) !== target.path) return null
+  const space = await storage.getSpace(userId, target.spaceId)
+  if (space.ownerId !== userId || space.kind !== 'chat') return null
+  if (space.ref?.startsWith('tool:')) {
+    const folder = await layout?.existingFolder(userId, conversationId)
+    if (!folder || folder.spaceId !== space.id || space.ref !== 'tool:' + folder.tool ||
+        !target.path.startsWith(folder.folder + '/')) return null
+  } else if (space.ref !== conversationId) return null
+  return { storage, ...target }
+}
+
 export async function listChatFiles(ports: Ports, context: ChatFileContext): Promise<ChatFileInfo[]> {
   const conversation = await authorize(ports, context)
   return withStorageTenant(conversation.tenantId, async () => {
   const files: ChatFileInfo[] = []
-  for (const space of await ownedChatSpaces(ports.storage, context.userId, context.conversationId)) {
-    const result = await ports.storage.listEntries(context.userId, space.id)
-    for (const entry of result.entries) files.push({
-      path: 'storage:' + space.id + '/' + entry.path,
+  const layout = conversationLayout(ports.storage)
+  const storage = layout?.raw ?? ports.storage
+  const folder = await layout?.existingFolder(context.userId, context.conversationId)
+  const scopes = (await ownedChatSpaces(storage, context.userId, context.conversationId))
+    .map(space => ({ space, prefix: '', id: space.id }))
+  if (folder) {
+    const space = await storage.getSpace(context.userId, folder.spaceId)
+    if (space.ownerId === context.userId && space.kind === 'chat' && space.ref === 'tool:' + folder.tool)
+      scopes.unshift({ space, prefix: folder.folder + '/', id: conversationSpaceId(context.conversationId) })
+  }
+  for (const { space, prefix, id } of scopes) {
+    const result = await storage.listEntries(context.userId, space.id, prefix || undefined)
+    for (const entry of result.entries) if (entry.path.startsWith(prefix)) files.push({
+      // The conversation folder is addressed by its virtual id, never by the shared tool space.
+      path: 'storage:' + id + '/' + entry.path.slice(prefix.length),
       name: entry.path.split('/').pop()!, size: entry.size, mimeType: entry.mimeType
     })
   }
@@ -46,9 +74,9 @@ export async function readChatFile(ports: Ports, context: ChatFileContext, path:
   return withStorageTenant(conversation.tenantId, async () => {
   const match = /^storage:([^/]+)\/(.+)$/.exec(path)
   if (!match || normalizeStoragePath(match[2]) !== match[2]) throw new Error('forbidden')
-  const [, spaceId, filePath] = match
-  const space = await ports.storage.getSpace(context.userId, spaceId)
-  if (space.ownerId !== context.userId || space.kind !== 'chat' || space.ref !== context.conversationId) throw new Error('forbidden')
+  const target = await chatFileTarget(ports.storage, context, match[1], match[2])
+  if (!target) throw new Error('forbidden')
+  const { storage, spaceId, path: filePath } = target
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('invalid_offset')
   if ((context.reads ?? 0) >= CHAT_FILE_READS) throw new Error('turn_file_limit')
   context.reads = (context.reads ?? 0) + 1
@@ -58,11 +86,11 @@ export async function readChatFile(ports: Ports, context: ChatFileContext, path:
   context.bytes = (context.bytes ?? 0) + reservation
   let used = 0
   try {
-    const entry = await ports.storage.statFile(context.userId, spaceId, filePath)
+    const entry = await storage.statFile(context.userId, spaceId, filePath)
     if (/^(text\/|application\/(json|xml|javascript))/.test(entry.mimeType) || /\.(txt|md|csv|json|xml|log|ts|js|py)$/i.test(filePath)) {
       if (offset >= entry.size) return text(JSON.stringify({ offset, nextOffset: null, text: '' }))
       const end = Math.min(entry.size, offset + CHAT_FILE_BYTES)
-      const opened = await ports.storage.openFile(context.userId, spaceId, filePath, 'bytes=' + offset + '-' + (end - 1))
+      const opened = await storage.openFile(context.userId, spaceId, filePath, 'bytes=' + offset + '-' + (end - 1))
       // Legacy nodes can ignore Range. Do not label their first bytes as a later chunk.
       if ((offset > 0 || entry.size > CHAT_FILE_BYTES) && !opened.contentRange) {
         opened.stream.destroy()
@@ -82,7 +110,7 @@ export async function readChatFile(ports: Ports, context: ChatFileContext, path:
     }
     if (offset !== 0) throw new Error('preview_has_no_page_selection')
     if (entry.size > 32 * 1024 * 1024) throw new Error('preview_input_limit')
-    const preview = await ports.storage.readThumbnail(context.userId, spaceId, filePath, 512)
+    const preview = await storage.readThumbnail(context.userId, spaceId, filePath, 512)
     if (preview.bytes.length > 4 * 1024 * 1024) throw new Error('preview_output_limit')
     const bytes = await sharp(preview.bytes, { limitInputPixels: 64 * 1024 * 1024, animated: false })
       .rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()

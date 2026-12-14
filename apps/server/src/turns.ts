@@ -23,7 +23,8 @@ import { basename } from 'node:path'
 import type { MakeService } from '@voicechat/make-contracts'
 import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeToolCaller, makeToolFilesContext } from './makeTextFiles.js'
 import { conversationContextUsage } from '@voicechat/shared'
-import { turnChatInstructions } from './prompt/chatInstructionFilter.js'
+import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
+import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
 import { type ChatStorageBinding, type CodexThreadUsage, appendChatInstructionHints, chatInstructionHints, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
@@ -754,7 +755,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // prompt from the stored history instead. Codex keeps its thread in the profile and resumes.
     const textOnlyClaude = provider === 'claude' && !req.delegation
       && (modelApiNoTools || !!deps.chatTextOnly || !isWorkspaceAssistantMode(conv?.assistantMode))
-    const sessionId = textOnlyClaude ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
+    const flow = conv?.assistantKind === 'make' && conv.assistantMode === 'make' &&
+      !req.delegation &&
+      !conv.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
+      ? makeFlow(req.segments.map(segment => segment.text).join('\n'), !!conv.disabledContext?.includes('make-ui-test'))
+      : undefined
+    // A temporary tool profile cannot reuse an earlier CLI session or leave one behind.
+    if (flow && conv?.claudeSessionId) await deps.db.chat.setClaudeSession(userId, conversationId, null)
+    const sessionId = textOnlyClaude || flow ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
     // Reasoning settings are snapshotted before the turn starts; later UI changes affect only the next turn.
     const reasoningEffort = conv?.reasoningEffort ?? settings.reasoningEffort ?? 'medium'
     const deepThinking = conv?.deepThinking ?? settings.deepThinking ?? false
@@ -762,9 +770,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let permissionMode = conv?.permissionMode ?? settings.permissionMode
     // Большая переделка Make (п.20): ход идёт в режиме «План» (файлы только на чтение), модель отвечает
     // планом и ждёт «да». Явно выставленный пользователем режим не трогаем — только default → plan.
-    const makeAutoPlan = conv?.assistantKind === 'make' && permissionMode !== 'plan'
+    const testOnly = flow?.kind === 'ui' || flow?.kind === 'parallel'
+    const makeAutoPlan = !testOnly && conv?.assistantKind === 'make' && permissionMode !== 'plan'
       && isBigMakeRequest(req.segments.map((s) => s.text).join(' '))
     if (makeAutoPlan) permissionMode = 'plan'
+    const staged = flow && !makeAutoPlan && (testOnly || (!modelApiNoTools && !deps.chatTextOnly)) ? flow : undefined
     // Рабочий каталог разговора (`conv.workdir`) выбирается через проводник
     // МАШИНЫ — это путь на её хосте, и в контейнере сервера его нет. Он уходит
     // только в MCP-мост (`&cwd=`), где `remote.bash` делает `cd` на агенте.
@@ -827,6 +837,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Инспектор контекста: пункты, выключенные пользователем, не попадают ассистенту.
     const requiredContext = new Set(settings.requiredContextItems ?? [])
     const disabledContext = effectiveDisabledContext(conv?.disabledContext ?? [], requiredContext)
+    if (flow?.lean) {
+      for (const id of leanOmissions(flow, settings.chatInstructions, requiredContext)) disabledContext.add(id)
+    }
     if (disabledContext.has(REQUIRED_ONLY_CONTEXT_ID)) {
       if (!requiredContext.has('personalization')) disabledContext.add('personalization')
       if (!requiredContext.has('knowledge-mode')) disabledContext.add('knowledge-mode')
@@ -958,7 +971,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(req.delegation ? [] : settings.chatInstructions, disabledContext),
+      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv), disabledContext),
       conv,
       kanbanTurn
     )
@@ -966,7 +979,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // показывает, значит ход обязан его слушать.
     // Model API stand: the model has no tools, so Core reads and writes Make files itself (makeTextFiles.ts).
     // Only an explicit «План» is read-only: the automatic plan of big requests needs the tool-driven flow.
-    const makeText = modelApiNoTools && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
+    const makeText = !testOnly && modelApiNoTools && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
       ? { readOnly: permissionMode === 'plan' && !makeAutoPlan,
           call: makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}&note=${encodeURIComponent(req.segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80))}`, deps.makeToolFetch),
           live: makeFileStreamFilter() }
@@ -976,7 +989,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (makeTextContext) conversationPrompt += `\n\n${makeTextContext.files}`
     // A Make turn with tools starts from the same file snapshot, so the model edits at once instead of
     // spending model calls (each a full context round trip) on listing and reading the project.
-    const makeToolFiles = !makeText && workspaceMode && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
+    const makeToolFiles = !staged && !makeText && workspaceMode && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
       ? await makeToolFilesContext(
           makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}`, deps.makeToolFetch),
           permissionMode === 'plan'
@@ -998,13 +1011,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const makeBrowser = workspaceMode && !req.delegation && conv?.assistantKind === 'make' && !makeStandBrowser
       ? await makeBrowserSession(deps.db, userId, conv, entitlements.capabilities)
       : null
-    const makeBrowserBlock = makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
+    let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
     const instructionPrompt = textOnlyTurn && conversationPrompt.trim()
       ? basePrompt + chatInstructionHints(instructions).map(hint => `\n\n${hint}`).join('')
       : appendChatInstructionHints(basePrompt, instructions)
-    const promptBase = instructionPrompt + (makeContextBlock ? `\n\n${makeContextBlock}` : '') + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
+    const promptBase = instructionPrompt + (makeContextBlock ? `\n\n${makeContextBlock}` : '') + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
     // Режим вопроса (roadmap-4 п.4): пользователь сам выбрал «План» для Make-чата — ему нужен ответ, а не план.
-    const makeQuestion = workspaceMode && conv?.assistantKind === 'make' && permissionMode === 'plan' && !makeAutoPlan
+    const makeQuestion = !testOnly && workspaceMode && conv?.assistantKind === 'make' && permissionMode === 'plan' && !makeAutoPlan
     const promptQ = makeQuestion ? `${promptBase}\n\n## Режим вопроса\nФайлы проекта менять нельзя (инструменты записи недоступны). Прочитай нужные файлы make_read_file и ответь по существу, коротко и конкретно; если для ответа нужна правка — опиши её, но не расписывай план на много пунктов.` : promptBase
     let prompt = workspaceMode && makeAutoPlan
       ? `${promptBase}\n\n## Режим плана (большая переделка)\nЗапрос затрагивает весь проект. Сначала изучи файлы (make_list_files/make_read_file) и ответь планом: какие файлы создашь/изменишь и что в них будет, 5–12 пунктов. Файлы в этом ходе менять нельзя. Закончи вопросом, подтверждает ли пользователь план — после «да» он пришлёт следующий запрос, и ты выполнишь его целиком.`
@@ -1200,7 +1213,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (browserToolsEnabled && workspaceMode && !req.delegation && conv?.assistantKind === 'make' && !makeBrowser && deps.previewMcpBaseUrl && deps.previewTurns) {
       previewMcpUrl = `${deps.previewMcpBaseUrl}&turn=${encodeURIComponent(deps.previewTurns.issue({ userId, conversationId }))}`
       previewSurface = 'make-preview'
-      prompt += '\n\n' + [
+      const previewHint = [
         '## Превью Make (make-preview)',
         ...(makeStandBrowser ? [`Текущий тестовый стенд: «${makeStandBrowser.name}»${makeStandBrowser.url ? ` (${makeStandBrowser.url})` : ''}. Смена роли test через stand_roles переключает следующие браузерные действия.`] : []),
         'Инструменты mcp__browser__* выполняют действия в открытом превью пользователя в панели Make. Пользователь видит каждое действие.',
@@ -1209,6 +1222,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         'Ошибка make_stand_proxy_off означает, что у стенда выключен серверный прокси и действия в его превью недоступны: включи его через stand_update с proxy: true (или попроси пользователя включить прокси в настройках стенда) и повтори действие.',
         'Файлы проекта меняй только инструментами make_*.'
       ].join('\n')
+      if (staged) makeBrowserBlock = previewHint
+      else prompt += '\n\n' + previewHint
     }
     // A bound Make browser keeps priority and uses the reader conversation.
     const externalMakeBrowser = browserToolsEnabled && makeBrowser?.available ? externalTools('web-reader', makeBrowser.session.id) : undefined
@@ -1248,7 +1263,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     let remote: { mcpUrl: string; agentName: string; policySummary?: string } | undefined
     let remoteFileToken: string | null = null
-    if (workspaceMode && makeChat && deps.remoteFileTool && deps.mcpBaseUrl) {
+    let remoteHint = ''
+    const needsMakeRemote = !flow || ((flow.kind === 'make' || flow.kind === 'sequence') &&
+      (!flow.lean || loadedAttachments.length > 0 || /машин|remote|вложен|перенес|скопируй/i.test(flow.tasks.join(' ')) ||
+        [...requiredContext].some(id => id.startsWith('mcp-remote-'))))
+    if (workspaceMode && makeChat && needsMakeRemote && deps.remoteFileTool && deps.mcpBaseUrl) {
       remoteFileToken = randomUUID()
       deps.remoteFileTool.register(remoteFileToken, loadedAttachments.flatMap(({ uploadId, attachment }) => attachment
         ? [{ uploadId, path: attachment.serverPath, name: attachment.runnerName, dataBase64: attachment.dataBase64 }] : []))
@@ -1259,7 +1278,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           (target && conv?.workdir ? '&cwd=' + encodeURIComponent(conv.workdir) : ''),
         agentName: target ? deps.agents?.nameOf(target) ?? target : 'Вложения Make'
       }
-      prompt += '\n\nВложения: remote.image {path: uploadId}. Перенос файлов (если Make raw API доступен): attachment_to_make, machine_to_make, make_to_machine. Байты переносит сервер. Файлы проекта изменяй только инструментами Make. Машина ограничена папкой чата; bash поддерживает только pwd и ls, grep — буквальный поиск в одном файле.'
+      remoteHint = 'Вложения: remote.image {path: uploadId}. Перенос файлов (если Make raw API доступен): attachment_to_make, machine_to_make, make_to_machine. Байты переносит сервер. Файлы проекта изменяй только инструментами Make. Машина ограничена папкой чата; bash поддерживает только pwd и ls, grep — буквальный поиск в одном файле.'
+      if (!staged) prompt += '\n\n' + remoteHint
     }
     if (!makeChat && target && deps.agents && deps.mcpBaseUrl) {
       if (!deps.agents.isOnline(target)) {
@@ -1376,7 +1396,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? { ...remote, mcpUrl: `${remote.mcpUrl}&ro=1` }
       : remote
     const linkedTask = !req.delegation && conv?.taskId && conv.projectId ? await deps.db.tasks.getCiTask(userId, conv.projectId, conv.taskId) : null
-    const makeSources = workspaceMode && linkedTask && conv?.projectId
+    const makeSources = workspaceMode && !disabledContext.has('mcp-make-design') && linkedTask && conv?.projectId
       ? deps.make?.taskSources({ designs: linkedTask.designs ?? [], userId, projectId: conv.projectId, taskId: linkedTask.id }) ?? []
       : []
     // Codex reports the cumulative totals of the whole thread in
@@ -1402,7 +1422,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Identity-delegated turns stay tool-free. A shared service's ticket delegation keeps that
     // service's MCP tools (B21) and loses only shell execution: the Codex runner has no tool-free mode.
     const ticketDelegated = Boolean(req.delegation && deps.delegation!.referenceTicket(req.delegation))
-    turn.handle = client.send(
+    const qaInstruction = flow && !disabledContext.has(instructionContextId('make-ui-qa'))
+      ? instructionsForMakeTesting([], { assistantMode: 'make', assistantKind: 'make', disabledContext: ['make-ui-test'] })[0]?.text ?? ''
+      : ''
+    const stageClient = staged
+      ? makeFlowClient(client, staged, qaInstruction, permissionMode === 'plan', { browser: makeBrowserBlock, remote: remoteHint })
+      : client
+    turn.handle = stageClient.send(
       {
         ...(req.delegation ? { application: deps.delegation!.attribution(req.delegation), ...(ticketDelegated ? {} : { textOnly: true }) } : {}),
         ...(chatFilesEnabled ? { toolOnly: true } : !workspaceMode || deps.chatTextOnly ? { textOnly: true } : {}),
@@ -1428,6 +1454,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       },
       {
         onSession: async (sid) => {
+          if (flow) return
           codexThreadId = sid
           if (conv?.claudeSessionId && conv.claudeSessionId !== `${provider}:${sid}`) {
             await deps.db.chat.setConversationContextUsage(userId, conversationId, null)
