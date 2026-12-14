@@ -830,7 +830,7 @@ describe('VoiceChatDb — настройки', () => {
       defaultAgentId: null
     })
     expect(await db.settings.getSettings(U)).toEqual({
-      chatFilesBackend: 'machine',
+      chatFilesBackend: 'storage',
       model: 'opus[1m]',
       whisperModel: 'medium',
       diarization: false,

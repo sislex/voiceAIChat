@@ -341,8 +341,8 @@ removed with their source file.
 
 Core metadata lives in its existing SQLite/Postgres database and migrates
 additively on startup. Back up both metadata and node volumes. Selecting
-`chatFilesBackend=storage` in account settings opts chat uploads into the
-service. The default setting is machine. Identity sessions and plans without
+Chat uploads go to the service by default (`chatFilesBackend=storage`); an
+account that stores `machine` keeps them on its machine. Identity sessions and plans without
 machine capability use Storage when enabled.
 
 Core defaults to `VC_CHAT_STORAGE_MIGRATION=apply`. Set it to `report` before

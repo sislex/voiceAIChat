@@ -2072,7 +2072,8 @@ export const CODEX_MODELS: CodexModelInfo[] = [
 export const DEFAULT_CODEX_MODEL = CODEX_MODELS[0].id
 
 export const DEFAULT_SETTINGS: Settings = {
-  chatFilesBackend: 'machine',
+  // Chat files go to the storage service when it is configured; a machine is an explicit choice.
+  chatFilesBackend: 'storage',
   model: 'default',
   whisperModel: 'large-v3-turbo',
   diarization: true,
