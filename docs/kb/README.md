@@ -9,74 +9,74 @@
 
 | Файл | Тема | Сверено | Статус |
 |---|---|---|---|
-| [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
-| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-12 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ee07a3c9 chore(ui): pin Core UI 1.5.81 |
-| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-12 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ee07a3c9 chore(ui): pin Core UI 1.5.81 |
-| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-13 | ✓ |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-13 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-14 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-12 | ✓ |
-| [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
-| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-12 | ✓ |
-| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-13 | ✓ |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-13 | ✓ |
-| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-12 | ✓ |
-| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-13 | ✓ |
-| [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-12 | ✓ |
-| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-13 | ✓ |
-| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-13 | ✓ |
-| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-03 | ✓ |
-| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-12 | ✓ |
-| [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
-| [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-09 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-12 | ✓ |
-| [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-12 | ✓ |
-| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-14 | ✓ |
-| [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
-| [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-13 | ✓ |
-| [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-03 | ✓ |
-| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-13 | ✓ |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-13 | ✓ |
-| [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
-| [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-13 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-13 | ✓ |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-13 | ✓ |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ✓ |
-| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ee07a3c9 chore(ui): pin Core UI 1.5.81 |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ✓ |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-13 | ✓ |
-| [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
-| [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
+| [admin-app.md](admin-app.md) | admin-app | — | ✓ |
+| [agent-api-access.md](agent-api-access.md) | agent-api-access | — | ✓ |
+| [architecture.md](architecture.md) | architecture | — | ✓ |
+| [clients.md](clients.md) | clients | — | ✓ |
+| [conventions.md](conventions.md) | conventions | — | ✓ |
+| [conversation-groups.md](conversation-groups.md) | conversation-groups | — | ✓ |
+| [data-auth.md](data-auth.md) | data-auth | — | ✓ |
+| [deploy.md](deploy.md) | deploy | — | ✓ |
+| [features/ci-runner.md](features/ci-runner.md) | features/ci-runner | — | ✓ |
+| [features/development-preview.md](features/development-preview.md) | features/development-preview | — | ✓ |
+| [features/feature-preview.md](features/feature-preview.md) | features/feature-preview | — | ✓ |
+| [features/kanban-assistant.md](features/kanban-assistant.md) | features/kanban-assistant | — | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | features/kb-usage | — | ✓ |
+| [features/llm-runners.md](features/llm-runners.md) | features/llm-runners | — | ✓ |
+| [features/make-browser.md](features/make-browser.md) | features/make-browser | — | ✓ |
+| [features/manual-qa.md](features/manual-qa.md) | features/manual-qa | — | ✓ |
+| [features/merge-runner.md](features/merge-runner.md) | features/merge-runner | — | ✓ |
+| [features/playwright-reader.md](features/playwright-reader.md) | features/playwright-reader | — | ✓ |
+| [features/project-knowledge-base.md](features/project-knowledge-base.md) | features/project-knowledge-base | — | ✓ |
+| [features/qa-stage-runs.md](features/qa-stage-runs.md) | features/qa-stage-runs | — | ✓ |
+| [features/release-composition.md](features/release-composition.md) | features/release-composition | — | ✓ |
+| [features/release-gate-plan.md](features/release-gate-plan.md) | features/release-gate-plan | — | ✓ |
+| [features/releases.md](features/releases.md) | features/releases | — | ✓ |
+| [features/task-autopilot.md](features/task-autopilot.md) | features/task-autopilot | — | ✓ |
+| [features/task-preparation.md](features/task-preparation.md) | features/task-preparation | — | ✓ |
+| [glossary.md](glossary.md) | glossary | — | ✓ |
+| [image-retouch.md](image-retouch.md) | image-retouch | — | ✓ |
+| [kb-workflow.md](kb-workflow.md) | kb-workflow | — | ✓ |
+| [llm.md](llm.md) | llm | — | ✓ |
+| [machines.md](machines.md) | machines | — | ✓ |
+| [modules.md](modules.md) | modules | — | ✓ |
+| [operations-app.md](operations-app.md) | operations-app | — | ✓ |
+| [projects.md](projects.md) | projects | — | ✓ |
+| [protocol.md](protocol.md) | protocol | — | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | — | ✓ |
+| [shared.md](shared.md) | shared | — | ✓ |
+| [stt-runner.md](stt-runner.md) | stt-runner | — | ✓ |
+| [stt-tts.md](stt-tts.md) | stt-tts | — | ✓ |
+| [testing-operations.md](testing-operations.md) | testing-operations | — | ✓ |
+| [tts-runner.md](tts-runner.md) | tts-runner | — | ✓ |
+| [ui.md](ui.md) | ui | — | ✓ |
+| [usage/chatai-basics.md](usage/chatai-basics.md) | usage/chatai-basics | — | ✓ |
+| [usage/user-account.md](usage/user-account.md) | usage/user-account | — | ✓ |
 
 ## Инструкции по пакетам
 
-- [apps/automation-runner](../../apps/automation-runner/AGENTS.md)
-- [apps/server](../../apps/server/AGENTS.md)
-- [packages/component-runtime](../../packages/component-runtime/AGENTS.md)
-- [packages/file-storage](../../packages/file-storage/AGENTS.md)
-- [packages/kb-tools](../../packages/kb-tools/AGENTS.md)
-- [packages/knowledge](../../packages/knowledge/AGENTS.md)
-- [packages/shared](../../packages/shared/AGENTS.md)
+- [apps\automation-runner](../../apps/automation-runner/AGENTS.md)
+- [apps\server](../../apps/server/AGENTS.md)
+- [packages\component-runtime](../../packages/component-runtime/AGENTS.md)
+- [packages\file-storage](../../packages/file-storage/AGENTS.md)
+- [packages\kb-tools](../../packages/kb-tools/AGENTS.md)
+- [packages\knowledge](../../packages/knowledge/AGENTS.md)
+- [packages\shared](../../packages/shared/AGENTS.md)
 
 ## Журнал сессий
 
 Всего записей: 1748. Последние:
 
-- [2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md](log/2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md) — release-train-ebecabfd-1c41-481e-af54-b7d553371334
-- [2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md](log/2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md) — release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028
-- [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md) — chat-generated-attachments-merge-verification
-- [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md) — chat-generated-attachments-kb
-- [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
-- [2026-12-12-mac-tool-conversation-file-layout-kb.md](log/2026-12-12-mac-tool-conversation-file-layout-kb.md) — tool-conversation-file-layout-kb
-- [2026-12-12-mac-sisl-927-storage-review.md](log/2026-12-12-mac-sisl-927-storage-review.md) — sisl-927-storage-review
-- [2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md](log/2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md) — release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e
-- [2026-12-12-mac-project-preview-npm-diagnostics-kb.md](log/2026-12-12-mac-project-preview-npm-diagnostics-kb.md) — project-preview-npm-diagnostics-kb
-- [2026-12-12-mac-preview-install-diagnostics.md](log/2026-12-12-mac-preview-install-diagnostics.md) — preview-install-diagnostics
+- [2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md](log/2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md) — 2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334
+- [2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md](log/2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md) — 2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028
+- [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md) — 2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification
+- [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md) — 2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb
+- [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — 2026-12-12-mac-tool-conversation-file-layout
+- [2026-12-12-mac-tool-conversation-file-layout-kb.md](log/2026-12-12-mac-tool-conversation-file-layout-kb.md) — 2026-12-12-mac-tool-conversation-file-layout-kb
+- [2026-12-12-mac-sisl-927-storage-review.md](log/2026-12-12-mac-sisl-927-storage-review.md) — 2026-12-12-mac-sisl-927-storage-review
+- [2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md](log/2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e.md) — 2026-12-12-mac-release-train-b80cd84f-b5e5-469d-9914-3e87676d0e1e
+- [2026-12-12-mac-project-preview-npm-diagnostics-kb.md](log/2026-12-12-mac-project-preview-npm-diagnostics-kb.md) — 2026-12-12-mac-project-preview-npm-diagnostics-kb
+- [2026-12-12-mac-preview-install-diagnostics.md](log/2026-12-12-mac-preview-install-diagnostics.md) — 2026-12-12-mac-preview-install-diagnostics
 
 ## Исторические планы
 
