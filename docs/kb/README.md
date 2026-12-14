@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-12 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 3eae0b66 chore(ui): pin Core UI 1.5.83 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 9919ec8f chore(ui): pin Core UI 1.5.84 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-12 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 3eae0b66 chore(ui): pin Core UI 1.5.83 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 9919ec8f chore(ui): pin Core UI 1.5.84 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e0fae6b1 feat(make): Make flow stages, chat file reads through the conversation folder (m2 work) |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-13 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-14 | ✓ |
@@ -43,11 +43,11 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e0fae6b1 feat(make): Make flow stages, chat file reads through the conversation folder (m2 work) |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e0fae6b1 feat(make): Make flow stages, chat file reads through the conversation folder (m2 work) |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e0fae6b1 feat(make): Make flow stages, chat file reads through the conversation folder (m2 work) |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-13 | ⚠ 2 коммит(ов) в areas после проверенного SHA: c343ddab fix(storage): recreate a missing chat tool space without reusing stale references … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-13 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 3eae0b66 chore(ui): pin Core UI 1.5.83 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 9919ec8f chore(ui): pin Core UI 1.5.84 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-13 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e0fae6b1 feat(make): Make flow stages, chat file reads through the conversation folder (m2 work) |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1752. Последние:
+Всего записей: 1753. Последние:
 
 - [2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md](log/2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md) — release-train-ebecabfd-1c41-481e-af54-b7d553371334
 - [2026-12-14-alexeys-macbook-air-2-release-train-b58ae292-d964-40be-a95e-dce427ca7541.md](log/2026-12-14-alexeys-macbook-air-2-release-train-b58ae292-d964-40be-a95e-dce427ca7541.md) — release-train-b58ae292-d964-40be-a95e-dce427ca7541
 - [2026-12-14-alexeys-macbook-air-2-release-train-58750143-2486-417e-bfa1-0446389efc43.md](log/2026-12-14-alexeys-macbook-air-2-release-train-58750143-2486-417e-bfa1-0446389efc43.md) — release-train-58750143-2486-417e-bfa1-0446389efc43
 - [2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md](log/2026-12-14-alexeys-macbook-air-2-release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028.md) — release-train-3c9c210a-e545-453a-b67f-ed3a8e09f028
 - [2026-12-14-alexeys-macbook-air-2-release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012.md](log/2026-12-14-alexeys-macbook-air-2-release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012.md) — release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012
+- [2026-12-14-alexeys-macbook-air-2-release-train-22af174b-22d8-494e-8a7f-92fe7d42db2c.md](log/2026-12-14-alexeys-macbook-air-2-release-train-22af174b-22d8-494e-8a7f-92fe7d42db2c.md) — release-train-22af174b-22d8-494e-8a7f-92fe7d42db2c
 - [2026-12-14-alexeys-macbook-air-2-m2-make-flow-chat-files.md](log/2026-12-14-alexeys-macbook-air-2-m2-make-flow-chat-files.md) — m2-make-flow-chat-files
 - [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-merge-verification.md) — chat-generated-attachments-merge-verification
 - [2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md](log/2026-12-13-alexeys-macbook-air-2-chat-generated-attachments-kb.md) — chat-generated-attachments-kb
 - [2026-12-12-mac-tool-conversation-file-layout.md](log/2026-12-12-mac-tool-conversation-file-layout.md) — tool-conversation-file-layout
-- [2026-12-12-mac-tool-conversation-file-layout-kb.md](log/2026-12-12-mac-tool-conversation-file-layout-kb.md) — tool-conversation-file-layout-kb
 
 ## Исторические планы
 
