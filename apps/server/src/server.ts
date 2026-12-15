@@ -1430,6 +1430,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         pullRequestToken: async (repository: string) => github.pullRequestToken(repository).catch(error => releaseToken(error))
       },
       ...(fileStorage ? { storage: fileStorage as unknown as NonNullable<OperatorDeps['storage']> } : {}),
+      ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}),
       machines: {
         exec: (agentId, command, timeoutMs, meta) => agentRegistry.exec(agentId, command, timeoutMs, undefined, meta),
         canUse: (userId, agentId, projectId) => db.machines.canUseAgent(userId, agentId, projectId)

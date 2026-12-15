@@ -72,9 +72,17 @@ export interface OperatorDeps {
     exec(agentId: string, command: string, timeoutMs: number, meta: { source: 'system'; userId: string; conversationId: string | null }): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>
     canUse(userId: string, agentId: string, projectId: string): Promise<boolean>
   }
+  /** Machine agent on the production host (`VC_OPERATOR_PROD_AGENT_ID`); runs `scripts/operator/prod-ops.sh`. */
+  prodAgentId?: string
   fetch?: typeof fetch
   now?: () => number
 }
+
+/** The production operations script installed on the production host. */
+export const PROD_OPS = '/usr/local/lib/voicechat/prod-ops.sh'
+export const PROD_QUERIES = ['db-size', 'table-sizes', 'connections', 'long-queries', 'locks'] as const
+const SERVICE = /^[a-z][a-z0-9-]{1,40}$/
+const IMAGE = /^ghcr\.io\/sislex\/[a-z0-9._-]+:[A-Za-z0-9._-]{1,128}$/
 
 /** The launcher installed on a build machine (`scripts/operator/release-train-launcher.sh`). */
 export const RELEASE_TRAIN_LAUNCHER = '"$HOME/.sislexa/bin/sislexa-release-train-launcher"'
@@ -317,6 +325,39 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return merged.ok ? reply({ merged: true, sha: merged.data.sha, ...view, state: 'merged' }) : failure(merged)
   }))
 
+  // Production host operations through its machine agent and the installed prod-ops script.
+  const prodOps = async (args: string[], timeoutMs = 60_000) => {
+    const agentId = deps.prodAgentId
+    if (!deps.machines || !agentId) return reply({ error: 'prod_agent_unconfigured', hint: 'Задай VC_OPERATOR_PROD_AGENT_ID — машину-агента на хосте прода.' }, true)
+    if (!await deps.machines.canUse(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_forbidden' }, true)
+    const result = await deps.machines.exec(agentId, [PROD_OPS, ...args].join(' '), timeoutMs, { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+    let body: Record<string, unknown>
+    try { body = JSON.parse(result.output.trim().split('\n').pop() ?? '{}') as Record<string, unknown> }
+    catch { body = { error: result.timedOut ? 'prod_ops_timeout' : 'prod_ops_unavailable', exitCode: result.exitCode, output: result.output.slice(-500) } }
+    return reply(body, Boolean(body.error))
+  }
+
+  server.registerTool('prod_containers', {
+    description: 'Оператор: контейнеры прода — сервис, образ и статус (Up/Exited, healthy).',
+    inputSchema: {}
+  }, guarded('prod_containers', () => 'containers', async () => prodOps(['containers'])))
+
+  server.registerTool('prod_logs', {
+    description: 'Оператор: последние строки журнала одного сервиса прода (voicechat, kanban, storage, identity, make, reader, caddy, postgres…), секреты вырезаны. lines ≤ 300.',
+    inputSchema: { service: z.string().regex(SERVICE), lines: z.number().int().min(1).max(300).optional() }
+  }, guarded('prod_logs', () => 'logs', async (args) => prodOps(['logs', String(args.service), String(args.lines ?? 100)])))
+
+  server.registerTool('prod_db_query', {
+    description: 'Оператор: готовый запрос к базе прода только на чтение: db-size, table-sizes, connections, long-queries, locks.',
+    inputSchema: { query: z.enum(PROD_QUERIES) }
+  }, guarded('prod_db_query', () => 'db query', async (args) => prodOps(['query', String(args.query)])))
+
+  server.registerTool('prod_service_switch', {
+    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — правит файл release override последнего выпуска (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
+    inputSchema: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() }
+  }, guarded('prod_service_switch', args => `Переключить сервис прода ${String(args.service)} на образ ${String(args.image)}`,
+    async (args) => prodOps(['switch', String(args.service), String(args.image)], 300_000)))
+
   server.registerTool('operator_journal', {
     description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
@@ -335,6 +376,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, дождись явного «да» в этой беседе и повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Выпуск из dev: repo_changes → release_train_start (приложения с невыпущенными изменениями и core; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
+  'Обслуживание прода: prod_containers, prod_logs, prod_db_query — чтение; prod_service_switch — только с подтверждением. ssh и произвольные команды на хосте прода не используй.',
   'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',
   'Никогда не выводи токены, ключи, пароли и строки подключения, даже если они попались в выводе инструмента.',
   'Пиши коротко и по-русски: что сделано, что дальше, что требует решения владельца.'

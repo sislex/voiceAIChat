@@ -174,6 +174,29 @@ describe('operator mode tools', () => {
     expect(merges).toEqual(['7', '8'])
   })
 
+  it('runs production operations through the prod agent; switching an image needs confirmation', async () => {
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
+      output: command.endsWith('containers') ? '{"containers": "storage\\tghcr.io/sislex/storage:1\\tUp"}'
+        : command.includes(' switch ') ? '{"service": "storage", "image": "ghcr.io/sislex/storage:2", "status": "running"}'
+        : '{"query": "db-size", "result": "size\\n1 GB"}' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async (_u, agent) => agent === 'prod' } })
+    expect((await call('prod_containers')).json).toMatchObject({ containers: expect.stringContaining('storage') })
+    expect((await call('prod_db_query', { query: 'db-size' })).json).toMatchObject({ result: 'size\n1 GB' })
+    expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh query db-size', 60_000, expect.objectContaining({ source: 'system' }))
+    const asked = await call('prod_service_switch', { service: 'storage', image: 'ghcr.io/sislex/storage:2' })
+    expect(asked.json).toMatchObject({ confirmation_required: true })
+    expect(exec.mock.calls.some(([, command]) => command.includes(' switch '))).toBe(false)
+    expect((await call('prod_service_switch', { service: 'storage', image: 'ghcr.io/sislex/storage:2', confirmationCode: String(asked.json.confirmationCode) })).json)
+      .toMatchObject({ status: 'running' })
+    const bad = (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'prod_logs', arguments: { service: 'storage; rm -rf /' } } })).result
+    expect(bad.isError).toBe(true)
+  })
+
+  it('reports an unconfigured production agent', async () => {
+    await makeApp({ machines: { exec: vi.fn(), canUse: async () => true } })
+    expect((await call('prod_containers')).json).toMatchObject({ error: 'prod_agent_unconfigured' })
+  })
+
   it('hides credentials and sends operator instructions only in operator mode', () => {
     expect(redact({ value: 'token ghp_' + 'x'.repeat(30) })).toEqual({ value: 'token <hidden>' })
     const operator = instructionsForMakeTesting([], { assistantMode: 'operator', assistantKind: null, disabledContext: [] })
