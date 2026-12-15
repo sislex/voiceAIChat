@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: 7495768f6
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -26,6 +26,22 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## Conversation assistant mode
+
+An admin can save `{ "assistantMode": "operator" }` with
+`PATCH /api/conversations/:id`. Reloading `GET /api/conversations` returns the
+stored mode. To apply a mode and its disabled items together, use
+`POST /api/conversations/:id/context-configuration`. Both writes check the
+current Identity role for `operator` and return HTTP 403 after demotion, even
+with a previously issued admin token. The regression in
+`routes/rest.conversationSettings.test.ts` checks both denials and reads back
+the unchanged mode. This setting is independent of the project's
+`operatorAssistant` policy.
+
+`GET /api/conversations/:id/context-snapshot` accepts a preview mode without
+saving it. In Make, the `make-ui-test` marker in `disabledContext` includes
+`instruction-make-ui-qa` in the preview, as it does for the saved configuration.
 
 ## REST regression suites
 

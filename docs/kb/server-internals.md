@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-15
-checked: cc8de4a3b
+updated: 2026-12-16
+checked: 7495768f6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -862,7 +862,9 @@ projection's `serviceData` marker and reduced request never replace stored diagn
 ### Серверный снимок контекста разговора
 
 `conversations.assistant_mode` defaults to `workspace`, including migrated rows.
-The Shared modes are `chat`, `workspace`, `make` and `console`. Both the context snapshot
+The Shared modes are `chat`, `workspace`, `make`, `console` and `operator`.
+The chat repository preserves `operator` when reading the stored row.
+Both the context snapshot
 and `turns.ts` use `isWorkspaceAssistantMode`: Chat excludes workspace context,
 KB, skills, machine execution and workspace MCP tools. Normally it sends
 `textOnly: true`; owned storage attachments instead use `toolOnly: true` with
@@ -880,6 +882,16 @@ other configurable source dynamically; non-toggleable platform/application
 instructions, history and the current message remain. Settings presets may carry
 a mode and description; Make conversation creation selects Make mode independently
 of the ordinary-chat default and does not inherit the required-only marker.
+
+For `operator`, the conversation PATCH and context configuration handlers
+read the caller's current role from Identity before allowing the mode.
+`prompt/chatInstructionFilter.ts` adds the `operator-mode` instruction.
+In a project chat, `turns.ts` can enable board coordination without a Kanban
+widget snapshot. The KB MCP server registers operator tools only when
+`operatorContext` verifies an active admin who owns the project. Its guard
+binds one-time confirmations to the user, conversation, tool and arguments.
+It removes the confirmation code and redacts sensitive values before writing
+to `operator_journal`. See [operator tools](features/kb-usage.md#режим-оператор).
 
 `POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
 mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The
