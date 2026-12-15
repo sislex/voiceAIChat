@@ -54,10 +54,30 @@ for c in $(docker ps ${PROJECT:+--filter "label=com.docker.compose.project=$PROJ
 done
 
 # Runs the provider's token CLI as the registry owner; prints one JSON line or "ERROR: …".
+# Built provider images (Image Studio, Playwright Reader) ship neither tsx nor a runnable CLI, and
+# Node does not strip types under node_modules. Such providers run the CLI from the Core image in a
+# throwaway container that mounts the provider's volumes, with no network; the contract file is
+# copied from the provider. Core's image always carries tsx and the runtime.
 token_command() {
   local container=$1 owner=$2; shift 2
   local args; args=$(printf "'%s'," "$@")
-  docker exec --user "$owner" "$container" sh -c "cd /app && cli=\$(ls node_modules/@sislexa/component-runtime/src/cli.ts packages/component-runtime/src/cli.ts 2>/dev/null | head -1) && printf %s \"import { runTokenCommand } from '/app/\$cli'; try { console.log(JSON.stringify(runTokenCommand([${args%,}]))) } catch (e) { console.log('ERROR: ' + (e as Error).message) }\" > /tmp/component-token.mts && node --import tsx /tmp/component-token.mts 2>/dev/null; rm -f /tmp/component-token.mts"
+  local script="import { runTokenCommand } from '/app/CLI'; try { console.log(JSON.stringify(runTokenCommand([${args%,}]))) } catch (e) { console.log('ERROR: ' + (e as Error).message) }"
+  if docker exec "$container" sh -c 'cd /app && [ -e node_modules/tsx ] && ls node_modules/@sislexa/component-runtime/src/cli.ts packages/component-runtime/src/cli.ts >/dev/null 2>&1'; then
+    docker exec --user "$owner" "$container" sh -c "cd /app && cli=\$(ls node_modules/@sislexa/component-runtime/src/cli.ts packages/component-runtime/src/cli.ts 2>/dev/null | head -1) && printf %s \"${script//CLI/\$cli}\" > /tmp/component-token.mts && node --import tsx /tmp/component-token.mts 2>/dev/null; rm -f /tmp/component-token.mts"
+    return
+  fi
+  local image work contract
+  image=$(docker inspect "${APP_CONTAINER[core]:-}" --format '{{.Config.Image}}' 2>/dev/null) || { echo "ERROR: no core image for the token CLI"; return; }
+  work=$(mktemp -d); chmod 755 "$work"
+  # The contract path is the last --contract argument; the copy is mounted at the same path.
+  contract=$(printf '%s\n' "$@" | awk 'prev=="--contract"{print} {prev=$0}')
+  docker cp "$container:$contract" "$work/contract.json" >/dev/null 2>&1 || { echo "ERROR: contract copy failed"; rm -rf "$work"; return; }
+  printf %s "${script//CLI/node_modules/@sislexa/component-runtime/src/cli.ts}" > "$work/token.mts"
+  chmod 644 "$work/contract.json" "$work/token.mts"
+  docker run --rm --network none --volumes-from "$container" --user "$owner" -w /app \
+    -v "$work/contract.json:$contract:ro" -v "$work/token.mts:/tmp/component-token.mts:ro" \
+    --entrypoint node "$image" --import tsx /tmp/component-token.mts 2>/dev/null | grep -v '^(node:\|^(Use '
+  rm -rf "$work"
 }
 
 now_ms=$(( $(date +%s) * 1000 )); horizon_ms=$(( now_ms + DAYS * 86400000 ))
