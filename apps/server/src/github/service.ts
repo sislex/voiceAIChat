@@ -165,6 +165,28 @@ export class GithubService {
     this.installationTokens.set(cacheKey, value)
     return value
   }
+  /** Read-only installation token for one repository (`owner/name`), for comparing branches. */
+  async readToken(repository: string): Promise<{ token: string }> {
+    this.appConfigured()
+    const name = repository.split('/').pop()!
+    const cacheKey = JSON.stringify([this.env.VC_GITHUB_APP_INSTALLATION_ID, 'read', name])
+    const cached = this.installationTokens.get(cacheKey)
+    if (cached && Date.parse(cached.expiresAt) - 300_000 > this.now()) return cached
+    let jwt: string
+    try {
+      const key = await (this.options.readKey ?? (path => readFile(path, 'utf8')))(this.env.VC_GITHUB_APP_KEY_FILE!)
+      const encode = (data: unknown) => Buffer.from(JSON.stringify(data)).toString('base64url')
+      const time = Math.floor(this.now() / 1000)
+      const unsigned = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + encode({ iat: time - 60, exp: time + 540, iss: this.env.VC_GITHUB_APP_ID })
+      jwt = unsigned + '.' + createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')
+    } catch { throw new GithubError('github_app_unavailable', 503) }
+    const { data } = await this.request(jwt, '/app/installations/' + encodeURIComponent(this.env.VC_GITHUB_APP_INSTALLATION_ID!) + '/access_tokens', 'POST',
+      { permissions: { contents: 'read', metadata: 'read' }, repositories: [name] })
+    if (typeof data?.token !== 'string' || !Number.isFinite(Date.parse(data.expires_at))) throw new GithubError('github_app_unavailable', 503)
+    const value = { token: data.token, expiresAt: new Date(Math.min(Date.parse(data.expires_at), this.now() + 3_600_000)).toISOString() }
+    this.installationTokens.set(cacheKey, value)
+    return value
+  }
   private async authorize(userId: string, projectRef: string): Promise<void> {
     // Make uses its conversation ID as projectRef; project-backed callers remain compatible.
     const conversation = await this.db.chat.getConversation(userId, projectRef)

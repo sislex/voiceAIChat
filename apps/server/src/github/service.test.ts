@@ -52,6 +52,15 @@ describe('GitHub access', () => {
     await runner.gitRun('alice', projectId, gitInput)
     expect(installationRequests()).toHaveLength(1)
   })
+  it('issues a read-only token for one repository by its short name and caches it', async () => {
+    const service = new GithubService(db, undefined, { env, fetch: fetcher, readKey: async () => privateKey })
+    fetcher.mockClear()
+    await service.readToken('sislex/voiceAIChat')
+    await service.readToken('sislex/voiceAIChat')
+    expect(installationRequests()).toHaveLength(1)
+    const body = JSON.parse(String((installationRequests()[0]![1] as RequestInit).body))
+    expect(body).toEqual({ permissions: { contents: 'read', metadata: 'read' }, repositories: ['voiceAIChat'] })
+  })
   it('refreshes at the five-minute margin and isolates repository and permission scopes', async () => {
     let now = Date.now()
     const cached = new GithubService(db, undefined, { env, fetch: fetcher, readKey: async () => privateKey, now: () => now })

@@ -1418,7 +1418,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       health: healthSnapshot,
       applications: () => applicationVersions.snapshot(),
       repositories: () => readApplicationRepositories(),
-      github,
+      // The GitHub App when it can read the repository, otherwise the release token of this deployment.
+      github: { readToken: async (repository: string) => github.readToken(repository).catch(error => {
+        const token = process.env.VC_GITHUB_TOKEN?.trim()
+        if (!token) throw error
+        return { token }
+      }) },
       ...(fileStorage ? { storage: fileStorage as unknown as NonNullable<OperatorDeps['storage']> } : {})
     }
   })
