@@ -123,6 +123,23 @@ describe('operator mode tools', () => {
     expect(String(fetchStub.mock.calls[0]![0])).toContain('compare/release%2F0.1.676...dev')
   })
 
+  it('starts the release train on the build machine only after confirmation and reads its status', async () => {
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
+      output: command.includes(' start ') ? '{"id": "20261215-221500-42", "apps": "core,make"}' : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))
+    await makeApp({ machines: { exec, canUse: async (_u, agent) => agent === 'm2' } })
+    const asked = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2' })
+    expect(asked.json).toMatchObject({ confirmation_required: true })
+    expect(exec).not.toHaveBeenCalled()
+    expect((await call('release_train_start', { applications: ['core', 'make'], agentId: 'other', confirmationCode: String(asked.json.confirmationCode) })).json)
+      .toMatchObject({ confirmation_required: true })
+    const again = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2' })
+    const started = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2', confirmationCode: String(again.json.confirmationCode) })
+    expect(started.json).toMatchObject({ agentId: 'm2', id: '20261215-221500-42' })
+    expect(exec).toHaveBeenCalledWith('m2', '"$HOME/.sislexa/bin/sislexa-release-train-launcher" start core,make', 60_000, expect.objectContaining({ source: 'system', userId: U }))
+    expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'm2' })).json).toMatchObject({ exit: '0', running: 'false' })
+    expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'foreign' })).json).toMatchObject({ error: 'machine_forbidden' })
+  })
+
   it('hides credentials and sends operator instructions only in operator mode', () => {
     expect(redact({ value: 'token ghp_' + 'x'.repeat(30) })).toEqual({ value: 'token <hidden>' })
     const operator = instructionsForMakeTesting([], { assistantMode: 'operator', assistantKind: null, disabledContext: [] })
