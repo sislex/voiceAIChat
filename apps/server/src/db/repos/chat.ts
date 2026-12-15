@@ -1233,6 +1233,61 @@ export class ChatRepo extends BaseRepo {
     return Boolean(row?.paused)
   }
 
+  /** Repair only metadata. Compare the old JSON so a concurrent edit cannot be lost. */
+  async repairStorageReferences(userId: string,
+    resolve: (id: string, spaceId: string, path: string) => { spaceId: string; path: string } | null,
+    dryRun = false) {
+    return this.sql.transaction(async () => {
+      const report = { messages: 0, uploads: 0, unresolved: 0 }
+      function repair(id: string, json: string, list: boolean) {
+        let value: unknown
+        try { value = JSON.parse(json) } catch { report.unresolved++; return }
+        const items = list ? value : [value]
+        if (!Array.isArray(items)) { report.unresolved++; return }
+        let changed = false
+        for (const item of items) {
+          const ref = item?.storage
+          if (!ref) continue
+          if (typeof ref.spaceId !== 'string' || typeof ref.path !== 'string') { report.unresolved++; continue }
+          const target = resolve(id, ref.spaceId, ref.path)
+          if (!target) { report.unresolved++; continue }
+          const path = 'storage:' + target.spaceId + '/' + target.path
+          if (ref.spaceId === target.spaceId && ref.path === target.path && item.path === path) continue
+          item.storage = { ...ref, ...target }
+          item.path = path
+          changed = true
+        }
+        return changed ? JSON.stringify(value) : undefined
+      }
+      const messages = await this.sql.all<{ id: string; conversation_id: string; attachments: string }>(
+        `SELECT m.id, m.conversation_id, m.attachments FROM messages m JOIN conversations c ON c.id = m.conversation_id
+         WHERE c.user_id = ? AND m.attachments IS NOT NULL`, [userId])
+      for (const row of messages) {
+        const next = repair(row.conversation_id, row.attachments, true)
+        if (!next) continue
+        if (!dryRun) {
+          const result = await this.sql.run('UPDATE messages SET attachments = ? WHERE id = ? AND conversation_id = ? AND attachments = ?',
+            [next, row.id, row.conversation_id, row.attachments])
+          if (!result.changes) throw Error('Concurrent message edit during Storage repair')
+        }
+        report.messages++
+      }
+      const uploads = await this.sql.all<{ id: string; conversation_id: string; record: string }>(
+        'SELECT id, conversation_id, record FROM chat_uploads WHERE user_id = ?', [userId])
+      for (const row of uploads) {
+        const next = repair(row.conversation_id, row.record, false)
+        if (!next) continue
+        if (!dryRun) {
+          const result = await this.sql.run('UPDATE chat_uploads SET record = ? WHERE id = ? AND user_id = ? AND conversation_id = ? AND record = ?',
+            [next, row.id, userId, row.conversation_id, row.record])
+          if (!result.changes) throw Error('Concurrent upload edit during Storage repair')
+        }
+        report.uploads++
+      }
+      return report
+    })
+  }
+
   /** Persists the record of an uploaded chat attachment; `record` is the serialized upload. */
   async saveUploadRecord(upload: { id: string; userId: string; conversationId: string; record: string; createdAt: number }): Promise<void> {
     await this.sql.run(`INSERT INTO chat_uploads (id, user_id, conversation_id, record, created_at) VALUES (?, ?, ?, ?, ?)

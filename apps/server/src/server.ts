@@ -86,7 +86,7 @@ import { registerAuth, registerAuthGuard, type AuthenticateFn, requireAdmin, uid
 import { createManagedChatStorage } from './chatStorage.js'
 import { chatFilesUseStorage } from './fileStorage/chatSpace.js'
 import { ChatLayout } from './fileStorage/chatLayout.js'
-import { readChatImageBytes } from './fileStorage/chatRead.js'
+import { chatFileTarget, readChatImageBytes } from './fileStorage/chatRead.js'
 import { MAKE_FILE_MAX_BYTES } from './mcp/makeFiles.js'
 import { GitWorkspaceService } from './git/workspaceService.js'
 import { registerProjectGitRoutes } from './routes/projectGit.js'
@@ -848,6 +848,16 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const storageRuntime = opts.config.fileStorage?.mode === 'embedded'
     ? await createStorageRuntime(db, opts.config.fileStorage, opts.storageNodes)
     : opts.config.fileStorage?.mode === 'remote' ? await createRemoteStorageRuntime(opts.config.fileStorage, oauth?.storageToken) : undefined
+  const uploads = new UploadStore(join(opts.config.dataDir, 'uploads'), {
+    save: upload => db.chat.saveUploadRecord({ id: upload.id, userId: upload.ownerId, conversationId: upload.conversationId, record: JSON.stringify(upload), createdAt: upload.createdAt }),
+    remove: id => db.chat.deleteUploadRecord(id)
+  })
+  // Records of conversation uploads outlive a restart: a draft attachment can still be sent or removed.
+  try {
+    uploads.hydrate((await db.chat.listUploadRecords()).flatMap(row => {
+      try { return [{ ...(JSON.parse(row.record) as StoredUpload), id: row.id, ownerId: row.userId, conversationId: row.conversationId, createdAt: row.createdAt }] } catch { return [] }
+    }))
+  } catch (error) { console.error('[uploads] stored records not loaded:', error instanceof Error ? error.message : error) }
   const chatLayout = storageRuntime ? new ChatLayout(storageRuntime.service, db.settings,
     (user, id) => db.chat.getConversation(user, id)) : undefined
   const fileStorage = chatLayout?.service
@@ -856,6 +866,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const migrateOwner = async (user: string) => {
       try {
         const report = await chatLayout.migrate(user, reportOnly)
+        const resolve = await chatLayout.referenceMapper(user)
+        const refs = await db.chat.repairStorageReferences(user, resolve, reportOnly)
+        if (!reportOnly) uploads.refreshStorageRefs(user, resolve)
+        if (refs.uploads || refs.messages || refs.unresolved) console.info('[chat-storage] references', { ...refs, reportOnly })
         // Fastify logging is disabled. Keep report mode observable even for empty owners.
         if (reportOnly || report.spaces.length) console.info('[chat-storage] migration', JSON.stringify(report))
       } catch (error) {
@@ -1527,16 +1541,6 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // Вложения разговора с выбранной машиной постоянно хранятся на ней. Сервер
   // только принимает байты запроса и пересылает агенту; без машины сохраняется
   // совместимый локальный режим.
-  const uploads = new UploadStore(join(opts.config.dataDir, 'uploads'), {
-    save: upload => db.chat.saveUploadRecord({ id: upload.id, userId: upload.ownerId, conversationId: upload.conversationId, record: JSON.stringify(upload), createdAt: upload.createdAt }),
-    remove: id => db.chat.deleteUploadRecord(id)
-  })
-  // Records of conversation uploads outlive a restart: a draft attachment can still be sent or removed.
-  try {
-    uploads.hydrate((await db.chat.listUploadRecords()).flatMap(row => {
-      try { return [{ ...(JSON.parse(row.record) as StoredUpload), id: row.id, ownerId: row.userId, conversationId: row.conversationId, createdAt: row.createdAt }] } catch { return [] }
-    }))
-  } catch (error) { console.error('[uploads] stored records not loaded:', error instanceof Error ? error.message : error) }
   const draftUploadDeps: DraftUploadDeps = {
     uploads,
     conversationExists: async (userId, conversationId) => Boolean(await db.chat.getConversation(userId, conversationId)),
@@ -1655,11 +1659,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (fileStorage && chatFilesUseStorage({ storage: true, oauth: Boolean(oauth), setting: (await db.settings.getSettings(userId)).chatFilesBackend, capabilities: req.user?.account?.capabilities })) {
         if (!conversationId) return reply.code(400).send({ error: 'conversation required' }) as never
         try {
-          const { entry, spaceId, path } = await withStorageTenant(req.user?.account?.tenantId,
+          const { entry, ref } = await withStorageTenant(req.user?.account?.tenantId,
             () => chatLayout!.write(userId, conversationId, uploadName, upload.bytes, { mimeType: safeMime }, 'attached'),
             req.user?.role)
           const thumbnailAvailable = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(entry.mimeType.toLowerCase())
-          const rec = uploads.saveStorage(uploadName, {spaceId, path, thumbnailAvailable}, entry.size, entry.mimeType, userId, conversationId)
+          const rec = uploads.saveStorage(uploadName, {...ref, thumbnailAvailable}, entry.size, entry.mimeType, userId, conversationId)
           rec.tenantId = req.user?.account?.tenantId
           uploads.track(rec)
           return { id: rec.id, name: rec.name, path: rec.path, size: rec.size, mimeType: rec.mimeType, storage: rec.storage, thumbnailAvailable }
@@ -2016,10 +2020,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (!upload || upload.ownerId && upload.ownerId !== userId) return null
       if (upload.storage && fileStorage && upload.ownerId) {
         if (options) {
-          const space = await fileStorage.getSpace(userId, upload.storage.spaceId)
-          if (space.ownerId !== userId || space.kind !== 'chat' || space.ref !== options.conversationId) return null
+          if (upload.conversationId !== options.conversationId) return null
+          const target = await chatFileTarget(fileStorage, { userId, conversationId: options.conversationId }, upload.storage.spaceId, upload.storage.path)
+          if (!target) return null
           if (options.storageTools) {
-            const entry = await fileStorage.statFile(userId, space.id, upload.storage.path)
+            const entry = await target.storage.statFile(userId, target.spaceId, target.path)
             if (entry.size > 64 * 1024 || !/^(text\/|application\/(json|xml|javascript))/.test(entry.mimeType))
               return { serverPath: upload.path, runnerName: upload.name, dataBase64: '', preserveServerPath: true }
           }

@@ -37,7 +37,7 @@ export async function chatFileTarget(service: FileStorageService, context: ChatF
   if (space.ref?.startsWith('tool:')) {
     const folder = await layout?.existingFolder(userId, conversationId)
     if (!folder || folder.spaceId !== space.id || space.ref !== 'tool:' + folder.tool ||
-        !target.path.startsWith(folder.folder + '/')) return null
+        !(target.path.startsWith(folder.folder + '/') || folder.previous && target.path.startsWith(folder.previous + '/'))) return null
   } else if (space.ref !== conversationId) return null
   return { storage, ...target }
 }
@@ -75,7 +75,7 @@ export async function readChatImageBytes(ports: Ports, context: ChatFileContext,
   return withStorageTenant(conversation.tenantId, async () => {
     const match = /^storage:([^/]+)\/(.+)$/.exec(path)
     if (!match || normalizeStoragePath(match[2]) !== match[2]) throw new Error('forbidden')
-    const target = await chatFileTarget(ports.storage, context, match[1], match[2])
+    const target = await chatFileTarget(ports.storage, context, match[1].startsWith('conversation%3A') ? decodeURIComponent(match[1]) : match[1], match[2])
     if (!target) throw new Error('forbidden')
     const { storage, spaceId, path: filePath } = target
     const entry = await storage.statFile(context.userId, spaceId, filePath)
@@ -91,7 +91,7 @@ export async function readChatFile(ports: Ports, context: ChatFileContext, path:
   return withStorageTenant(conversation.tenantId, async () => {
   const match = /^storage:([^/]+)\/(.+)$/.exec(path)
   if (!match || normalizeStoragePath(match[2]) !== match[2]) throw new Error('forbidden')
-  const target = await chatFileTarget(ports.storage, context, match[1], match[2])
+  const target = await chatFileTarget(ports.storage, context, match[1].startsWith('conversation%3A') ? decodeURIComponent(match[1]) : match[1], match[2])
   if (!target) throw new Error('forbidden')
   const { storage, spaceId, path: filePath } = target
   if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('invalid_offset')
@@ -197,15 +197,15 @@ export async function writeChatFile(ports: Ports, context: ChatFileContext,
     reserved = bytes.length
     output.bytes = (output.bytes ?? 0) + reserved
     if (!live()) throw Error('forbidden')
-    const { entry, spaceId, path } = await withStorageTenant(conversation.tenantId, () =>
+    const { entry, ref } = await withStorageTenant(conversation.tenantId, () =>
       layout.write(userId, conversationId, name, bytes, { mimeType }, 'generated'))
     reserved = 0
-    const filename = path.split('/').pop()!
+    const filename = ref.path
     const thumbnailAvailable = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(entry.mimeType)
     const file = {
       name: filename, path: 'storage:' + conversationSpaceId(conversationId) + '/' + filename,
       size: entry.size, mimeType: entry.mimeType, origin: 'generated' as const, thumbnailAvailable,
-      storage: { spaceId, path, thumbnailAvailable }
+      storage: { ...ref, thumbnailAvailable }
     }
     output.files.push(file)
     return text(JSON.stringify({ path: file.path, size: file.size }))

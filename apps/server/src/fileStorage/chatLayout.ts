@@ -47,8 +47,8 @@ export class ChatLayout {
         if (request.kind !== 'chat' || !request.ref || request.ref.startsWith('tool:')) return raw.createSpace(u, request)
         const conversation = await lookup(u, request.ref)
         if (!conversation) throw new StorageServiceError('not_found')
-        const opened = await this.open(u, request.ref, conversation.title, conversationTool(conversation.assistantKind))
-        return { ...opened, id: virtualId(request.ref), ref: request.ref }
+        await this.open(u, request.ref, conversation.title, conversationTool(conversation.assistantKind))
+        return this.service.getSpace(u, virtualId(request.ref))
       },
       updateSpace: async (u, s, request) => {
         const id = virtualConversation(s)
@@ -170,7 +170,7 @@ export class ChatLayout {
         throw error
       })
       if (present) {
-        await this.renameFolder(user, id, title ?? '')
+        await this.renameFolder(user, id, title ?? existing.title)
         return (await this.state(user)).folders[id]
       }
       // Preserve the tool and old file aliases. A new upload must never reuse a stale reference.
@@ -186,8 +186,9 @@ export class ChatLayout {
       if (current && current.spaceId !== existing?.spaceId) return current
       for (const address of Object.keys(state.aliases)) { const [s, p] = JSON.parse(address) as [string, string]; if (s === space.id) occupied.add(p.split('/')[0]) }
       for (const f of Object.values(state.folders)) if (f.spaceId === space.id) { occupied.add(f.folder); if (f.previous) occupied.add(f.previous) }
-      let folder = name
-      for (let n = 2; occupied.has(folder); n++) folder = name + ` (${n})`
+      const base = `chat-${encodeURIComponent(id)}`
+      let folder = base
+      for (let n = 2; occupied.has(folder); n++) folder = base + ` (${n})`
       return state.folders[id] = { spaceId: space.id, folder, title: name, tool }
     })
   }
@@ -213,6 +214,26 @@ export class ChatLayout {
     }
     return { spaceId: folder.spaceId, path: destination }
   }
+  /** Resolve persisted addresses only through this owner's journal or an exact folder prefix. */
+  async referenceMapper(user: string) {
+    const state = await this.state(user)
+    return (id: string, spaceId: string, path: string) => {
+      const folder = state.folders[id]
+      if (!folder || folder.deleting) return null
+      const alias = state.aliases[key(spaceId, path)]
+      let name: string | undefined
+      if (alias) {
+        if (alias.conversationId !== id) return null
+        name = alias.name
+      } else if (spaceId === folder.spaceId) {
+        const prefix = [folder.folder, folder.previous].find(p => p && path.startsWith(p + '/'))
+        if (prefix) name = path.slice(prefix.length + 1)
+      } else if (spaceId === virtualId(id)) name = path
+      if (!name || normalizeStoragePath(name) !== name) return null
+      return { spaceId: virtualId(id), path: name }
+    }
+  }
+
   /** Reserve a unique path and label the file at creation. */
   async write(user: string, id: string, name: string, bytes: StorageBody | AsyncIterable<Uint8Array>, options: WriteStorageFileOptions = {}, origin: 'attached' | 'generated' = 'generated') {
     return this.serial(user, async () => {
@@ -233,31 +254,34 @@ export class ChatLayout {
         }
       })
       const entry = await this.raw.writeFile(user, folder.spaceId, path, bytes, { ...options, labels: [origin], createOnly: true })
-      return { entry, spaceId: folder.spaceId, path }
+        .catch(async error => {
+          // A timeout may happen after a successful write. Only release an
+          // unused reservation when Storage confirms there is no such file.
+          const absent = await this.raw.statFile(user, folder.spaceId, path).then(() => false, missing)
+          if (absent) await this.change(user, state => {
+            const address = key(folder.spaceId, path)
+            if (state.aliases[address]?.conversationId === id) delete state.aliases[address]
+          })
+          throw error
+        })
+      return { entry, spaceId: folder.spaceId, path,
+        ref: { spaceId: virtualId(id), path: path.slice(folder.folder.length + 1) } }
     })
   }
   async rename(user: string, id: string, title: string): Promise<void> {
     return this.serial(user, () => this.renameFolder(user, id, title))
   }
   private async renameFolder(user: string, id: string, title: string): Promise<void> {
-      const previous = (await this.state(user)).folders[id]
-      if (!previous) return
-      await this.finishRename(user, id)
-      const name = safeChatName(title)
-      if (previous.title === name) return
-      const occupied = new Set((await this.raw.listEntries(user, previous.spaceId)).entries.map(e => e.path.split('/')[0]))
-      await this.change(user, state => {
-        const folder = state.folders[id]
-        if (folder.title === name) return
-        for (const address of Object.keys(state.aliases)) { const [s, p] = JSON.parse(address) as [string, string]; if (s === folder.spaceId) occupied.add(p.split('/')[0]) }
-        for (const f of Object.values(state.folders)) if (f.spaceId === folder.spaceId) { occupied.add(f.folder); if (f.previous) occupied.add(f.previous) }
-        let next = name
-        for (let n = 2; occupied.has(next); n++) next = name + ` (${n})`
-        folder.previous = folder.folder
-        folder.folder = next
-        folder.title = name
-      })
-      await this.finishRename(user, id)
+    const current = (await this.state(user)).folders[id]
+    if (!current || current.deleting) return
+    // Only resume a physical move left by a previous version.
+    if (current.previous) await this.finishRename(user, id)
+    const label = safeChatName(title)
+    if (current.title === label) return
+    await this.change(user, state => {
+      const folder = state.folders[id]
+      if (folder && !folder.deleting) folder.title = label
+    })
   }
   private async finishRename(user: string, id: string): Promise<void> {
     const folder = (await this.state(user)).folders[id]
@@ -279,7 +303,7 @@ export class ChatLayout {
       const byFolder = new Map<string, StorageSpace>()
       for (const [id, folder] of Object.entries(folders)) {
         if (folder.deleting || folder.spaceId !== space.id || folder.tool !== 'chat') continue
-        byFolder.set(folder.folder, { ...space, id: virtualId(id), ref: id, title: folder.folder, usedBytes: 0, fileCount: 0 })
+        byFolder.set(folder.folder, { ...space, id: virtualId(id), ref: id, title: folder.title, usedBytes: 0, fileCount: 0 })
       }
       if (!byFolder.size) continue
       const { entries } = await this.raw.listEntries(user, space.id)
@@ -289,7 +313,14 @@ export class ChatLayout {
         const chat = byFolder.get(entry.path.slice(0, separator))
         if (chat) { chat.fileCount++; chat.usedBytes += entry.size }
       }
-      for (const chat of byFolder.values()) if (chat.fileCount) result.push(chat)
+      const labels = new Set<string>()
+      for (const chat of byFolder.values()) {
+        if (!chat.fileCount) continue
+        const base = chat.title
+        for (let n = 2; labels.has(chat.title); n++) chat.title = base + ' (' + n + ')'
+        labels.add(chat.title)
+        result.push(chat)
+      }
     }
     return result
   }

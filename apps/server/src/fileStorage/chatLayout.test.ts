@@ -4,7 +4,7 @@ import { VoiceChatDb } from '../db/database.js'
 import { createFileStorageService, type FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import { StorageServiceError } from '../../../../packages/file-storage/src/errors.js'
 import { ChatLayout } from './chatLayout.js'
-import { writeChatFile, listChatFiles, readChatFile, type ChatOutput } from './chatRead.js'
+import { chatFileTarget, readChatImageBytes, writeChatFile, listChatFiles, readChatFile, type ChatOutput } from './chatRead.js'
 import { createTurnManager } from '../turns.js'
 import { createHistoryTurnBroker } from '../mcp/historyMcp.js'
 import sharp from 'sharp'
@@ -90,7 +90,7 @@ it('creates files on an empty minimal Chat turn and restores the answer from SQL
   expect(live()).toBe(false)
   const files = (await db.chat.listMessages(userId, conversationId)).at(-1)?.attachments!
   expect(files.map(file => file.name)).toEqual(['notes.txt', 'image.png'])
-  expect(files[1]).toMatchObject({ origin: 'generated', storage: { path: 'Draw/image.png' }, thumbnailAvailable: true })
+  expect(files[1]).toMatchObject({ origin: 'generated', storage: { spaceId: 'conversation:' + conversationId, path: 'image.png' }, thumbnailAvailable: true })
   expect(await text(files[0].storage!.spaceId, files[0].storage!.path)).toBe('one\ntwo\nthree')
   const data = (await layout.service.readFile(userId, files[1].storage!.spaceId, files[1].storage!.path)).bytes
   expect(await sharp(data).metadata()).toMatchObject({ width: 64, height: 64, format: 'png' })
@@ -104,7 +104,7 @@ it('allocates one tool space and distinct named folders across independent Core 
   const other = new ChatLayout(raw, db.settings, lookup)
   const [a, b] = await Promise.all([layout.open('owner', 'a', 'План'), other.open('owner', 'b', 'План')])
   expect(a.id).toBe(b.id)
-  expect(new Set([a.folder, b.folder])).toEqual(new Set(['План', 'План (2)']))
+  expect(new Set([a.folder, b.folder])).toEqual(new Set(['chat-a', 'chat-b']))
   expect(await raw.listSpaces('owner')).toMatchObject([{ title: 'Чаты', ref: 'tool:chat' }])
   const file = await write('a')
   expect(file.path).toBe(a.folder + '/note.txt')
@@ -133,14 +133,14 @@ it('reserves duplicate streamed attachment names across coordinators before writ
   const files = await Promise.all(Array.from({ length: 8 }, (_, i) =>
     (i % 2 ? layout : other).write('owner', 'a', 'note.txt', Buffer.from('content'))))
   expect(new Set(files.map(f => f.path)).size).toBe(8)
-  expect(files.map(f => f.path)).toContain('План/note (8).txt')
+  expect(files.map(f => f.path)).toContain('chat-a/note (8).txt')
 })
 
-it('renames folders, preserves historical URLs, scopes the panel and deletes only one conversation', async () => {
+it('changes labels without moving files, preserves historical URLs, scopes the panel and deletes only one conversation', async () => {
   const a = await write('a'), b = await write('b')
   conversations.set('a', { title: 'Новый/план' })
   await layout.rename('owner', 'a', 'Новый/план')
-  expect((await layout.list('owner', 'a')).entries.map(e => e.path)).toEqual(['Новый_план/note.txt'])
+  expect((await layout.list('owner', 'a')).entries.map(e => e.path)).toEqual(['chat-a/note.txt'])
   expect(await text(a.spaceId, a.path)).toBe('a')
   layout = new ChatLayout(raw, db.settings, lookup)
   expect(await text(a.spaceId, a.path)).toBe('a')
@@ -154,6 +154,12 @@ it('renames folders, preserves historical URLs, scopes the panel and deletes onl
 
 it('resumes a partially renamed folder and never reuses historical folder addresses', async () => {
   const first = await write('a'), second = await write('a', 'second.txt')
+  // Simulate a rename journal written by an older Core.
+  const before = await db.settings.readStorageLayout('owner')
+  const state = JSON.parse(before!)
+  state.folders.a.previous = state.folders.a.folder
+  state.folders.a.folder = 'Renamed'
+  await db.settings.compareStorageLayout('owner', before, JSON.stringify(state))
   const move = raw.move
   let moved = false
   vi.spyOn(raw, 'move').mockImplementation(async (...args) => {
@@ -168,9 +174,9 @@ it('resumes a partially renamed folder and never reuses historical folder addres
   expect(await text(second.spaceId, second.path)).toBe('a')
   vi.restoreAllMocks()
   layout = new ChatLayout(raw, db.settings, lookup)
-  expect((await layout.list('owner', 'a')).entries.map(e => e.path)).toEqual(['Renamed/note.txt', 'Renamed/second.txt'])
+  expect((await layout.list('owner', 'a')).entries.map(e => e.path).sort()).toEqual(['Renamed/note.txt', 'Renamed/second.txt'])
   const other = await write('b')
-  expect(other.path).toBe('План (2)/note.txt')
+  expect(other.path).toBe('chat-b/note.txt')
   expect(await text(first.spaceId, first.path)).toBe('a')
 })
 
@@ -182,8 +188,8 @@ it('uses the same folder functions for Make and dynamically identified applicati
   expect(Buffer.from((await layout.service.readFile('owner', make.id, generated.path)).bytes).toString()).toBe('generated')
   expect((await layout.service.listEntries('owner', make.id)).entries.map(e => e.path)).toEqual(['generated.txt'])
   const view = await layout.list('owner', 'make')
-  expect(view).toMatchObject({ prefix: 'Chat files/', space: { title: 'Make', ref: 'tool:make' } })
-  expect((await write('app')).path).toBe('Output/note.txt')
+  expect(view).toMatchObject({ prefix: 'chat-make/', space: { title: 'Make', ref: 'tool:make' } })
+  expect((await write('app')).path).toBe('chat-app/note.txt')
   expect((await raw.listSpaces('owner')).map(s => s.ref)).toContain('tool:custom-tool')
   await expect(layout.service.createShare('owner', make.id, { permission: 'read', userId: 'reader' })).rejects.toMatchObject({ code: 'forbidden' })
   await expect(layout.service.readFile('reader', make.id, 'generated.txt')).rejects.toMatchObject({ code: 'not_found' })
@@ -198,7 +204,7 @@ it('migrates date folders with collisions, keeps old links and previews without 
   expect(await db.settings.readStorageLayout('owner')).toBe(before)
   expect(await raw.listSpaces('owner')).toHaveLength(1)
   expect((await layout.migrate('owner')).spaces).toMatchObject([{ status: 'migrated' }])
-  expect((await layout.list('owner', 'a')).entries.map(e => e.path).sort()).toEqual(['План/photo (2).png', 'План/photo.png'])
+  expect((await layout.list('owner', 'a')).entries.map(e => e.path).sort()).toEqual(['chat-a/photo (2).png', 'chat-a/photo.png'])
   expect(await text(old.id, '2026-12-11/photo.png')).toBe('one')
   expect(await text(old.id, '2026-12-12/photo.png')).toBe('two')
   const thumbnail = await layout.service.readThumbnail('owner', old.id, '2026-12-11/photo.png', 128)
@@ -243,7 +249,7 @@ it('reports unsupported folder grants and preserves the old ACL and data', async
   expect(await layout.panel('owner', 'b')).toBeNull()
   await write('a')
   expect(await layout.panel('owner', 'a')).toMatchObject({
-    entries: [{ path: 'План/note.txt' }],
+    entries: [{ path: 'chat-a/note.txt' }],
     legacySpaces: [{ space: { id: old.id }, entries: [{ path: '2026-12-12/a.txt' }] }],
   })
   expect(result.spaces).toMatchObject([{ status: 'shared-space-retained', shares: [share.id] }])
@@ -273,9 +279,9 @@ it('recreates a missing tool space and separates conversations with equal titles
   const next = await write('a', 'new.txt')
   const other = await write('b', 'other.txt')
   expect(next.spaceId).not.toBe(first.spaceId)
-  expect(next.path).toBe('План/new.txt')
+  expect(next.path).toBe('chat-a/new.txt')
   expect(other.spaceId).toBe(next.spaceId)
-  expect(other.path).toBe('План (2)/other.txt')
+  expect(other.path).toBe('chat-b/other.txt')
   expect(await raw.listSpaces('owner')).toMatchObject([{ ref: 'tool:chat' }])
 })
 
@@ -284,4 +290,69 @@ it('does not replace a chat space on permission errors', async () => {
   vi.spyOn(raw, 'getSpace').mockRejectedValueOnce(new StorageServiceError('forbidden'))
   await expect(write('a')).rejects.toMatchObject({ code: 'forbidden' })
   expect((await layout.existingFolder('owner', 'a'))?.spaceId).toBe(first.spaceId)
+})
+
+it('keeps an image in Files, previews and model scope after automatic and repeated manual titles', async () => {
+  const png = await sharp({ create: { width: 3, height: 3, channels: 3, background: 'red' } }).png().toBuffer()
+  vi.spyOn(raw, 'readThumbnail').mockResolvedValue({ bytes: png, mimeType: 'image/png' } as never)
+  const file = await layout.write('owner', 'a', 'photo.png', png, { mimeType: 'image/png' }, 'attached')
+  const same = await layout.write('owner', 'b', 'photo.png', Buffer.from('other'))
+  const move = vi.spyOn(raw, 'move')
+  const { spaceId, path } = file.ref
+  expect(file.ref).toEqual({ spaceId: 'conversation:a', path: 'photo.png' })
+  for (const title of ['План', 'Автоматическое название', 'Вручную', 'План']) {
+    conversations.set('a', { title })
+    await layout.rename('owner', 'a', title)
+    layout = new ChatLayout(raw, db.settings, lookup)
+    const spaces = await layout.conversationSpaces('owner', await raw.listSpaces('owner'))
+    expect(spaces.find(s => s.ref === 'a')).toMatchObject({ id: spaceId, fileCount: 1, title })
+    expect((await layout.service.listEntries('owner', spaceId)).entries.map(e => e.path)).toEqual([path])
+    expect(Buffer.from((await layout.service.readFile('owner', spaceId, path)).bytes)).toEqual(png)
+    expect((await layout.service.readThumbnail('owner', spaceId, path, 128)).mimeType).toBe('image/png')
+    const context = { userId: 'owner', conversationId: 'a' }
+    expect(await chatFileTarget(layout.service, context, spaceId, path)).toMatchObject({ path: file.path })
+    expect(await chatFileTarget(layout.service, context, same.ref.spaceId, path)).toBeNull()
+    const ports = { storage: layout.service, db: { chat: { getConversation: lookup } } } as unknown as Parameters<typeof readChatImageBytes>[0]
+    const address = 'storage:' + spaceId + '/' + path
+    expect(await readChatImageBytes(ports, context, address, png.length)).toBe(png.toString('base64'))
+    expect((await readChatFile(ports, context, address)).content[1].type).toBe('image')
+    await expect(readChatImageBytes(ports, { ...context, conversationId: 'b' }, address, png.length)).rejects.toThrow('forbidden')
+  }
+  expect(move).not.toHaveBeenCalled()
+  expect((await raw.usage('owner')).usedBytes).toBe(png.length + 5)
+})
+
+it('repairs message and upload references from old aliases once without copying bytes', async () => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'План')
+  conversations.set(id, { title: 'План' })
+  const file = await write(id)
+  const before = await db.settings.readStorageLayout('owner')
+  const state = JSON.parse(before!)
+  const storage = { spaceId: file.spaceId, path: 'Старое название/note.txt' }
+  state.aliases[JSON.stringify([storage.spaceId, storage.path])] = { conversationId: id, name: 'note.txt' }
+  await db.settings.compareStorageLayout('owner', before, JSON.stringify(state))
+  const attachment = { uploadId: 'u', name: 'note.txt', size: id.length, mimeType: 'text/plain', storage,
+    path: 'storage:' + storage.spaceId + '/' + storage.path }
+  await db.chat.addMessage('owner', id, 'u1', 'file', '10:00', undefined, undefined, undefined, [attachment])
+  await db.chat.saveUploadRecord({ userId: 'owner', conversationId: id, id: 'u', createdAt: 1, record: JSON.stringify(attachment) })
+  const mapper = await layout.referenceMapper('owner')
+  expect(mapper('b', storage.spaceId, storage.path)).toBeNull()
+  expect(mapper(id, storage.spaceId, 'unknown/note.txt')).toBeNull()
+  const repair = (dry = false) => db.chat.repairStorageReferences('owner', mapper, dry)
+  expect(await repair(true)).toMatchObject({ messages: 1, uploads: 1 })
+  expect((await db.chat.conversationAttachments('owner', id))[0].storage).toEqual(storage)
+  expect(await repair()).toMatchObject({ messages: 1, uploads: 1 })
+  expect(await repair()).toMatchObject({ messages: 0, uploads: 0 })
+  expect((await db.chat.conversationAttachments('owner', id))[0].storage).toEqual(file.ref)
+  expect(JSON.parse((await db.chat.listUploadRecords())[0].record).storage).toEqual(file.ref)
+  expect(await text(file.ref.spaceId, file.ref.path)).toBe(id)
+  expect((await raw.usage('owner')).usedBytes).toBe(id.length)
+})
+
+it('releases the reserved name when the write failed without creating an entry', async () => {
+  vi.spyOn(raw, 'writeFile').mockRejectedValueOnce(new Error('failed upload'))
+  await expect(write('a')).rejects.toThrow('failed upload')
+  expect((await write('a')).ref.path).toBe('note.txt')
+  expect((await layout.list('owner', 'a')).entries).toHaveLength(1)
 })
