@@ -14,10 +14,16 @@ BROWSER = 'ghcr.io/sislex/playwrightreader-browser:' + SHA
 
 
 class ReleaseManagerProfilesTest(unittest.TestCase):
-    def run_wrapper(self, voice='on', fail_build=False):
+    def run_wrapper(self, voice='on', fail_build=False, storage=False):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name).resolve()
+        if storage:
+            (root / 'deploy').mkdir()
+            (root / 'deploy/storage-release.json').write_text(json.dumps({
+                'release': '1.0.0', 'commit': 'c' * 40,
+                'previousId': 'sha256:' + 'a' * 64, 'imageId': 'sha256:' + ('f' if storage == 'mismatch' else 'b') * 64,
+            }))
         helpers = root / 'scripts/prod'
         helpers.mkdir(parents=True)
         (root / 'apps/server').mkdir(parents=True)
@@ -49,7 +55,17 @@ if args[:2]==['compose','config']:
         content=pins[0].read_text()
         if 'browser-runner:' in content:
             services['browser-runner']={'image':'pinned-browser','pull_policy':'never'}
+    if (root/'deploy/storage-release.json').exists():
+        services['storage']={'image':'previous'}
+        if pins and 'sislexa-storage:cccccccccccc' in content:
+            services['storage']={'image':'sislexa-storage:cccccccccccc','pull_policy':'never'}
     print(json.dumps({'services':services}))
+elif args==['compose','ps','-q','storage']:
+    print('container')
+elif args[:1]==['inspect']:
+    print('previous' if args[2]=='{{.Config.Image}}' else 'sha256:'+'a'*64)
+elif args[:3]==['image','inspect','sislexa-storage:cccccccccccc']:
+    print('sha256:'+'b'*64)
 elif args[:2]==['image','inspect']:
     print('sha256:'+'a'*64)
 elif args==['compose','build','voicechat']:
@@ -69,6 +85,21 @@ elif args[:1]!=['pull']:
                    VC_LLM_RUNNER_CLAUDE_URL='http://runner', VC_LLM_RUNNER_CODEX_URL='http://runner')
         result = subprocess.run(['bash', str(root / 'wrapper')], cwd=root, env=env, capture_output=True, text=True)
         return result, root
+
+    def test_storage_mismatch_stops_before_build_and_launch(self):
+        result, root = self.run_wrapper(storage='mismatch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Storage target image ID mismatch', result.stderr)
+        self.assertFalse((root / 'launched').exists())
+        self.assertNotIn('"build"', (root / 'calls').read_text())
+
+    def test_storage_is_local_and_browser_still_pulled(self):
+        result, root = self.run_wrapper(storage=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [json.loads(line)['args'] for line in (root / 'calls').read_text().splitlines()]
+        self.assertEqual([args for args in calls if args[0] == 'pull'], [['pull', BROWSER]])
+        self.assertIn('sislexa-storage:cccccccccccc', next((root / 'overrides').glob('*.yml')).read_text())
+        self.assertTrue((root / 'launched').exists())
 
     def test_profiled_browser_is_pinned_before_the_launcher(self):
         result, root = self.run_wrapper()

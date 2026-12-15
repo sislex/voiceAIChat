@@ -79,6 +79,19 @@ See [the provider transport and billing contract](llm.md#api-моделей).
 
 ## Release owner image verification
 
+For a host-built Storage release, update `deploy/storage-release.json` in the
+selected Core checkout. Set `release` to the exact Core release version,
+`commit` to the full Storage Git SHA, `previousId` to the running Storage
+Docker image ID and `imageId` to the ID built on that host by
+`scripts/prod/storage-image-build.sh`. These IDs are host-specific.
+Release-manager uses `sislexa-storage:<first 12 commit characters>` without
+a registry pull. It accepts the previous or already upgraded container, checks
+the target ID and effective no-build/no-pull override, then verifies the live
+container after activation. Other releases retain normal running-image pins.
+For a deliberate rollback select a release with a reverse plan and verify the
+old image is available under its local commit tag. Removing the plan alone
+does not roll back a running service.
+
 `scripts/prod/release-manager-deploy.sh` preserves the selected target commit and
 version before sourcing `production.env`, then exports the installed release's
 former `VC_RELEASE_EXPECTED_COMMIT` as `VC_RELEASE_PREVIOUS_COMMIT` and its
@@ -264,7 +277,7 @@ Updating the m6 storage: boot out `com.sislexa.storage-service`, back up the SQL
 commit, `npm ci`, `npm run build`, run one-time migrations with the node up
 (`run-storage.sh dedupe` on 2026-12-09: 20 files hashed, 2 merged), bootstrap the service again.
 
-The published `ghcr.io/sislex/storage` image is arm64-only; an amd64 host builds its own with
+An amd64 host without a suitable registry image can build Storage with
 `scripts/prod/storage-image-build.sh` (clones sislex/storage with `VC_GITHUB_TOKEN`, builds the pinned commit,
 prints `sislexa-storage:<sha12>`) and passes it to `storage-provision.sh --storage-image`. The overlay has no
 `depends_on` on Postgres: that service sits behind a profile, and an undefined dependency invalidates the
