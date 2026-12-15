@@ -115,6 +115,17 @@ export class UploadStore {
     mkdirSync(dir, { recursive: true })
   }
 
+  /** Remote Storage migration runs after authentication, possibly after hydration. */
+  refreshStorageRefs(owner: string, resolve: (id: string, space: string, path: string) => { spaceId: string; path: string } | null) {
+    for (const upload of this.byId.values()) {
+      if (upload.ownerId !== owner || !upload.conversationId || !upload.storage) continue
+      const ref = resolve(upload.conversationId, upload.storage.spaceId, upload.storage.path)
+      if (!ref) continue
+      upload.storage = { ...upload.storage, ...ref }
+      upload.path = 'storage:' + ref.spaceId + '/' + ref.path
+    }
+  }
+
   /** Puts back the records stored before a restart. A record already in memory wins. */
   hydrate(records: StoredUpload[]): void {
     for (const record of records) if (!this.byId.has(record.id)) this.byId.set(record.id, record)
@@ -166,7 +177,7 @@ export class UploadStore {
 
   saveStorage(name: string, storage: import('@voicechat/shared').StorageFileRef, size: number, mimeType: string, ownerId: string, conversationId: string): StoredUpload {
     const rec: StoredUpload = { id: randomUUID(), name: basename(name) || 'file',
-      path: 'storage:' + encodeURIComponent(storage.spaceId) + '/' + storage.path,
+      path: 'storage:' + (storage.spaceId.startsWith('conversation:') ? storage.spaceId : encodeURIComponent(storage.spaceId)) + '/' + storage.path,
       storage, size, mimeType, ownerId, conversationId }
     this.byId.set(rec.id, rec)
     return rec

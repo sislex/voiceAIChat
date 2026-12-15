@@ -415,6 +415,15 @@ request. The Core image generator renders static SVG to PNG with Sharp without
 granting shell access or enabling Image Studio in a minimal deployment.
 The model sees conversation-scoped paths. Assistant messages persist Storage
 references and metadata, including generated origin, without file bytes.
+New uploads and generated files use the virtual space `conversation:<encoded ID>`
+and a relative path. The backing folder is allocated once per owner and conversation.
+Manual and AI titles change the display label only. Existing folders stay in place.
+Core resolves historic addresses through the owner's layout journal. During layout
+migration it repairs messages and chat_uploads together, including queued messages,
+and refreshes the upload cache. Report mode skips writes. Unresolved references
+are counted and left untouched. A matching filename or title alone is insufficient.
+The model needs either a tool grant or a runner supporting visual inputs to inspect
+the image. A text-only request without these capabilities cannot read the pixels.
 Core rebuilds history and sends `sessionId: null`, `toolOnly: true` and
 `executionDisabled: true`. Both CLI adapters attach the `history` MCP server from
 `historyMcpUrl`; Claude explicitly auto-approves the four conversation-file tools
