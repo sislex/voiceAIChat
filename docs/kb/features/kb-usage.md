@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-15
-checked: 0019db52
+updated: 2026-12-16
+checked: 748cf6de
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -179,6 +179,14 @@ Core от `release/<версия прода>`, приложения от зак�
 `release_train_status` читает `status <id>`: `running`, `exit` и 40 последних строк журнала без
 токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
 (`canUseAgent` в проекте).
+
+Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex/*`, `head` уже запушена,
+`base` по умолчанию `dev`), `pr_status` (`read`; состояние, `mergeable`, check-runs последнего
+коммита) и `pr_merge` (`act`; merge commit с `sha` текущей головы, `sha` во входе отклоняет
+слияние при сдвинутой ветке — `head_changed`). Слияние в любую базу, кроме `dev`, проходит
+подтверждение под политикой `pr_merge_protected` (`confirm`). Токен —
+`GithubService.pullRequestToken` (contents/pull_requests write в одном репозитории), запасной —
+`VC_GITHUB_TOKEN` деплоя.
 
 ### Обновление текущей ветки
 

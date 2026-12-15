@@ -13,6 +13,11 @@ export const OPERATOR_TOOL_POLICY = {
   operator_journal: 'read',
   release_train_status: 'read',
   release_train_start: 'confirm',
+  pr_status: 'read',
+  pr_create: 'act',
+  pr_merge: 'act',
+  /** pr_merge into a base other than dev. */
+  pr_merge_protected: 'confirm',
   prod_smoke: 'act',
   release_create: 'confirm',
   release_deploy: 'confirm',

@@ -142,6 +142,38 @@ describe('operator mode tools', () => {
     expect((await call('release_train_status', { trainId: '20261215-221500-42' })).json).toMatchObject({ agentId: 'm2', exit: '0' })
   })
 
+  it('creates and merges pull requests: dev directly, main only after confirmation', async () => {
+    const sha = 'a'.repeat(40)
+    const prs: Record<number, Record<string, unknown>> = {
+      7: { number: 7, title: 'Fix', html_url: 'u7', state: 'open', base: { ref: 'dev' }, head: { ref: 'fix/x', sha }, mergeable: true },
+      8: { number: 8, title: 'Release', html_url: 'u8', state: 'open', base: { ref: 'main' }, head: { ref: 'dev', sha }, mergeable: true }
+    }
+    const merges: string[] = []
+    const fetch = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const path = String(url).replace('https://api.github.com/repos/sislex/demo', '')
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status })
+      if (path === '/pulls' && init?.method === 'POST') return json({ ...prs[7], title: JSON.parse(String(init.body)).title }, 201)
+      const merge = /^\/pulls\/(\d+)\/merge$/.exec(path)
+      if (merge) { merges.push(merge[1]!); return json({ sha: 'b'.repeat(40), merged: true }) }
+      const pr = /^\/pulls\/(\d+)$/.exec(path)
+      if (pr) return json(prs[Number(pr[1])])
+      if (path.startsWith('/commits/')) return json({ check_runs: [{ name: 'gate', status: 'completed', conclusion: 'success' }] })
+      return json({ message: 'Not Found' }, 404)
+    }) as unknown as typeof globalThis.fetch
+    await makeApp({ fetch, github: { readToken: async () => ({ token: 't' }), pullRequestToken: async () => ({ token: 't' }) } })
+    expect((await call('pr_create', { repository: 'sislex/demo', head: 'fix/x', title: 'Fix' })).json).toMatchObject({ number: 7, base: 'dev' })
+    const foreign = (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'pr_create', arguments: { repository: 'other/demo', head: 'fix/x', title: 'Fix' } } })).result
+    expect(foreign.isError).toBe(true)
+    expect((await call('pr_status', { repository: 'sislex/demo', number: 7 })).json).toMatchObject({ checks: [{ name: 'gate', conclusion: 'success' }] })
+    expect((await call('pr_merge', { repository: 'sislex/demo', number: 7, sha: 'c'.repeat(40) })).json).toMatchObject({ error: 'head_changed' })
+    expect((await call('pr_merge', { repository: 'sislex/demo', number: 7 })).json).toMatchObject({ merged: true })
+    const asked = await call('pr_merge', { repository: 'sislex/demo', number: 8 })
+    expect(asked.json).toMatchObject({ confirmation_required: true })
+    expect(merges).toEqual(['7'])
+    expect((await call('pr_merge', { repository: 'sislex/demo', number: 8, confirmationCode: String(asked.json.confirmationCode) })).json).toMatchObject({ merged: true })
+    expect(merges).toEqual(['7', '8'])
+  })
+
   it('hides credentials and sends operator instructions only in operator mode', () => {
     expect(redact({ value: 'token ghp_' + 'x'.repeat(30) })).toEqual({ value: 'token <hidden>' })
     const operator = instructionsForMakeTesting([], { assistantMode: 'operator', assistantKind: null, disabledContext: [] })

@@ -1400,6 +1400,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const releaseBridge = opts.config.kanbanMode === 'remote' && opts.config.kanbanUrl
     ? new ReleaseBridge(db, opts.config.kanbanUrl) : undefined
   const operatorConfirmations = new OperatorConfirmations()
+  // When the GitHub App cannot reach a repository, the operator uses this deployment's release token.
+  const releaseToken = (error: unknown): { token: string } => {
+    const token = process.env.VC_GITHUB_TOKEN?.trim()
+    if (!token) throw error
+    return { token }
+  }
   registerKbMcp(app, {
     releaseBridge,
     kb,
@@ -1419,11 +1425,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       applications: () => applicationVersions.snapshot(),
       repositories: () => readApplicationRepositories(),
       // The GitHub App when it can read the repository, otherwise the release token of this deployment.
-      github: { readToken: async (repository: string) => github.readToken(repository).catch(error => {
-        const token = process.env.VC_GITHUB_TOKEN?.trim()
-        if (!token) throw error
-        return { token }
-      }) },
+      github: {
+        readToken: async (repository: string) => github.readToken(repository).catch(error => releaseToken(error)),
+        pullRequestToken: async (repository: string) => github.pullRequestToken(repository).catch(error => releaseToken(error))
+      },
       ...(fileStorage ? { storage: fileStorage as unknown as NonNullable<OperatorDeps['storage']> } : {}),
       machines: {
         exec: (agentId, command, timeoutMs, meta) => agentRegistry.exec(agentId, command, timeoutMs, undefined, meta),
