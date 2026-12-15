@@ -14,6 +14,10 @@ export const OPERATOR_TOOL_POLICY = {
   release_train_status: 'read',
   release_train_start: 'confirm',
   pr_status: 'read',
+  prod_containers: 'read',
+  prod_logs: 'read',
+  prod_db_query: 'read',
+  prod_service_switch: 'confirm',
   pr_create: 'act',
   pr_merge: 'act',
   /** pr_merge into a base other than dev. */

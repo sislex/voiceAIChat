@@ -194,6 +194,8 @@ services:
       VC_GITHUB_APP_ORG: ${VC_GITHUB_APP_ORG:-sislexa-projects}
       VC_GITHUB_APP_KEY_FILE: ${VC_GITHUB_APP_KEY_FILE:-}
       VC_GITHUB_TOKEN_KEY: ${VC_GITHUB_TOKEN_KEY:-}
+      # Operator mode: machine agent on the production host (scripts/operator/prod-ops.sh).
+      VC_OPERATOR_PROD_AGENT_ID: ${VC_OPERATOR_PROD_AGENT_ID:-}
       # Outbound Delivery Control credentials for stand deliveries (docs/kb/server-internals.md)
       VC_STAND_DELIVERY_PROJECTS: ${VC_STAND_DELIVERY_PROJECTS:-}
       # Owner knowledge base modules from docs/kb/modules.md (cloned from GitHub at startup).

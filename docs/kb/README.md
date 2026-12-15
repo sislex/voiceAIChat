@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 5a4f0c04 feat(operator): pull request tools (stage 3) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 5a4f0c04 feat(operator): pull request tools (stage 3) … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 12 коммит(ов) в areas после проверенного SHA: af192a4e fix(prod): component rotation for providers without tsx … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 5a4f0c04 feat(operator): pull request tools (stage 3) … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 5a4f0c04 feat(operator): pull request tools (stage 3) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1769. Последние:
+Всего записей: 1770. Последние:
 
 - [2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md](log/2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md) — release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6
 - [2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md](log/2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md) — release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1
+- [2026-12-16-alexeys-macbook-air-2-operator-prod-ops.md](log/2026-12-16-alexeys-macbook-air-2-operator-prod-ops.md) — operator-prod-ops
 - [2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md](log/2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md) — operator-pr-tools
 - [2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md](log/2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md) — release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd
 - [2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md](log/2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md) — release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008
@@ -76,7 +77,6 @@
 - [2026-12-15-alexeys-macbook-air-2-release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18.md](log/2026-12-15-alexeys-macbook-air-2-release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18.md) — release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18
 - [2026-12-15-alexeys-macbook-air-2-release-train-298430aa-57eb-42fc-8cf7-801c22fcf80c.md](log/2026-12-15-alexeys-macbook-air-2-release-train-298430aa-57eb-42fc-8cf7-801c22fcf80c.md) — release-train-298430aa-57eb-42fc-8cf7-801c22fcf80c
 - [2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md](log/2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md) — pin-storage-0.1.3
-- [2026-12-15-alexeys-macbook-air-2-operator-repo-changes-token.md](log/2026-12-15-alexeys-macbook-air-2-operator-repo-changes-token.md) — operator-repo-changes-token
 
 ## Исторические планы
 

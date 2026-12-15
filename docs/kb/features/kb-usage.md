@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 748cf6de
+checked: 412801b9
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -187,6 +187,16 @@ Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex
 подтверждение под политикой `pr_merge_protected` (`confirm`). Токен —
 `GithubService.pullRequestToken` (contents/pull_requests write в одном репозитории), запасной —
 `VC_GITHUB_TOKEN` деплоя.
+
+Обслуживание прода (этап 4): `prod_containers`, `prod_logs` (`lines` ≤ 300), `prod_db_query`
+(готовые запросы `db-size`, `table-sizes`, `connections`, `long-queries`, `locks` с
+`default_transaction_read_only`) — `read`; `prod_service_switch` (`confirm`; образ только
+`ghcr.io/sislex/…`) правит `image:` сервиса в новейшем `/etc/voicechat/release-overrides/release-*.yml`
+(копия в `/root/backups`) и пересоздаёт только этот сервис (`compose up --no-deps --pull never`
+после `docker pull`). Всё идёт через агента хоста прода (`VC_OPERATOR_PROD_AGENT_ID`) и скрипт
+`/usr/local/lib/voicechat/prod-ops.sh` — копию `scripts/operator/prod-ops.sh`; ответы — одна строка
+JSON, журналы и вывод запросов проходят фильтр секретов. Без переменной инструменты отвечают
+`prod_agent_unconfigured`.
 
 ### Обновление текущей ветки
 
