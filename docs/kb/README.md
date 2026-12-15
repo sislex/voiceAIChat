@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1777. Последние:
+Всего записей: 1778. Последние:
 
 - [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md) — sisl-931-operator-mode
+- [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md) — sisl-931-operator-mode-location
 - [2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md](log/2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md) — release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509
 - [2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md](log/2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md) — release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6
 - [2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md](log/2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md) — release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1
@@ -76,7 +77,6 @@
 - [2026-12-16-alexeys-macbook-air-2-operator-prod-ops.md](log/2026-12-16-alexeys-macbook-air-2-operator-prod-ops.md) — operator-prod-ops
 - [2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md](log/2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md) — operator-pr-tools
 - [2026-12-16-alexeys-macbook-air-2-operator-packages.md](log/2026-12-16-alexeys-macbook-air-2-operator-packages.md) — operator-packages
-- [2026-12-16-alexeys-macbook-air-2-operator-memory.md](log/2026-12-16-alexeys-macbook-air-2-operator-memory.md) — operator-memory
 
 ## Исторические планы
 
