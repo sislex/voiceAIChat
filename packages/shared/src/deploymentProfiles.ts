@@ -8,6 +8,8 @@ export interface DeploymentApplication {
   version?: string
   commit?: string
   releasedAt?: string
+  /** When this deployment started running the reported release; omitted when unknown. */
+  updatedAt?: string
 }
 export interface DeploymentManifest { coreId: string; applications: DeploymentApplication[] }
 export function isApplicationId(value: unknown): value is ApplicationId { return APPLICATION_IDS.includes(value as ApplicationId) }

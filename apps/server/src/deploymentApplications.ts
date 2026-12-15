@@ -4,6 +4,7 @@ import { MAKE_PROXY_PREFIXES } from './makeBridge/proxy.js'
 import { KANBAN_PROXY_PREFIXES } from './kanbanBridge/proxy.js'
 import { readFileSync } from 'node:fs'
 import type { DeploymentApplication } from '@voicechat/shared'
+import { installationTracker, type InstallationStore } from './applicationInstallations.js'
 
 type Release = Pick<DeploymentApplication, 'version' | 'commit' | 'releasedAt'>
 
@@ -79,8 +80,40 @@ const prefixes: Partial<Record<ApplicationId, readonly string[]>> = {
   'playwright-reader': ['/api/browser', '/playwright-reader'],
   'image-studio': ['/api/image-studio', '/mcp/image-studio', '/g', '/image-studio'],
 }
-export function registerDeploymentApplications(app: FastifyInstance, manifest: DeploymentManifest, releases = readApplicationReleases()): void {
+export interface ApplicationVersionSources {
+  /** Origin of a remote Storage service; its `/healthz` reports the running release. */
+  storageUrl?: string
+  /** Persists installation dates; without it every update date stays unknown. */
+  installations?: InstallationStore
+  core?: { version?: string; commit?: string }
+  fetch?: typeof fetch
+}
+
+/** Reads the running Storage release; pins cannot know it because Storage images are switched separately. */
+export function storageRelease(url: string, fetchImpl: typeof fetch = fetch, ttlMs = 60_000) {
+  let cached: { at: number; value: { version?: string; commit?: string } } | undefined
+  return async (): Promise<{ version?: string; commit?: string }> => {
+    if (cached && Date.now() - cached.at < ttlMs) return cached.value
+    let value: { version?: string; commit?: string } = {}
+    try {
+      const response = await fetchImpl(new URL('/healthz', url), { signal: AbortSignal.timeout(2000) })
+      if (response.ok) value = release(await response.json())
+    } catch { /* unknown until the service answers */ }
+    cached = { at: Date.now(), value }
+    return value
+  }
+}
+
+export function registerDeploymentApplications(app: FastifyInstance, manifest: DeploymentManifest, releases = readApplicationReleases(), sources: ApplicationVersionSources = {}): { installedCore: () => Promise<{ updatedAt?: string } | undefined> } {
   const publicManifest = withApplicationReleases(manifest, releases)
+  const storageEnabled = manifest.applications.some(a => a.id === 'storage' && a.enabled)
+  const readStorage = sources.storageUrl && storageEnabled ? storageRelease(sources.storageUrl, sources.fetch) : undefined
+  const tracker = sources.installations ? installationTracker(sources.installations) : undefined
+  const pinned = Object.fromEntries(publicManifest.applications.map(a => [a.id, { version: a.version, commit: a.commit }]))
+  // Core starts with every deployment, so a changed Core release is installed at process start.
+  // Observed lazily: the store may only become usable after registration.
+  let startup: ReturnType<NonNullable<typeof tracker>['observe']> | undefined
+  const observeStartup = () => tracker ? (startup ??= tracker.observe({ ...pinned, ...(sources.core ? { core: sources.core } : {}) }, ['core'])) : undefined
   // Longest prefix wins: Make previews remain available without Web Reader.
   const routes = Object.entries(prefixes).flatMap(([id, values]) => values.map(prefix => ({ id: id as ApplicationId, prefix })))
     .sort((a, b) => b.prefix.length - a.prefix.length)
@@ -96,8 +129,21 @@ export function registerDeploymentApplications(app: FastifyInstance, manifest: D
   })
   app.get('/api/system/applications', async (_, reply) => {
     reply.header('cache-control', 'no-store')
-    return publicManifest
+    await observeStartup()
+    const storage = readStorage ? await readStorage() : undefined
+    const current: Record<string, { version?: string; commit?: string }> = storage && (storage.version || storage.commit) ? { storage } : {}
+    const installed = tracker ? await tracker.observe(current) : {}
+    return { ...publicManifest, applications: publicManifest.applications.map(application => {
+      const running = application.id === 'storage' && storage && (storage.version || storage.commit)
+        ? { version: storage.version, commit: storage.commit }
+        : {}
+      const merged = { ...application, ...running }
+      const record = installed[application.id]
+      const updatedAt = record && record.version === merged.version && record.commit === merged.commit ? record.updatedAt : undefined
+      return JSON.parse(JSON.stringify({ ...merged, ...(updatedAt ? { updatedAt } : {}) })) as typeof application
+    }) }
   })
+  return { installedCore: async () => (await observeStartup())?.core }
 }
 export function enabledMcp(name: string, manifest: DeploymentManifest): boolean {
   const owners: Record<string, ApplicationId> = {
