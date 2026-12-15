@@ -111,7 +111,9 @@ it('exposes live process-local maintenance state through Core health without cac
       version: '1.2.3',
       releasedAt: '2026-10-14T00:00:00.000Z',
       commit: 'abc123',
-      task: null
+      task: null,
+      // Core records when it started running this release.
+      updatedAt: expect.any(String)
     })
     expect((await app.inject({ method: 'POST', url: '/internal/maintenance',
       headers: { authorization: `Bearer ${fixtureToken}` }, payload: { readOnly: true, reason: 'migration' }

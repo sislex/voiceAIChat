@@ -397,7 +397,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   })
   const ticketOptions = opts.applicationTickets ?? applicationTicketOptions(process.env, opts.config.publicUrl)
   const deployment = opts.config.deployment ?? ticketOptions.manifest
-  registerDeploymentApplications(app, deployment)
+  const applicationVersions = registerDeploymentApplications(app, deployment, undefined, {
+    storageUrl: opts.config.fileStorage?.mode === 'remote' ? opts.config.fileStorage.url : undefined,
+    // `db` is created further down; the tracker reads it on the first request.
+    installations: { getAppConfig: key => db.settings.getAppConfig(key), setAppConfig: (key, value) => db.settings.setAppConfig(key, value) },
+    core: { version: VERSION ?? undefined, commit: RELEASE_COMMIT ?? undefined },
+  })
   await registerHttpCompression(app)
   const maintenance = new Maintenance()
   maintenance.register(app)
@@ -744,7 +749,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       version: VERSION,
       releasedAt: RELEASED_AT,
       commit: RELEASE_COMMIT,
-      task: RELEASE_TASK
+      task: RELEASE_TASK,
+      ...await applicationVersions.installedCore().then(core => core?.updatedAt ? { updatedAt: core.updatedAt } : {}, () => ({}))
     }
   })
 

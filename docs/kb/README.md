@@ -43,11 +43,11 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e7e20c106 fix(chat): preserve attachment access across renames and storage migrations … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-13 | ⚠ 2 коммит(ов) в areas после проверенного SHA: bfb72d465 Add project-scoped MCP release preparation, status and deployment via Kanban … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-13 | ⚠ 9 коммит(ов) в areas после проверенного SHA: bfb72d465 Add project-scoped MCP release preparation, status and deployment via Kanban … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-15 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bfb72d465 Add project-scoped MCP release preparation, status and deployment via Kanban |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 3 коммит(ов) в areas после проверенного SHA: bfb72d465 Add project-scoped MCP release preparation, status and deployment via Kanban … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 00c4d8cc8 Verify and pin host-built Storage 0.1.3 for release 0.1.675 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 5383477db chore(storage): pin Storage 0.1.3 from GHCR … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 3 коммит(ов) в areas после проверенного SHA: bfb72d465 Add project-scoped MCP release preparation, status and deployment via Kanban … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 5 коммит(ов) в areas после проверенного SHA: bfb72d465 Add project-scoped MCP release preparation, status and deployment via Kanban … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1756. Последние:
+Всего записей: 1757. Последние:
 
 - [2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md](log/2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md) — pin-storage-0.1.3
+- [2026-12-15-alexeys-macbook-air-2-application-versions-live.md](log/2026-12-15-alexeys-macbook-air-2-application-versions-live.md) — application-versions-live
 - [2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md](log/2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md) — release-train-ebecabfd-1c41-481e-af54-b7d553371334
 - [2026-12-14-alexeys-macbook-air-2-release-train-b58ae292-d964-40be-a95e-dce427ca7541.md](log/2026-12-14-alexeys-macbook-air-2-release-train-b58ae292-d964-40be-a95e-dce427ca7541.md) — release-train-b58ae292-d964-40be-a95e-dce427ca7541
 - [2026-12-14-alexeys-macbook-air-2-release-train-b4ddfbda-337f-4d4e-bb14-40b331e386d2.md](log/2026-12-14-alexeys-macbook-air-2-release-train-b4ddfbda-337f-4d4e-bb14-40b331e386d2.md) — release-train-b4ddfbda-337f-4d4e-bb14-40b331e386d2
@@ -76,7 +77,6 @@
 - [2026-12-14-alexeys-macbook-air-2-release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012.md](log/2026-12-14-alexeys-macbook-air-2-release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012.md) — release-train-2f67b6dd-b202-4d7d-a5a0-6116e6f48012
 - [2026-12-14-alexeys-macbook-air-2-release-train-22af174b-22d8-494e-8a7f-92fe7d42db2c.md](log/2026-12-14-alexeys-macbook-air-2-release-train-22af174b-22d8-494e-8a7f-92fe7d42db2c.md) — release-train-22af174b-22d8-494e-8a7f-92fe7d42db2c
 - [2026-12-14-alexeys-macbook-air-2-m2-make-flow-chat-files.md](log/2026-12-14-alexeys-macbook-air-2-m2-make-flow-chat-files.md) — m2-make-flow-chat-files
-- [2026-12-14-alexeys-macbook-air-2-chat-files-storage-default.md](log/2026-12-14-alexeys-macbook-air-2-chat-files-storage-default.md) — chat-files-storage-default
 
 ## Исторические планы
 

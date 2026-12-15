@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: b31a1234a
+updated: 2026-12-15
+checked: cc8de4a3b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -44,6 +44,16 @@ and serves an enriched copy at `GET /api/system/applications` with no-store.
 Only nonempty version, commit and releasedAt strings are copied; missing or
 malformed sources do not fail registration. The original manifest continues to
 drive disabled-route checks and effective capabilities.
+
+Storage is switched independently of Core pins, so with remote storage
+(`fileStorage.mode=remote`) the route reads `{version, commit}` from the
+service's `/healthz` (2 s timeout, cached 60 s) and reports that instead of a
+pin. `applicationInstallations.ts` stores the last seen release of every
+application in app config `application-installations-v1`: a changed release
+gets `updatedAt` = now, a first observation stays undated (except Core, whose
+process starts with each deployment). The route adds `updatedAt` per
+application and Core health adds a top-level `updatedAt`; the versions dialog
+shows them as «Обновлено». Store failures leave dates unknown.
 See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
 
 ## Queue controls and user-input gates

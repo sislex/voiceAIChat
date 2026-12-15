@@ -176,6 +176,8 @@ export interface HealthResponse {
   commit: string | null
   /** Номер связанной задачи в формате chat-149; null, если определить нельзя. */
   task: string | null
+  /** When this deployment started running the current Core release; omitted when unknown. */
+  updatedAt?: string
 }
 
 /** Пути REST (единый источник для сервера и клиентов). */
