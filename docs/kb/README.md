@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 09ed522b fix(operator): read-only GitHub token for repo_changes … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-13 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 09ed522b fix(operator): read-only GitHub token for repo_changes … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-15 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-15 | ⚠ 4 коммит(ов) в areas после проверенного SHA: a128779b fix(operator): default build machine is the last train's, not the deploy target … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1765. Последние:
+Всего записей: 1766. Последние:
 
 - [2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md](log/2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md) — release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd
 - [2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md](log/2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md) — release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008
+- [2026-12-15-alexeys-macbook-air-2-release-train-7a1ca79c-4333-4e98-9392-923141d675d2.md](log/2026-12-15-alexeys-macbook-air-2-release-train-7a1ca79c-4333-4e98-9392-923141d675d2.md) — release-train-7a1ca79c-4333-4e98-9392-923141d675d2
 - [2026-12-15-alexeys-macbook-air-2-release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18.md](log/2026-12-15-alexeys-macbook-air-2-release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18.md) — release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18
 - [2026-12-15-alexeys-macbook-air-2-release-train-298430aa-57eb-42fc-8cf7-801c22fcf80c.md](log/2026-12-15-alexeys-macbook-air-2-release-train-298430aa-57eb-42fc-8cf7-801c22fcf80c.md) — release-train-298430aa-57eb-42fc-8cf7-801c22fcf80c
 - [2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md](log/2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md) — pin-storage-0.1.3
@@ -76,7 +77,6 @@
 - [2026-12-15-alexeys-macbook-air-2-operator-release-train.md](log/2026-12-15-alexeys-macbook-air-2-operator-release-train.md) — operator-release-train
 - [2026-12-15-alexeys-macbook-air-2-operator-mode-stage-0-1.md](log/2026-12-15-alexeys-macbook-air-2-operator-mode-stage-0-1.md) — operator-mode-stage-0-1
 - [2026-12-15-alexeys-macbook-air-2-operator-build-machine.md](log/2026-12-15-alexeys-macbook-air-2-operator-build-machine.md) — operator-build-machine
-- [2026-12-15-alexeys-macbook-air-2-application-versions-live.md](log/2026-12-15-alexeys-macbook-air-2-application-versions-live.md) — application-versions-live
 
 ## Исторические планы
 
