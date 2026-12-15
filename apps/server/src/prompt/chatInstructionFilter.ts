@@ -10,12 +10,19 @@
 
 import type { ChatInstruction, Conversation } from '@voicechat/shared'
 import { instructionsForAssistantKind } from '@voicechat/shared'
+import { OPERATOR_INSTRUCTIONS } from '../operator/operatorMcp.js'
 
 /** The same opt-in instruction is visible in the inspector and sent with each Make QA turn. */
 export function instructionsForMakeTesting(
   items: ChatInstruction[],
   conversation?: Pick<Conversation, 'assistantKind' | 'assistantMode' | 'disabledContext'> | null
 ): ChatInstruction[] {
+  // Operator mode carries its own instruction; the inspector shows the same item the turn sends.
+  if (conversation?.assistantMode === 'operator') return [...items, {
+    id: 'operator-mode', title: 'Режим «Оператор»', enabled: true,
+    description: 'Выпуск и эксплуатация: состояние прода, выпуски, карточки, подтверждение действий на проде.',
+    text: OPERATOR_INSTRUCTIONS
+  }]
   if (conversation?.assistantKind !== 'make' || conversation.assistantMode !== 'make' ||
       !conversation.disabledContext?.includes('make-ui-test') || conversation.disabledContext.includes('required-only')) return items
   return [...items, {

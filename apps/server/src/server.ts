@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { registerCoreOAuth } from "./auth/oauth.js"
-import { effectiveUser, enabledMcp, localApplication, registerDeploymentApplications } from './deploymentApplications.js'
+import { effectiveUser, enabledMcp, localApplication, readApplicationRepositories, registerDeploymentApplications } from './deploymentApplications.js'
 import { disabledMake, disabledImageStudio, disabledPlaywrightReader } from './disabledApplications.js'
 import { standProxyKanban } from './standProxyKanban.js'
 import { StandProxy, proxyPorts, registerStandProxy } from './standProxy.js'
@@ -197,6 +197,7 @@ import type { KnowledgeBaseService } from './kb/types.js'
 import { LlmKbReranker } from './kb/reranker.js'
 import { createKbUsageTracker, type KbUsageTracker } from './kb/usage.js'
 import { ReleaseBridge } from './kb/releaseMcp.js'
+import { OperatorConfirmations, type OperatorDeps } from './operator/operatorMcp.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
 import { registerHistoryMcp, historyTurnBroker, HISTORY_MCP_PATH } from './mcp/historyMcp.js'
 import { PreviewActionRelay } from '@voicechat/web-reader-contracts'
@@ -740,9 +741,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       .send(httpDiagnostics.prometheus())
   )
 
-  app.get(REST.health, async (_req, reply): Promise<HealthResponse & { readOnly: boolean; reason: string }> => {
-    reply.header('cache-control', 'no-store')
-    return {
+  const healthSnapshot = async (): Promise<HealthResponse & { readOnly: boolean; reason: string }> => ({
       ...maintenance.snapshot(),
       application: applicationRuntimeMetadata('core', process.env),
       ok: true,
@@ -751,7 +750,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       commit: RELEASE_COMMIT,
       task: RELEASE_TASK,
       ...await applicationVersions.installedCore().then(core => core?.updatedAt ? { updatedAt: core.updatedAt } : {}, () => ({}))
-    }
+  })
+  app.get(REST.health, async (_req, reply): Promise<HealthResponse & { readOnly: boolean; reason: string }> => {
+    reply.header('cache-control', 'no-store')
+    return healthSnapshot()
   })
 
   const runnerFs =
@@ -1397,6 +1399,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // адресуется токеном ?turn= (его выдаёт и снимает TurnManager).
   const releaseBridge = opts.config.kanbanMode === 'remote' && opts.config.kanbanUrl
     ? new ReleaseBridge(db, opts.config.kanbanUrl) : undefined
+  const operatorConfirmations = new OperatorConfirmations()
   registerKbMcp(app, {
     releaseBridge,
     kb,
@@ -1409,7 +1412,15 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       versionOf: (agentId) => agentRegistry.versionOf(agentId),
       platformOf: (agentId) => agentRegistry.platformOf(agentId)
     },
-    deployTrigger
+    deployTrigger,
+    operator: {
+      confirmations: operatorConfirmations,
+      health: healthSnapshot,
+      applications: () => applicationVersions.snapshot(),
+      repositories: () => readApplicationRepositories(),
+      github,
+      ...(fileStorage ? { storage: fileStorage as unknown as NonNullable<OperatorDeps['storage']> } : {})
+    }
   })
   registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage })
   // Действия веб-превью (mcp__browser__*): relay «сервер → клиенты пользователя»,

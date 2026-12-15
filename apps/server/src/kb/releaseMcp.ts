@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { WhoamiRequest, WhoamiResponse } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from './kbMcp.js'
+import type { OperatorGuard } from '../operator/operatorMcp.js'
 
 type Actor = { projectId: string; userId: string }
 const prefix = 'Bearer mcp-release-'
@@ -24,7 +25,7 @@ async function allowed(db: VoiceChatDb, actor: Actor) {
 // Only the authenticated internal whoami callback may redeem this grant. No user
 // session is created. The grant belongs to one POST and expires with the request.
 export class ReleaseBridge {
-  private readonly pending = new Map<string, { actor: Actor; path: string; expires: number }>()
+  private readonly pending = new Map<string, { actor: Actor; path: string; method: 'GET' | 'POST'; expires: number }>()
   constructor(private db: VoiceChatDb, private base: string, private send = fetch) {}
 
   async whoami(req: WhoamiRequest): Promise<WhoamiResponse | undefined> {
@@ -32,7 +33,7 @@ export class ReleaseBridge {
     if (!key?.startsWith(prefix)) return
     const grant = this.pending.get(key)
     this.pending.delete(key)
-    if (!grant || grant.expires <= Date.now() || req.method !== 'POST' || req.url !== grant.path
+    if (!grant || grant.expires <= Date.now() || req.method !== grant.method || req.url !== grant.path
       || !await allowed(this.db, grant.actor)) return { ok: false, status: 403, error: 'forbidden' }
     return { ok: true, user: { name: grant.actor.userId, role: 'admin' } }
   }
@@ -40,7 +41,7 @@ export class ReleaseBridge {
   async submit(actor: Actor, action: 'branches' | 'deploy', branch: string, agentId?: string) {
     const path = '/api/projects/' + encodeURIComponent(actor.projectId) + '/releases/' + action
     const key = prefix + randomUUID()
-    this.pending.set(key, { actor, path, expires: Date.now() + 30_000 })
+    this.pending.set(key, { actor, path, method: 'POST', expires: Date.now() + 30_000 })
     try {
       const res = await this.send(this.base.replace(/\/+$/, '') + path, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
@@ -56,10 +57,26 @@ export class ReleaseBridge {
       this.pending.delete(key)
     }
   }
+
+  /** Release Center readiness for the project; a read-only grant for one GET. */
+  async preflight(actor: Actor, agentId?: string): Promise<unknown> {
+    const path = '/api/projects/' + encodeURIComponent(actor.projectId) + '/releases/preflight' + (agentId ? '?agentId=' + encodeURIComponent(agentId) : '')
+    const key = prefix + randomUUID()
+    this.pending.set(key, { actor, path, method: 'GET', expires: Date.now() + 30_000 })
+    try {
+      const res = await this.send(this.base.replace(/\/+$/, '') + path, {
+        method: 'GET', redirect: 'error', signal: AbortSignal.timeout(30_000), headers: { authorization: key }
+      })
+      if (!res.ok) return { error: 'preflight_rejected', status: res.status }
+      return await res.json()
+    } finally {
+      this.pending.delete(key)
+    }
+  }
 }
 
 export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefined,
-  entry: KbToolEntry | undefined | null, bridge?: ReleaseBridge) {
+  entry: KbToolEntry | undefined | null, bridge?: ReleaseBridge, guard?: OperatorGuard) {
   const reply = (data: unknown, isError = false) => ({
     content: [{ type: 'text' as const, text: JSON.stringify(data) }], isError
   })
@@ -87,16 +104,25 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
       return reply({ error: 'release_result_unknown' }, true)
     }
   }
+  // In an operator conversation the guard turns release actions into confirmed, journaled calls.
+  const confirmCode = z.string().max(32).optional()
+  const withGuard = async (tool: string, args: Record<string, unknown>, summary: string, action: () => Promise<ReturnType<typeof reply>>) => {
+    const stop = guard ? await guard.before(tool, args, summary) : null
+    if (stop) return stop
+    const result = await action()
+    await guard?.after(tool, args, result)
+    return result
+  }
   server.registerTool('release_create', {
     description: 'Подготовить release/x.y.z из main текущего проекта через Release Center. Вернёт ID подготовки.',
-    inputSchema: { version, agentId: id.optional() }
-  }, ({ version, agentId }) => run('branches', version, agentId))
+    inputSchema: { version, agentId: id.optional(), confirmationCode: confirmCode }
+  }, (args) => withGuard('release_create', args, `Подготовить release/${args.version} из main`, () => run('branches', args.version, args.agentId)))
   server.registerTool('release_status', {
     description: 'Проверить состояние подготовки или деплоя по ID в текущем проекте.',
     inputSchema: { releaseId: id }
   }, ({ releaseId }) => run('status', releaseId))
   server.registerTool('release_deploy', {
     description: 'После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Вернёт ID деплоя.',
-    inputSchema: { releaseId: id }
-  }, ({ releaseId }) => run('deploy', releaseId))
+    inputSchema: { releaseId: id, confirmationCode: confirmCode }
+  }, (args) => withGuard('release_deploy', args, `Выложить на прод готовый выпуск ${args.releaseId}`, () => run('deploy', args.releaseId)))
 }

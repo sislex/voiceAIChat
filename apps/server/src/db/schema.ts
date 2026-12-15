@@ -321,6 +321,20 @@ CREATE TABLE IF NOT EXISTS app_config (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- Operator mode actions: who called which operator tool, with arguments without secrets.
+CREATE TABLE IF NOT EXISTS operator_journal (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  project_id TEXT,
+  conversation_id TEXT,
+  tool TEXT NOT NULL,
+  level TEXT NOT NULL,
+  args_json TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  result TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_operator_journal_project_time ON operator_journal(project_id, created_at);
 
 
 

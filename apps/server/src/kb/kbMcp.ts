@@ -8,6 +8,7 @@
 // писать, а Bearer-токена у CLI нет.
 
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
+import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
 import { z } from 'zod'
 import type { FastifyInstance } from 'fastify'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -51,6 +52,8 @@ export interface RegisterKbMcpOptions {
   /** Host-side деплой; вызывается только после живой проверки admin в БД. */
   releaseBridge?: ReleaseBridge
   deployTrigger?: DeployTrigger
+  /** Operator mode dependencies; without them operator conversations get no operator tools. */
+  operator?: Omit<OperatorDeps, 'db' | 'releaseBridge'>
 }
 
 export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions): void {
@@ -152,14 +155,22 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         }))
         return { content: [{ type: 'text', text: JSON.stringify(machines, null, 2) }] }
       })
-      registerReleaseTools(server, opts.db, entry, opts.releaseBridge)
+      // Operator mode: extra tools and a confirmation guard for release actions in an operator conversation.
+      const operatorActor = opts.db && opts.operator ? await operatorContext(opts.db, entry).catch(() => null) : null
+      const operatorGuard = operatorActor && opts.db && opts.operator
+        ? registerOperatorTools(server, { ...opts.operator, db: opts.db, releaseBridge: opts.releaseBridge }, operatorActor)
+        : undefined
+      registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard)
       server.registerTool('deploy_prod', {
         description:
           'Запустить штатный production-деплой для запроса «обнови прод». Пользователь определяется из текущего хода; ' +
           'инструмент доступен только актуальному незаблокированному admin и не принимает токены, команды или аргументы.',
-        inputSchema: {}
-      }, async () => {
+        // The code is used only in operator conversations, where deploy needs a confirmed agreement.
+        inputSchema: { confirmationCode: z.string().max(32).optional() }
+      }, async (args) => {
         if (!entry || !opts.db) return noContext
+        const stop = operatorGuard ? await operatorGuard.before('deploy_prod', args ?? {}, 'Штатный production-деплой') : null
+        if (stop) return stop
         const user = await opts.db.identity.getUser(entry.userId)
         if (!user || user.blocked || user.role !== 'admin') {
           return {
@@ -175,7 +186,9 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         }
         try {
           const result = await opts.deployTrigger.trigger()
-          return { content: [{ type: 'text', text: JSON.stringify(result) }] }
+          const answer = { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+          await operatorGuard?.after('deploy_prod', args ?? {}, answer)
+          return answer
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err)
           return {

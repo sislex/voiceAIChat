@@ -53,6 +53,24 @@ export function readApplicationReleases(root = new URL('../../../', import.meta.
   }))
 }
 
+/** Owner repository and pinned commit of each application, from the same pins as the releases. */
+export function readApplicationRepositories(root = new URL('../../../', import.meta.url)): Record<string, { repository: string; commit?: string }> {
+  const read = (path: string): Record<string, unknown> => {
+    try { return record(JSON.parse(readFileSync(new URL(path, root), 'utf8'))) }
+    catch { return {} }
+  }
+  const tools = record(read('deploy/tools.lock.json').tools)
+  const owners = read('vendor/owner-artifacts.json').packages
+  const find = (name: string) => Array.isArray(owners) ? owners.find(entry => record(entry).name === name) : undefined
+  const result: Record<string, { repository: string; commit?: string }> = {}
+  for (const [id, source] of Object.entries(APPLICATION_RELEASE_SOURCES)) {
+    const entry = [tools[source.tool], find(source.package)].map(record).find(value => typeof value.repository === 'string')
+    const repository = entry && String(entry.repository).replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '')
+    if (repository && /^[\w.-]+\/[\w.-]+$/.test(repository)) result[id] = { repository, ...(typeof entry.commit === 'string' ? { commit: entry.commit } : {}) }
+  }
+  return result
+}
+
 export function withApplicationReleases(manifest: DeploymentManifest, releases: Record<string, Release>): DeploymentManifest {
   return { ...manifest, applications: manifest.applications.map(application => ({
     ...application, ...release(releases[application.id]),
@@ -104,7 +122,7 @@ export function storageRelease(url: string, fetchImpl: typeof fetch = fetch, ttl
   }
 }
 
-export function registerDeploymentApplications(app: FastifyInstance, manifest: DeploymentManifest, releases = readApplicationReleases(), sources: ApplicationVersionSources = {}): { installedCore: () => Promise<{ updatedAt?: string } | undefined> } {
+export function registerDeploymentApplications(app: FastifyInstance, manifest: DeploymentManifest, releases = readApplicationReleases(), sources: ApplicationVersionSources = {}): { installedCore: () => Promise<{ updatedAt?: string } | undefined>; snapshot: () => Promise<DeploymentManifest> } {
   const publicManifest = withApplicationReleases(manifest, releases)
   const storageEnabled = manifest.applications.some(a => a.id === 'storage' && a.enabled)
   const readStorage = sources.storageUrl && storageEnabled ? storageRelease(sources.storageUrl, sources.fetch) : undefined
@@ -127,8 +145,7 @@ export function registerDeploymentApplications(app: FastifyInstance, manifest: D
     const route = routes.find(({ prefix }) => path === prefix || path.startsWith(prefix + '/'))
     if (route && !localApplication(manifest, route.id)) return reply.code(404).send({ error: 'application_disabled' })
   })
-  app.get('/api/system/applications', async (_, reply) => {
-    reply.header('cache-control', 'no-store')
+  const snapshot = async () => {
     await observeStartup()
     const storage = readStorage ? await readStorage() : undefined
     const current: Record<string, { version?: string; commit?: string }> = storage && (storage.version || storage.commit) ? { storage } : {}
@@ -142,8 +159,12 @@ export function registerDeploymentApplications(app: FastifyInstance, manifest: D
       const updatedAt = record && record.version === merged.version && record.commit === merged.commit ? record.updatedAt : undefined
       return JSON.parse(JSON.stringify({ ...merged, ...(updatedAt ? { updatedAt } : {}) })) as typeof application
     }) }
+  }
+  app.get('/api/system/applications', async (_, reply) => {
+    reply.header('cache-control', 'no-store')
+    return snapshot()
   })
-  return { installedCore: async () => (await observeStartup())?.core }
+  return { installedCore: async () => (await observeStartup())?.core, snapshot }
 }
 export function enabledMcp(name: string, manifest: DeploymentManifest): boolean {
   const owners: Record<string, ApplicationId> = {

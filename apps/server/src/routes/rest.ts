@@ -1265,7 +1265,7 @@ export async function registerRest(
     if (accountAccess && opts.deployment) {
       accountAccess.capabilities = effectiveCapabilities(accountAccess.capabilities, opts.deployment)
     }
-    const previewMode: ConversationAssistantMode | null = req.query.assistantMode === 'workspace' || req.query.assistantMode === 'chat' || req.query.assistantMode === 'make' || req.query.assistantMode === 'console'
+    const previewMode: ConversationAssistantMode | null = req.query.assistantMode === 'workspace' || req.query.assistantMode === 'chat' || req.query.assistantMode === 'make' || req.query.assistantMode === 'console' || req.query.assistantMode === 'operator'
       ? req.query.assistantMode as ConversationAssistantMode
       : null
     const preview = previewMode
@@ -1335,7 +1335,8 @@ export async function registerRest(
     if (!conversation) return reply.code(404).send({ error: 'not found' })
     const requiredOnly = req.body?.requiredOnly === true
     const mode = requiredOnly ? 'chat' : req.body?.assistantMode
-    if (mode !== 'chat' && mode !== 'workspace' && mode !== 'make' && mode !== 'console') return reply.code(400).send({ error: 'Неизвестный режим ассистента' })
+    if (mode !== 'chat' && mode !== 'workspace' && mode !== 'make' && mode !== 'console' && mode !== 'operator') return reply.code(400).send({ error: 'Неизвестный режим ассистента' })
+    if (mode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin') return reply.code(403).send({ error: 'Operator mode is available to admins' })
     if (mode === 'make' && conversation.assistantKind !== 'make') return reply.code(400).send({ error: 'Make mode belongs to a Make conversation' })
     if (mode === 'console' && conversation.assistantKind !== 'console-reader') return reply.code(400).send({ error: 'Console mode belongs to a Console Assistant conversation' })
     const requested = Array.isArray(req.body?.disabled) ? req.body.disabled.filter((item): item is string => typeof item === 'string') : []
@@ -1551,7 +1552,10 @@ export async function registerRest(
       if (req.body.assistantMode === 'console' && current.assistantKind !== 'console-reader') {
         return reply.code(400).send({ error: 'Console mode belongs to a Console Assistant conversation' })
       }
-      if (req.body.assistantMode === 'chat' || req.body.assistantMode === 'workspace' || req.body.assistantMode === 'make' || req.body.assistantMode === 'console') {
+      if (req.body.assistantMode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin') {
+        return reply.code(403).send({ error: 'Operator mode is available to admins' })
+      }
+      if (req.body.assistantMode === 'chat' || req.body.assistantMode === 'workspace' || req.body.assistantMode === 'make' || req.body.assistantMode === 'console' || req.body.assistantMode === 'operator') {
         await db.chat.setConversationAssistantMode(uid(req), req.params.id, req.body.assistantMode)
       }
       if (req.body.execTarget !== undefined || req.body.llmEngineId !== undefined || req.body.llmProvider !== undefined || req.body.llmModel !== undefined || req.body.permissionMode !== undefined || req.body.reasoningEffort !== undefined || req.body.deepThinking !== undefined) {
