@@ -69,6 +69,7 @@ export interface InternalRoutesDeps {
   makeHub?: Pick<MakeHub, 'apply'>
   /** Make встроен в ядро: его `MakeService` отдаём по RPC соседям (отдельному канбану нужны источники дизайна задачи). */
   makeService?: MakeService
+  releaseBridge?: { whoami(req: WhoamiRequest): Promise<WhoamiResponse | undefined> }
   authenticate: AuthenticateFn
   /** Для отдельного процесса админки: деплой (сокет на хосте ядра) и живое уведомление об отзыве сессии. */
   admin?: { deployTrigger?: DeployTrigger; sessionHub: Pick<SessionHub, 'emit'> }
@@ -168,6 +169,8 @@ export function registerInternalRoutes(app: FastifyInstance, deps: InternalRoute
         // Resolve the live user from the authenticated application's outer delegation.
         return deps.authenticate({ method: forwarded.method, url: forwarded.url, headers: req.headers as WhoamiRequest['headers'] })
       }
+      const releaseUser = forwarded && await deps.releaseBridge?.whoami(forwarded)
+      if (releaseUser) return releaseUser
       if (integrationBearer(forwarded?.headers?.authorization)) {
         const principal = await deps.identityCore?.projects.resolveIntegrationToken(forwarded.headers.authorization)
         return principal ? { ok: true, principal } : { ok: false, status: 401, error: 'unauthorized' }

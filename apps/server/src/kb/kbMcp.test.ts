@@ -2,6 +2,9 @@
 // телеметрия. `deliveredChars` обязан совпадать с длиной текста, который реально
 // ушёл модели: это единственное честное число в панели «Использование БЗ».
 
+import type { MakeCore } from '@voicechat/make-contracts'
+import { registerInternalRoutes } from '../routes/internal.js'
+import { ReleaseBridge } from './releaseMcp.js'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Fastify, { type FastifyInstance } from 'fastify'
 import type { KbDocument, KbSearchResult } from '@voicechat/shared'
@@ -63,9 +66,13 @@ describe('kbMcp — инструменты базы знаний', () => {
   let convId: string
   const triggerDeploy = vi.fn<() => Promise<{ status: 'accepted' | 'running'; message: string }>>()
 
-  async function makeApp(kb: KnowledgeBaseService = stubKb(), deployTrigger: { trigger: typeof triggerDeploy } | undefined = { trigger: triggerDeploy }): Promise<void> {
+  async function makeApp(kb: KnowledgeBaseService = stubKb(), deployTrigger: { trigger: typeof triggerDeploy } | undefined = { trigger: triggerDeploy }, releaseBridge?: ReleaseBridge): Promise<void> {
     app = Fastify({ logger: false })
-    registerKbMcp(app, { kb, secret: SECRET, usage: createKbUsageTracker({ db }), db, deployTrigger })
+    registerKbMcp(app, { kb, secret: SECRET, usage: createKbUsageTracker({ db }), db, deployTrigger, releaseBridge })
+    if (releaseBridge) registerInternalRoutes(app, {
+      token: 'test-internal', makeCore: {} as MakeCore, releaseBridge,
+      authenticate: async () => ({ ok: false, status: 401, error: 'unauthorized' })
+    })
     await app.ready()
   }
 
@@ -105,7 +112,7 @@ describe('kbMcp — инструменты базы знаний', () => {
     await makeApp()
     const list = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
     const body = list.json() as { result: { tools: Array<{ name: string }> } }
-    expect(body.result.tools.map((t) => t.name).sort()).toEqual(['deploy_prod', 'document', 'machines', 'projects', 'runtime_context', 'search', 'topics', 'usage', 'user_settings'])
+    expect(body.result.tools.map((t) => t.name).sort()).toEqual(['deploy_prod', 'document', 'machines', 'projects', 'release_create', 'release_deploy', 'release_status', 'runtime_context', 'search', 'topics', 'usage', 'user_settings'])
   })
 
   it('отклоняет отдельный KB-инструмент, выключенный конфигурацией разговора', async () => {
@@ -125,6 +132,76 @@ describe('kbMcp — инструменты базы знаний', () => {
     const enabled = await call('search', { query: 'WebSocket' })
     expect(enabled.isError).not.toBe(true)
     expect(enabled.text).toContain('protocol#websocket')
+  })
+
+  it('release_create binds main and the project to the turn, consumes a single grant and hides logs', async () => {
+    const { id: projectId } = await db.projects.createProject(U, { name: 'Release' })
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId, turnId: 't1' })
+    const path = '/api/projects/' + projectId + '/releases/branches'
+    const send = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(url).toBe('http://kanban' + path)
+      expect(JSON.parse(String(init?.body))).toEqual({ branch: 'release/1.2.3', baseBranch: 'main', agentId: 'pc' })
+      const req = { method: 'POST', url: path, headers: init!.headers as Record<string,string> }
+      const redeem = (service: string) => app.inject({
+        method: 'POST', url: '/internal/whoami', headers: { authorization: 'Bearer ' + service }, payload: req
+      })
+      expect((await redeem('wrong')).statusCode).toBe(401)
+      expect((await redeem('test-internal')).json()).toMatchObject({ ok: true, user: { name: U } })
+      expect((await redeem('test-internal')).json()).toMatchObject({ ok: false })
+      return Response.json({ id: 'r1', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: '', status: 'preparing', steps: ['secret'] }, { status: 202 })
+    })
+    const bridge = new ReleaseBridge(db, 'http://kanban', send)
+    await makeApp(stubKb(), undefined, bridge)
+    const result = await call('release_create', { version: '1.2.3', agentId: 'pc' })
+    expect(JSON.parse(result.text)).toMatchObject({ id: 'r1', status: 'preparing' })
+    expect(result.text).not.toContain('secret')
+    await db.identity.setUserBlocked(U, true)
+    expect((await call('release_create', { version: '1.2.3' })).isError).toBe(true)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(triggerDeploy).not.toHaveBeenCalled()
+  })
+
+  it('rejects a changed path and hides upstream diagnostics', async () => {
+    const { id: projectId } = await db.projects.createProject(U, { name: 'Release' })
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId, turnId: 't1' })
+    const bridge = new ReleaseBridge(db, 'http://kanban', async (_url, init): Promise<Response> => {
+      const headers = init!.headers as Record<string, string>
+      const url = '/api/projects/' + projectId + '/releases/deploy'
+      expect(await bridge.whoami({ method: 'POST', url, headers })).toMatchObject({ ok: false })
+      return new Response('private diagnostics', { status: 403 })
+    })
+    await makeApp(stubKb(), undefined, bridge)
+    const result = await call('release_create', { version: '1.2.3' })
+    expect(JSON.parse(result.text)).toEqual({ error: 'release_rejected', status: 403 })
+  })
+
+  it('release_deploy uses only a ready record and returns a distinct attempt ID', async () => {
+    const { id: projectId } = await db.projects.createProject(U, { name: 'Release' })
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId, turnId: 't1' })
+    const row = { id: 'r1', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: 'a'.repeat(40),
+      agentId: 'pc', status: 'ready' as const, attempt: 1, triggeredBy: U, previousReleaseId: null,
+      createdAt: 1, releasedAt: null, checkoutPath: null, steps: [], deletedAt: null, archivedAt: null }
+    vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...row, status: 'checking' }).mockResolvedValue(row)
+    const send = vi.fn(async () => Response.json({ ...row, id: 'deploy1', status: 'queued' }, { status: 202 }))
+    await makeApp(stubKb(), undefined, new ReleaseBridge(db, 'http://kanban', send))
+    for (const releaseId of ['foreign', 'r1']) expect((await call('release_deploy', { releaseId })).isError).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    expect(JSON.parse((await call('release_status', { releaseId: 'r1' })).text).status).toBe('ready')
+    expect(JSON.parse((await call('release_deploy', { releaseId: 'r1' })).text).id).toBe('deploy1')
+    expect(send).toHaveBeenCalledWith('http://kanban/api/projects/' + projectId + '/releases/deploy',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ branch: row.branch, agentId: 'pc' }) }))
+    expect(triggerDeploy).not.toHaveBeenCalled()
+  })
+
+  it('fails closed outside the project, without ownership and on invalid versions', async () => {
+    const send = vi.fn()
+    await makeApp(stubKb(), undefined, new ReleaseBridge(db, 'http://kanban', send))
+    expect((await call('release_create', { version: '1.2.3' })).isError).toBe(true)
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId: 'other', turnId: 't1' })
+    expect((await call('release_create', { version: '1.2.3' })).isError).toBe(true)
+    expect((await call('release_create', { version: '../main' })).isError).toBe(true)
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('deploy_prod запускает host-side DeployTrigger для актуального admin и возвращает accepted', async () => {
