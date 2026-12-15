@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 91c84086
+checked: 13abfcc1
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -205,6 +205,14 @@ JSON, журналы и вывод запросов проходят фильт�
 tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.io/sislex/storage:<sha>-amd64`).
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
+
+Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
+(`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)
+в app config `operator-notes-v1:<projectId>`; инструкция оператора велит читать их в начале работы.
+`component_tokens` (`read`, `days` ≤ 60) запускает `prod-ops.sh tokens`: пробный прогон
+`component-rotation.sh --dry-run` (пары `would_renew`/`FAIL`) и итог последнего запуска таймера.
+Выдача прав токенам и уведомления владельцу вне беседы в этап не вошли: права выдаются только по
+слову владельца, отдельного канала уведомлений в Core нет.
 
 ### Обновление текущей ветки
 

@@ -207,6 +207,21 @@ describe('operator mode tools', () => {
     expect(exec.mock.calls[1]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
   })
 
+  it('keeps operator notes per project and lists expiring component tokens', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"days": "14", "expiring": "would_renew core->image-studio"}' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => true } })
+    const saved = await call('operator_note_save', { text: 'Релиз dev на прод без подтверждения', kind: 'permission' })
+    await call('operator_note_save', { text: 'Ключ ghp_abcdefghijklmnopqrstuvwxyz0123 не хранить' })
+    const notes = (await call('operator_notes')).json.notes as Array<{ id: string; text: string; kind: string }>
+    expect(notes).toHaveLength(2)
+    expect(notes[1]).toMatchObject({ kind: 'permission' })
+    expect(notes[0]!.text).not.toContain('ghp_')
+    expect((await call('operator_note_delete', { id: String(saved.json.saved) })).json).toMatchObject({ count: 1 })
+    expect((await call('operator_note_delete', { id: 'missing' })).json).toMatchObject({ error: 'note_not_found' })
+    expect((await call('component_tokens')).json).toMatchObject({ expiring: 'would_renew core->image-studio' })
+    expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh tokens 14', 240_000, expect.anything())
+  })
+
   it('reports an unconfigured production agent', async () => {
     await makeApp({ machines: { exec: vi.fn(), canUse: async () => true } })
     expect((await call('prod_containers')).json).toMatchObject({ error: 'prod_agent_unconfigured' })
