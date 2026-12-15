@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-15
-checked: a525cfc10
+checked: c72727b4
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -168,6 +168,17 @@ Core от `release/<версия прода>`, приложения от зак�
 `confirmation_required` с одноразовым кодом на 10 минут, привязанным к пользователю, беседе,
 инструменту и аргументам. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
+
+Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
+по умолчанию машина последнего выпуска проекта) через агента запускает на машине сборки
+`~/.sislexa/bin/sislexa-release-train-launcher start <apps>` — копию
+`scripts/operator/release-train-launcher.sh`. Лаунчер берёт токены на машине
+(`~/.sislexa/config/core/api.token`, `GH_TOKEN`) и настройки из `~/.sislexa/config/release-train.env`,
+обновляет `CORE_CHECKOUT` до `origin/dev`, запускает `release-train.mjs run --from-dev --no-tests` в
+фоне и отвечает JSON с `id`; второй поезд при живом первом отклоняется (`train_running`).
+`release_train_status` читает `status <id>`: `running`, `exit` и 40 последних строк журнала без
+токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
+(`canUseAgent` в проекте).
 
 ### Обновление текущей ветки
 

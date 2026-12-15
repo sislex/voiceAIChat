@@ -67,9 +67,19 @@ export interface OperatorDeps {
     readFile(userId: string, spaceId: string, path: string): Promise<{ bytes: Uint8Array }>
     deleteSpace(userId: string, spaceId: string): Promise<unknown>
   }
+  /** Build machines: the release train runs there through the installed launcher. */
+  machines?: {
+    exec(agentId: string, command: string, timeoutMs: number, meta: { source: 'system'; userId: string; conversationId: string | null }): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>
+    canUse(userId: string, agentId: string, projectId: string): Promise<boolean>
+  }
   fetch?: typeof fetch
   now?: () => number
 }
+
+/** The launcher installed on a build machine (`scripts/operator/release-train-launcher.sh`). */
+export const RELEASE_TRAIN_LAUNCHER = '"$HOME/.sislexa/bin/sislexa-release-train-launcher"'
+const TRAIN_APP = /^[a-z][a-z0-9-]{1,30}$/
+const TRAIN_ID = /^\d{8}-\d{6}-\d{1,5}$/
 
 /** Operator tools are offered only in an operator conversation of an active admin who owns the project. */
 export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null } | null> {
@@ -205,6 +215,44 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ ok, checks }, !ok)
   }))
 
+  // Release train: from origin/dev on a build machine, never deploys; the deploy stays release_deploy.
+  const buildMachine = async (requested: unknown): Promise<string | Reply> => {
+    if (!deps.machines) return reply({ error: 'machines_unavailable' }, true)
+    const agentId = typeof requested === 'string' && requested ? requested
+      : (await deps.db.releases.listProjectReleases(actor.userId, actor.projectId, 5)).find(release => release.agentId)?.agentId
+    if (!agentId || !/^[\w-]{1,128}$/.test(agentId)) return reply({ error: 'build_machine_required', hint: 'Передай agentId машины сборки (release_preflight, machines).' }, true)
+    if (!await deps.machines.canUse(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_forbidden' }, true)
+    return agentId
+  }
+  const launcher = async (agentId: string, args: string[]) => {
+    const result = await deps.machines!.exec(agentId, [RELEASE_TRAIN_LAUNCHER, ...args].join(' '), 60_000,
+      { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+    let body: Record<string, unknown>
+    try { body = JSON.parse(result.output.trim().split('\n').pop() ?? '{}') as Record<string, unknown> }
+    catch { body = { error: result.timedOut ? 'launcher_timeout' : 'launcher_unavailable', exitCode: result.exitCode, output: result.output.slice(-500) } }
+    return reply({ agentId, ...body }, Boolean(body.error))
+  }
+
+  server.registerTool('release_train_start', {
+    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для выбранных приложений (core, make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. Требует подтверждения. Вернёт trainId для release_train_status.',
+    inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, guarded('release_train_start', args => `Запустить поезд выпуска из dev: ${(args.applications as string[] | undefined)?.join(', ')}${args.agentId ? ' на машине ' + String(args.agentId) : ''}`, async (args) => {
+    const apps = [...new Set(args.applications as string[])]
+    if (!apps.every(app => TRAIN_APP.test(app))) return reply({ error: 'invalid_applications' }, true)
+    const agentId = await buildMachine(args.agentId)
+    if (typeof agentId !== 'string') return agentId
+    return launcher(agentId, ['start', apps.join(',')])
+  }))
+
+  server.registerTool('release_train_status', {
+    description: 'Оператор: ход поезда выпуска по trainId — идёт ли, код завершения и последние строки журнала без секретов. После завершения смотри release_list: готовую ветку выкладывает release_deploy.',
+    inputSchema: { trainId: z.string().regex(TRAIN_ID), agentId: z.string().max(128).optional() }
+  }, guarded('release_train_status', () => 'train status', async (args) => {
+    const agentId = await buildMachine(args.agentId)
+    if (typeof agentId !== 'string') return agentId
+    return launcher(agentId, ['status', String(args.trainId)])
+  }))
+
   server.registerTool('operator_journal', {
     description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
@@ -221,6 +269,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, дождись явного «да» в этой беседе и повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
+  'Выпуск из dev: repo_changes → release_train_start (приложения с невыпущенными изменениями и core; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',
   'Никогда не выводи токены, ключи, пароли и строки подключения, даже если они попались в выводе инструмента.',
   'Пиши коротко и по-русски: что сделано, что дальше, что требует решения владельца.'

@@ -1424,7 +1424,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         if (!token) throw error
         return { token }
       }) },
-      ...(fileStorage ? { storage: fileStorage as unknown as NonNullable<OperatorDeps['storage']> } : {})
+      ...(fileStorage ? { storage: fileStorage as unknown as NonNullable<OperatorDeps['storage']> } : {}),
+      machines: {
+        exec: (agentId, command, timeoutMs, meta) => agentRegistry.exec(agentId, command, timeoutMs, undefined, meta),
+        canUse: (userId, agentId, projectId) => db.machines.canUseAgent(userId, agentId, projectId)
+      }
     }
   })
   registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage })
