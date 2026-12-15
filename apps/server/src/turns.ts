@@ -3,6 +3,7 @@ import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
 import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
+import { renameChatSpaces } from './fileStorage/chatSpace.js'
 import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
 import { coldStartPrompt } from './prompt/coldStart.js'
@@ -1590,7 +1591,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             if (requestTitle && parsedTitle?.title) {
               try {
                 const conversation = await deps.db.chat.setInitialChatTitle(userId, conversationId, initialTitle, parsedTitle.title)
-                if (conversation) broadcast(await clientEvent(deps.db, userId, { t: 'chat.conversation', conversation }), userId)
+                if (conversation) {
+                  broadcast(await clientEvent(deps.db, userId, { t: 'chat.conversation', conversation }), userId)
+                  if (deps.chatFileStorage) await renameChatSpaces(deps.chatFileStorage, userId, conversationId, conversation.title)
+                    .catch(() => console.warn('[chat] Could not update file label', conversationId))
+                }
               } catch {
                 console.warn('[chat] Could not save initial title', conversationId)
               }

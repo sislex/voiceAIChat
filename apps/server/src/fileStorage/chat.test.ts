@@ -111,7 +111,7 @@ it('round trips both chat backends and preserves storage history through a Core 
   let db = new VoiceChatDb(join(dir, 'core.sqlite'))
   let app = await buildServer({config, db, storageNodes:nodes, sessionSecret:'storage-test'})
   const headers = {authorization:'Bearer ' + signToken({name:'admin', role:'admin'}, 'storage-test')}
-  const call = (method: 'GET'|'POST'|'PUT', url: string, payload?: object) => app.inject({method, url, headers, payload})
+  const call = (method: 'GET'|'POST'|'PUT'|'PATCH', url: string, payload?: object) => app.inject({method, url, headers, payload})
   try {
     expect((await app.inject('/api/storage/usage')).statusCode).toBe(401)
     const c = (await call('POST', '/api/conversations', {title:'Files'})).json()
@@ -129,10 +129,10 @@ it('round trips both chat backends and preserves storage history through a Core 
     const response = responses[0]
     expect(response.statusCode, response.body).toBe(200)
     const stored = response.json()
-    expect(stored.storage).toMatchObject({spaceId: expect.any(String), path: 'Files/note.txt'})
+    expect(stored.storage).toMatchObject({spaceId: 'conversation:' + c.id, path: expect.stringMatching(/^note(?: \(\d+\))?\.txt$/)})
     const panel = await call('GET', '/api/conversations/' + c.id + '/storage')
     expect(panel.statusCode, panel.body).toBe(200)
-    expect(panel.json()).toMatchObject({ backend: 'storage', prefix: 'Files/' })
+    expect(panel.json()).toMatchObject({ backend: 'storage', prefix: 'chat-' + c.id + '/' })
     expect(panel.json().entries).toHaveLength(3)
     const fileUrl = '/api/storage/spaces/' + stored.storage.spaceId + '/file?path=' + encodeURIComponent(stored.storage.path)
     expect((await call('GET', fileUrl)).body).toBe('hello')
@@ -140,6 +140,11 @@ it('round trips both chat backends and preserves storage history through a Core 
       role:'user', text:'Attached', time:'12:00', attachments:[{...stored, uploadId:stored.id}],
     })
     expect(message.statusCode, message.body).toBe(200)
+    for (const title of ['First rename', 'Files']) {
+      const renamed = await call('PATCH', '/api/conversations/' + c.id, { title })
+      expect(renamed.statusCode).toBeLessThan(300)
+      expect((await call('GET', fileUrl)).body).toBe('hello')
+    }
     // Seed a pre-layout space as it existed before this Core version.
     const legacy = 'legacy-chat-space'
     blobs.set('legacy-blob', Buffer.from('old message file'))
@@ -156,7 +161,7 @@ it('round trips both chat backends and preserves storage history through a Core 
     expect(oldLink.statusCode, oldLink.body).toBe(200)
     expect(oldLink.body).toBe('old message file')
     const migratedPanel = (await call('GET', '/api/conversations/' + c.id + '/storage')).json()
-    expect(migratedPanel.entries.map((entry: {path:string}) => entry.path)).toContain('Files/note (4).txt')
+    expect(migratedPanel.entries.map((entry: {path:string}) => entry.path)).toContain('chat-' + c.id + '/note (4).txt')
     const messages = await db.chat.listMessages('admin', c.id)
     expect(messages.some(m => m.attachments?.some(a => a.storage?.spaceId === stored.storage.spaceId))).toBe(true)
     const spaces = (await call('GET', '/api/storage/spaces')).json()
