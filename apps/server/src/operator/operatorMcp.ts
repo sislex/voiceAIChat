@@ -11,6 +11,9 @@ const reply = (data: unknown, isError = false): Reply => ({ content: [{ type: 't
 
 /** Values that look like credentials never reach the journal or a tool answer. */
 const SECRET = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9-]{20,}|Bearer\s+[A-Za-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g
+/** A standing owner decision, permission or fact the operator keeps for one project. */
+export interface OperatorNote { id: string; kind: 'decision' | 'permission' | 'fact'; text: string; userId: string; updatedAt: number }
+
 export function redact<T>(value: T): T {
   return JSON.parse(JSON.stringify(value ?? null).replace(SECRET, '<hidden>')) as T
 }
@@ -376,6 +379,44 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, guarded('prod_service_switch', args => `Переключить сервис прода ${String(args.service)} на образ ${String(args.image)}`,
     async (args) => prodOps(['switch', String(args.service), String(args.image)], 300_000)))
 
+  server.registerTool('component_tokens', {
+    description: 'Оператор: токены компонентов прода, истекающие в ближайшие days дней (пробный прогон ночного продления), и итог последнего ночного продления. FAIL или истекающие при упавшем продлении — дефект.',
+    inputSchema: { days: z.number().int().min(1).max(60).optional() }
+  }, guarded('component_tokens', () => 'component tokens', async (args) => prodOps(['tokens', String(args.days ?? 14)], 240_000)))
+
+  // Operator notes: standing owner decisions and facts for this project, kept as project data.
+  const NOTES_LIMIT = 100
+  const notesKey = `operator-notes-v1:${actor.projectId}`
+  const readNotes = async (): Promise<OperatorNote[]> => {
+    try { const value = JSON.parse(await deps.db.settings.getAppConfig(notesKey) ?? '[]'); return Array.isArray(value) ? value as OperatorNote[] : [] }
+    catch { return [] }
+  }
+  server.registerTool('operator_notes', {
+    description: 'Оператор: заметки проекта — постоянные решения и разрешения владельца, договорённости, грабли. Читай в начале работы и следуй им.',
+    inputSchema: {}
+  }, guarded('operator_notes', () => 'notes', async () => reply({ notes: await readNotes() })))
+  server.registerTool('operator_note_save', {
+    description: 'Оператор: сохранить заметку проекта (решение владельца, постоянное разрешение, факт). id — заменить существующую. Только то, что сказал владелец или подтверждено; без секретов.',
+    inputSchema: { text: z.string().min(3).max(1000), kind: z.enum(['decision', 'permission', 'fact']).optional(), id: z.string().max(64).optional() }
+  }, guarded('operator_note_save', () => 'note save', async (args) => {
+    const notes = await readNotes()
+    const note: OperatorNote = { id: typeof args.id === 'string' && args.id ? args.id : randomUUID(), kind: (args.kind as OperatorNote['kind']) ?? 'fact',
+      text: redact(String(args.text)), userId: actor.userId, updatedAt: (deps.now ?? Date.now)() }
+    const next = [note, ...notes.filter(item => item.id !== note.id)].slice(0, NOTES_LIMIT)
+    await deps.db.settings.setAppConfig(notesKey, JSON.stringify(next))
+    return reply({ saved: note.id, count: next.length })
+  }))
+  server.registerTool('operator_note_delete', {
+    description: 'Оператор: удалить заметку проекта по id (устарела или отменена владельцем).',
+    inputSchema: { id: z.string().max(64) }
+  }, guarded('operator_note_delete', () => 'note delete', async (args) => {
+    const notes = await readNotes()
+    const next = notes.filter(item => item.id !== args.id)
+    if (next.length === notes.length) return reply({ error: 'note_not_found' }, true)
+    await deps.db.settings.setAppConfig(notesKey, JSON.stringify(next))
+    return reply({ deleted: args.id, count: next.length })
+  }))
+
   server.registerTool('operator_journal', {
     description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
@@ -394,6 +435,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, дождись явного «да» в этой беседе и повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Выпуск из dev: repo_changes → release_train_start (приложения с невыпущенными изменениями и core; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
+  'В начале работы прочитай operator_notes: там решения и постоянные разрешения владельца. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
   'Пакеты и образы: package_release (Core UI) и image_build_push (storage) идут на машине сборки и отслеживаются release_train_status; затем поезд Core или prod_service_switch.',
   'Обслуживание прода: prod_containers, prod_logs, prod_db_query — чтение; prod_service_switch — только с подтверждением. ssh и произвольные команды на хосте прода не используй.',
   'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',

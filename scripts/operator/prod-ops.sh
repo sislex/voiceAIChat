@@ -7,6 +7,7 @@
 #   prod-ops.sh logs <service> <lines>     # last lines (≤ 300) of one service, without secrets
 #   prod-ops.sh query <name>               # one of the fixed read-only queries below
 #   prod-ops.sh switch <service> <image>   # pin a service image in the newest release override and recreate it
+#   prod-ops.sh tokens <days>              # component tokens expiring within <days> (dry run) and the last nightly renewal
 set -u
 PROJECT=${VC_COMPOSE_PROJECT:-voiceaichat}
 OVERRIDES=/etc/voicechat/release-overrides
@@ -79,5 +80,12 @@ PY
     sleep 5
     json service "$service" previous "$previous" image "$(docker inspect "$c" --format '{{.Config.Image}}' 2>/dev/null)" \
       status "$(docker inspect "$c" --format '{{.State.Status}}' 2>/dev/null)" backup "$backup" compose "$out" ;;
+  tokens)
+    days=${2:-14}
+    [[ $days =~ ^[0-9]{1,2}$ ]] || { json error invalid_arguments; exit 2; }
+    out=$(bash /usr/local/lib/voicechat/component-rotation.sh --dry-run --days "$days" 2>&1 | grep -E '^(would_renew|FAIL|skip)' | redact | head -40)
+    last=$(systemctl show voicechat-component-rotation.service -p Result -p ExecMainExitTimestamp --no-pager 2>/dev/null | tr '\n' ' ')
+    next=$(systemctl show voicechat-component-rotation.timer -p NextElapseUSecRealtime --no-pager 2>/dev/null)
+    json days "$days" expiring "${out:-none}" lastRun "$last" nextRun "$next" ;;
   *) json error usage; exit 2 ;;
 esac

@@ -43,11 +43,11 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 5a4f0c04 feat(operator): pull request tools (stage 3) … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-13 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 5a4f0c04 feat(operator): pull request tools (stage 3) … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-15 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-15 | ⚠ 7 коммит(ов) в areas после проверенного SHA: afd86cca feat(operator): Core UI release and image builds on the build machine (stage 5) … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 7 коммит(ов) в areas после проверенного SHA: afd86cca feat(operator): Core UI release and image builds on the build machine (stage 5) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 14 коммит(ов) в areas после проверенного SHA: afd86cca feat(operator): Core UI release and image builds on the build machine (stage 5) … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1772. Последние:
+Всего записей: 1773. Последние:
 
 - [2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md](log/2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md) — release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509
 - [2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md](log/2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md) — release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6
@@ -73,10 +73,10 @@
 - [2026-12-16-alexeys-macbook-air-2-operator-prod-ops.md](log/2026-12-16-alexeys-macbook-air-2-operator-prod-ops.md) — operator-prod-ops
 - [2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md](log/2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md) — operator-pr-tools
 - [2026-12-16-alexeys-macbook-air-2-operator-packages.md](log/2026-12-16-alexeys-macbook-air-2-operator-packages.md) — operator-packages
+- [2026-12-16-alexeys-macbook-air-2-operator-memory.md](log/2026-12-16-alexeys-macbook-air-2-operator-memory.md) — operator-memory
 - [2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md](log/2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md) — release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd
 - [2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md](log/2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md) — release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008
 - [2026-12-15-alexeys-macbook-air-2-release-train-7a1ca79c-4333-4e98-9392-923141d675d2.md](log/2026-12-15-alexeys-macbook-air-2-release-train-7a1ca79c-4333-4e98-9392-923141d675d2.md) — release-train-7a1ca79c-4333-4e98-9392-923141d675d2
-- [2026-12-15-alexeys-macbook-air-2-release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18.md](log/2026-12-15-alexeys-macbook-air-2-release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18.md) — release-train-5fc3a4d9-8f8c-4bf8-a663-cb2e8cdefc18
 
 ## Исторические планы
 
