@@ -59,7 +59,8 @@ export interface OperatorDeps {
   /** Owner repositories by application id, from Core pins. */
   repositories?: () => Record<string, { repository: string; commit?: string }>
   releaseBridge?: ReleaseBridge
-  github?: { installationToken(repository?: string): Promise<{ token: string }> }
+  /** Read access to one `owner/name` repository for comparing branches. */
+  github?: { readToken(repository: string): Promise<{ token: string }> }
   storage?: {
     createSpace(userId: string, request: { kind: 'personal'; title: string }): Promise<unknown>
     writeFile(userId: string, spaceId: string, path: string, bytes: Uint8Array, options?: { mimeType?: string }): Promise<unknown>
@@ -160,7 +161,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const wanted = Array.isArray(args.applications) && args.applications.length ? new Set(args.applications as string[]) : null
     const results = await Promise.all(targets.filter(target => !wanted || wanted.has(target.id)).map(async target => {
       try {
-        const { token } = await deps.github!.installationToken(target.repository)
+        const { token } = await deps.github!.readToken(target.repository)
         const response = await fetchImpl(`https://api.github.com/repos/${target.repository}/compare/${encodeURIComponent(target.base)}...dev`, {
           headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json', 'user-agent': 'sislexa-operator' }, signal: AbortSignal.timeout(15_000)
         })

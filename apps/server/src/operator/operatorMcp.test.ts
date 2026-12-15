@@ -114,7 +114,7 @@ describe('operator mode tools', () => {
     const fetchStub = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify(String(url).includes('voiceAIChat')
       ? { ahead_by: 3, commits: [{ sha: 'a'.repeat(40), commit: { message: 'feat: one\n\nbody' } }, { sha: 'b'.repeat(40), commit: { message: 'Merge pull request #1' } }, { sha: 'c'.repeat(40), commit: { message: 'docs(kb): update' } }] }
       : { ahead_by: 0, commits: [] })))
-    await makeApp({ github: { installationToken: async () => ({ token: 'ghs_test' }) }, fetch: fetchStub as unknown as typeof fetch,
+    await makeApp({ github: { readToken: async () => ({ token: 'ghs_test' }) }, fetch: fetchStub as unknown as typeof fetch,
       repositories: () => ({ make: { repository: 'sislex/make', commit: 'f'.repeat(40) } }) })
     const { json } = await call('repo_changes')
     const rows = json as unknown as Array<{ id: string; aheadBy: number; commits: Array<{ subject: string }> }>
