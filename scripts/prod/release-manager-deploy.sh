@@ -64,7 +64,9 @@ done < <(python3 -c 'import json,sys; [print(f"{k}\t{v}") for k,v in json.load(o
 python3 scripts/prod/local_image_pins.py --switches "$switches" < "$config" > "$override"
 chmod 0600 "$override"
 export COMPOSE_FILE="$COMPOSE_FILE:$override"
-python3 scripts/prod/compose_env.py run --deployment -- config --format json | python3 -c '
+python3 scripts/prod/compose_env.py run --deployment -- config --format json > "$config"
+python3 scripts/prod/local_image_pins.py --check-storage < "$config"
+python3 < "$config" -c '
 import json,sys
 s=json.load(sys.stdin)["services"]
 assert "build" in s["voicechat"], "Core must build from the selected checkout"

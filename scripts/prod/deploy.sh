@@ -495,6 +495,9 @@ fi
 if [[ -n $operation_id ]]; then
   operation_record phase "$previous" >/dev/null
 fi
+if [[ ${VC_RELEASE_VERSION_SOURCE:-} == release-manager ]]; then
+  app_compose config --format json | python3 "$REPO/scripts/prod/local_image_pins.py" --check-storage
+fi
 log 'docker compose up -d --build'
 if app_compose up -d --build; then
   [[ -z $operation_id ]] || operation_record composed >/dev/null
