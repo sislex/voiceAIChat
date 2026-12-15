@@ -192,6 +192,21 @@ describe('operator mode tools', () => {
     expect(bad.isError).toBe(true)
   })
 
+  it('releases Core UI and builds images on the build machine after confirmation', async () => {
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false, output: `{"id": "20261216-010000-1", "kind": "${command.split(' ')[1]}"}` }))
+    await makeApp({ machines: { exec, canUse: async () => true } })
+    const asked = await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2' })
+    expect(asked.json).toMatchObject({ confirmation_required: true })
+    expect(exec).not.toHaveBeenCalled()
+    expect((await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2', confirmationCode: String(asked.json.confirmationCode) })).json).toMatchObject({ kind: 'core-ui' })
+    expect(exec.mock.calls[0]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" core-ui ${Buffer.from('Режим «Оператор»').toString('base64')}`)
+    const sha = 'f'.repeat(40)
+    // The build machine of the previous job is the default.
+    const image = await call('image_build_push', { image: 'storage', commit: sha })
+    expect((await call('image_build_push', { image: 'storage', commit: sha, confirmationCode: String(image.json.confirmationCode) })).json).toMatchObject({ agentId: 'm2', kind: 'image' })
+    expect(exec.mock.calls[1]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
+  })
+
   it('reports an unconfigured production agent', async () => {
     await makeApp({ machines: { exec: vi.fn(), canUse: async () => true } })
     expect((await call('prod_containers')).json).toMatchObject({ error: 'prod_agent_unconfigured' })

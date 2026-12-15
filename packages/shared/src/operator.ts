@@ -18,6 +18,8 @@ export const OPERATOR_TOOL_POLICY = {
   prod_logs: 'read',
   prod_db_query: 'read',
   prod_service_switch: 'confirm',
+  package_release: 'confirm',
+  image_build_push: 'confirm',
   pr_create: 'act',
   pr_merge: 'act',
   /** pr_merge into a base other than dev. */
