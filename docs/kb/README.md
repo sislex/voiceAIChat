@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1764. Последние:
+Всего записей: 1765. Последние:
 
 - [2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md](log/2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md) — release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd
 - [2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md](log/2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md) — release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008
@@ -75,8 +75,8 @@
 - [2026-12-15-alexeys-macbook-air-2-operator-repo-changes-token.md](log/2026-12-15-alexeys-macbook-air-2-operator-repo-changes-token.md) — operator-repo-changes-token
 - [2026-12-15-alexeys-macbook-air-2-operator-release-train.md](log/2026-12-15-alexeys-macbook-air-2-operator-release-train.md) — operator-release-train
 - [2026-12-15-alexeys-macbook-air-2-operator-mode-stage-0-1.md](log/2026-12-15-alexeys-macbook-air-2-operator-mode-stage-0-1.md) — operator-mode-stage-0-1
+- [2026-12-15-alexeys-macbook-air-2-operator-build-machine.md](log/2026-12-15-alexeys-macbook-air-2-operator-build-machine.md) — operator-build-machine
 - [2026-12-15-alexeys-macbook-air-2-application-versions-live.md](log/2026-12-15-alexeys-macbook-air-2-application-versions-live.md) — application-versions-live
-- [2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md](log/2026-12-14-alexeys-macbook-air-2-release-train-ebecabfd-1c41-481e-af54-b7d553371334.md) — release-train-ebecabfd-1c41-481e-af54-b7d553371334
 
 ## Исторические планы
 
