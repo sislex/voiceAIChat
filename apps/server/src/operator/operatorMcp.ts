@@ -219,8 +219,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   const buildMachine = async (requested: unknown): Promise<string | Reply> => {
     if (!deps.machines) return reply({ error: 'machines_unavailable' }, true)
     const agentId = typeof requested === 'string' && requested ? requested
-      : (await deps.db.releases.listProjectReleases(actor.userId, actor.projectId, 5)).find(release => release.agentId)?.agentId
-    if (!agentId || !/^[\w-]{1,128}$/.test(agentId)) return reply({ error: 'build_machine_required', hint: 'Передай agentId машины сборки (release_preflight, machines).' }, true)
+      // Release records carry the deploy target, so the default is the machine of the last started train.
+      : (await deps.db.settings.listOperatorJournal(actor.projectId, 200))
+        .filter(entry => entry.tool === 'release_train_start' && entry.outcome === 'ok')
+        .map(entry => typeof entry.args.agentId === 'string' ? entry.args.agentId : (() => { try { return (JSON.parse(entry.result) as { agentId?: unknown }).agentId } catch { return undefined } })())
+        .find((id): id is string => typeof id === 'string')
+    if (!agentId || !/^[\w-]{1,128}$/.test(agentId)) return reply({ error: 'build_machine_required', hint: 'Поезда в этом проекте ещё не было: передай agentId машины сборки (машина с установленным sislexa-release-train-launcher).' }, true)
     if (!await deps.machines.canUse(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_forbidden' }, true)
     return agentId
   }
@@ -234,7 +238,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }
 
   server.registerTool('release_train_start', {
-    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для выбранных приложений (core, make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. Требует подтверждения. Вернёт trainId для release_train_status.',
+    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для выбранных приложений (core, make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
     inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, guarded('release_train_start', args => `Запустить поезд выпуска из dev: ${(args.applications as string[] | undefined)?.join(', ')}${args.agentId ? ' на машине ' + String(args.agentId) : ''}`, async (args) => {
     const apps = [...new Set(args.applications as string[])]

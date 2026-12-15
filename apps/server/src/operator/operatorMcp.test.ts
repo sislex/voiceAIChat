@@ -138,6 +138,8 @@ describe('operator mode tools', () => {
     expect(exec).toHaveBeenCalledWith('m2', '"$HOME/.sislexa/bin/sislexa-release-train-launcher" start core,make', 60_000, expect.objectContaining({ source: 'system', userId: U }))
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'm2' })).json).toMatchObject({ exit: '0', running: 'false' })
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'foreign' })).json).toMatchObject({ error: 'machine_forbidden' })
+    // Without agentId the machine of the last started train is used.
+    expect((await call('release_train_status', { trainId: '20261215-221500-42' })).json).toMatchObject({ agentId: 'm2', exit: '0' })
   })
 
   it('hides credentials and sends operator instructions only in operator mode', () => {

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-15
-checked: c72727b4
+checked: 0019db52
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -170,7 +170,7 @@ Core от `release/<версия прода>`, приложения от зак�
 секретов. План этапов — `docs/plans/operator-mode.md`.
 
 Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
-по умолчанию машина последнего выпуска проекта) через агента запускает на машине сборки
+по умолчанию машина последнего успешного `release_train_start` проекта из `operator_journal`; `agentId` записей выпуска — цель выкладки, не машина сборки) через агента запускает на машине сборки
 `~/.sislexa/bin/sislexa-release-train-launcher start <apps>` — копию
 `scripts/operator/release-train-launcher.sh`. Лаунчер берёт токены на машине
 (`~/.sislexa/config/core/api.token`, `GH_TOKEN`) и настройки из `~/.sislexa/config/release-train.env`,
