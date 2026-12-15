@@ -166,10 +166,19 @@ export class GithubService {
     return value
   }
   /** Read-only installation token for one repository (`owner/name`), for comparing branches. */
-  async readToken(repository: string): Promise<{ token: string }> {
+  readToken(repository: string): Promise<{ token: string }> {
+    return this.scopedToken(repository, 'read', { contents: 'read', metadata: 'read' })
+  }
+
+  /** Token for pull requests in one repository (`owner/name`): create, read and merge. */
+  pullRequestToken(repository: string): Promise<{ token: string }> {
+    return this.scopedToken(repository, 'pull-requests', { contents: 'write', pull_requests: 'write', metadata: 'read' })
+  }
+
+  private async scopedToken(repository: string, scope: string, permissions: Record<string, string>): Promise<{ token: string }> {
     this.appConfigured()
     const name = repository.split('/').pop()!
-    const cacheKey = JSON.stringify([this.env.VC_GITHUB_APP_INSTALLATION_ID, 'read', name])
+    const cacheKey = JSON.stringify([this.env.VC_GITHUB_APP_INSTALLATION_ID, scope, name])
     const cached = this.installationTokens.get(cacheKey)
     if (cached && Date.parse(cached.expiresAt) - 300_000 > this.now()) return cached
     let jwt: string
@@ -181,7 +190,7 @@ export class GithubService {
       jwt = unsigned + '.' + createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')
     } catch { throw new GithubError('github_app_unavailable', 503) }
     const { data } = await this.request(jwt, '/app/installations/' + encodeURIComponent(this.env.VC_GITHUB_APP_INSTALLATION_ID!) + '/access_tokens', 'POST',
-      { permissions: { contents: 'read', metadata: 'read' }, repositories: [name] })
+      { permissions, repositories: [name] })
     if (typeof data?.token !== 'string' || !Number.isFinite(Date.parse(data.expires_at))) throw new GithubError('github_app_unavailable', 503)
     const value = { token: data.token, expiresAt: new Date(Math.min(Date.parse(data.expires_at), this.now() + 3_600_000)).toISOString() }
     this.installationTokens.set(cacheKey, value)

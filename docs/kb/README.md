@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-12 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-13 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-15 | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-16 | ✓ |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-12 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-13 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-12 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 02fc28e7 feat(operator): release train from dev on a build machine … |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1767. Последние:
+Всего записей: 1768. Последние:
 
 - [2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md](log/2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md) — release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6
+- [2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md](log/2026-12-16-alexeys-macbook-air-2-operator-pr-tools.md) — operator-pr-tools
 - [2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md](log/2026-12-15-alexeys-macbook-air-2-release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd.md) — release-train-c4691bcd-a632-4cdc-918e-220a28cd42dd
 - [2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md](log/2026-12-15-alexeys-macbook-air-2-release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008.md) — release-train-a5ea1b7a-1aca-46e5-8425-7b2fa91a7008
 - [2026-12-15-alexeys-macbook-air-2-release-train-7a1ca79c-4333-4e98-9392-923141d675d2.md](log/2026-12-15-alexeys-macbook-air-2-release-train-7a1ca79c-4333-4e98-9392-923141d675d2.md) — release-train-7a1ca79c-4333-4e98-9392-923141d675d2
@@ -76,7 +77,6 @@
 - [2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md](log/2026-12-15-alexeys-macbook-air-2-pin-storage-0-1-3.md) — pin-storage-0.1.3
 - [2026-12-15-alexeys-macbook-air-2-operator-repo-changes-token.md](log/2026-12-15-alexeys-macbook-air-2-operator-repo-changes-token.md) — operator-repo-changes-token
 - [2026-12-15-alexeys-macbook-air-2-operator-release-train.md](log/2026-12-15-alexeys-macbook-air-2-operator-release-train.md) — operator-release-train
-- [2026-12-15-alexeys-macbook-air-2-operator-mode-stage-0-1.md](log/2026-12-15-alexeys-macbook-air-2-operator-mode-stage-0-1.md) — operator-mode-stage-0-1
 
 ## Исторические планы
 

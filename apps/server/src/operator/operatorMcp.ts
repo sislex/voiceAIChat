@@ -60,7 +60,7 @@ export interface OperatorDeps {
   repositories?: () => Record<string, { repository: string; commit?: string }>
   releaseBridge?: ReleaseBridge
   /** Read access to one `owner/name` repository for comparing branches. */
-  github?: { readToken(repository: string): Promise<{ token: string }> }
+  github?: { readToken(repository: string): Promise<{ token: string }>; pullRequestToken?(repository: string): Promise<{ token: string }> }
   storage?: {
     createSpace(userId: string, request: { kind: 'personal'; title: string }): Promise<unknown>
     writeFile(userId: string, spaceId: string, path: string, bytes: Uint8Array, options?: { mimeType?: string }): Promise<unknown>
@@ -257,6 +257,66 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return launcher(agentId, ['status', String(args.trainId)])
   }))
 
+  // Pull requests in the sislex repositories. Merging into dev is routine; any other base needs confirmation.
+  const PR_REPOSITORY = /^sislex\/[A-Za-z0-9._-]{1,100}$/
+  const BRANCH = /^[A-Za-z0-9._\/-]{1,200}$/
+  const github = async (repository: string, path: string, method = 'GET', body?: unknown) => {
+    if (!deps.github?.pullRequestToken) throw new Error('github_unavailable')
+    const { token } = await deps.github.pullRequestToken(repository)
+    const response = await fetchImpl(`https://api.github.com/repos/${repository}${path}`, {
+      method, headers: { authorization: 'Bearer ' + token, accept: 'application/vnd.github+json', 'user-agent': 'sislexa-operator', ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20_000)
+    })
+    const data = await response.json().catch(() => ({})) as Record<string, any>
+    return { ok: response.ok, status: response.status, data }
+  }
+  const prView = (pr: Record<string, any>) => ({
+    number: pr.number, title: pr.title, url: pr.html_url, state: pr.merged ? 'merged' : pr.state, draft: Boolean(pr.draft),
+    base: pr.base?.ref, head: pr.head?.ref, headSha: pr.head?.sha, mergeable: pr.mergeable ?? null, mergeableState: pr.mergeable_state ?? null
+  })
+  const failure = (call: { status: number; data: Record<string, any> }) => reply({ error: 'github_' + call.status, message: String(call.data.message ?? '').slice(0, 300) }, true)
+
+  server.registerTool('pr_create', {
+    description: 'Оператор: открыть pull request в репозитории sislex/* из уже запушенной ветки head в base (по умолчанию dev). Ничего не мержит.',
+    inputSchema: { repository: z.string().regex(PR_REPOSITORY), head: z.string().regex(BRANCH), base: z.string().regex(BRANCH).optional(), title: z.string().min(3).max(200), body: z.string().max(20_000).optional() }
+  }, guarded('pr_create', args => `PR ${String(args.repository)}: ${String(args.head)} → ${String(args.base ?? 'dev')}`, async (args) => {
+    const repository = String(args.repository)
+    const created = await github(repository, '/pulls', 'POST', { head: args.head, base: args.base ?? 'dev', title: args.title, body: args.body ?? '' })
+    return created.ok ? reply(prView(created.data)) : failure(created)
+  }))
+
+  server.registerTool('pr_status', {
+    description: 'Оператор: состояние pull request — открыт/слит, mergeable, ветки, последний коммит и итог проверок (checks).',
+    inputSchema: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive() }
+  }, guarded('pr_status', () => 'pr status', async (args) => {
+    const repository = String(args.repository)
+    const pr = await github(repository, `/pulls/${Number(args.number)}`)
+    if (!pr.ok) return failure(pr)
+    const checks = await github(repository, `/commits/${encodeURIComponent(String(pr.data.head?.sha))}/check-runs?per_page=50`)
+    const runs = (checks.ok ? checks.data.check_runs ?? [] : []) as Array<Record<string, any>>
+    return reply({ ...prView(pr.data), checks: runs.map(run => ({ name: run.name, status: run.status, conclusion: run.conclusion })) })
+  }))
+
+  server.registerTool('pr_merge', {
+    description: 'Оператор: слить pull request (merge commit). В dev — сразу; в main и любую другую ветку — только после подтверждения пользователя. sha — ожидаемый последний коммит, защищает от слияния непроверенного.',
+    inputSchema: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive(), sha: z.string().regex(/^[0-9a-f]{40}$/).optional(), confirmationCode: z.string().max(32).optional() }
+  }, guarded('pr_merge', args => `Слить PR ${String(args.repository)}#${String(args.number)}`, async (args) => {
+    const repository = String(args.repository)
+    const pr = await github(repository, `/pulls/${Number(args.number)}`)
+    if (!pr.ok) return failure(pr)
+    const view = prView(pr.data)
+    if (view.state !== 'open') return reply({ error: 'pr_not_open', ...view }, true)
+    if (args.sha && args.sha !== view.headSha) return reply({ error: 'head_changed', ...view }, true)
+    if (view.base !== 'dev') {
+      const { confirmationCode, ...rest } = args
+      const stop = await guard.before('pr_merge_protected', { ...rest, base: view.base, ...(confirmationCode ? { confirmationCode } : {}) },
+        `Слить PR ${repository}#${view.number} «${view.title}» в ${view.base}`)
+      if (stop) return stop
+    }
+    const merged = await github(repository, `/pulls/${view.number}/merge`, 'PUT', { merge_method: 'merge', sha: view.headSha })
+    return merged.ok ? reply({ merged: true, sha: merged.data.sha, ...view, state: 'merged' }) : failure(merged)
+  }))
+
   server.registerTool('operator_journal', {
     description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
@@ -274,6 +334,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, дождись явного «да» в этой беседе и повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Выпуск из dev: repo_changes → release_train_start (приложения с невыпущенными изменениями и core; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
+  'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',
   'Никогда не выводи токены, ключи, пароли и строки подключения, даже если они попались в выводе инструмента.',
   'Пиши коротко и по-русски: что сделано, что дальше, что требует решения владельца.'
