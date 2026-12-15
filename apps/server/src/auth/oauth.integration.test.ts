@@ -142,11 +142,12 @@ it('routes Core chat uploads, attachment reads, Storage API and admin usage with
     const uploaded = await app.inject({ method: 'POST', url: REST.uploads, headers,
       payload: { name: 'hello.txt', dataBase64: Buffer.from('hello').toString('base64'), conversationId: conversation.json().id } })
     expect(uploaded.statusCode).toBe(200)
-    expect(uploaded.json().storage.spaceId).toBe('space')
+    const spaceId = `conversation:${encodeURIComponent(conversation.json().id)}`
+    expect(uploaded.json().storage.spaceId).toBe(spaceId)
     const attachment = await app.inject({ url: `${REST.serverFile}?path=${encodeURIComponent(uploaded.json().path)}`, headers })
     expect(attachment.statusCode).toBe(200)
     expect(attachment.json().dataBase64).toBe(Buffer.from('hello').toString('base64'))
-    const read = await app.inject({ url: `/api/storage/spaces/space/file?path=${encodeURIComponent(storedPath)}`, headers })
+    const read = await app.inject({ url: `/api/storage/spaces/${encodeURIComponent(spaceId)}/file?path=${encodeURIComponent(uploaded.json().storage.path)}`, headers })
     expect(read.statusCode).toBe(200)
     expect(read.body).toBe('hello')
     expect((await app.inject({ url: '/api/storage/spaces', headers })).statusCode).toBe(200)
