@@ -478,6 +478,23 @@ describe('turns: канбан-ассистент', () => {
     db.close()
   })
 
+  it('connects the board tools to an operator conversation without the widget snapshot', async () => {
+    const db = await freshDb()
+    const project = await db.projects.createProject(U, { name: 'Board' })
+    const conv = await db.chat.createConversation(U, 'Оператор')
+    await db.chat.setConversationProject(U, conv.id, project.id)
+    await db.chat.setConversationAssistantMode(U, conv.id, 'operator')
+    const rec = recorder()
+    const turns = createTurnManager({ db: await db, claude: rec.client, kanbanMcpBaseUrl: 'http://127.0.0.1:8787/mcp/kanban?k=secret' })
+    await new Promise<void>((resolve) => {
+      const off = turns.subscribe((message) => { if (message.t === 'claude.done') { off(); resolve() } })
+      void turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Что требует внимания на доске?' }] })
+    })
+    expect(rec.last()?.kanbanMcpUrl).toContain(`conv=${conv.id}`)
+    await turns.idle()
+    db.close()
+  })
+
   it('канбан-ход без машины: инструменты доски без ro=1, Claude — не в native plan и без встроенных инструментов', async () => {
     const db = await freshDb()
     const project = await db.projects.createProject(U, { name: 'Board' })
