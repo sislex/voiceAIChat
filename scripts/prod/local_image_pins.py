@@ -5,6 +5,8 @@ that pre-pulled image instead of its running one; every other service keeps its 
 """
 
 import json
+import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -79,6 +81,31 @@ def verify_owner_images(services, running_image=current_image, local_image=pulle
             raise ValueError(f"health_check: owner image mismatch for {name}: expected {expected}, running {reference}")
 
 
+def storage_switch(plan, version, services, running_image, local_image, *, check=False):
+    """Apply a host-built Storage image only during its designated release."""
+    if not isinstance(plan, dict) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(plan.get("release"))):
+        raise ValueError("Invalid Storage release")
+    if version != plan["release"]:
+        return None
+    if "storage" not in services:
+        raise ValueError("Storage missing from release Compose")
+    if not re.fullmatch(r"[a-f0-9]{40}", str(plan.get("commit"))):
+        raise ValueError("Invalid Storage commit")
+    if not all(IMAGE_ID.fullmatch(str(plan.get(key))) for key in ("imageId", "previousId")):
+        raise ValueError("Invalid Storage image ID")
+    reference = "sislexa-storage:" + plan["commit"][:12]
+    if local_image(reference) != plan["imageId"]:
+        raise ValueError("Storage target image ID mismatch")
+    if check:
+        service = services["storage"]
+        if service.get("image") != reference or service.get("pull_policy") != "never" or "build" in service:
+            raise ValueError("Storage release override missing or changed")
+    _, current = running_image("storage")
+    if current not in (plan["previousId"], plan["imageId"]):
+        raise ValueError("Unexpected running Storage image")
+    return reference
+
+
 if __name__ == "__main__":
     try:
         switches = {}
@@ -86,6 +113,20 @@ if __name__ == "__main__":
             with open(sys.argv[sys.argv.index("--switches") + 1], encoding="utf-8") as handle:
                 switches = json.load(handle)
         config = json.load(sys.stdin)
+        plan_path = Path(__file__).resolve().parents[2] / "deploy/storage-release.json"
+        if os.environ.get("VC_RELEASE_VERSION_SOURCE") == "release-manager" and plan_path.exists():
+            target = storage_switch(
+                json.loads(plan_path.read_text(encoding="utf-8")), os.environ["VC_RELEASE_VERSION"],
+                config["services"], current_image, pulled_image,
+                check="--verify" in sys.argv or "--check-storage" in sys.argv,
+            )
+            if target:
+                if "storage" in switches:
+                    raise ValueError("Conflicting Storage release targets")
+                switches["storage"] = target
+                print(f"Verified local Storage release image: {target}", file=sys.stderr)
+        if "--check-storage" in sys.argv:
+            sys.exit(0)
         if "--verify" in sys.argv:
             verify_owner_images(config["services"])
         else:

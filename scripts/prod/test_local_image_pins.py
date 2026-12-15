@@ -1,6 +1,47 @@
 import unittest
 
-from local_image_pins import render_local_image_pins
+from local_image_pins import render_local_image_pins, storage_switch
+
+
+class StorageReleaseTest(unittest.TestCase):
+    def setUp(self):
+        self.plan = dict(release="1.0.0", commit="a" * 40, previousId="sha256:" + "1" * 64, imageId="sha256:" + "2" * 64)
+        self.reference = "sislexa-storage:" + "a" * 12
+        self.services = {"voicechat": {}, "storage": {"image": self.reference, "pull_policy": "never"}}
+
+    def switch(self, check=False, running=None, target=None):
+        return storage_switch(self.plan, "1.0.0", self.services,
+                              lambda _: ("old", running or self.plan["previousId"]),
+                              lambda _: target if target is not None else self.plan["imageId"], check=check)
+
+    def test_release_and_retry(self):
+        self.assertEqual(self.switch(), self.reference)
+        self.assertEqual(self.switch(running=self.plan["imageId"]), self.reference)
+        self.assertEqual(self.switch(check=True), self.reference)
+
+    def test_other_release_does_not_inspect_storage(self):
+        self.assertIsNone(storage_switch(self.plan, "1.0.1", {}, None, None))
+
+    def test_missing_or_changed_image(self):
+        for target in ("", "sha256:" + "3" * 64):
+            with self.assertRaisesRegex(ValueError, "target image ID"):
+                self.switch(target=target)
+        with self.assertRaisesRegex(ValueError, "Unexpected running"):
+            self.switch(running="sha256:" + "4" * 64)
+
+    def test_missing_or_overridden_service(self):
+        for override in ({"build": {}}, {"pull_policy": "always"}, {"image": "stale"}):
+            self.services["storage"] = dict(image=self.reference, pull_policy="never") | override
+            with self.assertRaisesRegex(ValueError, "override"):
+                self.switch(check=True)
+        del self.services["storage"]
+        with self.assertRaisesRegex(ValueError, "Storage missing"):
+            self.switch()
+
+    def test_invalid_commit_or_ids(self):
+        for field in ("commit", "previousId", "imageId"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                storage_switch(dict(self.plan, **{field: "latest"}), "1.0.0", self.services, None, None)
 
 
 class LocalImagePinsTest(unittest.TestCase):
