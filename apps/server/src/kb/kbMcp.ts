@@ -7,6 +7,7 @@
 // in-memory брокер. Токен обязателен: без него нельзя понять, чью телеметрию
 // писать, а Bearer-токена у CLI нет.
 
+import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { z } from 'zod'
 import type { FastifyInstance } from 'fastify'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -48,6 +49,7 @@ export interface RegisterKbMcpOptions {
     platformOf(agentId: string): string | undefined
   }
   /** Host-side деплой; вызывается только после живой проверки admin в БД. */
+  releaseBridge?: ReleaseBridge
   deployTrigger?: DeployTrigger
 }
 
@@ -150,6 +152,7 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         }))
         return { content: [{ type: 'text', text: JSON.stringify(machines, null, 2) }] }
       })
+      registerReleaseTools(server, opts.db, entry, opts.releaseBridge)
       server.registerTool('deploy_prod', {
         description:
           'Запустить штатный production-деплой для запроса «обнови прод». Пользователь определяется из текущего хода; ' +

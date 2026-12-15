@@ -196,6 +196,7 @@ import { KbResearchManager } from './kb/research.js'
 import type { KnowledgeBaseService } from './kb/types.js'
 import { LlmKbReranker } from './kb/reranker.js'
 import { createKbUsageTracker, type KbUsageTracker } from './kb/usage.js'
+import { ReleaseBridge } from './kb/releaseMcp.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
 import { registerHistoryMcp, historyTurnBroker, HISTORY_MCP_PATH } from './mcp/historyMcp.js'
 import { PreviewActionRelay } from '@voicechat/web-reader-contracts'
@@ -1388,7 +1389,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
 
   // Инструменты БЗ для модели (mcp__kb__*): тот же секрет процесса, ход
   // адресуется токеном ?turn= (его выдаёт и снимает TurnManager).
+  const releaseBridge = opts.config.kanbanMode === 'remote' && opts.config.kanbanUrl
+    ? new ReleaseBridge(db, opts.config.kanbanUrl) : undefined
   registerKbMcp(app, {
+    releaseBridge,
     kb,
     secret: mcpSecret,
     usage: kbUsage,
@@ -2179,6 +2183,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       maintenance, token: opts.config.internalToken ?? '', component, makeCore, authenticate, imageStudio: imageStudioCore, sharedServices,
       ...(makeRemote || makeExternal ? { makeHub: make.hub } : { makeService: make.service }),
       identityCore: db,
+      releaseBridge,
       admin: { ...(deployTrigger ? { deployTrigger } : {}), sessionHub },
       reader: readerCore,
       playwrightReader: { core: playwrightReaderCore, service: playwrightReader },

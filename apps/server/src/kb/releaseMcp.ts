@@ -1,0 +1,102 @@
+import { randomUUID } from 'node:crypto'
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import type { WhoamiRequest, WhoamiResponse } from '@voicechat/shared'
+import type { VoiceChatDb } from '../db/database.js'
+import type { KbToolEntry } from './kbMcp.js'
+
+type Actor = { projectId: string; userId: string }
+const prefix = 'Bearer mcp-release-'
+const version = z.string().max(64).regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+const id = z.string().min(1).max(128).regex(/^[\w-]+$/)
+const summary = z.object({
+  id, projectId: id, branch: z.string(), version, status: z.enum([
+    'preparing', 'checking', 'ready', 'queued', 'switching', 'building', 'health_check', 'failed', 'released'
+  ]), sha: z.string().regex(/^(?:[a-f0-9]{40})?$/)
+})
+
+async function allowed(db: VoiceChatDb, actor: Actor) {
+  const user = await db.identity.getUser(actor.userId)
+  return user && !user.blocked && !user.mustChangePassword && user.role === 'admin'
+    && await db.projects.isProjectOwner(actor.userId, actor.projectId)
+}
+
+// Only the authenticated internal whoami callback may redeem this grant. No user
+// session is created. The grant belongs to one POST and expires with the request.
+export class ReleaseBridge {
+  private readonly pending = new Map<string, { actor: Actor; path: string; expires: number }>()
+  constructor(private db: VoiceChatDb, private base: string, private send = fetch) {}
+
+  async whoami(req: WhoamiRequest): Promise<WhoamiResponse | undefined> {
+    const key = req.headers?.authorization
+    if (!key?.startsWith(prefix)) return
+    const grant = this.pending.get(key)
+    this.pending.delete(key)
+    if (!grant || grant.expires <= Date.now() || req.method !== 'POST' || req.url !== grant.path
+      || !await allowed(this.db, grant.actor)) return { ok: false, status: 403, error: 'forbidden' }
+    return { ok: true, user: { name: grant.actor.userId, role: 'admin' } }
+  }
+
+  async submit(actor: Actor, action: 'branches' | 'deploy', branch: string, agentId?: string) {
+    const path = '/api/projects/' + encodeURIComponent(actor.projectId) + '/releases/' + action
+    const key = prefix + randomUUID()
+    this.pending.set(key, { actor, path, expires: Date.now() + 30_000 })
+    try {
+      const res = await this.send(this.base.replace(/\/+$/, '') + path, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000),
+        headers: { authorization: key, 'content-type': 'application/json' },
+        body: JSON.stringify({ branch, agentId, ...(action === 'branches' ? { baseBranch: 'main' } : {}) })
+      })
+      if (res.status !== 202) return { error: 'release_rejected', status: res.status }
+      const result = summary.parse(await res.json())
+      if (result.projectId !== actor.projectId || result.branch !== branch || branch !== 'release/' + result.version)
+        throw new Error('Unexpected release')
+      return result
+    } finally {
+      this.pending.delete(key)
+    }
+  }
+}
+
+export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefined,
+  entry: KbToolEntry | undefined | null, bridge?: ReleaseBridge) {
+  const reply = (data: unknown, isError = false) => ({
+    content: [{ type: 'text' as const, text: JSON.stringify(data) }], isError
+  })
+  const run = async (action: 'branches' | 'deploy' | 'status', value: string, agentId?: string) => {
+    if (!db || !entry?.projectId || entry.coreReadOnly) return reply({ error: 'project_required' }, true)
+    const actor = { userId: entry.userId, projectId: entry.projectId }
+    try {
+      if (!await allowed(db, actor)) return reply({ error: 'forbidden' }, true)
+      let branch = 'release/' + value
+      if (action !== 'branches') {
+        const record = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
+        if (!record || record.projectId !== actor.projectId || record.deletedAt || record.archivedAt)
+          return reply({ error: 'release_not_found' }, true)
+        const release = summary.parse(record)
+        if (release.branch !== 'release/' + release.version) return reply({ error: 'invalid_branch' }, true)
+        if (action === 'status') return reply(release)
+        if (release.status !== 'ready' || !release.sha) return reply({ error: 'release_not_ready' }, true)
+        branch = release.branch
+        agentId = record.agentId ?? undefined
+      }
+      if (!bridge) return reply({ error: 'kanban_unavailable' }, true)
+      const result = await bridge.submit(actor, action, branch, agentId)
+      return reply(result, 'error' in result)
+    } catch {
+      return reply({ error: 'release_result_unknown' }, true)
+    }
+  }
+  server.registerTool('release_create', {
+    description: 'Подготовить release/x.y.z из main текущего проекта через Release Center. Вернёт ID подготовки.',
+    inputSchema: { version, agentId: id.optional() }
+  }, ({ version, agentId }) => run('branches', version, agentId))
+  server.registerTool('release_status', {
+    description: 'Проверить состояние подготовки или деплоя по ID в текущем проекте.',
+    inputSchema: { releaseId: id }
+  }, ({ releaseId }) => run('status', releaseId))
+  server.registerTool('release_deploy', {
+    description: 'После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Вернёт ID деплоя.',
+    inputSchema: { releaseId: id }
+  }, ({ releaseId }) => run('deploy', releaseId))
+}
