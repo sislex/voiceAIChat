@@ -16,8 +16,9 @@ services:
       - ${VC_STORAGE_DIR:?Run scripts/prod/storage-provision.sh first}:/run/storage:ro
 
   storage:
-    # The published ghcr image is arm64-only; amd64 hosts build theirs with scripts/prod/storage-image-build.sh.
-    image: ${VC_STORAGE_IMAGE:-ghcr.io/sislex/storage:21e7265b51ebcce281160bd9340c76a328e7fa62}
+    # Storage 0.1.3, built for linux/amd64 and pushed to GHCR. A deployment carries the running image
+    # forward in its release override; scripts/prod/storage-image-build.sh remains the offline fallback.
+    image: ${VC_STORAGE_IMAGE:-ghcr.io/sislex/storage:8816adf1198670cb15ebcc6e5f2befae077c77e9-amd64}
     restart: unless-stopped
     environment:
       HOST: 0.0.0.0
