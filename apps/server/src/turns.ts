@@ -942,7 +942,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Панель ассистента работает и в приватном kanban-чате, и в обычном чате
     // проекта, выбранном в её селекторе. Признак второго — `assistantContext`:
     // его шлёт только эта панель, обычный чат сайдбара такого поля не имеет.
-    const kanbanTurn = workspaceMode && Boolean(req.assistantContext) && (conv?.assistantKind === 'kanban' || (!conv?.assistantKind && Boolean(conv?.projectId)))
+    // The operator mode coordinates the project board without the Kanban widget's snapshot.
+    const kanbanTurn = workspaceMode && (Boolean(req.assistantContext) || (conv?.assistantMode as string | undefined) === 'operator')
+      && (conv?.assistantKind === 'kanban' || (!conv?.assistantKind && Boolean(conv?.projectId)))
     // An external application gets its tools on its own turns and on the user's turns; never on another application's.
     const externalTools = (application: import('@voicechat/shared').ApplicationId, toolConversationId = conversationId) =>
       workspaceMode && (!req.delegation || req.delegation.applicationId === application)
