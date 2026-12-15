@@ -277,6 +277,12 @@ Updating the m6 storage: boot out `com.sislexa.storage-service`, back up the SQL
 commit, `npm ci`, `npm run build`, run one-time migrations with the node up
 (`run-storage.sh dedupe` on 2026-12-09: 20 files hashed, 2 merged), bootstrap the service again.
 
+The default Storage image is `ghcr.io/sislex/storage:<commit>-amd64` (0.1.3, `8816adf`), cross-built
+with `docker buildx build --platform linux/amd64 -f apps/service/Dockerfile --push` from a clean
+checkout of sislex/storage. A deployment writes the running Storage image into its release override,
+so a manual switch survives the next Core release, while `VC_STORAGE_IMAGE` only applies when no
+override names Storage.
+
 An amd64 host without a suitable registry image can build Storage with
 `scripts/prod/storage-image-build.sh` (clones sislex/storage with `VC_GITHUB_TOKEN`, builds the pinned commit,
 prints `sislexa-storage:<sha12>`) and passes it to `storage-provision.sh --storage-image`. The overlay has no

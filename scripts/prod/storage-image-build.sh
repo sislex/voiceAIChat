@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Builds the storage service image for THIS host's architecture from sislex/storage (the published ghcr
-# image is arm64-only). Clones the private repository with VC_GITHUB_TOKEN from production.env (never
+# image may lack this architecture). Clones the private repository with VC_GITHUB_TOKEN from production.env (never
 # printed, not left in the clone), builds the pinned commit and prints the image tag for
 # `storage-provision.sh --storage-image`.
 #
 #   storage-image-build.sh [--commit SHA] [--env FILE]
 [[ $EUID == 0 ]] || { echo 'storage-image-build needs root' >&2; exit 1; }
-COMMIT=21e7265b51ebcce281160bd9340c76a328e7fa62 ENV_FILE=/etc/voicechat/production.env
+COMMIT=8816adf1198670cb15ebcc6e5f2befae077c77e9 ENV_FILE=/etc/voicechat/production.env
 while [[ $# -gt 0 ]]; do
   case $1 in
     --commit) COMMIT=$2; shift ;;
