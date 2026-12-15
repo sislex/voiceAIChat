@@ -1,7 +1,7 @@
 // Домен «settings»: таблицы settings, app_config, schema_migrations.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
-import { DEFAULT_SETTINGS, normalizeChatInstructions, sanitizeSettingsPatch, applyChatSettingsPatch, createChatSettingsSnapshot, type ChatSettingsSnapshot, type ChatSettingsConflict, type Settings } from '@voicechat/shared'
+import { DEFAULT_SETTINGS, normalizeChatInstructions, sanitizeSettingsPatch, applyChatSettingsPatch, createChatSettingsSnapshot, type ChatSettingsSnapshot, type ChatSettingsConflict, type Settings, type OperatorJournalEntry } from '@voicechat/shared'
 import { BaseRepo } from './base.js'
 import { settingsKey } from './support.js'
 import { accountValues, conversationValues, settingsJson, type Values } from './chatSettings.js'
@@ -178,6 +178,20 @@ export class SettingsRepo extends BaseRepo {
 
   async setAppConfig(key: string, value: string): Promise<void> {
     await this.sql.run(`INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value])
+  }
+
+  async addOperatorJournal(entry: OperatorJournalEntry): Promise<void> {
+    await this.sql.run(`INSERT INTO operator_journal (id, user_id, project_id, conversation_id, tool, level, args_json, outcome, result, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [entry.id, entry.userId, entry.projectId, entry.conversationId, entry.tool, entry.level,
+      JSON.stringify(entry.args), entry.outcome, entry.result, entry.createdAt])
+  }
+
+  async listOperatorJournal(projectId: string, limit = 20): Promise<OperatorJournalEntry[]> {
+    const rows = await this.sql.all(`SELECT * FROM operator_journal WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`, [projectId, Math.max(1, Math.min(limit, 200))]) as Array<Record<string, unknown>>
+    return rows.map(row => ({ id: String(row.id), userId: String(row.user_id), projectId: row.project_id == null ? null : String(row.project_id),
+      conversationId: row.conversation_id == null ? null : String(row.conversation_id), tool: String(row.tool), level: row.level as OperatorJournalEntry['level'],
+      args: (() => { try { return JSON.parse(String(row.args_json)) as Record<string, unknown> } catch { return {} } })(),
+      outcome: row.outcome as OperatorJournalEntry['outcome'], result: String(row.result), createdAt: Number(row.created_at) }))
   }
 
   /** Каскад удаления аккаунта: запись настроек пользователя. */

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-15
+checked: a525cfc10
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -153,6 +153,21 @@ Stateless MCP-эндпоинт `/mcp/kb`: доступ по секрету пр�
 - `release_deploy` принимает ID готовой подготовки в `releaseId`. При явном согласии на выпуск передаёт её ветку и машину подготовки в Release Center. Отслеживайте новый ID до released или failed. HTTP 202 означает принятие операции. При release_result_unknown сначала проверьте историю Release Center.
 
 Запись требует remote Kanban с обратной проверкой через /internal/whoami на том же экземпляре Core. Одноразовое подтверждение действует до 30 секунд для одного пути POST. При погашении Core заново проверяет права. Модель не получает секрет. Внешние токены releases:automate не нужны, их выдача через integration-tokens в текущем Core не поддерживается.
+
+### Режим «Оператор»
+
+Режим ассистента `operator` (только admin; `PATCH /api/conversations/:id` и
+`context-configuration` отвечают 403 остальным) добавляет инструкцию `operator-mode` и, в беседе
+проекта у его владельца, инструменты `apps/server/src/operator/operatorMcp.ts` в том же MCP:
+`prod_status` (health Core и `/api/system/applications`), `release_list`, `release_preflight`
+(GET-грант `ReleaseBridge` на один запрос), `repo_changes` (GitHub compare через приложение Core:
+Core от `release/<версия прода>`, приложения от закреплённого коммита до `dev`), `prod_smoke`
+(health и файл туда-обратно во временном личном пространстве) и `operator_journal`.
+Уровни из `OPERATOR_TOOL_POLICY` (`packages/shared/src/operator.ts`): `read`, `act`, `confirm`.
+В такой беседе `release_create`, `release_deploy` и `deploy_prod` без `confirmationCode` возвращают
+`confirmation_required` с одноразовым кодом на 10 минут, привязанным к пользователю, беседе,
+инструменту и аргументам. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
+секретов. План этапов — `docs/plans/operator-mode.md`.
 
 ### Обновление текущей ветки
 

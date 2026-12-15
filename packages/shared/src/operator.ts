@@ -1,0 +1,39 @@
+/**
+ * Operator mode: what each operator tool may do without asking. `read` inspects state, `act` changes
+ * development state reversibly, `confirm` changes production, `main` or access and runs only with a
+ * one-time code issued after the user agreed in the conversation.
+ */
+export type OperatorToolLevel = 'read' | 'act' | 'confirm'
+
+export const OPERATOR_TOOL_POLICY = {
+  prod_status: 'read',
+  release_list: 'read',
+  release_preflight: 'read',
+  repo_changes: 'read',
+  operator_journal: 'read',
+  prod_smoke: 'act',
+  release_create: 'confirm',
+  release_deploy: 'confirm',
+  deploy_prod: 'confirm',
+} as const satisfies Record<string, OperatorToolLevel>
+
+export type OperatorToolName = keyof typeof OPERATOR_TOOL_POLICY
+
+export function operatorToolLevel(name: string): OperatorToolLevel | undefined {
+  return Object.hasOwn(OPERATOR_TOOL_POLICY, name) ? OPERATOR_TOOL_POLICY[name as OperatorToolName] : undefined
+}
+
+export interface OperatorJournalEntry {
+  id: string
+  userId: string
+  projectId: string | null
+  conversationId: string | null
+  tool: string
+  level: OperatorToolLevel
+  /** Arguments without secrets, as the tool received them. */
+  args: Record<string, unknown>
+  outcome: 'ok' | 'error' | 'confirmation_required'
+  /** Short result or error code; never a log or a secret. */
+  result: string
+  createdAt: number
+}

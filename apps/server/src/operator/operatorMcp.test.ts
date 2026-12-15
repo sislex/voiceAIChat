@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Fastify, { type FastifyInstance } from 'fastify'
+import { VoiceChatDb } from '../db/database.js'
+import { createKbUsageTracker } from '../kb/usage.js'
+import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
+import type { KnowledgeBaseService } from '../kb/types.js'
+import { OperatorConfirmations, redact, OPERATOR_INSTRUCTIONS, type OperatorDeps } from './operatorMcp.js'
+import { instructionsForMakeTesting } from '../prompt/chatInstructionFilter.js'
+
+const SECRET = 'operator-secret'
+const TURN = 'operator-turn'
+const U = 'admin'
+const HEADERS = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }
+
+const kb: KnowledgeBaseService = {
+  status: async () => ({ available: true, mode: 'source', searchMode: 'lexical', version: 'v', createdAt: 'now', documents: 0, chunks: 0, staleDocuments: 0 }),
+  topics: async () => [], document: async () => null, search: async () => [],
+  context: async () => ({ query: '', confidence: 'low', autoInjectAllowed: false, sections: [], relatedFiles: [], relatedDocuments: [], staleWarnings: [], estimatedTokens: 0 })
+}
+
+describe('operator mode tools', () => {
+  let app: FastifyInstance
+  let db: VoiceChatDb
+  let conversationId: string
+  let projectId: string
+  const deploy = vi.fn(async () => ({ status: 'accepted' as const, message: 'deployment started' }))
+
+  async function makeApp(operator: Partial<Omit<OperatorDeps, 'db' | 'releaseBridge'>> = {}) {
+    app = Fastify({ logger: false })
+    registerKbMcp(app, { kb, secret: SECRET, usage: createKbUsageTracker({ db }), db, deployTrigger: { trigger: deploy }, operator: {
+      confirmations: new OperatorConfirmations(),
+      health: async () => ({ ok: true, version: '0.1.676', readOnly: false, reason: '' }),
+      applications: async () => ({ coreId: 'core', applications: [{ id: 'storage', enabled: true, location: 'local', version: '0.1.4' }] }),
+      ...operator
+    } })
+    await app.ready()
+  }
+  async function rpc(body: unknown) {
+    return (await app.inject({ method: 'POST', url: `${KB_MCP_PATH}?k=${SECRET}&turn=${TURN}`, headers: HEADERS, payload: body as object })).json() as {
+      result: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean }
+    }
+  }
+  async function tools() { return (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).result.tools!.map(tool => tool.name) }
+  async function call(name: string, args: Record<string, unknown> = {}) {
+    const result = (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).result
+    return { json: JSON.parse(result.content!.map(item => item.text).join('\n')) as Record<string, unknown>, isError: result.isError }
+  }
+
+  beforeEach(async () => {
+    let id = 0
+    db = new VoiceChatDb(':memory:', { newId: () => `id-${++id}`, now: () => 1_000 + id })
+    await db.identity.createUser(U, '', 'admin')
+    projectId = (await db.projects.createProject(U, { name: 'Sislexa' })).id
+    conversationId = (await db.chat.createConversation(U, 'Оператор')).id
+    await db.chat.setConversationAssistantMode(U, conversationId, 'operator')
+    kbToolBroker.register(TURN, { userId: U, conversationId, projectId, turnId: 't1' })
+    deploy.mockClear()
+  })
+  afterEach(async () => {
+    kbToolBroker.unregister(TURN)
+    await app?.close()
+    db.close()
+  })
+
+  it('offers operator tools only in an operator conversation of an admin project owner', async () => {
+    await makeApp()
+    expect(await tools()).toEqual(expect.arrayContaining(['prod_status', 'release_list', 'release_preflight', 'repo_changes', 'prod_smoke', 'operator_journal']))
+    await app.close()
+    await db.chat.setConversationAssistantMode(U, conversationId, 'workspace')
+    await makeApp()
+    expect(await tools()).not.toContain('prod_status')
+  })
+
+  it('reports production state from Core health and applications', async () => {
+    await makeApp()
+    const { json } = await call('prod_status')
+    expect(json).toMatchObject({ health: { version: '0.1.676' }, applications: { applications: [{ id: 'storage', version: '0.1.4' }] } })
+  })
+
+  it('requires a one-time confirmation bound to the arguments before a production deploy and journals it', async () => {
+    await makeApp()
+    const first = await call('deploy_prod')
+    expect(first.json).toMatchObject({ confirmation_required: true })
+    expect(deploy).not.toHaveBeenCalled()
+    const code = String(first.json.confirmationCode)
+    expect((await call('deploy_prod', { confirmationCode: 'wrong' })).json).toMatchObject({ confirmation_required: true })
+    const done = await call('deploy_prod', { confirmationCode: code })
+    expect(done.json).toMatchObject({ status: 'accepted' })
+    expect(deploy).toHaveBeenCalledTimes(1)
+    // A code works once.
+    expect((await call('deploy_prod', { confirmationCode: code })).json).toMatchObject({ confirmation_required: true })
+    expect(deploy).toHaveBeenCalledTimes(1)
+    const journal = (await call('operator_journal')).json as unknown as Array<{ tool: string; outcome: string; args: Record<string, unknown> }>
+    expect(journal.map(item => item.outcome)).toContain('ok')
+    expect(journal.every(item => item.tool === 'deploy_prod' && !('confirmationCode' in item.args))).toBe(true)
+  })
+
+  it('round-trips a file through storage and removes the temporary space', async () => {
+    const files = new Map<string, Uint8Array>()
+    const deleted: string[] = []
+    await makeApp({ storage: {
+      createSpace: async () => ({ id: 'space-1' }),
+      writeFile: async (_u, space, path, bytes) => { files.set(space + '/' + path, bytes) },
+      readFile: async (_u, space, path) => ({ bytes: files.get(space + '/' + path)! }),
+      deleteSpace: async (_u, space) => { deleted.push(space) }
+    } })
+    const { json, isError } = await call('prod_smoke')
+    expect(isError).toBeFalsy()
+    expect(json).toMatchObject({ ok: true, checks: { health: { ok: true }, storage: { ok: true } } })
+    expect(deleted).toEqual(['space-1'])
+  })
+
+  it('lists unreleased commits per repository without merges and KB-only commits', async () => {
+    const fetchStub = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify(String(url).includes('voiceAIChat')
+      ? { ahead_by: 3, commits: [{ sha: 'a'.repeat(40), commit: { message: 'feat: one\n\nbody' } }, { sha: 'b'.repeat(40), commit: { message: 'Merge pull request #1' } }, { sha: 'c'.repeat(40), commit: { message: 'docs(kb): update' } }] }
+      : { ahead_by: 0, commits: [] })))
+    await makeApp({ github: { installationToken: async () => ({ token: 'ghs_test' }) }, fetch: fetchStub as unknown as typeof fetch,
+      repositories: () => ({ make: { repository: 'sislex/make', commit: 'f'.repeat(40) } }) })
+    const { json } = await call('repo_changes')
+    const rows = json as unknown as Array<{ id: string; aheadBy: number; commits: Array<{ subject: string }> }>
+    expect(rows.find(row => row.id === 'core')).toMatchObject({ aheadBy: 3, commits: [{ subject: 'feat: one' }] })
+    expect(rows.find(row => row.id === 'make')).toMatchObject({ aheadBy: 0 })
+    expect(String(fetchStub.mock.calls[0]![0])).toContain('compare/release%2F0.1.676...dev')
+  })
+
+  it('hides credentials and sends operator instructions only in operator mode', () => {
+    expect(redact({ value: 'token ghp_' + 'x'.repeat(30) })).toEqual({ value: 'token <hidden>' })
+    const operator = instructionsForMakeTesting([], { assistantMode: 'operator', assistantKind: null, disabledContext: [] })
+    expect(operator).toEqual([expect.objectContaining({ id: 'operator-mode', text: OPERATOR_INSTRUCTIONS })])
+    expect(instructionsForMakeTesting([], { assistantMode: 'workspace', assistantKind: null, disabledContext: [] })).toEqual([])
+  })
+})

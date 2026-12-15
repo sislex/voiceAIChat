@@ -153,6 +153,13 @@ export class ReleasesRepo extends BaseRepo {
     return row?.project_id===projectId?await this.mapProjectRelease(row):null
   }
 
+  /** Newest releases of a project for its members, without logs. */
+  async listProjectReleases(userId:string,projectId:string,limit=10):Promise<ProjectRelease[]> {
+    if (!(await this.repos.projects.isProjectMember(userId,projectId))) return []
+    const rows=(await this.sql.all(`SELECT * FROM project_releases WHERE project_id=? ORDER BY created_at DESC LIMIT ?`, [projectId, Math.max(1, Math.min(limit, 50))])) as ReleaseRow[]
+    return Promise.all(rows.map(row=>this.mapProjectRelease(row)))
+  }
+
   private async releaseRow(id:string):Promise<ReleaseRow|undefined> {
     return (await this.sql.get(`SELECT * FROM project_releases WHERE id=?`, [id])) as ReleaseRow|undefined
   }

@@ -1153,12 +1153,13 @@ export type PermissionMode = 'bypassPermissions' | 'acceptEdits' | 'plan'
  * Workspace подключает общий рабочий контекст, Make — тот же контекст со
  * специализацией Make-разговора, а Console — со специализацией живой консоли.
  */
-export type ConversationAssistantMode = 'chat' | 'workspace' | 'make' | 'console'
+export type ConversationAssistantMode = 'chat' | 'workspace' | 'make' | 'console' | 'operator'
 
 export const CONVERSATION_ASSISTANT_MODES: Array<{ id: ConversationAssistantMode; label: string; description: string }> = [
   { id: 'workspace', label: 'Workspace', description: 'Контекст проекта, БЗ, навыки, машины, MCP и инструменты доступны модели.' },
   { id: 'make', label: 'Make', description: 'Полный Workspace-контекст и специализированные инструкции, проект, превью и MCP-инструменты Make.' },
   { id: 'console', label: 'Console', description: 'Полный Workspace-контекст и специализированные инструкции для работы в видимой консоли через mcp__console__*.' },
+  { id: 'operator', label: 'Оператор', description: 'Полный Workspace-контекст и инструкции оператора: состояние прода, выпуски, карточки и журнал действий. Только для admin.' },
   { id: 'chat', label: 'Chat', description: 'Только история, текущее сообщение и инструкции — без инструментов и дополнительного контекста.' }
 ]
 
