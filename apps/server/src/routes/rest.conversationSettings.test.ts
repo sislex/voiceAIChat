@@ -125,6 +125,24 @@ describe('REST: conversation Settings', () => {
     expect((await inj({ method: 'POST', url: `/api/conversations/${target.id}/context-copy`, payload: { fromConversationId: 'нет-такого' } })).statusCode).toBe(404)
   })
 
+  it('persists Operator for admins and rejects both mode updates after demotion', async () => {
+    const { id } = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Operator' } })).json()
+    const url = `/api/conversations/${id}`
+    const payload = { assistantMode: 'operator' }
+    const reload = async () => (await inj({ method: 'GET', url: '/api/conversations' })).json()
+      .find((entry: { id: string }) => entry.id === id)
+
+    expect((await inj({ method: 'PATCH', url, payload })).statusCode).toBe(200)
+    expect(await reload()).toMatchObject(payload)
+    expect((await inj({ method: 'PATCH', url, payload: { assistantMode: 'chat' } })).statusCode).toBe(200)
+
+    await db.identity.createUser('second-admin', '', 'admin')
+    await db.identity.setUserRole(U, 'developer')
+    expect((await inj({ method: 'PATCH', url, payload })).statusCode).toBe(403)
+    expect((await inj({ method: 'POST', url: url + '/context-configuration', payload })).statusCode).toBe(403)
+    expect(await reload()).toMatchObject({ assistantMode: 'chat' })
+  })
+
   it('applies a mode in one request, so a quick switch back is not undone by the first one', async () => {
     const created = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Atomic mode' } })).json()
     const configure = (payload: Record<string, unknown>) =>
