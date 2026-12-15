@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 412801b9
+checked: 91c84086
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -197,6 +197,14 @@ Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex
 `/usr/local/lib/voicechat/prod-ops.sh` — копию `scripts/operator/prod-ops.sh`; ответы — одна строка
 JSON, журналы и вывод запросов проходят фильтр секретов. Без переменной инструменты отвечают
 `prod_agent_unconfigured`.
+
+Пакеты и образы (этап 5): `package_release` (`confirm`; `package: core-ui`, `summary`) и
+`image_build_push` (`confirm`; `image: storage`, `commit`) запускают задания того же лаунчера на
+машине сборки (`core-ui <base64 summary>`: машинный `~/.local/bin/sislexa-core-ui-release-dev`
+со следующим patch, затем `vendor:fetch`/`vendor:publish` в `CORE_CHECKOUT`; `image storage <sha>`:
+tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.io/sislex/storage:<sha>-amd64`).
+Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
+переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
 
 ### Обновление текущей ветки
 

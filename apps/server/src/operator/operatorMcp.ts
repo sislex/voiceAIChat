@@ -229,7 +229,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const agentId = typeof requested === 'string' && requested ? requested
       // Release records carry the deploy target, so the default is the machine of the last started train.
       : (await deps.db.settings.listOperatorJournal(actor.projectId, 200))
-        .filter(entry => entry.tool === 'release_train_start' && entry.outcome === 'ok')
+        .filter(entry => ['release_train_start', 'package_release', 'image_build_push'].includes(entry.tool) && entry.outcome === 'ok')
         .map(entry => typeof entry.args.agentId === 'string' ? entry.args.agentId : (() => { try { return (JSON.parse(entry.result) as { agentId?: unknown }).agentId } catch { return undefined } })())
         .find((id): id is string => typeof id === 'string')
     if (!agentId || !/^[\w-]{1,128}$/.test(agentId)) return reply({ error: 'build_machine_required', hint: 'Поезда в этом проекте ещё не было: передай agentId машины сборки (машина с установленным sislexa-release-train-launcher).' }, true)
@@ -256,8 +256,26 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return launcher(agentId, ['start', apps.join(',')])
   }))
 
+  server.registerTool('package_release', {
+    description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Требует подтверждения. Ход — release_train_status по trainId. После — поезд Core (release_train_start) и выкладка.',
+    inputSchema: { package: z.enum(['core-ui']), summary: z.string().min(3).max(500), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, guarded('package_release', args => `Выпустить ${String(args.package)} из dev: ${String(args.summary)}`, async (args) => {
+    const agentId = await buildMachine(args.agentId)
+    if (typeof agentId !== 'string') return agentId
+    return launcher(agentId, ['core-ui', Buffer.from(String(args.summary)).toString('base64')])
+  }))
+
+  server.registerTool('image_build_push', {
+    description: 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Требует подтверждения. Ход — release_train_status; переключение прода — prod_service_switch.',
+    inputSchema: { image: z.enum(['storage']), commit: z.string().regex(/^[0-9a-f]{40}$/), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, guarded('image_build_push', args => `Собрать и опубликовать ghcr.io/sislex/${String(args.image)}:${String(args.commit).slice(0, 12)}…-amd64`, async (args) => {
+    const agentId = await buildMachine(args.agentId)
+    if (typeof agentId !== 'string') return agentId
+    return launcher(agentId, ['image', String(args.image), String(args.commit)])
+  }))
+
   server.registerTool('release_train_status', {
-    description: 'Оператор: ход поезда выпуска по trainId — идёт ли, код завершения и последние строки журнала без секретов. После завершения смотри release_list: готовую ветку выкладывает release_deploy.',
+    description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',
     inputSchema: { trainId: z.string().regex(TRAIN_ID), agentId: z.string().max(128).optional() }
   }, guarded('release_train_status', () => 'train status', async (args) => {
     const agentId = await buildMachine(args.agentId)
@@ -376,6 +394,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, дождись явного «да» в этой беседе и повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Выпуск из dev: repo_changes → release_train_start (приложения с невыпущенными изменениями и core; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
+  'Пакеты и образы: package_release (Core UI) и image_build_push (storage) идут на машине сборки и отслеживаются release_train_status; затем поезд Core или prod_service_switch.',
   'Обслуживание прода: prod_containers, prod_logs, prod_db_query — чтение; prod_service_switch — только с подтверждением. ssh и произвольные команды на хосте прода не используй.',
   'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',
   'Никогда не выводи токены, ключи, пароли и строки подключения, даже если они попались в выводе инструмента.',
