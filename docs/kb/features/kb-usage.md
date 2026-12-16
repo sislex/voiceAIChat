@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: b82691543
+checked: bbe086308
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -20,6 +20,7 @@ areas:
   - apps/server/src/db/database.ts
   - packages/shared/src/kb.ts
   - packages/shared/src/kbGaps.ts
+  - scripts/operator/release-train-launcher.sh
 symbols:
   - createKbUsageTracker
   - registerKbMcp
@@ -190,9 +191,16 @@ Core от `release/<версия прода>`, приложения от зак�
 токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
 (`canUseAgent` в проекте).
 
-For failed Core UI releases, launcher status appends up to 20 lines from the reported
-`publish-vX.Y.Z-try2.log` to the job tail before redaction. A missing retry log leaves
-the original job error intact. The launcher installed on the build machine must include this change.
+Для завершившегося с `exit=1` задания Core UI команда `status`, которую вызывает
+`release_train_status`, ищет в последних 40 строках журнала путь
+`publish-vX.Y.Z-try2.log`. Если это читаемый обычный файл, а не симлинк, launcher
+добавляет к исходному tail до 20 его последних строк и только затем маскирует npm,
+GitHub, Bearer- и token-секреты. Поэтому при двух сбоях публикации оператор видит
+очищенную причину второй, последней попытки, даже если publisher после неё ошибочно
+обратился к отсутствующему `publish-vX.Y.Z.log`; содержимое `try1` не подмешивается.
+Если `try2` отсутствует или недоступен, статус сохраняет исходную ошибку задания.
+Источник поведения — `scripts/operator/release-train-launcher.sh`; на машине сборки
+должна быть установлена версия launcher с этой логикой.
 
 In `scripts/operator/release-train-launcher.sh`, `core_ui` reads the Core UI version with
 `gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content` and decodes the
