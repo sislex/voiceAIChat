@@ -1,3 +1,5 @@
+import Fastify from 'fastify'
+import { registerFileStorageRoutes } from './routes.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { VoiceChatDb } from '../db/database.js'
@@ -32,6 +34,17 @@ beforeEach(async () => {
 afterEach(async () => { await db.close() })
 const write = (id: string, name = 'note.txt') => layout.write('owner', id, name, Buffer.from(id), { mimeType: 'text/plain' }, 'attached')
 const text = async (space: string, path: string) => Buffer.from((await layout.service.readFile('owner', space, path)).bytes).toString()
+
+it('preserves incoming uploads and generated output in the same conversation listing', async () => {
+  const space = 'conversation:a'
+  await layout.service.writeFile('owner', space, 'input.png', Buffer.from('one'), { labels: ['attached'] })
+  await layout.service.writeFile('owner', space, 'output.png', Buffer.from('two'))
+  const { entries } = await layout.service.listEntries('owner', space)
+  expect(entries).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path: 'input.png', labels: ['attached'] }),
+    expect.objectContaining({ path: 'output.png', labels: ['generated'] }),
+  ]))
+})
 
 it('checks authority, quota, paths and combined turn limits before publishing output', async () => {
   await db.identity.createUser('owner', '', 'admin')
@@ -111,7 +124,7 @@ it('allocates one tool space and distinct named folders across independent Core 
   expect(await text(file.spaceId, file.path)).toBe('a')
 })
 
-it('lists separate Files spaces for same-title chats after their first upload', async () => {
+it('groups same-title chat folders under one physical space after the first upload', async () => {
   await layout.open('owner', 'a', 'План')
   const spaces = () => raw.listSpaces('owner').then(items => layout.conversationSpaces('owner', items))
   expect(await spaces()).toEqual([])
@@ -120,6 +133,10 @@ it('lists separate Files spaces for same-title chats after their first upload', 
   await write('a', 'second.txt')
   const views = await spaces()
   expect(views).toHaveLength(2)
+  const roots = await layout.spacesWithFolders('owner', await raw.listSpaces('owner'))
+  expect(roots).toHaveLength(1)
+  expect(roots[0]).toMatchObject({ ref: 'tool:chat', folders: views })
+  expect(views.find(s => s.ref === 'a')).toMatchObject({ parentSpaceId: roots[0].id, folder: 'chat-a' })
   expect(views.find(s => s.ref === 'a')).toMatchObject({ title: 'План', fileCount: 2, usedBytes: 2 })
   const other = views.find(s => s.ref === 'b')!
   expect(other).toMatchObject({ title: 'План (2)', fileCount: 1, usedBytes: 1 })
@@ -187,6 +204,8 @@ it('uses the same folder functions for Make and dynamically identified applicati
   const generated = await layout.service.writeFile('owner', make.id, 'generated.txt', Buffer.from('generated'))
   expect(Buffer.from((await layout.service.readFile('owner', make.id, generated.path)).bytes).toString()).toBe('generated')
   expect((await layout.service.listEntries('owner', make.id)).entries.map(e => e.path)).toEqual(['generated.txt'])
+  const roots = await layout.spacesWithFolders('owner', await raw.listSpaces('owner'))
+  expect(roots.find(s => s.ref === 'tool:make')).toMatchObject({ folders: [{ ref: 'make', folder: 'chat-make' }] })
   const view = await layout.list('owner', 'make')
   expect(view).toMatchObject({ prefix: 'chat-make/', space: { title: 'Make', ref: 'tool:make' } })
   expect((await write('app')).path).toBe('chat-app/note.txt')
@@ -355,4 +374,62 @@ it('releases the reserved name when the write failed without creating an entry',
   await expect(write('a')).rejects.toThrow('failed upload')
   expect((await write('a')).ref.path).toBe('note.txt')
   expect((await layout.list('owner', 'a')).entries).toHaveLength(1)
+})
+
+it('renames and moves a linked folder, preserving references and subsequent uploads', async () => {
+  const first = await write('a')
+  const target = await raw.createSpace('owner', { kind: 'personal', title: 'Документы' })
+  await layout.manageFolder('owner', 'conversation:a', 'rename', '', 'Архив', 1)
+  await layout.manageFolder('owner', 'conversation:a', 'move', '', target.id, 1)
+  expect(await text(first.spaceId, first.path)).toBe('a')
+  expect(await text('conversation:a', 'note.txt')).toBe('a')
+  expect((await raw.listEntries('owner', first.spaceId)).entries).toHaveLength(0)
+  expect((await write('a', 'other.txt')).spaceId).toBe(target.id)
+  expect(await layout.conversationSpaces('owner', await raw.listSpaces('owner'))).toMatchObject([
+    { title: 'Архив', fileCount: 2, parentSpaceId: target.id }
+  ])
+  await layout.manageFolder('owner', 'conversation:a', 'delete', '', '', 2)
+  expect((await raw.listEntries('owner', target.id)).entries.every(e => e.path.startsWith('.sislexa-trash-v1/'))).toBe(true)
+  expect((await write('a', 'new.txt')).entry.size).toBe(1)
+})
+
+it('rejects stale counts and collisions, and moves nested paths together', async () => {
+  const a = await raw.createSpace('owner', { kind: 'personal', title: 'A' })
+  const b = await raw.createSpace('owner', { kind: 'personal', title: 'B' })
+  for (const path of ['one/a', 'one/sub/b', 'two/c']) await raw.writeFile('owner', a.id, path, Buffer.from(path))
+  await expect(layout.manageFolder('owner', a.id, 'delete', 'one', '', 1)).rejects.toMatchObject({ code: 'revision_conflict' })
+  await expect(layout.manageFolder('owner', a.id, 'rename', 'one', 'two', 2)).rejects.toMatchObject({ code: 'revision_conflict' })
+  await layout.manageFolder('owner', a.id, 'rename', 'one', 'three', 2)
+  await layout.manageFolder('owner', a.id, 'move', 'three', b.id, 2)
+  expect(await text(b.id, 'three/sub/b')).toBe('one/sub/b')
+  expect(await text(a.id, 'two/c')).toBe('two/c')
+})
+
+it('accepts folder actions via the authenticated route and protects another owner', async () => {
+  const app = Fastify()
+  app.addHook('onRequest', async req => { req.user = { name: req.headers.authorization!, role: 'developer' } })
+  registerFileStorageRoutes(app, layout.service)
+  await write('a')
+  try {
+    const rename = (user: string) => app.inject({ method: 'POST', url: '/api/storage/spaces/conversation%3Aa/folder',
+      headers: { authorization: user }, payload: { path: '', action: 'rename', count: 1, value: 'Смета' } })
+    expect((await rename('other')).statusCode).toBe(404)
+    expect((await rename('owner')).statusCode).toBe(204)
+    expect((await layout.service.getSpace('owner', 'conversation:a')).title).toBe('Смета')
+  } finally { await app.close() }
+})
+
+it('removes partial copies without deleting originals after an interrupted transfer', async () => {
+  const source = await write('a')
+  await write('a', 'other.txt')
+  const target = await raw.createSpace('owner', { kind: 'personal', title: 'Документы' })
+  const save = raw.writeFile.bind(raw)
+  let calls = 0
+  vi.spyOn(raw, 'writeFile').mockImplementation(async (...args) => {
+    if (++calls === 2) throw new StorageServiceError('quota_exceeded')
+    return save(...args)
+  })
+  await expect(layout.manageFolder('owner', 'conversation:a', 'move', '', target.id, 2)).rejects.toMatchObject({ code: 'quota_exceeded' })
+  expect((await raw.listEntries('owner', source.spaceId)).entries).toHaveLength(2)
+  expect((await raw.listEntries('owner', target.id)).entries).toHaveLength(0)
 })

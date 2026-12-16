@@ -271,14 +271,14 @@ The persisted assistant message and the message in `claude.done` carry generated
 files in `attachments`. Each generated attachment has `origin: 'generated'`,
 name, MIME type, size and a Storage reference. Fetch bytes using the reference's
 space ID and path. The model receives a conversation-scoped path for subsequent
-reads. Storage entries can carry `labels`. Core sends `attached` or `generated`
+reads. Storage entries can carry `labels`. A user file PUT to a `conversation:` space passes `attached` through ChatLayout. Agent output keeps `generated`. Core sends `attached` or `generated`
 in the remote file PUT query parameter `labels` when writing via ChatLayout.
 
 Conversation attachments now return `UploadInfo.storage` pointing to the tool
 space and `<conversation folder>/<filename>`, without a date directory.
 Tool spaces retain kind `chat` with stable refs `tool:chat`, `tool:make`,
 `tool:console` or another writing application's ID. The list exposes these
-spaces with localized titles. For Storage-backed conversations,
+spaces with localized titles. Nonempty conversation views appear under the owner’s chat or Make space in `folders` with `parentSpaceId`, physical `folder` and a stable `conversation:` ID. They are excluded from top-level totals. POST `/api/storage/spaces/:id/folder` accepts `{action: "rename" | "move" | "delete", path, value, count}` for owned folders. An empty path denotes a linked conversation. The value is a display name or an owned destination ID. Success returns 204. Linked folders retain their virtual ID and follow their new parent in subsequent writes. Transfers verify size and SHA-256 before switching the mapping and deleting sources. Deletion moves entries to the physical root trash. For Storage-backed conversations,
 `GET /api/conversations/:id/storage` returns `ConversationFileStorageView`:
 `{backend:"storage", conversationId, spaceId, prefix, space, entries}`.
 Entries are restricted to that conversation's prefix. If files remain in legacy

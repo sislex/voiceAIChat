@@ -9,7 +9,7 @@ export interface LayoutStore {
   compareStorageLayout(userId: string, previous: string | null, next: string): Promise<boolean>
 }
 type Conversation = { title?: string | null; assistantKind?: string | null }
-type Folder = { spaceId: string; folder: string; title: string; tool: string; previous?: string; deleting?: boolean }
+type Folder = { customTitle?: boolean; spaceId: string; folder: string; title: string; tool: string; previous?: string; deleting?: boolean }
 type Target = { conversationId: string; name: string }
 type Transfer = { target: Target; revision: number }
 type State = { version: 1; nonce: string; folders: Record<string, Folder>; aliases: Record<string, Target>; transfers: Record<string, Transfer> }
@@ -61,7 +61,7 @@ export class ChatLayout {
         if (!id) return raw.getSpace(u, s)
         const folder = (await this.state(u)).folders[id]
         if (!folder || folder.deleting) throw new StorageServiceError('not_found')
-        return { ...await raw.getSpace(u, folder.spaceId), id: s, title: folder.title, ref: id }
+        return { ...await raw.getSpace(u, folder.spaceId), id: s, kind: 'chat' as const, title: folder.title, ref: id }
       },
       listEntries: async (u, s, prefix, content) => {
         const id = virtualConversation(s)
@@ -92,7 +92,7 @@ export class ChatLayout {
       writeFile: async (u, s, p, bytes, options) => {
         const id = virtualConversation(s)
         if (id) {
-          const result = await this.write(u, id, p, bytes, options, 'generated')
+          const result = await this.write(u, id, p, bytes, options, options?.labels?.includes('attached') ? 'attached' : 'generated')
           const folder = (await this.state(u)).folders[id]
           return { ...result.entry, path: result.path.slice(folder.folder.length + 1) }
         }
@@ -277,7 +277,7 @@ export class ChatLayout {
     // Only resume a physical move left by a previous version.
     if (current.previous) await this.finishRename(user, id)
     const label = safeChatName(title)
-    if (current.title === label) return
+    if (current.customTitle || current.title === label) return
     await this.change(user, state => {
       const folder = state.folders[id]
       if (folder && !folder.deleting) folder.title = label
@@ -293,17 +293,126 @@ export class ChatLayout {
     }
     await this.change(user, s => { delete s.folders[id].previous })
   }
-  /** Expose conversation folders in Files without duplicating any stored bytes. */
-  async conversationSpaces(user: string, spaces: StorageSpace[]): Promise<StorageSpace[]> {
-    const tools = spaces.filter(s => s.kind === 'chat' && s.ownerId === user && s.ref === 'tool:chat')
+  /** A conversation is addressed by virtual ID. Other directories use a path relative to the space. */
+  async manageFolder(user: string, spaceId: string, action: string, path: string, value: string, count: number) {
+    return this.serial(user, async () => {
+      const bad = () => new StorageServiceError('invalid_path')
+      const conflict = () => new StorageServiceError('revision_conflict')
+      const trash = '.sislexa-trash-v1'
+      const state = await this.state(user)
+      const id = virtualConversation(spaceId)
+      const folder = id ? state.folders[id] : undefined
+      if (id && (!folder || folder.deleting || folder.previous)) throw new StorageServiceError('not_found')
+      const whole = !!folder && !path
+      if (!whole && (!path || normalizeStoragePath(path) !== path || path.split('/')[0] === trash)) throw bad()
+      if (!['rename', 'move', 'delete'].includes(action)) throw bad()
+      const owned = async (key: string) => {
+        const space = await this.raw.getSpace(user, key)
+        if (space.ownerId !== user || space.access !== 'owner') throw new StorageServiceError('forbidden')
+        return space
+      }
+      const source = await owned(folder?.spaceId ?? spaceId)
+      const from = folder ? folder.folder + (path ? '/' + path : '') : path
+      const reserved = (space: string, name: string) => Object.values(state.folders).some(f =>
+        f.spaceId === space && (f.folder === name || f.previous === name))
+      if (!folder && reserved(source.id, from.split('/')[0])) throw new StorageServiceError('forbidden')
+      const prefix = from + '/'
+      const entries = (await this.raw.listEntries(user, source.id, prefix)).entries
+      if (!entries.length || entries.some(e => !e.path.startsWith(prefix)) || entries.length !== count) throw conflict()
+      const title = whole ? folder!.title : from.split('/').pop()!
+      const name = action === 'rename' ? value.trim() : title
+      if (action !== 'delete' && (!name || safeChatName(name) !== name || name === trash)) throw bad()
+      const target = action === 'move' ? await owned(value) : source
+      if (action === 'move') {
+        if (target.id === source.id) throw bad()
+        // Future attachments follow a linked folder. Never redirect them into a shared space.
+        if (whole && (await this.raw.listShares(user, target.id)).length) throw new StorageServiceError('forbidden')
+      }
+      if (action !== 'delete' && (whole || action === 'move') &&
+          Object.values(state.folders).some(f => f !== folder && f.spaceId === target.id && !f.deleting && f.title === name)) throw conflict()
+      if (whole && action === 'rename') {
+        await this.change(user, s => {
+          const current = s.folders[id!]
+          if (!current || current.deleting || current.spaceId !== source.id) throw conflict()
+          current.title = name
+          current.customTitle = true
+        })
+        return
+      }
+      const destination = action === 'move' ? (whole ? folder!.folder : name)
+        : action === 'rename' ? from.slice(0, from.lastIndexOf('/') + 1) + name : ''
+      if (destination) {
+        if ((!folder || action === 'move') && reserved(target.id, destination.split('/')[0])) throw conflict()
+        const occupied = await this.raw.listEntries(user, target.id)
+        if (occupied.entries.some(e => e.path === destination || e.path.startsWith(destination + '/'))) throw conflict()
+      }
+      const plans = entries.map(entry => {
+        const relative = entry.path.slice(prefix.length)
+        const to = action === 'delete'
+          ? trash + '/' + Date.now() + '-' + randomUUID().replaceAll('-', '') + '/' + entry.path
+          : destination + '/' + relative
+        const alias = state.aliases[key(target.id, to)]
+        if (alias && (!whole || alias.conversationId !== id || alias.name !== relative)) throw conflict()
+        if (normalizeStoragePath(to) !== to) throw bad()
+        return { entry, to, relative }
+      })
+      const undo: Array<() => Promise<unknown>> = []
+      try {
+        for (const { entry, to } of plans) {
+          if (source.id === target.id) {
+            const moved = await this.raw.move(user, source.id, entry.path, to, { ifMatch: entry.revision })
+            undo.push(() => this.raw.move(user, source.id, to, entry.path, { ifMatch: moved.revision }))
+          } else {
+            const opened = await this.raw.openFile(user, source.id, entry.path)
+            const copy = await this.raw.writeFile(user, target.id, to, opened.stream, {
+              size: entry.size, mimeType: entry.mimeType, labels: entry.labels, createOnly: true
+            })
+            undo.push(() => this.raw.deleteFile(user, target.id, to, { ifMatch: copy.revision }))
+            if (copy.size !== entry.size || await this.digest(user, source.id, entry.path) !== await this.digest(user, target.id, to)) throw conflict()
+          }
+        }
+        if (action !== 'move') return
+        const latest = (await this.raw.listEntries(user, source.id, prefix)).entries
+        const revisions = new Map(entries.map(e => [e.path, e.revision]))
+        if (latest.length !== entries.length || latest.some(e => revisions.get(e.path) !== e.revision)) throw conflict()
+        if (whole) await this.change(user, s => {
+          const current = s.folders[id!]
+          if (s.nonce !== state.nonce || !current || current.deleting) throw conflict()
+          current.spaceId = target.id
+          for (const { entry, to, relative } of plans) {
+            const ref = { conversationId: id!, name: relative }
+            s.aliases[key(source.id, entry.path)] = ref
+            s.aliases[key(target.id, to)] = ref
+          }
+        })
+      } catch (error) {
+        for (const revert of undo.reverse()) await revert().catch(() => undefined)
+        throw error
+      }
+      // Never roll back verified destination files once source cleanup has begun.
+      for (const { entry } of plans) await this.raw.deleteFile(user, source.id, entry.path, { ifMatch: entry.revision })
+    })
+  }
+
+  async spacesWithFolders(user: string, spaces: StorageSpace[]) {
+    const folders = await this.conversationSpaces(user, spaces)
+    return spaces.map(space => {
+      const children = folders.filter(child => child.parentSpaceId === space.id)
+      return children.length ? { ...space, folders: children } : space
+    })
+  }
+  /** Folder references are navigation targets, never independent quota owners. */
+  async conversationSpaces(user: string, spaces: StorageSpace[]) {
+    type View = StorageSpace & { parentSpaceId: string; folder: string }
+    const tools = spaces.filter(s => s.ownerId === user && (s.kind === 'personal' || s.ref === 'tool:chat' || s.ref === 'tool:make'))
     if (!tools.length) return []
     const { folders } = await this.state(user)
-    const result: StorageSpace[] = []
+    const result: View[] = []
     for (const space of tools) {
-      const byFolder = new Map<string, StorageSpace>()
+      const byFolder = new Map<string, View>()
       for (const [id, folder] of Object.entries(folders)) {
-        if (folder.deleting || folder.spaceId !== space.id || folder.tool !== 'chat') continue
-        byFolder.set(folder.folder, { ...space, id: virtualId(id), ref: id, title: folder.title, usedBytes: 0, fileCount: 0 })
+        if (folder.deleting || folder.spaceId !== space.id || !['chat', 'make'].includes(folder.tool)) continue
+        byFolder.set(folder.folder, { ...space, kind: 'chat', parentSpaceId: space.id, folder: folder.folder, id: virtualId(id), ref: id, title: folder.title, usedBytes: 0, fileCount: 0 })
       }
       if (!byFolder.size) continue
       const { entries } = await this.raw.listEntries(user, space.id)

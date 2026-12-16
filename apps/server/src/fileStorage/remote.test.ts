@@ -10,14 +10,14 @@ import { normalizeStoragePrefix } from '@voicechat/shared/fileStorage'
 import { registerFileStorageRoutes } from './routes.js'
 
 let server: Server, root: string, runtime: Awaited<ReturnType<typeof createRemoteStorageRuntime>>
-const seen: Array<{authorization?:string;user?:string;tenant?:string;range?:string;body:Buffer}> = []
+const seen: Array<{authorization?:string;user?:string;tenant?:string;encoding?:string;range?:string;body:Buffer}> = []
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'remote-storage-'))
   const tokenFile = join(root, 'token'); await writeFile(tokenFile, 'service-secret\n')
   server = createServer(async (req,res) => {
     const chunks: Buffer[]=[]; for await (const chunk of req) chunks.push(Buffer.from(chunk))
     seen.push({authorization:req.headers.authorization,user:req.headers['x-sislexa-user'] as string,
-      tenant:req.headers['x-sislexa-tenant'] as string,range:req.headers.range,body:Buffer.concat(chunks)})
+      tenant:req.headers['x-sislexa-tenant'] as string,encoding:String(req.headers['accept-encoding']),range:req.headers.range,body:Buffer.concat(chunks)})
     if (req.url?.includes('missing')) { res.writeHead(404,{'content-type':'application/json'}).end(JSON.stringify({error:'not_found',message:'gone'})); return }
     if (req.method === 'PUT') { res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({path:'file',size:6,mimeType:'text/plain',revision:1,updatedAt:1,updatedBy:'alice'})); return }
     if (req.url?.includes('/files')) {
@@ -42,6 +42,14 @@ it('asserts user and tenant and streams uploads and ranged downloads', async () 
   const chunks:Buffer[]=[]; for await (const chunk of opened.stream) chunks.push(Buffer.from(chunk))
   expect(Buffer.concat(chunks).toString()).toBe('bcd'); expect(opened).toMatchObject({contentLength:3,contentRange:'bytes 1-3/6'})
   expect(seen.at(-1)?.range).toBe('bytes=1-3')
+})
+
+it('requests the original file bytes so fetch does not decode a shorter wire representation', async () => {
+  const opened = await runtime.service.openFile('alice','space','svg.svg')
+  const chunks: Buffer[] = []
+  for await (const chunk of opened.stream) chunks.push(Buffer.from(chunk))
+  expect(seen.at(-1)?.encoding).toBe('identity')
+  expect(Buffer.concat(chunks).length).toBe(opened.contentLength)
 })
 
 it.each(['.stand.json', 'nested/deep/file.txt'])('stats and reads remote file %s', async path => {
