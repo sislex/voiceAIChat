@@ -244,7 +244,17 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
   }
   const rc = (path, method = 'GET', body = undefined) => request(env.RELEASE_CENTER_URL,
     `/api/projects/${encodeURIComponent(env.RELEASE_CENTER_PROJECT_ID)}/releases${path}`, method, body, env.RELEASE_CENTER_TOKEN)
-  const git = async (cwd, ...args) => (await run('git', args, cwd))
+  const git = async (cwd, ...args) => {
+    for (let attempt = 1; ; attempt++) {
+      try { return await run('git', args, cwd) }
+      catch (error) {
+        if (attempt > 3 || !['clone', 'fetch', 'checkout', 'pull', 'ls-remote'].includes(args[0]) ||
+            !/timed out|failed to connect|recv failure|could not resolve host/i.test(error.message)) throw error
+        log(`git ${args[0]}: network failure, retry ${attempt}/3 in 20s`)
+        await sleep(20000)
+      }
+    }
+  }
   const refreshCore = async (cwd, journal) => {
     await git(cwd, 'fetch', 'origin')
     const previousPin = journal.results.pin
@@ -272,7 +282,7 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
       // An interrupted clone is disposable; only train-owned directories are passed here.
       rmSync(cwd, { recursive: true, force: true })
       // Partial clone: trees and history only, file contents arrive on checkout.
-      await run('git', ['clone', '--no-checkout', '--filter=blob:none', '--', remote, cwd], directory)
+      await git(directory, 'clone', '--no-checkout', '--filter=blob:none', '--', remote, cwd)
       await git(cwd, 'checkout', '--detach', source)
       return
     }

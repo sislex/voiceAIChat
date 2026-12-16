@@ -83,4 +83,4 @@ VC_APPLICATION_API_VERSION=$(python3 -c 'import json; print(json.load(open("apps
 VC_APPLICATION_DATA_VERSION=$(python3 -c 'import json; print(json.load(open("apps/server/release.json"))["dataVersion"])')
 export VC_APPLICATION_API_VERSION VC_APPLICATION_DATA_VERSION
 python3 scripts/prod/compose_env.py run --deployment -- build voicechat
-/usr/local/bin/voicechat-deploy --operation-id "$operation" --expected-commit "$VC_RELEASE_EXPECTED_COMMIT" --release-version "$VC_RELEASE_VERSION" --release-version-source release-manager
+VC_WAIT_DEPLOY_PREPARATION=1 /usr/local/bin/voicechat-deploy --operation-id "$operation" --expected-commit "$VC_RELEASE_EXPECTED_COMMIT" --release-version "$VC_RELEASE_VERSION" --release-version-source release-manager

@@ -212,6 +212,18 @@ def read(p):
  return json.loads(p.read_text())
 def output(v): print(json.dumps(v,separators=(',',':')))
 if action=='status': output(read(path)); sys.exit(0)
+# The release manager needs a definitive pre-switch result. Leave Compose
+# detached so replacing the server cannot interrupt the host deployment.
+if action=='wait-preparation':
+ deadline=time.monotonic()+900
+ while True:
+  current=read(path)
+  if current.get('phase')=='deploying': sys.exit(0)
+  if current['state']=='failed':
+   print('VC_DEPLOY_FAILED_BEFORE_SWITCH',flush=True)
+   sys.exit(78)
+  if time.monotonic()>=deadline: raise SystemExit('deployment_preparation_unknown')
+  time.sleep(1)
 lock=root/'.lock'
 fd=os.open(lock,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
 with os.fdopen(fd,'r+') as guard:
@@ -314,7 +326,9 @@ if [[ ${VC_DEPLOY_CHILD:-} != 1 ]]; then
   [[ -z $operation_id ]] || launch_args+=(--operation-id "$operation_id" --expected-commit "$expected_commit")
   [[ -z $delivery_fence ]] || launch_args+=(--delivery-fence "$delivery_fence" --delivery-fence-sha256 "$delivery_fence_hash")
   VC_DEPLOY_CHILD=1 setsid nohup "$0" "${launch_args[@]}" >>"$LOG" 2>&1 </dev/null &
-  if [[ -z $operation_id ]]; then
+  if [[ -n $operation_id && ${VC_WAIT_DEPLOY_PREPARATION:-} == 1 ]]; then
+    operation_record wait-preparation
+  elif [[ -z $operation_id ]]; then
     printf 'Deployment started (pid %s). Log: %s; health: %s\n' "$!" "$LOG" "$HEALTH_URL"
   fi
   exit 0
@@ -340,6 +354,25 @@ if [[ -n $delivery_fence ]]; then
     log 'Expected previous runtime does not match under the deployment lock'; exit 65;
   }
 fi
+retry_git() {
+  local attempt output code
+  for attempt in 1 2 3 4; do
+    if output=$(git "$@" 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      code=$?
+    fi
+    printf '%s\n' "$output" >&2
+    if (( attempt == 4 || code >= 130 )) ||
+       ! grep -Eiq 'timed out|failed to connect|recv failure|could not resolve host' <<<"$output"; then
+      return "$code"
+    fi
+    log "git $1: network failure, retry $attempt/3 in 20s"
+    sleep 20
+  done
+}
+
 log "=== деплой начат, HEAD $(git rev-parse --short HEAD) ==="
 
 delivery_authority verify
@@ -347,12 +380,12 @@ if [[ -n $expected_commit && -n ${VC_RELEASE_VERSION:-} ]]; then
   # The release manager supplies both identities. Unrelated historical tags
   # must not block this pinned deployment or be overwritten to make it pass.
   log 'git pull --no-tags --ff-only for the pinned release'
-  git pull --no-tags --ff-only
+  retry_git pull --no-tags --ff-only
 else
   log 'git pull --ff-only and git fetch --tags for release metadata'
-  git pull --ff-only
+  retry_git pull --ff-only
   delivery_authority verify
-  git fetch --tags origin
+  retry_git fetch --tags origin
 fi
 log "HEAD после pull: $(git rev-parse --short HEAD)"
 
