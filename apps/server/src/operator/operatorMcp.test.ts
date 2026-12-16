@@ -123,6 +123,27 @@ describe('operator mode tools', () => {
     expect(String(fetchStub.mock.calls[0]![0])).toContain('compare/release%2F0.1.676...dev')
   })
 
+  it('redeems a confirmation only after a newer user message in the conversation', async () => {
+    await makeApp()
+    await db.chat.addMessage(U, conversationId, 'u1', 'выкати на прод', '10:00')
+    const asked = await call('deploy_prod')
+    const code = String(asked.json.confirmationCode)
+    const early = await call('deploy_prod', { confirmationCode: code })
+    expect(early.json).toMatchObject({ confirmation_required: true, awaiting_user: true })
+    expect(deploy).not.toHaveBeenCalled()
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
+    expect((await call('deploy_prod', { confirmationCode: code })).json).not.toHaveProperty('confirmation_required')
+    expect(deploy).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains a missing pinned commit instead of a bare GitHub 404', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 404 }))
+    await makeApp({ fetch: fetchMock as unknown as typeof fetch, github: { readToken: async () => ({ token: 't' }) },
+      repositories: () => ({ chat: { repository: 'sislex/sislexa-core-ui', commit: 'a'.repeat(40) } }) })
+    const { json } = await call('repo_changes', { applications: ['chat'] })
+    expect(json).toEqual([expect.objectContaining({ id: 'chat', error: 'github_404', hint: expect.stringContaining('закреплённого коммита') })])
+  })
+
   it('starts the release train on the build machine only after confirmation and reads its status', async () => {
     const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
       output: command.includes(' start ') ? '{"id": "20261215-221500-42", "apps": "core,make"}' : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: b4d43ea91
+checked: bd6588838
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -172,7 +172,11 @@ Core от `release/<версия прода>`, приложения от зак�
 Уровни из `OPERATOR_TOOL_POLICY` (`packages/shared/src/operator.ts`): `read`, `act`, `confirm`.
 В такой беседе `release_create`, `release_deploy` и `deploy_prod` без `confirmationCode` возвращают
 `confirmation_required` с одноразовым кодом на 10 минут, привязанным к пользователю, беседе,
-инструменту и аргументам. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
+инструменту и аргументам. Код принимается только после нового сообщения пользователя в беседе
+(последнее сообщение пользователя сравнивается с тем, что было при выдаче): повтор в том же ходе
+получает `awaiting_user` и код не сгорает, так что модель не может подтвердить действие сама.
+`repo_changes` на 404 GitHub отвечает `github_404` с подсказкой: закреплённый коммит или `dev` не
+найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
 
 Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
