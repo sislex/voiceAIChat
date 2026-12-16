@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1828. Последние:
+Всего записей: 1829. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
@@ -74,9 +74,9 @@
 - [2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md](log/2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md) — kanban-machines-proxy
 - [2026-12-17-192-168-1-5-storage-merge-activity.md](log/2026-12-17-192-168-1-5-storage-merge-activity.md) — storage-merge-activity
 - [2026-12-17-192-168-1-5-release-train-8ac07371-252d-4278-b077-c685d80f427d.md](log/2026-12-17-192-168-1-5-release-train-8ac07371-252d-4278-b077-c685d80f427d.md) — release-train-8ac07371-252d-4278-b077-c685d80f427d
+- [2026-12-17-192-168-1-5-release-train-31e6b291-e87a-420a-bd34-90f57b9c0b86.md](log/2026-12-17-192-168-1-5-release-train-31e6b291-e87a-420a-bd34-90f57b9c0b86.md) — release-train-31e6b291-e87a-420a-bd34-90f57b9c0b86
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
 - [2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md](log/2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md) — storage-path-locale-order
-- [2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md](log/2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md) — sk-188-storage-recovery
 
 ## Исторические планы
 
