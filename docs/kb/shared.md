@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
 checked: cfa7966ca
+
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -11,7 +12,7 @@ areas:
 ## Deployment application release metadata
 
 `DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields
-`version`, `commit` and `releasedAt`. Missing metadata is omitted. Existing
+`version`, `commit`, `releasedAt` and `updatedAt`. The last field records when this deployment started running that version. Missing metadata is omitted. Existing
 application IDs, selectors, serialization and delegation contracts are unchanged.
 Shared performs no filesystem lookup; the server supplies pinned owner metadata.
 See [manifest sources](deploy.md#application-manifest-release-metadata).
@@ -57,6 +58,10 @@ GitHub access and release caching belong to Core's route adapter.
 See [the wire API](protocol.md#make-desktop-distribution).
 
 ## GitHub and Agent compatibility contracts
+
+The shared barrel exports `operator.ts`. Its tool policy distinguishes
+`read`, `act` and `confirm`. The `operator` conversation mode is separate
+from the project-level operator assistant configuration.
 
 `github.ts`, exported by `index.ts`, declares access metadata and write-only
 token input, Make defaults, repository/Pages results, error codes, the internal
@@ -118,6 +123,27 @@ contains current usage and effective quota when storage is enabled.
 `IpcInvokeMap` and `IPC_CHANNELS` both declare `admin:setUserStorageQuota`
 with `{ name, storageQuotaBytes }` and an `AdminUserInfo` result.
 See [the admin API](protocol.md#admin-storage-quota-contract).
+
+## Machine storage paths
+
+`projects.ts` exports `recommendedMachineStoragePath(platform, homePath)` for the
+platform-specific `.sislexa/storage` root. `storageRelativePath(context)` uses
+forward slashes and validates each ID as a single safe segment. It returns
+`projects/<projectId>`, `chats/<conversationId>` or
+`projects/<projectId>/chats/<conversationId>`. The optional `folder` is
+`attachments`, `artifacts` or `.generated`. Passing `relativePath` preserves
+a validated existing binding. `recommendedChatStoragePath` delegates to this
+function even for task contexts. The task ID does not enter the chat path.
+
+In Core, `apps/server/src/agents/defaultStorage.ts` normalizes this recommendation
+in `defaultStorageRoot`. Without a usable home directory it returns `null`.
+The shared implementation lives in `packages/shared/src/projects.ts`.
+`chatStorageDirectories` converts the portable path to native separators and the
+three managed chat helpers append their folder to the binding. For example, an
+existing `projects/p/tasks/t/chats/c` binding keeps that base after a
+[machine move](machines.md#default-machine-storage-and-migration). A new task
+chat in project `p` uses `projects/p/chats/c` for conversation ID `c`.
+`managedChatWorkspacePaths` adds `workspace` under the project chat path.
 
 ## fileStorage contract
 

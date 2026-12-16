@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
 checked: cfa7966ca
+
 id: project-knowledge-base
 title: База знаний проекта
 kind: feature
@@ -78,7 +79,13 @@ reconciliation separately before its stale-source fixture and checks the
 
 ## Portable stand exclusion and per-turn tools
 
-In `kbMcp.ts`, a resolved operator context with injected operator dependencies registers the operator tools and supplies the confirmation guard to the release tools. See [operator mode](kb-usage.md#режим-оператор).
+In `kbMcp.ts`, a resolved operator context with injected operator dependencies
+registers the operator tools and supplies the confirmation guard to the release
+tools. Core's KB MCP exposes those project release actions through
+`apps/server/src/kb/releaseMcp.ts` when the Kanban bridge is available.
+`release_create` requests a version branch from main, `release_status` checks
+the project’s release, and `release_deploy` requires a ready release with a SHA.
+See [tool authorization and confirmation](kb-usage.md#режим-оператор).
 
 The maintenance CLI topic walk (`packages/kb-tools/kb.mjs`) and search/preparation
 walk (`packages/kb-tools/search.mjs`) skip entries named `.stand`, including when

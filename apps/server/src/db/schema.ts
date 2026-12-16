@@ -263,6 +263,10 @@ CREATE TABLE IF NOT EXISTS login_enrollments (
 );
 CREATE INDEX IF NOT EXISTS idx_login_enrollments_expiry ON login_enrollments(expires_at);
 
+CREATE TABLE IF NOT EXISTS pending_storage_moves (
+  machine_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS machine_storages (
   id             TEXT PRIMARY KEY,
   machine_id     TEXT NOT NULL,

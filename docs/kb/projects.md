@@ -3,6 +3,7 @@ title: Проекты и канбан-доска
 updated: 2026-12-16
 checked: cfa7966ca
 
+
 areas:
   - apps/server/src/github
   - packages/shared/src/projects.ts
@@ -761,6 +762,11 @@ id сообщения-предложения и идемпотентный кл�
 активной доски в UI, поэтому следующий query видит новую ревизию.
 
 ## Папка на машину, машина по умолчанию, связь с чатом (итерация 2)
+
+New machine bindings for project and task chats both use
+`projects/<projectId>/chats/<conversationId>`. Task checkout directories keep
+their own layout. A [machine storage move](machines.md#default-machine-storage-and-migration)
+rebases the project's machine paths while retaining the production checkout configuration.
 
 У проекта на каждой машине — своя рабочая папка: `project_machines.path`
 (`setProjectMachinePath`). Одна машина — по умолчанию: `projects.default_agent_id`

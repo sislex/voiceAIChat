@@ -3,6 +3,7 @@ title: Интерактивная подготовка задачи и Developme
 updated: 2026-12-16
 checked: cfa7966ca
 
+
 areas:
   - packages/shared/src/qa.ts
   - packages/shared/src/ipc.ts

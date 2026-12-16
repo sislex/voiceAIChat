@@ -6,6 +6,7 @@ import type { MachineCommandRecord, MachineCommandSource, MachineShareAccess, Ma
 import { parseRoleCommandPolicies, type ProjectDetail, type MachineStorage, type ChatStorageBinding, type ProjectMachineDirectoryAssignments, type ProjectMachineDirectoryKind, recommendedProjectMachineDirectories, validateProjectMachineDirectories, validateStorageRelativePath } from '@voicechat/shared'
 import { DEFAULT_AGENT_POLICY, type AgentCreated, type AgentPolicy } from '@sislexa/agent-contracts'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { machineBusy, commitStorageMove, type StorageMove } from './storageMigration.js'
 import { BaseRepo } from './base.js'
 
 interface AgentRow {
@@ -53,6 +54,26 @@ export function hashAgentToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 export class MachinesRepo extends BaseRepo {
+  async storageMovePending(id: string): Promise<boolean> {
+    return !!await this.sql.get('SELECT 1 FROM pending_storage_moves WHERE machine_id=?', [id])
+  }
+
+  async queueStorageMove(id: string): Promise<void> {
+    await this.sql.run('INSERT INTO pending_storage_moves(machine_id) VALUES (?) ON CONFLICT(machine_id) DO NOTHING', [id])
+  }
+
+  async clearStorageMove(id: string): Promise<void> {
+    await this.sql.run('DELETE FROM pending_storage_moves WHERE machine_id=?', [id])
+  }
+
+  async storageMoveBusy(id: string, postgres: boolean): Promise<boolean> {
+    return machineBusy(this.sql, id, postgres)
+  }
+
+  async commitStorageMove(move: StorageMove): Promise<void> {
+    await commitStorageMove(this.sql, move)
+  }
+
   async renameAgent(userId: string, id: string, name: string): Promise<boolean> {
     const value = name.trim()
     if (!value || value.length > 120) throw new Error('Invalid machine name')

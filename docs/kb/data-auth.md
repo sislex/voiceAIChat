@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: cfa7966ca
+checked: b82691543
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -258,6 +258,29 @@ then stores observed usage as a settlement with token attribution. Disconnect
 aborts the upstream HTTP request and settles usage already observed; absent usage
 costs zero. A process crash before saving that settlement leaves a pending hold,
 since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
+
+## Machine storage moves
+
+The machines repository owns `pending_storage_moves`, keyed by machine ID with
+cascading deletion. After the agent move, `db/repos/storageMigration.ts` checks
+activity and the original storage ID and path again inside one transaction.
+It rewrites matching roots and descendants in `machine_storages.root_path`,
+`project_machines.path`, `repos_root` and nested `directories_json` values,
+`environments.checkout_path`, `conversations.workdir` and
+`conversation_workspaces.repository_path`, then clears the pending request.
+The machine scope uses environment storage ownership or the first listed machine
+when storage is unset. Conversations without an execution target can match via
+their workspace or chat binding. The production environment and
+`projects.production_checkout_path` remain unchanged.
+
+For the [ChatAI move](machines.md#default-machine-storage-and-migration),
+`commitStorageMove` matches the exact root or a separator-delimited descendant.
+For example, `ChatAI2` is unaffected. Windows comparisons in this transaction
+ignore case and slash direction. Protected production paths and `VC_REPO_DIR`
+also exclude their descendants in other fields. An explicit `exec_target`
+takes precedence over workspace and binding matches. Storage IDs and relative
+chat bindings survive the move. If activity resumes before commit, the
+transaction throws and the filesystem changes remain available for retry.
 
 ## File storage metadata and quotas
 
