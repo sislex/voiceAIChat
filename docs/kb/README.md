@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 52cb4005 chore(agent): pin agent 0.29.0 (migrate-layout to ~/.sislexa) … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-16 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-16 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-16 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-17 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-16 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 337954ad fix(kanban-bridge): proxy /api/kanban/machines layout migration to Kanban … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 337954ad fix(kanban-bridge): proxy /api/kanban/machines layout migration to Kanban |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 337954ad fix(kanban-bridge): proxy /api/kanban/machines layout migration to Kanban |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1827. Последние:
+Всего записей: 1828. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
@@ -73,10 +73,10 @@
 - [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
 - [2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md](log/2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md) — kanban-machines-proxy
 - [2026-12-17-192-168-1-5-storage-merge-activity.md](log/2026-12-17-192-168-1-5-storage-merge-activity.md) — storage-merge-activity
+- [2026-12-17-192-168-1-5-release-train-8ac07371-252d-4278-b077-c685d80f427d.md](log/2026-12-17-192-168-1-5-release-train-8ac07371-252d-4278-b077-c685d80f427d.md) — release-train-8ac07371-252d-4278-b077-c685d80f427d
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
 - [2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md](log/2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md) — storage-path-locale-order
 - [2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md](log/2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md) — sk-188-storage-recovery
-- [2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md) — sk-186-git-exclude
 
 ## Исторические планы
 
