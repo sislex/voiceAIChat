@@ -13,10 +13,10 @@
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-16 | ✓ |
 | [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8097c791d Pin release train 96b8b4ac-14ca-4067-868f-fcf1c59d809d |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-16 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-16 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8097c791d Pin release train 96b8b4ac-14ca-4067-868f-fcf1c59d809d … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-16 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-16 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-16 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-17 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8097c791d Pin release train 96b8b4ac-14ca-4067-868f-fcf1c59d809d |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-16 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-16 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8097c791d Pin release train 96b8b4ac-14ca-4067-868f-fcf1c59d809d |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8097c791d Pin release train 96b8b4ac-14ca-4067-868f-fcf1c59d809d |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8097c791d Pin release train 96b8b4ac-14ca-4067-868f-fcf1c59d809d |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-16 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1803. Последние:
+Всего записей: 1805. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
+- [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
 - [2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md](log/2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md) — storage-path-locale-order
 - [2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md](log/2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md) — sk-188-storage-recovery
@@ -76,7 +77,6 @@
 - [2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md](log/2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md) — sisl-939-core-ui-attachment-viewer
 - [2026-12-16-alexeys-macbook-air-2-sisl-939-core-areas.md](log/2026-12-16-alexeys-macbook-air-2-sisl-939-core-areas.md) — sisl-939-core-areas
 - [2026-12-16-alexeys-macbook-air-2-sisl-937.md](log/2026-12-16-alexeys-macbook-air-2-sisl-937.md) — sisl-937
-- [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md) — sisl-931-operator-mode
 
 ## Исторические планы
 
