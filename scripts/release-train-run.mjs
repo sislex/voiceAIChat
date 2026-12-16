@@ -211,6 +211,8 @@ export async function executeJournal(journal, directory, adapter) {
   } finally { closeSync(fd); rmSync(lock, { force: true }) }
 }
 
+export const GIT_NETWORK_FAILURE = /timed out|failed to connect|recv failure|could not resolve host|connection reset|unable to access|early eof|remote end hung up|could not fetch .* from promisor remote/i
+
 export function concreteAdapter({ repository, directory, env = process.env, run = executeAsync, fetcher = fetch,
   sleep = ms => new Promise(done => setTimeout(done, ms)), now = Date.now, log = console.log }) {
   const token = env.GH_TOKEN || env.GITHUB_TOKEN
@@ -244,7 +246,16 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
   }
   const rc = (path, method = 'GET', body = undefined) => request(env.RELEASE_CENTER_URL,
     `/api/projects/${encodeURIComponent(env.RELEASE_CENTER_PROJECT_ID)}/releases${path}`, method, body, env.RELEASE_CENTER_TOKEN)
-  const git = async (cwd, ...args) => (await run('git', args, cwd))
+  // GitHub connections drop for minutes; network git operations (including partial-clone
+  // object fetches during checkout) retry instead of stopping the train mid-way.
+  const git = async (cwd, ...args) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try { return await run('git', args, cwd) } catch (error) {
+        if (attempt >= 4 || !GIT_NETWORK_FAILURE.test(String(error?.message ?? error))) throw error
+        await sleep(attempt * 20_000)
+      }
+    }
+  }
   const refreshCore = async (cwd, journal) => {
     await git(cwd, 'fetch', 'origin')
     const previousPin = journal.results.pin

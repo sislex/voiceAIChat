@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, utimesSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { executeAsync, execute, parseRunArgs, createJournal, executeJournal, concreteAdapter, topicsCoveringFiles, requireDependencies, ownerVersionCommand, recordFullKnowledgeCommit } from './release-train-run.mjs'
+import { executeAsync, execute, parseRunArgs, createJournal, executeJournal, concreteAdapter, topicsCoveringFiles, requireDependencies, ownerVersionCommand, recordFullKnowledgeCommit, GIT_NETWORK_FAILURE } from './release-train-run.mjs'
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
 const put = (path, value) => writeFileSync(path, JSON.stringify(value))
@@ -1064,4 +1064,14 @@ test('owners with a set-version script bump their own lockstep versions', () => 
     ['npm', ['run', 'set-version', '--', '1.8.1']])
   assert.equal(ownerVersionCommand({ scripts: { test: 'vitest' } }, '1.8.1'), null)
   assert.equal(ownerVersionCommand({}, '1.8.1'), null)
+})
+
+test('GIT_NETWORK_FAILURE matches transient GitHub failures only', () => {
+  for (const message of [
+    "fatal: unable to access 'https://github.com/sislex/voiceAIChat/': Recv failure: Operation timed out",
+    'fatal: could not fetch ef4a3183 from promisor remote',
+    'Failed to connect to github.com port 443 after 130765 ms: Connection timed out',
+  ]) assert.match(message, GIT_NETWORK_FAILURE)
+  for (const message of ["error: pathspec 'x' did not match any file(s) known to git", 'fatal: Not possible to fast-forward, aborting.'])
+    assert.doesNotMatch(message, GIT_NETWORK_FAILURE)
 })

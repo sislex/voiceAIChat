@@ -1,7 +1,7 @@
 ---
 title: Словарь терминов: роли, сервисы, стенды, выпуск, техника
-updated: 2026-11-01
-checked: d866bc05f
+updated: 2026-12-16
+checked: fc505e70a
 areas:
   - AGENTS.md
   - docs/plans/dev-lane-v1.md
@@ -98,7 +98,9 @@ areas:
   (Vite с HMR, `tsx watch`). **Dev build id** — `<версия>-dev.<sha12>`, такие сборки не
   попадают в выпуски.
 - **Рабочая копия (working copy, worktree)** — каталог с исходниками на машине. Git
-  worktree — дополнительная рабочая копия того же репозитория на своей ветке. **Рабочая
+  worktree — дополнительная рабочая копия того же репозитория на своей ветке.
+  У всех worktree общая история коммитов, но у каждого свои рабочие файлы.
+  **Клон (clone)** — независимый репозиторий со своей копией истории. **Рабочая
   копия беседы Make** — worktree `<reposRoot>/make-worktrees/<conversationId>` проекта-
   хозяина стенда на ветке `make/<slug>-<id>`.
 - **Мастерская (workshop)** — файлы беседы Make на сервере (`<dataDir>/make/<conversationId>`),
