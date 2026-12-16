@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: b82691543
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -235,6 +235,15 @@ Machine storage is initialized by `machines/module.ts` on agent readiness.
 It retries a pending move before default registration. The [machine storage
 migration](machines.md#default-machine-storage-and-migration) runs through
 the agent registry and the machines repository.
+
+For SK-188, `routes/agents.ts` dispatches both
+[storage POST routes](protocol.md#machine-storage-migration) to
+`agents/storageMigration.ts`. The project route selects the machines to visit.
+Each move applies to the whole machine, including its other projects.
+`AgentRegistry.onAgentReady` resumes a queued move before
+`agents/defaultStorage.ts` initializes storage. A returned status allows
+initialization to continue. An exception skips initialization for that callback
+and logs `Sislexa storage initialization failed`.
 
 The remote adapter in `apps/server/src/fileStorage/remote.ts` requests `Accept-Encoding: identity` on full and ranged file downloads. Node fetch decompresses encoded bodies but retains the wire Content-Length. Forwarding that smaller length with the decoded stream breaks HTTP framing in the dev proxy. The Core route negotiates compression with the browser separately.
 
@@ -906,6 +915,12 @@ widget snapshot. The KB MCP server registers operator tools only when
 binds one-time confirmations to the user, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`. See [operator tools](features/kb-usage.md#режим-оператор).
+
+When `operator/operatorMcp.ts` records the latest user message ID at issue time,
+redeeming a valid code while that ID is unchanged returns `awaiting_user: true`
+and preserves the code. The guard checks message identity. The assistant must
+still verify explicit consent. For a GitHub comparison returning 404,
+`repo_changes` includes `github_404` and a diagnostic hint for the pinned base.
 
 `POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
 mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The

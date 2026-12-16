@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: b82691543
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -1069,6 +1069,29 @@ renames the directory through the agent and links the old name to the new root
 and a compatible legacy entry. This allows a retry after a disconnect or SQL
 rollback without repeating the rename. The filesystem steps precede the
 [database transaction](data-auth.md#machine-storage-moves).
+
+#### SK-188 recovery for ChatAI and machine_storages
+
+Core's `agents/defaultStorage.ts` uses the first registered storage. Connecting
+an agent with a `ChatAI` directory alone does not request migration. The source
+must match the owner's registered `machine_storages.root_path` exactly.
+These POST routes execute immediately without a dry run. They use registry
+filesystem calls and `exec` for the link. They do not invoke `migrate-layout`,
+move the agent installation, data or separate Git root, or consume a layout report.
+
+An offline agent or unusable home path queues one request per machine.
+Core also queues before rename. An initial `busy` does not enqueue a new request.
+Retry after activity stops. A pending request survives `busy` or `conflict`
+and is retried on the first telemetry of a subsequent connection. The same
+server process shares one in-flight promise per machine.
+
+For `conflict`, check for a separately registered destination, a nested
+`VC_REPO_DIR`, and the directory types and marker IDs. After rename the new
+directory must carry the original ID. The old entry may be missing or a symlink
+with that same ID. A failed link or SQL transaction leaves the disk changes
+in place. Correct the cause and repeat the request. Successful commit or
+`unchanged` clears the queue. See `agents/storageMigration.test.ts` for
+disconnect, rollback and retry cases.
 
 Пользователю каталог показывает `ChatStorageCard` (`packages/ui/src/components/ChatStorageCard.tsx`):
 чип `📁 <relativePath>` в шапке чата (клик — проводник машины в каталоге чата) и карточка в разделе

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: b82691543
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -131,6 +131,16 @@ forward slashes and validates each ID as a single safe segment. It returns
 `attachments`, `artifacts` or `.generated`. Passing `relativePath` preserves
 a validated existing binding. `recommendedChatStoragePath` delegates to this
 function even for task contexts. The task ID does not enter the chat path.
+
+In Core, `apps/server/src/agents/defaultStorage.ts` normalizes this recommendation
+in `defaultStorageRoot`. Without a usable home directory it returns `null`.
+The shared implementation lives in `packages/shared/src/projects.ts`.
+`chatStorageDirectories` converts the portable path to native separators and the
+three managed chat helpers append their folder to the binding. For example, an
+existing `projects/p/tasks/t/chats/c` binding keeps that base after a
+[machine move](machines.md#default-machine-storage-and-migration). A new task
+chat in project `p` uses `projects/p/chats/c` for conversation ID `c`.
+`managedChatWorkspacePaths` adds `workspace` under the project chat path.
 
 ## fileStorage contract
 

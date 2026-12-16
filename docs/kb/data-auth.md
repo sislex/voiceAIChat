@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: b82691543
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -266,6 +266,15 @@ The machine scope uses environment storage ownership or the first listed machine
 when storage is unset. Conversations without an execution target can match via
 their workspace or chat binding. The production environment and
 `projects.production_checkout_path` remain unchanged.
+
+For the [ChatAI move](machines.md#default-machine-storage-and-migration),
+`commitStorageMove` matches the exact root or a separator-delimited descendant.
+For example, `ChatAI2` is unaffected. Windows comparisons in this transaction
+ignore case and slash direction. Protected production paths and `VC_REPO_DIR`
+also exclude their descendants in other fields. An explicit `exec_target`
+takes precedence over workspace and binding matches. Storage IDs and relative
+chat bindings survive the move. If activity resumes before commit, the
+transaction throws and the filesystem changes remain available for retry.
 
 ## File storage metadata and quotas
 
