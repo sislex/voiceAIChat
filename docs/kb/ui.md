@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: e09a42ea3
+updated: 2026-12-16
+checked: cfa7966ca
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -72,6 +72,8 @@ change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
 
 ## Current Core consumer contracts
+
+When a question form is submitted, Core UI keeps the original assistant message ID across retries and sends it as `answerQuestionId` together with the saved reply ID. A queue snapshot never automatically triggers Send now for that form. See [queue admission](server-internals.md#queue-controls-and-user-input-gates).
 
 Core sends `stopped` and `costPending` in assistant message metadata. On a
 model API stand it also persists an empty stopped answer when Stop precedes the

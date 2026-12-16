@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: e09a42ea3
+updated: 2026-12-16
+checked: cfa7966ca
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -17,6 +17,8 @@ Shared performs no filesystem lookup; the server supplies pinned owner metadata.
 See [manifest sources](deploy.md#application-manifest-release-metadata).
 
 ## Queue control contracts
+
+Both the `claude:send` IPC payload and the `claude.send` WebSocket frame accept an optional `answerQuestionId` for the assistant message that owns the form. Keep this ID separate from the user reply's `messageId`.
 
 `protocol.ts` defines `QueueControlRequest` with read/auto/wait/approve actions
 and `QueueControlState` with autoSend, waiting and optional approvalId.

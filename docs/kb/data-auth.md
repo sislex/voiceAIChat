@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: cfa7966ca
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -45,7 +45,13 @@ This adds no credential, internal artifact URL, database column or authorization
 grant. Existing enabled/location/openUrl fields, ticket redemption and shared-service
 RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
 
+## Operator journal
+
+The settings repository owns `operator_journal`. `listOperatorJournal` filters by project, orders entries newest first and defaults to 20 results. It bounds the requested limit to 1–200.
+
 ## Queue control persistence
+
+For a directly submitted form, the assistant message ID travels as `answerQuestionId`. The user message ID becomes `userInput.answeredBy` only after admission. Saving or queuing the reply does not update that field.
 
 `conversation_queue_preferences` stores auto_send (default 1) and waiting
 (default 0), keyed by conversation with cascading deletion. Chat owns this

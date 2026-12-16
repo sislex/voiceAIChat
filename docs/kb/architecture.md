@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bc96c270f
+checked: cfa7966ca
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github

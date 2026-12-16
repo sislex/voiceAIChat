@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 7495768f6
+checked: cfa7966ca
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -1195,6 +1195,8 @@ Bearer-гейтом: `POST /api/browser/:id/start` (идемпотентно п�
 `data-auth.md`.
 
 ## WebSocket `/ws`
+
+A question form submits `claude.send` with two IDs. `messageId` identifies the saved user answer and `answerQuestionId` identifies the assistant message that asked the question. A matching answer can start directly with an empty queue. Ordinary messages and replies to a different pending question wait behind it. The server alone sets `fromQueue`.
 
 Один сокет на клиента. **JSON-кадры** — сообщения `{t, ...}`; **бинарные кадры** —
 только аудио с микрофона (Int16 PCM). Синтезированный WAV сервер шлёт как

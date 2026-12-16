@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 5a2d5a143
+updated: 2026-12-16
+checked: cfa7966ca
 id: project-knowledge-base
 title: База знаний проекта
 kind: feature
@@ -77,6 +77,8 @@ reconciliation separately before its stale-source fixture and checks the
 [the maintenance workflow](../kb-workflow.md#scoped-owner-gate-diagnostics-sk-115).
 
 ## Portable stand exclusion and per-turn tools
+
+In `kbMcp.ts`, a resolved operator context with injected operator dependencies registers the operator tools and supplies the confirmation guard to the release tools. See [operator mode](kb-usage.md#режим-оператор).
 
 The maintenance CLI topic walk (`packages/kb-tools/kb.mjs`) and search/preparation
 walk (`packages/kb-tools/search.mjs`) skip entries named `.stand`, including when

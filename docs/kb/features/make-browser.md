@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: cfa7966ca
 title: "Make: браузер ассистента"
 aliases:
   - headed-windows-on-the-users-machine
@@ -64,6 +64,8 @@ and `toolOnly`. Authorized tool transit can preserve the consumer's own workspac
 tools. This does not change the stored browser binding or its HTTP management contract.
 
 ## Scoped Make execution
+
+Temporary Make stages in `turns.ts` clear an existing CLI session and start without a session ID. UI and parallel stages bypass automatic planning. Core supplies the UI testing instruction to `makeFlowClient` unless the corresponding context item is disabled.
 
 Make file tools use a separate Storage authority from browser/preview execution.
 For sessionless owner MCP calls, paired SM-47 Make/Core versions preserve the

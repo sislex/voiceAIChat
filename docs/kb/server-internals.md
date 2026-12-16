@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bc96c270f
+checked: cfa7966ca
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -57,6 +57,8 @@ shows them as «Обновлено». Store failures leave dates unknown.
 See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
 
 ## Queue controls and user-input gates
+
+`session.ts` forwards `answerQuestionId` on direct sends. With no backlog, a saved reply to the current pending question can pass admission. The turn manager reserves the conversation and rechecks the question with `answerPendingUserInput` before starting the turn. The question ID alone cannot bypass an existing queue.
 
 `session.ts` dispatches `claude.queue.control` to `TurnManager.queueControl`.
 The account-access check applies the conversation's product capability to this

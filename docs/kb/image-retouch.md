@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: cfa7966ca
 title: Локальная AI-ретушь изображений
 areas:
   - packages/shared/src/types.ts
