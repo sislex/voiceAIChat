@@ -75,8 +75,8 @@
       "package": "@sislexa/kanban",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/sislexa-kanban",
-      "version": "0.2.94",
-      "commit": "25c99f2d683f64e0c8aea16b4caf1853d8b8483e"
+      "version": "0.2.95",
+      "commit": "c944fcc99275fc7fe444b33500d1b1ea15d03a9e"
     }
   }
 }
