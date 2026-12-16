@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 9f9b9809
+checked: ee68d8230
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -2061,6 +2061,11 @@ before deployment and the release version/commit afterward.
 называется `main`. Упоминание `master` в запросе относится к `main`.
 В `scripts/prod/deploy.sh` обычный запуск выполняет `git pull --ff-only`
 в текущем checkout хоста. Он не выбирает последнюю готовую ветку Release Center.
+Сетевые git-операции деплоя (`pull`, `fetch --tags`) идут через `git_network`:
+при обрыве связи с GitHub (timed out, Failed to connect, Recv failure и т.п.) до
+четырёх попыток с паузами 20/40/60 с; прочие ошибки git не повторяются. Так же
+`scripts/release-train-run.mjs` повторяет сетевые git-команды поезда, включая
+догрузку объектов partial clone при `checkout` (`GIT_NETWORK_FAILURE`).
 `DeployTrigger.trigger()` в `apps/server/src/routes/admin.ts` не принимает номер
 релиза. В Release Center выбор ветки передаётся отдельно в `releases.start`
 (репозиторий sislexa-kanban, `apps/server/src/routes/releases.ts`).
