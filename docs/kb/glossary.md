@@ -100,6 +100,8 @@ areas:
 - **Рабочая копия (working copy, worktree)** — каталог с исходниками на машине. Git
   worktree — дополнительная рабочая копия того же репозитория на своей ветке.
   У всех worktree общая история коммитов, но у каждого свои рабочие файлы.
+  Run `git worktree list` to see one line per worktree with its path,
+  abbreviated commit hash and branch name in brackets (or `detached HEAD`).
   **Клон (clone)** — независимый репозиторий со своей копией истории. **Рабочая
   копия беседы Make** — worktree `<reposRoot>/make-worktrees/<conversationId>` проекта-
   хозяина стенда на ветке `make/<slug>-<id>`.
