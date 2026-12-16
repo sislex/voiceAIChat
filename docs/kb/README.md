@@ -38,7 +38,7 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-16 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-03 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 337954ad fix(kanban-bridge): proxy /api/kanban/machines layout migration to Kanban |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-16 | ✓ |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-16 | ✓ |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ✓ |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 337954ad fix(kanban-bridge): proxy /api/kanban/machines layout migration to Kanban |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1825. Последние:
+Всего записей: 1827. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
 - [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
 - [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
 - [2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md](log/2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md) — kanban-machines-proxy
+- [2026-12-17-192-168-1-5-storage-merge-activity.md](log/2026-12-17-192-168-1-5-storage-merge-activity.md) — storage-merge-activity
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
 - [2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md](log/2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md) — storage-path-locale-order
 - [2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md](log/2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md) — sk-188-storage-recovery
 - [2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md) — sk-186-git-exclude
-- [2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md) — sk-186-dependency-store
 
 ## Исторические планы
 
