@@ -2,8 +2,8 @@
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-16
+checked: 3637873db
 areas:
   - packages/shared/src/ci.ts
   - packages/shared/src/merge.ts
@@ -65,6 +65,15 @@ packages:
 ---
 
 # CI-раннер канбана
+
+## Release tools in project conversations
+
+When Core connects to a remote Kanban URL, the server creates a `ReleaseBridge`.
+The KB MCP server registers release tools with the project context and this
+bridge. In an operator conversation it also passes the operator guard to
+the release tools and checks confirmation before triggering `deploy_prod`.
+Operator actions have a separate `operator_journal` table. The production
+host agent is selected by `VC_OPERATOR_PROD_AGENT_ID`.
 
 ## Operator handoff boundary (SK-115)
 

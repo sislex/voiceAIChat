@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-16
+checked: 3637873db
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -30,6 +30,21 @@ areas:
 ---
 
 # Версионные release-ветки и публикация в production
+
+## Release deployment checks
+
+For release-manager deployments, a matching `deploy/storage-release.json`
+selects the local `sislexa-storage:<first 12 commit characters>` image.
+`scripts/prod/local_image_pins.py` checks the target image ID and accepts
+only the previous or target running ID so retries are safe. The wrapper
+checks the resolved Compose service with `--check-storage` before launch.
+It must use that image with `pull_policy: never` and no build definition.
+A plan for another release does not switch Storage.
+
+In `scripts/prod/deploy.sh`, the tag fetch uses `git_network` with up to
+four attempts and delays of 20, 40 and 60 seconds between failures.
+Core health can include `updatedAt`, the time this installation started
+running its current Core release. It is omitted when unknown.
 
 ## Current Core boundary
 
