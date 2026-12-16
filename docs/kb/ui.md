@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: e09a42ea3
+updated: 2026-12-16
+checked: 8d0e1302
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -72,6 +72,11 @@ change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
 
 ## Current Core consumer contracts
+
+Core can return `assistantMode: 'operator'`. Selecting it requires the current
+Identity admin role. Clients should retain the returned Storage reference
+for each attachment. Chat titles are display labels and can change without
+changing the conversation ID or machine binding.
 
 Core sends `stopped` and `costPending` in assistant message metadata. On a
 model API stand it also persists an empty stopped answer when Stop precedes the

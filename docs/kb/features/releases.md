@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-16
+checked: 8d0e1302
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -32,6 +32,12 @@ areas:
 # Версионные release-ветки и публикация в production
 
 ## Current Core boundary
+
+In Core, `scripts/prod/deploy.sh` retries network failures during Git pull
+and tag fetch up to four attempts with delays of 20, 40 and 60 seconds.
+`local_image_pins.py` checks the host-built Storage image ID against the
+designated release before a switch. Machine storage migration preserves
+the production environment checkout path and project production setting.
 
 Core retains release contracts, application build/deploy/gate scripts and
 artifact pins. The Release Center manager runs in Kanban; release updates arrive
