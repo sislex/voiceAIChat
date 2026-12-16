@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 7d76dacc
+checked: 66e5c2696
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -808,6 +808,14 @@ blocked. Resume skips completed steps and reconciles interrupted steps, includin
 checkpoints from older sequential journals. Once every owner is verified, the train
 writes all pins in one Core commit, checks Core once and promotes once (a concurrent
 Core dev push can still require a rebase and another check).
+
+When the train releases Make, verification records the `@sislexa/make` package and
+asset URL from the same GitHub release as the verified Make commit and version.
+During Core pinning the train downloads that archive, runs `release-composition.mjs apply`
+with the frontend package, then runs `npm run vendor:publish` before the Core gate.
+The shared pin commit includes the Core and server dependencies, lockfile, artifact
+inventory and dependency snapshots alongside the tool and image pins. The archive
+stays out of Git. Trains without a Make owner skip these frontend steps.
 
 `plan --from-dev [--json]` previews the fast path. `run --from-dev` bumps
 changed owners from their planned dev commit and runs `gate:quick -- --base <pinned commit>`,
