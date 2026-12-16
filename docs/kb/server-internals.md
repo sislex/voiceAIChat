@@ -1,7 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 101d84f24
-
+updated: 2026-12-17
+checked: e2e29b4e6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -917,19 +916,25 @@ widget snapshot. The KB MCP server registers operator tools only when
 `operatorContext` verifies an active admin who owns the project. Its guard
 binds one-time confirmations to the user, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
-to `operator_journal`. See [operator tools](features/kb-usage.md#режим-оператор).
+to `operator_journal`.
+
+Core shares one in-memory `OperatorConfirmations` instance across MCP turns.
+The guard records the latest user message ID at issuance. Submitting the code
+while that message is still the latest returns `awaiting_user` without consuming it.
+For `package_release`, retrying without a code under the same binding returns the
+pending request with its original message ID and ten-minute deadline intact.
+Recovery never starts the job. The operator must check for explicit approval
+before submitting the code because the guard compares message IDs only.
+
+On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
+and a hint to check the pinned commit and the `dev` branch.
+See [operator tools](features/kb-usage.md#режим-оператор).
 
 Before calling the confirmation guard, `release_train_start` removes duplicate
 application IDs in first-seen order. Use `["core"]` for Core alone. Application
 releases already include Core, so mixing `core` with other IDs returns
 `invalid_applications` before the guard issues or redeems a code. The confirmation
 summary, arguments bound to the code and launcher all use the same ordered list.
-
-When `operator/operatorMcp.ts` records the latest user message ID at issue time,
-redeeming a valid code while that ID is unchanged returns `awaiting_user: true`
-and preserves the code. The guard checks message identity. The assistant must
-still verify explicit consent. For a GitHub comparison returning 404,
-`repo_changes` includes `github_404` and a diagnostic hint for the pinned base.
 
 `POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
 mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The

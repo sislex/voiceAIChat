@@ -239,6 +239,12 @@ tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.i
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
 
+For `package_release`, retrying without `confirmationCode` recovers the pending challenge in
+Core process memory for the same user, conversation and exact arguments (including summary and
+agentId). It preserves the original message and ten-minute deadline. Recovery never starts a job.
+Only after explicit approval of that release should the operator submit the returned code once.
+A new user message alone does not trigger a release. Keep codes out of notes, logs and files.
+
 Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
 (`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)
 в app config `operator-notes-v1:<projectId>`; инструкция оператора велит читать их в начале работы.
