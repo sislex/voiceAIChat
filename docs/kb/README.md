@@ -65,8 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1805. Последние:
+Всего записей: 1807. Последние:
 
+- [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
+- [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
 - [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
 - [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
@@ -75,8 +77,6 @@
 - [2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md) — sk-186-git-exclude
 - [2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md) — sk-186-dependency-store
 - [2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md](log/2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md) — sisl-939-core-ui-attachment-viewer
-- [2026-12-16-alexeys-macbook-air-2-sisl-939-core-areas.md](log/2026-12-16-alexeys-macbook-air-2-sisl-939-core-areas.md) — sisl-939-core-areas
-- [2026-12-16-alexeys-macbook-air-2-sisl-937.md](log/2026-12-16-alexeys-macbook-air-2-sisl-937.md) — sisl-937
 
 ## Исторические планы
 

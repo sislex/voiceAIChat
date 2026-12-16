@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 8dd475773
+checked: c4fd051e9
 
 title: Разработка, тестирование, диагностика и эксплуатация
 
@@ -1596,7 +1596,8 @@ database, reads the admin's Whisper model once and waits for Fastify readiness
 in `beforeAll`. This keeps startup time out of the recovery test. Three authenticated
 requests to the same server cover an outage, recovery and a missing STT model.
 The last response must still report TTS as available. `afterAll` closes the server
-and database.
+and database. On m2, nine runs executed in three parallel groups passed under the
+five-second limit; the timed recovery scenario itself took 24–73 ms.
 
 Playwright Reader's panel observes dialog metadata independently of MCP commands.
 In `sislex/playwrightreader:system-tests/playwrightReader.e2e.test.ts`, wait until the model-answered prompt leaves
