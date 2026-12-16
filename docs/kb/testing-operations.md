@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: b4f661d28
+updated: 2026-12-16
+checked: c71d0f7c6
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -306,6 +306,23 @@ not establish live model-provider access or a production database migration.
 The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
+
+Deployment tests in `scripts/affected-check.test.mjs` run a copy of the launcher
+that reads the fixture's production.env even after the detached child re-executes
+it. The fixture records component rotation calls. For providers without a runnable
+CLI, `scripts/prod/component-rotation.sh` uses the Core image with the provider's
+volumes and networking disabled.
+
+`scripts/deploy-git-retry.test.mjs` exercises the deploy helper with fake Git and
+sleep commands. Both the deploy helper and the release train Git adapter allow
+four attempts for transient network failures, waiting 20, 40 and 60 seconds.
+Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
+release train's error classification.
+
+`scripts/prod/test_local_image_pins.py` and `test_release_manager_profiles.py`
+cover the release-specific Storage image override. The check verifies the local
+image ID and requires the resolved Compose service to use the pinned image with
+`pull_policy: never` and no build section.
 
 `scripts/release-train-run.test.mjs` checks that failure retains the workspace,
 successful resume removes it while preserving the completed JSON journal, and

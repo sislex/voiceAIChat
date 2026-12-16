@@ -43,11 +43,11 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ⚠ 9 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 4757e4409 test(core): verify owned project quota boundaries and preserve valid settings |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 4757e4409 test(core): verify owned project quota boundaries and preserve valid settings |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-16 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 8 коммит(ов) в areas после проверенного SHA: d2e1071d7 feat(operator): project notes and component token status (stage 6) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 22 коммит(ов) в areas после проверенного SHA: c95efb409 fix(deploy): retry network git operations in prod deploy and release train … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-16 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 12 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1786. Последние:
+Всего записей: 1787. Последние:
 
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
 - [2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md) — sk-186-git-exclude
 - [2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md) — sk-186-dependency-store
+- [2026-12-16-alexeys-macbook-air-2-sisl-937.md](log/2026-12-16-alexeys-macbook-air-2-sisl-937.md) — sisl-937
 - [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md) — sisl-931-operator-mode
 - [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md) — sisl-931-operator-mode-location
 - [2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md](log/2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md) — release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509
 - [2026-12-16-alexeys-macbook-air-2-release-train-a32db4ff-3766-4b5c-8134-dbe1a5df3222.md](log/2026-12-16-alexeys-macbook-air-2-release-train-a32db4ff-3766-4b5c-8134-dbe1a5df3222.md) — release-train-a32db4ff-3766-4b5c-8134-dbe1a5df3222
 - [2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md](log/2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md) — release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6
 - [2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md](log/2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md) — release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1
-- [2026-12-16-alexeys-macbook-air-2-release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7.md](log/2026-12-16-alexeys-macbook-air-2-release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7.md) — release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7
 
 ## Исторические планы
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 7495768f6
+checked: c71d0f7c6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -211,6 +211,13 @@ bounded counters by Fastify route template and emits structured slow/5xx events
 with that correlation ID. Admin-only status and Prometheus routes are registered
 after authentication in `server.ts`. Service proxies replace any raw forwarded
 request ID with the validated Core value.
+
+## Admin project quota
+
+`PUT /api/admin/signup` accepts an integer `ownedProjectLimit` from 1 through 1000.
+`routes/admin.ts` validates the limit before writing settings. The regression test
+in `routes/rest.admin.test.ts` saves both boundaries and checks that after each
+invalid replacement (0, 1.5 or 1001), GET still returns 1000.
 
 ## Admin storage integration
 
