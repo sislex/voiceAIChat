@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: d670fcbe7
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
@@ -185,6 +185,11 @@ The browser client, Desktop renderer, shell, chat, projects, operations and admi
 
 Core consumes `@sislexa/core-ui` as an immutable archive. `scripts/core-ui-artifact.mjs` validates source provenance, API compatibility and every static asset hash. The Core Docker build verifies the archive and serves its `web` directory; it does not compile React or Storybook. The owner publishes its browser, renderer and Storybook outputs together. UI Kit/Foundation remain independent dependencies owned by `sielexa-ui`.
 
+### Attachment viewer chunk boundary
+
+In the Core UI owner, `packages/ui/src/modules/chat/components/StorageAttachment.tsx` no longer synchronously imports the document and spreadsheet viewer graph. It dynamically imports the public `packages/ui/src/modules/shell/public/components/FileViewer.ts` entry only after a stored attachment is opened by its name or thumbnail. That public entry remains the supported boundary: it exports `FileViewer` and brings the storage workspace stylesheet into the same lazy chunk, while the implementation stays under Shell storage.
+
+While that chunk loads, the attachment keeps a dismissible dialog with an announced skeleton; Escape can close it before the import settles. A failed import renders a retry action, and retry starts a new import attempt. Thumbnail loading and direct download do not load the viewer, folder browsing continues to use the same `FileViewer`, and Storage references remain authoritative. The verified owner production report at `artifacts/frontend-quality/report.json` records the `index-` chunk at 911278 bytes against the unchanged 913000-byte budget.
 
 The owner now groups composition views/tests under `packages/ui/src/modules/`
 (Shell, Chat, Projects, Operations, Admin), with explicit public screen entries.
