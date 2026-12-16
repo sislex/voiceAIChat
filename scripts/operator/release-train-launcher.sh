@@ -46,7 +46,7 @@ train() {
 # then the vendor archives are uploaded so Core installs resolve the new pin.
 core_ui() {
   local summary=$1 old new
-  old=$(gh api repos/sislex/sislexa-core-ui/contents/package.json?ref=main --jq .content | base64 -d | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || return 7
+  old=$(gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content | base64 -d | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || return 7
   new=$(python3 -c 'import sys; a=sys.argv[1].split("."); a[-1]=str(int(a[-1])+1); print(".".join(a))' "$old")
   echo "Core UI $old -> $new"
   "$HOME/.local/bin/sislexa-core-ui-release-dev" "$old" "$new" "$summary" || return 8

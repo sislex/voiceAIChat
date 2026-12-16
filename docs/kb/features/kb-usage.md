@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: fdf071e63
+checked: 3637873db
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -185,6 +185,12 @@ Core от `release/<версия прода>`, приложения от зак�
 `release_train_status` читает `status <id>`: `running`, `exit` и 40 последних строк журнала без
 токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
 (`canUseAgent` в проекте).
+
+In `scripts/operator/release-train-launcher.sh`, `core_ui` reads the Core UI version with
+`gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content` and decodes the
+Base64 response before parsing JSON. Single quotes keep `?` literal. Without them, zsh can
+report `no matches found` before invoking `gh`, leaving the JSON parser with empty input
+and causing `JSONDecodeError`.
 
 Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex/*`, `head` уже запушена,
 `base` по умолчанию `dev`), `pr_status` (`read`; состояние, `mergeable`, check-runs последнего
