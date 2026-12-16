@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { applyTaskStatuses, canTransitionWorkflow, chatStorageDirectories, compareTasksInColumn, completedVisibilityCutoff, DEFAULT_BOARD_VIEW, DEFAULT_DONE_RETENTION_DAYS, isCompletedHidden, issueKey, normalizeAcceptanceCriteria, normalizeTaskRunOutcome, projectKey, QA_WORKFLOW, recommendedChatStoragePath, recommendedEnvironmentPath, recommendedPreviewEnvironmentPath, recommendedTaskTestEnvironmentPath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, sanitizeBoardView, validateStorageRelativePath, normalizeMachineStoragePath, isMachineStoragePathAllowed, recommendedMachineStoragePath, managedCiWorkspacePaths, managedOwnerWorkspacePaths, managedPreviewEnvironmentPaths, managedEnvironmentPaths, managedMergeClonePaths, managedChatWorkspacePaths, recommendedProjectMachineDirectories, validateProjectMachineDirectories,
+import { storageRelativePath, applyTaskStatuses, canTransitionWorkflow, chatStorageDirectories, compareTasksInColumn, completedVisibilityCutoff, DEFAULT_BOARD_VIEW, DEFAULT_DONE_RETENTION_DAYS, isCompletedHidden, issueKey, normalizeAcceptanceCriteria, normalizeTaskRunOutcome, projectKey, QA_WORKFLOW, recommendedChatStoragePath, recommendedEnvironmentPath, recommendedPreviewEnvironmentPath, recommendedTaskTestEnvironmentPath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, sanitizeBoardView, validateStorageRelativePath, normalizeMachineStoragePath, isMachineStoragePathAllowed, recommendedMachineStoragePath, managedCiWorkspacePaths, managedOwnerWorkspacePaths, managedPreviewEnvironmentPaths, managedEnvironmentPaths, managedMergeClonePaths, managedChatWorkspacePaths, recommendedProjectMachineDirectories, validateProjectMachineDirectories,
   sanitizeProjectTestUsers,
   designPromptLines, taskMakeSources, type TaskDesignLink, type Task, type TaskStatus
 } from './projects'
@@ -333,10 +333,21 @@ describe('ключ задачи', () => {
 })
 
 describe('portable storage paths', () => {
+  it('uses the same ids for machine and Storage files', () => {
+    expect(storageRelativePath({ projectId: 'p' })).toBe('projects/p')
+    expect(storageRelativePath({ projectId: 'p', conversationId: 'c', folder: 'attachments' })).toBe('projects/p/chats/c/attachments')
+    expect(storageRelativePath({ conversationId: 'c', folder: 'artifacts' })).toBe('chats/c/artifacts')
+    expect(() => storageRelativePath({ conversationId: 'a/b' })).toThrow()
+  })
+
+  it.each(['linux', 'termux', 'android'])('uses HOME on %s', platform => {
+    expect(recommendedMachineStoragePath(platform, '/home/bob/')).toBe('/home/bob/.sislexa/storage')
+  })
+
   it('builds isolated paths for all chat and environment contexts', () => {
     expect(recommendedChatStoragePath({ kind: 'chat', conversationId: 'c-1' })).toBe('chats/c-1')
     expect(recommendedChatStoragePath({ kind: 'project', projectId: 'p-1', conversationId: 'c-1' })).toBe('projects/p-1/chats/c-1')
-    expect(recommendedChatStoragePath({ kind: 'task', projectId: 'p-1', taskId: 't-1', conversationId: 'c-1' })).toBe('projects/p-1/tasks/t-1/chats/c-1')
+    expect(recommendedChatStoragePath({ kind: 'task', projectId: 'p-1', taskId: 't-1', conversationId: 'c-1' })).toBe('projects/p-1/chats/c-1')
     expect(recommendedEnvironmentPath('p-1', 'production')).toBe('projects/p-1/environments/production')
     expect(recommendedTaskTestEnvironmentPath('p-1', 't-1')).toBe('projects/p-1/tasks/t-1/environments/test')
     expect(recommendedPreviewEnvironmentPath('p-1', 't-1', 'pr-1')).toBe('projects/p-1/tasks/t-1/environments/preview/pr-1')
@@ -428,8 +439,8 @@ describe('machine storage root paths', () => {
   })
 
   it('builds the platform recommendation from the reported home directory', () => {
-    expect(recommendedMachineStoragePath('darwin', '/Users/me')).toBe('/Users/me/ChatAI')
-    expect(recommendedMachineStoragePath('win32', 'C:\\Users\\me')).toBe('C:\\Users\\me\\ChatAI')
+    expect(recommendedMachineStoragePath('darwin', '/Users/me')).toBe('/Users/me/.sislexa/storage')
+    expect(recommendedMachineStoragePath('win32', 'C:\\Users\\me')).toBe('C:\\Users\\me\\.sislexa\\storage')
   })
 
   it.each([
