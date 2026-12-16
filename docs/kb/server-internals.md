@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: fcefe2134
+updated: 2026-12-17
+checked: 337954ad7
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -195,6 +195,12 @@ prefixes. Export/import and continuation execute in Kanban. Core's
 `routes/agents.ts` validates and authorizes the machine switch, then waits for
 AgentRegistry's correlated result; see [protocol](protocol.md#operator-handoff).
 This adds no Core deployment or database migration.
+
+The same prefix list includes `/api/kanban/machines`, so Kanban's agent layout
+migration (`/api/kanban/machines/:id/layout/migrate` and the bulk
+`/api/kanban/machines/layout/migrate`, dry-run plan plus confirmation token)
+reaches Kanban. `/api/agents/:id/storage/migrate` stays in Core: it moves only
+the `ChatAI` storage root, has no dry-run and is not proxied.
 
 Review since `7ad8ad53` also confirms `local-stand` in EnvironmentMode and
 `readyStandEnvironment`: the base must be ready and its first machine must match.
