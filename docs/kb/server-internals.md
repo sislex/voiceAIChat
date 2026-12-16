@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: c4fd051e9
+updated: 2026-12-16
+checked: 101d84f24
 
 areas:
   - apps/server/src
@@ -491,8 +491,10 @@ persisted before consuming streams. Duplicate names receive a numeric suffix.
 Renaming only changes the display label.
 
 Migration first processes journaled folders in place, retaining space IDs,
-shares, labels and ACLs. The old prefix and filename mapping are saved before
-moving entries. Existing category prefixes are preserved. Unlabeled legacy
+shares, labels and ACLs. Journal state may point either to the former `chat-<id>`
+prefix or to an older folder derived from the conversation title; both layouts
+move to the immutable-ID root. The old prefix and filename mapping are saved
+before moving entries. Existing category prefixes are preserved. Unlabeled legacy
 files default to attachments. Old physical and virtual addresses remain aliases.
 Deletion tombstones the mapping
 and deletes only that folder (plus any retained legacy spaces of that conversation).

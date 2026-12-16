@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: b82691543
+checked: 101d84f24
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
