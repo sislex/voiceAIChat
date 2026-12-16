@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: bc96c270f
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -268,6 +268,13 @@ quota, clock and unique ID ports. `StorageMetadataStore.transaction` must
 serialize quota/revision decisions across coordinators, commit atomically, roll
 back failures and never retry callbacks containing node I/O.
 `createMemoryMetadataStore` implements these semantics for tests.
+
+The coordinator's `listEntries` response is sorted by path with JavaScript
+`localeCompare` and no explicit locale (`packages/file-storage/src/service.ts`).
+Consequently, the relative order of Latin and Cyrillic paths follows the Node.js
+process locale and is not a locale-independent API guarantee; consumers and tests
+that only require membership must not hard-code that cross-script order.
+
 The coordinator's `createSpace` is the application creation boundary. For `chat`
 and `make-project` it returns one canonical space for `(ownerId, kind, ref)`;
 concurrent callers and chat uploads use that same idempotent path. The memory
