@@ -115,7 +115,8 @@ elif args[:1]!=['pull']:
 
     def test_build_error_returns_to_release_step_without_detaching(self):
         result, root = self.run_wrapper(fail_build=True)
-        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.returncode, 78)
+        self.assertTrue(result.stdout.rstrip().endswith('VC_DEPLOY_FAILED_BEFORE_SWITCH'))
         self.assertIn('npm error ECONNRESET socket hang up', result.stderr)
         self.assertFalse((root / 'launched').exists())
 

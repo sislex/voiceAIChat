@@ -3,6 +3,23 @@
 # chain and keep independently owned services on their running local images.
 set -Eeuo pipefail
 
+# Until the launcher takes over, only checkout validation, image pulls and
+# builds can have run. After handoff only the operation record is authoritative.
+before_launch=1
+finish_wrapper() {
+  local status=$?
+  [[ -z ${config:-} ]] || rm -f -- "$config"
+  [[ -z ${switches:-} ]] || rm -f -- "$switches"
+  if (( before_launch && status != 0 )); then
+    printf '\nVC_DEPLOY_FAILED_BEFORE_SWITCH\n'
+    exit 78
+  fi
+  exit "$status"
+}
+config=
+switches=
+trap finish_wrapper EXIT
+
 : "${VC_RELEASE_VERSION:?Release version is required}"
 : "${VC_RELEASE_EXPECTED_COMMIT:?Selected release SHA is required}"
 [[ $VC_RELEASE_EXPECTED_COMMIT =~ ^[a-f0-9]{40}$ ]]
@@ -49,12 +66,10 @@ install -d -m 0700 "$root"
 operation="release-${VC_RELEASE_VERSION}-${VC_RELEASE_EXPECTED_COMMIT:0:12}-$(date +%s%N)"
 override="$root/$operation.yml"
 config=$(mktemp "$root/.compose-XXXXXXXX.json")
-trap 'rm -f -- "$config"' EXIT
 python3 scripts/prod/compose_env.py run --deployment -- config --format json > "$config"
 # A composed release moves owner images on purpose: pull exactly those before pinning, so `up`
 # itself still neither builds nor pulls, and a missing image stops the deploy before any switch.
 switches=$(mktemp "$root/.switches-XXXXXXXX.json")
-trap 'rm -f -- "$config" "$switches"' EXIT
 python3 scripts/prod/owner_image_switches.py > "$switches"
 while IFS=$'\t' read -r service reference; do
   [[ -n $service ]] || continue
@@ -83,4 +98,5 @@ VC_APPLICATION_API_VERSION=$(python3 -c 'import json; print(json.load(open("apps
 VC_APPLICATION_DATA_VERSION=$(python3 -c 'import json; print(json.load(open("apps/server/release.json"))["dataVersion"])')
 export VC_APPLICATION_API_VERSION VC_APPLICATION_DATA_VERSION
 python3 scripts/prod/compose_env.py run --deployment -- build voicechat
+before_launch=0
 VC_WAIT_DEPLOY_PREPARATION=1 /usr/local/bin/voicechat-deploy --operation-id "$operation" --expected-commit "$VC_RELEASE_EXPECTED_COMMIT" --release-version "$VC_RELEASE_VERSION" --release-version-source release-manager

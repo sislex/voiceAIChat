@@ -1066,6 +1066,24 @@ test('owners with a set-version script bump their own lockstep versions', () => 
   assert.equal(ownerVersionCommand({}, '1.8.1'), null)
 })
 
+test('partial clone checkout retries a promisor failure three times', async t => {
+  const f = fixture(t)
+  const journal = createJournal(f.plan, { apps: [] }, f.repository)
+  const pauses = []
+  let calls = 0
+  const adapter = concreteAdapter({ ...f, sleep: async ms => { pauses.push(ms) },
+    run(binary, args, ...rest) {
+      if (binary === 'git' && args[0] === 'checkout' && args[1] === '--detach') {
+        calls++
+        throw Error('fatal: could not fetch ef4a3183 from promisor remote')
+      }
+      return f.run(binary, args, ...rest)
+    } })
+  await assert.rejects(executeJournal(journal, f.directory, adapter), /promisor remote/)
+  assert.equal(calls, 4)
+  assert.deepEqual(pauses, [20000, 20000, 20000])
+})
+
 test('GIT_NETWORK_FAILURE matches transient GitHub failures only', () => {
   for (const message of [
     "fatal: unable to access 'https://github.com/sislex/voiceAIChat/': Recv failure: Operation timed out",
