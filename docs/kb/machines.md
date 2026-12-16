@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 101d84f24
+checked: cc1e91dae
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -1066,6 +1066,11 @@ Conversation titles are display labels. Task chats use the project's chat direct
 An explicit [migration request](protocol.md#machine-storage-migration) moves the
 registered `<home>/ChatAI` root. A missing legacy registration returns `unchanged`.
 Offline requests persist in `pending_storage_moves` until a later agent connection.
+For merge runs, `machineBusy` uses the active statuses from
+`idx_merge_runs_one_active_task`: `queued`, `checking`, `fetching`, `merging`,
+`resolving_conflicts`, `kb_update`, `testing` and `pushing`. A `decision_required`
+run never blocks migration, regardless of task state or later retries.
+
 Core checks CI, merge, task preparation and CI test runs, undeleted dev stands
 when the table exists, and environments being provisioned or removed. A busy
 machine refuses the move. A live `VC_REPO_DIR` below the old root blocks the rename.

@@ -41,6 +41,30 @@ describe('machine storage migration', () => {
   })
   afterEach(async () => { await db.close() })
 
+  async function insertMerge(status: string, column = 'merge') {
+    await sql.run(`INSERT INTO kanban_columns(id,project_id,name,semantic_type,position,created_at)
+      VALUES ('col',?,?,?,0,1)`, [project,column,column])
+    await sql.run(`INSERT INTO tasks(id,project_id,column_id,title,position,created_at,updated_at,done_at)
+      VALUES ('t',?,'col','Task',0,1,2,?)`, [project,column === 'done' ? 2 : null])
+    await sql.run(`INSERT INTO merge_runs(id,project_id,task_id,agent_id,status,triggered_by,source_branch,created_at)
+      VALUES ('r',?,'t',?,?,'alice','feature',1)`, [project,id,status])
+  }
+
+  it('migrates despite an old decision_required merge on a completed task', async () => {
+    await insertMerge('decision_required', 'done')
+    expect(await migrate()).toBe('migrated')
+    expect(registry.fsRename).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['queued','checking','fetching','merging','resolving_conflicts','kb_update','testing','pushing'])(
+    'blocks migration before touching disk during a %s merge', async status => {
+      await insertMerge(status)
+      expect(await migrate()).toBe('busy')
+      expect(registry.fsMkdir).not.toHaveBeenCalled()
+      expect(registry.fsRename).not.toHaveBeenCalled()
+    }
+  )
+
   it('refuses active runs before touching disk', async () => {
     await sql.run("INSERT INTO ci_runs(id,project_id,task_id,agent_id,status,triggered_by,created_at) VALUES ('r',?,'t',?,'running','alice',1)", [project,id])
     expect(await migrate()).toBe('busy')

@@ -3,7 +3,8 @@ import type { Sql } from '@sislexa/identity/storage-sql/types'
 export async function machineBusy(sql: Sql, id: string, postgres: boolean): Promise<boolean> {
   const active = await sql.get(`SELECT 1 FROM ci_runs r JOIN projects p ON p.id=r.project_id
     WHERE COALESCE(r.agent_id,p.default_agent_id)=? AND r.status IN ('queued','running','awaiting_input')
-    UNION ALL SELECT 1 FROM merge_runs WHERE agent_id=? AND status NOT IN ('success','failed','cancelled','timeout')
+    UNION ALL SELECT 1 FROM merge_runs WHERE agent_id=?
+      AND status IN ('queued','checking','fetching','merging','resolving_conflicts','kb_update','testing','pushing')
     UNION ALL SELECT 1 FROM task_preparation_runs WHERE machine_id=? AND status IN ('queued','running','awaiting_input')
     UNION ALL SELECT 1 FROM ci_test_runs WHERE agent_id=? AND status IN ('queued','running','awaiting_input')
     LIMIT 1`, [id,id,id,id])
