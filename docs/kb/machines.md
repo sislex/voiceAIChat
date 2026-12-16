@@ -1,7 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 545398842
-
+checked: 101d84f24
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -912,7 +911,7 @@ CI-рана) модель видит остальные машины проек�
 
 **Копирование между машинами** (`POST /api/agents/:id/fs/copy-to {path, targetAgentId, targetDir?}`):
 прямого канала между агентами нет, сервер читает файл `fs.read` у источника и пишет `fs.mkdir`+`fs.write`
-на цель (лимит — тот же 32 МБ `FS_MAX_BYTES`). Без `targetDir` каталог — `<target storage root>/incoming`
+на цель (лимит — тот же 32 МБ `FS_MAX_BYTES`). Без `targetDir` каталог — `<хранилище Sislexa цели>/incoming`
 (`ensureDefaultStorage` создаст хранилище, если машина в сети и без него; иначе 409 «укажите каталог»).
 Обе машины должны быть доступны пользователю (`canUseAgent`), цель — в сети и с `allowWrite`.
 Мост: `RendererFsBridge.copyTo?`, `MachineOps.copyTo?`, результат `FsCopyResult {path, targetAgentId, size}`.
@@ -1045,6 +1044,13 @@ workspaces and environments to that storage, rebasing absolute paths under the o
 and then deletes the record.
 
 ### Default machine storage and migration
+
+`agents/defaultStorage.ts` owns Core's registration and binding adapter, but not a
+second path policy: `defaultStorageRoot` delegates to the shared
+`recommendedMachineStoragePath` for POSIX, Termux, macOS and Windows, then
+normalizes the result for the target platform. `ensureDefaultChatBinding` is used
+by generated images, uploads, retouching and publication before their first
+machine-backed write.
 
 On first telemetry, `machines/module.ts` checks for a pending move before calling
 `ensureDefaultStorage`. For an online machine with no registered roots, Core uses

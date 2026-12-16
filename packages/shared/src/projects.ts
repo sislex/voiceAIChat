@@ -271,6 +271,9 @@ export function storageRelativePath(context: RelativeContext): string {
 }
 
 export function recommendedChatStoragePath(context: StorageContext): string {
+  if (context.kind === 'task' && !SAFE_STORAGE_SEGMENT.test(context.taskId)) {
+    throw new Error('Storage id must be a safe relative path segment')
+  }
   return storageRelativePath(context)
 }
 

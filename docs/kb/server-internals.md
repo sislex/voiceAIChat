@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 4fe9ab343
+checked: e2e29b4e6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -288,14 +288,10 @@ unavailable-content prompt. The external runner must implement visual inputs in
 text-only mode before advertising this capability; its code is not changed here.
 Tool reads remain in the ordinary model run and its usage/accounting pipeline.
 
-`fileStorage/chatLayout.ts` places every conversation under a stable per-tool `chat`
-space (`tool:chat`, `tool:make`, `tool:console`, or the writing application ID).
-The persisted compare-and-swap layout journal maps conversation IDs to sanitized,
-collision-suffixed folders, reserves duplicate filenames, and records aliases and
-in-progress transfers. Renames move the folder while aliases keep saved file and
-thumbnail URLs readable; deleting a conversation removes only its folder. The
-single `write` entry point records whether a file is `attached` or `generated`, so
-Storage labels can later be added there without splitting the write paths.
+Core keeps per-tool Storage spaces as ACL boundaries. Inside each space,
+`fileStorage/chatLayout.ts` uses the same relative paths as machine storage.
+The journal reserves filenames, records aliases and resumes interrupted moves.
+Conversation titles are display labels. Renames leave file addresses unchanged.
 
 Migration runs one owner at a time, removes the legacy date component, reserves
 collision suffixes, verifies a copied file before deleting its source, and resumes
@@ -484,18 +480,22 @@ space per application, identified by `tool:<applicationId>`: `tool:chat` is
 («Консоль»). Other application IDs are adopted on first write. Storage's
 idempotent create-space identity protects concurrent creation.
 
-Core keeps conversation-ID-to-folder mappings and a transfer/URL journal in
-`settings[storage-layout-v1:<userId>]`, using SQL compare-and-swap. A folder uses
-the sanitized conversation title (fallback «Chat files»); duplicate folder
-names receive ` (2)`. New files use `<folder>/<filename>`, without a date.
-Filename reservations are persisted before consuming a stream, so independent
-Core coordinators cannot assign the same name. Repeated names receive ` (2)`,
-` (3)` before the extension. Failed reservations remain reserved to prevent old
-addresses from being rebound. `ChatLayout.write` is the single origin hook for
-`attached` and `generated`. Both labels are applied at file creation.
+Core keeps folder mappings and aliases in `settings[storage-layout-v1:<userId>]`
+using SQL compare-and-swap. Shared `recommendedChatStoragePath` returns
+`chats/<conversationId>` or `projects/<projectId>/chats/<conversationId>`,
+including task conversations. Attachments use `attachments/`, durable generated
+outputs use `artifacts/` and temporary files use `.generated/`. Virtual
+`conversation:<id>` paths start at the category. Filename reservations are
+persisted before consuming streams. Duplicate names receive a numeric suffix.
+Renaming only changes the display label.
 
-Renaming journals the old prefix, moves only that folder and keeps historical
-addresses resolving through the conversation ID. Deletion tombstones the mapping
+Migration first processes journaled folders in place, retaining space IDs,
+shares, labels and ACLs. Journal state may point either to the former `chat-<id>`
+prefix or to an older folder derived from the conversation title; both layouts
+move to the immutable-ID root. The old prefix and filename mapping are saved
+before moving entries. Existing category prefixes are preserved. Unlabeled legacy
+files default to attachments. Old physical and virtual addresses remain aliases.
+Deletion tombstones the mapping
 and deletes only that folder (plus any retained legacy spaces of that conversation).
 Storage still checks ACLs and quotas. Legacy orphan-space cleanup excludes
 `tool:*` spaces; its admin endpoint and draft-upload cleanup remain unchanged.

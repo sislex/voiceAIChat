@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 545398842
+checked: 101d84f24
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -209,6 +209,8 @@ remains Core infrastructure even in a chat-only deployment.
 
 Core's `ChatLayout` wraps both embedded and remote Storage. Core maps each
 conversation to a folder in the owner's tool space and resolves old links.
+The space defines the ACL. Within it, Core uses the machine layout described
+in [the shared file contract](shared.md#filestorage-contract).
 Storage enforces space permissions and quota. The journal lives in Core so
 a restart can resume incomplete transfers.
 
