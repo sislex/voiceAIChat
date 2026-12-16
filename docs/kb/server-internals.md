@@ -231,6 +231,8 @@ See [metadata and quotas](data-auth.md#file-storage-metadata-and-quotas).
 
 ## Core file storage
 
+The remote adapter in `apps/server/src/fileStorage/remote.ts` requests `Accept-Encoding: identity` on full and ranged file downloads. Node fetch decompresses encoded bodies but retains the wire Content-Length. Forwarding that smaller length with the decoded stream breaks HTTP framing in the dev proxy. The Core route negotiates compression with the browser separately.
+
 Chat/Required and text-only turns with Storage and tool transit expose
 `chat_files_list`, `chat_files_read`, `chat_files_write` and `chat_image_generate`
 through the existing history MCP transport slot. Both output tools recheck

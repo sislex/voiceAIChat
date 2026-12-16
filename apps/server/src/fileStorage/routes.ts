@@ -110,7 +110,7 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
     const spaces = await s.listSpaces(uid(r))
     const named = conversationTitle ? await syncLegacyChatSpaceTitles(s, uid(r), spaces, conversationTitle) : spaces
     const layout = conversationLayout(s)
-    return layout ? [...named, ...await layout.conversationSpaces(uid(r), named)] : named
+    return layout ? layout.spacesWithFolders(uid(r), named) : named
   })
   route('POST', STORAGE_REST.spaces, (s, r) => {
     const b = body(r)
@@ -128,6 +128,16 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
   route('PATCH', path(STORAGE_REST.space), async (s, r) => {
     await requirePersonalSpace(s, r)
     return s.updateSpace(uid(r), r.params.id, { title: string(body(r).title) })
+  })
+  route('POST', path(STORAGE_REST.space) + '/folder', async (s, r, reply) => {
+    const layout = conversationLayout(s)
+    if (!layout) throw new StorageServiceError('storage_unavailable')
+    const b = body(r)
+    if (typeof b.path !== 'string' || typeof b.count !== 'number' || !Number.isSafeInteger(b.count))
+      throw new StorageServiceError('invalid_path')
+    await layout.manageFolder(uid(r), r.params.id, string(b.action), b.path,
+      b.action === 'delete' ? '' : string(b.value), b.count)
+    return reply.code(204).send()
   })
   route('POST', path(STORAGE_REST.mergeDuplicates), (s, r) => {
     const b = body(r)
@@ -202,6 +212,7 @@ export function registerFileStorageRoutes(root: FastifyInstance, service?: FileS
     return s.writeFile(uid(r), r.params.id, string(r.query.path), r.body as Readable ?? Readable.from([]), {
       size: r.headers['content-encoding'] && r.headers['content-encoding'] !== 'identity' || r.headers['content-length'] === undefined
         ? undefined : Number(r.headers['content-length']),
+      ...(r.params.id.startsWith('conversation:') ? { labels: ['attached'] } : {}),
       ifMatch: revision, createOnly: none === '*', mimeType: r.headers['content-type'] ?? 'application/octet-stream',
     })
   }, 'stream')
