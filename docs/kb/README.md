@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1785. Последние:
+Всего записей: 1786. Последние:
 
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
+- [2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md) — sk-186-git-exclude
 - [2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md) — sk-186-dependency-store
 - [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md) — sisl-931-operator-mode
 - [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md) — sisl-931-operator-mode-location
@@ -76,7 +77,6 @@
 - [2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md](log/2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md) — release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6
 - [2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md](log/2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md) — release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1
 - [2026-12-16-alexeys-macbook-air-2-release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7.md](log/2026-12-16-alexeys-macbook-air-2-release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7.md) — release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7
-- [2026-12-16-alexeys-macbook-air-2-release-train-3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f.md](log/2026-12-16-alexeys-macbook-air-2-release-train-3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f.md) — release-train-3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f
 
 ## Исторические планы
 

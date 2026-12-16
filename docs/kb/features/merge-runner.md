@@ -1,7 +1,7 @@
 ---
 title: Merge-ран задачи: безопасное слияние в main
 updated: 2026-12-16
-checked: a8c0605cc
+checked: 8fc489c6d
 areas:
   - packages/shared/src/merge.ts
   - packages/shared/src/projects.ts
@@ -39,9 +39,11 @@ are owner migration references, not local Core implementations.
 
 Защита новых коммитов реализована в `sislex/sislexa-kanban` и описана в
 `docs/kb/ci-qa-merge.md` (SK-186). Перед `prepareDependencies` адаптер
-`apps/server/src/ci/remoteRuntime.ts` добавляет `.dependency-*` в локальный
-список исключений Git. Путь определяет `git rev-parse --git-path info/exclude`,
-в том числе для связанного worktree. Существующие правила сохраняются.
+`apps/server/src/ci/remoteRuntime.ts` в операциях `install`, `prepare` и `composition`
+проверяет наличие `.git`. Путь к локальным исключениям он получает через
+`git rev-parse --git-path info/exclude`, в том числе для связанного worktree.
+Адаптер дописывает `.dependency-*` только при отсутствии такой строки. Повторная
+подготовка сохраняет прежние правила и не меняет `.gitignore` проекта.
 
 Даже без локального правила `STAGE_WORK` из `apps/server/src/db/repos/support.ts`
 исключает при `git add` файлы и содержимое каталогов `.dependency-*` на любой
