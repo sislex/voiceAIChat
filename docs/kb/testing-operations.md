@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: b4f661d28
+updated: 2026-12-16
+checked: 63174af08
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -266,7 +266,18 @@ resolves this helper from `VC_REPO_DIR` before invoking Compose.
 at the previous commit, historical reconciliation without `composeCompleted`,
 admission of the next operation, and continued blocking after unknown completion.
 `scripts/prod/test_release_manager_profiles.py` checks that a synchronous Core
-build error returns its output and exit status without detaching the launcher.
+build error preserves the diagnostic, returns exit 78 and ends stdout with
+`VC_DEPLOY_FAILED_BEFORE_SWITCH` without starting the launcher. It also checks
+that a mismatched local Storage image stops the wrapper before build and launch.
+The deployment fixtures in `scripts/affected-check.test.mjs` use a copy of the
+launcher that reads the fixture's production.env even after detaching. They
+verify one rotation install after a healthy deploy with components.
+
+`scripts/deploy-git-retry.test.mjs` substitutes Git and sleep to check recovery
+after a network error, immediate failure on a fast-forward conflict and the
+four-attempt limit. The detached pull test checks three 20-second waits, a
+failed operation still in phase `preparing` with Git exit 128, and exit 78
+with the same marker for Release Center. Run `node --test scripts/deploy-git-retry.test.mjs`.
 
 `scripts/prod/test_owner_image_switches.py` covers resolving the previous
 commit from a target operation's `previousCommit` without querying the Core
@@ -314,6 +325,10 @@ The test fixes the clock and covers the exact 48-hour boundary, recent failures,
 running/locked trains and malformed/missing journals. Concrete-adapter tests
 inspect clone contents before the final step returns because completion deletes
 the workspace. See [release train execution](deploy.md#release-train-execution-c01).
+
+The partial clone test injects a promisor remote failure during `checkout --detach`
+and verifies four checkout calls with three 20-second waits. Run
+`node --test --test-name-pattern='partial clone checkout|GIT_NETWORK_FAILURE' scripts/release-train-run.test.mjs`.
 
 The same suite covers temporary Docker configuration with explicit `DOCKER_CONFIG`
 and the `HOME/.docker` fallback. Its 18 fixture cases cover available plugins and
