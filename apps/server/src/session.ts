@@ -273,6 +273,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
             userId: deps.user.name,
             conversationId: msg.conversationId,
             messageId: msg.messageId,
+            answerQuestionId: msg.answerQuestionId,
             segments: msg.segments,
             attachments: msg.attachments,
             verbose: msg.verbose,

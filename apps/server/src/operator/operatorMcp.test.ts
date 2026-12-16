@@ -123,19 +123,58 @@ describe('operator mode tools', () => {
     expect(String(fetchStub.mock.calls[0]![0])).toContain('compare/release%2F0.1.676...dev')
   })
 
-  it('starts the release train on the build machine only after confirmation and reads its status', async () => {
-    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
-      output: command.includes(' start ') ? '{"id": "20261215-221500-42", "apps": "core,make"}' : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))
-    await makeApp({ machines: { exec, canUse: async (_u, agent) => agent === 'm2' } })
-    const asked = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2' })
-    expect(asked.json).toMatchObject({ confirmation_required: true })
+  it('redeems a confirmation only after a newer user message in the conversation', async () => {
+    await makeApp()
+    await db.chat.addMessage(U, conversationId, 'u1', 'выкати на прод', '10:00')
+    const asked = await call('deploy_prod')
+    const code = String(asked.json.confirmationCode)
+    const early = await call('deploy_prod', { confirmationCode: code })
+    expect(early.json).toMatchObject({ confirmation_required: true, awaiting_user: true })
+    expect(deploy).not.toHaveBeenCalled()
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
+    expect((await call('deploy_prod', { confirmationCode: code })).json).not.toHaveProperty('confirmation_required')
+    expect(deploy).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains a missing pinned commit instead of a bare GitHub 404', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 404 }))
+    await makeApp({ fetch: fetchMock as unknown as typeof fetch, github: { readToken: async () => ({ token: 't' }) },
+      repositories: () => ({ chat: { repository: 'sislex/sislexa-core-ui', commit: 'a'.repeat(40) } }) })
+    const { json } = await call('repo_changes', { applications: ['chat'] })
+    expect(json).toEqual([expect.objectContaining({ id: 'chat', error: 'github_404', hint: expect.stringContaining('закреплённого коммита') })])
+  })
+
+  it('rejects mixed Core and application trains before confirmation or launch', async () => {
+    const exec = vi.fn()
+    await makeApp({ machines: { exec, canUse: async () => true } })
+    const result = await call('release_train_start', { applications: ['make', 'core'], agentId: 'm2' })
+    expect(result.isError).toBe(true)
+    expect(result.json).toMatchObject({ error: 'invalid_applications', hint: expect.stringContaining('Core уже включён') })
+    expect(result.json).not.toHaveProperty('confirmation_required')
+    expect(result.json).not.toHaveProperty('confirmationCode')
     expect(exec).not.toHaveBeenCalled()
-    expect((await call('release_train_start', { applications: ['core', 'make'], agentId: 'other', confirmationCode: String(asked.json.confirmationCode) })).json)
-      .toMatchObject({ confirmation_required: true })
-    const again = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2' })
-    const started = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2', confirmationCode: String(again.json.confirmationCode) })
+  })
+
+  it.each([
+    { applications: ['core'], expected: 'core' },
+    { applications: ['make', 'kanban', 'make'], expected: 'make,kanban' }
+  ])('confirms and launches the same release train for $expected and reads its status', async ({ applications, expected }) => {
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
+      output: command.includes(' start ') ? JSON.stringify({ id: '20261215-221500-42', apps: expected }) : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))
+    await makeApp({ machines: { exec, canUse: async (_u, agent) => agent === 'm2' } })
+    const args = { applications, agentId: 'm2' }
+    const asked = await call('release_train_start', args)
+    expect(asked.json).toMatchObject({ confirmation_required: true,
+      summary: `Запустить поезд выпуска из dev: ${expected.split(',').join(', ')} на машине m2` })
+    const changed = await call('release_train_start', { ...args, applications: ['billing'], confirmationCode: asked.json.confirmationCode })
+    expect(changed.json).toMatchObject({ confirmation_required: true })
+    const moved = await call('release_train_start', { applications: ['billing'], agentId: 'other', confirmationCode: changed.json.confirmationCode })
+    expect(moved.json).toMatchObject({ confirmation_required: true })
+    const again = await call('release_train_start', args)
+    expect(exec).not.toHaveBeenCalled()
+    const started = await call('release_train_start', { ...args, applications: expected.split(','), confirmationCode: again.json.confirmationCode })
     expect(started.json).toMatchObject({ agentId: 'm2', id: '20261215-221500-42' })
-    expect(exec).toHaveBeenCalledWith('m2', '"$HOME/.sislexa/bin/sislexa-release-train-launcher" start core,make', 60_000, expect.objectContaining({ source: 'system', userId: U }))
+    expect(exec).toHaveBeenCalledWith('m2', `"$HOME/.sislexa/bin/sislexa-release-train-launcher" start ${expected}`, 60_000, expect.objectContaining({ source: 'system', userId: U }))
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'm2' })).json).toMatchObject({ exit: '0', running: 'false' })
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'foreign' })).json).toMatchObject({ error: 'machine_forbidden' })
     // Without agentId the machine of the last started train is used.

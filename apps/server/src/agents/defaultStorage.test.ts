@@ -42,6 +42,10 @@ function makeDeps(opts: { homePath?: string; platform?: string; storages?: Machi
 
 describe('defaultStorageRoot', () => {
   it('строит <home>/.sislexa/storage под платформу', () => {
+    for (const platform of ['termux', 'android']) {
+      expect(defaultStorageRoot('/data/data/com.termux/files/home', platform)).toBe('/data/data/com.termux/files/home/.sislexa/storage')
+    }
+    expect(defaultStorageRoot('/Users/bob', 'darwin')).toBe('/Users/bob/.sislexa/storage')
     expect(defaultStorageRoot('/home/bob', 'linux')).toBe('/home/bob/.sislexa/storage')
     expect(defaultStorageRoot('C:\\Users\\bob', 'win32')).toBe('C:\\Users\\bob\\.sislexa\\storage')
     expect(defaultStorageRoot(undefined, 'linux')).toBeNull()

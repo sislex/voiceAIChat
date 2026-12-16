@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 8cbac0ef1
+updated: 2026-12-17
+checked: d9f738ff5
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -20,6 +20,7 @@ areas:
   - apps/server/src/db/database.ts
   - packages/shared/src/kb.ts
   - packages/shared/src/kbGaps.ts
+  - scripts/operator/release-train-launcher.sh
 symbols:
   - createKbUsageTracker
   - registerKbMcp
@@ -172,8 +173,17 @@ Core от `release/<версия прода>`, приложения от зак�
 Уровни из `OPERATOR_TOOL_POLICY` (`packages/shared/src/operator.ts`): `read`, `act`, `confirm`.
 В такой беседе `release_create`, `release_deploy` и `deploy_prod` без `confirmationCode` возвращают
 `confirmation_required` с одноразовым кодом на 10 минут, привязанным к пользователю, беседе,
-инструменту и аргументам. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
+инструменту и аргументам. Код принимается только после нового сообщения пользователя в беседе
+(последнее сообщение пользователя сравнивается с тем, что было при выдаче): повтор в том же ходе
+получает `awaiting_user` и код не сгорает, так что модель не может подтвердить действие сама.
+`repo_changes` на 404 GitHub отвечает `github_404` с подсказкой: закреплённый коммит или `dev` не
+найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
+
+For `release_train_start`, pass `["core"]` for Core alone or list applications without
+`core` because the train already includes Core. The operator removes duplicates before
+confirmation and uses the same ordered list for the confirmation and the launcher.
+Mixing `core` with applications returns `invalid_applications` before confirmation.
 
 Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
 по умолчанию машина последнего успешного `release_train_start` проекта из `operator_journal`; `agentId` записей выпуска — цель выкладки, не машина сборки) через агента запускает на машине сборки
@@ -185,6 +195,17 @@ Core от `release/<версия прода>`, приложения от зак�
 `release_train_status` читает `status <id>`: `running`, `exit` и 40 последних строк журнала без
 токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
 (`canUseAgent` в проекте).
+
+Для завершившегося с `exit=1` задания Core UI команда `status`, которую вызывает
+`release_train_status`, ищет в последних 40 строках журнала путь
+`publish-vX.Y.Z-try2.log`. Если это читаемый обычный файл, а не симлинк, launcher
+добавляет к исходному tail до 20 его последних строк и только затем маскирует npm,
+GitHub, Bearer- и token-секреты. Поэтому при двух сбоях публикации оператор видит
+очищенную причину второй, последней попытки, даже если publisher после неё ошибочно
+обратился к отсутствующему `publish-vX.Y.Z.log`; содержимое `try1` не подмешивается.
+Если `try2` отсутствует или недоступен, статус сохраняет исходную ошибку задания.
+Источник поведения — `scripts/operator/release-train-launcher.sh`; на машине сборки
+должна быть установлена версия launcher с этой логикой.
 
 In `scripts/operator/release-train-launcher.sh`, `core_ui` reads the Core UI version with
 `gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content` and decodes the

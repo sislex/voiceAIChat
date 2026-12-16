@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
-checked: 8cbac0ef1
+checked: 545398842
+
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -264,6 +265,21 @@ In Identity mode (sso-auth-v1 A4) Storage owns quotas: `GET /api/admin/storage`
 (shared route `adminStorage`) returns `AdminStorageInfo` with `storageAdminUrl`
 and the caller's `storageUsage`; `AdminUserInfo.storageAdminUrl` links user rows
 to Storage administration, and the quota `PATCH` above returns 409.
+
+## Machine storage migration
+
+Core registers two authenticated POST routes in `routes/agents.ts`.
+
+- `/api/agents/:id/storage/migrate` accepts the machine owner or an admin.
+  The response contains `status`. HTTP 200 means `migrated` or `unchanged`,
+  202 means `offline`, and 409 means `busy` or `conflict`. Missing ownership
+  or authorization returns 403.
+- `/api/agents/projects/:projectId/storage/migrate` accepts a project owner or
+  an admin. It returns `results` with `agentId` and `status` for each linked
+  machine. A non-admin gets `forbidden` for machines owned by other users.
+  An individual exception yields `failed` and processing continues.
+
+See [machine storage](machines.md#default-machine-storage-and-migration) for recovery.
 
 ## Core file storage and chat settings
 
@@ -1199,6 +1215,8 @@ Bearer-гейтом: `POST /api/browser/:id/start` (идемпотентно п�
 `data-auth.md`.
 
 ## WebSocket `/ws`
+
+A question form submits `claude.send` with two IDs. `messageId` identifies the saved user answer and `answerQuestionId` identifies the assistant message that asked the question. A matching answer can start directly with an empty queue. Ordinary messages and replies to a different pending question wait behind it. The server alone sets `fromQueue`.
 
 Один сокет на клиента. **JSON-кадры** — сообщения `{t, ...}`; **бинарные кадры** —
 только аудио с микрофона (Int16 PCM). Синтезированный WAV сервер шлёт как

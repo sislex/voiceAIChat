@@ -15,6 +15,7 @@ import { uid } from "@sislexa/identity/server/users/auth"
 import type { AgentRegistry, AgentUpdateStatus } from '../agents/registry.js'
 import type { MachinesService } from '../machines/service.js'
 import { ensureDefaultStorage } from '../agents/defaultStorage.js'
+import { migrateMachineStorage } from '../agents/storageMigration.js'
 import type { CommandGate } from '../agents/commandGate.js'
 import { buildAgentScript, servedAgent } from '../agents/agentScript.js'
 import { buildAndroidInstallScript } from '@sislexa/agent/installers'
@@ -163,6 +164,34 @@ export async function registerAgentRoutes(
   artifacts: AppArtifacts = {},
   commandGate?: CommandGate
 ): Promise<void> {
+  app.post<{ Params: { id: string } }>('/api/agents/:id/storage/migrate', async (req, reply) => {
+    const id = req.params.id
+    const owner = await db.machines.agentOwnerId(id)
+    if (!owner || (owner !== uid(req) && req.user?.role !== 'admin')) return reply.code(403).send({ error: 'Forbidden' })
+    const status = await migrateMachineStorage(db, registry, id)
+    return reply.code(status === 'offline' ? 202 : status === 'busy' || status === 'conflict' ? 409 : 200).send({ status })
+  })
+
+  app.post<{ Params: { projectId: string } }>('/api/agents/projects/:projectId/storage/migrate', async (req, reply) => {
+    const { projectId } = req.params
+    const admin = req.user?.role === 'admin'
+    if (!admin && !await db.projects.isProjectOwner(uid(req), projectId)) return reply.code(403).send({ error: 'Forbidden' })
+    const results = []
+    for (const { agentId } of await db.machines.listProjectMachines(projectId)) {
+      if (!admin && await db.machines.agentOwnerId(agentId) !== uid(req)) {
+        results.push({ agentId, status: 'forbidden' })
+        continue
+      }
+      try {
+        results.push({ agentId, status: await migrateMachineStorage(db, registry, agentId) })
+      } catch (error) {
+        req.log.warn({ error, agentId }, 'Sislexa storage migration failed')
+        results.push({ agentId, status: 'failed' })
+      }
+    }
+    return { results }
+  })
+
   app.post<{Params:{id:string};Body:{serverUrl?:string;token?:string;timeoutMs?:number}}>('/api/agents/:id/switch-operator',async(req,reply)=>{
     if(req.user?.role!=='admin' || !(await db.machines.listAgents(uid(req))).some(a=>a.id===req.params.id)) return reply.code(403).send({error:'Machine owner and administrator required'})
     const body=req.body ?? {}

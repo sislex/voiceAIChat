@@ -1,3 +1,5 @@
+// Каталог Sislexa по умолчанию на машине. При первой телеметрии Core создаёт
+// MachineStorage `<home>/.sislexa/storage`; файлы бесед используют переносимые пути по immutable id.
 import { randomUUID } from 'node:crypto'
 import { MACHINE_STORAGE_FORMAT_VERSION, isMachineStoragePathAllowed, managedChatArtifactsPath, managedChatAttachmentsPath, managedChatTemporaryPath, normalizeMachineStoragePath, recommendedMachineStoragePath, recommendedChatStoragePath, validateStorageRelativePath, type ChatStorageBinding, type MachineStorage } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'

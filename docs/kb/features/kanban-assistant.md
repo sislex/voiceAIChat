@@ -1,7 +1,7 @@
 ---
-title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 updated: 2026-12-16
-checked: 8cbac0ef1
+checked: 545398842
+title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
   - packages/shared/src/kanbanSimilarity.ts
@@ -45,6 +45,10 @@ remain independent of this turn-level restriction.
 
 ## Current Core boundary
 
+In operator conversations, `turns.ts` also enables board coordination without
+a Kanban widget snapshot. The [operator guard](kb-usage.md#режим-оператор)
+handles confirmation for operator tools.
+
 Core retains `WidgetContextStore`, `WidgetUiRelay`, turn assembly and Shared
 widget contracts. `turns.ts` gates Kanban tool/context assembly with
 `isWorkspaceAssistantMode`: Chat mode omits these tools, while Workspace and
@@ -81,6 +85,8 @@ are owner migration references, not local Core implementations.
 навигации ассистента. Хранилище процессное, на разговор — одна запись.
 
 ## Инструменты `mcp__kanban__*`
+
+Operator mode can also coordinate a project board without the panel's `assistantContext`. In `turns.ts` this requires Workspace mode, enabled Kanban tools and a Kanban conversation or a project conversation without another assistant kind. Only a supplied panel context updates the widget snapshot.
 
 Ход получает `kanbanMcpUrl` (`turns.ts`, база `KANBAN_MCP_PATH` + `conv` +
 `turn`, в режиме «План» — `&ro=1`), если это ход панели ассистента: приватный

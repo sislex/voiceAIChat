@@ -1,6 +1,7 @@
 ---
-updated: 2026-12-16
-checked: bd6588838
+updated: 2026-12-17
+checked: c4fd051e9
+
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -57,6 +58,8 @@ shows them as «Обновлено». Store failures leave dates unknown.
 See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
 
 ## Queue controls and user-input gates
+
+`session.ts` forwards `answerQuestionId` on direct sends. With no backlog, a saved reply to the current pending question can pass admission. The turn manager reserves the conversation and rechecks the question with `answerPendingUserInput` before starting the turn. The question ID alone cannot bypass an existing queue.
 
 `session.ts` dispatches `claude.queue.control` to `TurnManager.queueControl`.
 The account-access check applies the conversation's product capability to this
@@ -230,6 +233,20 @@ return 503. Validation and authorization coverage lives in `rest.auth.test.ts`.
 See [metadata and quotas](data-auth.md#file-storage-metadata-and-quotas).
 
 ## Core file storage
+
+Machine storage is initialized by `machines/module.ts` on agent readiness.
+It retries a pending move before default registration. The [machine storage
+migration](machines.md#default-machine-storage-and-migration) runs through
+the agent registry and the machines repository.
+
+For SK-188, `routes/agents.ts` dispatches both
+[storage POST routes](protocol.md#machine-storage-migration) to
+`agents/storageMigration.ts`. The project route selects the machines to visit.
+Each move applies to the whole machine, including its other projects.
+`AgentRegistry.onAgentReady` resumes a queued move before
+`agents/defaultStorage.ts` initializes storage. A returned status allows
+initialization to continue. An exception skips initialization for that callback
+and logs `Sislexa storage initialization failed`.
 
 The remote adapter in `apps/server/src/fileStorage/remote.ts` requests `Accept-Encoding: identity` on full and ranged file downloads. Node fetch decompresses encoded bodies but retains the wire Content-Length. Forwarding that smaller length with the decoded stream breaks HTTP framing in the dev proxy. The Core route negotiates compression with the browser separately.
 
@@ -900,6 +917,18 @@ binds one-time confirmations to the user, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`. See [operator tools](features/kb-usage.md#режим-оператор).
 
+Before calling the confirmation guard, `release_train_start` removes duplicate
+application IDs in first-seen order. Use `["core"]` for Core alone. Application
+releases already include Core, so mixing `core` with other IDs returns
+`invalid_applications` before the guard issues or redeems a code. The confirmation
+summary, arguments bound to the code and launcher all use the same ordered list.
+
+When `operator/operatorMcp.ts` records the latest user message ID at issue time,
+redeeming a valid code while that ID is unchanged returns `awaiting_user: true`
+and preserves the code. The guard checks message identity. The assistant must
+still verify explicit consent. For a GitHub comparison returning 404,
+`repo_changes` includes `github_404` and a diagnostic hint for the pinned base.
+
 `POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
 mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The
 assistant mode and the whole disabled list (`replaceConversationDisabledContext`, one `UPDATE`) are
@@ -1052,6 +1081,12 @@ Observer-модули как код живут и на сервере, и в и�
 
 Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Core marks TTS unavailable when its URL/token is missing or its periodic health probe fails; STT and text chat remain independent. Both speech clients bound transport attempts to three seconds and expose retryable `runner_unavailable` errors. See [speech availability](stt-tts.md#доступность-функций) for recovery and diagnostics.
 
+Each `GET /api/system/capabilities` awaits both runner health checks before
+evaluating the configured Whisper model. A healthy STT runner without that
+model reports `model_unavailable` with `retryable: false`. TTS keeps its own
+health result. The recovery test in `apps/server/src/server.test.ts` exercises
+these transitions without waiting for the ten-second polling interval.
+
 ## Конфигурация
 
 Приоритет путей: env → найденный артефакт монорепо (кроме Vitest) → каталог данных/default executable. Основные переменные: `PORT`, `HOST`, `VC_DATA_DIR`, `VC_MODELS_DIR`, `VC_WHISPER_CLI`, `VC_PIPER_BIN`, `VC_PIPER_ARGS`, `VC_PIPER_VOICES_DIR`, `VC_WEB_DIR`, `VC_AGENT_APP`, `VC_DESKTOP_APP`, `VC_KB_ROOT`, `VC_KB_RERANK_PROVIDER`, `VC_MCP_PUBLIC_BASE`, `VC_ADMIN_PASSWORD`, `VC_MIN_MEM_STT`, `VC_MIN_MEM_TTS`, `VC_CLAUDE_GATEWAY_BACKEND`, `VC_CLAUDE_UPSTREAM_URL`, `VC_CLAUDE_UPSTREAM_API_KEY`, `VC_CLAUDE_UPSTREAM_AUTH`, `VC_CLAUDE_MODEL_MAP`, `VC_LLM_RUNNER_URL`, `VC_LLM_RUNNER_CLAUDE_URL`, `VC_LLM_RUNNER_CODEX_URL`, `VC_LLM_RUNNER_TOKEN`, `VC_LLM_RUNNER_TIMEOUT_MS`.
@@ -1155,7 +1190,7 @@ cleanup clears timers and removes the tunnel from the registry. See
 matrix in `agents/coreTunnel.test.ts`.
 
 Реестр онлайн-подключений (`agents/registry.ts`), WebSocket компаньон-агентов `/agent`, REST машин и
-установщиков (`routes/agents.ts`), политика команд, каталог ChatAI по умолчанию, журнал команд, watchdog и
+установщиков (`routes/agents.ts`), политика команд, каталог `.sislexa/storage` по умолчанию, журнал команд, watchdog и
 перенос хранилищ собираются одной функцией `createMachinesModule(deps)` (`apps/server/src/machines/module.ts`);
 наружу модуль отдаёт `{ machines, commandGate }`. Потребители — сессия, ходы, `mcp/remoteBashMcp`,
 `mcp/consoleMcp`, git-панель, storybook-сессии, превью, админка, канбан (через `KanbanMachines`), Make (через
