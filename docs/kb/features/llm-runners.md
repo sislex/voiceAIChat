@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-16
+checked: 8d0e1302
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -72,6 +72,8 @@ resolving `/v1/health` against the origin. The stand supplies both provider URLs
 and the token from its model API pair; see [stand setup](../deploy.md#стенд-за-3-шага).
 
 ## Tool transit recovery
+
+Core accepts wildcard exclusions from the shared context catalog. For tool-only transit the client removes whole-server exclusions for absent History, Make Design, Browser, Console, Make and Kanban servers. This keeps older model APIs from rejecting redundant wildcards.
 
 Older Model API versions reject wildcard disallowedTools with HTTP 400
 `invalid_request` before dispatch. Make /lean can disable history and design

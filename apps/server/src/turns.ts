@@ -306,7 +306,7 @@ export interface StartTurnRequest {
   messageId?: string
   /** Internal queue dispatch marker; never accepted from the public WS request. */
   fromQueue?: boolean
-  /** Internal explicit queue selection acknowledging this exact model question. */
+  /** Assistant message ID from a submitted form or explicit queue selection. */
   answerQuestionId?: string
   segments: SttSegmentWire[]
   attachments?: string[]
@@ -625,10 +625,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       broadcast({ t: 'claude.error', conversationId, message: ACCOUNTING_PENDING_MESSAGE }, userId)
       return
     }
-    // Ordinary submissions always wait behind the question, even with an empty queue.
-    // Only explicit selection of a queued message may acknowledge it.
+    // A matching form answer can release the question, but cannot skip earlier items.
+    const pending = !req.fromQueue && await deps.db.chat.pendingUserInput(userId, conversationId)
     const hasWaitingQueue = !req.fromQueue
-      && (!!await deps.db.chat.pendingUserInput(userId, conversationId)
+      && ((pending && (!req.messageId || req.answerQuestionId !== pending.id))
         || (await deps.db.chat.listQueuedTurns(userId, conversationId)).length > 0)
     if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)
         || (!req.fromQueue && queueStarting.has(conversationId)) || hasWaitingQueue) {
@@ -652,7 +652,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     starting.add(conversationId)
     try {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
-      if (question && (!req.fromQueue || req.answerQuestionId !== question.id || !req.messageId ||
+      if (question && (req.answerQuestionId !== question.id || !req.messageId ||
           !await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId))) {
         if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
         await emitQueue(userId, conversationId)

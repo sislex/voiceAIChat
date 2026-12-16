@@ -256,6 +256,12 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
       }
     }
   }
+  const kbIndex = 'docs/kb/README.md'
+  const continueWithKbIndex = async (cwd, topics = []) => {
+    await run('npm', ['run', 'kb:index'], cwd)
+    await git(cwd, 'add', '--', kbIndex, ...topics)
+    await run('git', ['-c', 'core.editor=true', 'rebase', '--continue'], cwd)
+  }
   const refreshCore = async (cwd, journal) => {
     await git(cwd, 'fetch', 'origin')
     const previousPin = journal.results.pin
@@ -264,7 +270,17 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
     let rebased = false
     if (dev !== previousBase && dev !== previousPin) {
       try { await git(cwd, 'rebase', '--onto', 'origin/dev', previousBase, previousPin) }
-      catch (error) { await git(cwd, 'rebase', '--abort'); throw error }
+      catch (rebaseError) {
+        try {
+          const conflicts = await git(cwd, 'diff', '--name-only', '--diff-filter=U')
+          if (conflicts !== kbIndex) throw rebaseError
+          await git(cwd, 'checkout', '--ours', '--', kbIndex)
+          await continueWithKbIndex(cwd)
+        } catch (resolutionError) {
+          await git(cwd, 'rebase', '--abort')
+          throw resolutionError
+        }
+      }
       journal.results.pin = (await git(cwd, 'rev-parse', 'HEAD'))
       delete journal.results.coreGate
       rebased = true
@@ -277,6 +293,17 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
     const removed = removeUnusedVendorArchives(cwd, candidates)
     log(`Core refresh: dev ${dev}; pin ${rebased ? `${previousPin} → ${journal.results.pin}` : 'already current'}; dependencies ${packageFilesChanged ? 'reinstall required' : 'unchanged'}; vendor archives removed ${removed.length}${removed.length ? ` (${removed.map(row => row.file).join(', ')})` : ''}`)
     return { packageFilesChanged }
+  }
+  const downloadAsset = async asset => {
+    if (!asset.url.startsWith('https://api.github.com/')) throw Error('Untrusted release asset URL')
+    let response = await fetcher(asset.url, { redirect: 'manual', signal: AbortSignal.timeout(remaining()), headers: { Authorization: `Bearer ${token}`, Accept: 'application/octet-stream' } })
+    if (response.status === 302) {
+      const url = new URL(response.headers.get('location'))
+      if (url.protocol !== 'https:' || !url.hostname.endsWith('.githubusercontent.com')) throw Error('Untrusted release asset redirect')
+      response = await fetcher(url.href, { redirect: 'error', signal: AbortSignal.timeout(remaining()) })
+    }
+    if (!response.ok) throw Error('Release asset download failed')
+    return response
   }
   const clone = async (remote, source, cwd) => {
     if (!existsSync(join(cwd, '.git'))) {
@@ -479,21 +506,21 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
         const release = await get(`/repos/${owner.repository}/releases/tags/v${owner.version}`)
         const asset = release.assets.find(row => row.name === 'sislexa-release.json')
         if (!asset) throw Error('Release manifest missing')
-        if (!asset.url.startsWith('https://api.github.com/')) throw Error('Untrusted release asset URL')
-        let response = await fetcher(asset.url, { redirect: 'manual', signal: AbortSignal.timeout(remaining()), headers: { Authorization: `Bearer ${token}`, Accept: 'application/octet-stream' } })
-        if (response.status === 302) {
-          const url = new URL(response.headers.get('location'))
-          if (url.protocol !== 'https:' || !url.hostname.endsWith('.githubusercontent.com')) throw Error('Untrusted release asset redirect')
-          response = await fetcher(url.href, { redirect: 'error', signal: AbortSignal.timeout(remaining()) })
-        }
-        if (!response.ok) throw Error('Manifest download failed')
-        const manifest = await response.json()
+        const manifest = await (await downloadAsset(asset)).json()
         if (manifest.commit !== commit || manifest.version !== owner.version || manifest.repository !== `https://github.com/${owner.repository}`) throw Error('Manifest provenance mismatch')
         const { OWNER_IMAGES } = await import('./owner-release-publish.mjs')
         const expected = OWNER_IMAGES[manifest.repository] ?? []
         for (const image of expected) if (!manifest.images.some(row => row.name === image.name)) throw Error('Manifest image missing')
         await withDocker(async options => { for (const image of expected) await run('docker', ['manifest', 'inspect', `${image.name}:${commit}`], repository, { ...options, timeout: remaining() }) })
-        return { commit, version: owner.version, images: expected.map(image => image.name) }
+        const verified = { commit, version: owner.version, images: expected.map(image => image.name) }
+        if (owner.applications.includes('make')) {
+          const pkg = manifest.packages?.find(row => row.name === '@sislexa/make')
+          const archive = release.assets.find(row => row.name === pkg?.asset)
+          if (!archive || pkg.version !== owner.version || !/^sislexa-make-[\w.-]+\.tgz$/.test(pkg.asset))
+            throw Error('Missing or mismatched Make frontend archive')
+          verified.frontend = { pkg, url: archive.url }
+        }
+        return verified
       }
     }
     if (action === 'pin') {
@@ -512,6 +539,24 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
           const escaped = image.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
           compose = compose.replace(new RegExp(`${escaped}:[a-f0-9]{40}`, 'g'), `${image}:${verified.commit}`)
         }
+      }
+      const makeIndex = journal.owners.findIndex(row => row.applications.includes('make'))
+      if (makeIndex !== -1) {
+        const { commit, version, frontend } = journal.results[`owner-${makeIndex}-verify`]
+        const dir = join(workspace, 'composition'), release = join(dir, 'make')
+        mkdirSync(release, { recursive: true })
+        // Compose only the frontend. The shared train loop above owns image and tool pins.
+        write(join(release, 'sislexa-release.json'), {
+          schemaVersion: 1, repository: `https://github.com/${journal.owners[makeIndex].repository}`,
+          commit, version, packages: [frontend.pkg], images: [], tools: []
+        })
+        const response = await downloadAsset(frontend)
+        writeFileSync(join(release, frontend.pkg.asset), Buffer.from(await response.arrayBuffer()))
+        // The fresh Core clone has no node_modules until the new archive is published.
+        await run(process.execPath, ['--import', import.meta.resolve('tsx'), 'scripts/release-composition.mjs', 'apply', '--dir', resolve(dir)], cwd)
+        await run('npm', ['run', 'vendor:publish'], cwd)
+        await git(cwd, 'add', '-u', '--', 'package.json', 'apps/*/package.json', 'package-lock.json',
+          'dependency-snapshots.json', 'vendor/owner-artifacts.json')
       }
       const marker = `<!-- release-train:${journal.id} -->`
       if (!doc.includes(marker)) doc += `\n${marker}\n` + journal.owners.map(row => `- ${row.repository}: ${row.version}\n`).join('')
@@ -547,13 +592,12 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
         try { await git(cwd, 'rebase', '--onto', 'origin/dev', `${journal.results.pin}^`) }
         catch (rebaseError) {
           const conflicts = (await git(cwd, 'diff', '--name-only', '--diff-filter=U')).split('\n').filter(Boolean)
-          const index = 'docs/kb/README.md'
-          const topics = conflicts.filter(file => file !== index)
+          const topics = conflicts.filter(file => file !== kbIndex)
           if (!conflicts.length || topics.some(file => !/^docs\/kb\/[^/]+\.md$/.test(file))) {
             await git(cwd, 'rebase', '--abort'); throw rebaseError
           }
           try {
-            if (conflicts.includes(index)) await git(cwd, 'checkout', '--ours', '--', index)
+            if (conflicts.includes(kbIndex)) await git(cwd, 'checkout', '--ours', '--', kbIndex)
             for (const topic of topics) {
               const source = readFileSync(join(cwd, topic), 'utf8')
               const frontmatterEnd = source.indexOf('\n---', 4)
@@ -569,9 +613,7 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
               writeFileSync(join(cwd, topic), resolved)
               await run(process.execPath, ['scripts/kb.mjs', 'touch', topic], cwd)
             }
-            await run('npm', ['run', 'kb:index'], cwd)
-            await git(cwd, 'add', '--', ...new Set([index, ...conflicts]))
-            await run('git', ['-c', 'core.editor=true', 'rebase', '--continue'], cwd)
+            await continueWithKbIndex(cwd, topics)
           } catch (resolutionError) { await git(cwd, 'rebase', '--abort'); throw resolutionError }
         }
         journal.results.pin = (await git(cwd, 'rev-parse', 'HEAD'))

@@ -289,16 +289,22 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ agentId, ...body }, Boolean(body.error))
   }
 
-  server.registerTool('release_train_start', {
-    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для выбранных приложений (core, make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
-    inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
-  }, guarded('release_train_start', args => `Запустить поезд выпуска из dev: ${(args.applications as string[] | undefined)?.join(', ')}${args.agentId ? ' на машине ' + String(args.agentId) : ''}`, async (args) => {
-    const apps = [...new Set(args.applications as string[])]
-    if (!apps.every(app => TRAIN_APP.test(app))) return reply({ error: 'invalid_applications' }, true)
+  const startTrain = guarded('release_train_start', args =>
+    `Запустить поезд выпуска из dev: ${(args.applications as string[]).join(', ')}${args.agentId ? ' на машине ' + String(args.agentId) : ''}`, async (args) => {
     const agentId = await buildMachine(args.agentId)
     if (typeof agentId !== 'string') return agentId
-    return launcher(agentId, ['start', apps.join(',')])
-  }))
+    return launcher(agentId, ['start', (args.applications as string[]).join(',')])
+  })
+  server.registerTool('release_train_start', {
+    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для одного Core (передай только core) или приложений без core (Core уже включён). Примеры приложений (make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
+    inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, async args => {
+    const applications = [...new Set(args.applications)]
+    if (applications.includes('core') && applications.length > 1) {
+      return reply({ error: 'invalid_applications', hint: 'Core уже включён в выпуск приложений. Убери core из списка. Для выпуска только Core передай ["core"].' }, true)
+    }
+    return startTrain({ ...args, applications })
+  })
 
   server.registerTool('package_release', {
     description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Требует подтверждения. Ход — release_train_status по trainId. После — поезд Core (release_train_start) и выкладка.',
@@ -474,7 +480,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
-  'Выпуск из dev: repo_changes → release_train_start (приложения с невыпущенными изменениями и core; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
+  'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'В начале работы прочитай operator_notes: там решения и постоянные разрешения владельца. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',

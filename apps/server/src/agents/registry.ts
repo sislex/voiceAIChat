@@ -329,7 +329,7 @@ export class AgentRegistry {
     const first = !this.telemetry.has(agentId)
     this.telemetry.set(agentId, t)
     this.emitChange()
-    // Первая телеметрия после подключения — момент, когда известен homePath: сервер заводит каталог ChatAI по умолчанию.
+    // Первая телеметрия после подключения — момент, когда известен homePath: сервер заводит каталог Sislexa по умолчанию.
     if (first) for (const cb of this.onlineListeners) { try { cb(agentId) } catch { /* слушатель не должен ронять реестр */ } }
   }
 

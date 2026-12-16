@@ -1,6 +1,7 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: 545398842
+
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -911,7 +912,7 @@ CI-рана) модель видит остальные машины проек�
 
 **Копирование между машинами** (`POST /api/agents/:id/fs/copy-to {path, targetAgentId, targetDir?}`):
 прямого канала между агентами нет, сервер читает файл `fs.read` у источника и пишет `fs.mkdir`+`fs.write`
-на цель (лимит — тот же 32 МБ `FS_MAX_BYTES`). Без `targetDir` каталог — `<ChatAI цели>/incoming`
+на цель (лимит — тот же 32 МБ `FS_MAX_BYTES`). Без `targetDir` каталог — `<target storage root>/incoming`
 (`ensureDefaultStorage` создаст хранилище, если машина в сети и без него; иначе 409 «укажите каталог»).
 Обе машины должны быть доступны пользователю (`canUseAgent`), цель — в сети и с `allowWrite`.
 Мост: `RendererFsBridge.copyTo?`, `MachineOps.copyTo?`, результат `FsCopyResult {path, targetAgentId, size}`.
@@ -1004,7 +1005,7 @@ PTY-процесс принадлежит `AgentRegistry`, а не WebSocket б�
 
 ## Постоянное хранилище машины
 
-Пользовательская машина может иметь один или несколько корней ChatAI. Сервер хранит их
+Пользовательская машина может иметь один или несколько корней Sislexa. Сервер хранит их
 в `machine_storages` с устойчивым id, id машины, абсолютным `rootPath` и версией
 формата; повторная настройка той же пары машина+путь сохраняет прежний id. REST-контракт
 находится в `apps/server/src/routes/agents.ts`, общие типы и правила путей — в
@@ -1014,7 +1015,7 @@ PTY-процесс принадлежит `AgentRegistry`, а не WebSocket б�
 Windows drive, UNC или MSYS `/c/...`. Корни дисков и сетевых ресурсов, относительные
 и ненормализованные пути, а также выход за `policy.allowedDirs` отклоняются до
 регистрации. Агент версии 0.11.0 передаёт `telemetry.os.homePath`; из него интерфейс
-предлагает `ChatAI` в домашнем каталоге пользователя, с корректным разделителем
+предлагает `.sislexa/storage` в домашнем каталоге пользователя, с корректным разделителем
 целевой платформы.
 
 Регистрация атомарна относительно серверной БД: сначала сервер проверяет существующий
@@ -1043,25 +1044,55 @@ the same machine) the route first re-points project machines, chat bindings, con
 workspaces and environments to that storage, rebasing absolute paths under the old root,
 and then deletes the record.
 
-### Каталог ChatAI по умолчанию (`agents/defaultStorage.ts`)
+### Default machine storage and migration
 
-Хранилище больше не обязано создаваться руками. При первой телеметрии подключившейся
-машины (`AgentRegistry.onAgentReady`, срабатывает, когда известен `os.homePath`) сервер
-для владельца машины без хранилищ на ней создаёт `<home>/ChatAI` со служебной структурой
-`.voicechat/*` и marker'ом и регистрирует его в `machine_storages` (`ensureDefaultStorage`).
-Уже лежащий корректный marker переиспользуется — каталог, оставшийся от прежней регистрации,
-получает прежний id. Если путь выходит за `policy.allowedDirs`, телеметрии нет или машина
-офлайн — ничего не создаётся, и пользователь настраивает хранилище вручную, как раньше.
+On first telemetry, `machines/module.ts` checks for a pending move before calling
+`ensureDefaultStorage`. For an online machine with no registered roots, Core uses
+`telemetry.os.homePath` and the platform to create `~/.sislexa/storage`
+(`%USERPROFILE%\.sislexa\storage` on Windows, `$HOME/.sislexa/storage` in Termux).
+The path must satisfy the machine policy. Core reuses the storage ID from
+`.voicechat/storage.json` or creates a marker and registers the root.
 
-Чат без строки `chat_storage_bindings` привязывается к первому хранилищу машины по
-рекомендуемому пути (`recommendedChatStoragePath`: `chats/<id>`, `projects/<p>/chats/<id>`,
-`projects/<p>/tasks/<t>/chats/<id>`) в момент первой записи файла
-(`ensureDefaultChatBinding`): в `turns.ts` — перед переносом сгенерированных изображений на
-машину хода (`deps.ensureChatStorage`), в `server.ts` — в обёртке `managedChatStorage`
-для загрузок, ретуши и публикации (машина берётся из `db.resolveConversationMachine`).
-Поэтому файлы чата всегда ложатся внутрь `ChatAI/...`, а legacy-каталог
-`<корень проводника>/.generated_images` остаётся только для машин, где хранилище создать
-не удалось.
+For machine-backed files, `ensureDefaultChatBinding` keeps existing bindings.
+A new binding uses the first storage and the [shared path rules](shared.md#machine-storage-paths).
+Conversation titles are display labels. Task chats use the project's chat directory.
+
+An explicit [migration request](protocol.md#machine-storage-migration) moves the
+registered `<home>/ChatAI` root. A missing legacy registration returns `unchanged`.
+Offline requests persist in `pending_storage_moves` until a later agent connection.
+Core checks CI, merge, task preparation and CI test runs, undeleted dev stands
+when the table exists, and environments being provisioned or removed. A busy
+machine refuses the move. A live `VC_REPO_DIR` below the old root blocks the rename.
+
+`agents/storageMigration.ts` creates the parent, verifies the storage marker,
+renames the directory through the agent and links the old name to the new root
+(Windows junction, POSIX symlink). An existing destination needs the same marker
+and a compatible legacy entry. This allows a retry after a disconnect or SQL
+rollback without repeating the rename. The filesystem steps precede the
+[database transaction](data-auth.md#machine-storage-moves).
+
+#### SK-188 recovery for ChatAI and machine_storages
+
+Core's `agents/defaultStorage.ts` uses the first registered storage. Connecting
+an agent with a `ChatAI` directory alone does not request migration. The source
+must match the owner's registered `machine_storages.root_path` exactly.
+These POST routes execute immediately without a dry run. They use registry
+filesystem calls and `exec` for the link. They do not invoke `migrate-layout`,
+move the agent installation, data or separate Git root, or consume a layout report.
+
+An offline agent or unusable home path queues one request per machine.
+Core also queues before rename. An initial `busy` does not enqueue a new request.
+Retry after activity stops. A pending request survives `busy` or `conflict`
+and is retried on the first telemetry of a subsequent connection. The same
+server process shares one in-flight promise per machine.
+
+For `conflict`, check for a separately registered destination, a nested
+`VC_REPO_DIR`, and the directory types and marker IDs. After rename the new
+directory must carry the original ID. The old entry may be missing or a symlink
+with that same ID. A failed link or SQL transaction leaves the disk changes
+in place. Correct the cause and repeat the request. Successful commit or
+`unchanged` clears the queue. See `agents/storageMigration.test.ts` for
+disconnect, rollback and retry cases.
 
 Пользователю каталог показывает `ChatStorageCard` (`packages/ui/src/components/ChatStorageCard.tsx`):
 чип `📁 <relativePath>` в шапке чата (клик — проводник машины в каталоге чата) и карточка в разделе
