@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: c4fd051e9
+updated: 2026-12-16
+checked: 266514b5
 
 title: Разработка, тестирование, диагностика и эксплуатация
 
@@ -174,9 +174,10 @@ foreground PID registration and stopping a supervisor with child and grandchild 
 Minimal recovery fixtures run the real CLI without installed packages or npm/Git
 on PATH. The status test expects exit code 0 and exactly one `Dev build is not running`
 line for both the direct script path and a directory junction on Windows or a
-directory symlink on Unix. A separate `node -e` test imports `minimal.mjs` with
-`process.argv[1]` absent or pointing to a missing file and checks for exit code 0
-and empty stdout and stderr.
+directory symlink on Unix; this exercises the real-path entry-point comparison rather
+than only the command implementation. A separate `node -e` test imports `minimal.mjs`
+with `process.argv[1]` absent or pointing to a missing file and checks for exit code 0
+and empty stdout and stderr, preserving safe library-style imports.
 
 The fixtures also verify stop/status without dependencies, stopping a live supervisor
 with a changed lock while preserving dependency sentinel/stamp files, and rejecting
@@ -431,8 +432,10 @@ restores `BASE_BRANCH`, checks unset/empty defaults and `dev`, and verifies
 that explicit CLI options override the environment. This isolates the default
 assertion from delivery workflows that export `BASE_BRANCH=dev`.
 
-`npm run gate:task -- --base <sha>` compares the merge base with the current
-worktree, including untracked files. It reuses `quickPlanCommands` in task mode:
+`npm run gate:task -- --base <sha>` is the bounded feedback gate for the dev lane;
+promotion retains the full checks that this gate deliberately omits. It compares the
+merge base with the current worktree, including untracked files, and requires exactly
+the explicit `--base <sha>` argument. It reuses `quickPlanCommands` in task mode:
 only changed workspace packages are typechecked. Test selection is ordered:
 changed test files first, then tests named after a changed source module in the
 same package (`x.test.ts` / `x.dom.test.tsx`, including JavaScript equivalents),

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: a14c64d2
+checked: 266514b5
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4273,9 +4273,11 @@ and component working copies, even if a component has no `.npmrc`. Core's
 `electron` and `fsevents` on npm 12.
 
 When launched through a Windows directory junction or a symlink, `scripts/minimal.mjs`
-compares the real paths of `process.argv[1]` and the module URL so the CLI runs once.
-Imports stay silent even when `argv[1]` is missing or cannot be resolved.
-`npm run minimal:status` prints the stand state through either path.
+normalizes both `process.argv[1]` and the module URL with `realpathSync.native` before
+recognizing the entry point, so differing logical and physical paths still run the CLI
+exactly once. A missing path or either failed real-path lookup is treated as an import,
+not as an entry point, so imports stay silent. `npm run minimal:status` prints the stand
+state through either path.
 `npm run minimal:dev:keep` passes `--keep-branches` to skip synchronization of
 Core and existing component working copies.
 
