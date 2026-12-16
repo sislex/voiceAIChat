@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bbe086308
+checked: b5e6a14ff
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -169,7 +169,13 @@ cache. Nested gate markers remain diagnostic in `scripts/tooling-tests.test.mjs`
 credentials, project `.env` selection, missing-token refusal, occupied IPv4/IPv6 ports,
 foreground PID registration and stopping a supervisor with child and grandchild processes.
 Minimal recovery fixtures run the real CLI without installed packages or npm/Git
-on PATH. They verify stop/status without dependencies, stopping a live supervisor
+on PATH. The status test expects exit code 0 and exactly one `Dev build is not running`
+line for both the direct script path and a directory junction on Windows or a
+directory symlink on Unix. A separate `node -e` test imports `minimal.mjs` with
+`process.argv[1]` absent or pointing to a missing file and checks for exit code 0
+and empty stdout and stderr.
+
+The fixtures also verify stop/status without dependencies, stopping a live supervisor
 with a changed lock while preserving dependency sentinel/stamp files, and rejecting
 dev startup before installation when the supervisor is alive. An injected installer
 checks `--allow-remote=all` for a component without `.npmrc` and lock-stamp reuse.
