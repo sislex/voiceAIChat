@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -26,11 +26,32 @@ function recoveryFixture(t, modules = false) {
   }
   const state = join(root, 'state')
   mkdirSync(state)
-  const run = mode => spawnSync(process.execPath, [join(root, 'scripts/minimal.mjs'), mode, '--state', state], {
+  const run = (mode, scripts = 'scripts') => spawnSync(process.execPath, [join(root, scripts, 'minimal.mjs'), mode, '--state', state], {
     cwd: root, env: { ...process.env, PATH: '' }, encoding: 'utf8', timeout: 10000
   })
   return { root, state, run }
 }
+
+test('status prints once through both a direct path and a directory junction or symlink', t => {
+  const { root, run } = recoveryFixture(t)
+  symlinkSync(join(root, 'scripts'), join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
+  for (const scripts of ['scripts', 'linked']) {
+    const result = run('status', scripts)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), 'Dev build is not running', scripts)
+  }
+})
+
+test('importing minimal without an entry script does not run the CLI', t => {
+  const { root } = recoveryFixture(t)
+  for (const args of [[], ['missing.mjs']]) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', "import './scripts/minimal.mjs'", ...args], {
+      cwd: root, encoding: 'utf8', timeout: 10000
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout + result.stderr, '')
+  }
+})
 
 test('stop with a changed lock stops a live supervisor without touching dependencies', async t => {
   const { root, state, run } = recoveryFixture(t, true)

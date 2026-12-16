@@ -200,10 +200,10 @@ export async function writeChatFile(ports: Ports, context: ChatFileContext,
     const { entry, ref } = await withStorageTenant(conversation.tenantId, () =>
       layout.write(userId, conversationId, name, bytes, { mimeType }, 'generated'))
     reserved = 0
-    const filename = ref.path
+    const filename = ref.path.split('/').pop()!
     const thumbnailAvailable = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(entry.mimeType)
     const file = {
-      name: filename, path: 'storage:' + conversationSpaceId(conversationId) + '/' + filename,
+      name: filename, path: 'storage:' + conversationSpaceId(conversationId) + '/' + ref.path,
       size: entry.size, mimeType: entry.mimeType, origin: 'generated' as const, thumbnailAvailable,
       storage: { ...ref, thumbnailAvailable }
     }

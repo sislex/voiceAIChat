@@ -123,19 +123,58 @@ describe('operator mode tools', () => {
     expect(String(fetchStub.mock.calls[0]![0])).toContain('compare/release%2F0.1.676...dev')
   })
 
-  it('starts the release train on the build machine only after confirmation and reads its status', async () => {
-    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
-      output: command.includes(' start ') ? '{"id": "20261215-221500-42", "apps": "core,make"}' : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))
-    await makeApp({ machines: { exec, canUse: async (_u, agent) => agent === 'm2' } })
-    const asked = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2' })
-    expect(asked.json).toMatchObject({ confirmation_required: true })
+  it('redeems a confirmation only after a newer user message in the conversation', async () => {
+    await makeApp()
+    await db.chat.addMessage(U, conversationId, 'u1', 'выкати на прод', '10:00')
+    const asked = await call('deploy_prod')
+    const code = String(asked.json.confirmationCode)
+    const early = await call('deploy_prod', { confirmationCode: code })
+    expect(early.json).toMatchObject({ confirmation_required: true, awaiting_user: true })
+    expect(deploy).not.toHaveBeenCalled()
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
+    expect((await call('deploy_prod', { confirmationCode: code })).json).not.toHaveProperty('confirmation_required')
+    expect(deploy).toHaveBeenCalledTimes(1)
+  })
+
+  it('explains a missing pinned commit instead of a bare GitHub 404', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 404 }))
+    await makeApp({ fetch: fetchMock as unknown as typeof fetch, github: { readToken: async () => ({ token: 't' }) },
+      repositories: () => ({ chat: { repository: 'sislex/sislexa-core-ui', commit: 'a'.repeat(40) } }) })
+    const { json } = await call('repo_changes', { applications: ['chat'] })
+    expect(json).toEqual([expect.objectContaining({ id: 'chat', error: 'github_404', hint: expect.stringContaining('закреплённого коммита') })])
+  })
+
+  it('rejects mixed Core and application trains before confirmation or launch', async () => {
+    const exec = vi.fn()
+    await makeApp({ machines: { exec, canUse: async () => true } })
+    const result = await call('release_train_start', { applications: ['make', 'core'], agentId: 'm2' })
+    expect(result.isError).toBe(true)
+    expect(result.json).toMatchObject({ error: 'invalid_applications', hint: expect.stringContaining('Core уже включён') })
+    expect(result.json).not.toHaveProperty('confirmation_required')
+    expect(result.json).not.toHaveProperty('confirmationCode')
     expect(exec).not.toHaveBeenCalled()
-    expect((await call('release_train_start', { applications: ['core', 'make'], agentId: 'other', confirmationCode: String(asked.json.confirmationCode) })).json)
-      .toMatchObject({ confirmation_required: true })
-    const again = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2' })
-    const started = await call('release_train_start', { applications: ['core', 'make'], agentId: 'm2', confirmationCode: String(again.json.confirmationCode) })
+  })
+
+  it.each([
+    { applications: ['core'], expected: 'core' },
+    { applications: ['make', 'kanban', 'make'], expected: 'make,kanban' }
+  ])('confirms and launches the same release train for $expected and reads its status', async ({ applications, expected }) => {
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
+      output: command.includes(' start ') ? JSON.stringify({ id: '20261215-221500-42', apps: expected }) : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))
+    await makeApp({ machines: { exec, canUse: async (_u, agent) => agent === 'm2' } })
+    const args = { applications, agentId: 'm2' }
+    const asked = await call('release_train_start', args)
+    expect(asked.json).toMatchObject({ confirmation_required: true,
+      summary: `Запустить поезд выпуска из dev: ${expected.split(',').join(', ')} на машине m2` })
+    const changed = await call('release_train_start', { ...args, applications: ['billing'], confirmationCode: asked.json.confirmationCode })
+    expect(changed.json).toMatchObject({ confirmation_required: true })
+    const moved = await call('release_train_start', { applications: ['billing'], agentId: 'other', confirmationCode: changed.json.confirmationCode })
+    expect(moved.json).toMatchObject({ confirmation_required: true })
+    const again = await call('release_train_start', args)
+    expect(exec).not.toHaveBeenCalled()
+    const started = await call('release_train_start', { ...args, applications: expected.split(','), confirmationCode: again.json.confirmationCode })
     expect(started.json).toMatchObject({ agentId: 'm2', id: '20261215-221500-42' })
-    expect(exec).toHaveBeenCalledWith('m2', '"$HOME/.sislexa/bin/sislexa-release-train-launcher" start core,make', 60_000, expect.objectContaining({ source: 'system', userId: U }))
+    expect(exec).toHaveBeenCalledWith('m2', `"$HOME/.sislexa/bin/sislexa-release-train-launcher" start ${expected}`, 60_000, expect.objectContaining({ source: 'system', userId: U }))
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'm2' })).json).toMatchObject({ exit: '0', running: 'false' })
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'foreign' })).json).toMatchObject({ error: 'machine_forbidden' })
     // Without agentId the machine of the last started train is used.
@@ -192,17 +231,75 @@ describe('operator mode tools', () => {
     expect(bad.isError).toBe(true)
   })
 
+  it('recovers the original package request across turns and launches only once with its code', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"kind":"core-ui"}' }))
+    await makeApp({ machines: { exec, canUse: async () => true } })
+    const args = { package: 'core-ui', summary: 'UI fixes', agentId: 'm2' }
+    await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
+    const first = (await call('package_release', args)).json.confirmationCode
+    expect(typeof first).toBe('string')
+    const submit = (confirmationCode: unknown) => call('package_release', { ...args, confirmationCode })
+    expect((await submit(first)).json.awaiting_user).toBe(true)
+
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
+    kbToolBroker.unregister(TURN)
+    kbToolBroker.register(TURN, { userId: U, conversationId, projectId, turnId: 't2' })
+    const changed = await call('package_release', { ...args, summary: 'Other changes' })
+    expect(changed.json.confirmationCode === first).toBe(false)
+    expect((await submit(changed.json.confirmationCode)).json.confirmation_required).toBe(true)
+    const recovered = (await call('package_release', args)).json
+    expect(recovered.confirmation_required).toBe(true)
+    expect(recovered.confirmationCode === first).toBe(true)
+    expect(exec).not.toHaveBeenCalled()
+    expect((await submit(recovered.confirmationCode)).json.kind).toBe('core-ui')
+    expect((await submit(first)).json.confirmation_required).toBe(true)
+    expect(exec).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify((await call('operator_journal')).json).includes(String(first))).toBe(false)
+  })
+
+  it('keeps package requests scoped to their chat and expires them at the original deadline', async () => {
+    let now = 0
+    const exec = vi.fn()
+    await makeApp({ confirmations: new OperatorConfirmations(() => now), machines: { exec, canUse: async () => true } })
+    const args = { package: 'core-ui', summary: 'UI fixes', agentId: 'm2' }
+    await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
+    const first = (await call('package_release', args)).json.confirmationCode
+    const other = (await db.chat.createConversation(U, 'Другой чат')).id
+    await db.chat.setConversationAssistantMode(U, other, 'operator')
+    kbToolBroker.unregister(TURN)
+    kbToolBroker.register(TURN, { userId: U, conversationId: other, projectId, turnId: 'other' })
+    await db.chat.addMessage(U, other, 'u1', 'да', '10:05')
+    expect((await call('package_release', { ...args, confirmationCode: first })).json.confirmation_required).toBe(true)
+    expect((await call('package_release', args)).json.confirmationCode === first).toBe(false)
+    kbToolBroker.unregister(TURN)
+    kbToolBroker.register(TURN, { userId: U, conversationId, projectId, turnId: 't2' })
+    await db.chat.addMessage(U, conversationId, 'u1', 'нет', '10:09')
+    now = 9 * 60_000
+    const retry = (await call('package_release', args)).json
+    expect(retry.confirmationCode === first).toBe(true)
+    expect(retry.expiresInMinutes).toBe(1)
+    now = 10 * 60_000
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:10')
+    const fresh = (await call('package_release', args)).json
+    expect(fresh.confirmationCode === first).toBe(false)
+    expect((await call('package_release', { ...args, confirmationCode: first })).json.confirmation_required).toBe(true)
+    expect(exec).not.toHaveBeenCalled()
+  })
+
   it('releases Core UI and builds images on the build machine after confirmation', async () => {
     const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false, output: `{"id": "20261216-010000-1", "kind": "${command.split(' ')[1]}"}` }))
     await makeApp({ machines: { exec, canUse: async () => true } })
+    await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
     const asked = await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2' })
     expect(asked.json).toMatchObject({ confirmation_required: true })
     expect(exec).not.toHaveBeenCalled()
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
     expect((await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2', confirmationCode: String(asked.json.confirmationCode) })).json).toMatchObject({ kind: 'core-ui' })
     expect(exec.mock.calls[0]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" core-ui ${Buffer.from('Режим «Оператор»').toString('base64')}`)
     const sha = 'f'.repeat(40)
     // The build machine of the previous job is the default.
     const image = await call('image_build_push', { image: 'storage', commit: sha })
+    await db.chat.addMessage(U, conversationId, 'u1', 'Да, собери образ', '10:02')
     expect((await call('image_build_push', { image: 'storage', commit: sha, confirmationCode: String(image.json.confirmationCode) })).json).toMatchObject({ agentId: 'm2', kind: 'image' })
     expect(exec.mock.calls[1]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
   })

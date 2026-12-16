@@ -867,6 +867,7 @@ export interface IpcSendMap {
     execTarget?: string | null
     /** Ход-исправление грязной копии проекта: системный preflight пропускается. */
     skipProjectSync?: boolean
+    answerQuestionId?: string
     /** Неперсистентный безопасный контекст служебного ассистента виджета. */
     assistantContext?: import('./widgetAssistant').WidgetAssistantContext
   }

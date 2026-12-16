@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: fdf071e63
+checked: 101d84f24
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -20,6 +20,7 @@ areas:
   - apps/server/src/db/database.ts
   - packages/shared/src/kb.ts
   - packages/shared/src/kbGaps.ts
+  - scripts/operator/release-train-launcher.sh
 symbols:
   - createKbUsageTracker
   - registerKbMcp
@@ -172,8 +173,17 @@ Core от `release/<версия прода>`, приложения от зак�
 Уровни из `OPERATOR_TOOL_POLICY` (`packages/shared/src/operator.ts`): `read`, `act`, `confirm`.
 В такой беседе `release_create`, `release_deploy` и `deploy_prod` без `confirmationCode` возвращают
 `confirmation_required` с одноразовым кодом на 10 минут, привязанным к пользователю, беседе,
-инструменту и аргументам. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
+инструменту и аргументам. Код принимается только после нового сообщения пользователя в беседе
+(последнее сообщение пользователя сравнивается с тем, что было при выдаче): повтор в том же ходе
+получает `awaiting_user` и код не сгорает, так что модель не может подтвердить действие сама.
+`repo_changes` на 404 GitHub отвечает `github_404` с подсказкой: закреплённый коммит или `dev` не
+найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
+
+For `release_train_start`, pass `["core"]` for Core alone or list applications without
+`core` because the train already includes Core. The operator removes duplicates before
+confirmation and uses the same ordered list for the confirmation and the launcher.
+Mixing `core` with applications returns `invalid_applications` before confirmation.
 
 Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
 по умолчанию машина последнего успешного `release_train_start` проекта из `operator_journal`; `agentId` записей выпуска — цель выкладки, не машина сборки) через агента запускает на машине сборки
@@ -185,6 +195,23 @@ Core от `release/<версия прода>`, приложения от зак�
 `release_train_status` читает `status <id>`: `running`, `exit` и 40 последних строк журнала без
 токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
 (`canUseAgent` в проекте).
+
+Для завершившегося с `exit=1` задания Core UI команда `status`, которую вызывает
+`release_train_status`, ищет в последних 40 строках журнала путь
+`publish-vX.Y.Z-try2.log`. Если это читаемый обычный файл, а не симлинк, launcher
+добавляет к исходному tail до 20 его последних строк и только затем маскирует npm,
+GitHub, Bearer- и token-секреты. Поэтому при двух сбоях публикации оператор видит
+очищенную причину второй, последней попытки, даже если publisher после неё ошибочно
+обратился к отсутствующему `publish-vX.Y.Z.log`; содержимое `try1` не подмешивается.
+Если `try2` отсутствует или недоступен, статус сохраняет исходную ошибку задания.
+Источник поведения — `scripts/operator/release-train-launcher.sh`; на машине сборки
+должна быть установлена версия launcher с этой логикой.
+
+In `scripts/operator/release-train-launcher.sh`, `core_ui` reads the Core UI version with
+`gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content` and decodes the
+Base64 response before parsing JSON. Single quotes keep `?` literal. Without them, zsh can
+report `no matches found` before invoking `gh`, leaving the JSON parser with empty input
+and causing `JSONDecodeError`.
 
 Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex/*`, `head` уже запушена,
 `base` по умолчанию `dev`), `pr_status` (`read`; состояние, `mergeable`, check-runs последнего
@@ -211,6 +238,12 @@ JSON, журналы и вывод запросов проходят фильт�
 tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.io/sislex/storage:<sha>-amd64`).
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
+
+For `package_release`, retrying without `confirmationCode` recovers the pending challenge in
+Core process memory for the same user, conversation and exact arguments (including summary and
+agentId). It preserves the original message and ten-minute deadline. Recovery never starts a job.
+Only after explicit approval of that release should the operator submit the returned code once.
+A new user message alone does not trigger a release. Keep codes out of notes, logs and files.
 
 Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
 (`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)

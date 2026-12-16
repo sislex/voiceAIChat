@@ -46,6 +46,8 @@ suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in
 
 ## Server test critical path (2026-12-09)
 
+In `apps/server/src/session.test.ts`, sequential cases with compatible options reuse a listening server within their suite. Permission checks use separate conversations and await the developer account and any conversation override before dispatch. The client waits for `claude.active` and matches `claude.done` by conversation ID. Password reset cases retain fresh servers to isolate request limits.
+
 After the provider proxy regressions, the ordinary `@voicechat/server` Vitest run
 reports 2748 cases (2693 passed and 55 skipped in the SISL-918 gate):
 root `extra-tests.json` excludes `src/mcp/runProcesses.test.ts` (9 cases) and
@@ -115,6 +117,8 @@ prove a live GitHub push or Pages deployment. Snapshot exclusions include
 
 ## npm network retries
 
+For Windows Make stands, set the launch folder to the Core `scripts` directory and run `node make-stand.mjs --workspace <workspace>`. Starting from the repository root can trigger automatic dependency installation under the agent runtime before the command runs. The launcher selects Node 22 with matching npm (optional `NODE22_HOME`), prepends its directory to PATH, installs missing dependencies and checks better-sqlite3 with an in-memory query before starting public:dev. Keep the repository root available as a separate files stand. Leave nodedir unset for automatic header resolution.
+
 The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed downloads up to five times, with retry delays bounded from 2 to 30 seconds. The canonical values are maintained in `.npmrc`; Docker or workflow-specific retry loops are separate from this npm client policy.
 
 ## TypeScript runner platform pin
@@ -167,7 +171,14 @@ cache. Nested gate markers remain diagnostic in `scripts/tooling-tests.test.mjs`
 credentials, project `.env` selection, missing-token refusal, occupied IPv4/IPv6 ports,
 foreground PID registration and stopping a supervisor with child and grandchild processes.
 Minimal recovery fixtures run the real CLI without installed packages or npm/Git
-on PATH. They verify stop/status without dependencies, stopping a live supervisor
+on PATH. The status test expects exit code 0 and exactly one `Dev build is not running`
+line for both the direct script path and a directory junction on Windows or a
+directory symlink on Unix; this exercises the real-path entry-point comparison rather
+than only the command implementation. A separate `node -e` test imports `minimal.mjs`
+with `process.argv[1]` absent or pointing to a missing file and checks for exit code 0
+and empty stdout and stderr, preserving safe library-style imports.
+
+The fixtures also verify stop/status without dependencies, stopping a live supervisor
 with a changed lock while preserving dependency sentinel/stamp files, and rejecting
 dev startup before installation when the supervisor is alive. An injected installer
 checks `--allow-remote=all` for a component without `.npmrc` and lock-stamp reuse.
@@ -318,6 +329,30 @@ The owner archive pin updates retain the existing artifact verification contract
 
 ## Browser temporary paths and release verification
 
+Deployment tests in `scripts/affected-check.test.mjs` run a copy of the launcher
+that reads the fixture's production.env even after the detached child re-executes
+it. The fixture records component rotation calls. For providers without a runnable
+CLI, `scripts/prod/component-rotation.sh` uses the Core image with the provider's
+volumes and networking disabled.
+
+`scripts/deploy-git-retry.test.mjs` exercises the deploy helper with fake Git and
+sleep commands. Both the deploy helper and the release train Git adapter allow
+four attempts for transient network failures, waiting 20, 40 and 60 seconds.
+Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
+release train's error classification.
+
+The same suite uses temporary Git repositories to resume a train after pinning
+and before the Core gate. When only `docs/kb/README.md` conflicts, the regenerated
+index must include both the pinned topic and the concurrent dev topic. A conflict
+in `docker-compose.yml` alone or alongside the index, or a failed index generator,
+must abort the rebase and leave the recorded pin and remote dev unchanged.
+All four cases verify that resuming does not repeat owner publication.
+
+`scripts/prod/test_local_image_pins.py` and `test_release_manager_profiles.py`
+cover the release-specific Storage image override. The check verifies the local
+image ID and requires the resolved Compose service to use the pinned image with
+`pull_policy: never` and no build section.
+
 `scripts/release-train-run.test.mjs` checks that failure retains the workspace,
 successful resume removes it while preserving the completed JSON journal, and
 a successful train removes only unlocked failed workspaces older than 48 hours.
@@ -329,6 +364,14 @@ the workspace. See [release train execution](deploy.md#release-train-execution-c
 The partial clone test injects a promisor remote failure during `checkout --detach`
 and verifies four checkout calls with three 20-second waits. Run
 `node --test --test-name-pattern='partial clone checkout|GIT_NETWORK_FAILURE' scripts/release-train-run.test.mjs`.
+
+The `Core frontend pin with --apps make` case builds a local npm archive and runs
+`applyComposition` against the Core fixture. It checks that composition precedes
+`vendor:publish` and both precede the Core gate and release branch creation.
+The fixture records the publish command without uploading anything. Assertions
+compare the archive bytes, dependency URLs, lockfile integrity and artifact metadata
+with the Make release and its commit. The `--apps identity` case verifies that
+both steps are skipped and the existing Make pins stay unchanged.
 
 The same suite covers temporary Docker configuration with explicit `DOCKER_CONFIG`
 and the `HOME/.docker` fallback. Its 18 fixture cases cover available plugins and
@@ -351,6 +394,21 @@ journal's release branch result. Owner docs-only release reuse is proven by
 `release-train.mjs`: GitHub comparison must be ahead/identical, contain fewer than
 300 files, and include only `docs/kb/` paths (including previous rename paths).
 A saturated or unverified comparison requires a new release version.
+
+Run `node --test scripts/operator/release-train-launcher.test.mjs` to check
+`status` with fake logs in a temporary home directory. For a failed Core UI job,
+the launcher appends up to 20 lines from the `publish-vX.Y.Z-try2.log` referenced
+in the last 40 job lines. The tests verify that the second failure appears without
+the first attempt's details or npm, Bearer and GitHub credentials. If the second
+log is missing, the original job error remains intact. No release is started.
+
+For an offline check of `scripts/operator/release-train-launcher.sh`, run
+`zsh -fn scripts/operator/release-train-launcher.sh` and test only the start of
+`core_ui` through the version printout. Stop before `sislexa-core-ui-release-dev`.
+With zsh `NOMATCH` enabled, have a stub for `gh` require four arguments
+(`api`, `repos/sislex/sislexa-core-ui/contents/package.json?ref=main`, `--jq`, `.content`).
+Return Base64-encoded `{"version":"1.2.39"}` and expect `Core UI 1.2.39 -> 1.2.40`.
+This catches an unquoted `?` that zsh would expand before calling the stub.
 
 <a id="development-gate-npm-run-gatefast"></a>
 <a id="task-gate-for-the-dev-lane"></a>
@@ -388,8 +446,10 @@ restores `BASE_BRANCH`, checks unset/empty defaults and `dev`, and verifies
 that explicit CLI options override the environment. This isolates the default
 assertion from delivery workflows that export `BASE_BRANCH=dev`.
 
-`npm run gate:task -- --base <sha>` compares the merge base with the current
-worktree, including untracked files. It reuses `quickPlanCommands` in task mode:
+`npm run gate:task -- --base <sha>` is the bounded feedback gate for the dev lane;
+promotion retains the full checks that this gate deliberately omits. It compares the
+merge base with the current worktree, including untracked files, and requires exactly
+the explicit `--base <sha>` argument. It reuses `quickPlanCommands` in task mode:
 only changed workspace packages are typechecked. Test selection is ordered:
 changed test files first, then tests named after a changed source module in the
 same package (`x.test.ts` / `x.dom.test.tsx`, including JavaScript equivalents),
@@ -1553,6 +1613,14 @@ web-статики с очисткой после закрытия прилож�
 открывал домашнюю БД пользователя: гейт зависел от её схемы `model_prices` и мог
 записывать в пользовательские данные. Интеграции нового Playwright Reader используют
 свою временную директорию и БД `:memory:`.
+
+The speech recovery suite in `apps/server/src/server.test.ts` creates an in-memory
+database, reads the admin's Whisper model once and waits for Fastify readiness
+in `beforeAll`. This keeps startup time out of the recovery test. Three authenticated
+requests to the same server cover an outage, recovery and a missing STT model.
+The last response must still report TTS as available. `afterAll` closes the server
+and database. On m2, nine runs executed in three parallel groups passed under the
+five-second limit; the timed recovery scenario itself took 24–73 ms.
 
 Playwright Reader's panel observes dialog metadata independently of MCP commands.
 In `sislex/playwrightreader:system-tests/playwrightReader.e2e.test.ts`, wait until the model-answered prompt leaves

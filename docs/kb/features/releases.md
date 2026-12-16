@@ -31,7 +31,28 @@ areas:
 
 # Версионные release-ветки и публикация в production
 
+## Release deployment checks
+
+For release-manager deployments, a matching `deploy/storage-release.json`
+selects the local `sislexa-storage:<first 12 commit characters>` image.
+`scripts/prod/local_image_pins.py` checks the target image ID and accepts
+only the previous or target running ID so retries are safe. The wrapper
+checks the resolved Compose service with `--check-storage` before launch.
+It must use that image with `pull_policy: never` and no build definition.
+A plan for another release does not switch Storage.
+
+In `scripts/prod/deploy.sh`, the tag fetch uses `git_network` with up to
+four attempts and delays of 20, 40 and 60 seconds between failures.
+Core health can include `updatedAt`, the time this installation started
+running its current Core release. It is omitted when unknown.
+
 ## Current Core boundary
+
+In Core, `scripts/prod/deploy.sh` retries network failures during Git pull
+and tag fetch up to four attempts with delays of 20, 40 and 60 seconds.
+`local_image_pins.py` checks the host-built Storage image ID against the
+designated release before a switch. Machine storage migration preserves
+the production environment checkout path and project production setting.
 
 Core retains release contracts, application build/deploy/gate scripts and
 artifact pins. The Release Center manager runs in Kanban; release updates arrive
@@ -103,6 +124,12 @@ keeps Compose detached and watches the private operation record until phase
 returns exit 78 and the final line `VC_DEPLOY_FAILED_BEFORE_SWITCH`. Kanban
 then fails the attempt without polling health and can allow same-version
 preparation after checking publication history. A timeout is inconclusive.
+
+During a release-manager deployment, `local_image_pins.py` checks the optional
+`deploy/storage-release.json` plan against the release version, local image ID
+and running Storage image. The verified Compose override must use the planned
+image with pulling disabled and no build. The deploy script retries recognized
+Git network failures up to four attempts with three 20-second delays.
 
 The Core release wrapper `scripts/prod/release-manager-deploy.sh` preserves
 the selected target version and commit while sourcing production.env. It passes

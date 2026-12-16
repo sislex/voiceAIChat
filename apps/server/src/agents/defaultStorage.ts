@@ -1,12 +1,8 @@
-// Каталог ChatAI по умолчанию на машине. При подключении агента (первая телеметрия с homePath) у владельца
-// без хранилищ на этой машине создаётся MachineStorage `<home>/ChatAI`; чат без привязки перед первой записью
-// файла получает привязку к первому хранилищу машины (рекомендуемый относительный путь). Так любые файлы —
-// картинки, вложения, артефакты — ложатся внутрь ChatAI, а не в корень проводника машины.
+// Каталог Sislexa по умолчанию на машине. При первой телеметрии Core создаёт
+// MachineStorage `<home>/.sislexa/storage`; файлы бесед используют переносимые пути по immutable id.
 import { randomUUID } from 'node:crypto'
-import { MACHINE_STORAGE_FORMAT_VERSION, isMachineStoragePathAllowed, managedChatArtifactsPath, managedChatAttachmentsPath, managedChatTemporaryPath, normalizeMachineStoragePath, recommendedChatStoragePath, validateStorageRelativePath, type ChatStorageBinding, type MachineStorage } from '@voicechat/shared'
+import { MACHINE_STORAGE_FORMAT_VERSION, isMachineStoragePathAllowed, managedChatArtifactsPath, managedChatAttachmentsPath, managedChatTemporaryPath, normalizeMachineStoragePath, recommendedMachineStoragePath, recommendedChatStoragePath, validateStorageRelativePath, type ChatStorageBinding, type MachineStorage } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
-
-export const DEFAULT_MACHINE_DIR = 'ChatAI'
 
 export interface DefaultStorageDeps {
   db: {
@@ -36,10 +32,10 @@ export interface DefaultStorageDeps {
 const sep = (platform: string): string => (platform === 'win32' ? '\\' : '/')
 const joinPath = (root: string, platform: string, name: string): string => root.replace(/[/\\]$/, '') + sep(platform) + name.replace(/[\\/]/g, sep(platform))
 
-/** `<home>/ChatAI` в нормализованном виде для платформы машины; null — телеметрия ещё без homePath. */
+/** `<home>/.sislexa/storage` в нормализованном виде для платформы машины; null — телеметрия ещё без homePath. */
 export function defaultStorageRoot(homePath: string | undefined, platform: string): string | null {
   if (!homePath) return null
-  try { return normalizeMachineStoragePath(joinPath(homePath, platform, DEFAULT_MACHINE_DIR), platform) } catch { return null }
+  try { return normalizeMachineStoragePath(recommendedMachineStoragePath(platform, homePath), platform) } catch { return null }
 }
 
 async function readMarker(deps: DefaultStorageDeps, machineId: string, rootPath: string, platform: string): Promise<string | null> {
@@ -51,7 +47,7 @@ async function readMarker(deps: DefaultStorageDeps, machineId: string, rootPath:
 }
 
 /**
- * Хранилище машины по умолчанию: существующее первое либо созданное `<home>/ChatAI`. null — машина офлайн,
+ * Хранилище машины по умолчанию: существующее первое либо созданное `<home>/.sislexa/storage`. null — машина офлайн,
  * телеметрии нет или путь вне allowedDirs политики (тогда пользователь заводит хранилище руками).
  */
 export async function ensureDefaultStorage(deps: DefaultStorageDeps, userId: string, machineId: string): Promise<MachineStorage | null> {
@@ -74,10 +70,10 @@ export async function ensureDefaultStorage(deps: DefaultStorageDeps, userId: str
       await deps.registry.fsWrite(machineId, joinPath(rootPath, platform, '.voicechat/storage.json'), Buffer.from(marker).toString('base64'))
     }
     const storage = await deps.db.machines.saveMachineStorage(userId, machineId, rootPath, MACHINE_STORAGE_FORMAT_VERSION, storageId)
-    deps.log?.('machine: создано хранилище ChatAI по умолчанию', { machineId, rootPath })
+    deps.log?.('machine: создано хранилище Sislexa по умолчанию', { machineId, rootPath })
     return storage
   } catch (error) {
-    deps.log?.('machine: не удалось создать хранилище ChatAI по умолчанию', { machineId, rootPath, error: error instanceof Error ? error.message : String(error) })
+    deps.log?.('machine: не удалось создать хранилище Sislexa по умолчанию', { machineId, rootPath, error: error instanceof Error ? error.message : String(error) })
     return null
   }
 }

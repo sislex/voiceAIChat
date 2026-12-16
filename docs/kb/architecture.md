@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: 101d84f24
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -209,6 +209,8 @@ remains Core infrastructure even in a chat-only deployment.
 
 Core's `ChatLayout` wraps both embedded and remote Storage. Core maps each
 conversation to a folder in the owner's tool space and resolves old links.
+The space defines the ACL. Within it, Core uses the machine layout described
+in [the shared file contract](shared.md#filestorage-contract).
 Storage enforces space permissions and quota. The journal lives in Core so
 a restart can resume incomplete transfers.
 
@@ -268,6 +270,13 @@ quota, clock and unique ID ports. `StorageMetadataStore.transaction` must
 serialize quota/revision decisions across coordinators, commit atomically, roll
 back failures and never retry callbacks containing node I/O.
 `createMemoryMetadataStore` implements these semantics for tests.
+
+The coordinator's `listEntries` response is sorted by path with JavaScript
+`localeCompare` and no explicit locale (`packages/file-storage/src/service.ts`).
+Consequently, the relative order of Latin and Cyrillic paths follows the Node.js
+process locale and is not a locale-independent API guarantee; consumers and tests
+that only require membership must not hard-code that cross-script order.
+
 The coordinator's `createSpace` is the application creation boundary. For `chat`
 and `make-project` it returns one canonical space for `(ownerId, kind, ref)`;
 concurrent callers and chat uploads use that same idempotent path. The memory

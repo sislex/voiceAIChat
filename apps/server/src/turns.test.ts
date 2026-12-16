@@ -2437,6 +2437,39 @@ describe('turns: управляемая персистентная очеред�
     } finally { await db.close() }
   })
 
+  it.each([
+    { matching: true, backlog: false, starts: true },
+    { matching: false, backlog: false, starts: false },
+    { matching: true, backlog: true, starts: false }
+  ])('form answer admission (matching: $matching, backlog: $backlog)', async ({ matching, backlog, starts }) => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Form answer')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const send = async (text: string, answerQuestionId?: string) => {
+        const message = await db.chat.addMessage(U, cid, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: cid, messageId: message.id, answerQuestionId,
+          segments: [{ speakerId: 1, text }] })
+        return message.id
+      }
+      await send('Ask for confirmation')
+      const earlier = backlog ? [await send('Earlier topic')] : []
+      await llm.handlers[0].onDone('```questions\n[{"q":"Start?","options":["Yes","No"]}]\n```')
+      await turns.idle()
+      const question = await db.chat.pendingUserInput(U, cid)
+      expect(question).toBeDefined()
+      const answer = await send('Yes', matching ? question!.id : 'other-question')
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(starts ? 2 : 1)
+      expect((await db.chat.listQueuedTurns(U, cid)).map(item => item.messageId))
+        .toEqual(starts ? [] : [...earlier, answer])
+      expect((await db.chat.pendingUserInput(U, cid))?.id).toBe(starts ? undefined : question!.id)
+      const saved = (await db.chat.listMessages(U, cid)).find(message => message.id === question!.id)
+      expect(saved?.meta?.userInput?.answeredBy).toBe(starts ? answer : undefined)
+    } finally { await db.close() }
+  })
+
   it('explicit selection releases a legacy question and a repeated question still holds FIFO', async () => {
     const db = await freshDb()
     try {

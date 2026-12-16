@@ -10,46 +10,46 @@
 | Файл | Тема | Сверено | Статус |
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
-| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ⚠ 22 коммит(ов) в areas после проверенного SHA: c95efb409 fix(deploy): retry network git operations in prod deploy and release train … |
-| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ⚠ 10 коммит(ов) в areas после проверенного SHA: c95efb409 fix(deploy): retry network git operations in prod deploy and release train … |
-| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-13 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 006c70c89 feat(operator): operator assistant mode with production tools, confirmations and journal … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-13 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
+| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-16 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 305672f6 chore(ui): pin Core UI 1.5.93 |
+| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-16 | ✓ |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 305672f6 chore(ui): pin Core UI 1.5.93 |
+| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-16 | ✓ |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-16 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-16 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-16 | ✓ |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
-| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-12 | ✓ |
-| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-13 | ⚠ 11 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
+| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-16 | ✓ |
+| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-16 | ✓ |
 | [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-16 | ✓ |
-| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
-| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-13 | ⚠ 12 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
-| [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
-| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-13 | ⚠ 11 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
-| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-13 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 006c70c89 feat(operator): operator assistant mode with production tools, confirmations and journal … |
-| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-03 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 006c70c89 feat(operator): operator assistant mode with production tools, confirmations and journal … |
-| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
+| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-16 | ✓ |
+| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-16 | ✓ |
+| [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-16 | ✓ |
+| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-16 | ✓ |
+| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-16 | ✓ |
+| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-16 | ✓ |
+| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-16 | ✓ |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-09 | ✓ |
 | [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-16 | ✓ |
-| [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-12 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 006c70c89 feat(operator): operator assistant mode with production tools, confirmations and journal |
-| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-14 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
+| [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-16 | ✓ |
+| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-16 | ✓ |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-16 | ✓ |
-| [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-13 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
+| [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-16 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-03 | ✓ |
-| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-14 | ⚠ 10 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-13 | ⚠ 9 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
+| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-16 | ✓ |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-16 | ✓ |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-13 | ⚠ 9 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 4757e4409 test(core): verify owned project quota boundaries and preserve valid settings |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 4757e4409 test(core): verify owned project quota boundaries and preserve valid settings |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 8 коммит(ов) в areas после проверенного SHA: d2e1071d7 feat(operator): project notes and component token status (stage 6) … |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
+| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-16 | ✓ |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-16 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ✓ |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-16 | ✓ |
+| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-16 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-16 | ✓ |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 12 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 305672f6 chore(ui): pin Core UI 1.5.93 |
+| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-16 | ✓ |
+| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-16 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
 
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1786. Последние:
+Всего записей: 1816. Последние:
 
+- [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
+- [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
+- [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
+- [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
-- [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md) — sisl-931-operator-mode
-- [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode-location.md) — sisl-931-operator-mode-location
-- [2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md](log/2026-12-16-alexeys-macbook-air-2-release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509.md) — release-train-cae4025f-4fa8-4b49-b12b-93a2dda05509
-- [2026-12-16-alexeys-macbook-air-2-release-train-a32db4ff-3766-4b5c-8134-dbe1a5df3222.md](log/2026-12-16-alexeys-macbook-air-2-release-train-a32db4ff-3766-4b5c-8134-dbe1a5df3222.md) — release-train-a32db4ff-3766-4b5c-8134-dbe1a5df3222
-- [2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md](log/2026-12-16-alexeys-macbook-air-2-release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6.md) — release-train-943ed2f2-29f8-446a-9b8c-b5eacb3f1bb6
-- [2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md](log/2026-12-16-alexeys-macbook-air-2-release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1.md) — release-train-63f8e81c-3f26-499b-b7e0-0bbb64f25ee1
-- [2026-12-16-alexeys-macbook-air-2-release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7.md](log/2026-12-16-alexeys-macbook-air-2-release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7.md) — release-train-42cf2008-8bfa-4a66-bdf5-a253ce0324e7
-- [2026-12-16-alexeys-macbook-air-2-release-train-3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f.md](log/2026-12-16-alexeys-macbook-air-2-release-train-3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f.md) — release-train-3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f
-- [2026-12-16-alexeys-macbook-air-2-release-train-34aa3e28-425b-4897-a3b6-0fbdc301b60c.md](log/2026-12-16-alexeys-macbook-air-2-release-train-34aa3e28-425b-4897-a3b6-0fbdc301b60c.md) — release-train-34aa3e28-425b-4897-a3b6-0fbdc301b60c
+- [2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md](log/2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md) — storage-path-locale-order
+- [2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md](log/2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md) — sk-188-storage-recovery
+- [2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-git-exclude.md) — sk-186-git-exclude
+- [2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md](log/2026-12-16-alexeys-macbook-air-2-sk-186-dependency-store.md) — sk-186-dependency-store
+- [2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md](log/2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md) — sisl-939-core-ui-attachment-viewer
 
 ## Исторические планы
 

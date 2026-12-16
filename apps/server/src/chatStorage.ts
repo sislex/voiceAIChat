@@ -1,4 +1,4 @@
-// Управляемое хранилище разговора на машине: привязка чата к каталогу ChatAI выбранной машины и
+// Управляемое хранилище разговора на машине: привязка чата к каталогу Sislexa выбранной машины и
 // разрешение путей (`attachments`, `generated`, `artifacts`). Знание о хранилищах чата — общее для ядра
 // (вложения, ретушь, публикация, очистка сгенерированного) и модуля машин (полный лог долгой команды
 // из чата кладётся в `artifacts/commands`), поэтому живёт отдельно от `server.ts` и работает поверх
@@ -16,7 +16,7 @@ export interface ManagedChatStorageDeps {
 }
 
 export interface ManagedChatStorage {
-  /** Привязать чат к каталогу ChatAI машины (создаётся при необходимости). */
+  /** Привязать чат к каталогу Sislexa машины (создаётся при необходимости). */
   ensureChatStorage(userId: string, conversationId: string, machineId: string): Promise<ChatStorageBinding | null>
   /** Пути хранилища разговора; чат без привязки сначала привязывается к машине разговора, если она в сети. */
   managedChatStorage(userId: string, conversationId: string): Promise<ResolvedManagedChatStorage | null>

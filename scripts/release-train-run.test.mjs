@@ -1,3 +1,5 @@
+import { releasePackage } from './owner-release-publish.mjs'
+import { applyComposition } from './release-composition.mjs'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -390,6 +392,24 @@ test('--apps core releases Core alone without owner publications', t => {
   assert.deepEqual(journal.owners, [])
 })
 
+const makeName = '@sislexa/make'
+const vendorUrl = 'https://github.com/sislex/core/releases/download/vendor/'
+function seedMake(repository, commit) {
+  const asset = 'sislexa-make-1.0.0-abcdef123456.tgz'
+  const dependencies = { [makeName]: vendorUrl + asset }
+  for (const file of ['package.json', 'apps/server/package.json']) {
+    const path = join(repository, file)
+    put(path, { ...read(path), dependencies })
+  }
+  put(join(repository, 'package-lock.json'), { packages: {
+    '': { dependencies }, [`node_modules/${makeName}`]: { version: '1.0.0', resolved: vendorUrl + asset }
+  } })
+  mkdirSync(join(repository, 'vendor'))
+  writeFileSync(join(repository, '.gitignore'), 'vendor/*.tgz\n')
+  for (const file of ['vendor/owner-artifacts.json', 'dependency-snapshots.json'])
+    put(join(repository, file), { packages: [{ name: makeName, version: '1.0.0', asset, commit, repository: 'https://github.com/sislex/make' }] })
+}
+
 function fixture(t, realGit = true, application = 'identity') {
   const image = `ghcr.io/sislex/${application === 'make' ? 'make-api' : application}`
   const directory = mkdtempSync(join(process.env.DELIVERY_ATTEMPT_ROOT ? join(process.env.DELIVERY_ATTEMPT_ROOT, 'tmp') : tmpdir(), 'train-run-'))
@@ -421,7 +441,7 @@ function fixture(t, realGit = true, application = 'identity') {
   const plan = { ready: true, core, applications: [{ application, repository: `sislex/${application}`,
     proposedVersion: '1.0.1', pinnedVersion: '1.0.0', pinnedCommit: old, changes: { ahead: true, dev: source }, release: { matchesPinnedCommit: true } }] }
   const calls = [], prs = [], branches = [], releases = []
-  let published, failPublish = false, failPreflight = false
+  let published, archive, failPublish = false, failPreflight = false
   const env = { GH_TOKEN: randomUUID(), RELEASE_CENTER_TOKEN: randomUUID(), RELEASE_CENTER_URL: 'https://center.test', RELEASE_CENTER_PROJECT_ID: 'core', RELEASE_HEALTH_URL: 'https://health.test' }
   const run = (binary, args, cwd, options = {}) => {
     calls.push({ binary, args, cwd, config: options.env?.DOCKER_CONFIG })
@@ -444,12 +464,25 @@ function fixture(t, realGit = true, application = 'identity') {
       if (args[0] === 'login') assert.equal(options.input, env.GH_TOKEN + '\n')
       return '{}'
     }
+    if (args.includes('scripts/release-composition.mjs')) {
+      assert.deepEqual(args.slice(-3, -1), ['apply', '--dir'])
+      return applyComposition(cwd, args.at(-1))
+    }
     if (args.includes('--source')) {
       if (failPublish) throw Error(`fixture publication failed: ${env.GH_TOKEN}`)
       const sourceDir = args.at(-1)
       assert.equal(git(sourceDir, 'status', '--porcelain'), '')
       published = { repository: `https://github.com/sislex/${application}`, version: read(join(sourceDir, 'package.json')).version,
         commit: git(sourceDir, 'rev-parse', 'HEAD'), images: [{ name: image }] }
+      if (application === 'make') {
+        const pkg = { name: makeName, version: published.version }
+        mkdirSync(join(directory, 'package'), { recursive: true })
+        put(join(directory, 'package/package.json'), pkg)
+        put(join(directory, 'package/release-source.json'), { commit: published.commit })
+        execute('tar', ['-czf', 'make.tgz', 'package'], directory)
+        archive = readFileSync(join(directory, 'make.tgz'))
+        published.packages = [releasePackage(archive, pkg)]
+      }
       return ''
     }
     return '' // KB commands are recorded; no external package execution in fixtures.
@@ -482,7 +515,11 @@ function fixture(t, realGit = true, application = 'identity') {
     assert.equal(init.headers.Authorization, `Bearer ${env.GH_TOKEN}`)
     if (path === '/user') return reply({ login: 'fixture' })
     if (path.endsWith(`/assets/${application}`)) return reply(published)
-    if (path.includes('/releases/tags/')) return reply({ draft: false, published_at: 'today', assets: [{ name: 'sislexa-release.json', url: `https://api.github.com/assets/${application}` }] })
+    if (path.endsWith('/assets/make.tgz')) return new Response(archive)
+    if (path.includes('/releases/tags/')) return reply({ draft: false, published_at: 'today', assets: [
+      { name: 'sislexa-release.json', url: `https://api.github.com/assets/${application}` },
+      ...(published?.packages ?? []).map(pkg => ({ name: pkg.asset, url: 'https://api.github.com/assets/make.tgz' }))
+    ] })
     if (path.includes('/commits/v')) return reply({ sha: published.commit })
     if (path.endsWith('/commits/main')) return reply({ sha: git(repository, 'rev-parse', 'main') })
     const remote = path.includes(`/${application}/`) ? owner : repository
@@ -777,6 +814,65 @@ test('publication failure removes Docker credentials and resumes concrete execut
   assert.equal(f.calls.filter(call => call.url?.endsWith('/deploy')).length, 0)
 })
 
+for (const scenario of ['index', 'source', 'mixed', 'generator failure']) {
+  test(`Core refresh before the resumed gate handles ${scenario} without republishing`, async t => {
+    const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true }, f.repository)
+    const core = join(f.directory, journal.id, 'core')
+    const index = 'docs/kb/README.md'
+    let generations = 0
+    const adapter = concreteAdapter({ ...f, run: (binary, args, cwd, options) => {
+      if (cwd === core && binary === 'npm' && args.join(' ') === 'run kb:index') {
+        generations++
+        if (generations > 1 && scenario === 'generator failure') throw Error('index generation failed')
+        const topics = ['deploy.md', 'concurrent.md'].map(name => join(cwd, 'docs/kb', name))
+        writeFileSync(join(cwd, index), topics.filter(file => existsSync(file)).map(file => readFileSync(file, 'utf8')).join(''))
+      }
+      return f.run(binary, args, cwd, options)
+    } })
+    await assert.rejects(executeJournal(journal, f.directory, async (...args) => {
+      if (args[0] === 'coreGate') throw Error('pause before gate')
+      return adapter(...args)
+    }), /pause before gate/)
+    const pin = journal.results.pin
+    const pinTopic = f.git(core, 'show', pin + ':docs/kb/deploy.md')
+    f.git(f.repository, 'checkout', 'dev')
+    writeFileSync(join(f.repository, 'docs/kb/concurrent.md'), 'new topic\n')
+    if (scenario !== 'source') writeFileSync(join(f.repository, index), 'dev index\n')
+    if (scenario === 'source' || scenario === 'mixed') writeFileSync(join(f.repository, 'docker-compose.yml'), 'concurrent image\n')
+    f.git(f.repository, 'add', '.')
+    f.git(f.repository, 'commit', '-m', 'advance dev before gate')
+    const dev = f.git(f.repository, 'rev-parse', 'HEAD')
+    f.git(f.repository, 'checkout', '--detach')
+
+    const resumed = read(join(f.directory, journal.id + '.json'))
+    const actions = []
+    const result = executeJournal(resumed, f.directory, async (...args) => {
+      actions.push(args[0])
+      return adapter(...args)
+    })
+    if (scenario === 'index') {
+      await result
+      assert.equal(f.git(f.repository, 'rev-parse', 'dev^'), dev)
+      assert.equal(f.git(f.repository, 'rev-parse', 'dev'), resumed.results.pin)
+      assert.equal(f.git(f.repository, 'show', 'dev:' + index), pinTopic + '\nnew topic')
+      assert.equal(generations, 2)
+      assert.equal(actions.filter(action => action === 'corePush').length, 1)
+    } else {
+      await assert.rejects(result, scenario === 'generator failure' ? /index generation failed/ : /coreGate/)
+      assert.equal(generations, scenario === 'generator failure' ? 2 : 1)
+      assert.equal(resumed.results.pin, pin)
+      assert.equal(f.git(f.repository, 'rev-parse', 'dev'), dev)
+      assert.equal(f.git(core, 'rev-parse', 'HEAD'), pin)
+      assert.equal(f.git(core, 'status', '--porcelain'), '')
+      assert.equal(existsSync(join(core, '.git/rebase-merge')), false)
+      assert.deepEqual(actions, ['coreGate'])
+    }
+    assert.equal(actions.includes('publish'), false)
+    assert.equal(actions.includes('pin'), false)
+    assert.equal(f.calls.filter(call => call.args?.includes('--source')).length, 1)
+  })
+}
+
 test('resume refreshes the Core pin onto current dev and removes unreferenced untracked vendor archives before the gate', async t => {
   const f = fixture(t), journal = createJournal(f.plan, { apps: [], deploy: false, fromDev: true }, f.repository)
   const logs = [], adapter = concreteAdapter({ ...f, log: message => logs.push(message) })
@@ -931,12 +1027,60 @@ for (const failure of ['disabled', 'unknown', 'ignored', 'moved']) {
   })
 }
 
+for (const app of ['make', 'identity']) test(`Core frontend pin with --apps ${app}`, async t => {
+  const f = fixture(t, true, app)
+  seedMake(f.repository, f.plan.applications[0].pinnedCommit)
+  f.git(f.repository, 'add', '.')
+  f.git(f.repository, 'commit', '-m', 'Existing Make frontend')
+  f.plan.core.dev = f.git(f.repository, 'rev-parse', 'HEAD')
+  f.git(f.repository, 'branch', '-f', 'dev', f.plan.core.dev)
+  const journal = createJournal(f.plan, { apps: [app], fromDev: true }, f.repository)
+  const adapter = concreteAdapter(f)
+  await executeJournal(journal, f.directory, async (action, ...args) => {
+    const result = await adapter(action, ...args)
+    if (action === 'branch') checkPins()
+    return result
+  })
+
+  function checkPins() {
+    const core = join(f.directory, journal.id, 'core')
+    const apply = f.calls.findIndex(c => c.args?.includes('scripts/release-composition.mjs'))
+    const publish = f.calls.findIndex(c => c.args?.join(' ') === 'run vendor:publish')
+    const gate = f.calls.findIndex(c => c.cwd === core && c.args.includes('gate:quick'))
+    const branch = f.calls.findIndex(c => c.method === 'POST' && c.url.endsWith('/branches'))
+    const files = ['package.json', 'apps/server/package.json', 'package-lock.json', 'vendor/owner-artifacts.json', 'dependency-snapshots.json']
+    if (app !== 'make') {
+      assert.equal(apply, -1)
+      assert.equal(publish, -1)
+      assert.equal(f.git(core, 'diff', '--name-only', f.plan.core.dev, 'HEAD', '--', ...files), '')
+      return
+    }
+    assert.ok(apply >= 0 && apply < publish && publish < gate && gate < branch)
+    const commit = journal.results['owner-0-publish']
+    const pkg = releasePackage(readFileSync(join(f.directory, 'make.tgz')), { name: makeName, version: '1.0.1' })
+    for (const file of files.slice(0, 2)) assert.equal(read(join(core, file)).dependencies[makeName], vendorUrl + pkg.asset)
+    const lock = read(join(core, 'package-lock.json')).packages
+    assert.equal(lock[''].dependencies[makeName], vendorUrl + pkg.asset)
+    assert.deepEqual(lock[`node_modules/${makeName}`], { version: pkg.version, resolved: vendorUrl + pkg.asset, integrity: pkg.integrity })
+    for (const file of files.slice(3)) {
+      const [row] = read(join(core, file)).packages
+      assert.equal(row.commit, commit)
+      assert.equal(row.version, pkg.version)
+      assert.equal(row.asset, pkg.asset)
+      assert.equal(row.sha256, pkg.sha256)
+    }
+    assert.deepEqual(readFileSync(join(core, 'vendor', pkg.asset)), readFileSync(join(f.directory, 'make.tgz')))
+    assert.equal(f.git(core, 'ls-files', 'vendor/*.tgz'), '')
+  }
+})
+
 for (const fail of [false, true]) test(`parallel owner releases combine Core pins${fail ? ' after resume' : ''}`, async t => {
   const f = fixture(t, true, 'core-ui'), other = fixture(t, true, 'make')
   // Share credentials only inside the fixtures, just as the real adapter does.
   other.env.GH_TOKEN = f.env.GH_TOKEN
   const pins = read(join(f.repository, 'deploy/tools.lock.json'))
   Object.assign(pins.tools, read(join(other.repository, 'deploy/tools.lock.json')).tools)
+  seedMake(f.repository, pins.tools.make.commit)
   put(join(f.repository, 'deploy/tools.lock.json'), pins)
   writeFileSync(join(f.repository, 'docker-compose.yml'), readFileSync(join(other.repository, 'docker-compose.yml')))
   f.git(f.repository, 'add', '.'); f.git(f.repository, 'commit', '-m', 'Both owners')
@@ -956,7 +1100,7 @@ for (const fail of [false, true]) test(`parallel owner releases combine Core pin
       const target = /(?:owner|publish)-1$/.test(cwd) || /(?:owner|publish)-1$/.test(args.at(-1)) ? other : f
       return target.run(binary, args, cwd, options)
     },
-    fetcher: (url, init) => url.includes('/sislex/make/') || url.endsWith('/assets/make')
+    fetcher: (url, init) => url.includes('/sislex/make/') || url.includes('/assets/make')
       ? other.fetcher(url, init) : f.fetcher(url, init)
   })
   const calls = []

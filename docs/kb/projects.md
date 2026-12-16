@@ -1,7 +1,8 @@
 ---
+updated: 2026-12-16
+checked: 101d84f24
 title: Проекты и канбан-доска
-updated: 2026-12-13
-checked: d36ab0e7f
+
 
 areas:
   - apps/server/src/github
@@ -75,6 +76,12 @@ and Kanban MCP. Available transit with text-only disabled preserves the consumer
 own workspace policy.
 Project bindings and board APIs remain stored and available independently.
 See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
+
+## Project conversation files
+
+Project and task conversations share the `projects/<projectId>/chats/<conversationId>`
+layout for new default machine bindings and Storage files. Task workspaces
+keep their own directory structure. See [shared paths](shared.md#filestorage-contract).
 
 ## Kanban implementation ownership
 
@@ -761,6 +768,11 @@ id сообщения-предложения и идемпотентный кл�
 активной доски в UI, поэтому следующий query видит новую ревизию.
 
 ## Папка на машину, машина по умолчанию, связь с чатом (итерация 2)
+
+New machine bindings for project and task chats both use
+`projects/<projectId>/chats/<conversationId>`. Task checkout directories keep
+their own layout. A [machine storage move](machines.md#default-machine-storage-and-migration)
+rebases the project's machine paths while retaining the production checkout configuration.
 
 У проекта на каждой машине — своя рабочая папка: `project_machines.path`
 (`setProjectMachinePath`). Одна машина — по умолчанию: `projects.default_agent_id`

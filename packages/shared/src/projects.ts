@@ -140,7 +140,7 @@ export interface MachineStorageInspection {
 
 export function recommendedMachineStoragePath(platform: string, homePath: string): string {
   const separator = platform === 'win32' ? '\\' : '/'
-  return homePath.replace(/[\\/]+$/, '') + separator + 'ChatAI'
+  return homePath.replace(/[\\/]+$/, '') + separator + '.sislexa' + separator + 'storage'
 }
 
 /**
@@ -229,9 +229,8 @@ export function chatStorageDirectories(rootPath: string, relativePath: string): 
   const root = rootPath.trim().replace(/[/\\]+$/, '')
   if (!root) throw new Error('Корень MachineStorage не задан')
   const separator = root.includes('\\') && !root.includes('/') ? '\\' : '/'
-  // Базовый путь проверяется один раз; служебные подкаталоги (`.generated`) вне правил validateStorageRelativePath.
-  const chatRoot = `${root}${separator}${validateStorageRelativePath(relativePath).replace(/\//g, separator)}`
-  return { chatRoot, attachments: `${chatRoot}${separator}attachments`, artifacts: `${chatRoot}${separator}artifacts`, generated: `${chatRoot}${separator}.generated` }
+  const absolute = (folder?: StorageFolder) => root + separator + storageRelativePath({ relativePath, folder }).replace(/\//g, separator)
+  return { chatRoot: absolute(), attachments: absolute('attachments'), artifacts: absolute('artifacts'), generated: absolute('.generated') }
 }
 
 export type StorageContext =
@@ -250,13 +249,32 @@ export function validateStorageRelativePath(path: string): string {
   return normalized
 }
 
+type StorageFolder = 'attachments' | 'artifacts' | '.generated'
+type RelativeContext = (StorageContext | { projectId: string; conversationId?: string } |
+  { conversationId: string; projectId?: string | null } | { relativePath: string }) & { folder?: StorageFolder }
+
+/** Portable paths use immutable ids. Existing custom bindings keep their own base. */
+export function storageRelativePath(context: RelativeContext): string {
+  const segment = (id: string) => {
+    if (!SAFE_STORAGE_SEGMENT.test(id)) throw new Error('Storage id must be a safe relative path segment')
+    return id
+  }
+  let base: string
+  if ('relativePath' in context) base = validateStorageRelativePath(context.relativePath)
+  else {
+    const project = 'projectId' in context && context.projectId != null ? 'projects/' + segment(context.projectId) : ''
+    base = context.conversationId == null ? project : (project ? project + '/' : '') + 'chats/' + segment(context.conversationId)
+  }
+  if (!base) throw new Error('Missing storage id')
+  if (context.folder && !['attachments', 'artifacts', '.generated'].includes(context.folder)) throw new Error('Invalid storage folder')
+  return context.folder ? base + '/' + context.folder : base
+}
+
 export function recommendedChatStoragePath(context: StorageContext): string {
-  const conversationId = validateStorageRelativePath(context.conversationId)
-  if (context.kind === 'chat') return `chats/${conversationId}`
-  const projectId = validateStorageRelativePath(context.projectId)
-  if (context.kind === 'project') return `projects/${projectId}/chats/${conversationId}`
-  const taskId = validateStorageRelativePath(context.taskId)
-  return `projects/${projectId}/tasks/${taskId}/chats/${conversationId}`
+  if (context.kind === 'task' && !SAFE_STORAGE_SEGMENT.test(context.taskId)) {
+    throw new Error('Storage id must be a safe relative path segment')
+  }
+  return storageRelativePath(context)
 }
 
 export type ManagedEnvironmentKind = 'production' | 'staging' | 'test' | 'preview'
@@ -298,7 +316,7 @@ export interface ManagedChatWorkspacePaths {
 export function managedChatWorkspacePaths(storageRoot: string, projectId: string, conversationId: string, platform: string): ManagedChatWorkspacePaths {
   const root = normalizeMachineStoragePath(storageRoot, platform)
   const separator = machinePathSeparator(platform)
-  const workspace = [root, 'projects', validateStorageRelativePath(projectId), 'chats', validateStorageRelativePath(conversationId), 'workspace'].join(separator)
+  const workspace = [root, ...storageRelativePath({ projectId, conversationId }).split('/'), 'workspace'].join(separator)
   if (!isPathInsideMachineStorage(workspace, root, platform)) throw new Error('Chat workspace path выходит за границы storage')
   return { root: workspace, repository: `${workspace}${separator}repository`, manifest: `${workspace}${separator}workspace.json` }
 }
@@ -339,7 +357,7 @@ export function recommendedProjectMachineDirectory(
 ): string {
   const root = normalizeMachineStoragePath(storageRoot, platform)
   const separator = machinePathSeparator(platform)
-  return [root, 'projects', validateStorageRelativePath(projectId), ...PROJECT_MACHINE_DIRECTORY_SEGMENTS[kind]].join(separator)
+  return [root, ...storageRelativePath({ projectId }).split('/'), ...PROJECT_MACHINE_DIRECTORY_SEGMENTS[kind]].join(separator)
 }
 
 export function recommendedProjectMachineDirectories(
@@ -535,15 +553,15 @@ export function managedOwnerWorkspacePaths(storageRoot: string, projectId: strin
 export const MANAGED_ENVIRONMENT_DIRECTORIES = ['app', 'config', 'logs', 'artifacts', 'temporary/repository'] as const
 
 export function managedChatAttachmentsPath(relativePath: string): string {
-  return `${validateStorageRelativePath(relativePath)}/attachments`
+  return storageRelativePath({ relativePath, folder: 'attachments' })
 }
 
 export function managedChatArtifactsPath(relativePath: string): string {
-  return `${validateStorageRelativePath(relativePath)}/artifacts`
+  return storageRelativePath({ relativePath, folder: 'artifacts' })
 }
 
 export function managedChatTemporaryPath(relativePath: string): string {
-  return `${validateStorageRelativePath(relativePath)}/.generated`
+  return storageRelativePath({ relativePath, folder: '.generated' })
 }
 
 import type { CiRunSummary, CiReuseStrategy, CiStatus, CiRunMode } from './ci'

@@ -1603,7 +1603,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const draftUploadMaxAgeMs = opts.config.draftUploadMaxAgeMs ?? DEFAULT_DRAFT_UPLOAD_MAX_AGE_MS
   if (draftUploadMaxAgeMs > 0) app.addHook('onClose', async () => stopDraftUploadSweep())
   const stopDraftUploadSweep = draftUploadMaxAgeMs > 0 ? startDraftUploadSweep(draftUploadDeps, draftUploadMaxAgeMs) : () => {}
-  // Каталог ChatAI по умолчанию: при подключении машины и перед первой записью файлов чата.
+  // Каталог Sislexa по умолчанию: при подключении машины и перед первой записью файлов чата.
   // Хранилище разговора на машине — общий helper ядра и модуля машин (полный лог долгой команды из чата).
   const { ensureChatStorage, managedChatStorage } = createManagedChatStorage({ db, machines: agentRegistry, log: (m, extra) => app.log.info(extra ?? {}, m) })
   const generatedCleanup = new GeneratedCleanupService({

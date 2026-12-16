@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: c44e27e0e
+checked: 24fb9222
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -809,6 +809,14 @@ checkpoints from older sequential journals. Once every owner is verified, the tr
 writes all pins in one Core commit, checks Core once and promotes once (a concurrent
 Core dev push can still require a rebase and another check).
 
+When the train releases Make, verification records the `@sislexa/make` package and
+asset URL from the same GitHub release as the verified Make commit and version.
+During Core pinning the train downloads that archive, runs `release-composition.mjs apply`
+with the frontend package, then runs `npm run vendor:publish` before the Core gate.
+The shared pin commit includes the Core and server dependencies, lockfile, artifact
+inventory and dependency snapshots alongside the tool and image pins. The archive
+stays out of Git. Trains without a Make owner skip these frontend steps.
+
 `plan --from-dev [--json]` previews the fast path. `run --from-dev` bumps
 changed owners from their planned dev commit and runs `gate:quick -- --base <pinned commit>`,
 falling back to `affected-check`, then `gate` only when the preceding scripts
@@ -904,7 +912,13 @@ token formats redacted. Successful resume clears the saved error.
 
 Immediately before every Core gate, including a resumed gate after the pin step was
 already journaled, the runner fetches current `origin/dev` and rebases the train's
-single pin commit onto it. A package manifest or lockfile change in the refreshed
+single pin commit onto it. If the only conflict is the generated `docs/kb/README.md`,
+`refreshCore` checks out the dev index, runs `npm run kb:index` on the merged tree,
+stages only that file and continues the rebase without opening an editor. Any other
+conflict or a failed regeneration aborts the rebase before the gate. Resume uses
+the recorded pin and skips completed owner publications.
+
+A package manifest or lockfile change in the refreshed
 dev history is reported as requiring dependency reinstallation; the gate's `npm ci`
 then installs that exact tree. The refresh also removes untracked `vendor/*.tgz`
 archives only when the shared reachability analysis finds no manifest, inventory or
@@ -921,8 +935,9 @@ are bounded by the remaining verification time.
 
 If the Core pin push is rejected because `dev` advanced, the runner fetches and
 rebases the pin commit onto `origin/dev`, reruns the Core gate, and pushes without
-force. Only conflicts confined to generated `docs/kb/README.md` are resolved
-automatically by `kb:index`; other conflicts abort the rebase and stop the train.
+force. This push retry also supports conflicts confined to the frontmatter of
+top-level KB topics. It keeps dev metadata and the merged body, touches the
+affected topics and rebuilds the index. Other conflicts abort the rebase.
 The journal records the rebased pin and invalidates the earlier Core gate so a
 failed gate must pass on resume before the rebased commit can be pushed.
 
@@ -4257,6 +4272,15 @@ and component working copies, even if a component has no `.npmrc`. Core's
 `package.json` explicitly allows install scripts for `better-sqlite3`, `esbuild`,
 `electron` and `fsevents` on npm 12.
 
+When launched through a Windows directory junction or a symlink, `scripts/minimal.mjs`
+normalizes both `process.argv[1]` and the module URL with `realpathSync.native` before
+recognizing the entry point, so differing logical and physical paths still run the CLI
+exactly once. A missing path or either failed real-path lookup is treated as an import,
+not as an entry point, so imports stay silent. `npm run minimal:status` prints the stand
+state through either path.
+`npm run minimal:dev:keep` passes `--keep-branches` to skip synchronization of
+Core and existing component working copies.
+
 `minimal:stop` and `minimal:status` return before Git checks, synchronization or
 installation. They invoke `public-build.mjs` with plain Node, without the `tsx`
 loader, so missing or damaged `node_modules` does not prevent recovery. Status
@@ -4643,3 +4667,18 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 
 <!-- release-train:0da11006-b81c-47ca-9504-6fc34a864e86 -->
 - sislex/sislexa-kanban: 0.2.95
+
+<!-- release-train:318ea6a4-895d-48d8-b0c6-77616ef27fd7 -->
+- sislex/sislexa-kanban: 0.2.96
+
+<!-- release-train:aded8f11-2aea-45f2-891b-39b4400c6a45 -->
+
+<!-- release-train:96b8b4ac-14ca-4067-868f-fcf1c59d809d -->
+- sislex/make: 1.8.44
+- sislex/sislexa-kanban: 0.2.97
+
+<!-- release-train:33e11a9d-75c3-4075-ba37-2af10774a2d4 -->
+
+<!-- release-train:83857074-7d10-4e78-85a6-bf407fdb5734 -->
+
+<!-- release-train:0b3a0749-73f5-4dc3-9fa6-29bea8dab1e9 -->

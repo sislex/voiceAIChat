@@ -1,6 +1,6 @@
 import { LinkManager } from '../agents/linkManager.js'
 // Сборка модуля машин: реестр онлайн-подключений, WebSocket компаньон-агентов `/agent`, REST машин и
-// установщиков, политика команд, каталог ChatAI по умолчанию, журнал команд, watchdog и перенос
+// установщиков, политика команд, каталог Sislexa по умолчанию, журнал команд, watchdog и перенос
 // хранилищ (docs/plans/machines-service.md, круг 1). Раньше всё это лежало в `buildServer`; теперь
 // зависимости от ядра перечислены явно в `MachinesDeps`, а наружу модуль отдаёт порт `MachinesService`
 // — единственное, что видят потребители (сессия, ходы, MCP, канбан, Make, админка).
@@ -14,6 +14,7 @@ import { AgentRegistry } from '../agents/registry.js'
 import { attachAgentWs } from '../agents/wsAgent.js'
 import { createCommandGate, type CommandGate } from '../agents/commandGate.js'
 import { ensureDefaultStorage } from '../agents/defaultStorage.js'
+import { migrateMachineStorage } from '../agents/storageMigration.js'
 import { createManagedChatStorage } from '../chatStorage.js'
 import { createAgentWatchdog } from '../agents/watchdog.js'
 import { registerAgentRoutes } from '../routes/agents.js'
@@ -111,10 +112,19 @@ export async function createMachinesModule(deps: MachinesDeps): Promise<Machines
       publish({ t: 'machine.command', event }, userId)
     })()
   })
-  // Каталог ChatAI по умолчанию — при первой телеметрии подключившейся машины (тогда известен homePath).
+  // Каталог Sislexa по умолчанию — при первой телеметрии подключившейся машины (тогда известен homePath).
   registry.onAgentReady(async (agentId) => {
     const owner = await db.machines.agentOwnerId(agentId)
-    if (owner) void await ensureDefaultStorage({ db, registry, log }, owner, agentId)
+    if (!owner) return
+    try {
+      if (await db.machines.storageMovePending(agentId)) {
+        const status = await migrateMachineStorage(db, registry, agentId)
+        log('Sislexa storage migration', { agentId, status })
+      }
+      await ensureDefaultStorage({ db, registry, log }, owner, agentId)
+    } catch (error) {
+      app.log.warn({ agentId, error }, 'Sislexa storage initialization failed')
+    }
   })
   // Watchdog агентов (п.1): раз в минуту ищем машины, пропавшие дольше порога.
   const agentWatchdog = createAgentWatchdog({ db, registry, publish, thresholdMs: config.agentOfflineAlertMs })

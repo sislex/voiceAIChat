@@ -16,7 +16,24 @@ LOGS=$HOME/.sislexa/logs/release-train
 CONFIG=$HOME/.sislexa/config/release-train.env
 mkdir -p "$LOGS"
 json() { python3 -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' "$@"; }
-redact() { sed -E 's/(gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/<hidden>/g; s/(Bearer|token)[ =:]+[A-Za-z0-9._~+\/-]{16,}/\1 <hidden>/Ig'; }
+redact() { sed -E 's/(gh[pousr]_|github_pat_|npm_)[A-Za-z0-9_]{16,}/<hidden>/g; s/(Bearer|token)[ =:]+[A-Za-z0-9._~+\/-]{16,}/\1 <hidden>/Ig'; }
+
+# The Core UI publisher reports retry logs separately, then may try to print
+# a nonexistent unsuffixed log. Keep the job error even if the retry log is gone.
+status_tail() {
+  local lines=$(tail -40 "$LOGS/$ID.log")
+  print -r -- "$lines"
+  [[ $RUNNING == false && $EXIT == 1 ]] || return 0
+  local header
+  IFS= read -r header < "$LOGS/$ID.log"
+  [[ $header == "Core UI "*" -> "* ]] || return 0
+  local retry='(^|[^[:alnum:]_./-])((/[^[:space:]"]*/)?publish-v[0-9]+\.[0-9]+\.[0-9]+-try2\.log)($|[^[:alnum:]_.-])'
+  [[ $lines =~ $retry ]] || return 0
+  local file=$match[2]
+  [[ $file == /* ]] || file="$LOGS/$file"
+  [[ -f $file && -r $file && ! -L $file ]] || return 0
+  tail -20 "$file" 2>/dev/null || true
+}
 
 # Runs one detached job; its last line "JOB-OK" marks success. Prints the job id as JSON.
 launch() {
@@ -46,7 +63,7 @@ train() {
 # then the vendor archives are uploaded so Core installs resolve the new pin.
 core_ui() {
   local summary=$1 old new
-  old=$(gh api repos/sislex/sislexa-core-ui/contents/package.json?ref=main --jq .content | base64 -d | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || return 7
+  old=$(gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content | base64 -d | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || return 7
   new=$(python3 -c 'import sys; a=sys.argv[1].split("."); a[-1]=str(int(a[-1])+1); print(".".join(a))' "$old")
   echo "Core UI $old -> $new"
   "$HOME/.local/bin/sislexa-core-ui-release-dev" "$old" "$new" "$summary" || return 8
@@ -90,6 +107,6 @@ case "${1:-}" in
     [ -f "$LOGS/$ID.log" ] || { json error not_found; exit 2; }
     RUNNING=false; [ -f "$LOGS/$ID.pid" ] && kill -0 "$(cat $LOGS/$ID.pid)" 2>/dev/null && RUNNING=true
     EXIT=$(cat "$LOGS/$ID.exit" 2>/dev/null || echo)
-    json id "$ID" running "$RUNNING" exit "$EXIT" tail "$(tail -40 "$LOGS/$ID.log" | redact)" ;;
+    json id "$ID" running "$RUNNING" exit "$EXIT" tail "$(status_tail | redact)" ;;
   *) json error usage; exit 2 ;;
 esac

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-16
+checked: 101d84f24
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -73,6 +73,8 @@ and the token from its model API pair; see [stand setup](../deploy.md#стенд
 
 ## Tool transit recovery
 
+Core accepts wildcard exclusions from the shared context catalog. For tool-only transit the client removes whole-server exclusions for absent History, Make Design, Browser, Console, Make and Kanban servers. This keeps older model APIs from rejecting redundant wildcards.
+
 Older Model API versions reject wildcard disallowedTools with HTTP 400
 `invalid_request` before dispatch. Make /lean can disable history and design
 sources via leanOmissions, producing `mcp__history__*` and
@@ -123,8 +125,9 @@ does not advertise the private accounting protocol. See
 
 ## Storage-backed uploads in Core
 
-When the conversation reader is enabled, `historyMcpUrl` serves only the two
-file tools. The executor must preserve MCP image blocks for the model. The
+For a file-only grant, `historyMcpUrl` serves `chat_files_list` and
+`chat_files_read`. A grant with output also enables `chat_files_write` and
+`chat_image_generate`. The executor must preserve MCP image blocks for the model. The
 ordinary Workspace attachment transport still uses `LlmAttachment` and the
 authoritative `storage:<spaceId>/<path>` identity. For visual inputs without
 transit, `RemoteLlmClient.supportsInputImages` checks the provider list in
