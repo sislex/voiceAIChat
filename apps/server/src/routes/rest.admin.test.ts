@@ -16,6 +16,24 @@ beforeEach(() => { ({ app, db } = harness) })
 
 
 describe('REST: админ-роуты (только admin)', () => {
+  it('keeps the saved project quota when a replacement is invalid', async () => {
+    const url = '/api/admin/signup'
+    const setLimit = (ownedProjectLimit: number) =>
+      inj({ method: 'PUT', url, payload: { ownedProjectLimit } })
+
+    for (const limit of [1, 1000]) {
+      const saved = await setLimit(limit)
+      expect(saved.statusCode).toBe(200)
+      expect(saved.json().ownedProjectLimit).toBe(limit)
+    }
+    for (const invalid of [0, 1.5, 1001]) {
+      expect((await setLimit(invalid)).statusCode).toBe(400)
+      const config = await inj({ method: 'GET', url })
+      expect(config.statusCode).toBe(200)
+      expect(config.json().ownedProjectLimit).toBe(1000)
+    }
+  })
+
   it('rejects removing the final administrator and allows demotion when another exists', async () => {
     const denied = await inj({ method: 'PATCH', url: '/api/admin/users/admin', payload: { role: 'observer' } })
     expect(denied.statusCode).toBe(409)
