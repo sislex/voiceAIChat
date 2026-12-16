@@ -244,11 +244,11 @@ can be listed.
 
 ## Квота собственных проектов
 
-Для ролей `developer`/`tester`/`observer` действует квота на проекты, где пользователь состоит владельцем. Подсчёт идёт по членствам с ролью `owner` (`VoiceChatDb.countOwnedProjects` в `apps/server/src/db/database.ts`), поэтому удаление собственного проекта освобождает место. Значение по умолчанию `DEFAULT_OWNED_PROJECT_LIMIT = 5` задано в `packages/shared/src/projects.ts`, текущее значение хранится в `app_config` под ключом `projects.ownedLimit`; роль `admin` не ограничивается.
+Для ролей `developer`/`tester`/`observer` действует квота на проекты, где пользователь состоит владельцем. Удаление собственного проекта освобождает место. Роль `admin` не ограничивается. Значение по умолчанию задаёт `DEFAULT_OWNED_PROJECT_LIMIT = 5` в `packages/shared/src/projects.ts`. Настройка хранится в `app_config` под ключом `projects.ownedLimit`.
 
-`POST /api/projects` в `apps/server/src/routes/projects.ts` читает настройку на каждый запрос и при исчерпании отвечает `409` с человеческим объяснением, а не ошибкой права. `GET /api/projects/quota` (мост `projects:quota`) возвращает `{ owned, limit, unlimited }`. Серверная проверка остаётся обязательной независимо от состояния интерфейса.
+Core проксирует маршруты проектов в Kanban (`apps/server/src/kanbanBridge/proxy.ts`). Обработчик `POST /api/projects` и тесты маршрутов находятся в репозитории `sislexa-kanban` в `apps/server/src/routes/projects.ts` и `projects.test.ts`. При исчерпании квоты создание возвращает `409`. `GET /api/projects/quota` возвращает `{ owned, limit, unlimited }`.
 
-Администратор меняет целое значение от 1 до 1000 в секции открытой регистрации через `GET/PUT /api/admin/signup`; сервер сохраняет его синхронно в `app_config`, поэтому новая квота применяется без перезапуска. Поведение — включая `409`, освобождение места после удаления и исключение для admin — закреплено в `apps/server/src/routes/projects.test.ts`.
+В Core администратор читает и меняет `ownedProjectLimit` через `GET/PUT /api/admin/signup` (`apps/server/src/routes/admin.ts`). Сервер принимает целые числа от 1 до 1000 включительно и сохраняет настройку через `db.settings.setAppConfig`. Тест `apps/server/src/routes/rest.admin.test.ts` проверяет обе границы и сохранение последней допустимой квоты после отклонения 0, дробного значения и 1001 с кодом `400`.
 
 Квота проектов дополняет, но не заменяет защиту рассылки приглашений: `apps/server/src/routes/invitations.ts` отдельно ограничивает создание приглашений скользящим окном до 20 в час на пользователя и 40 в час на IP; превышение отвечает `429`.
 
