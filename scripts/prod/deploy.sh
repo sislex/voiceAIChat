@@ -23,6 +23,20 @@ HEALTH_URL=${VC_HEALTH_URL:-http://127.0.0.1:8787/api/health}
 HEALTH_TRIES=${VC_HEALTH_TRIES:-60}   # × 5 с = до 5 минут на подъём
 
 log() { printf '[%s] %s\n' "$(date -Is)" "$*"; }
+# GitHub connections from production drop for minutes at a time; retry network git
+# operations instead of failing the release before any service is switched.
+git_network() {
+  local attempt output status
+  for attempt in 1 2 3 4; do
+    status=0; output=$(git "$@" 2>&1) || status=$?
+    if (( status == 0 )); then [[ -z $output ]] || printf '%s\n' "$output"; return 0; fi
+    printf '%s\n' "$output" >&2
+    grep -qiE 'timed out|failed to connect|recv failure|could not resolve host|connection reset|unable to access|early eof|remote end hung up' <<<"$output" || return $status
+    (( attempt < 4 )) || return $status
+    log "git $1: сетевой сбой, повтор $((attempt + 1))/4 через $((attempt * 20)) с"
+    sleep $((attempt * 20))
+  done
+}
 
 cleanup_old_releases() {
   local keep=${VC_KEEP_RELEASES:-3}
@@ -347,12 +361,12 @@ if [[ -n $expected_commit && -n ${VC_RELEASE_VERSION:-} ]]; then
   # The release manager supplies both identities. Unrelated historical tags
   # must not block this pinned deployment or be overwritten to make it pass.
   log 'git pull --no-tags --ff-only for the pinned release'
-  git pull --no-tags --ff-only
+  git_network pull --no-tags --ff-only
 else
   log 'git pull --ff-only and git fetch --tags for release metadata'
-  git pull --ff-only
+  git_network pull --ff-only
   delivery_authority verify
-  git fetch --tags origin
+  git_network fetch --tags origin
 fi
 log "HEAD после pull: $(git rev-parse --short HEAD)"
 
