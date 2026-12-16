@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bc96c270f
+checked: b469b0c39
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -355,6 +355,14 @@ journal's release branch result. Owner docs-only release reuse is proven by
 `release-train.mjs`: GitHub comparison must be ahead/identical, contain fewer than
 300 files, and include only `docs/kb/` paths (including previous rename paths).
 A saturated or unverified comparison requires a new release version.
+
+For an offline check of `scripts/operator/release-train-launcher.sh`, run
+`zsh -fn scripts/operator/release-train-launcher.sh` and test only the start of
+`core_ui` through the version printout. Stop before `sislexa-core-ui-release-dev`.
+With zsh `NOMATCH` enabled, have a stub for `gh` require four arguments
+(`api`, `repos/sislex/sislexa-core-ui/contents/package.json?ref=main`, `--jq`, `.content`).
+Return Base64-encoded `{"version":"1.2.39"}` and expect `Core UI 1.2.39 -> 1.2.40`.
+This catches an unquoted `?` that zsh would expand before calling the stub.
 
 <a id="development-gate-npm-run-gatefast"></a>
 <a id="task-gate-for-the-dev-lane"></a>
