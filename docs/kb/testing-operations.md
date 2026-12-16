@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: b4d43ea91
+checked: c73727734
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -333,6 +333,14 @@ The test fixes the clock and covers the exact 48-hour boundary, recent failures,
 running/locked trains and malformed/missing journals. Concrete-adapter tests
 inspect clone contents before the final step returns because completion deletes
 the workspace. See [release train execution](deploy.md#release-train-execution-c01).
+
+The `Core frontend pin with --apps make` case builds a local npm archive and runs
+`applyComposition` against the Core fixture. It checks that composition precedes
+`vendor:publish` and both precede the Core gate and release branch creation.
+The fixture records the publish command without uploading anything. Assertions
+compare the archive bytes, dependency URLs, lockfile integrity and artifact metadata
+with the Make release and its commit. The `--apps identity` case verifies that
+both steps are skipped and the existing Make pins stay unchanged.
 
 The same suite covers temporary Docker configuration with explicit `DOCKER_CONFIG`
 and the `HOME/.docker` fallback. Its 18 fixture cases cover available plugins and

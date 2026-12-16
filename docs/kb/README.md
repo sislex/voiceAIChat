@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 8 коммит(ов) в areas после проверенного SHA: d2e1071d feat(operator): project notes and component token status (stage 6) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 14 коммит(ов) в areas после проверенного SHA: bd658883 Pin release train 318ea6a4-895d-48d8-b0c6-77616ef27fd7 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bd658883 Pin release train 318ea6a4-895d-48d8-b0c6-77616ef27fd7 |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-16 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 14 коммит(ов) в areas после проверенного SHA: bd658883 Pin release train 318ea6a4-895d-48d8-b0c6-77616ef27fd7 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 12 коммит(ов) в areas после проверенного SHA: c3b03b8f feat(operator): board coordination in operator conversations (stage 7) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
