@@ -78,7 +78,7 @@ afterEach(async () => {
   if (!sharedStarted) return
   sharedStarted = false
   await app?.close()
-  db.close()
+  await db.close()
 })
 
 /** Подключение WS с токеном сессии в query. */
@@ -98,13 +98,14 @@ function connect(p = port, token = TOKEN): Promise<WebSocket> {
  */
 function connectReady(p = port, token = TOKEN): Promise<WebSocket> {
   const ws = new WebSocket(`ws://127.0.0.1:${p}/ws?token=${token}`)
-  return new Promise((res, rej) => {
-    const onMessage = (d: Buffer): void => {
-      if ((JSON.parse(d.toString()) as { t: string }).t === 'claude.active') { ws.off('message', onMessage); res(ws) }
+  return waitForFrame(ws, frame => frame.t === 'claude.active').then(
+    () => ws,
+    error => {
+      if (ws.readyState === WebSocket.CONNECTING) ws.once('error', () => {})
+      ws.terminate()
+      throw error
     }
-    ws.on('message', onMessage)
-    ws.on('error', rej)
-  })
+  )
 }
 
 type Frame = Record<string, unknown>
@@ -120,7 +121,14 @@ function waitForFrame(ws: WebSocket, predicate: (frame: Frame) => boolean, timeo
     const cleanup = (): void => {
       clearTimeout(timer)
       ws.off('message', onMessage)
+      ws.off('error', onError)
+      ws.off('close', onClose)
     }
+    const onError = (error: Error): void => {
+      cleanup()
+      reject(error)
+    }
+    const onClose = (): void => onError(new Error(`Socket closed before expected frame; seen: ${JSON.stringify(seen)}`))
     const onMessage = (data: Buffer): void => {
       const frame = JSON.parse(data.toString()) as Frame
       seen.push(frame)
@@ -132,6 +140,8 @@ function waitForFrame(ws: WebSocket, predicate: (frame: Frame) => boolean, timeo
       cleanup()
       reject(new Error(`waitForFrame: no matching frame within ${timeoutMs} ms; seen: ${JSON.stringify(seen)}`))
     }, timeoutMs)
+    ws.once('error', onError)
+    ws.once('close', onClose)
     ws.on('message', onMessage)
   })
 }
@@ -701,7 +711,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
     slowSockets.clear()
     await Promise.all([...slowApps].map((server) => server.close()))
     slowApps.clear()
-    for (const database of slowDbs) database.close()
+    await Promise.all([...slowDbs].map(database => database.close()))
     slowDbs.clear()
   })
 
@@ -740,15 +750,10 @@ describe('WS: ходы переживают обрыв соединения (Tur
     return { sapp, sdb, sport }
   }
 
-  function connectTo(sport: number): Promise<WebSocket> {
-    const ws = new WebSocket(`ws://127.0.0.1:${sport}/ws?token=${TOKEN}`)
-    return new Promise((res, rej) => {
-      ws.on('open', () => {
-        slowSockets.add(ws)
-        res(ws)
-      })
-      ws.on('error', rej)
-    })
+  async function connectTo(sport: number): Promise<WebSocket> {
+    const ws = await connectReady(sport)
+    slowSockets.add(ws)
+    return ws
   }
 
   /** close() только начинает handshake; session cleanup выполняется на событии close. */
@@ -766,7 +771,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
     for (const ws of sockets) slowSockets.delete(ws)
     await sapp.close()
     slowApps.delete(sapp)
-    sdb.close()
+    await sdb.close()
     slowDbs.delete(sdb)
   }
 
@@ -776,6 +781,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
     const { sapp, sdb, sport } = await buildSlow(makeSlowClaude(['Ча', 'сть'], 'Часть ответа', 60))
     const conv = await sdb.chat.createConversation(U, 'Чат')
     const ws = await connectTo(sport)
+    const firstToken = waitForFrame(ws, frame => frame.t === 'claude.token' && frame.conversationId === conv.id)
     ws.send(
       JSON.stringify({
         t: 'claude.send',
@@ -783,8 +789,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
         segments: [{ speakerId: 1, text: 'привет' }]
       })
     )
-    // The turn has started once the first token arrives; a fixed delay raced the server on a loaded machine.
-    await new Promise<void>((resolve) => ws.on('message', (d) => { if (JSON.parse(d.toString()).t === 'claude.token') resolve() }))
+    await firstToken
     await closeWs(ws) // «обновление страницы» посреди генерации
     // Ответ мока приходит через 60 мс, запись в базу — ещё позже: ждём сам факт сохранения.
     const saved = await vi.waitFor(async () => {
@@ -897,17 +902,9 @@ describe('WS: ходы переживают обрыв соединения (Tur
     const { sapp, sdb, sport } = await buildSlow(controlledClaude)
     const conv = await sdb.chat.createConversation(U, 'Чат')
     const ws = await connectTo(sport)
-    const events: Array<{ t: string; text?: string }> = []
-    let firstTokenResolve: (() => void) | undefined
-    const firstToken = new Promise<void>((resolve) => { firstTokenResolve = resolve })
-    const cancelledDone = new Promise<void>((resolve) => {
-      ws.on('message', (d) => {
-        const m = JSON.parse(d.toString())
-        events.push(m)
-        if (m.t === 'claude.token') firstTokenResolve?.()
-        if (m.t === 'claude.done') resolve()
-      })
-    })
+    const events: Frame[] = []
+    ws.on('message', data => events.push(JSON.parse(data.toString())))
+    const firstToken = waitForFrame(ws, frame => frame.t === 'claude.token' && frame.conversationId === conv.id)
     ws.send(
       JSON.stringify({
         t: 'claude.send',
@@ -916,11 +913,13 @@ describe('WS: ходы переживают обрыв соединения (Tur
       })
     )
     await firstToken
+    const cancelledDone = waitForFrame(ws, frame => frame.t === 'claude.done' && frame.conversationId === conv.id)
     ws.send(JSON.stringify({ t: 'claude.cancel', conversationId: conv.id }))
     await cancelledDone
     // The late done must not write a second message. The handler is async at runtime: awaiting it
     // covers any save it would start, so no fixed pause is needed.
-    await finishLate?.()
+    expect(finishLate).toBeDefined()
+    await finishLate!()
     const saved = (await sdb.chat.listMessages(U, conv.id)).filter((m) => m.role === 'ai')
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ text: 'Ча', meta: { interrupted: true } })
@@ -936,25 +935,29 @@ describe('WS: relay действий веб-превью', () => {
     await db.identity.createUser('bob', '', 'developer')
 
     const mine = await connectReady(p2)
-    const other = await connectReady(p2, signToken({ name: 'bob', role: 'developer' }, SECRET))
-    const otherFrames: Array<{ t: string }> = []
-    other.on('message', (d) => otherFrames.push(JSON.parse(d.toString())))
-    // Клиент-автоответчик: получил preview.action — вернул результат чтения.
-    mine.on('message', (d) => {
-      const frame = JSON.parse(d.toString()) as { t: string; requestId?: string }
-      if (frame.t !== 'preview.action') return
-      mine.send(JSON.stringify({ t: 'preview.result', requestId: frame.requestId, ok: true, result: { url: 'https://shop.example' } }))
-    })
+    let other: WebSocket | undefined
+    try {
+      other = await connectReady(p2, signToken({ name: 'bob', role: 'developer' }, SECRET))
+      const otherFrames: Array<{ t: string }> = []
+      other.on('message', (d) => otherFrames.push(JSON.parse(d.toString())))
+      // Клиент-автоответчик: получил preview.action — вернул результат чтения.
+      mine.on('message', (d) => {
+        const frame = JSON.parse(d.toString()) as { t: string; requestId?: string }
+        if (frame.t !== 'preview.action') return
+        mine.send(JSON.stringify({ t: 'preview.result', requestId: frame.requestId, ok: true, result: { url: 'https://shop.example' } }))
+      })
 
-    const outcome = await relay.request(U, 'conv-1', { kind: 'open', url: 'https://shop.example' }, 3_000)
-    expect(outcome).toEqual({ ok: true, result: { url: 'https://shop.example' } })
-    // Barrier instead of a pause: bob's own persisted message arrives after any earlier frame to his socket.
-    const bobToken = signToken({ name: 'bob', role: 'developer' }, SECRET)
-    const bobConversation = await db.chat.createConversation('bob', 'Barrier')
-    await chatBarrier(other, bobConversation.id, bobToken, 'preview-barrier-1')
-    expect(otherFrames.some((f) => f.t === 'preview.action')).toBe(false)
-    mine.close()
-    other.close()
+      const outcome = await relay.request(U, 'conv-1', { kind: 'open', url: 'https://shop.example' }, 3_000)
+      expect(outcome).toEqual({ ok: true, result: { url: 'https://shop.example' } })
+      // Barrier instead of a pause: bob's own persisted message arrives after any earlier frame to his socket.
+      const bobToken = signToken({ name: 'bob', role: 'developer' }, SECRET)
+      const bobConversation = await db.chat.createConversation('bob', 'Barrier')
+      await chatBarrier(other, bobConversation.id, bobToken, 'preview-barrier-1')
+      expect(otherFrames.some((f) => f.t === 'preview.action')).toBe(false)
+    } finally {
+      mine.close()
+      other?.close()
+    }
   })
 })
 
