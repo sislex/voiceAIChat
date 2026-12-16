@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: cfa7966ca
+checked: 545398842
 
 title: Версионные release-ветки и публикация в production
 areas:

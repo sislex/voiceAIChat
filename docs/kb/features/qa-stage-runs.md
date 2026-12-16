@@ -1,7 +1,7 @@
 ---
 title: Раны QA-этапов: отдельные сущности и вкладки карточки
 updated: 2026-12-16
-checked: cfa7966ca
+checked: 545398842
 
 areas:
   - packages/shared/src/qa.ts
