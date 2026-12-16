@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bbe086308
+checked: 0d55fc9f7
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -179,6 +179,11 @@ Core от `release/<версия прода>`, приложения от зак�
 `repo_changes` на 404 GitHub отвечает `github_404` с подсказкой: закреплённый коммит или `dev` не
 найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
+
+For `release_train_start`, pass `["core"]` for Core alone or list applications without
+`core` because the train already includes Core. The operator removes duplicates before
+confirmation and uses the same ordered list for the confirmation and the launcher.
+Mixing `core` with applications returns `invalid_applications` before confirmation.
 
 Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
 по умолчанию машина последнего успешного `release_train_start` проекта из `operator_journal`; `agentId` записей выпуска — цель выкладки, не машина сборки) через агента запускает на машине сборки
