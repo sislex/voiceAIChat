@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bd6588838
+checked: 66e5c2696
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -189,6 +189,10 @@ Core от `release/<версия прода>`, приложения от зак�
 `release_train_status` читает `status <id>`: `running`, `exit` и 40 последних строк журнала без
 токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
 (`canUseAgent` в проекте).
+
+For failed Core UI releases, launcher status appends up to 20 lines from the reported
+`publish-vX.Y.Z-try2.log` to the job tail before redaction. A missing retry log leaves
+the original job error intact. The launcher installed on the build machine must include this change.
 
 In `scripts/operator/release-train-launcher.sh`, `core_ui` reads the Core UI version with
 `gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content` and decodes the
