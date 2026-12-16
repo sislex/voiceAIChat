@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
@@ -34,17 +34,6 @@ let db: VoiceChatDb
 let port: number
 let authStatus: AuthStatusState
 let sentMail: { to: string; text: string }[]
-let sharedStarted = false
-
-// Suites that build their own servers skip the shared one; suites that need extra build options
-// start the shared server themselves. Either way every test builds exactly one listening server.
-const OWN_SERVER_SUITES = new Set([
-  'WS: роль user не выполняет на сервере (форс plan)',
-  'WS: блок STT/TTS при нехватке ресурсов контейнера',
-  'WS: выбор движка Codex',
-  'WS: ходы переживают обрыв соединения (TurnManager)'
-])
-const CUSTOM_SERVER_SUITES = new Set(['WS: relay действий веб-превью', 'WS: кадры использования базы знаний'])
 
 type ServerOptions = Parameters<typeof buildServer>[0]
 async function startShared(extra: (database: VoiceChatDb) => Partial<ServerOptions> = () => ({})): Promise<number> {
@@ -54,7 +43,6 @@ async function startShared(extra: (database: VoiceChatDb) => Partial<ServerOptio
     claude: { provider: 'claude', loggedIn: true, detail: 'подтверждено' },
     codex: { provider: 'codex', loggedIn: false, detail: 'вход не выполнен' }
   }))
-  sharedStarted = true
   app = await buildServer({
     config: loadConfig({ PORT: '0' }),
     db,
@@ -69,17 +57,20 @@ async function startShared(extra: (database: VoiceChatDb) => Partial<ServerOptio
   return port
 }
 
-beforeEach(async (context) => {
-  const suite = context.task.suite?.name ?? ''
-  if (OWN_SERVER_SUITES.has(suite) || CUSTOM_SERVER_SUITES.has(suite)) return
-  await startShared()
-})
-afterEach(async () => {
-  if (!sharedStarted) return
-  sharedStarted = false
-  await app?.close()
-  db.close()
-})
+async function stopShared(): Promise<void> {
+  try {
+    await app.close()
+  } finally {
+    await db.close()
+  }
+}
+
+// Sequential cases use distinct users or conversations and fresh sockets.
+// Keep server configuration, subscriptions and authentication state local to each suite.
+function useSuiteServer(extra?: (database: VoiceChatDb) => Partial<ServerOptions>): void {
+  beforeAll(async () => { await startShared(extra) })
+  afterAll(stopShared)
+}
 
 /** Подключение WS с токеном сессии в query. */
 function connect(p = port, token = TOKEN): Promise<WebSocket> {
@@ -98,13 +89,14 @@ function connect(p = port, token = TOKEN): Promise<WebSocket> {
  */
 function connectReady(p = port, token = TOKEN): Promise<WebSocket> {
   const ws = new WebSocket(`ws://127.0.0.1:${p}/ws?token=${token}`)
-  return new Promise((res, rej) => {
-    const onMessage = (d: Buffer): void => {
-      if ((JSON.parse(d.toString()) as { t: string }).t === 'claude.active') { ws.off('message', onMessage); res(ws) }
+  return waitForFrame(ws, frame => frame.t === 'claude.active').then(
+    () => ws,
+    error => {
+      if (ws.readyState === WebSocket.CONNECTING) ws.once('error', () => {})
+      ws.terminate()
+      throw error
     }
-    ws.on('message', onMessage)
-    ws.on('error', rej)
-  })
+  )
 }
 
 type Frame = Record<string, unknown>
@@ -120,7 +112,14 @@ function waitForFrame(ws: WebSocket, predicate: (frame: Frame) => boolean, timeo
     const cleanup = (): void => {
       clearTimeout(timer)
       ws.off('message', onMessage)
+      ws.off('error', onError)
+      ws.off('close', onClose)
     }
+    const onError = (error: Error): void => {
+      cleanup()
+      reject(error)
+    }
+    const onClose = (): void => onError(new Error(`Socket closed before expected frame; seen: ${JSON.stringify(seen)}`))
     const onMessage = (data: Buffer): void => {
       const frame = JSON.parse(data.toString()) as Frame
       seen.push(frame)
@@ -132,6 +131,8 @@ function waitForFrame(ws: WebSocket, predicate: (frame: Frame) => boolean, timeo
       cleanup()
       reject(new Error(`waitForFrame: no matching frame within ${timeoutMs} ms; seen: ${JSON.stringify(seen)}`))
     }, timeoutMs)
+    ws.once('error', onError)
+    ws.once('close', onClose)
     ws.on('message', onMessage)
   })
 }
@@ -164,6 +165,8 @@ async function chatBarrier(ws: WebSocket, conversationId: string, token: string,
 }
 
 describe('WS: синхронизация сохранённых сообщений между устройствами', () => {
+  useSuiteServer()
+
   const collectChatFrames = (ws: WebSocket): Array<Record<string, unknown>> => {
     const frames: Array<Record<string, unknown>> = []
     ws.on('message', (data) => {
@@ -291,6 +294,8 @@ describe('WS: синхронизация сохранённых сообщени
 })
 
 describe('WS: аутентификация соединения', () => {
+  useSuiteServer()
+
   it('без токена сервер закрывает соединение', async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`)
     // Сокет может кратко открыться и тут же закрыться — ждём именно close.
@@ -315,6 +320,8 @@ describe('WS: аутентификация соединения', () => {
 })
 
 describe('WS: живые изменения списка сессий', () => {
+  useSuiteServer()
+
   /** Собирает кадры сессий, пришедшие на соединение. */
   const collect = (ws: WebSocket): Array<Record<string, unknown>> => {
     const frames: Array<Record<string, unknown>> = []
@@ -408,6 +415,8 @@ describe('WS: живые изменения списка сессий', () => {
 })
 
 describe('WS: auth status', () => {
+  useSuiteServer()
+
   it('шлёт полный снимок при каждом подключении и только содержательные обновления', async () => {
     const connectWithAuth = (): Promise<{ ws: WebSocket; message: any }> => new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${TOKEN}`)
@@ -439,6 +448,8 @@ describe('WS: auth status', () => {
 })
 
 describe('WS: Claude-стрим', () => {
+  useSuiteServer()
+
   it('claude.send → token×2 + done; session-id сохранён в БД', async () => {
     const conv = await db.chat.createConversation(U, 'Чат')
     const ws = await connect()
@@ -499,6 +510,8 @@ describe('WS: Claude-стрим', () => {
 })
 
 describe('WS /agent: смена политики с машины', () => {
+  useSuiteServer()
+
   it('agent.setPolicy сохраняется в БД владельца', async () => {
     const created = await db.machines.createAgent('admin', 'Box') // admin засеян buildServer
     const ws = new WebSocket(`ws://127.0.0.1:${port}/agent`)
@@ -538,32 +551,24 @@ describe('WS: роль user не выполняет на сервере (фор�
     }
   }
 
+  beforeAll(async () => {
+    await startShared(() => ({ claude: echoPerm }))
+    await db.identity.createUser('developer', '', 'developer')
+  })
+  afterAll(stopShared)
+
   async function permForRole(role: 'admin' | 'developer', convMode?: 'plan' | 'acceptEdits' | 'bypassPermissions'): Promise<string> {
-    const rdb = new VoiceChatDb(':memory:')
-    const rapp = await buildServer({
-      config: loadConfig({ PORT: '0' }),
-      db: rdb,
-      claude: echoPerm,
-      sessionSecret: SECRET
-    })
-    await rapp.listen({ port: 0, host: '127.0.0.1' })
-    const rport = (rapp.server.address() as AddressInfo).port
-    if (role === 'developer') rdb.identity.createUser('developer', '', 'developer') // admin засеян buildServer'ом
-    const conv = await rdb.chat.createConversation(role, 'Чат')
-    if (convMode) rdb.chat.setConversationExecTarget(role, conv.id, null, undefined, undefined, undefined, undefined, convMode)
-    const ws = await connect(rport, signToken({ name: role, role }, SECRET))
-    const done = new Promise<string>((resolve) => {
-      ws.on('message', (d) => {
-        const m = JSON.parse(d.toString())
-        if (m.t === 'claude.done') resolve(m.text)
-      })
-    })
-    ws.send(JSON.stringify({ t: 'claude.send', conversationId: conv.id, segments: [{ speakerId: 1, text: 'привет' }] }))
-    const text = await done
-    ws.close()
-    await rapp.close()
-    rdb.close()
-    return text
+    const conv = await db.chat.createConversation(role, 'Чат')
+    if (convMode) await db.chat.setConversationExecTarget(role, conv.id, null, undefined, undefined, undefined, undefined, convMode)
+    const ws = await connectReady(port, signToken({ name: role, role }, SECRET))
+
+    try {
+      const done = waitForFrame(ws, frame => frame.t === 'claude.done' && frame.conversationId === conv.id)
+      ws.send(JSON.stringify({ t: 'claude.send', conversationId: conv.id, segments: [{ speakerId: 1, text: 'привет' }] }))
+      return (await done).text as string
+    } finally {
+      ws.close()
+    }
   }
 
   it('user на сервере → permissionMode форсится в plan', async () => {
@@ -587,56 +592,34 @@ describe('WS: роль user не выполняет на сервере (фор�
 describe('WS: блок STT/TTS при нехватке ресурсов контейнера', () => {
   // Завышаем порог памяти через env → capabilities помечает STT/TTS недоступными,
   // и сервер обязан жёстко отклонять audio.start / tts.speak с ошибкой.
-  async function buildBlocked(): Promise<{ bapp: FastifyInstance; bdb: VoiceChatDb; bport: number }> {
-    const bdb = new VoiceChatDb(':memory:')
-    const bapp = await buildServer({
-      config: loadConfig({ PORT: '0', VC_MIN_MEM_STT: '999999999999', VC_MIN_MEM_TTS: '999999999999' }),
-      db: bdb,
-      claude: mockClaude,
-      sessionSecret: SECRET
-    })
-    await bapp.listen({ port: 0, host: '127.0.0.1' })
-    const bport = (bapp.server.address() as AddressInfo).port
-    return { bapp, bdb, bport }
-  }
+  useSuiteServer(() => ({
+    config: loadConfig({ PORT: '0', VC_MIN_MEM_STT: '999999999999', VC_MIN_MEM_TTS: '999999999999' })
+  }))
 
   it('audio.start → stt.error (распознавание не запускается)', async () => {
-    const { bapp, bdb, bport } = await buildBlocked()
-    const ws = await connect(bport)
-    const err = new Promise<{ t: string; message: string }>((resolve) => {
-      ws.on('message', (d) => {
-        const m = JSON.parse(d.toString())
-        if (m.t === 'stt.error') resolve(m)
-      })
-    })
-    ws.send(JSON.stringify({ t: 'audio.start', sampleRate: 16000 }))
-    const m = await err
-    expect(m).toMatchObject({ message: 'Распознавание речи пока недоступно', code: 'runner_unavailable', retryable: true })
-    ws.close()
-    await bapp.close()
-    bdb.close()
+    const ws = await connectReady()
+    try {
+      const error = waitForFrame(ws, frame => frame.t === 'stt.error')
+      ws.send(JSON.stringify({ t: 'audio.start', sampleRate: 16000 }))
+      expect(await error).toMatchObject({ message: 'Распознавание речи пока недоступно', code: 'runner_unavailable', retryable: true })
+    } finally {
+      ws.close()
+    }
   })
 
   it('tts.speak → tts.error (озвучка не запускается)', async () => {
-    const { bapp, bdb, bport } = await buildBlocked()
-    const ws = await connect(bport)
-    const err = new Promise<{ t: string; message: string }>((resolve) => {
-      ws.on('message', (d) => {
-        const m = JSON.parse(d.toString())
-        if (m.t === 'tts.error') resolve(m)
-      })
-    })
-    ws.send(JSON.stringify({ t: 'tts.speak', text: 'привет', voice: '' }))
-    const m = await err
-    expect(m.message).toContain('озвучки')
-    ws.close()
-    await bapp.close()
-    bdb.close()
+    const ws = await connectReady()
+    try {
+      const error = waitForFrame(ws, frame => frame.t === 'tts.error')
+      ws.send(JSON.stringify({ t: 'tts.speak', text: 'привет', voice: '' }))
+      expect((await error).message).toContain('озвучки')
+    } finally {
+      ws.close()
+    }
   })
 
   it('GET /api/system/capabilities отражает блок', async () => {
-    const { bapp, bdb } = await buildBlocked()
-    const res = await bapp.inject({
+    const res = await app.inject({
       method: 'GET',
       url: '/api/system/capabilities',
       headers: { authorization: `Bearer ${TOKEN}` }
@@ -644,8 +627,6 @@ describe('WS: блок STT/TTS при нехватке ресурсов конт
     const cap = res.json()
     expect(cap.stt.available).toBe(false)
     expect(cap.tts.available).toBe(false)
-    await bapp.close()
-    bdb.close()
   })
 })
 
@@ -701,7 +682,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
     slowSockets.clear()
     await Promise.all([...slowApps].map((server) => server.close()))
     slowApps.clear()
-    for (const database of slowDbs) database.close()
+    await Promise.all([...slowDbs].map(database => database.close()))
     slowDbs.clear()
   })
 
@@ -740,15 +721,10 @@ describe('WS: ходы переживают обрыв соединения (Tur
     return { sapp, sdb, sport }
   }
 
-  function connectTo(sport: number): Promise<WebSocket> {
-    const ws = new WebSocket(`ws://127.0.0.1:${sport}/ws?token=${TOKEN}`)
-    return new Promise((res, rej) => {
-      ws.on('open', () => {
-        slowSockets.add(ws)
-        res(ws)
-      })
-      ws.on('error', rej)
-    })
+  async function connectTo(sport: number): Promise<WebSocket> {
+    const ws = await connectReady(sport)
+    slowSockets.add(ws)
+    return ws
   }
 
   /** close() только начинает handshake; session cleanup выполняется на событии close. */
@@ -766,7 +742,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
     for (const ws of sockets) slowSockets.delete(ws)
     await sapp.close()
     slowApps.delete(sapp)
-    sdb.close()
+    await sdb.close()
     slowDbs.delete(sdb)
   }
 
@@ -776,6 +752,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
     const { sapp, sdb, sport } = await buildSlow(makeSlowClaude(['Ча', 'сть'], 'Часть ответа', 60))
     const conv = await sdb.chat.createConversation(U, 'Чат')
     const ws = await connectTo(sport)
+    const firstToken = waitForFrame(ws, frame => frame.t === 'claude.token' && frame.conversationId === conv.id)
     ws.send(
       JSON.stringify({
         t: 'claude.send',
@@ -783,8 +760,7 @@ describe('WS: ходы переживают обрыв соединения (Tur
         segments: [{ speakerId: 1, text: 'привет' }]
       })
     )
-    // The turn has started once the first token arrives; a fixed delay raced the server on a loaded machine.
-    await new Promise<void>((resolve) => ws.on('message', (d) => { if (JSON.parse(d.toString()).t === 'claude.token') resolve() }))
+    await firstToken
     await closeWs(ws) // «обновление страницы» посреди генерации
     // Ответ мока приходит через 60 мс, запись в базу — ещё позже: ждём сам факт сохранения.
     const saved = await vi.waitFor(async () => {
@@ -897,17 +873,9 @@ describe('WS: ходы переживают обрыв соединения (Tur
     const { sapp, sdb, sport } = await buildSlow(controlledClaude)
     const conv = await sdb.chat.createConversation(U, 'Чат')
     const ws = await connectTo(sport)
-    const events: Array<{ t: string; text?: string }> = []
-    let firstTokenResolve: (() => void) | undefined
-    const firstToken = new Promise<void>((resolve) => { firstTokenResolve = resolve })
-    const cancelledDone = new Promise<void>((resolve) => {
-      ws.on('message', (d) => {
-        const m = JSON.parse(d.toString())
-        events.push(m)
-        if (m.t === 'claude.token') firstTokenResolve?.()
-        if (m.t === 'claude.done') resolve()
-      })
-    })
+    const events: Frame[] = []
+    ws.on('message', data => events.push(JSON.parse(data.toString())))
+    const firstToken = waitForFrame(ws, frame => frame.t === 'claude.token' && frame.conversationId === conv.id)
     ws.send(
       JSON.stringify({
         t: 'claude.send',
@@ -916,11 +884,13 @@ describe('WS: ходы переживают обрыв соединения (Tur
       })
     )
     await firstToken
+    const cancelledDone = waitForFrame(ws, frame => frame.t === 'claude.done' && frame.conversationId === conv.id)
     ws.send(JSON.stringify({ t: 'claude.cancel', conversationId: conv.id }))
     await cancelledDone
     // The late done must not write a second message. The handler is async at runtime: awaiting it
     // covers any save it would start, so no fixed pause is needed.
-    await finishLate?.()
+    expect(finishLate).toBeDefined()
+    await finishLate!()
     const saved = (await sdb.chat.listMessages(U, conv.id)).filter((m) => m.role === 'ai')
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ text: 'Ча', meta: { interrupted: true } })
@@ -930,35 +900,43 @@ describe('WS: ходы переживают обрыв соединения (Tur
 })
 
 describe('WS: relay действий веб-превью', () => {
+  afterEach(stopShared)
+
   it('preview.action доходит только своему пользователю, preview.result закрывает запрос', async () => {
     const relay = new PreviewActionRelay()
     const p2 = await startShared(() => ({ previewRelay: relay }))
     await db.identity.createUser('bob', '', 'developer')
 
     const mine = await connectReady(p2)
-    const other = await connectReady(p2, signToken({ name: 'bob', role: 'developer' }, SECRET))
-    const otherFrames: Array<{ t: string }> = []
-    other.on('message', (d) => otherFrames.push(JSON.parse(d.toString())))
-    // Клиент-автоответчик: получил preview.action — вернул результат чтения.
-    mine.on('message', (d) => {
-      const frame = JSON.parse(d.toString()) as { t: string; requestId?: string }
-      if (frame.t !== 'preview.action') return
-      mine.send(JSON.stringify({ t: 'preview.result', requestId: frame.requestId, ok: true, result: { url: 'https://shop.example' } }))
-    })
+    let other: WebSocket | undefined
+    try {
+      other = await connectReady(p2, signToken({ name: 'bob', role: 'developer' }, SECRET))
+      const otherFrames: Array<{ t: string }> = []
+      other.on('message', (d) => otherFrames.push(JSON.parse(d.toString())))
+      // Клиент-автоответчик: получил preview.action — вернул результат чтения.
+      mine.on('message', (d) => {
+        const frame = JSON.parse(d.toString()) as { t: string; requestId?: string }
+        if (frame.t !== 'preview.action') return
+        mine.send(JSON.stringify({ t: 'preview.result', requestId: frame.requestId, ok: true, result: { url: 'https://shop.example' } }))
+      })
 
-    const outcome = await relay.request(U, 'conv-1', { kind: 'open', url: 'https://shop.example' }, 3_000)
-    expect(outcome).toEqual({ ok: true, result: { url: 'https://shop.example' } })
-    // Barrier instead of a pause: bob's own persisted message arrives after any earlier frame to his socket.
-    const bobToken = signToken({ name: 'bob', role: 'developer' }, SECRET)
-    const bobConversation = await db.chat.createConversation('bob', 'Barrier')
-    await chatBarrier(other, bobConversation.id, bobToken, 'preview-barrier-1')
-    expect(otherFrames.some((f) => f.t === 'preview.action')).toBe(false)
-    mine.close()
-    other.close()
+      const outcome = await relay.request(U, 'conv-1', { kind: 'open', url: 'https://shop.example' }, 3_000)
+      expect(outcome).toEqual({ ok: true, result: { url: 'https://shop.example' } })
+      // Barrier instead of a pause: bob's own persisted message arrives after any earlier frame to his socket.
+      const bobToken = signToken({ name: 'bob', role: 'developer' }, SECRET)
+      const bobConversation = await db.chat.createConversation('bob', 'Barrier')
+      await chatBarrier(other, bobConversation.id, bobToken, 'preview-barrier-1')
+      expect(otherFrames.some((f) => f.t === 'preview.action')).toBe(false)
+    } finally {
+      mine.close()
+      other?.close()
+    }
   })
 })
 
 describe('WS: кадры использования базы знаний', () => {
+  afterEach(stopShared)
+
   it('kb.usage доходит только своему пользователю', async () => {
     // Свой сервер с инжектированным трекером: обращения к БЗ в этом тесте
     // создаём напрямую, а проверяем именно маршрутизацию кадров по владельцу.
@@ -989,6 +967,10 @@ describe('WS: кадры использования базы знаний', () =
 })
 
 describe('сброс пароля по подтверждённому email', () => {
+  // Reset request limits are server-wide, so each case needs a fresh instance.
+  beforeEach(async () => { await startShared() })
+  afterEach(stopShared)
+
   it('не раскрывает наличие адреса, шлёт ссылку и одноразово меняет пароль с отзывом сессий', async () => {
     await db.identity.createEmailVerification({ token: 'verify-reset-user', name: 'reset-user', email: 'reset@example.test', password: 'old-password-1', ttlMs: 60_000 })
     expect(await db.identity.redeemEmailVerification('verify-reset-user', 'developer')).not.toBeNull()

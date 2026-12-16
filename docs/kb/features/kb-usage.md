@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 0d55fc9f7
+checked: 545398842
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature

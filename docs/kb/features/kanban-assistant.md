@@ -1,7 +1,7 @@
 ---
-title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 updated: 2026-12-16
-checked: 8d0e1302
+checked: 545398842
+title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
   - packages/shared/src/kanbanSimilarity.ts
@@ -85,6 +85,8 @@ are owner migration references, not local Core implementations.
 навигации ассистента. Хранилище процессное, на разговор — одна запись.
 
 ## Инструменты `mcp__kanban__*`
+
+Operator mode can also coordinate a project board without the panel's `assistantContext`. In `turns.ts` this requires Workspace mode, enabled Kanban tools and a Kanban conversation or a project conversation without another assistant kind. Only a supplied panel context updates the widget snapshot.
 
 Ход получает `kanbanMcpUrl` (`turns.ts`, база `KANBAN_MCP_PATH` + `conv` +
 `turn`, в режиме «План» — `&ro=1`), если это ход панели ассистента: приватный

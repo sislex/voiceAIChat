@@ -73,6 +73,8 @@ and the token from its model API pair; see [stand setup](../deploy.md#стенд
 
 ## Tool transit recovery
 
+Core accepts wildcard exclusions from the shared context catalog. For tool-only transit the client removes whole-server exclusions for absent History, Make Design, Browser, Console, Make and Kanban servers. This keeps older model APIs from rejecting redundant wildcards.
+
 Older Model API versions reject wildcard disallowedTools with HTTP 400
 `invalid_request` before dispatch. Make /lean can disable history and design
 sources via leanOmissions, producing `mcp__history__*` and

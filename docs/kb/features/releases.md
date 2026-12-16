@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: 545398842
+
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -117,6 +118,8 @@ through runtime health and artifact metadata; it does not create a synthetic
 Release Center run in the database.
 
 ## Host-side owner image verification
+
+During a release-manager deployment, `local_image_pins.py` checks the optional `deploy/storage-release.json` plan against the release version, local image ID and running Storage image. The verified Compose override must use the planned image with pulling disabled and no build. The deploy script retries recognized Git network failures up to four attempts with delays of 20, 40 and 60 seconds.
 
 The Core release wrapper `scripts/prod/release-manager-deploy.sh` preserves
 the selected target version and commit while sourcing production.env. It passes

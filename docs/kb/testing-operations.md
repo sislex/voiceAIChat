@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
-checked: 0873a3491
+checked: 545398842
+
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -45,6 +46,8 @@ a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling
 suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
 
 ## Server test critical path (2026-12-09)
+
+In `apps/server/src/session.test.ts`, sequential cases with compatible options reuse a listening server within their suite. Permission checks use separate conversations and await the developer account and any conversation override before dispatch. The client waits for `claude.active` and matches `claude.done` by conversation ID. Password reset cases retain fresh servers to isolate request limits.
 
 After the provider proxy regressions, the ordinary `@voicechat/server` Vitest run
 reports 2748 cases (2693 passed and 55 skipped in the SISL-918 gate):
