@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: 8d0e1302
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -252,6 +252,20 @@ then stores observed usage as a settlement with token attribution. Disconnect
 aborts the upstream HTTP request and settles usage already observed; absent usage
 costs zero. A process crash before saving that settlement leaves a pending hold,
 since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
+
+## Machine storage moves
+
+The machines repository owns `pending_storage_moves`, keyed by machine ID with
+cascading deletion. After the agent move, `db/repos/storageMigration.ts` checks
+activity and the original storage ID and path again inside one transaction.
+It rewrites matching roots and descendants in `machine_storages.root_path`,
+`project_machines.path`, `repos_root` and nested `directories_json` values,
+`environments.checkout_path`, `conversations.workdir` and
+`conversation_workspaces.repository_path`, then clears the pending request.
+The machine scope uses environment storage ownership or the first listed machine
+when storage is unset. Conversations without an execution target can match via
+their workspace or chat binding. The production environment and
+`projects.production_checkout_path` remain unchanged.
 
 ## File storage metadata and quotas
 

@@ -1,7 +1,7 @@
 ---
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: 8d0e1302
 areas:
   - packages/shared/src/widgetAssistant.ts
   - packages/shared/src/kanbanSimilarity.ts
@@ -44,6 +44,10 @@ allows the application's own tools. The Kanban HTTP proxy and board contracts
 remain independent of this turn-level restriction.
 
 ## Current Core boundary
+
+In operator conversations, `turns.ts` also enables board coordination without
+a Kanban widget snapshot. The [operator guard](kb-usage.md#режим-оператор)
+handles confirmation for operator tools.
 
 Core retains `WidgetContextStore`, `WidgetUiRelay`, turn assembly and Shared
 widget contracts. `turns.ts` gates Kanban tool/context assembly with
