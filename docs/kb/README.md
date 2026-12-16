@@ -17,7 +17,7 @@
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-13 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 006c70c8 feat(operator): operator assistant mode with production tools, confirmations and journal … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-13 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-16 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-12 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 48c24bcd Pin release train a32db4ff-3766-4b5c-8134-dbe1a5df3222 … |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-12 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 8223b614 Pin release train 3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-12 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-13 | ⚠ 11 коммит(ов) в areas после проверенного SHA: c3b03b8f feat(operator): board coordination in operator conversations (stage 7) … |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-09 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-12 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 48c24bcd Pin release train a32db4ff-3766-4b5c-8134-dbe1a5df3222 … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 8223b614 Pin release train 3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f … |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-12 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 006c70c8 feat(operator): operator assistant mode with production tools, confirmations and journal |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-14 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad feat(operator): production operations through the host agent (stage 4) … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-11-01 | ✓ |
@@ -45,10 +45,10 @@
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 4757e440 test(core): verify owned project quota boundaries and preserve valid settings |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 4757e440 test(core): verify owned project quota boundaries and preserve valid settings |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 8 коммит(ов) в areas после проверенного SHA: d2e1071d feat(operator): project notes and component token status (stage 6) … |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 48c24bcd Pin release train a32db4ff-3766-4b5c-8134-dbe1a5df3222 … |
+| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 8223b614 Pin release train 3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 016ab98f chore(make): pin Make 1.8.43 frontend archive … |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 48c24bcd Pin release train a32db4ff-3766-4b5c-8134-dbe1a5df3222 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 8223b614 Pin release train 3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f … |
+| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 8223b614 Pin release train 3ab787d0-3cb6-4c4a-ab3c-5c972f1ab30f … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 12 коммит(ов) в areas после проверенного SHA: c3b03b8f feat(operator): board coordination in operator conversations (stage 7) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
