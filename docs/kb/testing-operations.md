@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bc96c270f
+checked: 0873a3491
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -334,6 +334,14 @@ running/locked trains and malformed/missing journals. Concrete-adapter tests
 inspect clone contents before the final step returns because completion deletes
 the workspace. See [release train execution](deploy.md#release-train-execution-c01).
 
+The `Core frontend pin with --apps make` case builds a local npm archive and runs
+`applyComposition` against the Core fixture. It checks that composition precedes
+`vendor:publish` and both precede the Core gate and release branch creation.
+The fixture records the publish command without uploading anything. Assertions
+compare the archive bytes, dependency URLs, lockfile integrity and artifact metadata
+with the Make release and its commit. The `--apps identity` case verifies that
+both steps are skipped and the existing Make pins stay unchanged.
+
 The same suite covers temporary Docker configuration with explicit `DOCKER_CONFIG`
 and the `HOME/.docker` fallback. Its 18 fixture cases cover available plugins and
 contexts, credentials-only configuration, missing `config.json`, and successful
@@ -355,6 +363,21 @@ journal's release branch result. Owner docs-only release reuse is proven by
 `release-train.mjs`: GitHub comparison must be ahead/identical, contain fewer than
 300 files, and include only `docs/kb/` paths (including previous rename paths).
 A saturated or unverified comparison requires a new release version.
+
+Run `node --test scripts/operator/release-train-launcher.test.mjs` to check
+`status` with fake logs in a temporary home directory. For a failed Core UI job,
+the launcher appends up to 20 lines from the `publish-vX.Y.Z-try2.log` referenced
+in the last 40 job lines. The tests verify that the second failure appears without
+the first attempt's details or npm, Bearer and GitHub credentials. If the second
+log is missing, the original job error remains intact. No release is started.
+
+For an offline check of `scripts/operator/release-train-launcher.sh`, run
+`zsh -fn scripts/operator/release-train-launcher.sh` and test only the start of
+`core_ui` through the version printout. Stop before `sislexa-core-ui-release-dev`.
+With zsh `NOMATCH` enabled, have a stub for `gh` require four arguments
+(`api`, `repos/sislex/sislexa-core-ui/contents/package.json?ref=main`, `--jq`, `.content`).
+Return Base64-encoded `{"version":"1.2.39"}` and expect `Core UI 1.2.39 -> 1.2.40`.
+This catches an unquoted `?` that zsh would expand before calling the stub.
 
 <a id="development-gate-npm-run-gatefast"></a>
 <a id="task-gate-for-the-dev-lane"></a>

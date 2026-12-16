@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 3637873db
+checked: 8d0e1302
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -47,6 +47,12 @@ Core health can include `updatedAt`, the time this installation started
 running its current Core release. It is omitted when unknown.
 
 ## Current Core boundary
+
+In Core, `scripts/prod/deploy.sh` retries network failures during Git pull
+and tag fetch up to four attempts with delays of 20, 40 and 60 seconds.
+`local_image_pins.py` checks the host-built Storage image ID against the
+designated release before a switch. Machine storage migration preserves
+the production environment checkout path and project production setting.
 
 Core retains release contracts, application build/deploy/gate scripts and
 artifact pins. The Release Center manager runs in Kanban; release updates arrive

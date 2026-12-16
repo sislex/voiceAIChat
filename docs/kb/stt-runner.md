@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 3637873db
+checked: 8d0e1302
 title: STT Runner: внутренний протокол, ресурсы и lifecycle
 areas:
   - apps/server/src/stt
