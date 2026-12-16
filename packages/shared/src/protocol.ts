@@ -851,6 +851,8 @@ export type ClientMessage =
       conversationId: string
       /** Сохранённая пользовательская реплика; служит идемпотентным ключом очереди. */
       messageId?: string
+      /** Assistant message whose question form was submitted. */
+      answerQuestionId?: string
       segments: SttSegmentWire[]
       /** id вложений (из POST /api/uploads), которые Claude должен учесть. */
       attachments?: string[]
