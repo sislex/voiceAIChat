@@ -21,25 +21,26 @@ import type { SttClient } from './stt/client.js'
 describe('server: speech capabilities', () => {
   let db: VoiceChatDb
   let server: FastifyInstance
-  let online = false
-  let present = true
+  let state: 'offline' | 'online' | 'missing-model' = 'offline'
 
   beforeAll(async () => {
+    // Keep Fastify and SQLite startup outside the timed recovery sequence.
     db = new VoiceChatDb(':memory:')
+    await db.ready
+    const { whisperModel } = await db.settings.getSettings('admin')
     const stt: SttClient = {
       health: async () => {
-        if (!online) throw Error('offline')
-        const { whisperModel } = await db.settings.getSettings('admin')
+        if (state === 'offline') throw Error('offline')
         return {
           ok: true, whisper: { available: true, version: null },
-          models: [{ model: whisperModel, present, sizeBytes: 1 }],
+          models: [{ model: whisperModel, present: state === 'online', sizeBytes: 1 }],
           memory: { availableBytes: null }, activeRuns: 0, queuedRuns: 0
         }
       },
       models: async () => [], deleteModel: async () => {}, downloadModel: async () => {},
       start: () => ({ write() {}, end() {}, cancel() {} })
     }
-    const tts = Object.assign(new FakeTtsClient(new ArrayBuffer(0), []), { health: async () => ({ ok: online }) })
+    const tts = Object.assign(new FakeTtsClient(new ArrayBuffer(0), []), { health: async () => ({ ok: state !== 'offline' }) })
     server = await buildServer({
       db,
       config: loadConfig({
@@ -55,8 +56,7 @@ describe('server: speech capabilities', () => {
   })
 
   it('recovers speech capabilities without restart and distinguishes missing models', async () => {
-    online = false
-    present = true
+    state = 'offline'
     const headers = { authorization: 'Bearer ' + signToken({ name: 'admin', role: 'admin' }, 'speech-test') }
     const capabilities = async () => {
       const response = await server.inject({ url: '/api/system/capabilities', headers })
@@ -68,12 +68,12 @@ describe('server: speech capabilities', () => {
     expect(offline.stt).toMatchObject({ available: false, configured: true, code: 'runner_unavailable', retryable: true, reason: 'Распознавание речи пока недоступно' })
     expect(offline.tts).toMatchObject({ available: false, configured: true, code: 'runner_unavailable', retryable: true, reason: 'Озвучка пока недоступна' })
 
-    online = true
+    state = 'online'
     const recovered = await capabilities()
     expect(recovered.stt.available).toBe(true)
     expect(recovered.tts.available).toBe(true)
 
-    present = false
+    state = 'missing-model'
     const missing = await capabilities()
     expect(missing.stt).toMatchObject({ available: false, code: 'model_unavailable', retryable: false })
     expect(missing.tts.available).toBe(true)
