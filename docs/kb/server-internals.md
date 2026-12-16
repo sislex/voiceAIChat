@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: e2e29b4e6
+updated: 2026-12-16
+checked: fcefe2134
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -242,6 +242,9 @@ For SK-188, `routes/agents.ts` dispatches both
 [storage POST routes](protocol.md#machine-storage-migration) to
 `agents/storageMigration.ts`. The project route selects the machines to visit.
 Each move applies to the whole machine, including its other projects.
+A queued or executing merge on that machine returns `busy` before the move.
+A merge awaiting a decision does not block it. See the
+[active merge statuses](machines.md#default-machine-storage-and-migration).
 `AgentRegistry.onAgentReady` resumes a queued move before
 `agents/defaultStorage.ts` initializes storage. A returned status allows
 initialization to continue. An exception skips initialization for that callback

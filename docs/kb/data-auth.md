@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 101d84f24
+checked: fcefe2134
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -264,6 +264,9 @@ since raw provider calls have no CLI receipt. Billing remains the monetary autho
 The machines repository owns `pending_storage_moves`, keyed by machine ID with
 cascading deletion. After the agent move, `db/repos/storageMigration.ts` checks
 activity and the original storage ID and path again inside one transaction.
+For merge activity, `machineBusy` filters by `agent_id` and the active statuses
+from `idx_merge_runs_one_active_task`. It ignores `decision_required` without
+looking up the task column or any later runs.
 It rewrites matching roots and descendants in `machine_storages.root_path`,
 `project_machines.path`, `repos_root` and nested `directories_json` values,
 `environments.checkout_path`, `conversations.workdir` and

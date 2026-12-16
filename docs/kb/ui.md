@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 101d84f24
+checked: fcefe2134
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
