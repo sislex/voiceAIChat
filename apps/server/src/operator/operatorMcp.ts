@@ -33,19 +33,32 @@ export class OperatorConfirmations {
     const sorted = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'confirmationCode').sort(([a], [b]) => a.localeCompare(b)))
     return createHash('sha256').update(JSON.stringify(sorted)).digest('hex')
   }
+  private matches(item: PendingConfirmation, userId: string, conversationId: string | null, tool: string, argsHash: string) {
+    return item.userId === userId && item.conversationId === conversationId && item.tool === tool && item.argsHash === argsHash
+  }
+  resumePackage(userId: string, conversationId: string, args: Record<string, unknown>, userMessageId: string) {
+    const now = this.now()
+    const argsHash = this.hash(args)
+    for (const [code, item] of this.pending) {
+      if (item.expires <= now || !item.userMessageId || !this.matches(item, userId, conversationId, 'package_release', argsHash)) continue
+      return { confirmationCode: code, expiresInMinutes: Math.ceil((item.expires - now) / 60_000), awaiting_user: item.userMessageId === userMessageId }
+    }
+  }
   issue(userId: string, conversationId: string | null, tool: string, args: Record<string, unknown>, userMessageId?: string): string {
-    for (const [code, item] of this.pending) if (item.expires <= this.now()) this.pending.delete(code)
+    const now = this.now()
+    const argsHash = this.hash(args)
+    for (const [code, item] of this.pending) if (item.expires <= now) this.pending.delete(code)
     const code = randomBytes(4).toString('hex')
-    this.pending.set(code, { userId, conversationId, tool, argsHash: this.hash(args), expires: this.now() + CONFIRMATION_TTL_MS, userMessageId })
+    this.pending.set(code, { userId, conversationId, tool, argsHash, expires: now + CONFIRMATION_TTL_MS, userMessageId })
     return code
   }
   /** `awaiting_user` keeps the code: the user has not answered since it was issued. */
   redeem(code: string, userId: string, conversationId: string | null, tool: string, args: Record<string, unknown>, userMessageId?: string): boolean | 'awaiting_user' {
     const item = this.pending.get(code)
-    const valid = Boolean(item && item.expires > this.now() && item.userId === userId && item.conversationId === conversationId
-      && item.tool === tool && item.argsHash === this.hash(args))
-    if (valid && item!.userMessageId !== undefined && item!.userMessageId === userMessageId) return 'awaiting_user'
-    this.pending.delete(code)
+    if (!item) return false
+    const valid = item.expires > this.now() && this.matches(item, userId, conversationId, tool, this.hash(args))
+    if (valid && item.userMessageId !== undefined && item.userMessageId === userMessageId) return 'awaiting_user'
+    if (valid || item.tool !== 'package_release') this.pending.delete(code)
     return valid
   }
 }
@@ -123,12 +136,28 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       if (operatorToolLevel(tool) !== 'confirm') return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
+      if (tool === 'package_release') {
+        if (!actor.conversationId || !lastUserMessage) return reply({ confirmation_required: true, awaiting_user: true, summary })
+        if (!code) {
+          const pending = deps.confirmations.resumePackage(actor.userId, actor.conversationId, args, lastUserMessage)
+          if (pending) return reply({
+            confirmation_required: true, summary, ...pending,
+            instruction: pending.awaiting_user
+              ? 'Дождись явного согласия владельца в следующем сообщении.'
+              : 'Это прежний запрос. Повтори вызов с теми же аргументами и confirmationCode только если владелец явно подтвердил именно этот выпуск. Иначе остановись.'
+          })
+        }
+      }
       const redeemed = code ? deps.confirmations.redeem(code, actor.userId, actor.conversationId, tool, args, lastUserMessage) : false
       if (redeemed === 'awaiting_user') return reply({
         confirmation_required: true, awaiting_user: true, summary,
         instruction: 'Пользователь ещё не ответил. Опиши действие, спроси «да» и закончи ответ; код используй только после его ответа в следующем сообщении.'
       })
       if (redeemed) return null
+      if (tool === 'package_release' && code) return reply({
+        confirmation_required: true, summary,
+        instruction: 'Код недействителен. Повтори запрос без кода. Для нового запроса дождись нового явного согласия.'
+      })
       const issued = deps.confirmations.issue(actor.userId, actor.conversationId, tool, args, lastUserMessage)
       await record(tool, args, 'confirmation_required', summary)
       return reply({
@@ -260,16 +289,22 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ agentId, ...body }, Boolean(body.error))
   }
 
-  server.registerTool('release_train_start', {
-    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для выбранных приложений (core, make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
-    inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
-  }, guarded('release_train_start', args => `Запустить поезд выпуска из dev: ${(args.applications as string[] | undefined)?.join(', ')}${args.agentId ? ' на машине ' + String(args.agentId) : ''}`, async (args) => {
-    const apps = [...new Set(args.applications as string[])]
-    if (!apps.every(app => TRAIN_APP.test(app))) return reply({ error: 'invalid_applications' }, true)
+  const startTrain = guarded('release_train_start', args =>
+    `Запустить поезд выпуска из dev: ${(args.applications as string[]).join(', ')}${args.agentId ? ' на машине ' + String(args.agentId) : ''}`, async (args) => {
     const agentId = await buildMachine(args.agentId)
     if (typeof agentId !== 'string') return agentId
-    return launcher(agentId, ['start', apps.join(',')])
-  }))
+    return launcher(agentId, ['start', (args.applications as string[]).join(',')])
+  })
+  server.registerTool('release_train_start', {
+    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для одного Core (передай только core) или приложений без core (Core уже включён). Примеры приложений (make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
+    inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, async args => {
+    const applications = [...new Set(args.applications)]
+    if (applications.includes('core') && applications.length > 1) {
+      return reply({ error: 'invalid_applications', hint: 'Core уже включён в выпуск приложений. Убери core из списка. Для выпуска только Core передай ["core"].' }, true)
+    }
+    return startTrain({ ...args, applications })
+  })
 
   server.registerTool('package_release', {
     description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Требует подтверждения. Ход — release_train_status по trainId. После — поезд Core (release_train_start) и выкладка.',
@@ -445,10 +480,11 @@ export const OPERATOR_INSTRUCTIONS = [
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
-  'Выпуск из dev: repo_changes → release_train_start (приложения с невыпущенными изменениями и core; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
+  'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'В начале работы прочитай operator_notes: там решения и постоянные разрешения владельца. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
+  'Если после ответа владельца код package_release недоступен, повтори запрос без кода с теми же аргументами. Используй восстановленный код только при явном согласии именно на этот выпуск. Не показывай и не записывай коды подтверждения.',
   'Пакеты и образы: package_release (Core UI) и image_build_push (storage) идут на машине сборки и отслеживаются release_train_status; затем поезд Core или prod_service_switch.',
   'Обслуживание прода: prod_containers, prod_logs, prod_db_query — чтение; prod_service_switch — только с подтверждением. ssh и произвольные команды на хосте прода не используй.',
   'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',

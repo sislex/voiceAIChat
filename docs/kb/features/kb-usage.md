@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: bbe086308
+checked: 101d84f24
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -180,6 +180,11 @@ Core от `release/<версия прода>`, приложения от зак�
 найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
 
+For `release_train_start`, pass `["core"]` for Core alone or list applications without
+`core` because the train already includes Core. The operator removes duplicates before
+confirmation and uses the same ordered list for the confirmation and the launcher.
+Mixing `core` with applications returns `invalid_applications` before confirmation.
+
 Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
 по умолчанию машина последнего успешного `release_train_start` проекта из `operator_journal`; `agentId` записей выпуска — цель выкладки, не машина сборки) через агента запускает на машине сборки
 `~/.sislexa/bin/sislexa-release-train-launcher start <apps>` — копию
@@ -233,6 +238,12 @@ JSON, журналы и вывод запросов проходят фильт�
 tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.io/sislex/storage:<sha>-amd64`).
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
+
+For `package_release`, retrying without `confirmationCode` recovers the pending challenge in
+Core process memory for the same user, conversation and exact arguments (including summary and
+agentId). It preserves the original message and ten-minute deadline. Recovery never starts a job.
+Only after explicit approval of that release should the operator submit the returned code once.
+A new user message alone does not trigger a release. Keep codes out of notes, logs and files.
 
 Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
 (`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)

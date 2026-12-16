@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: b82691543
+updated: 2026-12-17
+checked: e2e29b4e6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -57,6 +57,8 @@ shows them as «Обновлено». Store failures leave dates unknown.
 See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
 
 ## Queue controls and user-input gates
+
+`session.ts` forwards `answerQuestionId` on direct sends. With no backlog, a saved reply to the current pending question can pass admission. The turn manager reserves the conversation and rechecks the question with `answerPendingUserInput` before starting the turn. The question ID alone cannot bypass an existing queue.
 
 `session.ts` dispatches `claude.queue.control` to `TurnManager.queueControl`.
 The account-access check applies the conversation's product capability to this
@@ -286,14 +288,10 @@ unavailable-content prompt. The external runner must implement visual inputs in
 text-only mode before advertising this capability; its code is not changed here.
 Tool reads remain in the ordinary model run and its usage/accounting pipeline.
 
-`fileStorage/chatLayout.ts` places every conversation under a stable per-tool `chat`
-space (`tool:chat`, `tool:make`, `tool:console`, or the writing application ID).
-The persisted compare-and-swap layout journal maps conversation IDs to sanitized,
-collision-suffixed folders, reserves duplicate filenames, and records aliases and
-in-progress transfers. Renames move the folder while aliases keep saved file and
-thumbnail URLs readable; deleting a conversation removes only its folder. The
-single `write` entry point records whether a file is `attached` or `generated`, so
-Storage labels can later be added there without splitting the write paths.
+Core keeps per-tool Storage spaces as ACL boundaries. Inside each space,
+`fileStorage/chatLayout.ts` uses the same relative paths as machine storage.
+The journal reserves filenames, records aliases and resumes interrupted moves.
+Conversation titles are display labels. Renames leave file addresses unchanged.
 
 Migration runs one owner at a time, removes the legacy date component, reserves
 collision suffixes, verifies a copied file before deleting its source, and resumes
@@ -482,18 +480,22 @@ space per application, identified by `tool:<applicationId>`: `tool:chat` is
 («Консоль»). Other application IDs are adopted on first write. Storage's
 idempotent create-space identity protects concurrent creation.
 
-Core keeps conversation-ID-to-folder mappings and a transfer/URL journal in
-`settings[storage-layout-v1:<userId>]`, using SQL compare-and-swap. A folder uses
-the sanitized conversation title (fallback «Chat files»); duplicate folder
-names receive ` (2)`. New files use `<folder>/<filename>`, without a date.
-Filename reservations are persisted before consuming a stream, so independent
-Core coordinators cannot assign the same name. Repeated names receive ` (2)`,
-` (3)` before the extension. Failed reservations remain reserved to prevent old
-addresses from being rebound. `ChatLayout.write` is the single origin hook for
-`attached` and `generated`. Both labels are applied at file creation.
+Core keeps folder mappings and aliases in `settings[storage-layout-v1:<userId>]`
+using SQL compare-and-swap. Shared `recommendedChatStoragePath` returns
+`chats/<conversationId>` or `projects/<projectId>/chats/<conversationId>`,
+including task conversations. Attachments use `attachments/`, durable generated
+outputs use `artifacts/` and temporary files use `.generated/`. Virtual
+`conversation:<id>` paths start at the category. Filename reservations are
+persisted before consuming streams. Duplicate names receive a numeric suffix.
+Renaming only changes the display label.
 
-Renaming journals the old prefix, moves only that folder and keeps historical
-addresses resolving through the conversation ID. Deletion tombstones the mapping
+Migration first processes journaled folders in place, retaining space IDs,
+shares, labels and ACLs. Journal state may point either to the former `chat-<id>`
+prefix or to an older folder derived from the conversation title; both layouts
+move to the immutable-ID root. The old prefix and filename mapping are saved
+before moving entries. Existing category prefixes are preserved. Unlabeled legacy
+files default to attachments. Old physical and virtual addresses remain aliases.
+Deletion tombstones the mapping
 and deletes only that folder (plus any retained legacy spaces of that conversation).
 Storage still checks ACLs and quotas. Legacy orphan-space cleanup excludes
 `tool:*` spaces; its admin endpoint and draft-upload cleanup remain unchanged.
@@ -914,13 +916,25 @@ widget snapshot. The KB MCP server registers operator tools only when
 `operatorContext` verifies an active admin who owns the project. Its guard
 binds one-time confirmations to the user, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
-to `operator_journal`. See [operator tools](features/kb-usage.md#режим-оператор).
+to `operator_journal`.
 
-When `operator/operatorMcp.ts` records the latest user message ID at issue time,
-redeeming a valid code while that ID is unchanged returns `awaiting_user: true`
-and preserves the code. The guard checks message identity. The assistant must
-still verify explicit consent. For a GitHub comparison returning 404,
-`repo_changes` includes `github_404` and a diagnostic hint for the pinned base.
+Core shares one in-memory `OperatorConfirmations` instance across MCP turns.
+The guard records the latest user message ID at issuance. Submitting the code
+while that message is still the latest returns `awaiting_user` without consuming it.
+For `package_release`, retrying without a code under the same binding returns the
+pending request with its original message ID and ten-minute deadline intact.
+Recovery never starts the job. The operator must check for explicit approval
+before submitting the code because the guard compares message IDs only.
+
+On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
+and a hint to check the pinned commit and the `dev` branch.
+See [operator tools](features/kb-usage.md#режим-оператор).
+
+Before calling the confirmation guard, `release_train_start` removes duplicate
+application IDs in first-seen order. Use `["core"]` for Core alone. Application
+releases already include Core, so mixing `core` with other IDs returns
+`invalid_applications` before the guard issues or redeems a code. The confirmation
+summary, arguments bound to the code and launcher all use the same ordered list.
 
 `POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
 mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The
@@ -1073,6 +1087,12 @@ Observer-модули как код живут и на сервере, и в и�
 Сервер не запускает Whisper и не имеет доступа к STT-моделям. `RemoteSttClient` проксирует PCM и lifecycle в защищённый WS `stt-runner /v1/transcribe`. Недоступность runner меняет только `capabilities.stt`, не TTS или текстовый чат.
 
 Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Core marks TTS unavailable when its URL/token is missing or its periodic health probe fails; STT and text chat remain independent. Both speech clients bound transport attempts to three seconds and expose retryable `runner_unavailable` errors. See [speech availability](stt-tts.md#доступность-функций) for recovery and diagnostics.
+
+Each `GET /api/system/capabilities` awaits both runner health checks before
+evaluating the configured Whisper model. A healthy STT runner without that
+model reports `model_unavailable` with `retryable: false`. TTS keeps its own
+health result. The recovery test in `apps/server/src/server.test.ts` exercises
+these transitions without waiting for the ten-second polling interval.
 
 ## Конфигурация
 

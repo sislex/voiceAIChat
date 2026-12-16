@@ -180,7 +180,7 @@ export interface TurnManagerDeps {
    * ошибки чтения глотаются в реализации: ход не должен падать из-за галереи.
    */
   captureStudioImages?: (userId: string, conversationId: string, finalText: string) => Promise<void>
-  /** Привязка чата к хранилищу машины по умолчанию (ChatAI), если её ещё нет. */
+  /** Привязка чата к хранилищу машины по умолчанию (Sislexa), если её ещё нет. */
   ensureChatStorage?: (userId: string, conversationId: string, machineId: string) => Promise<ChatStorageBinding | null>
   /** Системный preflight общей main-копии проекта перед запуском модели. */
   ensureProjectMainCurrent?: (args: { userId: string; projectId: string; conversationId: string; agentId: string; path: string; branch: string; gitUrl?: string | null }) => Promise<{ baseSha: string; autoHealed?: string }>
@@ -306,7 +306,7 @@ export interface StartTurnRequest {
   messageId?: string
   /** Internal queue dispatch marker; never accepted from the public WS request. */
   fromQueue?: boolean
-  /** Internal explicit queue selection acknowledging this exact model question. */
+  /** Assistant message ID from a submitted form or explicit queue selection. */
   answerQuestionId?: string
   segments: SttSegmentWire[]
   attachments?: string[]
@@ -625,10 +625,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       broadcast({ t: 'claude.error', conversationId, message: ACCOUNTING_PENDING_MESSAGE }, userId)
       return
     }
-    // Ordinary submissions always wait behind the question, even with an empty queue.
-    // Only explicit selection of a queued message may acknowledge it.
+    // A matching form answer can release the question, but cannot skip earlier items.
+    const pending = !req.fromQueue && await deps.db.chat.pendingUserInput(userId, conversationId)
     const hasWaitingQueue = !req.fromQueue
-      && (!!await deps.db.chat.pendingUserInput(userId, conversationId)
+      && ((pending && (!req.messageId || req.answerQuestionId !== pending.id))
         || (await deps.db.chat.listQueuedTurns(userId, conversationId)).length > 0)
     if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)
         || (!req.fromQueue && queueStarting.has(conversationId)) || hasWaitingQueue) {
@@ -652,7 +652,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     starting.add(conversationId)
     try {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
-      if (question && (!req.fromQueue || req.answerQuestionId !== question.id || !req.messageId ||
+      if (question && (req.answerQuestionId !== question.id || !req.messageId ||
           !await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId))) {
         if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
         await emitQueue(userId, conversationId)
@@ -1643,7 +1643,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const prepared = (async (): Promise<string> => {
             if (chatFilesEnabled || !hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
             const a = deps.agents
-            // Чат без привязки к хранилищу: перед первой записью файла привязываем его к ChatAI машины по умолчанию.
+            // Чат без привязки к хранилищу: перед первой записью файла привязываем его к Sislexa машины по умолчанию.
             const binding = await deps.db.machines.getChatStorageBinding(userId, conversationId)
               ?? (target && deps.ensureChatStorage ? await deps.ensureChatStorage(userId, conversationId, target) : null)
             const destinationAgentId = binding?.machineId ?? target

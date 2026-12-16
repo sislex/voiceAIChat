@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: 101d84f24
+
 id: project-knowledge-base
 title: База знаний проекта
 kind: feature
@@ -78,7 +79,9 @@ reconciliation separately before its stale-source fixture and checks the
 
 ## Portable stand exclusion and per-turn tools
 
-Core's KB MCP also exposes project release actions through
+In `kbMcp.ts`, a resolved operator context with injected operator dependencies
+registers the operator tools and supplies the confirmation guard to the release
+tools. Core's KB MCP exposes those project release actions through
 `apps/server/src/kb/releaseMcp.ts` when the Kanban bridge is available.
 `release_create` requests a version branch from main, `release_status` checks
 the project’s release, and `release_deploy` requires a ready release with a SHA.

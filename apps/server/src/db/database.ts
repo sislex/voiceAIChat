@@ -358,7 +358,7 @@ export class VoiceChatDb {
       WHERE status IN ('pending', 'preparing', 'pulling', 'building', 'starting', 'switching', 'health_check', 'removing')`)
     await this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_environment_compose_project ON environments(compose_project) WHERE compose_project IS NOT NULL')
 
-    // CHAT-193: legacy `user` becomes developer; only the two known ChatAI
+    // CHAT-193: legacy `user` becomes developer; only the two known Sislexa
     // accounts are elevated. Future accounts are never promoted implicitly.
     await this.sql.run(`UPDATE users SET role = 'developer' WHERE role = 'user'`)
     await this.sql.run(`UPDATE users SET role = 'admin' WHERE name IN ('admin', 'admin1')`)

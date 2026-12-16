@@ -1,6 +1,7 @@
 ---
-updated: 2026-12-16
-checked: b5e6a14ff
+updated: 2026-12-17
+checked: c4fd051e9
+
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -45,6 +46,8 @@ a suite into or out of the group, edit `extra-tests.json` (and the `test:tooling
 suite); `scripts/extra-tests.test.mjs` checks that listed files exist and are in no gate chain.
 
 ## Server test critical path (2026-12-09)
+
+In `apps/server/src/session.test.ts`, sequential cases with compatible options reuse a listening server within their suite. Permission checks use separate conversations and await the developer account and any conversation override before dispatch. The client waits for `claude.active` and matches `claude.done` by conversation ID. Password reset cases retain fresh servers to isolate request limits.
 
 After the provider proxy regressions, the ordinary `@voicechat/server` Vitest run
 reports 2748 cases (2693 passed and 55 skipped in the SISL-918 gate):
@@ -327,6 +330,13 @@ four attempts for transient network failures, waiting 20, 40 and 60 seconds.
 Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
 release train's error classification.
 
+The same suite uses temporary Git repositories to resume a train after pinning
+and before the Core gate. When only `docs/kb/README.md` conflicts, the regenerated
+index must include both the pinned topic and the concurrent dev topic. A conflict
+in `docker-compose.yml` alone or alongside the index, or a failed index generator,
+must abort the rebase and leave the recorded pin and remote dev unchanged.
+All four cases verify that resuming does not repeat owner publication.
+
 `scripts/prod/test_local_image_pins.py` and `test_release_manager_profiles.py`
 cover the release-specific Storage image override. The check verifies the local
 image ID and requires the resolved Compose service to use the pinned image with
@@ -339,6 +349,14 @@ The test fixes the clock and covers the exact 48-hour boundary, recent failures,
 running/locked trains and malformed/missing journals. Concrete-adapter tests
 inspect clone contents before the final step returns because completion deletes
 the workspace. See [release train execution](deploy.md#release-train-execution-c01).
+
+The `Core frontend pin with --apps make` case builds a local npm archive and runs
+`applyComposition` against the Core fixture. It checks that composition precedes
+`vendor:publish` and both precede the Core gate and release branch creation.
+The fixture records the publish command without uploading anything. Assertions
+compare the archive bytes, dependency URLs, lockfile integrity and artifact metadata
+with the Make release and its commit. The `--apps identity` case verifies that
+both steps are skipped and the existing Make pins stay unchanged.
 
 The same suite covers temporary Docker configuration with explicit `DOCKER_CONFIG`
 and the `HOME/.docker` fallback. Its 18 fixture cases cover available plugins and
@@ -1578,6 +1596,14 @@ web-статики с очисткой после закрытия прилож�
 открывал домашнюю БД пользователя: гейт зависел от её схемы `model_prices` и мог
 записывать в пользовательские данные. Интеграции нового Playwright Reader используют
 свою временную директорию и БД `:memory:`.
+
+The speech recovery suite in `apps/server/src/server.test.ts` creates an in-memory
+database, reads the admin's Whisper model once and waits for Fastify readiness
+in `beforeAll`. This keeps startup time out of the recovery test. Three authenticated
+requests to the same server cover an outage, recovery and a missing STT model.
+The last response must still report TTS as available. `afterAll` closes the server
+and database. On m2, nine runs executed in three parallel groups passed under the
+five-second limit; the timed recovery scenario itself took 24–73 ms.
 
 Playwright Reader's panel observes dialog metadata independently of MCP commands.
 In `sislex/playwrightreader:system-tests/playwrightReader.e2e.test.ts`, wait until the model-answered prompt leaves

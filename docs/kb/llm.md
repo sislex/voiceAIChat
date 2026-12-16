@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: 101d84f24
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -416,8 +416,10 @@ granting shell access or enabling Image Studio in a minimal deployment.
 The model sees conversation-scoped paths. Assistant messages persist Storage
 references and metadata, including generated origin, without file bytes.
 New uploads and generated files use the virtual space `conversation:<encoded ID>`
-and a relative path. The backing folder is allocated once per owner and conversation.
-Manual and AI titles change the display label only. Existing folders stay in place.
+and a category-relative address such as `attachments/photo.png` or
+`artifacts/report.txt`. The output name is the basename. Keep the full relative
+path for tool reads. Manual and AI titles change the display label only.
+Migration moves old title and `chat-<id>` folders to the machine-relative layout.
 Core resolves historic addresses through the owner's layout journal. During layout
 migration it repairs messages and chat_uploads together, including queued messages,
 and refreshes the upload cache. Report mode skips writes. Unresolved references
@@ -1069,9 +1071,10 @@ published AI message, including legacy forms. Ordinary submissions queue even
 when no backlog exists; saving or submitting text does not acknowledge the question.
 Automatic dispatch, approval dialogs and reconnect preserve the barrier.
 Explicit Send now selects one existing queue item, publishes it after the question
-and passes an internal `answerQuestionId` into admission. Only a matching question
-can be acknowledged by `answerPendingUserInput`; public WS requests cannot set
-this marker. The selected message may answer the question or change topic.
+and passes the question ID into admission. A form submission can also send
+`answerQuestionId` on `claude.send` with the persisted answer's `messageId`.
+Only a matching pending assistant message and an empty queue allow direct
+admission. `answerPendingUserInput` rechecks the question and saved answer. The selected message may answer the question or change topic.
 Access/accounting checks still run. A stale selection does not release the gate.
 Remaining items keep their relative order; manual mode asks for approval again
 after completion. A repeated question pauses FIFO again. Questions-form submission

@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: 101d84f24
+
 title: "Make: браузер ассистента"
 aliases:
   - headed-windows-on-the-users-machine
@@ -65,9 +66,11 @@ tools. This does not change the stored browser binding or its HTTP management co
 
 ## Scoped Make execution
 
-In a staged Make flow, `turns.ts` clears the previous Claude session and
-starts without a resume ID. UI and parallel test flows bypass automatic Make
-planning. Lean runs omit optional context through `leanOmissions`.
+Temporary Make stages in `turns.ts` clear the previous CLI/Claude session and
+start without a resume ID. UI and parallel test flows bypass automatic Make
+planning. Core supplies the UI testing instruction to `makeFlowClient` unless
+the corresponding context item is disabled. Lean runs omit optional context
+through `leanOmissions`.
 
 Make file tools use a separate Storage authority from browser/preview execution.
 For sessionless owner MCP calls, paired SM-47 Make/Core versions preserve the

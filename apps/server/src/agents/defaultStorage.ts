@@ -1,11 +1,8 @@
-// Каталог Sislexa по умолчанию на машине. При подключении агента (первая телеметрия с homePath) у владельца
-// без хранилищ на этой машине создаётся MachineStorage `<home>/.sislexa/storage`; чат без привязки перед первой записью
-// файла получает привязку к первому хранилищу машины (рекомендуемый относительный путь). Так любые файлы —
-// картинки, вложения, артефакты — ложатся внутрь Sislexa, а не в корень проводника машины.
+// Каталог Sislexa по умолчанию на машине. При первой телеметрии Core создаёт
+// MachineStorage `<home>/.sislexa/storage`; файлы бесед используют переносимые пути по immutable id.
 import { randomUUID } from 'node:crypto'
-import { MACHINE_STORAGE_FORMAT_VERSION, recommendedMachineStoragePath, isMachineStoragePathAllowed, managedChatArtifactsPath, managedChatAttachmentsPath, managedChatTemporaryPath, normalizeMachineStoragePath, recommendedChatStoragePath, validateStorageRelativePath, type ChatStorageBinding, type MachineStorage } from '@voicechat/shared'
+import { MACHINE_STORAGE_FORMAT_VERSION, isMachineStoragePathAllowed, managedChatArtifactsPath, managedChatAttachmentsPath, managedChatTemporaryPath, normalizeMachineStoragePath, recommendedMachineStoragePath, recommendedChatStoragePath, validateStorageRelativePath, type ChatStorageBinding, type MachineStorage } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
-
 
 export interface DefaultStorageDeps {
   db: {

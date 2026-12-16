@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
-checked: 8d0e1302
+checked: 101d84f24
+
 title: Контракт клиент↔сервер (REST, WS, мосты)
 areas:
   - apps/server/src/playwrightReaderBridge
@@ -289,8 +290,12 @@ space ID and path. The model receives a conversation-scoped path for subsequent
 reads. Storage entries can carry `labels`. A user file PUT to a `conversation:` space passes `attached` through ChatLayout. Agent output keeps `generated`. Core sends `attached` or `generated`
 in the remote file PUT query parameter `labels` when writing via ChatLayout.
 
-Conversation attachments now return `UploadInfo.storage` pointing to the tool
-space and `<conversation folder>/<filename>`, without a date directory.
+New chat uploads return `UploadInfo.storage` with the virtual space ID
+`conversation:<encoded conversationId>` and path `attachments/<filename>`.
+Generated outputs use `artifacts/<filename>`. The conversation panel returns
+physical entries under `chats/<conversationId>/` or
+`projects/<projectId>/chats/<conversationId>/`. Use the returned prefix for
+navigation. Changing the title does not change either address.
 Tool spaces retain kind `chat` with stable refs `tool:chat`, `tool:make`,
 `tool:console` or another writing application's ID. The list exposes these
 spaces with localized titles. Nonempty conversation views appear under the owner’s chat or Make space in `folders` with `parentSpaceId`, physical `folder` and a stable `conversation:` ID. They are excluded from top-level totals. POST `/api/storage/spaces/:id/folder` accepts `{action: "rename" | "move" | "delete", path, value, count}` for owned folders. An empty path denotes a linked conversation. The value is a display name or an owned destination ID. Success returns 204. Linked folders retain their virtual ID and follow their new parent in subsequent writes. Transfers verify size and SHA-256 before switching the mapping and deleting sources. Deletion moves entries to the physical root trash. For Storage-backed conversations,
@@ -1210,6 +1215,8 @@ Bearer-гейтом: `POST /api/browser/:id/start` (идемпотентно п�
 `data-auth.md`.
 
 ## WebSocket `/ws`
+
+A question form submits `claude.send` with two IDs. `messageId` identifies the saved user answer and `answerQuestionId` identifies the assistant message that asked the question. A matching answer can start directly with an empty queue. Ordinary messages and replies to a different pending question wait behind it. The server alone sets `fromQueue`.
 
 Один сокет на клиента. **JSON-кадры** — сообщения `{t, ...}`; **бинарные кадры** —
 только аудио с микрофона (Int16 PCM). Синтезированный WAV сервер шлёт как

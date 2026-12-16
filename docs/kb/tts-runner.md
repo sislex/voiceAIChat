@@ -1,7 +1,8 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
 updated: 2026-12-16
-checked: 8d0e1302
+checked: 101d84f24
+
 areas:
   - apps/server/src/tts
   - apps/server/src/tts/client/types.ts

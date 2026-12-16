@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: b82691543
+checked: 101d84f24
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -45,7 +45,13 @@ This adds no credential, internal artifact URL, database column or authorization
 grant. Existing enabled/location/openUrl fields, ticket redemption and shared-service
 RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
 
+## Operator journal
+
+The settings repository owns `operator_journal`. `listOperatorJournal` filters by project, orders entries newest first and defaults to 20 results. It bounds the requested limit to 1–200.
+
 ## Queue control persistence
+
+For a directly submitted form, the assistant message ID travels as `answerQuestionId`. The user message ID becomes `userInput.answeredBy` only after admission. Saving or queuing the reply does not update that field.
 
 `conversation_queue_preferences` stores auto_send (default 1) and waiting
 (default 0), keyed by conversation with cascading deletion. Chat owns this
@@ -485,7 +491,11 @@ string is distinct; kind and owner remain separate scopes. Personal spaces are
 always new. Existing titles, IDs, timestamps, entries and shares are preserved.
 Chat uploads call this method with `ref=tool:<applicationId>`. Core stores
 the conversation ID to folder mapping, historical aliases and pending copies
-in `settings` under `storage-layout-v1:<userId>`. Updates compare the previous
+in `settings` under `storage-layout-v1:<userId>`. Before an in-space migration,
+Core records the previous prefix and the mapping from new names to old names.
+A restart can resume moves without changing the space or its shares. Private
+legacy spaces are retained if copying would grant access to destination readers.
+Updates compare the previous
 value in a transaction. Account settings deletion removes the journal.
 See [migration and shared spaces](server-internals.md#core-file-storage).
 

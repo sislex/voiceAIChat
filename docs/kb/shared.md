@@ -1,6 +1,7 @@
 ---
 updated: 2026-12-16
-checked: b82691543
+checked: 101d84f24
+
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -17,6 +18,8 @@ Shared performs no filesystem lookup; the server supplies pinned owner metadata.
 See [manifest sources](deploy.md#application-manifest-release-metadata).
 
 ## Queue control contracts
+
+Both the `claude:send` IPC payload and the `claude.send` WebSocket frame accept an optional `answerQuestionId` for the assistant message that owns the form. Keep this ID separate from the user reply's `messageId`.
 
 `protocol.ts` defines `QueueControlRequest` with read/auto/wait/approve actions
 and `QueueControlState` with autoSend, waiting and optional approvalId.
@@ -143,6 +146,13 @@ chat in project `p` uses `projects/p/chats/c` for conversation ID `c`.
 `managedChatWorkspacePaths` adds `workspace` under the project chat path.
 
 ## fileStorage contract
+
+`recommendedMachineStoragePath` uses the platform separator to append
+`.sislexa/storage` to the machine home directory. `recommendedChatStoragePath`
+returns `chats/<conversationId>` for standalone chats and
+`projects/<projectId>/chats/<conversationId>` for project and task chats.
+IDs must be single safe path segments. The managed subdirectories are
+`attachments`, `artifacts` and `.generated`. Relative paths use forward slashes.
 
 The IPC result of `conversations:getStorage` is
 `ChatStorageView | ConversationFileStorageView | null`. The Storage variant in
