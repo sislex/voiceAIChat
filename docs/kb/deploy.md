@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 0873a3491
+checked: dd00a9bb3
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -912,7 +912,13 @@ token formats redacted. Successful resume clears the saved error.
 
 Immediately before every Core gate, including a resumed gate after the pin step was
 already journaled, the runner fetches current `origin/dev` and rebases the train's
-single pin commit onto it. A package manifest or lockfile change in the refreshed
+single pin commit onto it. If the only conflict is the generated `docs/kb/README.md`,
+`refreshCore` checks out the dev index, runs `npm run kb:index` on the merged tree,
+stages only that file and continues the rebase without opening an editor. Any other
+conflict or a failed regeneration aborts the rebase before the gate. Resume uses
+the recorded pin and skips completed owner publications.
+
+A package manifest or lockfile change in the refreshed
 dev history is reported as requiring dependency reinstallation; the gate's `npm ci`
 then installs that exact tree. The refresh also removes untracked `vendor/*.tgz`
 archives only when the shared reachability analysis finds no manifest, inventory or
@@ -929,8 +935,9 @@ are bounded by the remaining verification time.
 
 If the Core pin push is rejected because `dev` advanced, the runner fetches and
 rebases the pin commit onto `origin/dev`, reruns the Core gate, and pushes without
-force. Only conflicts confined to generated `docs/kb/README.md` are resolved
-automatically by `kb:index`; other conflicts abort the rebase and stop the train.
+force. This push retry also supports conflicts confined to the frontmatter of
+top-level KB topics. It keeps dev metadata and the merged body, touches the
+affected topics and rebuilds the index. Other conflicts abort the rebase.
 The journal records the rebased pin and invalidates the earlier Core gate so a
 failed gate must pass on resume before the rebased commit can be pushed.
 

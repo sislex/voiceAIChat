@@ -814,6 +814,65 @@ test('publication failure removes Docker credentials and resumes concrete execut
   assert.equal(f.calls.filter(call => call.url?.endsWith('/deploy')).length, 0)
 })
 
+for (const scenario of ['index', 'source', 'mixed', 'generator failure']) {
+  test(`Core refresh before the resumed gate handles ${scenario} without republishing`, async t => {
+    const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true }, f.repository)
+    const core = join(f.directory, journal.id, 'core')
+    const index = 'docs/kb/README.md'
+    let generations = 0
+    const adapter = concreteAdapter({ ...f, run: (binary, args, cwd, options) => {
+      if (cwd === core && binary === 'npm' && args.join(' ') === 'run kb:index') {
+        generations++
+        if (generations > 1 && scenario === 'generator failure') throw Error('index generation failed')
+        const topics = ['deploy.md', 'concurrent.md'].map(name => join(cwd, 'docs/kb', name))
+        writeFileSync(join(cwd, index), topics.filter(file => existsSync(file)).map(file => readFileSync(file, 'utf8')).join(''))
+      }
+      return f.run(binary, args, cwd, options)
+    } })
+    await assert.rejects(executeJournal(journal, f.directory, async (...args) => {
+      if (args[0] === 'coreGate') throw Error('pause before gate')
+      return adapter(...args)
+    }), /pause before gate/)
+    const pin = journal.results.pin
+    const pinTopic = f.git(core, 'show', pin + ':docs/kb/deploy.md')
+    f.git(f.repository, 'checkout', 'dev')
+    writeFileSync(join(f.repository, 'docs/kb/concurrent.md'), 'new topic\n')
+    if (scenario !== 'source') writeFileSync(join(f.repository, index), 'dev index\n')
+    if (scenario === 'source' || scenario === 'mixed') writeFileSync(join(f.repository, 'docker-compose.yml'), 'concurrent image\n')
+    f.git(f.repository, 'add', '.')
+    f.git(f.repository, 'commit', '-m', 'advance dev before gate')
+    const dev = f.git(f.repository, 'rev-parse', 'HEAD')
+    f.git(f.repository, 'checkout', '--detach')
+
+    const resumed = read(join(f.directory, journal.id + '.json'))
+    const actions = []
+    const result = executeJournal(resumed, f.directory, async (...args) => {
+      actions.push(args[0])
+      return adapter(...args)
+    })
+    if (scenario === 'index') {
+      await result
+      assert.equal(f.git(f.repository, 'rev-parse', 'dev^'), dev)
+      assert.equal(f.git(f.repository, 'rev-parse', 'dev'), resumed.results.pin)
+      assert.equal(f.git(f.repository, 'show', 'dev:' + index), pinTopic + '\nnew topic')
+      assert.equal(generations, 2)
+      assert.equal(actions.filter(action => action === 'corePush').length, 1)
+    } else {
+      await assert.rejects(result, scenario === 'generator failure' ? /index generation failed/ : /coreGate/)
+      assert.equal(generations, scenario === 'generator failure' ? 2 : 1)
+      assert.equal(resumed.results.pin, pin)
+      assert.equal(f.git(f.repository, 'rev-parse', 'dev'), dev)
+      assert.equal(f.git(core, 'rev-parse', 'HEAD'), pin)
+      assert.equal(f.git(core, 'status', '--porcelain'), '')
+      assert.equal(existsSync(join(core, '.git/rebase-merge')), false)
+      assert.deepEqual(actions, ['coreGate'])
+    }
+    assert.equal(actions.includes('publish'), false)
+    assert.equal(actions.includes('pin'), false)
+    assert.equal(f.calls.filter(call => call.args?.includes('--source')).length, 1)
+  })
+}
+
 test('resume refreshes the Core pin onto current dev and removes unreferenced untracked vendor archives before the gate', async t => {
   const f = fixture(t), journal = createJournal(f.plan, { apps: [], deploy: false, fromDev: true }, f.repository)
   const logs = [], adapter = concreteAdapter({ ...f, log: message => logs.push(message) })
