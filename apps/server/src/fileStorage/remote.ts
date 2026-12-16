@@ -63,7 +63,11 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
     return entry
   }
   const openFile = async (u:string,s:string,path:string,range?:string) => {
-    const response = await call(u,query(STORAGE_REST.file(s),{path}),{headers:range?{range}:{}})
+    // fetch decodes compressed bodies but retains their wire Content-Length.
+    // Request original bytes so the downstream file stream has the advertised size.
+    const response = await call(u,query(STORAGE_REST.file(s),{path}),{
+      headers: {'accept-encoding':'identity', ...(range ? {range} : {})}
+    })
     return {stream: Readable.fromWeb(response.body! as never), contentLength:Number(response.headers.get('content-length') ?? 0), contentRange:response.headers.get('content-range') ?? undefined}
   }
   const writeFile = async (u:string,s:string,path:string,body:StorageBody,options:WriteStorageFileOptions={}) => {
