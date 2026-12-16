@@ -16,12 +16,12 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-16 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-16 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-16 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-17 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-16 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 8097c791d Pin release train 96b8b4ac-14ca-4067-868f-fcf1c59d809d |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-11-09 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-16 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-16 | ✓ |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-16 | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-17 | ✓ |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-16 | ✓ |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-16 | ✓ |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-16 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1801. Последние:
+Всего записей: 1805. Последние:
 
-- [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
+- [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
+- [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
 - [2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md](log/2026-12-16-alexeys-macbook-air-2-storage-path-locale-order.md) — storage-path-locale-order
 - [2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md](log/2026-12-16-alexeys-macbook-air-2-sk-188-storage-recovery.md) — sk-188-storage-recovery
@@ -76,7 +77,6 @@
 - [2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md](log/2026-12-16-alexeys-macbook-air-2-sisl-939-core-ui-attachment-viewer.md) — sisl-939-core-ui-attachment-viewer
 - [2026-12-16-alexeys-macbook-air-2-sisl-939-core-areas.md](log/2026-12-16-alexeys-macbook-air-2-sisl-939-core-areas.md) — sisl-939-core-areas
 - [2026-12-16-alexeys-macbook-air-2-sisl-937.md](log/2026-12-16-alexeys-macbook-air-2-sisl-937.md) — sisl-937
-- [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md) — sisl-931-operator-mode
 
 ## Исторические планы
 

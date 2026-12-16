@@ -256,6 +256,12 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
       }
     }
   }
+  const kbIndex = 'docs/kb/README.md'
+  const continueWithKbIndex = async (cwd, topics = []) => {
+    await run('npm', ['run', 'kb:index'], cwd)
+    await git(cwd, 'add', '--', kbIndex, ...topics)
+    await run('git', ['-c', 'core.editor=true', 'rebase', '--continue'], cwd)
+  }
   const refreshCore = async (cwd, journal) => {
     await git(cwd, 'fetch', 'origin')
     const previousPin = journal.results.pin
@@ -264,7 +270,17 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
     let rebased = false
     if (dev !== previousBase && dev !== previousPin) {
       try { await git(cwd, 'rebase', '--onto', 'origin/dev', previousBase, previousPin) }
-      catch (error) { await git(cwd, 'rebase', '--abort'); throw error }
+      catch (rebaseError) {
+        try {
+          const conflicts = await git(cwd, 'diff', '--name-only', '--diff-filter=U')
+          if (conflicts !== kbIndex) throw rebaseError
+          await git(cwd, 'checkout', '--ours', '--', kbIndex)
+          await continueWithKbIndex(cwd)
+        } catch (resolutionError) {
+          await git(cwd, 'rebase', '--abort')
+          throw resolutionError
+        }
+      }
       journal.results.pin = (await git(cwd, 'rev-parse', 'HEAD'))
       delete journal.results.coreGate
       rebased = true
@@ -576,13 +592,12 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
         try { await git(cwd, 'rebase', '--onto', 'origin/dev', `${journal.results.pin}^`) }
         catch (rebaseError) {
           const conflicts = (await git(cwd, 'diff', '--name-only', '--diff-filter=U')).split('\n').filter(Boolean)
-          const index = 'docs/kb/README.md'
-          const topics = conflicts.filter(file => file !== index)
+          const topics = conflicts.filter(file => file !== kbIndex)
           if (!conflicts.length || topics.some(file => !/^docs\/kb\/[^/]+\.md$/.test(file))) {
             await git(cwd, 'rebase', '--abort'); throw rebaseError
           }
           try {
-            if (conflicts.includes(index)) await git(cwd, 'checkout', '--ours', '--', index)
+            if (conflicts.includes(kbIndex)) await git(cwd, 'checkout', '--ours', '--', kbIndex)
             for (const topic of topics) {
               const source = readFileSync(join(cwd, topic), 'utf8')
               const frontmatterEnd = source.indexOf('\n---', 4)
@@ -598,9 +613,7 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
               writeFileSync(join(cwd, topic), resolved)
               await run(process.execPath, ['scripts/kb.mjs', 'touch', topic], cwd)
             }
-            await run('npm', ['run', 'kb:index'], cwd)
-            await git(cwd, 'add', '--', ...new Set([index, ...conflicts]))
-            await run('git', ['-c', 'core.editor=true', 'rebase', '--continue'], cwd)
+            await continueWithKbIndex(cwd, topics)
           } catch (resolutionError) { await git(cwd, 'rebase', '--abort'); throw resolutionError }
         }
         journal.results.pin = (await git(cwd, 'rev-parse', 'HEAD'))

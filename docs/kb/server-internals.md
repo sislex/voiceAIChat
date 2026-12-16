@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 4bb7437c8
+checked: d9f738ff5
 
 areas:
   - apps/server/src
@@ -918,6 +918,12 @@ widget snapshot. The KB MCP server registers operator tools only when
 binds one-time confirmations to the user, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`. See [operator tools](features/kb-usage.md#режим-оператор).
+
+Before calling the confirmation guard, `release_train_start` removes duplicate
+application IDs in first-seen order. Use `["core"]` for Core alone. Application
+releases already include Core, so mixing `core` with other IDs returns
+`invalid_applications` before the guard issues or redeems a code. The confirmation
+summary, arguments bound to the code and launcher all use the same ordered list.
 
 When `operator/operatorMcp.ts` records the latest user message ID at issue time,
 redeeming a valid code while that ID is unchanged returns `awaiting_user: true`
