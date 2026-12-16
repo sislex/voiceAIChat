@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 545398842
+updated: 2026-12-17
+checked: e5a40996c
 
 title: Разработка, тестирование, диагностика и эксплуатация
 
@@ -323,6 +323,13 @@ sleep commands. Both the deploy helper and the release train Git adapter allow
 four attempts for transient network failures, waiting 20, 40 and 60 seconds.
 Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
 release train's error classification.
+
+The same suite uses temporary Git repositories to resume a train after pinning
+and before the Core gate. When only `docs/kb/README.md` conflicts, the regenerated
+index must include both the pinned topic and the concurrent dev topic. A conflict
+in `docker-compose.yml` alone or alongside the index, or a failed index generator,
+must abort the rebase and leave the recorded pin and remote dev unchanged.
+All four cases verify that resuming does not repeat owner publication.
 
 `scripts/prod/test_local_image_pins.py` and `test_release_manager_profiles.py`
 cover the release-specific Storage image override. The check verifies the local
