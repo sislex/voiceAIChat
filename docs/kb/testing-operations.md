@@ -1,8 +1,10 @@
 ---
 updated: 2026-12-16
-checked: 63174af08
+checked: 6aa019657
 title: Разработка, тестирование, диагностика и эксплуатация
-
+aliases:
+  - core:testing-operations.md#development-gate-npm-run-gatefast
+  - release-regression-base
 areas:
   - scripts
   - .npmrc
@@ -25,6 +27,13 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+
+## Development gate: `npm run gate:fast`
+
+The root command runs `scripts/application-gate.mjs --worktree`: it selects checks
+from the working-tree diff, while shared contracts and unknown paths broaden the
+selection. Use `gate:all` for the full gate; the exact script mapping is in
+`package.json` and selection behavior is covered by `scripts/application-gate.test.mjs`.
 
 ## Extra test group (2026-12-09)
 
@@ -337,8 +346,8 @@ volumes and networking disabled.
 
 `scripts/deploy-git-retry.test.mjs` exercises the deploy helper with fake Git and
 sleep commands. Both the deploy helper and the release train Git adapter allow
-four attempts for transient network failures, waiting 20, 40 and 60 seconds.
-Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
+four attempts for transient network failures, waiting 20 seconds before each
+of the three retries. Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
 release train's error classification.
 
 The same suite uses temporary Git repositories to resume a train after pinning

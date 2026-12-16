@@ -1,8 +1,10 @@
 ---
 updated: 2026-12-16
-checked: 101d84f24
+checked: 6aa019657
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
+aliases:
+  - release-disk-preflight
 areas:
   - apps/server/src/playwrightReaderBridge
   - packages/shared/src/androidRelease.ts

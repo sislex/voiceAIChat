@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 101d84f24
+checked: 6aa019657
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -54,6 +54,7 @@ tags:
   - mcp
   - agents
 aliases:
+  - core:features/kb-usage.md#режим-оператор-2
   - использование БЗ
   - телеметрия базы знаний
   - kb usage

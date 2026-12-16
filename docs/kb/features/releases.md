@@ -1,7 +1,9 @@
 ---
 updated: 2026-12-16
-checked: c44e27e0e
+checked: 6aa019657
 title: Версионные release-ветки и публикация в production
+aliases:
+  - auto-releases
 areas:
   - packages/shared/src/applicationCatalog.ts
   - packages/shared/src/applicationRelease.ts
@@ -121,9 +123,11 @@ Release Center run in the database.
 The Release Center wrapper sets `VC_WAIT_DEPLOY_PREPARATION=1`. The launcher
 keeps Compose detached and watches the private operation record until phase
 `deploying` or a confirmed earlier failure. A failed pull or wrapper build
-returns exit 78 and the final line `VC_DEPLOY_FAILED_BEFORE_SWITCH`. Kanban
-then fails the attempt without polling health and can allow same-version
-preparation after checking publication history. A timeout is inconclusive.
+returns exit 78 and the final line `VC_DEPLOY_FAILED_BEFORE_SWITCH`. Kanban сохраняет событие `deploy.failed_before_switch`, сразу переводит попытку
+в `failed` без опроса health и разрешает новую подготовку той же версии только
+после проверки истории публикаций и SHA release-ветки. Если деплой дошёл до
+health-check, такого подтверждения нет и повтор версии остаётся запрещённым.
+Таймаут ожидания подготовки также считается неопределённым, а не ранним отказом.
 
 During a release-manager deployment, `local_image_pins.py` checks the optional
 `deploy/storage-release.json` plan against the release version, local image ID
