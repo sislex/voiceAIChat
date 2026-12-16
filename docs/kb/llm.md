@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: 7703e343b
+updated: 2026-12-16
+checked: 8cbac0ef1
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -416,8 +416,10 @@ granting shell access or enabling Image Studio in a minimal deployment.
 The model sees conversation-scoped paths. Assistant messages persist Storage
 references and metadata, including generated origin, without file bytes.
 New uploads and generated files use the virtual space `conversation:<encoded ID>`
-and a relative path. The backing folder is allocated once per owner and conversation.
-Manual and AI titles change the display label only. Existing folders stay in place.
+and a category-relative address such as `attachments/photo.png` or
+`artifacts/report.txt`. The output name is the basename. Keep the full relative
+path for tool reads. Manual and AI titles change the display label only.
+Migration moves old title and `chat-<id>` folders to the machine-relative layout.
 Core resolves historic addresses through the owner's layout journal. During layout
 migration it repairs messages and chat_uploads together, including queued messages,
 and refreshes the upload cache. Report mode skips writes. Unresolved references

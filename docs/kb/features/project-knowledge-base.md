@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-03
-checked: 5a2d5a143
+updated: 2026-12-16
+checked: 8cbac0ef1
 id: project-knowledge-base
 title: База знаний проекта
 kind: feature

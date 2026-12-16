@@ -1,7 +1,7 @@
 ---
 title: Проекты и канбан-доска
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: 8cbac0ef1
 
 areas:
   - apps/server/src/github
@@ -75,6 +75,12 @@ and Kanban MCP. Available transit with text-only disabled preserves the consumer
 own workspace policy.
 Project bindings and board APIs remain stored and available independently.
 See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
+
+## Project conversation files
+
+Project and task conversations share the `projects/<projectId>/chats/<conversationId>`
+layout for new default machine bindings and Storage files. Task workspaces
+keep their own directory structure. See [shared paths](shared.md#filestorage-contract).
 
 ## Kanban implementation ownership
 

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: e09a42ea3
+updated: 2026-12-16
+checked: 8cbac0ef1
 title: Общий пакет: типы, контракты и чистая логика
 areas:
   - packages/shared/src
@@ -118,6 +118,13 @@ with `{ name, storageQuotaBytes }` and an `AdminUserInfo` result.
 See [the admin API](protocol.md#admin-storage-quota-contract).
 
 ## fileStorage contract
+
+`recommendedMachineStoragePath` uses the platform separator to append
+`.sislexa/storage` to the machine home directory. `recommendedChatStoragePath`
+returns `chats/<conversationId>` for standalone chats and
+`projects/<projectId>/chats/<conversationId>` for project and task chats.
+IDs must be single safe path segments. The managed subdirectories are
+`attachments`, `artifacts` and `.generated`. Relative paths use forward slashes.
 
 The IPC result of `conversations:getStorage` is
 `ChatStorageView | ConversationFileStorageView | null`. The Storage variant in

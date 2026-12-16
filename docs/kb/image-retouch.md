@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: 8cbac0ef1
 title: Локальная AI-ретушь изображений
 areas:
   - packages/shared/src/types.ts
@@ -34,8 +34,8 @@ Module details: `image-studio:README.md`
 для того же пользователя и разговора. Проверка сравнивает `path`, `agentId`
 и оба поля storage-ссылки: `spaceId` и `path`.
 Редактор загружает новые референсы через `uploads:add` с `conversationId`.
-For Storage uploads, the reference lives in the conversation folder of the
-tool's `chat` space. Retouch reads `file.storage` through
+For Storage uploads, the reference uses `attachments/<filename>` in the
+virtual conversation space. Retouch reads `file.storage` through
 `fileStorage.readFile(userId, spaceId, path)` with access checks. Core resolves
 historical addresses after migration and folder renames.
 В режиме `machine` без явного `agentId` сервер разрешает машину разговора и

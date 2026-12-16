@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-14
-checked: e09a42ea3
+updated: 2026-12-16
+checked: 8cbac0ef1
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
   - packages/shared/src/github.ts
