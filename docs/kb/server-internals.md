@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 545398842
+updated: 2026-12-17
+checked: 4bb7437c8
 
 areas:
   - apps/server/src
@@ -1076,6 +1076,12 @@ Observer-модули как код живут и на сервере, и в и�
 Сервер не запускает Whisper и не имеет доступа к STT-моделям. `RemoteSttClient` проксирует PCM и lifecycle в защищённый WS `stt-runner /v1/transcribe`. Недоступность runner меняет только `capabilities.stt`, не TTS или текстовый чат.
 
 Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Core marks TTS unavailable when its URL/token is missing or its periodic health probe fails; STT and text chat remain independent. Both speech clients bound transport attempts to three seconds and expose retryable `runner_unavailable` errors. See [speech availability](stt-tts.md#доступность-функций) for recovery and diagnostics.
+
+Each `GET /api/system/capabilities` awaits both runner health checks before
+evaluating the configured Whisper model. A healthy STT runner without that
+model reports `model_unavailable` with `retryable: false`. TTS keeps its own
+health result. The recovery test in `apps/server/src/server.test.ts` exercises
+these transitions without waiting for the ten-second polling interval.
 
 ## Конфигурация
 
