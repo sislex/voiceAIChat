@@ -1,7 +1,7 @@
 ---
 title: Merge-ран задачи: безопасное слияние в main
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: a8c0605cc
 areas:
   - packages/shared/src/merge.ts
   - packages/shared/src/projects.ts
@@ -28,6 +28,27 @@ frames through `KanbanRunFeed`.
 The [ownership map](../projects.md#kanban-implementation-ownership) explains
 extracted paths in the retained detailed sections below. Manager and UI paths
 are owner migration references, not local Core implementations.
+
+## Служебные файлы хранилища зависимостей (SK-186)
+
+В voiceAIChat из дерева Git удалены восемь манифестов `.dependency-clone-<uuid>/manifest.json`
+и восемь резервных копий `.dependency-retired-<uuid>`. Рабочий `package-lock.json`
+не менялся. Для уже отслеживаемых файлов нужна отдельная очистка в каждом
+репозитории. Проверка дерева после слияния — `git ls-tree -r --name-only origin/dev | grep -E '(^|/)\.dependency-'`
+после обновления `origin/dev`. Совпадений быть не должно.
+
+Защита новых коммитов реализована в `sislex/sislexa-kanban` и описана в
+`docs/kb/ci-qa-merge.md` (SK-186). Перед `prepareDependencies` адаптер
+`apps/server/src/ci/remoteRuntime.ts` добавляет `.dependency-*` в локальный
+список исключений Git. Путь определяет `git rev-parse --git-path info/exclude`,
+в том числе для связанного worktree. Существующие правила сохраняются.
+
+Даже без локального правила `STAGE_WORK` из `apps/server/src/db/repos/support.ts`
+исключает при `git add` файлы и содержимое каталогов `.dependency-*` на любой
+глубине. Команду используют `TASK_COMMIT_COMMAND_SCRIPT` и оба пути в
+`apps/server/src/merge/runManager.ts` — завершение разрешения конфликта и
+автоисправление merge. В `apps/server/src/ci/executor.test.ts` проверяются
+чистый статус Git с правилом и коммит только `work.txt` после удаления правила.
 
 ## Автоисправление: маркеры проверяются только в правках модели
 
