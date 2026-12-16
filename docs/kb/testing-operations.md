@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: b4d43ea91
+checked: 0abcec301
 title: Разработка, тестирование, диагностика и эксплуатация
 
 areas:
@@ -355,6 +355,13 @@ journal's release branch result. Owner docs-only release reuse is proven by
 `release-train.mjs`: GitHub comparison must be ahead/identical, contain fewer than
 300 files, and include only `docs/kb/` paths (including previous rename paths).
 A saturated or unverified comparison requires a new release version.
+
+Run `node --test scripts/operator/release-train-launcher.test.mjs` to check
+`status` with fake logs in a temporary home directory. For a failed Core UI job,
+the launcher appends up to 20 lines from the `publish-vX.Y.Z-try2.log` referenced
+in the last 40 job lines. The tests verify that the second failure appears without
+the first attempt's details or npm, Bearer and GitHub credentials. If the second
+log is missing, the original job error remains intact. No release is started.
 
 For an offline check of `scripts/operator/release-train-launcher.sh`, run
 `zsh -fn scripts/operator/release-train-launcher.sh` and test only the start of
