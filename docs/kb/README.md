@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ⚠ 21 коммит(ов) в areas после проверенного SHA: 016ab98f3 chore(make): pin Make 1.8.43 frontend archive … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-13 | ⚠ 22 коммит(ов) в areas после проверенного SHA: c95efb409 fix(deploy): retry network git operations in prod deploy and release train … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 016ab98f3 chore(make): pin Make 1.8.43 frontend archive … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-12 | ⚠ 10 коммит(ов) в areas после проверенного SHA: c95efb409 fix(deploy): retry network git operations in prod deploy and release train … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-13 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 006c70c89 feat(operator): operator assistant mode with production tools, confirmations and journal … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-13 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-16 | ✓ |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-12 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-11-02 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-09 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-12 | ⚠ 14 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-16 | ✓ |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-12 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 006c70c89 feat(operator): operator assistant mode with production tools, confirmations and journal |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-14 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 5d01c1ad1 feat(operator): production operations through the host agent (stage 4) … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-16 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-14 | ⚠ 8 коммит(ов) в areas после проверенного SHA: d2e1071d7 feat(operator): project notes and component token status (stage 6) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 21 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-14 | ⚠ 25 коммит(ов) в areas после проверенного SHA: c44e27e0e SISL-936 Report confirmed pre-switch failures to Release Center and test Git retries … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-12 | ⚠ 13 коммит(ов) в areas после проверенного SHA: ee68d8230 Pin release train 0da11006-b81c-47ca-9504-6fc34a864e86 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-14 | ⚠ 12 коммит(ов) в areas после проверенного SHA: c3b03b8fc feat(operator): board coordination in operator conversations (stage 7) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1784. Последние:
+Всего записей: 1785. Последние:
 
 - [2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md](log/2026-12-16-alexeys-macbook-air-2-worktree-clone-glossary.md) — worktree-clone-glossary
 - [2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md](log/2026-12-16-alexeys-macbook-air-2-sisl-931-operator-mode.md) — sisl-931-operator-mode

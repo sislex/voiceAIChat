@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-12
-checked: 6e17f208d
+updated: 2026-12-16
+checked: c44e27e0e
 title: Версионные release-ветки и публикация в production
 areas:
   - packages/shared/src/applicationCatalog.ts
@@ -96,6 +96,13 @@ through runtime health and artifact metadata; it does not create a synthetic
 Release Center run in the database.
 
 ## Host-side owner image verification
+
+The Release Center wrapper sets `VC_WAIT_DEPLOY_PREPARATION=1`. The launcher
+keeps Compose detached and watches the private operation record until phase
+`deploying` or a confirmed earlier failure. A failed pull or wrapper build
+returns exit 78 and the final line `VC_DEPLOY_FAILED_BEFORE_SWITCH`. Kanban
+then fails the attempt without polling health and can allow same-version
+preparation after checking publication history. A timeout is inconclusive.
 
 The Core release wrapper `scripts/prod/release-manager-deploy.sh` preserves
 the selected target version and commit while sourcing production.env. It passes
