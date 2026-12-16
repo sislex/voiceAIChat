@@ -140,7 +140,7 @@ export interface MachineStorageInspection {
 
 export function recommendedMachineStoragePath(platform: string, homePath: string): string {
   const separator = platform === 'win32' ? '\\' : '/'
-  return homePath.replace(/[\\/]+$/, '') + separator + 'ChatAI'
+  return homePath.replace(/[\\/]+$/, '') + separator + '.sislexa' + separator + 'storage'
 }
 
 /**
@@ -251,12 +251,14 @@ export function validateStorageRelativePath(path: string): string {
 }
 
 export function recommendedChatStoragePath(context: StorageContext): string {
-  const conversationId = validateStorageRelativePath(context.conversationId)
+  const segment = (id: string) => {
+    if (validateStorageRelativePath(id) !== id || id.includes('/')) throw new Error('Expected a single storage ID')
+    return id
+  }
+  const conversationId = segment(context.conversationId)
   if (context.kind === 'chat') return `chats/${conversationId}`
-  const projectId = validateStorageRelativePath(context.projectId)
-  if (context.kind === 'project') return `projects/${projectId}/chats/${conversationId}`
-  const taskId = validateStorageRelativePath(context.taskId)
-  return `projects/${projectId}/tasks/${taskId}/chats/${conversationId}`
+  if (context.kind === 'task') segment(context.taskId)
+  return `projects/${segment(context.projectId)}/chats/${conversationId}`
 }
 
 export type ManagedEnvironmentKind = 'production' | 'staging' | 'test' | 'preview'

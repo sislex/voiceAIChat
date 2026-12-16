@@ -180,7 +180,7 @@ export interface TurnManagerDeps {
    * ошибки чтения глотаются в реализации: ход не должен падать из-за галереи.
    */
   captureStudioImages?: (userId: string, conversationId: string, finalText: string) => Promise<void>
-  /** Привязка чата к хранилищу машины по умолчанию (ChatAI), если её ещё нет. */
+  /** Привязка чата к хранилищу машины по умолчанию (Sislexa), если её ещё нет. */
   ensureChatStorage?: (userId: string, conversationId: string, machineId: string) => Promise<ChatStorageBinding | null>
   /** Системный preflight общей main-копии проекта перед запуском модели. */
   ensureProjectMainCurrent?: (args: { userId: string; projectId: string; conversationId: string; agentId: string; path: string; branch: string; gitUrl?: string | null }) => Promise<{ baseSha: string; autoHealed?: string }>
@@ -1643,7 +1643,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const prepared = (async (): Promise<string> => {
             if (chatFilesEnabled || !hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
             const a = deps.agents
-            // Чат без привязки к хранилищу: перед первой записью файла привязываем его к ChatAI машины по умолчанию.
+            // Чат без привязки к хранилищу: перед первой записью файла привязываем его к Sislexa машины по умолчанию.
             const binding = await deps.db.machines.getChatStorageBinding(userId, conversationId)
               ?? (target && deps.ensureChatStorage ? await deps.ensureChatStorage(userId, conversationId, target) : null)
             const destinationAgentId = binding?.machineId ?? target

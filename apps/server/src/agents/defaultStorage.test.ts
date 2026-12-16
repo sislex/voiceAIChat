@@ -41,21 +41,21 @@ function makeDeps(opts: { homePath?: string; platform?: string; storages?: Machi
 }
 
 describe('defaultStorageRoot', () => {
-  it('строит <home>/ChatAI под платформу', () => {
-    expect(defaultStorageRoot('/home/bob', 'linux')).toBe('/home/bob/ChatAI')
-    expect(defaultStorageRoot('C:\\Users\\bob', 'win32')).toBe('C:\\Users\\bob\\ChatAI')
+  it('строит <home>/.sislexa/storage под платформу', () => {
+    expect(defaultStorageRoot('/home/bob', 'linux')).toBe('/home/bob/.sislexa/storage')
+    expect(defaultStorageRoot('C:\\Users\\bob', 'win32')).toBe('C:\\Users\\bob\\.sislexa\\storage')
     expect(defaultStorageRoot(undefined, 'linux')).toBeNull()
   })
 })
 
 describe('ensureDefaultStorage', () => {
-  it('создаёт ChatAI с маркером и служебными каталогами, когда хранилищ нет', async () => {
+  it('создаёт Sislexa с маркером и служебными каталогами, когда хранилищ нет', async () => {
     const { deps, storages, written, mkdirs } = makeDeps()
     const s = await ensureDefaultStorage(deps, 'u1', 'm1')
-    expect(s?.rootPath).toBe('/home/bob/ChatAI')
+    expect(s?.rootPath).toBe('/home/bob/.sislexa/storage')
     expect(storages).toHaveLength(1)
-    expect(mkdirs).toContain('/home/bob/ChatAI/.voicechat/index')
-    expect(JSON.parse(written['/home/bob/ChatAI/.voicechat/storage.json']!)).toMatchObject({ id: s!.id })
+    expect(mkdirs).toContain('/home/bob/.sislexa/storage/.voicechat/index')
+    expect(JSON.parse(written['/home/bob/.sislexa/storage/.voicechat/storage.json']!)).toMatchObject({ id: s!.id })
   })
 
   it('возвращает существующее хранилище, ничего не создавая', async () => {
@@ -80,12 +80,12 @@ describe('ensureDefaultStorage', () => {
 })
 
 describe('ensureDefaultChatBinding', () => {
-  it('привязывает чат к ChatAI по рекомендуемому пути и создаёт каталоги чата', async () => {
+  it('привязывает чат к Sislexa по рекомендуемому пути и создаёт каталоги чата', async () => {
     const { deps, bindings, mkdirs } = makeDeps()
     const b = await ensureDefaultChatBinding(deps, 'u1', 'c1', 'm1')
     expect(b?.relativePath).toBe('chats/c1')
     expect(bindings.get('c1')).toEqual(b)
-    expect(mkdirs).toContain('/home/bob/ChatAI/chats/c1/attachments')
+    expect(mkdirs).toContain('/home/bob/.sislexa/storage/chats/c1/attachments')
     // повторный вызов — та же привязка
     expect(await ensureDefaultChatBinding(deps, 'u1', 'c1', 'm1')).toEqual(b)
   })

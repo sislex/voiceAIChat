@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-13
-checked: d36ab0e7f
+updated: 2026-12-16
+checked: bd6588838
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -911,7 +911,7 @@ CI-рана) модель видит остальные машины проек�
 
 **Копирование между машинами** (`POST /api/agents/:id/fs/copy-to {path, targetAgentId, targetDir?}`):
 прямого канала между агентами нет, сервер читает файл `fs.read` у источника и пишет `fs.mkdir`+`fs.write`
-на цель (лимит — тот же 32 МБ `FS_MAX_BYTES`). Без `targetDir` каталог — `<ChatAI цели>/incoming`
+на цель (лимит — тот же 32 МБ `FS_MAX_BYTES`). Без `targetDir` каталог — `<хранилище Sislexa цели>/incoming`
 (`ensureDefaultStorage` создаст хранилище, если машина в сети и без него; иначе 409 «укажите каталог»).
 Обе машины должны быть доступны пользователю (`canUseAgent`), цель — в сети и с `allowWrite`.
 Мост: `RendererFsBridge.copyTo?`, `MachineOps.copyTo?`, результат `FsCopyResult {path, targetAgentId, size}`.
@@ -1004,7 +1004,7 @@ PTY-процесс принадлежит `AgentRegistry`, а не WebSocket б�
 
 ## Постоянное хранилище машины
 
-Пользовательская машина может иметь один или несколько корней ChatAI. Сервер хранит их
+Пользовательская машина может иметь один или несколько корней Sislexa. Сервер хранит их
 в `machine_storages` с устойчивым id, id машины, абсолютным `rootPath` и версией
 формата; повторная настройка той же пары машина+путь сохраняет прежний id. REST-контракт
 находится в `apps/server/src/routes/agents.ts`, общие типы и правила путей — в
@@ -1014,7 +1014,7 @@ PTY-процесс принадлежит `AgentRegistry`, а не WebSocket б�
 Windows drive, UNC или MSYS `/c/...`. Корни дисков и сетевых ресурсов, относительные
 и ненормализованные пути, а также выход за `policy.allowedDirs` отклоняются до
 регистрации. Агент версии 0.11.0 передаёт `telemetry.os.homePath`; из него интерфейс
-предлагает `ChatAI` в домашнем каталоге пользователя, с корректным разделителем
+предлагает `.sislexa/storage` в домашнем каталоге пользователя, с корректным разделителем
 целевой платформы.
 
 Регистрация атомарна относительно серверной БД: сначала сервер проверяет существующий
@@ -1043,23 +1043,24 @@ the same machine) the route first re-points project machines, chat bindings, con
 workspaces and environments to that storage, rebasing absolute paths under the old root,
 and then deletes the record.
 
-### Каталог ChatAI по умолчанию (`agents/defaultStorage.ts`)
+### Каталог Sislexa по умолчанию (`agents/defaultStorage.ts`)
 
-Хранилище больше не обязано создаваться руками. При первой телеметрии подключившейся
+`defaultStorageRoot` uses the shared `recommendedMachineStoragePath` for POSIX, Termux and Windows.
+ При первой телеметрии подключившейся
 машины (`AgentRegistry.onAgentReady`, срабатывает, когда известен `os.homePath`) сервер
-для владельца машины без хранилищ на ней создаёт `<home>/ChatAI` со служебной структурой
+для владельца машины без хранилищ на ней создаёт `<home>/.sislexa/storage` со служебной структурой
 `.voicechat/*` и marker'ом и регистрирует его в `machine_storages` (`ensureDefaultStorage`).
 Уже лежащий корректный marker переиспользуется — каталог, оставшийся от прежней регистрации,
 получает прежний id. Если путь выходит за `policy.allowedDirs`, телеметрии нет или машина
 офлайн — ничего не создаётся, и пользователь настраивает хранилище вручную, как раньше.
 
 Чат без строки `chat_storage_bindings` привязывается к первому хранилищу машины по
-рекомендуемому пути (`recommendedChatStoragePath`: `chats/<id>`, `projects/<p>/chats/<id>`,
-`projects/<p>/tasks/<t>/chats/<id>`) в момент первой записи файла
+рекомендуемому пути (`recommendedChatStoragePath`: `chats/<id>`, `projects/<p>/chats/<id>`
+в том числе для бесед задач) в момент первой записи файла
 (`ensureDefaultChatBinding`): в `turns.ts` — перед переносом сгенерированных изображений на
 машину хода (`deps.ensureChatStorage`), в `server.ts` — в обёртке `managedChatStorage`
 для загрузок, ретуши и публикации (машина берётся из `db.resolveConversationMachine`).
-Поэтому файлы чата всегда ложатся внутрь `ChatAI/...`, а legacy-каталог
+Поэтому файлы чата всегда ложатся внутрь `<storageRoot>/...`, а legacy-каталог
 `<корень проводника>/.generated_images` остаётся только для машин, где хранилище создать
 не удалось.
 

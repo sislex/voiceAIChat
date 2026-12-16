@@ -730,7 +730,7 @@ export async function registerAgentRoutes(
     async (req, reply) => withFs(req, reply, (id) => registry.fsTrash(id, req.body?.path ?? ''), true)
   )
   // Копирование между машинами: сервер — посредник (fs.read на источнике → fs.mkdir/fs.write на цели),
-  // прямого канала между агентами нет. Без targetDir файл ложится в `<ChatAI цели>/incoming`.
+  // прямого канала между агентами нет. Без targetDir файл ложится в `<Sislexa цели>/incoming`.
   app.post<{ Params: { id: string }; Querystring: { projectId?: string }; Body: { path?: string; targetAgentId?: string; targetDir?: string } }>(
     '/api/agents/:id/fs/copy-to',
     async (req, reply) => {
@@ -748,7 +748,7 @@ export async function registerAgentRoutes(
         let dir = targetDir?.trim() ?? ''
         if (!dir) {
           const storage = await ensureDefaultStorage({ db, registry }, u, targetAgentId)
-          if (!storage) return reply.code(409).send({ error: 'На целевой машине нет хранилища ChatAI — укажите каталог' })
+          if (!storage) return reply.code(409).send({ error: 'На целевой машине нет хранилища Sislexa — укажите каталог' })
           dir = storagePath(storage.rootPath, registry.platformOf(targetAgentId) ?? 'linux', 'incoming')
         }
         await registry.fsMkdir(targetAgentId, dir)
