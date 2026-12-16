@@ -37,6 +37,11 @@ describe('KANBAN_PROXY_PREFIXES', () => {
     expect(covered(CI_COMMANDS_MCP_PATH)).toBe(true)
     for (const path of ['/api/projects/p/tasks', '/api/ci/runs/r', '/api/qa/runs/r', '/api/task-preparation/t']) expect(covered(path)).toBe(true)
   })
+  it('delegates Kanban layout migration without taking over Core agent routes', () => {
+    expect(covered('/api/kanban/machines/m/layout/migrate')).toBe(true)
+    expect(covered('/api/kanban/machines/layout/migrate')).toBe(true)
+    expect(covered('/api/agents/m/storage/migrate')).toBe(false)
+  })
 
   it('не забирает чужие пути ядра', () => {
     for (const path of ['/api/conversations', '/api/admin/users', '/mcp/remote-bash', '/api/projectsx']) expect(covered(path)).toBe(false)
