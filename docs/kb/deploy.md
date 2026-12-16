@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-16
-checked: 7d76dacc
+checked: f128c79a9
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4256,6 +4256,13 @@ workspace dependencies. Minimal passes `--allow-remote=all` to `npm ci` in both 
 and component working copies, even if a component has no `.npmrc`. Core's
 `package.json` explicitly allows install scripts for `better-sqlite3`, `esbuild`,
 `electron` and `fsevents` on npm 12.
+
+When launched through a Windows directory junction or a symlink, `scripts/minimal.mjs`
+compares the real paths of `process.argv[1]` and the module URL so the CLI runs once.
+Imports stay silent even when `argv[1]` is missing or cannot be resolved.
+`npm run minimal:status` prints the stand state through either path.
+`npm run minimal:dev:keep` passes `--keep-branches` to skip synchronization of
+Core and existing component working copies.
 
 `minimal:stop` and `minimal:status` return before Git checks, synchronization or
 installation. They invoke `public-build.mjs` with plain Node, without the `tsx`

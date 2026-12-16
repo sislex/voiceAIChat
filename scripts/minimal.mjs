@@ -26,7 +26,7 @@
 // Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
 // volume), never production. Every start ensures the users admin/123 and user/123.
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -256,4 +256,15 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().then(code => { process.exitCode = code }).catch(error => { console.error(`minimal: ${error.message}`); process.exitCode = 1 })
+function isEntryPoint(script) {
+  if (!script) return false
+  try {
+    // Node can keep a junction or symlink in argv while resolving the module URL.
+    return realpathSync.native(script) === realpathSync.native(fileURLToPath(import.meta.url))
+  } catch {
+    // An importer such as node -e can supply a non-file argument.
+    return false
+  }
+}
+
+if (isEntryPoint(process.argv[1])) main().then(code => { process.exitCode = code }).catch(error => { console.error(`minimal: ${error.message}`); process.exitCode = 1 })
