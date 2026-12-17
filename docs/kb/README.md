@@ -11,15 +11,15 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-17 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 2db300ae8 chore(ui): pin Core UI 1.5.98 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 2db300ae chore(ui): pin Core UI 1.5.98 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 2db300ae8 chore(ui): pin Core UI 1.5.98 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 2db300ae chore(ui): pin Core UI 1.5.98 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-17 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-17 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 590a18cbc fix(agents): accept agent 0.31 browser/screen responses and narrow exec traffic |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 590a18cb fix(agents): accept agent 0.31 browser/screen responses and narrow exec traffic |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
-| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 590a18cbc fix(agents): accept agent 0.31 browser/screen responses and narrow exec traffic |
+| [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 590a18cb fix(agents): accept agent 0.31 browser/screen responses and narrow exec traffic |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-17 | ✓ |
 | [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-17 | ✓ |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-17 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 2db300ae8 chore(ui): pin Core UI 1.5.98 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 2db300ae chore(ui): pin Core UI 1.5.98 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-17 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1866. Последние:
+Всего записей: 1867. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md](log/2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md) — windows-agent-quarantine-diagnostics
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test

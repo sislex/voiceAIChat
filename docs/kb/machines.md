@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 0a2f5b3f4
+checked: 6d28d5fb
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
