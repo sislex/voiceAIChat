@@ -112,3 +112,23 @@ it('binds MCP tools to the selected machine and live turn, returning image conte
     expect(await names()).toEqual([])
   } finally { await app.close() }
 })
+
+it('accepts agent 0.31 browser.* and screen.result responses', async () => {
+  await policy('control')
+  const send = vi.fn()
+  h.agentRegistry.unregister(id)
+  h.agentRegistry.register(id, 'Test', { send, close() {} }, (await h.db.machines.machinePolicy(id))!.policy)
+  const last = () => JSON.parse(send.mock.calls.at(-1)![0]).requestId as string
+  const open = h.agentRegistry.remoteScreen(id, { t: 'browser.open' })
+  await h.agentRegistry.handleMessage(id, { t: 'browser.result', requestId: last(), result: { sessionId: 's1' } } as never)
+  await expect(open).resolves.toEqual({ sessionId: 's1' })
+  const nav = h.agentRegistry.remoteScreen(id, { t: 'browser.navigate', sessionId: 's1', url: 'https://example.com' })
+  await h.agentRegistry.handleMessage(id, { t: 'browser.error', requestId: last(), message: 'navigation failed' } as never)
+  await expect(nav).rejects.toThrow('navigation failed')
+  const shot = h.agentRegistry.remoteScreen(id, { t: 'screen.capture', format: 'png' })
+  await h.agentRegistry.handleMessage(id, { t: 'screen.result', requestId: last(), ok: true, result: image } as never)
+  await expect(shot).resolves.toEqual(image)
+  const input = h.agentRegistry.remoteScreen(id, { t: 'screen.input', type: 'click', x: 1, y: 1 })
+  await h.agentRegistry.handleMessage(id, { t: 'screen.result', requestId: last(), ok: false, error: 'Accessibility missing' } as never)
+  await expect(input).rejects.toThrow('Accessibility missing')
+})

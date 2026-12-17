@@ -1221,6 +1221,16 @@ export class AgentRegistry {
       if (pending?.agentId === agentId) pending.finish(msg.t === 'remoteScreen.result' ? msg.result : undefined)
       return
     }
+    // Agent 0.31 (agent-contracts browser.ts/screen.ts) answers with browser.* and screen.result.
+    if (msg.t === 'browser.result' || msg.t === 'browser.error' || msg.t === 'screen.result') {
+      const pending = this.pendingScreen.get(msg.requestId)
+      if (pending?.agentId !== agentId) return
+      if (msg.t === 'browser.result') pending.finish(msg.result as RemoteScreenResult)
+      else if (msg.t === 'browser.error') pending.finish(undefined, msg.message || 'screen_failed')
+      else if (msg.ok) pending.finish(msg.result as RemoteScreenResult)
+      else pending.finish(undefined, msg.error || 'screen_failed')
+      return
+    }
     // The agent owner contract (agent-contracts 1.7) answers git.run with git.result.
     if (msg.t === 'git.result') {
       const pending = this.pendingGitRun.get(msg.requestId)
@@ -1317,6 +1327,8 @@ export class AgentRegistry {
     // Agent 0.24.0 reports dev stand recovery after a restart; Core has no consumer yet
     // (stand reconciliation belongs to Kanban), so the events are not exec traffic.
     if (isDevProcessRecovery(msg)) return
+    // Other owner-contract messages (migrate-layout.result, agent.recovery, ...) are not exec traffic.
+    if (!('execId' in msg)) return
     const p = this.pending.get(msg.execId)
     if (!p || p.agentId !== agentId) return
     switch (msg.t) {
