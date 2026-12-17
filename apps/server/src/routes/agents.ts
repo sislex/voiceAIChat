@@ -18,9 +18,17 @@ import { ensureDefaultStorage } from '../agents/defaultStorage.js'
 import { migrateMachineStorage } from '../agents/storageMigration.js'
 import type { CommandGate } from '../agents/commandGate.js'
 import { buildAgentScript, servedAgent } from '../agents/agentScript.js'
-import { buildAndroidInstallScript } from '@sislexa/agent/installers'
-import { buildWindowsCmdInstallScript, buildWindowsInstallScript } from '@sislexa/agent/installers'
-import { buildUnixInstallScript } from '@sislexa/agent/installers'
+import { checkAgentInstallation } from '../agents/checkAgentInstallation.js'
+
+async function loadInstallers(req: FastifyRequest) {
+  try {
+    checkAgentInstallation()
+    return await import('@sislexa/agent/installers')
+  } catch (err) {
+    req.log.error({ err }, 'Agent installers unavailable')
+    return null
+  }
+}
 
 /** Кавычим строку для одинарных кавычек bash. */
 function shellQuote(s: string): string {
@@ -587,36 +595,51 @@ export async function registerAgentRoutes(
 
   // Agent installers (Termux/Android and unix: bash, Windows: cmd plus a PowerShell wrapper) with the server address.
   // Строка подключения передаётся аргументом при запуске, в endpoint не вшивается.
-  app.get(REST.agentInstallAndroid, async (req, reply) =>
-    reply
+  app.get(REST.agentInstallAndroid, async (req, reply) => {
+    const installers = await loadInstallers(req)
+    if (!installers) return reply.code(503).send({ error: 'agent_installers_unavailable' })
+    return reply
       .header('content-type', 'text/x-shellscript; charset=utf-8')
-      .send(buildAndroidInstallScript(externalBase(req)))
+      .send(installers.buildAndroidInstallScript(externalBase(req)))
+  }
   )
-  app.get(REST.agentInstallWindows, async (req, reply) =>
-    reply
+  app.get(REST.agentInstallWindows, async (req, reply) => {
+    const installers = await loadInstallers(req)
+    if (!installers) return reply.code(503).send({ error: 'agent_installers_unavailable' })
+    return reply
       .header('content-type', 'text/x-powershell; charset=utf-8')
-      .send(buildWindowsInstallScript(externalBase(req)))
+      .send(installers.buildWindowsInstallScript(externalBase(req)))
+  }
   )
   // cmd.exe installer: needs no PowerShell; the ps1 above only downloads and runs it.
   // It is public like the other installers, but the public path list lives in
   // Identity, so the reply is sent in `onRequest`, before the preHandler auth guard.
-  const sendWindowsCmdInstaller = async (req: FastifyRequest, reply: FastifyReply) =>
-    reply
+  const sendWindowsCmdInstaller = async (req: FastifyRequest, reply: FastifyReply) => {
+    const installers = await loadInstallers(req)
+    if (!installers) return reply.code(503).send({ error: 'agent_installers_unavailable' })
+    return reply
       .header('cache-control', 'no-store')
       .header('content-type', 'text/plain; charset=utf-8')
-      .send(buildWindowsCmdInstallScript(externalBase(req)))
+      .send(installers.buildWindowsCmdInstallScript(externalBase(req)))
+  }
   app.get(REST.agentInstallWindowsCmd, { onRequest: sendWindowsCmdInstaller }, sendWindowsCmdInstaller)
-  app.get(REST.agentInstallLinux, async (req, reply) =>
-    reply
+  app.get(REST.agentInstallLinux, async (req, reply) => {
+    const installers = await loadInstallers(req)
+    if (!installers) return reply.code(503).send({ error: 'agent_installers_unavailable' })
+    return reply
       .header('cache-control', 'no-store')
       .header('content-type', 'text/x-shellscript; charset=utf-8')
-      .send(buildUnixInstallScript(externalBase(req), 'linux'))
+      .send(installers.buildUnixInstallScript(externalBase(req), 'linux'))
+  }
   )
-  app.get(REST.agentInstallMacos, async (req, reply) =>
-    reply
+  app.get(REST.agentInstallMacos, async (req, reply) => {
+    const installers = await loadInstallers(req)
+    if (!installers) return reply.code(503).send({ error: 'agent_installers_unavailable' })
+    return reply
       .header('cache-control', 'no-store')
       .header('content-type', 'text/x-shellscript; charset=utf-8')
-      .send(buildUnixInstallScript(externalBase(req), 'macos'))
+      .send(installers.buildUnixInstallScript(externalBase(req), 'macos'))
+  }
   )
 
   app.post<{ Body: { name?: string } }>(REST.agents, async (req, reply) => {
