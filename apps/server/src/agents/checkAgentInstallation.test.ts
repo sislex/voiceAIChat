@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { checkAgentInstallation } from './checkAgentInstallation.js'
 
-it('reports a missing Windows installer before Core loads the Agent routes', () => {
+it('reports a missing Windows installer without executing installer code', () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-installation-'))
   try {
     const dir = join(root, 'installers')

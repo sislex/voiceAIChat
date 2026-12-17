@@ -9,7 +9,7 @@ export function checkAgentInstallation(
   const installer = join(packageDir, 'installers', 'windowsInstall.ts')
   if (!statSync(installer, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(
-      `[server] Невозможно запустить Core. Повреждена зависимость @sislexa/agent — отсутствует файл ${installer}. ` +
+      `[server] Установщики агента недоступны. Повреждена зависимость @sislexa/agent — отсутствует файл ${installer}. ` +
         'Проверьте целостность пакета и журнал карантина антивируса (например, Dr.Web).'
     )
   }

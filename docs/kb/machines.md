@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 735a44102
+checked: 36246eb5b
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -130,17 +130,17 @@ for lifecycle ownership and sweep admission.
 
 ## Agent artifact ownership
 
-Core checks for `@sislexa/agent/installers/windowsInstall.ts` in
-`apps/server/src/index.ts` before importing `server.ts`. Agent 0.29.1
-re-exports the Windows installer from its shared installers entry point.
-The static import chain through `machines/module.ts` and `routes/agents.ts`
-therefore prevents startup on any OS if this file is missing. The check
-reports the `@sislexa/agent` dependency and resolved path, then suggests checking
-package integrity and antivirus quarantine logs. It only stats the expected file:
-it neither imports nor executes the installer, restores it, nor changes antivirus
-settings. `checkAgentInstallation.test.ts` models both outcomes with a temporary
-fixture whose present file would throw if imported; a present regular file passes,
-while removing it produces the dependency, full-path and quarantine diagnostics.
+Core starts without checking or importing the Agent installers. On each public
+script request, `apps/server/src/routes/agents.ts` checks for
+`@sislexa/agent/installers/windowsInstall.ts` and dynamically imports
+`@sislexa/agent/installers`. The shared entry point re-exports the Windows
+module on every OS, so a missing file affects all five script downloads.
+Check, import and generation failures return HTTP 503 with
+`{"error":"Agent installer unavailable"}` and `Cache-Control: no-store`.
+The process log retains the route and error, including the resolved path and
+quarantine advice for a missing Windows file. Core does not restore files or
+change antivirus settings. See `checkAgentInstallation.test.ts` and
+`routes/agents.installers.test.ts`.
 
 The companion runtime and its installers now live in `sislex/agent`. Protocol
 and capability minimum versions come from `@sislexa/agent-contracts`. Core serves
@@ -511,7 +511,7 @@ IP подключения (`x-forwarded-for` → `remoteAddress`) из `server.t
 
 Установщики генерируются сервером и публичны (curl с машины идёт до всякого логина):
 `install-android.sh`, `install-windows.cmd` (+ `install-windows.ps1` wrapper), `install-linux.sh`, `install-macos.sh`
-(`apps/server/src/agents/*Install.ts`). Готовую строку собирает `installCommand`
+(`@sislexa/agent/installers`). Готовую строку собирает `installCommand`
 в `packages/shared/src/agentInstall.ts` — **единственный** источник команд для UI.
 
 Все четыре скрипта делают одно и то же и **идемпотентны**: проверяют Node 22+
