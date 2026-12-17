@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 584921e33
+checked: b455255a1
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -108,6 +108,12 @@ window URL through the matching Make conversation and its authenticated stands
 route. See [the RPC contract](protocol.md#make-stand-window-rpc).
 
 ## Machine screen command dispatch
+
+The output schemas in `agents/remoteScreen.ts` normalize Agent 0.31 results to
+`{ ok: true }` for REST and MCP. Browser navigate, click, type, key and close
+return an empty object, while screen input returns `{ done: true }`.
+Browser AX trees preserve `truncated`, `nodeId` and `childIds`. Nodes with an ID
+may omit `role`. Older nodes with a role and optional depth remain valid.
 
 REST and remote MCP share validation and logging in `agents/remoteScreen.ts`.
 `MachinesService.remoteScreen` supports local and HTTP-backed registries.

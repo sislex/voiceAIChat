@@ -38,18 +38,25 @@ const image = z.object({
   width: z.number().int().positive(), height: z.number().int().positive()
 })
 const done = z.object({ ok: z.literal(true) })
+// Agent 0.31 uses different acknowledgements for browser actions and screen input.
+const browserDone = done.or(z.strictObject({}).transform(() => ({ ok: true as const })))
+const inputDone = done.or(z.strictObject({ done: z.literal(true) }).transform(() => ({ ok: true as const })))
+const axNode = z.object({
+  nodeId: z.string(), role: z.string().optional(), childIds: z.array(z.string()).optional(),
+  name: z.string().optional(), value: z.string().optional(), depth: z.number().optional()
+})
+const legacyNode = axNode.extend({ nodeId: z.string().optional(), role: z.string() })
 const outputs = {
   'browser.open': z.object(session),
-  'browser.navigate': done, 'browser.click': done, 'browser.type': done, 'browser.key': done, 'browser.close': done,
+  'browser.navigate': browserDone, 'browser.click': browserDone, 'browser.type': browserDone,
+  'browser.key': browserDone, 'browser.close': browserDone,
   'browser.screenshot': image,
-  'browser.axtree': z.object({ nodes: z.array(z.object({
-    role: z.string(), name: z.string().optional(), value: z.string().optional(), depth: z.number().optional()
-  })) }),
+  'browser.axtree': z.object({ nodes: z.array(axNode.or(legacyNode)), truncated: z.boolean().optional() }),
   'screen.capabilities': z.object({
     os: z.string(), capture: permission, input: permission,
     hints: z.array(z.object({ permission: z.string(), text: z.string(), settingsUrl: z.string().optional() }))
   }),
-  'screen.capture': image, 'screen.input': done
+  'screen.capture': image, 'screen.input': inputDone
 } satisfies { [K in RemoteScreenMethod]: z.ZodType<import('@voicechat/shared').RemoteScreenRpc[K][1]> }
 
 function parseCommand(t: RemoteScreenMethod, body: unknown): RemoteScreenCommand {

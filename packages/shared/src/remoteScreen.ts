@@ -31,6 +31,9 @@ export interface ScreenInput {
 type Session = { sessionId: string }
 type Capture = { format: 'jpeg' | 'png'; quality?: number }
 type Done = { ok: true }
+type ScreenAXNode = ({ nodeId: string; role?: string } | { nodeId?: string; role: string }) & {
+  name?: string; value?: string; childIds?: string[]; depth?: number
+}
 export interface RemoteScreenRpc {
   'browser.open': [{ url?: string; headless?: false }, Session]
   'browser.navigate': [Session & { url: string }, Done]
@@ -38,7 +41,10 @@ export interface RemoteScreenRpc {
   'browser.click': [Session & ({ x: number; y: number; selector?: never } | { selector: string; x?: never; y?: never }), Done]
   'browser.type': [Session & { text: string }, Done]
   'browser.key': [Session & { key: string }, Done]
-  'browser.axtree': [Session, { nodes: { role: string; name?: string; value?: string; depth?: number }[] }]
+  'browser.axtree': [Session, {
+    nodes: ScreenAXNode[]
+    truncated?: boolean
+  }]
   'browser.close': [Session, Done]
   'screen.capabilities': [Record<never, never>, ScreenCapabilities]
   'screen.capture': [Capture & { maxWidth?: number }, ScreenImage]

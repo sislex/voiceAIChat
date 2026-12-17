@@ -113,6 +113,57 @@ it('binds MCP tools to the selected machine and live turn, returning image conte
   } finally { await app.close() }
 })
 
+it('returns HTTP 200 for Agent 0.31 browser commands and screen input', async () => {
+  await policy('control')
+  const session = { sessionId: 's1' }
+  const tree = {
+    nodes: [{ nodeId: '1', role: 'document', childIds: ['2'] }, { nodeId: '2', name: 'Example' }],
+    truncated: false
+  }
+  const results = {
+    'browser.open': session, 'browser.navigate': {}, 'browser.click': {}, 'browser.type': {},
+    'browser.key': {}, 'browser.screenshot': image, 'browser.axtree': tree, 'browser.close': {}
+  }
+  h.agentRegistry.unregister(id)
+  h.agentRegistry.register(id, 'Test', {
+    close() {},
+    send(data) {
+      const { t, requestId } = JSON.parse(data)
+      if (!requestId) return
+      void h.agentRegistry.handleMessage(id, t === 'screen.input'
+        ? { t: 'screen.result', requestId, ok: true, result: { done: true } }
+        : { t: 'browser.result', requestId, result: results[t as keyof typeof results] })
+    }
+  }, (await h.db.machines.machinePolicy(id))!.policy)
+
+  const browser = async (action: Parameters<typeof REST.agentBrowser>[1], payload = {}) => {
+    const response = await post(REST.agentBrowser(id, action), action === 'open' ? payload : { ...session, ...payload })
+    expect(response.statusCode, action).toBe(200)
+    return response
+  }
+  expect((await browser('open')).json()).toEqual(session)
+  expect((await browser('navigate', { url: 'https://example.com' })).json()).toEqual({ ok: true })
+  expect((await browser('click', { x: 1, y: 2 })).json()).toEqual({ ok: true })
+  expect((await browser('type', { text: 'Example' })).json()).toEqual({ ok: true })
+  expect((await browser('key', { key: 'Enter' })).json()).toEqual({ ok: true })
+  expect((await browser('axtree')).json()).toEqual(tree)
+  expect((await browser('screenshot', { format: 'png' })).rawPayload).toEqual(Buffer.from('sample'))
+  expect((await browser('close')).json()).toEqual({ ok: true })
+  const input = await post(REST.agentScreen(id, 'input'), { type: 'click', x: 1, y: 2 })
+  expect(input.statusCode).toBe(200)
+  expect(input.json()).toEqual({ ok: true })
+})
+
+it('rejects invalid acknowledgements instead of treating arbitrary objects as success', async () => {
+  await policy('control')
+  const reply = vi.spyOn(h.agentRegistry, 'remoteScreen')
+  reply.mockResolvedValueOnce({ sessionId: 'unexpected' })
+  expect((await post(REST.agentBrowser(id, 'close'), { sessionId: 's1' })).statusCode).toBe(502)
+  reply.mockResolvedValueOnce({} as RemoteScreenResult)
+  expect((await post(REST.agentScreen(id, 'input'), { type: 'key', key: 'Enter' })).statusCode).toBe(502)
+  reply.mockRestore()
+})
+
 it('accepts agent 0.31 browser.* and screen.result responses', async () => {
   await policy('control')
   const send = vi.fn()
