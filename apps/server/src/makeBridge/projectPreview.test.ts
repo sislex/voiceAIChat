@@ -33,6 +33,26 @@ function previews(config: unknown, gateAllowed = true, env: NodeJS.ProcessEnv = 
 }
 
 describe('ProjectPreviews', () => {
+  it.each([false, true])('reads legacy preview state with a linked home directory: %s', async linked => {
+    const p = previews({ command: 'node app.js', port: await freePort() })
+    const data = path.join(home, '.sislexa', 'agent', 'data')
+    const legacy = path.join(home, '.voicechat')
+    if (linked) {
+      mkdirSync(data, { recursive: true })
+      symlinkSync(data, legacy, 'dir')
+    }
+    const old = path.join(legacy, 'project-previews')
+    mkdirSync(old, { recursive: true })
+    writeFileSync(path.join(old, 'proj.json'), '{}')
+    writeFileSync(path.join(old, 'proj.progress'), JSON.stringify({ status: 'failed', exitCode: 42 }))
+    writeFileSync(path.join(old, 'proj.log'), 'saved')
+    expect((await p.status('u', 'proj', 'a1')).status).toBe('failed')
+    if (linked) rmSync(legacy)
+    expect(existsSync(old)).toBe(false)
+    expect((await p.status('u', 'proj', 'a1')).status).toBe('failed')
+    expect(readFileSync(path.join(data, 'project-previews', 'proj.log'), 'utf8')).toBe('saved')
+  })
+
   it('checks a folder with spaces and quotes through the machine shell', async () => {
     home = mkdtempSync(path.join(tmpdir(), 'pp-shell-'))
     const root = path.join(home, "repo with 'quote'")
@@ -62,7 +82,8 @@ describe('ProjectPreviews', () => {
     }
     expect(status).toBe('running')
     expect(await p.target('u', 'proj', 'pp-a1')).toEqual({ machineId: 'a1', gatewayPort: port })
-    const dir = path.join(home, '.voicechat', 'project-previews')
+    expect(existsSync(path.join(home, '.voicechat'))).toBe(false)
+    const dir = path.join(home, '.sislexa', 'agent', 'data', 'project-previews')
     expect(statSync(dir).mode & 0o777).toBe(0o700)
     expect(readFileSync(path.join(dir, 'proj.json'), 'utf8')).not.toContain('createServer')
     expect((await p.stop('u', 'proj', 'a1')).status).toBe('stopped')

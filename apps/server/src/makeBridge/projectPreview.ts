@@ -105,7 +105,19 @@ let root;
     if (stat?.isFile() && stat.size > 2 * 1024 * 1024) fail('file_too_large');
     return { root, target, directory: stat?.isDirectory() || false };
   }
-  const dir = path.join(os.homedir(), '.voicechat', 'project-previews');
+  const home = os.homedir();
+  const data = path.join(home, '.sislexa', 'agent', 'data');
+  const dir = path.join(data, 'project-previews');
+  // A compatibility link from ~/.voicechat to data already exposes the same directory.
+  if (!fs.lstatSync(dir, { throwIfNoEntry: false })) {
+    const legacy = path.join(home, '.voicechat', 'project-previews');
+    if (fs.lstatSync(legacy, { throwIfNoEntry: false })?.isDirectory()) {
+      fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+      try { fs.renameSync(legacy, dir); } catch (error) {
+        if (error.code !== 'ENOENT' || !fs.existsSync(dir)) throw error;
+      }
+    }
+  }
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700);
   const stateFile = path.join(dir, a.id + '.json'), logFile = path.join(dir, a.id + '.log'), progressFile = path.join(dir, a.id + '.progress');
   let state = null;
@@ -227,7 +239,7 @@ export class ProjectPreviews {
   /**
    * Runs the fixed preview program against an explicit absolute root (a project working copy or a
    * user stand folder). Callers authorize the machine first; this applies the command gate and
-   * machine policy on start. `id` names the private state/log files under ~/.voicechat/project-previews.
+   * machine policy on start. `id` names the private state/log files under ~/.sislexa/agent/data/project-previews.
    */
   async runAt(user: string, agentId: string, action: 'start' | 'status' | 'stop', target: {
     id: string; root: string; command: string; port: number; workdir?: string; readinessPath?: string; projectId?: string | null

@@ -2,7 +2,7 @@ import { parseApplications, validateCoreId, type DeploymentManifest, type Applic
 import { parseChatModelPolicy, type ChatModelPolicy } from './chatModelPolicy.js'
 // Конфигурация сервера из окружения.
 
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, symlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -202,7 +202,24 @@ export interface ServerConfig {
   deployApiSocket?: string
 }
 
-const DEFAULT_DATA_DIR = join(homedir(), '.voicechat-server')
+function defaultDataDir(home: string): string {
+  const parent = join(home, '.sislexa')
+  const dir = join(parent, 'server')
+  if (lstatSync(dir, { throwIfNoEntry: false })) return dir
+
+  const legacy = join(home, '.voicechat-server')
+  const entry = lstatSync(legacy, { throwIfNoEntry: false })
+  if (!entry) return dir
+
+  mkdirSync(parent, { recursive: true, mode: 0o700 })
+  if (entry.isSymbolicLink()) {
+    // Preserve external storage even if the original link is relative.
+    symlinkSync(realpathSync(legacy), dir, 'junction')
+  } else {
+    renameSync(legacy, dir)
+  }
+  return dir
+}
 
 // Авто-обнаружение готовых артефактов из desktop-приложения в этом монорепо —
 // чтобы `npm run dev` в apps/server работал без env. В проде/на другой машине этих
@@ -283,7 +300,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     if (value === 'off' && app.location === 'local') app.enabled = false
     return !app.enabled || app.location === 'external' || value === 'off' ? 'off' : value === 'remote' ? 'remote' : 'embedded'
   }
-  const dataDir = env.VC_DATA_DIR ?? DEFAULT_DATA_DIR
+  const dataDir = env.VC_DATA_DIR ?? defaultDataDir(env.HOME || homedir())
   return {
     deployment,
     oauth: coreOAuthConfig(env),

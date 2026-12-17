@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 5abc536b
+checked: bb7efcf15
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1105,6 +1105,12 @@ these transitions without waiting for the ten-second polling interval.
 
 ## Конфигурация
 
+Core uses `~/.sislexa/server` unless `VC_DATA_DIR` is set. When the new path
+is absent, `loadConfig` moves the entire legacy `~/.voicechat-server` directory
+on first use, keeping SQLite sidecars and session secrets together. An existing
+destination takes precedence without merging. An explicit `VC_DATA_DIR` skips
+migration.
+
 Приоритет путей: env → найденный артефакт монорепо (кроме Vitest) → каталог данных/default executable. Основные переменные: `PORT`, `HOST`, `VC_DATA_DIR`, `VC_MODELS_DIR`, `VC_WHISPER_CLI`, `VC_PIPER_BIN`, `VC_PIPER_ARGS`, `VC_PIPER_VOICES_DIR`, `VC_WEB_DIR`, `VC_AGENT_APP`, `VC_DESKTOP_APP`, `VC_KB_ROOT`, `VC_KB_RERANK_PROVIDER`, `VC_MCP_PUBLIC_BASE`, `VC_ADMIN_PASSWORD`, `VC_MIN_MEM_STT`, `VC_MIN_MEM_TTS`, `VC_CLAUDE_GATEWAY_BACKEND`, `VC_CLAUDE_UPSTREAM_URL`, `VC_CLAUDE_UPSTREAM_API_KEY`, `VC_CLAUDE_UPSTREAM_AUTH`, `VC_CLAUDE_MODEL_MAP`, `VC_LLM_RUNNER_URL`, `VC_LLM_RUNNER_CLAUDE_URL`, `VC_LLM_RUNNER_CODEX_URL`, `VC_LLM_RUNNER_TOKEN`, `VC_LLM_RUNNER_TIMEOUT_MS`.
 
 Под Vitest autodiscovery отключён, чтобы тест удаления модели/голоса не затронул реальные repo assets.
@@ -1937,7 +1943,7 @@ Core-only table `project_stand_previews` (no Kanban or snapshot change):
 `makeBridge/projectPreview.ts` (`ProjectPreviews`) runs a fixed `node -e` program
 through the agent exec bridge: realpath containment of `root/workdir` (root =
 `projectWorkdir` directory or machine path), state/log in
-`~/.voicechat/project-previews/<projectId>.{json,log}` (0700/0600), detached
+`~/.sislexa/agent/data/project-previews/<projectId>.{json,log}` (0700/0600), detached
 `shell: true` spawn with `PORT`, adoption of a foreign listener on the port (never
 killed), status = own pid alive + HTTP probe (1 s), stop kills only its own
 process group. The command passes Core's command gate and the machine policy
@@ -1960,6 +1966,9 @@ node_modules only after success. The private progress file records installation
 and dev-command exit codes. User stand replies add optional phase=installing,
 exitCode and logs (last 8 KiB / 30 lines) to the existing status contract.
 Status probes HTTP even without saved state; foreign listeners are never killed.
+When the preview directory is absent, the machine program moves the legacy
+`~/.voicechat/project-previews` directory there once. If `~/.voicechat` links to
+`~/.sislexa/agent/data`, the files are already in place and the link is unnecessary.
 The supervisor tests cover install caching, changed locks, install/start failures,
 and external adoption. MAKE_TEMPLATE_START_TESTS=1 additionally clones and starts
 both published Make npm templates on ephemeral ports, checking HTTP 200. Stand id is
