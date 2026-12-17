@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: fcefe2134
+updated: 2026-12-17
+checked: 9d6ef5ea
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -24,6 +24,8 @@ areas:
   - packages/identity-contracts
   - apps/server/src/uploads.ts
   - apps/server/src/uploadBody.ts
+  - apps/server/src/auth/oauth.integration.test.ts
+  - apps/server/src/fileStorage/chatLayout.ts
   - packages/file-storage/src/service.ts
   - apps/server/src/server.ts
   - apps/server/src/routes/rest.abuse.test.ts
@@ -322,6 +324,16 @@ the JWT at a second boundary, miss the lookup and produce an exchanged token
 without `sub`, which the pinned client rejects and Core reports as Storage 503.
 The regression advances `Date.now` between fixture creation and the callback,
 then requires five authenticated cookie/CSRF Storage probes to return 200.
+
+The broader OAuth integration test (`apps/server/src/auth/oauth.integration.test.ts`)
+exercises exchanged bearer credentials across chat uploads, attachment reads,
+the Storage REST surface and admin usage. Its Storage fake must model prefix
+listing: before the PUT it returns no entries, and afterwards it returns the
+saved entry only when its path starts with the requested prefix. This is part of
+the upload contract, not cosmetic fixture data: `ChatLayout.ensure` probes the
+conversation-folder prefix before reserving it and returns `revision_conflict`
+(HTTP 409) when the listing is non-empty. The fake also verifies that OAuth
+Storage calls carry the exchanged bearer and omit `x-sislexa-user`.
 
 Set `AUTH_MODE=identity`, `AUTH_URL`, `AUTH_CLIENT_ID=core`, `PUBLIC_URL`,
 optional `AUTH_CLIENT_SECRET_FILE`, and `STORAGE_URL` to opt into the Core
