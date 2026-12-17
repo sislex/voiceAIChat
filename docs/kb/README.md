@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1836. Последние:
+Всего записей: 1837. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
@@ -76,7 +76,7 @@
 - [2026-12-17-192-168-1-5-sisl-934-gate-kb-index-cleanup.md](log/2026-12-17-192-168-1-5-sisl-934-gate-kb-index-cleanup.md) — sisl-934-gate-kb-index-cleanup
 - [2026-12-17-192-168-1-5-release-train-ecbbebee-1a69-4fc2-9f45-b5589c48392c.md](log/2026-12-17-192-168-1-5-release-train-ecbbebee-1a69-4fc2-9f45-b5589c48392c.md) — release-train-ecbbebee-1a69-4fc2-9f45-b5589c48392c
 - [2026-12-17-192-168-1-5-release-train-8ac07371-252d-4278-b077-c685d80f427d.md](log/2026-12-17-192-168-1-5-release-train-8ac07371-252d-4278-b077-c685d80f427d.md) — release-train-8ac07371-252d-4278-b077-c685d80f427d
-- [2026-12-17-192-168-1-5-release-train-6db37378-74c3-4c3d-a287-c81cd33a10be.md](log/2026-12-17-192-168-1-5-release-train-6db37378-74c3-4c3d-a287-c81cd33a10be.md) — release-train-6db37378-74c3-4c3d-a287-c81cd33a10be
+- [2026-12-17-192-168-1-5-release-train-8326886d-6638-4535-b198-5c989b5b975b.md](log/2026-12-17-192-168-1-5-release-train-8326886d-6638-4535-b198-5c989b5b975b.md) — release-train-8326886d-6638-4535-b198-5c989b5b975b
 
 ## Исторические планы
 
