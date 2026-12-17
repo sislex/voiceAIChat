@@ -47,5 +47,10 @@ const args = process.argv.slice(2)
 if (args[0] === '--check-storage') {
   run([npm, 'test', '--workspace', 'apps/server', '--', 'src/fileStorage/remote.test.ts'])
 } else {
+  const workspace = args.indexOf('--workspace')
+  if (process.platform === 'win32' && workspace >= 0 && args[workspace + 1] && !args.includes('--state')) {
+    const { checkMakePorts } = await import('./make-ports.mjs')
+    await checkMakePorts(root, args[workspace + 1])
+  }
   run([npm, 'run', 'public:dev', '--', ...args])
 }
