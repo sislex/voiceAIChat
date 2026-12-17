@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-09
-checked: 814759499
+updated: 2026-12-17
+checked: 2013e9257
 title: "Проверки по замене закреплённых архивов"
 areas:
   - scripts/owner-pins.mjs

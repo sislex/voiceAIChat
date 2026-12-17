@@ -1,7 +1,7 @@
 ---
 title: Как устроена и ведётся база знаний
 updated: 2026-12-17
-checked: 1fcb2c157
+checked: 2013e9257
 areas:
   - scripts/kb.mjs
   - scripts/kb-search.mjs
@@ -204,6 +204,10 @@ Core gates set `GATE_REPOSITORY_ROOT` for child processes. In that checkout,
 the working file and Git staging area untouched. Temporary repositories with a
 different root still write their own indexes. Run `npm run kb:index` outside
 the gate to persist the generated README.
+
+The development workflow also runs `kb:index` in the parent shell after
+`gate:task`. That invocation writes the file. The workflow checks the initial
+README status and restores an unstaged modification on exit.
 
 ```bash
 npm run kb            # = kb:check + kb:index

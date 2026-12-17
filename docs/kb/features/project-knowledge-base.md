@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 101d84f24
+updated: 2026-12-17
+checked: 2013e9257
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -246,6 +246,10 @@ snapshot. Keep Core migration notes until the owner KB actually covers them.
 База знаний быстро отвечает, как реализованы фичи voiceAIChat, где находятся ключевые символы и какие протоколы используются. Repository Markdown is versioned through Git review. Personal and project articles
 also live in `kb_documents`; authenticated write/delete APIs enforce their scopes.
 Code remains authoritative when documentation disagrees with implementation.
+
+When the KB root resolves to `GATE_REPOSITORY_ROOT`, the CLI builds the Markdown
+index in memory. An isolated fixture with its own repository root still writes
+its configured index. See [KB workflow](../kb-workflow.md#как-обновлять).
 
 Генерируемый `docs/kb/README.md` исключён из Git pathspec расчёта свежести тем. Иначе тема с широкой областью `docs/kb` считала commit самого индекса новым изменением, следующий `kb:index` снова переписывал индекс, а release-ворота БЗ образовывали бесконечную петлю.
 

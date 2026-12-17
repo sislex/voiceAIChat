@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 6aa019657
+updated: 2026-12-17
+checked: 2013e9257
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -446,6 +446,12 @@ for it, even when the same diff changes its owning database classification.
 timeout without completed results is not a successful gate.
 
 ## Task gate
+
+The task runner passes `GATE_REPOSITORY_ROOT` to its children. The project
+workflow runs `npm run kb:index` separately after `gate:task` returns. That
+command writes the README outside the child environment. The workflow refuses
+a dirty README before starting (exit 69) and its exit trap restores the file
+only for an unstaged modification (` M docs/kb/README.md`).
 
 `scripts/affected-check.mjs` resolves the base in `parseOptions` from explicit
 `--base`, otherwise `HEAD` for `--worktree`, otherwise `origin/${BASE_BRANCH}`

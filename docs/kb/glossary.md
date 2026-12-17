@@ -1,7 +1,7 @@
 ---
 title: Словарь терминов: роли, сервисы, стенды, выпуск, техника
-updated: 2026-12-16
-checked: e01bb890
+updated: 2026-12-17
+checked: 2013e9257
 areas:
   - AGENTS.md
   - docs/plans/dev-lane-v1.md
