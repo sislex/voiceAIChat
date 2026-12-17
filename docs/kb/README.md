@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-17 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 73dcbc47 chore: pin agent 0.32.2 and accept camera_no_frames … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 73dcbc473 chore: pin agent 0.32.2 and accept camera_no_frames … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 73dcbc47 chore: pin agent 0.32.2 and accept camera_no_frames … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 73dcbc473 chore: pin agent 0.32.2 and accept camera_no_frames … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-17 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-17 | ✓ |
@@ -38,16 +38,16 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-17 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-17 | ✓ |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb fix(media): accept MediaRecorder MIME types with codec parameters |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb7 fix(media): accept MediaRecorder MIME types with codec parameters |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-17 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb fix(media): accept MediaRecorder MIME types with codec parameters |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb fix(media): accept MediaRecorder MIME types with codec parameters |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 73dcbc47 chore: pin agent 0.32.2 and accept camera_no_frames |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb7 fix(media): accept MediaRecorder MIME types with codec parameters |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb7 fix(media): accept MediaRecorder MIME types with codec parameters |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 73dcbc473 chore: pin agent 0.32.2 and accept camera_no_frames |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 73dcbc47 chore: pin agent 0.32.2 and accept camera_no_frames … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 73dcbc473 chore: pin agent 0.32.2 and accept camera_no_frames … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-17 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
