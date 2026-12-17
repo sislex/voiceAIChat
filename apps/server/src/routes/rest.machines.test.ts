@@ -84,8 +84,9 @@ describe('REST: хранилище машины', () => {
     expect(read).toHaveBeenCalledTimes(1)
   })
 
-  async function connectFs(machineId: string, failMkdir = false, failWrite = false) {
+  async function connectFs(machineId: string, failMkdir = false, failWrite = false, busyMkdirs = 0) {
     const directories = new Set<string>()
+    let busyLeft = busyMkdirs
     let writeBlocked = failWrite
     const files = new Map<string, string>()
     const socket = {
@@ -95,6 +96,7 @@ describe('REST: хранилище машины', () => {
         if (!message.opId || !message.path) return
         if (message.t === 'fs.mkdir') {
           if (failMkdir) return agentRegistry.handleMessage(machineId, { t: 'fs.error', opId: message.opId, message: 'EACCES permission denied' })
+          if (busyLeft > 0 && message.path.includes('/chats/')) { busyLeft--; return agentRegistry.handleMessage(machineId, { t: 'fs.error', opId: message.opId, message: 'cleanup_or_consumer_busy\nholder=cleanup execId=x heldMs=10' }) }
           directories.add(message.path)
           return agentRegistry.handleMessage(machineId, { t: 'fs.result', opId: message.opId, result: { root: '/', cwd: message.path } })
         }
@@ -172,6 +174,16 @@ describe('REST: хранилище машины', () => {
     expect(written.some((p) => p.endsWith('/environment.json'))).toBe(false)
     // Обычные маркеры хранилища при этом на месте.
     expect(written.some((p) => p.endsWith('/project.json'))).toBe(true)
+  })
+
+  it('retries chat storage bootstrap while an agent cleanup scan holds the machine', async () => {
+    const machine = await db.machines.createAgent(U, 'Мак')
+    await connectFs(machine.id, false, false, 2)
+    const storage = (await inj({ method: 'POST', url: `/api/agents/${machine.id}/storages`, payload: { rootPath: '/Users/me/ChatAI' } }))
+    expect(storage.statusCode).toBe(200)
+    const conv = await db.chat.createConversation(U, 'C')
+    const res = await inj({ method: 'PUT', url: `/api/conversations/${conv.id}/storage`, payload: { machineId: machine.id, storageId: storage.json().id } })
+    expect(res.statusCode).toBe(200)
   })
 
   it('deletes only an unused storage record and reports what still uses one', async () => {
