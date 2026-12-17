@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl, windowsInstallCommand } from '@voicechat/shared'
 import { compareVersions, AGENT_VERSION, type FsCopyResult, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
 import { executeMedia, mediaInputs } from '../agents/remoteMedia.js'
-import { isMediaPolicy, MEDIA_BODY_LIMIT, type RemoteMediaMethod, REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
+import { isMediaPolicy, isMediaErrorCode, MEDIA_BODY_LIMIT, type RemoteMediaMethod, REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
 import { auditMachineAction, executeScreen, screenInputs } from '../agents/remoteScreen.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { uid } from "@sislexa/identity/server/users/auth"
@@ -714,7 +714,8 @@ export async function registerAgentRoutes(
         } catch (e) {
           const code = e instanceof Error ? e.message : ''
           const status = new Map([['media_forbidden', 403], ['invalid_command', 400], ['agent_offline', 503], ['media_timeout', 504]])
-          return reply.code(status.get(code) ?? 502).send({ error: status.has(code) ? code : 'media_failed' })
+          const publicCode = status.has(code) || isMediaErrorCode(code) ? code : 'media_failed'
+          return reply.code(status.get(code) ?? 502).send({ error: publicCode, code: publicCode })
         }
       }
     })

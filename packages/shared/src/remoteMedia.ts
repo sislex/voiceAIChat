@@ -1,4 +1,9 @@
 export interface RemoteMediaPolicy { camera: boolean; microphone: boolean; speaker: boolean }
+export const MEDIA_ERROR_CODES = ['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'media_failed'] as const
+export type RemoteMediaErrorCode = typeof MEDIA_ERROR_CODES[number]
+export function isMediaErrorCode(value: unknown): value is RemoteMediaErrorCode {
+  return typeof value === 'string' && (MEDIA_ERROR_CODES as readonly string[]).includes(value)
+}
 export const MEDIA_OFF = { camera: false, microphone: false, speaker: false } as const
 export const MEDIA_PLAY_BYTES = 5 * 1024 * 1024
 export const MEDIA_BODY_LIMIT = 4 * Math.ceil(MEDIA_PLAY_BYTES / 3) + 4096
@@ -27,7 +32,7 @@ export interface RemoteMediaRpc {
   'media.devices': [Record<never, never>, {
     cameras: Device[]; microphones: Device[]; speakers: Device[]
     permissions: { camera: Permission; microphone: Permission }
-    hints: { permission: string; text: string; settingsUrl?: string }[]
+    hints: { permission: string; text: string; code?: RemoteMediaErrorCode; settingsUrl?: string }[]
   }]
   'media.snapshot': [{ cameraId?: string; format: 'jpeg'; maxWidth?: number },
     { mimeType: 'image/jpeg'; data: string; width: number; height: number }]
@@ -44,7 +49,7 @@ export type RemoteMediaRequest = RemoteMediaCommand & { requestId: string }
 export type RemoteMediaResult = RemoteMediaRpc[RemoteMediaMethod][1]
 export type RemoteMediaResponse = { t: 'media.result'; requestId: string } & (
   | { ok: true; result: RemoteMediaResult }
-  | { ok: false; error: string }
+  | { ok: false; error: string; code?: RemoteMediaErrorCode }
 )
 
 export function allowsRemoteMedia(policy: RemoteMediaPolicy | undefined, method: RemoteMediaMethod): boolean {
