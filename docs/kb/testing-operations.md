@@ -126,6 +126,8 @@ prove a live GitHub push or Pages deployment. Snapshot exclusions include
 
 ## npm network retries
 
+Core loads the shared Agent installer module on demand. If `@sislexa/agent/installers/windowsInstall.ts` is missing, the five installer downloads return HTTP 503 (`agent_installers_unavailable`). Check the Core log and package integrity. Verify Core separately with `/api/health` after restarting the stand.
+
 For Windows Make stands, set the launch folder to the Core `scripts` directory and run `node make-stand.mjs --workspace <workspace>`. Starting from the repository root can trigger automatic dependency installation under the agent runtime before the command runs. The launcher selects Node 22 with matching npm (optional `NODE22_HOME`), prepends its directory to PATH, installs missing dependencies and checks better-sqlite3 with an in-memory query before starting public:dev. Keep the repository root available as a separate files stand. Leave nodedir unset for automatic header resolution.
 
 The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed downloads up to five times, with retry delays bounded from 2 to 30 seconds. The canonical values are maintained in `.npmrc`; Docker or workflow-specific retry loops are separate from this npm client policy.
