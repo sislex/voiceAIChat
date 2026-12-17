@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 5abc536b
+checked: 900861dc7
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -107,6 +107,14 @@ The real-process fixture uses a 200 ms grace period. See the
 for lifecycle ownership and sweep admission.
 
 ## Agent artifact ownership
+
+Core checks for `@sislexa/agent/installers/windowsInstall.ts` in
+`apps/server/src/index.ts` before importing `server.ts`. Agent 0.29.1
+re-exports the Windows installer from its shared installers entry point.
+The static import chain through `machines/module.ts` and `routes/agents.ts`
+therefore prevents startup on any OS if this file is missing. The check
+reports the resolved path and suggests reviewing antivirus quarantine logs.
+It checks file presence only and does not establish why a file disappeared.
 
 The companion runtime and its installers now live in `sislex/agent`. Protocol
 and capability minimum versions come from `@sislexa/agent-contracts`. Core serves

@@ -1,10 +1,12 @@
 // Точка входа сервера.
 
-import { buildServer } from './server.js'
+import { checkAgentInstallation } from './agents/checkAgentInstallation.js'
 import { startProcessMemoryLogger } from './processMemory.js'
 import { loadConfig } from './config.js'
 import { mcpBaseMisconfigured } from './mcp/publicBase.js'
 
+checkAgentInstallation()
+const { buildServer } = await import('./server.js')
 const config = loadConfig()
 
 if (mcpBaseMisconfigured(config)) {
