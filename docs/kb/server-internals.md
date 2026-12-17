@@ -67,6 +67,8 @@ See [source precedence and mappings](deploy.md#application-manifest-release-meta
 
 `session.ts` forwards `answerQuestionId` on direct sends. With no backlog, a saved reply to the current pending question can pass admission. The turn manager reserves the conversation and rechecks the question with `answerPendingUserInput` before starting the turn. The question ID alone cannot bypass an existing queue.
 
+A manual `queueOnly` send requires a saved message ID. On an idle conversation the first queued message sets `waiting` without changing the auto-send preference. Sending it through the queue bypasses manual admission. Removing the last queued item clears `waiting`.
+
 `session.ts` dispatches `claude.queue.control` to `TurnManager.queueControl`.
 The account-access check applies the conversation's product capability to this
 command. Queue preferences persist through `db.chat`; wait disables automatic

@@ -856,6 +856,7 @@ export type ClientMessage =
       messageId?: string
       /** Assistant message whose question form was submitted. */
       answerQuestionId?: string
+      queueOnly?: boolean
       segments: SttSegmentWire[]
       /** id вложений (из POST /api/uploads), которые Claude должен учесть. */
       attachments?: string[]

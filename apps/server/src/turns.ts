@@ -308,6 +308,7 @@ export interface StartTurnRequest {
   fromQueue?: boolean
   /** Assistant message ID from a submitted form or explicit queue selection. */
   answerQuestionId?: string
+  queueOnly?: boolean
   segments: SttSegmentWire[]
   attachments?: string[]
   verbose?: boolean
@@ -593,6 +594,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     req.messageId ??= await deps.db.chat.lastUserMessageId(userId, conversationId)
+    // A manual first item must wait even if accounting finishes in the meantime.
+    if (req.queueOnly && req.messageId && !req.fromQueue && !turns.has(conversationId)
+        && !starting.has(conversationId) && !saving.has(conversationId) && !queueStarting.has(conversationId)) {
+      await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
+        segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+        execTarget: req.execTarget, assistantContext: req.assistantContext,
+        delegation: req.delegation, billingSession: req.billingSession
+      }, true, true)
+      await emitQueue(userId, conversationId)
+      return
+    }
     if (backgroundStop && !turns.has(conversationId) && (!entitlements.userId || deps.accounting!.hasPendingUser(entitlements.userId))) {
       // Another conversation can reserve this user after dispatchNext's check and
       // before this admission. Restore the extracted work without marking it failed.
@@ -1839,7 +1851,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     const preferences = await deps.db.chat.queuePreferences(userId, conversationId)
-    if (!approvedId && !preferences.autoSend) {
+    if (!approvedId && (preferences.waiting || !preferences.autoSend)) {
       await emitQueue(userId, conversationId)
       return
     }

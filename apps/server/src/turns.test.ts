@@ -2257,6 +2257,29 @@ describe('turns: управляемая персистентная очеред�
     } finally { await db.close() }
   })
 
+  it('holds a manual first item until send now without changing auto-send', async () => {
+    const db = await freshDb()
+    try {
+      const cid = (await db.chat.createConversation(U, 'Manual first')).id
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const message = await db.chat.addMessage(U, cid, 'u1', 'Later', '10:00')
+      await turns.start({ userId: U, conversationId: cid, messageId: message.id, queueOnly: true,
+        segments: [{ speakerId: 1, text: 'Later' }] })
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(0)
+      const [head] = await db.chat.listQueuedTurns(U, cid)
+      expect(head.messageId).toBe(message.id)
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: true, waiting: true })
+      await turns.sendQueuedNow(U, cid, head.id)
+      await turns.idle()
+      expect(llm.handlers).toHaveLength(1)
+      expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: true, waiting: false })
+      await llm.handlers[0].onDone('Finished.')
+      await turns.idle()
+    } finally { await db.close() }
+  })
+
   it('appends fresh submissions behind a manually waiting queue without releasing it', async () => {
     const db = await freshDb()
     try {

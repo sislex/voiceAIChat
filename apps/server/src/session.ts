@@ -267,6 +267,10 @@ export function createSession(deps: SessionDeps): WsHandlers {
     async onMessage(msg, ctx) {
       switch (msg.t) {
         case 'claude.send':
+          if (msg.queueOnly === true && !msg.messageId) {
+            ctx.send({ t: 'claude.error', conversationId: msg.conversationId, message: 'message_not_found' })
+            break
+          }
           void deps.turns.start({
             delegation: deps.delegation,
             ...(deps.billingSession ? { billingSession: deps.billingSession } : {}),
@@ -274,6 +278,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
             conversationId: msg.conversationId,
             messageId: msg.messageId,
             answerQuestionId: msg.answerQuestionId,
+            ...(msg.queueOnly === true ? { queueOnly: true } : {}),
             segments: msg.segments,
             attachments: msg.attachments,
             verbose: msg.verbose,

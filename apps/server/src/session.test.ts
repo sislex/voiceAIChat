@@ -450,6 +450,25 @@ describe('WS: auth status', () => {
 describe('WS: Claude-стрим', () => {
   useSuiteServer()
 
+  it('queueOnly waits for explicit release over WebSocket', async () => {
+    const { id: conversationId } = await db.chat.createConversation(U, 'Очередь')
+    const message = await db.chat.addMessage(U, conversationId, 'u1', 'позже', '10:00')
+    const ws = await connect()
+    try {
+      const queued = waitForFrame(ws, frame => frame.t === 'claude.queue' &&
+        frame.conversationId === conversationId && Array.isArray(frame.items) && frame.items.length === 1, 3000)
+      ws.send(JSON.stringify({ t: 'claude.send', conversationId, messageId: message.id,
+        segments: [{ speakerId: 1, text: message.text }], queueOnly: true }))
+      expect((await queued).control).toMatchObject({ waiting: true })
+      const [item] = await db.chat.listQueuedTurns(U, conversationId)
+      expect(item.messageId).toBe(message.id)
+      const done = waitForFrame(ws, frame => frame.t === 'claude.done' && frame.conversationId === conversationId)
+      ws.send(JSON.stringify({ t: 'claude.queue.now', conversationId, id: item.id }))
+      await done
+      expect(await db.chat.listQueuedTurns(U, conversationId)).toHaveLength(0)
+    } finally { ws.close() }
+  })
+
   it('claude.send → token×2 + done; session-id сохранён в БД', async () => {
     const conv = await db.chat.createConversation(U, 'Чат')
     const ws = await connect()

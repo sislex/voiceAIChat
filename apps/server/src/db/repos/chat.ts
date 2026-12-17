@@ -1310,7 +1310,7 @@ export class ChatRepo extends BaseRepo {
        ON CONFLICT(conversation_id) DO UPDATE SET paused = excluded.paused`, [conversationId, paused ? 1 : 0])
   }
 
-  async enqueueTurn(userId: string, conversationId: string, messageId: string, payload: QueueTurnPayload, hideMessage = true): Promise<QueuedTurn[]> {
+  async enqueueTurn(userId: string, conversationId: string, messageId: string, payload: QueueTurnPayload, hideMessage = true, waitIfFirst = false): Promise<QueuedTurn[]> {
     if (!(await this.ownsConversation(userId, conversationId))) throw new Error('conversation not found')
     const now = this.now()
     await this.sql.transaction(async () => {
@@ -1318,6 +1318,11 @@ export class ChatRepo extends BaseRepo {
       const inserted = await this.sql.run(`INSERT OR IGNORE INTO conversation_turn_queue
           (id, conversation_id, user_id, message_id, payload, status, position, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?)`, [this.newId(), conversationId, userId, messageId, JSON.stringify(payload), position, now, now])
+      if (inserted.changes && waitIfFirst && position === 1) {
+        // Hold this batch without changing the user's auto-send preference.
+        await this.sql.run(`INSERT INTO conversation_queue_preferences (conversation_id, auto_send, waiting)
+          VALUES (?, 1, 1) ON CONFLICT(conversation_id) DO UPDATE SET waiting = 1`, [conversationId])
+      }
       if (inserted.changes && hideMessage) {
         await this.sql.run(`UPDATE messages SET state = 'queued', history_position = NULL WHERE id = ? AND conversation_id = ?`, [messageId, conversationId])
       }
@@ -1347,6 +1352,8 @@ export class ChatRepo extends BaseRepo {
       if (!row) return
       await this.sql.run(`DELETE FROM conversation_turn_queue WHERE id = ?`, [id])
       await this.sql.run(`DELETE FROM messages WHERE id = ? AND conversation_id = ?`, [row.message_id, conversationId])
+      await this.sql.run(`UPDATE conversation_queue_preferences SET waiting = 0 WHERE conversation_id = ?
+        AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue WHERE conversation_id = ?)`, [conversationId, conversationId])
     })
     return await this.listQueuedTurns(userId, conversationId)
   }
