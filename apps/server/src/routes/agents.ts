@@ -277,6 +277,8 @@ export async function registerAgentRoutes(
     return message
   }
 
+  const CHAT_STORAGE_BUSY_RETRIES = 6
+  const CHAT_STORAGE_BUSY_DELAY_MS = Number(process.env.VC_CHAT_STORAGE_BUSY_DELAY_MS) || 250
   const ensureManagedChat = async (
     userId: string,
     machineId: string,
@@ -470,7 +472,14 @@ export async function registerAgentRoutes(
             : recommendedChatStoragePath({ kind: 'chat', conversationId: conversation.id })
       }
       try {
-        await ensureManagedChat(userId, machineId, storageId, relativePath, conversation)
+        // Agent cleanup scans hold a short exclusive lock; bootstrap is idempotent, so retry briefly.
+        for (let attempt = 0; ; attempt++) {
+          try { await ensureManagedChat(userId, machineId, storageId, relativePath, conversation); break } catch (error) {
+            const busy = error instanceof Error && error.message.split('\n')[0] === 'cleanup_or_consumer_busy'
+            if (!busy || attempt >= CHAT_STORAGE_BUSY_RETRIES) throw error
+            await new Promise((resolve) => setTimeout(resolve, CHAT_STORAGE_BUSY_DELAY_MS * (attempt + 1)))
+          }
+        }
         return await db.machines.saveChatStorageBinding(userId, {
           conversationId: conversation.id,
           machineId,
