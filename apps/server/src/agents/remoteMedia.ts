@@ -15,7 +15,9 @@ export const mediaInputs = {
   'media.devices': {},
   'media.snapshot': { cameraId: deviceId, format: z.literal('jpeg').default('jpeg'), maxWidth: positive.optional() },
   'media.record': { microphoneId: deviceId, seconds: positive.max(30) },
-  'media.play': { speakerId: deviceId, mimeType: z.string().max(128).regex(/^audio\/[a-zA-Z0-9.+_-]+$/), data: audio },
+  // Browsers report MediaRecorder types with codec parameters (audio/webm;codecs=opus); agents accept the bare type.
+  'media.play': { speakerId: deviceId, mimeType: z.string().max(128).transform(type => type.split(';')[0].trim().toLowerCase())
+    .pipe(z.string().regex(/^audio\/[a-z0-9.+_-]+$/)), data: audio },
   'media.stop': {}
 } satisfies Record<RemoteMediaMethod, z.ZodRawShape>
 

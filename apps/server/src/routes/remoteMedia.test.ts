@@ -76,6 +76,10 @@ it('validates media requests and returns binary recordings and JSON acknowledgem
   const play = (size: number) => action('play', { ...audio, data: Buffer.alloc(size).toString('base64') })
   expect((await play(MEDIA_PLAY_BYTES + 1)).statusCode).toBe(400)
   expect((await play(MEDIA_PLAY_BYTES)).json()).toEqual({ ok: true })
+  // Browser MediaRecorder reports codec parameters; the agent receives the bare MIME type.
+  expect((await action('play', { ...audio, mimeType: 'audio/webm;codecs=opus' })).json()).toEqual({ ok: true })
+  expect(frames.at(-1)).toMatchObject({ t: 'media.play', mimeType: 'audio/webm' })
+  expect((await action('play', { ...audio, mimeType: 'video/webm;codecs=vp8' })).statusCode).toBe(400)
   expect((await action('stop')).json()).toEqual({ ok: true })
   const log = await h.db.machines.listMachineCommands(id)
   expect(log).toContainEqual(expect.objectContaining({ command: 'media.record', userId: 'admin', exitCode: 0 }))
