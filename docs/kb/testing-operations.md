@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 036ddd4a
+checked: ea5fb452
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast

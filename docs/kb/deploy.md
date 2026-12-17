@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 2fdbac3f
+checked: ea5fb452
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -899,10 +899,11 @@ owners keep their recorded commits. The read-only planner also reports a missing
 file excludes competing runners; after a hard process/host crash, confirm the
 runner is no longer active before removing its stale lock and resuming.
 The train CLI and the launcher's storage build share an exclusive
-`~/.sislexa/state/release-docker.lock` directory across journal IDs. Each successful
-image push records its repository there. After parallel owners settle, even on
-failure, cleanup keeps the newest two distinct local images of each recorded
-repository and all images used by running containers. It removes older tags
+`~/.sislexa/state/release-docker.lock` directory across journal IDs. The train passes a lock-local push log to every parallel owner publisher; each
+successful image push records its repository immediately, before the GitHub
+release is published. After all parallel owners settle, even when a later push or
+publication fails, cleanup keeps the newest two distinct local images of each
+recorded repository and all images used by running containers. It removes older tags
 without force, runs `docker builder prune -f --keep-storage 10GB`, prunes stopped
 containers and dangling images, then runs `colima ssh -- sudo fstrim -a` on macOS
 with the Colima socket. Cleanup skips non-Unix endpoints and logs errors without

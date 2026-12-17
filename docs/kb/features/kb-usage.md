@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 22a1b87cc
+checked: ea5fb452
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -238,11 +238,13 @@ JSON, журналы и вывод запросов проходят фильт�
 со следующим patch, затем `vendor:fetch`/`vendor:publish` в `CORE_CHECKOUT`; `image storage <sha>`:
 tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.io/sislex/storage:<sha>-amd64`).
 
-The storage job runs `scripts/release-train-docker.mjs` from `CORE_CHECKOUT`
-(default `~/.sislexa/worktrees/core-pub`). The checkout must contain this helper
-when the updated launcher is installed. Storage and the train CLI hold the same
-`~/.sislexa/state/release-docker.lock` through local Docker cleanup. Cleanup
-warnings in the job log do not change the job result.
+The storage job delegates build, push and cleanup to
+`scripts/release-train-docker.mjs` from `CORE_CHECKOUT` (default
+`~/.sislexa/worktrees/core-pub`), so the checkout must contain this helper when
+the updated launcher is installed. Storage and the train CLI hold the same
+`~/.sislexa/state/release-docker.lock` from publication through local Docker
+cleanup; a concurrent entry point fails on the existing lock instead of building
+beside cleanup. Cleanup warnings in the job log do not change the job result.
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
 
