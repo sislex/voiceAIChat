@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 5e9b90676
+checked: 036ddd4a
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -581,16 +581,26 @@ Android-установщик best-effort ставит CLI-пакет `termux-api
 нет — отвечает 409 с объяснением вместо тихой пустышки.
 
 Core compares the connected version with `servedAgent().version` before updating.
-Equal or newer agents return `alreadyCurrent: true` without rewriting the bundle
-or its backup. For 0.30.0+ the owner and admin POST use `agent.update` with
-the served SHA-256 over the agent socket, subject to network and write policy.
-The owner can poll `GET /api/agents/:id/update` for `{ updateStatus }` (null before
-any report). The same snapshot is on the agents list and live feed. In-memory
-state survives socket replacement. `agent.updateProgress` records download,
-verified, new_started, new_online and old_stopped only when reported. The
-legacy `agent.updateResult` carries outcomes including rollback or failure
-reasons in message. An applied result alone does not confirm parent exit.
-Agent 0.30.0 only emits outcomes. Detailed progress requires updated workers.
+Equal or newer agents return `alreadyCurrent: true` without sending an update
+command or rewriting the bundle and its backup. For 0.30.0+ the owner and admin
+POST use `agent.update` with the served SHA-256 over the current agent WebSocket,
+subject to network and write policy.
+
+The registry starts an in-memory `updateStatus` snapshot with target version and
+an empty phase list. It accepts `agent.updateProgress` from the registered socket
+for `download`, `verified`, `new_started`, `new_online`, `old_stopped`,
+`rolled_back` and `error`, keeps distinct phases in receipt order, and preserves
+the failure message when a later rollback has no explanation. Socket replacement
+does not clear the attempt. Only an observed `old_stopped` marks the handoff as
+fully applied; an `applied` result or the new version being online does not prove
+that the old worker exited.
+
+The owner can poll `GET /api/agents/:id/update` for `{ updateStatus }` (null
+before any attempt or report). The POST response includes the initial snapshot,
+and machine lists plus the live agents feed carry the same status for UI consumers.
+Agent 0.30.0 emits only the legacy `agent.updateResult` outcome, so detailed phase
+rows remain unavailable until the worker supports `agent.updateProgress`; rollback
+and failure reasons still come from the result message.
 
 For older agents the POST falls back to the detached installer.
 
