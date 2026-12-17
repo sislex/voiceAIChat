@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
+import { withReleaseDocker } from './release-train-docker.mjs'
 import { planReleaseTrain, nextPatch, pinnedRelease, sislexaPaths } from './release-train.mjs'
 import { vendorArchives, removeUnusedVendorArchives } from './vendor-archives.mjs'
 
@@ -213,7 +214,7 @@ export async function executeJournal(journal, directory, adapter) {
 
 export const GIT_NETWORK_FAILURE = /timed out|failed to connect|recv failure|could not resolve host|connection reset|early eof|remote end hung up|could not fetch .* from promisor remote/i
 
-export function concreteAdapter({ repository, directory, env = process.env, run = executeAsync, fetcher = fetch,
+export function concreteAdapter({ repository, directory, pushLog = undefined, env = process.env, run = executeAsync, fetcher = fetch,
   sleep = ms => new Promise(done => setTimeout(done, ms)), now = Date.now, log = console.log }) {
   const token = env.GH_TOKEN || env.GITHUB_TOKEN
   const timing = new AsyncLocalStorage()
@@ -487,7 +488,8 @@ export function concreteAdapter({ repository, directory, env = process.env, run 
       await clone(`https://github.com/${owner.repository}.git`, commit, source)
       await run('npm', ['ci'], source)
       await withDocker(async options => (await run(process.execPath,
-        ['--import', 'tsx', join(repository, 'scripts/owner-release-publish.mjs'), '--source', source], repository, options)))
+        ['--import', 'tsx', join(repository, 'scripts/owner-release-publish.mjs'), '--source', source,
+          ...(pushLog ? ['--push-log', pushLog] : [])], repository, options)))
       return commit
     }
     if (action === 'verify') {
@@ -750,6 +752,7 @@ export async function runCli(args, env = process.env) {
   if (options.resume && JSON.stringify(journal.target) !== JSON.stringify(target)) throw Error('Release Center target changed; restore the original environment before resuming')
   journal.target = target
   if (journal.deploy && !env.RELEASE_HEALTH_URL) throw Error('RELEASE_HEALTH_URL required for deployment')
-  await executeJournal(journal, directory, concreteAdapter({ repository, directory, env }))
+  await withReleaseDocker(pushLog =>
+    executeJournal(journal, directory, concreteAdapter({ repository, directory, env, pushLog })))
   console.log(`Release train ${journal.id}: completed`)
 }

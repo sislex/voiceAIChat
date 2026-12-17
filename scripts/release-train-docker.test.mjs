@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { cleanupDocker, oldImageTags, recordPush, withReleaseDocker } from './release-train-docker.mjs'
+
+const api = 'ghcr.io/sislex/api', worker = 'ghcr.io/sislex/worker'
+const image = (Repository, ID, Tag = ID) => ({ Repository, ID, Tag })
+
+test('keep the newest two distinct images per repository, aliases and running images', () => {
+  const images = [
+    image(api, '5'), image(worker, '4'), image(api, '5', 'latest'), image(api, '4'),
+    image(worker, '3'), image(api, '3'), image(api, '2'), image(worker, '2'),
+    image(api, '1', '<none>'), image(api + '-other', '1')
+  ]
+  const running = new Set(['3'])
+  assert.deepEqual(oldImageTags(api, images, running), [api + ':2'])
+  assert.deepEqual(oldImageTags(worker, images, running), [worker + ':2'])
+  assert.deepEqual(oldImageTags(api, images.slice(0, 4), running), [])
+})
+
+test('order by creation time across time zones even with shuffled output', () => {
+  const images = ['11:00:00 +0200 EET', '10:00:00 +0000 UTC', '12:00:00 +0000 UTC']
+    .map((time, index) => ({ ...image(api, String(index)), CreatedAt: '2026-12-17 ' + time }))
+  assert.deepEqual(oldImageTags(api, images, new Set()), [api + ':0'])
+})
+
+test('inspect container IDs, remove only unused tags and continue pruning after errors', () => {
+  const calls = [], errors = []
+  cleanupDocker([api, api], (binary, args) => {
+    calls.push([binary, ...args].join(' '))
+    switch (args[0]) {
+      case 'context': return 'unix:///Users/build/.colima/default/docker.sock'
+      case 'ps': return 'container'
+      case 'container': if (args[1] === 'inspect') return 'running'
+        break
+      case 'image': if (args[1] === 'ls') return ['4', '3', 'running', '1']
+        .map(id => JSON.stringify(image(api, id))).join('\n')
+        break
+      case 'builder': throw Error('prune failed')
+    }
+    return ''
+  }, 'darwin', error => errors.push(error.message))
+  assert.deepEqual(errors, ['prune failed'])
+  assert.deepEqual(calls.slice(4), [
+    'docker image rm ' + api + ':1',
+    'docker builder prune -f --keep-storage 10GB',
+    'docker container prune -f',
+    'docker image prune -f',
+    'colima ssh -- sudo fstrim -a'
+  ])
+})
+
+test('skip remote Docker and fail closed on missing container inventory', () => {
+  for (const endpoint of ['ssh://remote', 'unix:///var/run/docker.sock']) {
+    const calls = []
+    cleanupDocker([api], (binary, args) => {
+      calls.push(args[0])
+      if (args[0] === 'ps') throw Error('unavailable')
+      return endpoint
+    }, 'darwin', () => {})
+    assert.deepEqual(calls, endpoint.startsWith('ssh') ? ['context'] :
+      ['context', 'ps', 'builder', 'container', 'image'])
+  }
+})
+
+test('hold a shared lock through cleanup and retain successful pushes on partial failure', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'train-lock-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const cleaned = []
+  let competing
+  await assert.rejects(withReleaseDocker(async file => {
+    recordPush(file, api)
+    await assert.rejects(withReleaseDocker(assert.fail, home, assert.fail), { code: 'EEXIST' })
+    recordPush(file, worker)
+    throw Error('later publish failed')
+  }, home, repositories => {
+    cleaned.push(...repositories)
+    competing = withReleaseDocker(assert.fail, home, assert.fail)
+  }), /later publish failed/)
+  await assert.rejects(competing, { code: 'EEXIST' })
+  assert.deepEqual(cleaned, [api, worker])
+  await withReleaseDocker(() => {}, home, () => { throw Error('cleanup failed') })
+})

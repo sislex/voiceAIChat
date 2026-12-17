@@ -11,6 +11,7 @@
 // Второй один раз публикует то, что уже закреплено в Core (`vendor/`): это ровно те байты, что
 // стоят на проде. Токен — `GITHUB_TOKEN` с правом создавать релизы в репозитории владельца.
 import { execFileSync, spawnSync } from 'node:child_process'
+import { recordPush } from './release-train-docker.mjs'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -202,6 +203,7 @@ export async function main(args = process.argv.slice(2), env = process.env) {
       const reference = `${image.name}:${commit}`
       run('docker', ['build', '--platform', 'linux/amd64', ...(image.target ? ['--target', image.target] : []), '--build-arg', `APPLICATION_VERSION=${version}`, '--build-arg', `APPLICATION_COMMIT=${commit}`, '-t', reference, '.'], source)
       run('docker', ['push', reference], source)
+      recordPush(value('--push-log'), image.name)
     }
   } else throw new Error('Нужен --source <чекаут владельца> или --from-core <repository>')
   const out = mkdtempSync(join(tmpdir(), 'sislexa-release-'))

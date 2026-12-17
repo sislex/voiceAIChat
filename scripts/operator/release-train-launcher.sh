@@ -80,8 +80,9 @@ image() {
   esac
   work=$(mktemp -d) || return 10
   gh api "repos/sislex/$name/tarball/$sha" > "$work/source.tgz" && mkdir "$work/src" && tar xzf "$work/source.tgz" --strip-components 1 -C "$work/src" || return 11
-  docker buildx build --platform linux/amd64 --build-arg APPLICATION_COMMIT="$sha" -f "$work/src/$dockerfile" \
-    -t "ghcr.io/sislex/$name:$sha-amd64" --push "$work/src" || return 12
+  if [[ -f "$CONFIG" ]]; then . "$CONFIG"; fi
+  local core=${CORE_CHECKOUT:-$HOME/.sislexa/worktrees/core-pub}
+  node "$core/scripts/release-train-docker.mjs" "$sha" "$work/src/$dockerfile" "$work/src" || return 12
   rm -rf "$work"
   echo "pushed ghcr.io/sislex/$name:$sha-amd64"
 }
