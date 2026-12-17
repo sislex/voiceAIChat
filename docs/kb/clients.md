@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 101d84f24
+updated: 2026-12-17
+checked: b8ff04d74
 title: Клиенты и упаковка: web, desktop и agent-tray
 areas:
   - apps/server/src/github/routes.ts

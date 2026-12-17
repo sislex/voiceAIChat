@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 88f7048c
+checked: b8ff04d74
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1788,6 +1788,12 @@ Production-хост имеет 2 CPU, поэтому лимит `cpus` любо�
 запуска health check; для `stt-runner` установлен лимит `cpus: 2`.
 
 ## Переменные окружения
+
+Core Compose sets `VC_DATA_DIR=/data`, so startup uses the mounted volume and
+skips home-directory migration. When running Core directly without `VC_DATA_DIR`,
+the default is `~/.sislexa/server`. If that path is absent, Core moves an existing
+`~/.voicechat-server` directory there on first use. For a legacy symlink, Core
+creates a new link to the resolved storage location and leaves the old link intact.
 
 Production deploy treats checkout `.env` as the source of runtime credentials
 it defines. `compose_env.py` recognises `VC_*` names containing a `TOKEN`, `KEY`,
