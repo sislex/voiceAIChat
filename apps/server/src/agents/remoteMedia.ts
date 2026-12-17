@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import {
-  allowsRemoteMedia, MEDIA_PLAY_BYTES, type RemoteMediaCommand, type RemoteMediaMethod,
+  allowsRemoteMedia, isMediaErrorCode, MEDIA_ERROR_CODES, MEDIA_PLAY_BYTES, type RemoteMediaCommand, type RemoteMediaMethod,
   type RemoteMediaRpc, type RemoteMediaResult
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -27,7 +27,7 @@ const outputs = {
   'media.devices': z.object({
     cameras: devices, microphones: devices, speakers: devices,
     permissions: z.object({ camera: permission, microphone: permission }),
-    hints: z.array(z.object({ permission: z.string(), text: z.string(), settingsUrl: z.string().optional() }))
+    hints: z.array(z.object({ permission: z.string(), text: z.string(), code: z.enum(MEDIA_ERROR_CODES).optional(), settingsUrl: z.string().optional() }))
   }),
   'media.snapshot': z.object({ mimeType: z.literal('image/jpeg'), data, width: positive, height: positive }),
   'media.record': z.object({ mimeType: z.enum(['audio/webm', 'audio/ogg', 'audio/wav']), data, durationMs: z.number().nonnegative() }),
@@ -52,7 +52,7 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
     if (!result.success) throw new Error('media_failed')
     return result.data
   } catch (e) {
-    error = e instanceof Error && ['invalid_command', 'media_timeout', 'media_forbidden', 'agent_offline'].includes(e.message)
+    error = e instanceof Error && (isMediaErrorCode(e.message) || ['invalid_command', 'media_timeout', 'media_forbidden', 'agent_offline'].includes(e.message))
       ? e.message : 'media_failed'
     throw new Error(error)
   } finally {

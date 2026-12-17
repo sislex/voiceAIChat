@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 68358622
+checked: a9129880
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -72,7 +72,13 @@ returns the agent's validated `audio/*` bytes for a 1–30 second capture, play
 accepts JSON base64 audio up to 5 MiB before encoding, and stop controls the
 speaker. Core sends the corresponding `media.*` command and accepts exactly
 one `media.result` shape: `ok: true` with `result`, or `ok: false` with
-`error`. `AgentRegistry` correlates it by both machine and request ID and
+`error` and an optional `code` for older-agent compatibility. The allowlisted
+codes permission_pending, permission_denied, device_missing and browser_missing
+survive AgentRegistry, executeMedia and REST as a separate `code` field.
+REST keeps HTTP 502 for device failures and returns the safe code as `error`;
+arbitrary agent exception text and unknown codes remain masked as media_failed.
+Partial-device hints preserve their optional code and settingsUrl.
+`AgentRegistry` correlates replies by both machine and request ID and
 cancels pending work on permission revocation, disconnect, or the 60-second
 timeout.
 

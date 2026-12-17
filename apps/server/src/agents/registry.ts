@@ -1,5 +1,5 @@
 import { maskGithubSecrets } from '../github/security.js'
-import { DEFAULT_AGENT_POLICY, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
+import { DEFAULT_AGENT_POLICY, isMediaErrorCode, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
 import type { GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
@@ -1258,7 +1258,7 @@ export class AgentRegistry {
       const pending = this.pendingMedia.get(msg.requestId)
       if (pending?.agentId !== agentId) return
       if (msg.ok === true && !('error' in msg)) pending.finish(msg.result)
-      else pending.finish(undefined, msg.ok === false && typeof msg.error === 'string' && msg.error || 'media_failed')
+      else pending.finish(undefined, msg.ok === false && typeof msg.error === 'string' && 'code' in msg && isMediaErrorCode(msg.code) ? msg.code : 'media_failed')
       return
     }
     if (msg.t === 'remoteScreen.result' || msg.t === 'remoteScreen.error') {

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 3521922d4
+checked: a9129880
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1396,7 +1396,9 @@ csrf», а `POST …/qa/integration/runs` — 403. Регрессия закре
 Core sends `media.devices`, `media.snapshot`, `media.record`, `media.play` and
 `media.stop` with a request ID. Both outcomes use `t: 'media.result'` and the
 same ID. Success carries `ok: true` and `result`. Failure carries `ok: false`
-and `error`. See [machine access](machines.md#remote-screen-and-browser)
+and `error`, plus optional `code` (permission_pending, permission_denied,
+device_missing, browser_missing or media_failed). Core preserves allowlisted codes
+and masks arbitrary agent error text. See [machine access](machines.md#remote-screen-and-browser)
 for REST payloads and policy notifications.
 
 Under `/api/agents/:id`, Core exposes `GET screen/capabilities`,

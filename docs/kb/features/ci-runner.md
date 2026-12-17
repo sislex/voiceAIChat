@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 3521922d4
+checked: e1d1e386
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
@@ -96,6 +96,11 @@ This changes the Core contract only; execution hooks and owner UI artifact
 publication remain in their separate repositories. See [model catalog](../llm.md).
 
 ## Current Core boundary
+
+SA-34's shared-registry change is confined to media.result failure decoding:
+allowlisted media codes survive, while private agent error text is masked.
+It does not change CI exec correlation, workflow stages or reconnect handling.
+See [machine media access](../machines.md#remote-screen-and-browser).
 
 CI machine commands use the same live registry as interactive exec. Registered
 agent sockets are probed every 15 seconds with a 45-second pong deadline

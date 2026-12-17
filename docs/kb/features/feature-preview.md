@@ -1,7 +1,7 @@
 ---
 title: Feature-preview окружения задач
 updated: 2026-12-17
-checked: 3521922d4
+checked: e1d1e386
 areas:
   - packages/shared/src/projects.ts
   - packages/shared/src/agentProtocol.ts
@@ -36,6 +36,10 @@ unavailable in this history; this review uses the current registry/Compose/Docke
 sources and verifies the removed local paths explicitly.
 
 ## Current Core boundary
+
+SA-34 changes only media.result failure decoding in the shared AgentRegistry.
+It preserves allowlisted media codes without changing tunnel routing, preview
+startup or cleanup. See [machine media access](../machines.md#remote-screen-and-browser).
 
 The shared machine transport detects silent connections within 60 seconds by default
 (15-second ping interval plus a configurable 45-second deadline, refreshed by inbound messages)

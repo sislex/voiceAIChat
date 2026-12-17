@@ -90,6 +90,31 @@ it('rejects negative and malformed media.result frames without leaking agent dat
   expect(JSON.stringify(await h.db.machines.listMachineCommands(id))).not.toContain('private')
 })
 
+it.each(['permission_pending', 'permission_denied', 'device_missing', 'browser_missing'])('preserves %s from agent through registry and REST', async code => {
+  await policy(all)
+  override = {ok:false,error:'private device details',code}
+  for (const response of [
+    await h.inj({method:'GET',url:REST.agentMediaDevices(id)}),
+    await action('snapshot'), await action('record',{seconds:1})
+  ]) {
+    expect(response.statusCode).toBe(502)
+    expect(response.json()).toEqual({error:code,code})
+    expect(response.headers['cache-control']).toBe('no-store')
+  }
+  const log = JSON.stringify(await h.db.machines.listMachineCommands(id))
+  expect(log).toContain(code)
+  expect(log).not.toContain('private device details')
+})
+it('masks unknown error codes and preserves partial-device hints', async () => {
+  await policy(all)
+  override = {ok:false,error:'private',code:'private_code'}
+  expect((await action('snapshot')).json()).toEqual({error:'media_failed',code:'media_failed'})
+  const result = {...devices,hints:[{permission:'microphone',text:'Allow Chrome/Edge',code:'permission_denied',
+    settingsUrl:'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'}]}
+  override = {ok:true,result}
+  expect((await h.inj({method:'GET',url:REST.agentMediaDevices(id)})).json()).toEqual(result)
+})
+
 it('ignores another machine and cancels pending capture on revocation', async () => {
   await policy(all)
   const send = vi.fn()
