@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: dbbc66542
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -25,15 +25,15 @@ runs the guarded `codex_standard_prices_20261212` migration; see
 it installs request-wide infrastructure and the authentication guard before
 registering domain routers. The bulk REST API is registered from
 `routes/rest.ts`; narrower domains register their own routers or proxies from
-`routes/`, GitHub, Storage, KB, Make, Reader and machine modules. On every OS,
-`index.ts` calls `checkAgentInstallation()` before dynamically importing
-`server.ts` or loading configuration. If
-`@sislexa/agent/installers/windowsInstall.ts` is missing, startup stops before
-Agent routes are loaded and reports the damaged dependency, resolved file path,
-and a suggestion to check package integrity and antivirus quarantine logs. See
-[Agent artifact ownership](machines.md#agent-artifact-ownership). When the file is
-present, startup continues in the prior order: import `server.ts`, load
-configuration, call `buildServer`, start Fastify and install shutdown handling.
+`routes/`, GitHub, Storage, KB, Make, Reader and machine modules.
+`index.ts` imports `buildServer`, loads configuration and starts Core without
+checking or loading the Agent installers. Each public installer handler in
+`routes/agents.ts` calls `checkAgentInstallation()` before dynamically importing
+`@sislexa/agent/installers`. A missing `windowsInstall.ts` affects all five
+downloads because the entry point re-exports the Windows module on every OS.
+The process log records the route and error, including the resolved path and
+quarantine advice for a missing file. The client receives a generic 503.
+See [Agent artifact ownership](machines.md#agent-artifact-ownership).
 
 For `/api/*` and `/ws`, the early request hook enforces the configured browser
 Origin policy and answers allowed API preflights before authentication. The
@@ -112,7 +112,9 @@ route. See [the RPC contract](protocol.md#make-stand-window-rpc).
 REST and remote MCP share validation and logging in `agents/remoteScreen.ts`.
 `MachinesService.remoteScreen` supports local and HTTP-backed registries.
 `AgentRegistry` checks the online policy and correlates by request ID and
-machine ID. It rejects pending operations on disconnect, loss of permission
+machine ID. It also accepts Agent 0.31 replies (`browser.result`, `browser.error`
+and `screen.result`). Only messages with an `execId` reach the pending exec lookup.
+The registry rejects pending operations on disconnect, loss of permission
 or a 60-second timeout. See [the screen contract](machines.md#remote-screen-and-browser).
 
 ## Headed browser window orchestration

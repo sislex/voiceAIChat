@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: dbbc66542
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -267,6 +267,15 @@ In Identity mode (sso-auth-v1 A4) Storage owns quotas: `GET /api/admin/storage`
 (shared route `adminStorage`) returns `AdminStorageInfo` with `storageAdminUrl`
 and the caller's `storageUsage`; `AdminUserInfo.storageAdminUrl` links user rows
 to Storage administration, and the quota `PATCH` above returns 409.
+
+## Agent installer downloads
+
+Public GET requests under `/api/agents/` serve `install-android.sh`,
+`install-linux.sh`, `install-macos.sh`, `install-windows.ps1` and
+`install-windows.cmd`. If the installer check, module import or script
+generation fails, Core returns HTTP 503 with `Cache-Control: no-store` and
+`{"error":"Agent installer unavailable"}`. Internal paths stay in the server
+log. A failed download does not take down `GET /api/health`.
 
 ## Machine storage migration
 
@@ -1388,6 +1397,9 @@ Under `/api/agents/:id`, Core exposes `GET screen/capabilities`,
 `POST browser/:action` and `POST screen/:action`. The REST body supplies the
 command arguments. Core assigns the method and request ID. The agent replies
 with `remoteScreen.result` or `remoteScreen.error` and the same request ID.
+Core also accepts Agent 0.31 replies with that ID from the same machine:
+`browser.result` carries the result, `browser.error` carries a message, and
+`screen.result` uses `ok` to distinguish a result from an error.
 For screenshots, REST decodes the agent's base64 data into an image response
 with the supplied JPEG or PNG MIME type and `Cache-Control: no-store`.
 See [machine access](machines.md#remote-screen-and-browser).
