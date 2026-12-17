@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 3391d1f5c
+checked: 68358622
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -52,19 +52,38 @@ the Core data volume (`/data/secrets/github-app.pem`).
 
 ## Remote screen and browser
 
-Core also supports independent camera, microphone and speaker grants via
-`policy.remoteMedia` (three required booleans, all off by default). Only the
-owner or an administrator can change or use them. Registration and policy
-updates carry `remoteMediaNotice` for enabled devices. Agent policy edits
-cannot change the grants. With any grant, GET /api/agents/:id/media/devices
-lists devices. POST /api/agents/:id/media/:action supports snapshot (JPEG),
-record (1–30 seconds of audio), play (JSON with up to 5 MiB of base64-encoded
-audio measured before encoding) and stop (speaker). AgentRegistry matches
-`media.result` by machine and request ID, with `ok: true, result` or
-`ok: false, error`. The log excludes payloads and agent error text.
-Selected-machine chat tools are `machine_camera_snapshot`, `machine_microphone_record`
-and `machine_speaker_say`. Playback requires a writable turn. Text synthesis
-also requires the conversation account's `voice.tts` capability.
+Camera, microphone and speaker access is controlled by the strict
+`policy.remoteMedia` object: it has three independent boolean grants and
+defaults to all off. Only the machine owner or an administrator can change or
+use these grants; project sharing does not extend them. Core strips
+`remoteMedia` from agent-originated policy edits. Registration and later
+policy frames include a localized `remoteMediaNotice` listing every enabled
+device category, so the agent can show the system notification. The contract
+and per-command grant mapping live in `packages/shared/src/remoteMedia.ts`.
+
+REST and MCP share `executeMedia` from `apps/server/src/agents/remoteMedia.ts`:
+it reloads the stored policy for the actor, checks the relevant device grant,
+strictly validates both command and agent result, and records the action in the
+machine journal without media bytes or the agent's private error text. Device
+discovery is allowed when any media grant is enabled. The REST surface is
+`GET /api/agents/:id/media/devices` plus
+`POST /api/agents/:id/media/:action`: snapshot returns JPEG bytes, record
+returns the agent's validated `audio/*` bytes for a 1–30 second capture, play
+accepts JSON base64 audio up to 5 MiB before encoding, and stop controls the
+speaker. Core sends the corresponding `media.*` command and accepts exactly
+one `media.result` shape: `ok: true` with `result`, or `ok: false` with
+`error`. `AgentRegistry` correlates it by both machine and request ID and
+cancels pending work on permission revocation, disconnect, or the 60-second
+timeout.
+
+For the selected live chat turn, enabled grants expose
+`machine_camera_snapshot`, `machine_microphone_record`, and
+`machine_speaker_say`; camera and microphone return native MCP image and audio
+content. Speaker playback is omitted in read-only mode. In a writable turn,
+`machine_speaker_say` either forwards supplied base64 audio to `media.play`
+or accepts text and an optional voice. The text path requires the conversation
+account's `voice.tts` capability, asks the existing Core `TtsClient` for WAV
+(using the default voice when omitted), then sends that WAV to the agent.
 
 Core stores `remoteScreen` in the machine policy. Missing or invalid values mean
 `off`. Only the owner or an administrator can enable access via
