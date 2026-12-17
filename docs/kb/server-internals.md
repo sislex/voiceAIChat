@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 1a9cf95f
+checked: 1f07e832f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -327,7 +327,14 @@ Core can use the standalone coordinator with `VC_FILE_STORAGE_MODE=remote`.
 `fileStorage/remote.ts` implements the same `FileStorageService` port as the
 embedded coordinator over `STORAGE_REST`, so chat attachments, `storage:` reads,
 admin usage and the existing `/api/storage/*` surface share one integration.
-Every upstream request uses the service credential loaded from
+In OAuth mode, Core sends the exchanged Storage bearer token without
+`x-sislexa-user`. The Storage stub in `auth/oauth.integration.test.ts` returns
+an empty file list before PUT and only lists the saved path when it matches
+the requested prefix. Before reserving a new conversation folder,
+`ChatLayout.ensure` lists that prefix and rejects an occupied folder with
+`revision_conflict` (409).
+
+Without a user token provider, Core uses the service credential loaded from
 `VC_FILE_STORAGE_SERVICE_TOKEN_FILE` and asserts `x-sislexa-user`; authenticated
 REST requests also forward the account tenant as `x-sislexa-tenant`. File PUT
 and GET bodies use Node/Web streams and the process fetch pool, preserving
