@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 9d6ef5ea
+checked: 194cba4b4
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -25,8 +25,13 @@ runs the guarded `codex_standard_prices_20261212` migration; see
 it installs request-wide infrastructure and the authentication guard before
 registering domain routers. The bulk REST API is registered from
 `routes/rest.ts`; narrower domains register their own routers or proxies from
-`routes/`, GitHub, Storage, KB, Make, Reader and machine modules. `index.ts` only
-loads configuration, calls `buildServer`, starts Fastify and handles shutdown.
+`routes/`, GitHub, Storage, KB, Make, Reader and machine modules. `index.ts` calls
+`checkAgentInstallation()` before dynamically importing `server.ts` on every OS.
+If `@sislexa/agent/installers/windowsInstall.ts` is missing, startup stops
+with the resolved file path and a suggestion to check antivirus quarantine
+logs. See [Agent artifact ownership](machines.md#agent-artifact-ownership).
+After the import, `index.ts` loads configuration, calls `buildServer`, starts
+Fastify and handles shutdown.
 
 For `/api/*` and `/ws`, the early request hook enforces the configured browser
 Origin policy and answers allowed API preflights before authentication. The
