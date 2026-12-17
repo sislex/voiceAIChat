@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 900861dc7
+checked: edb433857
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -113,8 +113,12 @@ Core checks for `@sislexa/agent/installers/windowsInstall.ts` in
 re-exports the Windows installer from its shared installers entry point.
 The static import chain through `machines/module.ts` and `routes/agents.ts`
 therefore prevents startup on any OS if this file is missing. The check
-reports the resolved path and suggests reviewing antivirus quarantine logs.
-It checks file presence only and does not establish why a file disappeared.
+reports the `@sislexa/agent` dependency and resolved path, then suggests checking
+package integrity and antivirus quarantine logs. It only stats the expected file:
+it neither imports nor executes the installer, restores it, nor changes antivirus
+settings. `checkAgentInstallation.test.ts` models both outcomes with a temporary
+fixture whose present file would throw if imported; a present regular file passes,
+while removing it produces the dependency, full-path and quarantine diagnostics.
 
 The companion runtime and its installers now live in `sislex/agent`. Protocol
 and capability minimum versions come from `@sislexa/agent-contracts`. Core serves

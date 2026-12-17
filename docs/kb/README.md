@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1843. Последние:
+Всего записей: 1844. Последние:
 
+- [2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md](log/2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md) — windows-agent-quarantine-diagnostics
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
 - [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
@@ -76,7 +77,6 @@
 - [2026-12-17-192-168-1-5-verify-sislexa-home-paths.md](log/2026-12-17-192-168-1-5-verify-sislexa-home-paths.md) — verify-sislexa-home-paths
 - [2026-12-17-192-168-1-5-storage-merge-activity.md](log/2026-12-17-192-168-1-5-storage-merge-activity.md) — storage-merge-activity
 - [2026-12-17-192-168-1-5-sislexa-home-paths.md](log/2026-12-17-192-168-1-5-sislexa-home-paths.md) — sislexa-home-paths
-- [2026-12-17-192-168-1-5-sisl-934-gate-kb-index-cleanup.md](log/2026-12-17-192-168-1-5-sisl-934-gate-kb-index-cleanup.md) — sisl-934-gate-kb-index-cleanup
 
 ## Исторические планы
 
