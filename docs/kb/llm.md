@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 9e4c19e2b
+checked: b8949804b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1272,13 +1272,18 @@ tools, thinking, prompt caching, SSE и beta-заголовки. Backend — л�
 Эндпоинт stateless (свежий сервер и транспорт на каждый POST) и защищён секретом
 процесса в query-параметре `k`. Детали политики — `machines.md`.
 
-**Машины проекта.** Ход, связанный с проектом, видит не только выбранную машину:
-если в query есть `project=<id>`, мост резолвит машины проекта
-(`db.listProjectMachines`, резолвер передаётся пятым аргументом
-`registerRemoteBashMcp`) и, когда их больше нуля, регистрирует инструмент
-`machines` (имя, онлайн-статус, папка проекта, пометка выбранной) и добавляет
-всем инструментам необязательный параметр `machine` (имя или id) — операцию
-можно явно адресовать другой машине проекта. Без `machine` всё идёт на выбранную
+**Screen tools.** For a non-Make chat with a selected machine, Core registers
+a short-lived `files` token even without attachments. The token binds the
+user, conversation and selected agent. The remote bridge checks that scope
+and the current policy on each request. The six `machine_browser_*` tools,
+`machine_screen_capture` and `machine_screen_input` operate only on that
+agent. In read-only mode only permitted screenshots, screen capture and
+accessibility tree reads remain available. See [machine access](machines.md#remote-screen-and-browser).
+
+**Project machines.** With `project=<id>`, the bridge uses
+`db.machines.listProjectMachines` to resolve project machines. A nonempty
+list enables `machines` and the optional `machine` argument for shell and
+file operations. The argument accepts a name or ID. Без `machine` всё идёт на выбранную
 машину с `cwd` хода (прежнее поведение); с `machine` другой машины `cwd` — её
 `project_machines.path`, а пустой путь — отказ до обращения к машине. Query
 `project` дописывает сервер, а не модель: `turns.ts` — когда чат привязан к

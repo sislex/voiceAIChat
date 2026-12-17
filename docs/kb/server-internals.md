@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 5e9b90676
+checked: b8949804b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -106,6 +106,14 @@ returns `state: ready`. Close restores the previous binding before stopping the
 window; stop failures are tolerated. Reader model targets recover the saved
 window URL through the matching Make conversation and its authenticated stands
 route. See [the RPC contract](protocol.md#make-stand-window-rpc).
+
+## Machine screen command dispatch
+
+REST and remote MCP share validation and logging in `agents/remoteScreen.ts`.
+`MachinesService.remoteScreen` supports local and HTTP-backed registries.
+`AgentRegistry` checks the online policy and correlates by request ID and
+machine ID. It rejects pending operations on disconnect, loss of permission
+or a 60-second timeout. See [the screen contract](machines.md#remote-screen-and-browser).
 
 ## Headed browser window orchestration
 

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 101d84f24
+updated: 2026-12-17
+checked: b8949804b
 
 title: "Make: браузер ассистента"
 aliases:
@@ -14,6 +14,10 @@ areas:
 ---
 
 # Make: браузер ассистента
+
+The [machine screen tools](../machines.md#remote-screen-and-browser) are
+excluded from Make-scoped remote MCP requests. Make retains its own browser
+routing described below.
 
 План: `make-browser-v1`. Этот срез делает первую часть
 задач B01 и C01. В Core нет локального `docs/plans/make-browser.md`, поэтому имя

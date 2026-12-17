@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 6500085a1
+checked: b8949804b
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1383,6 +1383,14 @@ csrf», а `POST …/qa/integration/runs` — 403. Регрессия закре
 `packages/ui/src/remote/remote.test.ts` рядом с таким же тестом для проводника.
 
 ## Сервер↔машина (`/agent`)
+
+Under `/api/agents/:id`, Core exposes `GET screen/capabilities`,
+`POST browser/:action` and `POST screen/:action`. The REST body supplies the
+command arguments. Core assigns the method and request ID. The agent replies
+with `remoteScreen.result` or `remoteScreen.error` and the same request ID.
+For screenshots, REST decodes the agent's base64 data into an image response
+with the supplied JPEG or PNG MIME type and `Cache-Control: no-store`.
+See [machine access](machines.md#remote-screen-and-browser).
 
 Core accepts `agent.updateProgress { phase, message? }` from the current registered
 socket. The phase can be `download`, `verified`, `new_started`, `new_online`,

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 9e4c19e2b
+checked: b8949804b
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -538,6 +538,11 @@ when an older Desktop host does not expose them, while the web HTTP bridge alway
 provides both methods.
 
 ## Протокол компаньон-агента
+
+`agentProtocol.ts` re-exports `remoteScreen.ts`. The `RemoteScreenRpc` map
+pairs each method's input and output types. `RemoteScreenRequest` adds the
+request ID, and `RemoteScreenResponse` carries a result or error. The shared
+agent policy defaults to `remoteScreen: 'off'`. See [machine access](machines.md#remote-screen-and-browser).
 
 `agentProtocol.ts` defines `AgentUpdateProgress`, `AgentUpdateResponse` and
 `AgentUpdateSnapshot`. Both IPC list consumers and the WebSocket `agents`

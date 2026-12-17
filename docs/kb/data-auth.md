@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 9d6ef5ea
+checked: b8949804b
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -260,6 +260,14 @@ then stores observed usage as a settlement with token attribution. Disconnect
 aborts the upstream HTTP request and settles usage already observed; absent usage
 costs zero. A process crash before saving that settlement leaves a pending hold,
 since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
+
+## Machine screen access
+
+Only the owner or an administrator can use an enabled mode. Project sharing
+does not grant access. Administrators changing another user's machine policy
+can patch only `remoteScreen`. Core strips this field from `agent.setPolicy`
+and checks the stored policy before dispatch. The [machine log](machines.md#remote-screen-and-browser)
+records the actor and method without keystrokes, URLs or screen contents.
 
 ## Machine storage moves
 

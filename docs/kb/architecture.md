@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 9e4c19e2b
+checked: b8949804b
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -50,6 +50,11 @@ default branch; repository-scoped App tokens include `actions: write`.
 See [Pages transport](protocol.md#github-access).
 
 ## User-machine browser windows
+
+The [machine screen API](machines.md#remote-screen-and-browser) uses the
+existing agent command channel. Core authorizes the operation and relays the
+result. The agent receives the notification text on registration and policy
+updates while access is enabled.
 
 Core owns headed-window preparation and relay routing; the Agent owns runner installation and supervision. `server.ts` composes `WindowPreparation`, the machine service and `MachineWindowRunners`; Playwright Reader still talks to its server runner, which delegates the session upstream to the selected machine. See [the complete lifecycle](features/make-browser.md#headed-windows-on-the-users-machine).
 
@@ -400,7 +405,7 @@ apps/server (Fastify)
    ├── REST /api/*      разговоры, настройки, модели, голоса, машины, админка
    ├── WS   /ws         стриминг: аудио→STT, токены LLM, WAV TTS, PTY-релей
    ├── WS   /agent      подключения компаньон-агентов (машин)
-   ├── /mcp/remote-bash MCP-инструмент bash для спавнутого claude
+   ├── /mcp/remote-bash Remote shell, files and permitted machine screen tools
    ├── /v1/messages     входящий Anthropic-совместимый gateway
    ├── SQLite           better-sqlite3, WAL
    ├── SttClient ──────► STT Runner (WS /v1/transcribe, whisper-cli, модели)
