@@ -132,7 +132,7 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
         try { served = servedAgent() } catch { /* bundle unreadable: no update offer */ }
         if (served && compareVersions(served.version, msg.version ?? '0.1.0') > 0) {
           updateOffered = true
-          send({ t: 'agent.update', version: served.version, sha256: served.sha256 })
+          registry.requestUpdate(rec.id, served.version, served.sha256)
           if (rec.userId) await db.identity.logSecurityEvent({ user: rec.userId, type: 'agent_update_sent', ip, details: `${rec.name} v${msg.version ?? '0.1.0'} → v${served.version} (${msg.supervisor})` })
         }
       }

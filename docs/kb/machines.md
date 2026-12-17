@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: edb433857
+checked: 4f40e73d0
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -580,7 +580,21 @@ Android-установщик best-effort ставит CLI-пакет `termux-api
 Роут обновления это проверяет: локальную базу заменяет на `VC_PUBLIC_URL`, а если её
 нет — отвечает 409 с объяснением вместо тихой пустышки.
 
-`POST /api/agents/:id/update` выполняет на машине ровно эту команду через `exec`,
+Core compares the connected version with `servedAgent().version` before updating.
+Equal or newer agents return `alreadyCurrent: true` without rewriting the bundle
+or its backup. For 0.30.0+ the owner and admin POST use `agent.update` with
+the served SHA-256 over the agent socket, subject to network and write policy.
+The owner can poll `GET /api/agents/:id/update` for `{ updateStatus }` (null before
+any report). The same snapshot is on the agents list and live feed. In-memory
+state survives socket replacement. `agent.updateProgress` records download,
+verified, new_started, new_online and old_stopped only when reported. The
+legacy `agent.updateResult` carries outcomes including rollback or failure
+reasons in message. An applied result alone does not confirm parent exit.
+Agent 0.30.0 only emits outcomes. Detailed progress requires updated workers.
+
+For older agents the POST falls back to the detached installer.
+
+Установщик запускается на машине через `exec`,
 завернув в `setsid nohup` (unix; на macOS `setsid` нет — там новую сессию открывает
 `perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'`, `detachedUnixUpdate`) или `Start-Process` (Windows) —
 установщик должен пережить смерть агента, который его запустил. До этого кнопка «обновить» на

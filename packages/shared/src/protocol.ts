@@ -25,7 +25,7 @@ import type {
 } from './types'
 import type { CcItem } from './cc'
 import type { CxItem } from './codexSessions'
-import type { AgentInfo, MachineCommandEvent, MachineStatusEvent } from '@sislexa/agent-contracts'
+import type { MachineCommandEvent, MachineStatusEvent } from '@sislexa/agent-contracts'
 import type { CiRunDetail, CiLogLine, CiRun, CiRunStep, CiFixAttempt, CiRunConclusion, CiRunSummary, CiInteraction } from './ci'
 import type { KbUsageQuery } from './kb'
 import type { QaRunStage } from './qa'
@@ -954,7 +954,7 @@ export type ServerMessage =
   | { t: 'stt.downloadError'; message: string }
   | { t: 'cc.tail'; slug: string; id: string; items: CcItem[] }
   | { t: 'cx.tail'; id: string; items: CxItem[] }
-  | { t: 'agents'; agents: AgentInfo[] }
+  | { t: 'agents'; agents: import('./agentProtocol').AgentWithUpdate[] }
   | { t: 'pty.output'; ptyId: string; data: string }
   | { t: 'pty.exit'; ptyId: string; exitCode: number | null }
   | { t: 'pty.error'; ptyId: string; message: string }

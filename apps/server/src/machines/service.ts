@@ -28,6 +28,7 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   nameOf(agentId: string): string | undefined
   versionOf(agentId: string): string | undefined
   /** Available when the backing registry exposes self-update outcomes. */
+  requestUpdate?(agentId: string, version: string, sha256: string): AgentUpdateStatus
   updateStatusOf?(agentId: string): AgentUpdateStatus | undefined
   platformOf(agentId: string): string | undefined
   policyOf(agentId: string): AgentPolicy | undefined

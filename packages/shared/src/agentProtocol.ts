@@ -11,10 +11,36 @@ export type AgentRegister = Omit<OwnerAgentRegister, 'supervisor'> & {
   supervisor?: OwnerAgentRegister['supervisor'] | 'android'
 }
 
+export const AGENT_UPDATE_PHASES = ['download', 'verified', 'new_started', 'new_online', 'old_stopped', 'rolled_back', 'error'] as const
+export type AgentUpdatePhase = typeof AGENT_UPDATE_PHASES[number]
+export type AgentUpdateProgress = { t: 'agent.updateProgress'; phase: AgentUpdatePhase; message?: string }
+export type AgentUpdateOutcome = Extract<OwnerAgentToServer, { t: 'agent.updateResult' }>['status']
+
+/** Last attempt on this machine. Only observed phases are included, in receipt order. */
+export interface AgentUpdateStatus {
+  status: AgentUpdateOutcome | 'updating'
+  message: string
+  at: number
+  phases?: AgentUpdatePhase[]
+  targetVersion?: string
+}
+
+export type AgentUpdateSnapshot = { updateStatus: AgentUpdateStatus | null }
+export type AgentWithUpdate = import('@sislexa/agent-contracts').AgentInfo & { updateStatus?: AgentUpdateStatus }
+
+export interface AgentUpdateResponse {
+  ok: true
+  os: string
+  output: string
+  alreadyCurrent?: boolean
+  updateStatus?: AgentUpdateStatus
+}
+
 /** Additive wire extensions until adopted by the pinned Agent owner archive. */
 export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
   | import('./github').GitRunResponseMessage
   | AgentRegister
+  | AgentUpdateProgress
   | import('./devProcess').DevProcessResponseMessage
 export type ServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
   | import('./devProcess').DevProcessRequestMessage

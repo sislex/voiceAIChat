@@ -1,4 +1,14 @@
 import { describe, it, expect } from 'vitest'
+import { AGENT_UPDATE_PHASES, type AgentToServer } from './agentProtocol'
+import { REST } from './protocol'
+
+it('defines the update feed and the same encoded URL for starting and polling', () => {
+  expect(REST.agentUpdate('a/b')).toBe('/api/agents/a%2Fb/update')
+  const frames: AgentToServer[] = AGENT_UPDATE_PHASES.map(phase => ({ t: 'agent.updateProgress', phase }))
+  expect(frames.map(frame => frame.t === 'agent.updateProgress' && frame.phase)).toEqual([
+    'download', 'verified', 'new_started', 'new_online', 'old_stopped', 'rolled_back', 'error'
+  ])
+})
 import {
   AGENT_OS_LIST,
   agentOsFromPlatform,

@@ -63,7 +63,7 @@ import type { LoginStatusMap } from './auth'
 import type { EnrollmentIssued, EnrollmentStatusResult, LoginApplicationArtifact } from '@sislexa/agent-contracts'
 import type { CcProject, CcSession, CcItem } from './cc'
 import type { CxProject, CxSession, CxItem } from './codexSessions'
-import type { AgentCreated, AgentExecResult, AgentInfo, AgentPolicy, FsResult, FsCopyResult, MachineCommandRecord, MachineCommandSource, MachineCommandEvent, MachineStatusEvent, BatchExecResult } from '@sislexa/agent-contracts'
+import type { AgentCreated, AgentExecResult, AgentPolicy, FsResult, FsCopyResult, MachineCommandRecord, MachineCommandSource, MachineCommandEvent, MachineStatusEvent, BatchExecResult } from '@sislexa/agent-contracts'
 import type {
   Board,
   KanbanColumn,
@@ -370,7 +370,7 @@ export interface IpcInvokeMap {
   /** Статус авторизации CLI claude/codex (залогинен ли пользователь). */
   'auth:status': { arg: void; result: LoginStatusMap }
   /** Машины-агенты для удалённого выполнения команд (только web-режим). */
-  'agents:list': { arg: void; result: AgentInfo[] }
+  'agents:list': { arg: void; result: import('./agentProtocol').AgentWithUpdate[] }
   /** Постоянные файловые хранилища выбранной машины с фактическим состоянием. */
   'agents:listStorages': { arg: { id: string }; result: MachineStorage[] }
   /** Проверить и атомарно зарегистрировать корень ChatAI на машине. */
@@ -391,7 +391,7 @@ export interface IpcInvokeMap {
   /** Привязать токен к IP последнего подключения. */
   'agents:setPinIp': { arg: { id: string; pin: boolean }; result: { ok: true } }
   /** Обновить агента на машине: сервер выполняет на ней команду установки. */
-  'agents:update': { arg: { id: string }; result: { ok: true; os: string } }
+  'agents:update': { arg: { id: string }; result: import('./agentProtocol').AgentUpdateResponse }
   /** Одна команда на несколько машин со сводкой (machines-roadmap п.15). */
   'agents:execBatch': { arg: { machineIds: string[]; command: string; projectId?: string }; result: BatchExecResult }
   /** Журнал команд машины: новые сверху; q — подстрока команды, source — фильтр источника. */
@@ -442,7 +442,7 @@ export interface IpcInvokeMap {
   'admin:usageSummary': { arg: { from?: number; to?: number } | void; result: import('./admin').UserUsageSummary[] }
   'admin:makeStats': { arg: void; result: import('./admin').AdminMakeStats }
   /** Обновить агента на машине любого пользователя (machines-roadmap п.16). */
-  'admin:updateMachine': { arg: { id: string }; result: { ok: true; os: string } }
+  'admin:updateMachine': { arg: { id: string }; result: import('./agentProtocol').AgentUpdateResponse }
   /** Метрики машин для дашборда админа (п.5). */
   'uiPerformance:send': { arg: import('./uiPerformance').UiPerformanceBatch; result: void }
   'uiPerformance:report': { arg: import('./uiPerformance').UiPerformanceQuery; result: import('./uiPerformance').UiPerformanceReport }
@@ -1045,7 +1045,7 @@ export interface RendererSttBridge {
  */
 export interface RendererAgentsBridge {
   vpn?: import('@sislexa/agent-contracts').VpnBridge
-  onChange(cb: (agents: AgentInfo[]) => void): () => void
+  onChange(cb: (agents: import('./agentProtocol').AgentWithUpdate[]) => void): () => void
 }
 
 /**

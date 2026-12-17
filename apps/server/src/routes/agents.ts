@@ -9,10 +9,10 @@ import { VpnService } from '../machines/vpn/service.js'
 import { createReadStream, existsSync } from 'node:fs'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl, windowsInstallCommand } from '@voicechat/shared'
-import { AGENT_VERSION, type FsCopyResult, type AgentInfo, type AgentPolicy, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
+import { compareVersions, AGENT_VERSION, type FsCopyResult, type AgentPolicy, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
 import type { VoiceChatDb } from '../db/database.js'
 import { uid } from "@sislexa/identity/server/users/auth"
-import type { AgentRegistry, AgentUpdateStatus } from '../agents/registry.js'
+import type { AgentRegistry } from '../agents/registry.js'
 import type { MachinesService } from '../machines/service.js'
 import { ensureDefaultStorage } from '../agents/defaultStorage.js'
 import { migrateMachineStorage } from '../agents/storageMigration.js'
@@ -89,12 +89,33 @@ export function detachedUnixUpdate(command: string): string {
  * чтобы пережить смерть старого агента. Общий для владельца (`/api/agents/:id/update`) и админки
  * (`/api/admin/machines/:id/update`). Ошибки возвращаются как {status, error} — роут решает, как ответить.
  */
-export async function updateAgentOnMachine(registry: MachinesService, id: string, req: FastifyRequest): Promise<{ ok: true; os: string; output: string } | { status: number; error: string }> {
+export async function updateAgentOnMachine(registry: MachinesService, id: string, req: FastifyRequest): Promise<import('@voicechat/shared').AgentUpdateResponse | { status: number; error: string }> {
   if (!registry.isOnline(id)) {
     return { status: 409, error: 'Машина не в сети — обновить можно только запущенного агента' }
   }
   const telemetry = registry.telemetryOf(id)
   const os = telemetry ? agentOsFromPlatform(telemetry.os.platform, telemetry.os.isAndroid) : null
+  const current = registry.versionOf(id)
+  let served: ReturnType<typeof servedAgent>
+  try { served = servedAgent() } catch {
+    return { status: 503, error: 'Сборка агента недоступна' }
+  }
+  if (current && compareVersions(current, served.version) >= 0) {
+    return { ok: true, os: os ?? 'unknown', alreadyCurrent: true, output: 'Версия актуальна' }
+  }
+  // 0.30 added supervised handoff on Windows as well as Unix.
+  if (current && compareVersions(current, '0.30.0') >= 0 && registry.requestUpdate) {
+    const policy = registry.policyOf(id)
+    if (!policy?.allowNetwork || !policy.allowWrite) {
+      return { status: 502, error: 'Обновление запрещено политикой. Разрешите машине сеть и запись файлов.' }
+    }
+    try {
+      const updateStatus = registry.requestUpdate(id, served.version, served.sha256)
+      return { ok: true, os: os ?? 'unknown', output: 'update-started', updateStatus }
+    } catch {
+      return { status: 502, error: 'Не удалось отправить запрос обновления агенту' }
+    }
+  }
   if (!os) {
     return { status: 409, error: 'Не удалось определить ОС машины (нужна телеметрия агента 0.4+). Обновите вручную командой из настроек.'
     }
@@ -155,7 +176,7 @@ export function windowsDetachedUpdate(
 }
 
 /** Machines list row: the public `AgentInfo` plus Core's last agent self-update outcome. */
-export type AgentListItem = AgentInfo & { updateStatus?: AgentUpdateStatus }
+export type AgentListItem = import('@voicechat/shared').AgentWithUpdate
 
 export async function registerAgentRoutes(
   app: FastifyInstance,
@@ -657,17 +678,13 @@ export async function registerAgentRoutes(
     }
   )
 
-  /**
-   * Обновление агента на машине: сервер выполняет на ней РОВНО ту команду, которую
-   * пользователь мог бы скопировать и вставить руками. Строку подключения не
-   * передаём — установщик сам достанет её из файла или из аргументов живого агента
-   * (иначе пришлось бы перевыпускать токен, а при осечке машина осталась бы без него).
-   *
-   * Команда должна пережить смерть агента, который её же и запустил: на unix
-   * заворачиваем в setsid+nohup, на Windows — в Start-Process. Поэтому ответ
-   * приходит сразу, а результат виден по тому, что машина вернулась в сеть с новой
-   * версией. Ошибку самого обновления смотреть в agent.log на машине.
-   */
+  // The snapshot survives agent socket replacement and remains owner-only while offline.
+  app.get<{ Params: { id: string } }>('/api/agents/:id/update', async (req, reply) => {
+    if (!await ownsAgent(uid(req), req.params.id)) return reply.code(404).send({ error: 'not found' })
+    reply.header('Cache-Control', 'no-store')
+    return { updateStatus: registry.updateStatusOf(req.params.id) ?? null } satisfies import('@voicechat/shared').AgentUpdateSnapshot
+  })
+
   app.post<{ Params: { id: string } }>('/api/agents/:id/update', async (req, reply) => {
     const u = uid(req)
     const id = req.params.id

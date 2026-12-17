@@ -11,7 +11,7 @@ import type { EnvironmentLinkInput } from '../db/repos/environments.js'
 
 import { randomUUID } from 'node:crypto'
 import { sanitizeVpnObservation, type VpnAgentRequest, type VpnObservation } from '@sislexa/agent-contracts'
-import { DEV_PROCESS_RESPONSE_TYPES, type DevProcessMethod, type DevProcessResponseMessage, type DevProcessRpc } from '@voicechat/shared'
+import { AGENT_UPDATE_PHASES, type AgentUpdateProgress, type AgentUpdateStatus, DEV_PROCESS_RESPONSE_TYPES, type DevProcessMethod, type DevProcessResponseMessage, type DevProcessRpc } from '@voicechat/shared'
 import { evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, DEFAULT_AGENT_POLICY, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentPolicy, type AgentTelemetry, type AgentToServer, type FsOp, type FsResult, type GitAccessRequest, type GitAccessResult, type ServerToAgent, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
 
 /** Минимальный интерфейс сокета агента (реальный ws.WebSocket ему соответствует). */
@@ -158,13 +158,7 @@ export const TUNNEL_RELAY_HIGH_WATER_MARK = 8 * 1024 * 1024
 export const TUNNEL_RELAY_LOW_WATER_MARK = 2 * 1024 * 1024
 const TUNNEL_RELAY_POLL_MS = 25
 
-/** Last self-update outcome reported by an agent (`agent.updateResult`, stand-https-v1 C01). */
-export interface AgentUpdateStatus {
-  status: Extract<AgentToServer, { t: 'agent.updateResult' }>['status']
-  message: string
-  /** Unix milliseconds when Core received the result. */
-  at: number
-}
+export type { AgentUpdateStatus } from '@voicechat/shared'
 
 /** Кто и откуда запустил команду — попадает в журнал команд машины. */
 export interface ExecMeta { source: MachineCommandSource; userId?: string; conversationId?: string | null }
@@ -304,6 +298,19 @@ export class AgentRegistry {
   }
 
   /** Last reported self-update outcome (undefined — none reported since Core started). */
+  requestUpdate(agentId: string, version: string, sha256: string): AgentUpdateStatus {
+    const agent = this.online.get(agentId)
+    if (!agent) throw new Error('Машина не в сети')
+    const previous = this.updateStatuses.get(agentId)
+    // Coalesce double clicks and reconnects during the bounded download/check/handoff.
+    if (previous?.status === 'updating' && Date.now() - previous.at < 150_000) return previous
+    const next: AgentUpdateStatus = { status: 'updating', targetVersion: version, at: Date.now(), phases: [], message: '' }
+    agent.socket.send(JSON.stringify({ t: 'agent.update', version, sha256 } satisfies ServerToAgent))
+    this.updateStatuses.set(agentId, next)
+    this.emitChange()
+    return next
+  }
+
   updateStatusOf(agentId: string): AgentUpdateStatus | undefined {
     return this.updateStatuses.get(agentId)
   }
@@ -1109,7 +1116,20 @@ export class AgentRegistry {
   }
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
-  async handleMessage(agentId: string, msg: AgentToServer | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+  async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+    if (msg.t === 'agent.updateProgress') {
+      if (!AGENT_UPDATE_PHASES.includes(msg.phase)) return
+      const previous = this.updateStatuses.get(agentId)
+      const active = previous?.status === 'updating' ||
+        (previous?.status === 'applied' && msg.phase === 'old_stopped') ? previous : undefined
+      const phases = [...new Set([...(active?.phases ?? []), msg.phase])]
+      const status = msg.phase === 'error' ? 'failed' : msg.phase === 'rolled_back' ? 'rolled_back'
+        : msg.phase === 'old_stopped' ? 'applied' : 'updating'
+      const message = typeof msg.message === 'string' ? msg.message.slice(0, 2000) : ''
+      this.updateStatuses.set(agentId, { ...active, status, phases, message, at: Date.now() })
+      this.emitChange()
+      return
+    }
     if (msg.t === 'browserWindow.status') {
       const pending = this.pendingWindows.get(msg.requestId)
       const status = parseWindowStatus(msg)
@@ -1243,7 +1263,15 @@ export class AgentRegistry {
     if (isDevProcessRecovery(msg)) return
     // Agent 0.25 reports the outcome of an `agent.update` sent after registration (stand-https-v1 C01).
     if (msg.t === 'agent.updateResult') {
-      this.updateStatuses.set(agentId, { status: msg.status, message: String(msg.message ?? '').slice(0, 2000), at: Date.now() })
+      if (!['applied', 'failed', 'rolled_back', 'skipped_unsupervised'].includes(msg.status)) return
+      const previous = this.updateStatuses.get(agentId)
+      const attempt = previous?.status === 'updating' || previous?.status === msg.status ? previous : undefined
+      const phases = attempt?.phases
+      const terminal = msg.status === 'rolled_back' ? 'rolled_back' : msg.status === 'failed' ? 'error' : undefined
+      this.updateStatuses.set(agentId, {
+        ...attempt, status: msg.status, message: String(msg.message ?? '').slice(0, 2000), at: Date.now(),
+        ...(terminal && phases && !phases.includes(terminal) ? { phases: [...phases, terminal] } : {})
+      })
       this.emitChange()
       return
     }

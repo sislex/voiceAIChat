@@ -5,6 +5,7 @@ import { signToken } from "@sislexa/identity/server/users/accounts"
 import type { FastifyInstance } from 'fastify'
 import { AgentRegistry } from '../agents/registry.js'
 import { setupRestHarness, type InjOpts } from './restHarness.js'
+import * as bundle from '../agents/agentScript.js'
 import { servedAgent } from '../agents/agentScript.js'
 import * as dbSeed from '../test/seed.js'
 
@@ -456,6 +457,52 @@ describe('REST: утилиты машины (exec/fs)', () => {
     expect(res.headers['cache-control']).toBe('no-store')
     expect(res.json()).toEqual({ version: servedAgent().version })
     expect(servedAgent().sha256).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('never reinstalls the served version or downgrades a newer agent', async () => {
+    const { id } = await db.machines.createAgent(U, 'Current')
+    const send = vi.fn()
+    for (const version of [servedAgent().version, '999.0.0']) {
+      agentRegistry.register(id, 'Current', { send, close: vi.fn() }, undefined, version)
+      const res = await inj({ method: 'POST', url: `/api/agents/${id}/update` })
+      expect(res.json()).toMatchObject({ ok: true, alreadyCurrent: true })
+      expect(send).not.toHaveBeenCalled()
+    }
+  })
+
+  it('starts one handoff, retains observed phases across replacement and exposes rollback reasons', async () => {
+    const { id } = await db.machines.createAgent(U, 'Windows')
+    const send = vi.fn()
+    const url = `/api/agents/${id}/update`
+    const poll = async () => (await inj({ method: 'GET', url })).json().updateStatus
+    expect((await inj({ method: 'GET', url: '/api/agents/unknown/update' })).statusCode).toBe(404)
+    expect(await poll()).toBeNull()
+    const target = { version: '0.31.0', sha256: 'a'.repeat(64) }
+    const spy = vi.spyOn(bundle, 'servedAgent').mockReturnValue(target)
+    try {
+      agentRegistry.register(id, 'Windows', { send, close: vi.fn() }, undefined, '0.30.0')
+      for (let i = 0; i < 2; i++) {
+        const res = await inj({ method: 'POST', url })
+        expect(res.json().updateStatus).toMatchObject({ status: 'updating', phases: [], targetVersion: target.version })
+      }
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(send.mock.calls[0][0])).toEqual({ t: 'agent.update', ...target })
+      await agentRegistry.handleMessage(id, { t: 'agent.updateProgress', phase: 'download' })
+      await agentRegistry.handleMessage(id, { t: 'agent.updateResult', status: 'rolled_back', message: 'handoff_timeout' })
+      expect(await poll()).toMatchObject({ status: 'rolled_back', message: 'handoff_timeout', phases: ['download', 'rolled_back'] })
+      await inj({ method: 'POST', url })
+      for (const phase of ['download', 'verified', 'verified'] as const) {
+        await agentRegistry.handleMessage(id, { t: 'agent.updateProgress', phase })
+      }
+      agentRegistry.register(id, 'Windows', { send, close: vi.fn() }, undefined, target.version)
+      for (const phase of ['new_started', 'new_online'] as const) {
+        await agentRegistry.handleMessage(id, { t: 'agent.updateProgress', phase })
+      }
+      await agentRegistry.handleMessage(id, { t: 'agent.updateResult', status: 'applied', message: 'registered' })
+      expect((await poll()).phases).not.toContain('old_stopped')
+      await agentRegistry.handleMessage(id, { t: 'agent.updateProgress', phase: 'old_stopped' })
+      expect(await poll()).toMatchObject({ status: 'applied', phases: ['download', 'verified', 'new_started', 'new_online', 'old_stopped'] })
+    } finally { spy.mockRestore() }
   })
 
   it('GET /api/agents lists the last agent self-update result', async () => {
