@@ -2,8 +2,8 @@
 title: Состав релиза из опубликованных выпусков приложений
 aliases:
   - auto-releases
-updated: 2026-12-16
-checked: 6aa019657
+updated: 2026-12-17
+checked: 22a1b87cc
 areas:
   - scripts/release-composition.mjs
   - scripts/owner-release-publish.mjs
@@ -51,6 +51,13 @@ Playwright Reader, llm-runner, core-ui, Desktop и других владельц
   это ровно те байты, что стоят на проде. Если пакеты репозитория закреплены на разных коммитах,
   выпуск берёт коммит инструмента (`tools.lock`), остальные пакеты в него не входят. Образ входит,
   только если compose закрепил его на том же коммите.
+
+The train passes `--push-log <file>` to the owner publisher. Each successful
+`docker push` appends the image repository name before GitHub publication.
+This lets the train clean up local tags even if a later push or publication
+fails. Cleanup waits for parallel owners and preserves the two newest distinct
+images per recorded repository and images used by running containers.
+The push log stays local and is separate from the release manifest.
 
 ## Archive storage and publication
 

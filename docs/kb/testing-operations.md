@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 2013e9257
+checked: 22a1b87cc
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -410,6 +410,11 @@ the launcher appends up to 20 lines from the `publish-vX.Y.Z-try2.log` reference
 in the last 40 job lines. The tests verify that the second failure appears without
 the first attempt's details or npm, Bearer and GitHub credentials. If the second
 log is missing, the original job error remains intact. No release is started.
+
+Run `node --test scripts/release-train-docker.test.mjs` to check local image
+retention, running container protection, pruning and Colima trim with a fake
+command runner. A temporary home isolates the shared lock test, which covers
+competing jobs during publication and cleanup, including partial failure.
 
 For an offline check of `scripts/operator/release-train-launcher.sh`, run
 `zsh -fn scripts/operator/release-train-launcher.sh` and test only the start of
