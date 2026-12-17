@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: edb433857
+checked: 5e9b90676
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1242,14 +1242,15 @@ artifacts привязанного хранилища через обратны�
 `servedAgent()` returns `{version, sha256}` of the bundle served at `/api/agents/script` (version from the
 `@sislexa/agent` manifest, SHA-256 over the exact bytes, computed once per process); the route sends those raw
 bytes and `GET /api/agents/version` returns the served version. After `agent.registered`, `agents/wsAgent.ts`
-sends `agent.update {version, sha256}` at most once per connection when the agent reported
-`supervisor: 'systemd' | 'launchd'` in `agent.register` and the served version is newer (`compareVersions`), and
-logs the security event `agent_update_sent` (group `machines`). Equal/newer versions and unsupervised or legacy
-agents receive no update; they keep the `agent.updateAvailable` hint from the registry version checks. The
-registry stores the last `agent.updateResult` per agent in memory across reconnects (`updateStatusOf`), and
-`GET /api/agents` lists it as `updateStatus: {status, message, at}`. The machines WebSocket
-feed includes the same outcome in its initial list and subsequent registry change notifications.
-Machines without a reported outcome omit the field; stored outcomes remain visible while offline.
+requests an automatic update for a newer served bundle when the reported supervisor
+is systemd, launchd or Android. Both this path and manual handoff use
+`AgentRegistry.requestUpdate`. It reuses an updating snapshot for 150 seconds
+after its last change to avoid sending duplicate commands during reconnects.
+The registry retains the last attempt per machine in memory across socket
+replacement. The machines list and live feed expose the same optional
+`updateStatus` while online or offline. The owner's GET on the update URL
+returns a non-cacheable snapshot, with null before the first attempt or report.
+See [agent updates](machines.md#установка-и-обновление-агента-одна-команда-на-ос).
 
 **Dev-process relay.** `registry.devProcess(agentId, method, request)` forwards the methods of the Shared
 `DevProcessRpc` registry: `devProcess.start|stop|status|logs` and, for agent 0.25+, `devProcess.stopStand

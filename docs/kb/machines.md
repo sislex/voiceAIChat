@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: edb433857
+checked: 036ddd4a
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -580,7 +580,31 @@ Android-установщик best-effort ставит CLI-пакет `termux-api
 Роут обновления это проверяет: локальную базу заменяет на `VC_PUBLIC_URL`, а если её
 нет — отвечает 409 с объяснением вместо тихой пустышки.
 
-`POST /api/agents/:id/update` выполняет на машине ровно эту команду через `exec`,
+Core compares the connected version with `servedAgent().version` before updating.
+Equal or newer agents return `alreadyCurrent: true` without sending an update
+command or rewriting the bundle and its backup. For 0.30.0+ the owner and admin
+POST use `agent.update` with the served SHA-256 over the current agent WebSocket,
+subject to network and write policy.
+
+The registry starts an in-memory `updateStatus` snapshot with target version and
+an empty phase list. It accepts `agent.updateProgress` from the registered socket
+for `download`, `verified`, `new_started`, `new_online`, `old_stopped`,
+`rolled_back` and `error`, keeps distinct phases in receipt order, and preserves
+the failure message when a later rollback has no explanation. Socket replacement
+does not clear the attempt. Only an observed `old_stopped` marks the handoff as
+fully applied; an `applied` result or the new version being online does not prove
+that the old worker exited.
+
+The owner can poll `GET /api/agents/:id/update` for `{ updateStatus }` (null
+before any attempt or report). The POST response includes the initial snapshot,
+and machine lists plus the live agents feed carry the same status for UI consumers.
+Agent 0.30.0 emits only the legacy `agent.updateResult` outcome, so detailed phase
+rows remain unavailable until the worker supports `agent.updateProgress`; rollback
+and failure reasons still come from the result message.
+
+For older agents the POST falls back to the detached installer.
+
+Установщик запускается на машине через `exec`,
 завернув в `setsid nohup` (unix; на macOS `setsid` нет — там новую сессию открывает
 `perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'`, `detachedUnixUpdate`) или `Start-Process` (Windows) —
 установщик должен пережить смерть агента, который его запустил. До этого кнопка «обновить» на

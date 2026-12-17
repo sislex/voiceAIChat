@@ -2,8 +2,8 @@
 title: Интерактивная подготовка задачи и Development Brief
 aliases:
   - task-preparation
-updated: 2026-12-16
-checked: 6aa019657
+updated: 2026-12-17
+checked: 9e4c19e2b
 
 
 areas:

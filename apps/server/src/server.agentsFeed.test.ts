@@ -29,7 +29,7 @@ async function machine(name: string, owner = harness.U) {
   return created.id
 }
 
-async function report(id: string, status: AgentUpdateStatus['status'], message: string, at: number) {
+async function report(id: string, status: Exclude<AgentUpdateStatus['status'], 'updating'>, message: string, at: number) {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(at)
   try {
     await harness.agentRegistry.handleMessage(id, { t: 'agent.updateResult', status, message })

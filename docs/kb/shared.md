@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: 101d84f24
+updated: 2026-12-17
+checked: 9e4c19e2b
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -538,6 +538,12 @@ when an older Desktop host does not expose them, while the web HTTP bridge alway
 provides both methods.
 
 ## Протокол компаньон-агента
+
+`agentProtocol.ts` defines `AgentUpdateProgress`, `AgentUpdateResponse` and
+`AgentUpdateSnapshot`. Both IPC list consumers and the WebSocket `agents`
+frame use `AgentWithUpdate`. Its optional `updateStatus` includes status,
+message, receipt time in milliseconds and, when available, the target version
+and distinct phases in receipt order.
 
 Сервер отправляет агенту exec/fs/pty-команды с корреляционными идентификаторами. Агент отвечает чанками stdout/stderr, итогом, результатом файловой операции или PTY-событием. `AgentRegistry` сопоставляет ответы ожидающим Promise/слушателям.
 
