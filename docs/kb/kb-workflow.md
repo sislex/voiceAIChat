@@ -1,7 +1,7 @@
 ---
 title: Как устроена и ведётся база знаний
 updated: 2026-12-17
-checked: 2013e9257
+checked: 31b189c5
 areas:
   - scripts/kb.mjs
   - scripts/kb-search.mjs
@@ -206,8 +206,11 @@ different root still write their own indexes. Run `npm run kb:index` outside
 the gate to persist the generated README.
 
 The development workflow also runs `kb:index` in the parent shell after
-`gate:task`. That invocation writes the file. The workflow checks the initial
-README status and restores an unstaged modification on exit.
+`gate:task`; because that invocation is outside the child gate environment, it
+writes the generated README. Before starting, the workflow rejects an already
+dirty `docs/kb/README.md` with exit code 69. Its `EXIT` trap restores the file
+only when the generated change has porcelain status ` M docs/kb/README.md`, so
+staged index changes and unrelated user work are not replaced.
 
 ```bash
 npm run kb            # = kb:check + kb:index
