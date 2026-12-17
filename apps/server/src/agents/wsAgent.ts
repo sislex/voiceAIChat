@@ -3,8 +3,8 @@
 // сообщения exec.* уходят в реестр. Heartbeat tolerates backlogged pong frames.
 
 import type { WebSocket } from 'ws'
-import { compareVersions, type ServerToAgent } from '@sislexa/agent-contracts'
-import type { AgentToServer } from '@voicechat/shared'
+import { compareVersions } from '@sislexa/agent-contracts'
+import { screenNotice, type AgentToServer, type ServerToAgent } from '@voicechat/shared'
 import { servedAgent } from './agentScript.js'
 import { hashAgentToken, type VoiceChatDb } from '../db/database.js'
 import type { AgentRegistry } from './registry.js'
@@ -118,7 +118,7 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
       registered = true
       await db.machines.touchAgent(rec.id)
       if (stopped) return
-      send({ t: 'agent.registered', id: rec.id, name: rec.name, policy: rec.policy })
+      send({ t: 'agent.registered', id: rec.id, name: rec.name, policy: rec.policy, ...screenNotice(rec.policy) })
       stopHeartbeat = monitorAgentSocket(socket, () => {
         // Remove online state immediately; running execs get a reconnect grace period.
         cleanup()

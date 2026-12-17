@@ -1136,7 +1136,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       const scope = remoteFileBroker.scope(token)
       if (!fileStorage || !scope || scope.conversationId !== conversationId) throw new Error('forbidden')
       return readChatImageBytes({ db, storage: fileStorage }, scope, path, MAKE_FILE_MAX_BYTES)
-    }
+    },
+    { db, scope: token => remoteFileBroker.scope(token) }
   )
   // Консоль с ассистентом (mcp__console__*): ход адресуется query `conv`, а
   // инструменты пишут/читают ту же живую PTY-сессию, что видит пользователь.

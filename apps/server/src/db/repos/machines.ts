@@ -4,8 +4,8 @@
 import type { RoleCommandPolicies } from '@voicechat/shared'
 import type { MachineCommandRecord, MachineCommandSource, MachineShareAccess, MachineAccessLevel } from '@sislexa/agent-contracts'
 import { parseRoleCommandPolicies, type ProjectDetail, type MachineStorage, type ChatStorageBinding, type ProjectMachineDirectoryAssignments, type ProjectMachineDirectoryKind, recommendedProjectMachineDirectories, validateProjectMachineDirectories, validateStorageRelativePath } from '@voicechat/shared'
-import { DEFAULT_AGENT_POLICY, type AgentCreated } from '@sislexa/agent-contracts'
-import { REMOTE_SCREEN_MODES, type AgentPolicy } from '@voicechat/shared'
+import type { AgentCreated } from '@sislexa/agent-contracts'
+import { DEFAULT_AGENT_POLICY, REMOTE_SCREEN_MODES, type AgentPolicy } from '@voicechat/shared'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { machineBusy, commitStorageMove, type StorageMove } from './storageMigration.js'
 import { BaseRepo } from './base.js'
@@ -42,13 +42,12 @@ export interface AgentRecord {
 
 /** Парсит JSON-политику из БД с откатом к дефолту (терпит старые/битые строки). */
 function parsePolicy(raw: string | null): AgentPolicy {
-  const defaults = { ...DEFAULT_AGENT_POLICY, remoteScreen: 'off' as const }
   try {
-    const policy: AgentPolicy = { ...defaults, ...JSON.parse(raw ?? '{}') }
+    const policy: AgentPolicy = { ...DEFAULT_AGENT_POLICY, ...JSON.parse(raw ?? '{}') }
     if (!policy.remoteScreen || !REMOTE_SCREEN_MODES.includes(policy.remoteScreen)) policy.remoteScreen = 'off'
     return policy
   } catch {
-    return defaults
+    return { ...DEFAULT_AGENT_POLICY }
   }
 }
 
@@ -485,7 +484,6 @@ export class MachinesRepo extends BaseRepo {
     return row ? this.mapAgent(row) : null
   }
 
-  /** Задаёт политику возможностей машины (в рамках владельца). */
   async machinePolicy(id: string) {
     const row = await this.sql.get('SELECT user_id, policy FROM agents WHERE id = ?', [id]) as
       { user_id: string; policy: string | null } | undefined

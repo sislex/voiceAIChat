@@ -87,9 +87,10 @@ export async function auditScreen(db: VoiceChatDb, actor: ScreenActor, machineId
 export async function executeScreen(db: VoiceChatDb, registry: MachinesService, actor: ScreenActor,
   id: string, method: RemoteScreenMethod, body: unknown): Promise<RemoteScreenResult> {
   const started = Date.now()
-  if (!allowsRemoteScreen(await screenMode(db, actor, id), method)) throw new Error('screen_forbidden')
+  const mode = await screenMode(db, actor, id)
   let error: string | null = null
   try {
+    if (!allowsRemoteScreen(mode, method)) throw new Error('screen_forbidden')
     const command = parseCommand(method, body)
     const result = outputs[method].safeParse(await registry.remoteScreen(id, command))
     if (!result.success) throw new Error('screen_failed')

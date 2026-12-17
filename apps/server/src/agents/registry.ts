@@ -1,5 +1,5 @@
 import { maskGithubSecrets } from '../github/security.js'
-import { allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy as CorePolicy } from '@voicechat/shared'
+import { DEFAULT_AGENT_POLICY, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
 import type { GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
@@ -13,7 +13,7 @@ import type { EnvironmentLinkInput } from '../db/repos/environments.js'
 import { randomUUID } from 'node:crypto'
 import { sanitizeVpnObservation, type VpnAgentRequest, type VpnObservation } from '@sislexa/agent-contracts'
 import { AGENT_UPDATE_PHASES, type AgentUpdateProgress, type AgentUpdateStatus, DEV_PROCESS_RESPONSE_TYPES, type DevProcessMethod, type DevProcessResponseMessage, type DevProcessRpc } from '@voicechat/shared'
-import { evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, DEFAULT_AGENT_POLICY, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentPolicy, type AgentTelemetry, type AgentToServer, type FsOp, type FsResult, type GitAccessRequest, type GitAccessResult, type ServerToAgent, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
+import { evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentTelemetry, type AgentToServer, type FsOp, type FsResult, type GitAccessRequest, type GitAccessResult, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
 
 /** Минимальный интерфейс сокета агента (реальный ws.WebSocket ему соответствует). */
 export interface AgentSocket {
@@ -208,7 +208,6 @@ export class AgentRegistry {
     })
   }
   private readonly pendingGitAccess = new Map<string, PendingGitAccess>()
-  // Dev stand processes (dev-lane-v1): start waits for dependencies and readiness on the agent.
   private readonly pendingScreen = new Map<string, {
     agentId: string
     command: RemoteScreenCommand['t']
@@ -218,7 +217,7 @@ export class AgentRegistry {
   remoteScreen(agentId: string, command: RemoteScreenCommand): Promise<RemoteScreenResult> {
     const agent = this.online.get(agentId)
     if (!agent) return Promise.reject(new Error('agent_offline'))
-    if (!allowsRemoteScreen((agent.policy as CorePolicy).remoteScreen, command.t)) {
+    if (!allowsRemoteScreen(agent.policy.remoteScreen, command.t)) {
       return Promise.reject(new Error('screen_forbidden'))
     }
     const requestId = this.newId()
@@ -240,6 +239,7 @@ export class AgentRegistry {
   }
 
   private readonly pendingGitRun = new Map<string, { agentId: string; secret: string; timer: NodeJS.Timeout; resolve: (v: GitRunResult) => void; reject: (e: Error) => void }>()
+  // Dev stand processes (dev-lane-v1): start waits for dependencies and readiness on the agent.
   private readonly pendingDev = new Map<string, { agentId: string; method: DevProcessMethod; timer: NodeJS.Timeout; resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   private readonly pendingVpn = new Map<string, { agentId: string; timer: NodeJS.Timeout; resolve: (o: VpnObservation) => void; reject: (e: Error) => void }>()
   private readonly ptys = new Map<string, PtySession>()
@@ -286,7 +286,7 @@ export class AgentRegistry {
     agentId: string,
     name: string,
     socket: AgentSocket,
-    policy = DEFAULT_AGENT_POLICY,
+    policy: AgentPolicy = DEFAULT_AGENT_POLICY,
     version = '0.1.0',
     imageHost?: AgentImageHost
   ): void {
@@ -479,12 +479,12 @@ export class AgentRegistry {
     const agent = this.online.get(agentId)
     if (!agent) return
     for (const p of this.pendingScreen.values()) {
-      if (p.agentId === agentId && !allowsRemoteScreen((policy as CorePolicy).remoteScreen, p.command)) {
+      if (p.agentId === agentId && !allowsRemoteScreen(policy.remoteScreen, p.command)) {
         p.finish(undefined, 'screen_forbidden')
       }
     }
     agent.policy = policy
-    this.send(agentId, { t: 'agent.policy', policy })
+    this.send(agentId, { t: 'agent.policy', policy, ...screenNotice(policy) })
   }
 
   /** Подписка на изменения онлайн-состава (register/unregister). */

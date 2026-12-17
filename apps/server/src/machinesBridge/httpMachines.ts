@@ -9,7 +9,7 @@ import type { EnvironmentLink, EnvironmentLinkInput } from '../db/repos/environm
 // Кадры владельцам (журнал команд, watchdog) процесс машин присылает сюда же — они уходят в шину кадров ядра.
 import { WebSocket, createWebSocketStream } from 'ws'
 import type { ServerMessage } from '@voicechat/shared'
-import type { AgentPolicy } from '@sislexa/agent-contracts'
+import type { AgentPolicy } from '@voicechat/shared'
 import { AgentFsError } from '../agents/registry.js'
 import { execOverHttp } from '../internal/execStream.js'
 import {

@@ -6,6 +6,8 @@
 // эндпоинт выполняет команды и не должен быть открыт даже на LAN.
 
 import { z } from 'zod'
+import { registerScreenTools, type ScreenTurn } from './remoteScreenMcp.js'
+import type { VoiceChatDb } from '../db/database.js'
 import { checkedBytes, confinedPath, makeFilePath, type MakeFileTransfer } from './makeFiles.js'
 import type { HistoricalEvidence } from './historicalEvidence.js'
 import type { FastifyInstance } from 'fastify'
@@ -211,9 +213,9 @@ export interface RemoteImageAttachment {
 export class RemoteFileBroker {
   private readonly entries = new Map<string, {
     attachments: RemoteImageAttachment[]
-    scope?: { userId: string; conversationId: string }
+    scope?: ScreenTurn
   }>()
-  register(token: string, attachments: RemoteImageAttachment[], scope?: { userId: string; conversationId: string }): void {
+  register(token: string, attachments: RemoteImageAttachment[], scope?: ScreenTurn): void {
     this.entries.set(token, { attachments, scope })
   }
   scope(token: string) { return this.entries.get(token)?.scope }
@@ -245,7 +247,8 @@ export function registerRemoteBashMcp(
   commandGate?: CommandGate,
   historicalEvidence?: HistoricalEvidence,
   makeFiles?: MakeFileTransfer,
-  readStorageImage?: (token: string, conversationId: string, path: string) => Promise<string>
+  readStorageImage?: (token: string, conversationId: string, path: string) => Promise<string>,
+  screens?: { db: VoiceChatDb; scope(token: string): ScreenTurn | undefined }
 ): void {
   // Тело читает сам транспорт, поэтому маршрут живёт в своей области видимости
   // с парсером-пустышкой: Fastify отдаёт управление, не трогая поток.
@@ -357,6 +360,12 @@ export function registerRemoteBashMcp(
         }
 
         const server = new McpServer({ name: 'remote', version: '1.0.0' })
+        if (screens && !makeScoped && req.query.files) {
+          const turn = screens.scope(req.query.files)
+          if (turn && turn.conversationId === req.query.conv) {
+            await registerScreenTools(server, registry, screens.db, turn, agentId, readOnly)
+          }
+        }
         server.registerTool(
           'historical_evidence_verify',
           {

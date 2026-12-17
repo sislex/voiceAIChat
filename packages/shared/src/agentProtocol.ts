@@ -1,5 +1,7 @@
 // Compatibility for released UI Foundation consumers; implementation belongs to Agent.
+import { DEFAULT_AGENT_POLICY as ownerDefaults } from '@sislexa/agent-contracts/agentProtocol'
 export * from '@sislexa/agent-contracts/agentProtocol'
+export const DEFAULT_AGENT_POLICY = { ...ownerDefaults, remoteScreen: 'off' } as const satisfies AgentPolicy
 export * from './devProcess'
 export type { GitRunRequest, GitRunResult, GitRunRequestMessage, GitRunResponseMessage } from './github'
 
@@ -47,7 +49,10 @@ export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
   | AgentRegister
   | AgentUpdateProgress
   | import('./devProcess').DevProcessResponseMessage
-export type ServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
+type OwnerServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
+type PolicyFrame = Extract<OwnerServerToAgent, { t: 'agent.registered' | 'agent.policy' }>
+export type ServerToAgent = Exclude<OwnerServerToAgent, PolicyFrame>
+  | (PolicyFrame & { policy: AgentPolicy; remoteScreenNotice?: typeof import('./remoteScreen').REMOTE_SCREEN_NOTICE })
   | import('./remoteScreen').RemoteScreenRequest
   | import('./devProcess').DevProcessRequestMessage
   | import('./github').GitRunRequestMessage

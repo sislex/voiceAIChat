@@ -1,6 +1,10 @@
 export const REMOTE_SCREEN_MODES = ['off', 'browser', 'view', 'control'] as const
 export type RemoteScreenMode = typeof REMOTE_SCREEN_MODES[number]
 export const REMOTE_SCREEN_NOTICE = 'Sislexa видит экран/браузер'
+/** The agent must display this system notification while access is enabled, including on reconnect. */
+export function screenNotice(policy?: { remoteScreen?: RemoteScreenMode }) {
+  return policy?.remoteScreen && policy.remoteScreen !== 'off' ? { remoteScreenNotice: REMOTE_SCREEN_NOTICE } as const : {}
+}
 export type ScreenPermission = 'granted' | 'missing' | 'unsupported'
 export interface ScreenCapabilities {
   os: string

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 036ddd4a
+checked: 735a44102
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -49,6 +49,28 @@ Git live in the agent (0.28.0+). Production passes `VC_GITHUB_APP_ID`,
 `VC_GITHUB_TOKEN_KEY` from the checkout `.env` through `docker-compose.yml`; the App key lives in
 the Core data volume (`/data/secrets/github-app.pem`).
 
+
+## Remote screen and browser
+
+Core stores `remoteScreen` in the machine policy. Missing or invalid values mean
+`off`. Only the owner or an administrator can enable access via
+`POST /api/agents/:id/policy` or use the enabled features. Agent-originated
+policy updates cannot change this field. `browser` allows browser commands,
+`view` adds screen capabilities and capture, and `control` adds screen input.
+When enabled, registration and policy frames include `remoteScreenNotice`
+for the agent to display as a system notification.
+
+See `packages/shared/src/remoteScreen.ts` for requests and results.
+Core exposes `GET /api/agents/:id/screen/capabilities` and
+`POST /api/agents/:id/{browser,screen}/:action`. AgentRegistry matches replies
+by machine and request ID and cancels pending requests on revocation.
+The machine log records method, actor and outcome without input or image bytes.
+
+The remote MCP bridge resolves the selected machine and actor from the live
+chat turn token, including turns without attachments. It filters the six
+`machine_browser_*` tools and `machine_screen_capture` / `machine_screen_input`
+on each request. Read-only turns expose only screenshots, capture and AX tree.
+REST returns image bytes and MCP returns image content.
 
 ## Browser window ensure transport
 

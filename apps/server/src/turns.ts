@@ -156,7 +156,7 @@ export interface TurnManagerDeps {
   resolveUpload?: (id: string, userId: string, options?: { conversationId: string; storageTools: boolean }) => string | LlmAttachment | null | undefined | Promise<string | LlmAttachment | null | undefined>
   /** Короткоживущий контекст вложений для бинарного remote:image. */
   remoteFileTool?: {
-    register(token: string, attachments: Array<{ path: string; name: string; uploadId?: string; dataBase64: string }>, scope?: { userId: string; conversationId: string }): void
+    register(token: string, attachments: Array<{ path: string; name: string; uploadId?: string; dataBase64: string }>, scope?: import('./mcp/remoteScreenMcp.js').ScreenTurn): void
     unregister(token: string): void
   }
   /** Онлайн-статус и политика машин-агентов (для проброса Bash на клиента). */
@@ -1297,11 +1297,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // хинт CLI. Без других машин (или вне проекта) ход остаётся прежним.
       const projectMachines = conv?.projectId ? await deps.db.machines.listProjectMachines(conv.projectId) : []
       const otherMachines = projectMachines.filter((m) => m.agentId !== target).map((m) => m.name)
-      remoteFileToken = attachments.length && deps.remoteFileTool ? randomUUID() : null
+      remoteFileToken = deps.remoteFileTool ? randomUUID() : null
       if (remoteFileToken) {
         deps.remoteFileTool!.register(remoteFileToken, attachments.map((item) => ({
           path: item.serverPath, name: item.runnerName, dataBase64: item.dataBase64
-        })))
+        })), { userId, conversationId, screenAgentId: target })
       }
       remote = {
         mcpUrl:
