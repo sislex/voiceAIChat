@@ -1,5 +1,5 @@
 export interface RemoteMediaPolicy { camera: boolean; microphone: boolean; speaker: boolean }
-export const MEDIA_ERROR_CODES = ['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'media_failed'] as const
+export const MEDIA_ERROR_CODES = ['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'camera_no_frames', 'media_failed'] as const
 export type RemoteMediaErrorCode = typeof MEDIA_ERROR_CODES[number]
 export function isMediaErrorCode(value: unknown): value is RemoteMediaErrorCode {
   return typeof value === 'string' && (MEDIA_ERROR_CODES as readonly string[]).includes(value)
