@@ -1,4 +1,5 @@
 import { maskGithubSecrets } from '../github/security.js'
+import { allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy as CorePolicy } from '@voicechat/shared'
 import type { GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
@@ -208,6 +209,36 @@ export class AgentRegistry {
   }
   private readonly pendingGitAccess = new Map<string, PendingGitAccess>()
   // Dev stand processes (dev-lane-v1): start waits for dependencies and readiness on the agent.
+  private readonly pendingScreen = new Map<string, {
+    agentId: string
+    command: RemoteScreenCommand['t']
+    finish(result?: RemoteScreenResult, error?: string): void
+  }>()
+
+  remoteScreen(agentId: string, command: RemoteScreenCommand): Promise<RemoteScreenResult> {
+    const agent = this.online.get(agentId)
+    if (!agent) return Promise.reject(new Error('agent_offline'))
+    if (!allowsRemoteScreen((agent.policy as CorePolicy).remoteScreen, command.t)) {
+      return Promise.reject(new Error('screen_forbidden'))
+    }
+    const requestId = this.newId()
+    return new Promise((resolve, reject) => {
+      const finish = (result?: RemoteScreenResult, error?: string) => {
+        clearTimeout(timer)
+        this.pendingScreen.delete(requestId)
+        if (result && !error) resolve(result)
+        else reject(new Error(error ?? 'screen_failed'))
+      }
+      const timer = setTimeout(() => finish(undefined, 'screen_timeout'), 60_000)
+      this.pendingScreen.set(requestId, { agentId, command: command.t, finish })
+      try {
+        agent.socket.send(JSON.stringify({ ...command, requestId }))
+      } catch {
+        finish(undefined, 'agent_offline')
+      }
+    })
+  }
+
   private readonly pendingGitRun = new Map<string, { agentId: string; secret: string; timer: NodeJS.Timeout; resolve: (v: GitRunResult) => void; reject: (e: Error) => void }>()
   private readonly pendingDev = new Map<string, { agentId: string; method: DevProcessMethod; timer: NodeJS.Timeout; resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   private readonly pendingVpn = new Map<string, { agentId: string; timer: NodeJS.Timeout; resolve: (o: VpnObservation) => void; reject: (e: Error) => void }>()
@@ -394,6 +425,9 @@ export class AgentRegistry {
       }
       fail()
     }
+    for (const p of this.pendingScreen.values()) {
+      if (p.agentId === agentId) p.finish(undefined, 'agent_offline')
+    }
     for (const [requestId, p] of this.pendingGitRun) {
       if (p.agentId !== agentId) continue
       this.pendingGitRun.delete(requestId); clearTimeout(p.timer); p.reject(new Error('agent_offline'))
@@ -444,6 +478,11 @@ export class AgentRegistry {
   updatePolicy(agentId: string, policy: AgentPolicy): void {
     const agent = this.online.get(agentId)
     if (!agent) return
+    for (const p of this.pendingScreen.values()) {
+      if (p.agentId === agentId && !allowsRemoteScreen((policy as CorePolicy).remoteScreen, p.command)) {
+        p.finish(undefined, 'screen_forbidden')
+      }
+    }
     agent.policy = policy
     this.send(agentId, { t: 'agent.policy', policy })
   }
@@ -1116,7 +1155,7 @@ export class AgentRegistry {
   }
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
-  async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+  async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | RemoteScreenResponse | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
     if (msg.t === 'agent.updateProgress' || msg.t === 'agent.updateResult') {
       const progress = msg.t === 'agent.updateProgress'
       if (progress && !AGENT_UPDATE_PHASES.includes(msg.phase)) return
@@ -1176,6 +1215,11 @@ export class AgentRegistry {
       // overtook tunnel.open and reached the target before tunnel.connect, which dropped it.
       tunnel.queue = (tunnel.queue ?? Promise.resolve()).then(() => this.handleTunnelFrame(agentId, tunnel, msg)).catch(() => undefined)
       return tunnel.queue
+    }
+    if (msg.t === 'remoteScreen.result' || msg.t === 'remoteScreen.error') {
+      const pending = this.pendingScreen.get(msg.requestId)
+      if (pending?.agentId === agentId) pending.finish(msg.t === 'remoteScreen.result' ? msg.result : undefined)
+      return
     }
     // The agent owner contract (agent-contracts 1.7) answers git.run with git.result.
     if (msg.t === 'git.result') {

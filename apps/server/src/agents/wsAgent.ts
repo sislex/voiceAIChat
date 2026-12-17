@@ -146,8 +146,10 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
 
     // Смена политики с машины: сохраняем у владельца и раздаём (эхо агенту).
     if (msg.t === 'agent.setPolicy') {
-      if (owner) await db.machines.setAgentPolicy(owner, agentId, msg.policy)
-      registry.updatePolicy(agentId, msg.policy)
+      const policy: Partial<import('@voicechat/shared').AgentPolicy> = { ...msg.policy }
+      delete policy.remoteScreen
+      const saved = owner && await db.machines.setAgentPolicy(owner, agentId, policy)
+      if (saved) registry.updatePolicy(agentId, saved)
       return
     }
 

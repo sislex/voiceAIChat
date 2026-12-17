@@ -26,7 +26,11 @@ export interface AgentUpdateStatus {
 }
 
 export type AgentUpdateSnapshot = { updateStatus: AgentUpdateStatus | null }
-export type AgentWithUpdate = import('@sislexa/agent-contracts').AgentInfo & { updateStatus?: AgentUpdateStatus }
+export * from './remoteScreen'
+export type AgentPolicy = import('@sislexa/agent-contracts').AgentPolicy & {
+  remoteScreen?: import('./remoteScreen').RemoteScreenMode
+}
+export type AgentWithUpdate = import('@sislexa/agent-contracts').AgentInfo & { policy: AgentPolicy; updateStatus?: AgentUpdateStatus }
 
 export interface AgentUpdateResponse {
   ok: true
@@ -38,10 +42,12 @@ export interface AgentUpdateResponse {
 
 /** Additive wire extensions until adopted by the pinned Agent owner archive. */
 export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
+  | import('./remoteScreen').RemoteScreenResponse
   | import('./github').GitRunResponseMessage
   | AgentRegister
   | AgentUpdateProgress
   | import('./devProcess').DevProcessResponseMessage
 export type ServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
+  | import('./remoteScreen').RemoteScreenRequest
   | import('./devProcess').DevProcessRequestMessage
   | import('./github').GitRunRequestMessage

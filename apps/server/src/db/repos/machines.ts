@@ -4,7 +4,8 @@
 import type { RoleCommandPolicies } from '@voicechat/shared'
 import type { MachineCommandRecord, MachineCommandSource, MachineShareAccess, MachineAccessLevel } from '@sislexa/agent-contracts'
 import { parseRoleCommandPolicies, type ProjectDetail, type MachineStorage, type ChatStorageBinding, type ProjectMachineDirectoryAssignments, type ProjectMachineDirectoryKind, recommendedProjectMachineDirectories, validateProjectMachineDirectories, validateStorageRelativePath } from '@voicechat/shared'
-import { DEFAULT_AGENT_POLICY, type AgentCreated, type AgentPolicy } from '@sislexa/agent-contracts'
+import { DEFAULT_AGENT_POLICY, type AgentCreated } from '@sislexa/agent-contracts'
+import { REMOTE_SCREEN_MODES, type AgentPolicy } from '@voicechat/shared'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { machineBusy, commitStorageMove, type StorageMove } from './storageMigration.js'
 import { BaseRepo } from './base.js'
@@ -41,11 +42,13 @@ export interface AgentRecord {
 
 /** Парсит JSON-политику из БД с откатом к дефолту (терпит старые/битые строки). */
 function parsePolicy(raw: string | null): AgentPolicy {
-  if (!raw) return { ...DEFAULT_AGENT_POLICY }
+  const defaults = { ...DEFAULT_AGENT_POLICY, remoteScreen: 'off' as const }
   try {
-    return { ...DEFAULT_AGENT_POLICY, ...(JSON.parse(raw) as Partial<AgentPolicy>) }
+    const policy: AgentPolicy = { ...defaults, ...JSON.parse(raw ?? '{}') }
+    if (!policy.remoteScreen || !REMOTE_SCREEN_MODES.includes(policy.remoteScreen)) policy.remoteScreen = 'off'
+    return policy
   } catch {
-    return { ...DEFAULT_AGENT_POLICY }
+    return defaults
   }
 }
 
@@ -483,8 +486,22 @@ export class MachinesRepo extends BaseRepo {
   }
 
   /** Задаёт политику возможностей машины (в рамках владельца). */
-  async setAgentPolicy(userId: string, id: string, policy: AgentPolicy): Promise<void> {
-    await this.sql.run(`UPDATE agents SET policy = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(policy), id, userId])
+  async machinePolicy(id: string) {
+    const row = await this.sql.get('SELECT user_id, policy FROM agents WHERE id = ?', [id]) as
+      { user_id: string; policy: string | null } | undefined
+    return row && { owner: row.user_id, policy: parsePolicy(row.policy) }
+  }
+
+  async setAgentPolicy(userId: string, id: string, policy: Partial<AgentPolicy>): Promise<AgentPolicy | undefined> {
+    const row = await this.sql.get('SELECT policy FROM agents WHERE id = ? AND user_id = ?', [id, userId]) as
+      { policy: string | null } | undefined
+    if (!row) return
+    const next = { ...parsePolicy(row.policy), ...policy }
+    // A concurrent owner revocation must never be overwritten by an older agent update.
+    const result = await this.sql.run(
+      "UPDATE agents SET policy = ? WHERE id = ? AND user_id = ? AND COALESCE(policy, '') = ?",
+      [JSON.stringify(next), id, userId, row.policy ?? ''])
+    if (result.changes === 1) return next
   }
 
   /** Перевыпускает токен машины (старый перестаёт работать). Возвращает новый токен; ttlMs — срок (нет — бессрочный). */

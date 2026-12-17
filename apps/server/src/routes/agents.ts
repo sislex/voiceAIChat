@@ -9,7 +9,9 @@ import { VpnService } from '../machines/vpn/service.js'
 import { createReadStream, existsSync } from 'node:fs'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl, windowsInstallCommand } from '@voicechat/shared'
-import { compareVersions, AGENT_VERSION, type FsCopyResult, type AgentPolicy, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
+import { compareVersions, AGENT_VERSION, type FsCopyResult, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
+import { REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
+import { auditScreen, executeScreen, screenInputs } from '../agents/remoteScreen.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { uid } from "@sislexa/identity/server/users/auth"
 import type { AgentRegistry } from '../agents/registry.js'
@@ -664,19 +666,56 @@ export async function registerAgentRoutes(
     return { ok: true }
   })
 
-  // Политика возможностей машины: сохранить в БД и сразу отправить онлайн-агенту.
-  app.post<{ Params: { id: string }; Body: { policy: AgentPolicy } }>(
+  app.post<{ Params: { id: string }; Body: { policy: Partial<AgentPolicy> } }>(
     '/api/agents/:id/policy',
     async (req, reply) => {
-      const u = uid(req)
+      const userId = uid(req)
+      const { id } = req.params
       const policy = req.body?.policy
-      if (!policy) return reply.code(400).send({ error: 'policy required' })
-      if (!await ownsAgent(u, req.params.id)) return reply.code(404).send({ error: 'not found' })
-      await db.machines.setAgentPolicy(u, req.params.id, policy)
-      registry.updatePolicy(req.params.id, policy)
+      if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
+        (policy.remoteScreen !== undefined && !REMOTE_SCREEN_MODES.includes(policy.remoteScreen))) {
+        return reply.code(400).send({ error: 'invalid policy' })
+      }
+      const owner = await db.machines.agentOwnerId(id)
+      const admin = req.user?.role === 'admin'
+      if (!owner || (owner !== userId && (!admin || Object.keys(policy).some(k => k !== 'remoteScreen')))) {
+        return reply.code(404).send({ error: 'not found' })
+      }
+      const started = Date.now()
+      const saved = await db.machines.setAgentPolicy(owner, id, policy)
+      if (!saved) return reply.code(409).send({ error: 'policy changed' })
+      registry.updatePolicy(id, saved)
+      if (policy.remoteScreen !== undefined) {
+        await auditScreen(db, { userId, admin }, id, 'remoteScreen.' + policy.remoteScreen, started, null)
+      }
       return { ok: true }
     }
   )
+
+  for (const [method, path, group] of [
+    ['GET', '/api/agents/:id/screen/capabilities', 'screen'],
+    ['POST', '/api/agents/:id/browser/:action', 'browser'],
+    ['POST', '/api/agents/:id/screen/:action', 'screen']
+  ] as const) {
+    app.route<{ Params: { id: string; action?: string } }>({
+      method, url: path,
+      async handler(req, reply) {
+        const action = group + '.' + (req.params.action ?? 'capabilities')
+        if (!Object.hasOwn(screenInputs, action)) return reply.code(404).send({ error: 'unknown action' })
+        reply.header('Cache-Control', 'no-store')
+        try {
+          const result = await executeScreen(db, registry, { userId: uid(req), admin: req.user?.role === 'admin' },
+            req.params.id, action as RemoteScreenMethod, req.body === undefined ? {} : req.body)
+          if ('mimeType' in result) return reply.type(result.mimeType).send(Buffer.from(result.data, 'base64'))
+          return result
+        } catch (e) {
+          const code = e instanceof Error ? e.message : ''
+          const status = new Map([['screen_forbidden', 403], ['invalid_command', 400], ['agent_offline', 503], ['screen_timeout', 504]])
+          return reply.code(status.get(code) ?? 502).send({ error: status.has(code) ? code : 'screen_failed' })
+        }
+      }
+    })
+  }
 
   // The snapshot survives agent socket replacement and remains owner-only while offline.
   app.get<{ Params: { id: string } }>('/api/agents/:id/update', async (req, reply) => {

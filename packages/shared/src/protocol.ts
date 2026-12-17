@@ -429,6 +429,9 @@ export const REST = {
   agent: (id: string) => `/api/agents/${encodeURIComponent(id)}`,
   agentStorages: (id: string) => `/api/agents/${encodeURIComponent(id)}/storages`,
   conversationStorage: (id: string) => `/api/conversations/${encodeURIComponent(id)}/storage`,
+  agentScreenCapabilities: (id: string) => `/api/agents/${encodeURIComponent(id)}/screen/capabilities`,
+  agentBrowser: (id: string, action: string) => `/api/agents/${encodeURIComponent(id)}/browser/${encodeURIComponent(action)}`,
+  agentScreen: (id: string, action: string) => `/api/agents/${encodeURIComponent(id)}/screen/${encodeURIComponent(action)}`,
   agentPolicy: (id: string) => `/api/agents/${encodeURIComponent(id)}/policy`,
   agentToken: (id: string) => `/api/agents/${encodeURIComponent(id)}/token`,
   /** Обновить агента на машине: сервер выполняет на ней ту же команду установки. */
