@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: 3521922d4
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -405,7 +405,7 @@ apps/server (Fastify)
    ├── REST /api/*      разговоры, настройки, модели, голоса, машины, админка
    ├── WS   /ws         стриминг: аудио→STT, токены LLM, WAV TTS, PTY-релей
    ├── WS   /agent      подключения компаньон-агентов (машин)
-   ├── /mcp/remote-bash Remote shell, files and permitted machine screen tools
+   ├── /mcp/remote-bash Remote shell, files and permitted screen and media tools
    ├── /v1/messages     входящий Anthropic-совместимый gateway
    ├── SQLite           better-sqlite3, WAL
    ├── SttClient ──────► STT Runner (WS /v1/transcribe, whisper-cli, модели)

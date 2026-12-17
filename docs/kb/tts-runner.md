@@ -1,7 +1,7 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
 updated: 2026-12-17
-checked: b8949804b
+checked: 3521922d4
 
 areas:
   - apps/server/src/tts
@@ -33,6 +33,11 @@ repair; Core now reports runner outages through additive public error metadata.
 Старый серверный каталог скачиваемых голосов и серверная загрузка с HuggingFace удалены; совместимый публичный каталог сервера теперь показывает только установленные голоса и `downloadable: false`.
 
 ## Сервер и браузерная сессия
+
+Core also passes its TTS client to the remote MCP bridge. For text input,
+`machine_speaker_say` checks the conversation account's `voice.tts` capability,
+requests WAV with the selected voice or `DEFAULT_SETTINGS.voice`, then sends
+the audio via `media.play`. Direct base64 audio skips synthesis.
 
 `apps/server/src/tts/ttsSession.ts` сохраняет FIFO для браузера: на каждую фразу создаёт remote run, запоминает его `runId`, ждёт ресурс и WAV, затем отправляет прежний WS-кадр `tts.audio` с base64. Barge-in и закрытие WebSocket очищают локальную очередь и отменяют активный remote run; `ownerId` связывает запрос с пользователем. Ошибка одной фразы отправляется как `tts.error` и не блокирует текстовый чат или STT.
 

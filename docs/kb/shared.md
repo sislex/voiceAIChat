@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 6d28d5fb
+checked: 3521922d4
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -538,6 +538,11 @@ when an older Desktop host does not expose them, while the web HTTP bridge alway
 provides both methods.
 
 ## Протокол компаньон-агента
+
+`agentProtocol.ts` re-exports `remoteMedia.ts`. Its `RemoteMediaRpc` map pairs
+each method with its input and result. The shared policy defaults to
+`MEDIA_OFF`. The `REST.agentMediaDevices` and `REST.agentMedia` helpers build
+the discovery and action URLs.
 
 `agentProtocol.ts` re-exports `remoteScreen.ts`. The `RemoteScreenRpc` map
 pairs each method's input and output types. `RemoteScreenRequest` adds the

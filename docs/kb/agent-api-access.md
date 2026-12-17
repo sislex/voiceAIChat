@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: 3521922d4
 title: External agent access through API tokens
 areas:
   - packages/shared/src/protocol.ts

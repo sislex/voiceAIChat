@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: 3521922d4
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -135,6 +135,11 @@ The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed 
 The root `package-lock.json` resolves `tsx` to 4.23.0. That package requests `esbuild ~0.28.0`; its nested `esbuild` and the optional `@esbuild/darwin-arm64` binary are both locked to 0.28.1. The Darwin package is restricted to `cpu: arm64` and `os: darwin`, so diagnostics for an Apple Silicon runner must compare this nested platform package rather than an unrelated top-level esbuild installation.
 
 ## Machine screen checks
+
+Run `npm run test:files -- apps/server/src/routes/remoteMedia.test.ts`
+for device permissions, binary responses, the playback size limit, agent
+reply validation and MCP tools. These tests use a simulated agent and a fake
+TTS client.
 
 Run `npm run test:files -- apps/server/src/routes/remoteScreen.test.ts apps/server/src/agents/wsAgent.test.ts`
 for REST permissions, MCP image responses, revocation and agent registration.

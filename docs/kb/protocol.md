@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 6d28d5fb
+checked: 3521922d4
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1392,6 +1392,12 @@ csrf», а `POST …/qa/integration/runs` — 403. Регрессия закре
 `packages/ui/src/remote/remote.test.ts` рядом с таким же тестом для проводника.
 
 ## Сервер↔машина (`/agent`)
+
+Core sends `media.devices`, `media.snapshot`, `media.record`, `media.play` and
+`media.stop` with a request ID. Both outcomes use `t: 'media.result'` and the
+same ID. Success carries `ok: true` and `result`. Failure carries `ok: false`
+and `error`. See [machine access](machines.md#remote-screen-and-browser)
+for REST payloads and policy notifications.
 
 Under `/api/agents/:id`, Core exposes `GET screen/capabilities`,
 `POST browser/:action` and `POST screen/:action`. The REST body supplies the

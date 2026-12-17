@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: 3521922d4
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1279,6 +1279,13 @@ and the current policy on each request. The six `machine_browser_*` tools,
 `machine_screen_capture` and `machine_screen_input` operate only on that
 agent. In read-only mode only permitted screenshots, screen capture and
 accessibility tree reads remain available. See [machine access](machines.md#remote-screen-and-browser).
+
+**Media tools.** The same turn scope and selected machine apply to
+`machine_camera_snapshot`, `machine_microphone_record` and `machine_speaker_say`.
+Only the owner or an administrator can use enabled devices. Camera and
+microphone calls return MCP image and audio content. Speaker playback
+requires a writable turn. Text synthesis also checks `voice.tts` for the
+conversation account. See [machine access](machines.md#remote-screen-and-browser).
 
 **Project machines.** With `project=<id>`, the bridge uses
 `db.machines.listProjectMachines` to resolve project machines. A nonempty

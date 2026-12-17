@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 6d28d5fb
+checked: 3521922d4
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -110,6 +110,12 @@ window URL through the matching Make conversation and its authenticated stands
 route. See [the RPC contract](protocol.md#make-stand-window-rpc).
 
 ## Machine screen command dispatch
+
+Media calls use a separate pending map. Both REST and MCP call
+`executeMedia` in `agents/remoteMedia.ts` to check the stored grant, validate
+the request and result, and log the action. Local and HTTP-backed machine
+services support `remoteMedia`. The registry checks the online policy again
+and rejects pending calls on revocation, disconnect or a 60-second timeout.
 
 The output schemas in `agents/remoteScreen.ts` normalize Agent 0.31 results to
 `{ ok: true }` for REST and MCP. Browser navigate, click, type, key and close
