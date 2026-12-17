@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-16 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-16 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 845929a0 chore: pin agent 0.29.2 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-16 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 81835364 chore(ui): pin Core UI 1.5.94 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 845929a0 chore: pin agent 0.29.2 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 81835364 chore(ui): pin Core UI 1.5.94 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-16 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-17 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-17 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-16 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 900861dc Pin release train f7dc00e7-0739-4216-99e7-552a01a6d4ce |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 845929a0 chore: pin agent 0.29.2 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 81835364 chore(ui): pin Core UI 1.5.94 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 900861dc Pin release train f7dc00e7-0739-4216-99e7-552a01a6d4ce |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-16 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1845. Последние:
+Всего записей: 1846. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md](log/2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md) — windows-agent-quarantine-diagnostics
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
