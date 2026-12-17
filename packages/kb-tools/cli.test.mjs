@@ -22,6 +22,38 @@ function write(root, path, body) {
   writeFileSync(join(root, path), body)
 }
 const topic = '---\ntitle: Widget\nupdated: 2000-01-01\nareas:\n  - source.txt\n---\n# Widget\nWidget frobnication instructions.\n'
+test('gate renders the KB index without dirtying the checkout or replacing manual edits', t => {
+  const root = temp(t)
+  const index = 'docs/kb/README.md'
+  write(root, index, 'previous index\n')
+  write(root, 'docs/kb/widget.md', topic)
+  const git = (...args) => run(root, 'git', args)
+  git('init', '-q')
+  git('add', '.')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture')
+  const gate = (...args) => {
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, GATE_REPOSITORY_ROOT: root }
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /README\.md.*тем: 1/)
+  }
+  gate('index')
+  assert.equal(git('status', '--porcelain'), '')
+  const origin = temp(t)
+  git('init', '--bare', '-q', origin)
+  git('push', origin, 'HEAD:refs/heads/task')
+  assert.equal(git('--git-dir', origin, 'rev-parse', 'refs/heads/task'), git('rev-parse', 'HEAD'))
+  write(root, index, 'staged\n')
+  git('add', index)
+  write(root, index, 'manual\n')
+  write(root, 'source.txt', 'user work')
+  gate()
+  assert.equal(git('show', ':' + index), 'staged\n')
+  assert.equal(readFileSync(join(root, index), 'utf8'), 'manual\n')
+  assert.equal(readFileSync(join(root, 'source.txt'), 'utf8'), 'user work')
+})
+
 for (const defaults of [false, true]) test(`every subcommand: ${defaults ? 'Core without config' : 'configured module'}`, t => {
   const root = temp(t)
   if (defaults) {

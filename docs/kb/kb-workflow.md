@@ -1,7 +1,7 @@
 ---
 title: Как устроена и ведётся база знаний
-updated: 2026-12-03
-checked: 37aae936b
+updated: 2026-12-17
+checked: 1fcb2c157
 areas:
   - scripts/kb.mjs
   - scripts/kb-search.mjs
@@ -198,6 +198,12 @@ merge SHA `MergeRunManager` одновременно запускает обяз
 [features/merge-runner.md](features/merge-runner.md).
 
 ## Как обновлять
+
+Core gates set `GATE_REPOSITORY_ROOT` for child processes. In that checkout,
+`npm run kb:index` and the index step of `npm run kb` render in memory and leave
+the working file and Git staging area untouched. Temporary repositories with a
+different root still write their own indexes. Run `npm run kb:index` outside
+the gate to persist the generated README.
 
 ```bash
 npm run kb            # = kb:check + kb:index

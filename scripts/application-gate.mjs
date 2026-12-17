@@ -352,7 +352,7 @@ function run(command, args, env = {}) {
   const result = spawnSync(command, args, {
     cwd: root,
     stdio: 'inherit',
-    env: { ...process.env, ...env }
+    env: { ...process.env, ...env, GATE_REPOSITORY_ROOT: root }
   })
   console.log(`[gate:timing] ${command} ${args.join(' ')}: ${((performance.now() - started) / 1000).toFixed(2)}s (exit ${result.status ?? result.signal})`)
   if (result.error) throw result.error

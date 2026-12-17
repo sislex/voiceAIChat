@@ -72,7 +72,8 @@ export function executeQuickPlan(steps) {
     if (step.runner) runTests(step)
     else {
       console.log(`[gate:quick] ${step.command} ${step.args.join(' ')}`)
-      const result = spawnSync(step.command, step.args, { cwd: root, stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: step.timeout })
+      const result = spawnSync(step.command, step.args, {
+        cwd: root, env: { ...process.env, GATE_REPOSITORY_ROOT: root }, stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: step.timeout })
       if (result.stdout) process.stdout.write(result.stdout)
       if (result.error || result.status !== 0) {
         // Forward the final child-gate summary instead of replacing it with an empty list.

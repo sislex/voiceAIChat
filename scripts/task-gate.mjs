@@ -52,7 +52,7 @@ export function executeTask(steps, {
       let temporary
       try {
         let command = step.command, args = step.args, cwd = repository, report
-        const env = { ...process.env }
+        const env = { ...process.env, GATE_REPOSITORY_ROOT: repository }
         delete env.NODE_TEST_CONTEXT
         if (step.runner) {
           const directory = resolve(repository, 'artifacts/gate-task')

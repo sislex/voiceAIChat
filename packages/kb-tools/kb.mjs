@@ -10,7 +10,7 @@
 //   node scripts/kb.mjs                    = check + index
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join, relative } from 'node:path'
 
@@ -288,9 +288,16 @@ function cmdIndex() {
   lines.push('`docs/plans/` — планы фич с чек-листами. Это намерения, а не состояние кода.')
   lines.push('')
   }
-  mkdirSync(join(INDEX_FILE, '..'), { recursive: true })
-  writeFileSync(INDEX_FILE, lines.join('\n'))
-  console.log(C.green(`✓ ${relative(ROOT, INDEX_FILE)} перегенерирован (тем: ${topics.length}, записей журнала: ${entries.length})`))
+  // Gate subprocesses may still write indexes in their own fixture repositories.
+  const gateRoot = process.env.GATE_REPOSITORY_ROOT
+  const preview = gateRoot && realpathSync(gateRoot) === realpathSync(ROOT)
+  const content = lines.join('\n')
+  if (!preview) {
+    mkdirSync(join(INDEX_FILE, '..'), { recursive: true })
+    writeFileSync(INDEX_FILE, content)
+  }
+  const action = preview ? 'сформирован без записи' : 'перегенерирован'
+  console.log(C.green(`✓ ${relative(ROOT, INDEX_FILE)} ${action} (тем: ${topics.length}, записей журнала: ${entries.length})`))
 }
 
 /** Короткое имя машины — попадает в имя файла журнала, чтобы записи не конфликтовали. */
