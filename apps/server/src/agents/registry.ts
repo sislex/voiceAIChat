@@ -297,7 +297,7 @@ export class AgentRegistry {
     return this.online.get(agentId)?.version
   }
 
-  /** Last reported self-update outcome (undefined — none reported since Core started). */
+  /** Dispatch once per active handoff. A new request resets the previous attempt. */
   requestUpdate(agentId: string, version: string, sha256: string): AgentUpdateStatus {
     const agent = this.online.get(agentId)
     if (!agent) throw new Error('Машина не в сети')
@@ -1117,16 +1117,28 @@ export class AgentRegistry {
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
   async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
-    if (msg.t === 'agent.updateProgress') {
-      if (!AGENT_UPDATE_PHASES.includes(msg.phase)) return
+    if (msg.t === 'agent.updateProgress' || msg.t === 'agent.updateResult') {
+      const progress = msg.t === 'agent.updateProgress'
+      if (progress && !AGENT_UPDATE_PHASES.includes(msg.phase)) return
+      if (!progress && !['applied', 'failed', 'rolled_back', 'skipped_unsupervised'].includes(msg.status)) return
+
+      const phase = progress ? msg.phase
+        : msg.status === 'rolled_back' ? 'rolled_back' : msg.status === 'failed' ? 'error' : undefined
+      const status = !progress ? msg.status
+        : phase === 'error' ? 'failed' : phase === 'rolled_back' ? 'rolled_back'
+        : phase === 'old_stopped' ? 'applied' : 'updating'
       const previous = this.updateStatuses.get(agentId)
-      const active = previous?.status === 'updating' ||
-        (previous?.status === 'applied' && msg.phase === 'old_stopped') ? previous : undefined
-      const phases = [...new Set([...(active?.phases ?? []), msg.phase])]
-      const status = msg.phase === 'error' ? 'failed' : msg.phase === 'rolled_back' ? 'rolled_back'
-        : msg.phase === 'old_stopped' ? 'applied' : 'updating'
-      const message = typeof msg.message === 'string' ? msg.message.slice(0, 2000) : ''
-      this.updateStatuses.set(agentId, { ...active, status, phases, message, at: Date.now() })
+      // A failure may be followed by rollback, and a final result can repeat a phase.
+      const continuing = previous?.status === 'updating' || previous?.status === status ||
+        (previous?.status === 'failed' && status === 'rolled_back')
+      const attempt = continuing ? previous : undefined
+      const phases = attempt?.phases ?? (progress ? [] : undefined)
+      const detail = typeof msg.message === 'string' ? msg.message.slice(0, 2000) : ''
+      const message = detail || (attempt?.status !== 'updating' ? attempt?.message : undefined) || ''
+      this.updateStatuses.set(agentId, {
+        ...attempt, status, message, at: Date.now(),
+        ...(phase && phases ? { phases: [...new Set([...phases, phase])] } : {})
+      })
       this.emitChange()
       return
     }
@@ -1261,20 +1273,6 @@ export class AgentRegistry {
     // Agent 0.24.0 reports dev stand recovery after a restart; Core has no consumer yet
     // (stand reconciliation belongs to Kanban), so the events are not exec traffic.
     if (isDevProcessRecovery(msg)) return
-    // Agent 0.25 reports the outcome of an `agent.update` sent after registration (stand-https-v1 C01).
-    if (msg.t === 'agent.updateResult') {
-      if (!['applied', 'failed', 'rolled_back', 'skipped_unsupervised'].includes(msg.status)) return
-      const previous = this.updateStatuses.get(agentId)
-      const attempt = previous?.status === 'updating' || previous?.status === msg.status ? previous : undefined
-      const phases = attempt?.phases
-      const terminal = msg.status === 'rolled_back' ? 'rolled_back' : msg.status === 'failed' ? 'error' : undefined
-      this.updateStatuses.set(agentId, {
-        ...attempt, status: msg.status, message: String(msg.message ?? '').slice(0, 2000), at: Date.now(),
-        ...(terminal && phases && !phases.includes(terminal) ? { phases: [...phases, terminal] } : {})
-      })
-      this.emitChange()
-      return
-    }
     const p = this.pending.get(msg.execId)
     if (!p || p.agentId !== agentId) return
     switch (msg.t) {

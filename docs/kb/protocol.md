@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 9e4c19e2b
+checked: 6500085a1
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1387,7 +1387,9 @@ csrf», а `POST …/qa/integration/runs` — 403. Регрессия закре
 Core accepts `agent.updateProgress { phase, message? }` from the current registered
 socket. The phase can be `download`, `verified`, `new_started`, `new_online`,
 `old_stopped`, `rolled_back` or `error`. The existing `agent.updateResult` still
-carries outcomes and failure reasons. Only an explicit `old_stopped` confirms exit.
+carries outcomes and failure reasons. When rollback follows an error without a
+new explanation, Core retains the failure message and the observed phases.
+Only an explicit `old_stopped` confirms exit.
 
 The owner can POST to `/api/agents/:id/update` and poll the same URL with GET.
 A current or newer agent returns `alreadyCurrent: true` without reinstalling.

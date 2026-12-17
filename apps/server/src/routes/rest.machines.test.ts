@@ -505,6 +505,21 @@ describe('REST: утилиты машины (exec/fs)', () => {
     } finally { spy.mockRestore() }
   })
 
+  it('keeps the failure reason and phase history when rollback follows an error', async () => {
+    const { id } = await db.machines.createAgent(U, 'Rollback')
+    agentRegistry.register(id, 'Rollback', { send: vi.fn(), close: vi.fn() }, undefined, '0.30.0')
+    const url = `/api/agents/${id}/update`
+    const poll = async () => (await inj({ method: 'GET', url })).json().updateStatus
+    await agentRegistry.handleMessage(id, { t: 'agent.updateProgress', phase: 'download' })
+    await agentRegistry.handleMessage(id, { t: 'agent.updateProgress', phase: 'error', message: 'candidate_exited' })
+    expect(await poll()).toMatchObject({ status: 'failed', message: 'candidate_exited', phases: ['download', 'error'] })
+    await agentRegistry.handleMessage(id, { t: 'agent.updateProgress', phase: 'rolled_back' })
+    await agentRegistry.handleMessage(id, { t: 'agent.updateResult', status: 'rolled_back', message: '' })
+    expect(await poll()).toMatchObject({
+      status: 'rolled_back', message: 'candidate_exited', phases: ['download', 'error', 'rolled_back']
+    })
+  })
+
   it('GET /api/agents lists the last agent self-update result', async () => {
     const machine = await db.machines.createAgent(U, 'Updated')
     agentRegistry.register(machine.id, 'Updated', { send: vi.fn(), close: vi.fn() }, undefined, '0.24.0')
