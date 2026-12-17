@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 584921e33
+checked: 0a2f5b3f4
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1400,6 +1400,11 @@ with `remoteScreen.result` or `remoteScreen.error` and the same request ID.
 Core also accepts Agent 0.31 replies with that ID from the same machine:
 `browser.result` carries the result, `browser.error` carries a message, and
 `screen.result` uses `ok` to distinguish a result from an error.
+For `browser.navigate`, `browser.click`, `browser.type`, `browser.key` and
+`browser.close`, Agent 0.31 sends `result: {}`. Successful `screen.input` replies
+carry `ok: true` and `result: { done: true }`. REST returns HTTP 200 with
+`{ ok: true }` in both cases. The `browser.axtree` response preserves
+`truncated` and node links (`nodeId`, `childIds`) even when a node omits `role`.
 For screenshots, REST decodes the agent's base64 data into an image response
 with the supplied JPEG or PNG MIME type and `Cache-Control: no-store`.
 See [machine access](machines.md#remote-screen-and-browser).

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: 0a2f5b3f4
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -543,6 +543,11 @@ provides both methods.
 pairs each method's input and output types. `RemoteScreenRequest` adds the
 request ID, and `RemoteScreenResponse` carries a result or error. The shared
 agent policy defaults to `remoteScreen: 'off'`. See [machine access](machines.md#remote-screen-and-browser).
+
+The `browser.axtree` result includes `nodes` and an optional `truncated` flag.
+Each `ScreenAXNode` requires at least one of `nodeId` and `role`. This supports
+Agent 0.31 trees with child IDs and older trees with roles and optional depth.
+The public `Done` result shape remains `{ ok: true }`.
 
 `agentProtocol.ts` defines `AgentUpdateProgress`, `AgentUpdateResponse` and
 `AgentUpdateSnapshot`. Both IPC list consumers and the WebSocket `agents`

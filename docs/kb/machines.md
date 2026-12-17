@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 584921e33
+checked: 0a2f5b3f4
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -65,6 +65,9 @@ Core exposes `GET /api/agents/:id/screen/capabilities` and
 `POST /api/agents/:id/{browser,screen}/:action`. AgentRegistry matches replies
 by machine and request ID and cancels pending requests on revocation.
 The machine log records method, actor and outcome without input or image bytes.
+REST and MCP accept Agent 0.31 acknowledgements for browser navigation,
+clicks, typing, key presses, closing a session and screen input. Core returns
+`{ ok: true }` for these actions. See [result validation](server-internals.md#machine-screen-command-dispatch).
 
 The remote MCP bridge resolves the selected machine and actor from the live
 chat turn token, including turns without attachments. It filters the six
