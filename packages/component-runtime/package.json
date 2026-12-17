@@ -29,6 +29,6 @@
     "tsx": "^4.19.2"
   },
   "dependencies": {
-    "@sislexa/agent-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-contracts-1.7.0-398fe373d8fe.tgz"
+    "@sislexa/agent-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-contracts-1.7.0-ffccecd39891.tgz"
   }
 }
