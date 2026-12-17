@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 3521922d4
+checked: e1d1e386
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -116,6 +116,12 @@ Media calls use a separate pending map. Both REST and MCP call
 the request and result, and log the action. Local and HTTP-backed machine
 services support `remoteMedia`. The registry checks the online policy again
 and rejects pending calls on revocation, disconnect or a 60-second timeout.
+For failed media.result replies, the registry accepts only the shared media error
+code allowlist and masks missing/unknown codes as media_failed. executeMedia
+preserves those codes in its error and audit outcome. The REST media route returns
+the safe value in both error and code (HTTP 502 for device failures); arbitrary
+agent error text is not forwarded. Device hints retain optional code/settingsUrl.
+See [machine media access](machines.md#remote-screen-and-browser).
 
 The output schemas in `agents/remoteScreen.ts` normalize Agent 0.31 results to
 `{ ok: true }` for REST and MCP. Browser navigate, click, type, key and close

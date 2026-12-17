@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 3521922d4
+checked: e1d1e386
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -542,7 +542,12 @@ provides both methods.
 `agentProtocol.ts` re-exports `remoteMedia.ts`. Its `RemoteMediaRpc` map pairs
 each method with its input and result. The shared policy defaults to
 `MEDIA_OFF`. The `REST.agentMediaDevices` and `REST.agentMedia` helpers build
-the discovery and action URLs.
+the discovery and action URLs. Failed RemoteMediaResponse frames accept optional
+code for older-agent compatibility. MEDIA_ERROR_CODES and isMediaErrorCode define
+the allowlist: permission_pending, permission_denied, device_missing,
+browser_missing and media_failed. Device hints also accept an optional code.
+Core preserves these codes through the registry, executeMedia and REST while
+masking arbitrary agent exception text; see [machine access](machines.md#remote-screen-and-browser).
 
 `agentProtocol.ts` re-exports `remoteScreen.ts`. The `RemoteScreenRpc` map
 pairs each method's input and output types. `RemoteScreenRequest` adds the
