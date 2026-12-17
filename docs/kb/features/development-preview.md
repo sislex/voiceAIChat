@@ -2,8 +2,8 @@
 id: development-preview
 title: Development CI: isolated Docker preview and browser evidence
 kind: feature
-updated: 2026-11-09
-checked: 5ceebde17
+updated: 2026-12-17
+checked: 9e4c19e2b
 areas:
   - packages/shared/src/developmentPreview.ts
   - packages/shared/src/ci.ts

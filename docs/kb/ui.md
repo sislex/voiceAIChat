@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-16
-checked: fcefe2134
+updated: 2026-12-17
+checked: 9e4c19e2b
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -73,6 +73,11 @@ change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
 
 ## Current Core consumer contracts
+
+Machine lists and the live `agents` frame carry an optional `updateStatus`.
+Clients can show reported phases and use the message for rollback or failure
+details. Older agents may only report an outcome. A matching online version
+does not establish that the previous worker stopped.
 
 When a question form is submitted, Core UI keeps the original assistant message ID
 across retries and sends it as `answerQuestionId` together with the saved reply
