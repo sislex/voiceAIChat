@@ -28,7 +28,7 @@ env.PATH = bin + delimiter + env.PATH
 const node = join(bin, 'node.exe')
 const npm = join(bin, 'node_modules/npm/bin/npm-cli.js')
 function run(args) {
-  const result = spawnSync(node, args, { cwd: root, stdio: 'inherit', env })
+  const result = spawnSync(node, args, { cwd: root, stdio: 'inherit', env, windowsHide: true })
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
