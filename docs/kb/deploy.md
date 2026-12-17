@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: a7a8f247
+checked: 8470d410
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4756,3 +4756,5 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 - sislex/sislexa-kanban: 0.2.109
 
 <!-- release-train:b02e63e2-bcb4-4db5-94bb-79ccae42ad53 -->
+
+<!-- release-train:95e56142-555f-401b-b426-1d079098c2dd -->
