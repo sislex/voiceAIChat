@@ -129,7 +129,10 @@ it('routes Core chat uploads, attachment reads, Storage API and admin usage with
     if (url.pathname.endsWith('/usage')) return Response.json({ userId: 'admin', usedBytes: 5, quotaBytes: 100, fileCount: 1 })
     if (url.pathname.endsWith('/spaces')) return Response.json(init?.method === 'POST' ? { id: 'space' } : { spaces: [] })
     if (init?.method === 'PUT') { storedPath = url.searchParams.get('path')!; return Response.json(entry()) }
-    if (url.pathname.endsWith('/files')) return Response.json({ entries: [entry()] })
+    if (url.pathname.endsWith('/files')) {
+      const prefix = url.searchParams.get('prefix') ?? ''
+      return Response.json({ entries: storedPath && storedPath.startsWith(prefix) ? [entry()] : [] })
+    }
     return new Response('hello', { headers: { 'content-length': '5' } })
   }))
   let app: Awaited<ReturnType<typeof buildServer>> | undefined
@@ -141,7 +144,7 @@ it('routes Core chat uploads, attachment reads, Storage API and admin usage with
     expect(conversation.statusCode).toBe(200)
     const uploaded = await app.inject({ method: 'POST', url: REST.uploads, headers,
       payload: { name: 'hello.txt', dataBase64: Buffer.from('hello').toString('base64'), conversationId: conversation.json().id } })
-    expect(uploaded.statusCode).toBe(200)
+    expect(uploaded.statusCode, uploaded.body).toBe(200)
     const spaceId = `conversation:${encodeURIComponent(conversation.json().id)}`
     expect(uploaded.json().storage.spaceId).toBe(spaceId)
     const attachment = await app.inject({ url: `${REST.serverFile}?path=${encodeURIComponent(uploaded.json().path)}`, headers })
