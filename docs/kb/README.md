@@ -38,12 +38,12 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-17 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-17 | ✓ |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb fix(media): accept MediaRecorder MIME types with codec parameters |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-17 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb fix(media): accept MediaRecorder MIME types with codec parameters |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 28fc5ffb fix(media): accept MediaRecorder MIME types with codec parameters |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 73dcbc47 chore: pin agent 0.32.2 and accept camera_no_frames |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1877. Последние:
+Всего записей: 1878. Последние:
 
 - [2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md](log/2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md) — windows-agent-quarantine-diagnostics
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
