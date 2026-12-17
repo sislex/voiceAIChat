@@ -49,6 +49,7 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   execStream(agentId: string, command: string, timeoutMs: number, onChunk: (data: string) => void, signal?: AbortSignal): Promise<ExecResult>
   cancelAll(agentId: string): void
   gitAccess(agentId: string, request: GitAccessRequest): Promise<GitAccessResult>
+  remoteMedia(agentId: string, command: import('@voicechat/shared').RemoteMediaCommand): Promise<import('@voicechat/shared').RemoteMediaResult>
   remoteScreen(agentId: string, command: import('@voicechat/shared').RemoteScreenCommand): Promise<import('@voicechat/shared').RemoteScreenResult>
   gitRun(agentId: string, request: import('@voicechat/shared').GitRunRequest): Promise<import('@voicechat/shared').GitRunResult>
   devProcess<M extends import('@voicechat/shared').DevProcessMethod>(agentId: string, method: M, request: import('@voicechat/shared').DevProcessRpc[M]['request']): Promise<import('@voicechat/shared').DevProcessRpc[M]['result']>

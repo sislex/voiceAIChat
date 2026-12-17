@@ -5,7 +5,7 @@ import type { RoleCommandPolicies } from '@voicechat/shared'
 import type { MachineCommandRecord, MachineCommandSource, MachineShareAccess, MachineAccessLevel } from '@sislexa/agent-contracts'
 import { parseRoleCommandPolicies, type ProjectDetail, type MachineStorage, type ChatStorageBinding, type ProjectMachineDirectoryAssignments, type ProjectMachineDirectoryKind, recommendedProjectMachineDirectories, validateProjectMachineDirectories, validateStorageRelativePath } from '@voicechat/shared'
 import type { AgentCreated } from '@sislexa/agent-contracts'
-import { DEFAULT_AGENT_POLICY, REMOTE_SCREEN_MODES, type AgentPolicy } from '@voicechat/shared'
+import { DEFAULT_AGENT_POLICY, isMediaPolicy, MEDIA_OFF, REMOTE_SCREEN_MODES, type AgentPolicy } from '@voicechat/shared'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { machineBusy, commitStorageMove, type StorageMove } from './storageMigration.js'
 import { BaseRepo } from './base.js'
@@ -44,6 +44,7 @@ export interface AgentRecord {
 function parsePolicy(raw: string | null): AgentPolicy {
   try {
     const policy: AgentPolicy = { ...DEFAULT_AGENT_POLICY, ...JSON.parse(raw ?? '{}') }
+    if (!isMediaPolicy(policy.remoteMedia)) policy.remoteMedia = MEDIA_OFF
     if (!policy.remoteScreen || !REMOTE_SCREEN_MODES.includes(policy.remoteScreen)) policy.remoteScreen = 'off'
     return policy
   } catch {

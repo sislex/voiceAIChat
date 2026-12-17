@@ -10,8 +10,9 @@ import { createReadStream, existsSync } from 'node:fs'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl, windowsInstallCommand } from '@voicechat/shared'
 import { compareVersions, AGENT_VERSION, type FsCopyResult, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
-import { REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
-import { auditScreen, executeScreen, screenInputs } from '../agents/remoteScreen.js'
+import { executeMedia, mediaInputs } from '../agents/remoteMedia.js'
+import { isMediaPolicy, MEDIA_BODY_LIMIT, type RemoteMediaMethod, REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
+import { auditMachineAction, executeScreen, screenInputs } from '../agents/remoteScreen.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { uid } from "@sislexa/identity/server/users/auth"
 import type { AgentRegistry } from '../agents/registry.js'
@@ -670,24 +671,54 @@ export async function registerAgentRoutes(
       const { id } = req.params
       const policy = req.body?.policy
       if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
+        (policy.remoteMedia !== undefined && !isMediaPolicy(policy.remoteMedia)) ||
         (policy.remoteScreen !== undefined && !REMOTE_SCREEN_MODES.includes(policy.remoteScreen))) {
         return reply.code(400).send({ error: 'invalid policy' })
       }
       const owner = await db.machines.agentOwnerId(id)
       const admin = req.user?.role === 'admin'
-      if (!owner || (owner !== userId && (!admin || Object.keys(policy).some(k => k !== 'remoteScreen')))) {
+      if (!owner || (owner !== userId && (!admin || Object.keys(policy).some(k => k !== 'remoteScreen' && k !== 'remoteMedia')))) {
         return reply.code(404).send({ error: 'not found' })
       }
       const started = Date.now()
       const saved = await db.machines.setAgentPolicy(owner, id, policy)
       if (!saved) return reply.code(409).send({ error: 'policy changed' })
       registry.updatePolicy(id, saved)
+      if (policy.remoteMedia !== undefined) {
+        const enabled = Object.entries(policy.remoteMedia).filter(([, on]) => on).map(([key]) => key)
+        await auditMachineAction(db, { userId, admin }, id, 'remoteMedia.' + (enabled.join('+') || 'off'), started, null)
+      }
       if (policy.remoteScreen !== undefined) {
-        await auditScreen(db, { userId, admin }, id, 'remoteScreen.' + policy.remoteScreen, started, null)
+        await auditMachineAction(db, { userId, admin }, id, 'remoteScreen.' + policy.remoteScreen, started, null)
       }
       return { ok: true }
     }
   )
+
+  for (const [method, url] of [
+    ['GET', '/api/agents/:id/media/devices'], ['POST', '/api/agents/:id/media/:action']
+  ] as const) {
+    app.route<{ Params: { id: string; action?: string } }>({
+      method, url, bodyLimit: MEDIA_BODY_LIMIT,
+      async handler(req, reply) {
+        const action = 'media.' + (req.params.action ?? 'devices')
+        if (!Object.hasOwn(mediaInputs, action) || (method === 'POST' && action === 'media.devices')) {
+          return reply.code(404).send({ error: 'unknown action' })
+        }
+        reply.header('Cache-Control', 'no-store')
+        try {
+          const result = await executeMedia(db, registry, { userId: uid(req), admin: req.user?.role === 'admin' },
+            req.params.id, action as RemoteMediaMethod, req.body === undefined ? {} : req.body)
+          if ('mimeType' in result) return reply.type(result.mimeType).send(Buffer.from(result.data, 'base64'))
+          return result
+        } catch (e) {
+          const code = e instanceof Error ? e.message : ''
+          const status = new Map([['media_forbidden', 403], ['invalid_command', 400], ['agent_offline', 503], ['media_timeout', 504]])
+          return reply.code(status.get(code) ?? 502).send({ error: status.has(code) ? code : 'media_failed' })
+        }
+      }
+    })
+  }
 
   for (const [method, path, group] of [
     ['GET', '/api/agents/:id/screen/capabilities', 'screen'],

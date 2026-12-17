@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { registerMediaTools } from './remoteMediaMcp.js'
 import { allowsRemoteScreen } from '@voicechat/shared'
 import { executeScreen, screenInputs, screenMode } from '../agents/remoteScreen.js'
 import type { VoiceChatDb } from '../db/database.js'
@@ -22,11 +23,12 @@ const descriptions = {
 }
 
 export async function registerScreenTools(server: McpServer, registry: MachinesService, db: VoiceChatDb,
-  scope: ScreenTurn, agentId: string, readOnly: boolean) {
+  scope: ScreenTurn, agentId: string, readOnly: boolean, ttsClient?: import('../tts/client/types.js').TtsClient) {
   if (!agentId || scope.screenAgentId !== agentId) return
   const user = await db.identity.getUser(scope.userId)
   if (!user || user.blocked) return
   const actor = { userId: scope.userId, conversationId: scope.conversationId, admin: user.role === 'admin' }
+  await registerMediaTools(server, registry, db, actor, agentId, readOnly, ttsClient)
   const mode = await screenMode(db, actor, agentId)
   for (const method of Object.keys(descriptions) as (keyof typeof descriptions)[]) {
     if (!allowsRemoteScreen(mode, method)) continue

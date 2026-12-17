@@ -1,7 +1,9 @@
+import { MEDIA_OFF } from './remoteMedia'
+export * from './remoteMedia'
 // Compatibility for released UI Foundation consumers; implementation belongs to Agent.
 import { DEFAULT_AGENT_POLICY as ownerDefaults } from '@sislexa/agent-contracts/agentProtocol'
 export * from '@sislexa/agent-contracts/agentProtocol'
-export const DEFAULT_AGENT_POLICY = { ...ownerDefaults, remoteScreen: 'off' } as const satisfies AgentPolicy
+export const DEFAULT_AGENT_POLICY = { ...ownerDefaults, remoteScreen: 'off', remoteMedia: MEDIA_OFF } as const satisfies AgentPolicy
 export * from './devProcess'
 export type { GitRunRequest, GitRunResult, GitRunRequestMessage, GitRunResponseMessage } from './github'
 
@@ -30,6 +32,7 @@ export interface AgentUpdateStatus {
 export type AgentUpdateSnapshot = { updateStatus: AgentUpdateStatus | null }
 export * from './remoteScreen'
 export type AgentPolicy = import('@sislexa/agent-contracts').AgentPolicy & {
+  remoteMedia?: import('./remoteMedia').RemoteMediaPolicy
   remoteScreen?: import('./remoteScreen').RemoteScreenMode
 }
 export type AgentWithUpdate = import('@sislexa/agent-contracts').AgentInfo & { policy: AgentPolicy; updateStatus?: AgentUpdateStatus }
@@ -44,6 +47,7 @@ export interface AgentUpdateResponse {
 
 /** Additive wire extensions until adopted by the pinned Agent owner archive. */
 export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
+  | import('./remoteMedia').RemoteMediaResponse
   | import('./remoteScreen').RemoteScreenResponse
   | import('./github').GitRunResponseMessage
   | AgentRegister
@@ -52,7 +56,8 @@ export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
 type OwnerServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
 type PolicyFrame = Extract<OwnerServerToAgent, { t: 'agent.registered' | 'agent.policy' }>
 export type ServerToAgent = Exclude<OwnerServerToAgent, PolicyFrame>
-  | (PolicyFrame & { policy: AgentPolicy; remoteScreenNotice?: typeof import('./remoteScreen').REMOTE_SCREEN_NOTICE })
+  | (PolicyFrame & { policy: AgentPolicy; remoteMediaNotice?: string; remoteScreenNotice?: typeof import('./remoteScreen').REMOTE_SCREEN_NOTICE })
+  | import('./remoteMedia').RemoteMediaRequest
   | import('./remoteScreen').RemoteScreenRequest
   | import('./devProcess').DevProcessRequestMessage
   | import('./github').GitRunRequestMessage

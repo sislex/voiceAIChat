@@ -4,6 +4,7 @@
 // живёт реестр, одним и тем же клиентом `HttpMachines`. Требует зарегистрированного `@fastify/websocket`.
 import { VpnError } from './vpn/tailscale.js'
 import { randomUUID } from 'node:crypto'
+import { MEDIA_BODY_LIMIT } from '@voicechat/shared'
 import type { FastifyInstance } from 'fastify'
 import { createWebSocketStream, type WebSocket } from 'ws'
 import { RpcError, type RpcRequest } from '@voicechat/shared'
@@ -88,7 +89,7 @@ export function registerMachinesInternalApi(app: FastifyInstance, deps: Machines
     scope.addHook('onRequest', async (req, reply) => {
       if (req.headers.authorization !== `Bearer ${token}`) { await reply.code(401).send({ error: 'unauthorized' }); return reply }
     })
-    scope.post<{ Body: RpcRequest }>(MACHINES_INTERNAL_RPC_PATH, async (req, reply) => {
+    scope.post<{ Body: RpcRequest }>(MACHINES_INTERNAL_RPC_PATH, { bodyLimit: MEDIA_BODY_LIMIT }, async (req, reply) => {
       try { return { result: await dispatch(req.body ?? { method: '', args: [] }) } } catch (error) {
         const body: MachinesRpcErrorBody = { error: error instanceof Error ? error.message : String(error), ...((error instanceof AgentFsError || error instanceof VpnError) && error.code ? { code: error.code } : {}) }
         return reply.code(error instanceof RpcError || error instanceof VpnError ? error.status : 500).send(body)

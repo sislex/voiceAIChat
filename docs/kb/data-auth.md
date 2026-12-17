@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: b8949804b
+checked: 3391d1f5c
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -265,7 +265,7 @@ since raw provider calls have no CLI receipt. Billing remains the monetary autho
 
 Only the owner or an administrator can use an enabled mode. Project sharing
 does not grant access. Administrators changing another user's machine policy
-can patch only `remoteScreen`. Core strips this field from `agent.setPolicy`
+can patch only `remoteScreen` and `remoteMedia`. Core strips both fields from `agent.setPolicy`
 and checks the stored policy before dispatch. The [machine log](machines.md#remote-screen-and-browser)
 records the actor and method without keystrokes, URLs or screen contents.
 

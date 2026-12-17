@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-17
-checked: 6d28d5fb
+checked: 3391d1f5c
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -51,6 +51,20 @@ the Core data volume (`/data/secrets/github-app.pem`).
 
 
 ## Remote screen and browser
+
+Core also supports independent camera, microphone and speaker grants via
+`policy.remoteMedia` (three required booleans, all off by default). Only the
+owner or an administrator can change or use them. Registration and policy
+updates carry `remoteMediaNotice` for enabled devices. Agent policy edits
+cannot change the grants. With any grant, GET /api/agents/:id/media/devices
+lists devices. POST /api/agents/:id/media/:action supports snapshot (JPEG),
+record (1–30 seconds of audio), play (JSON with up to 5 MiB of base64-encoded
+audio measured before encoding) and stop (speaker). AgentRegistry matches
+`media.result` by machine and request ID, with `ok: true, result` or
+`ok: false, error`. The log excludes payloads and agent error text.
+Selected-machine chat tools are `machine_camera_snapshot`, `machine_microphone_record`
+and `machine_speaker_say`. Playback requires a writable turn. Text synthesis
+also requires the conversation account's `voice.tts` capability.
 
 Core stores `remoteScreen` in the machine policy. Missing or invalid values mean
 `off`. Only the owner or an administrator can enable access via

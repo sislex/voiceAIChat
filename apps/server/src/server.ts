@@ -1082,6 +1082,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     : undefined)
   // Лимиты ответов инструментов моста — из настроек CI, на каждый вызов: они
   // режут размер контекста хода, а его цена = контекст × число запросов.
+  const ttsClient = opts.ttsClient ?? new RemoteTtsClient({ baseUrl: opts.config.ttsRunnerUrl ?? 'http://127.0.0.1:8791', token: opts.config.ttsRunnerToken ?? '', fetch: managedTts?.fetchImpl })
   registerRemoteBashMcp(
     app,
     agentRegistry,
@@ -1137,7 +1138,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (!fileStorage || !scope || scope.conversationId !== conversationId) throw new Error('forbidden')
       return readChatImageBytes({ db, storage: fileStorage }, scope, path, MAKE_FILE_MAX_BYTES)
     },
-    { db, scope: token => remoteFileBroker.scope(token) }
+    { db, ttsClient, scope: token => remoteFileBroker.scope(token) }
   )
   // Консоль с ассистентом (mcp__console__*): ход адресуется query `conv`, а
   // инструменты пишут/читают ту же живую PTY-сессию, что видит пользователь.
@@ -1511,7 +1512,6 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const sttClient = opts.sttClient ?? (opts.config.sttRunnerUrl && opts.config.sttRunnerToken
     ? new RemoteSttClient({ baseUrl: opts.config.sttRunnerUrl, token: opts.config.sttRunnerToken, connectTimeoutMs: opts.config.sttRunnerConnectTimeoutMs, fetchImpl: managedStt?.fetchImpl, connection: managedStt ? () => component!.connection('stt-runner') : undefined })
     : undefined)
-  const ttsClient = opts.ttsClient ?? new RemoteTtsClient({ baseUrl: opts.config.ttsRunnerUrl ?? 'http://127.0.0.1:8791', token: opts.config.ttsRunnerToken ?? '', fetch: managedTts?.fetchImpl })
   const ttsConfigured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
   let ttsRunnerHealthy = false
   const refreshTtsHealth = async () => {

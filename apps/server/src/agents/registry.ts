@@ -1,5 +1,5 @@
 import { maskGithubSecrets } from '../github/security.js'
-import { DEFAULT_AGENT_POLICY, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
+import { DEFAULT_AGENT_POLICY, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
 import type { GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
@@ -208,6 +208,36 @@ export class AgentRegistry {
     })
   }
   private readonly pendingGitAccess = new Map<string, PendingGitAccess>()
+  private readonly pendingMedia = new Map<string, {
+    agentId: string
+    command: RemoteMediaCommand['t']
+    finish(result?: RemoteMediaResult, error?: string): void
+  }>()
+
+  remoteMedia(agentId: string, command: RemoteMediaCommand): Promise<RemoteMediaResult> {
+    const agent = this.online.get(agentId)
+    if (!agent) return Promise.reject(new Error('agent_offline'))
+    if (!allowsRemoteMedia(agent.policy.remoteMedia, command.t)) {
+      return Promise.reject(new Error('media_forbidden'))
+    }
+    const requestId = this.newId()
+    return new Promise((resolve, reject) => {
+      const finish = (result?: RemoteMediaResult, error?: string) => {
+        clearTimeout(timer)
+        this.pendingMedia.delete(requestId)
+        if (result && !error) resolve(result)
+        else reject(new Error(error ?? 'media_failed'))
+      }
+      const timer = setTimeout(() => finish(undefined, 'media_timeout'), 60_000)
+      this.pendingMedia.set(requestId, { agentId, command: command.t, finish })
+      try {
+        agent.socket.send(JSON.stringify({ ...command, requestId }))
+      } catch {
+        finish(undefined, 'agent_offline')
+      }
+    })
+  }
+
   private readonly pendingScreen = new Map<string, {
     agentId: string
     command: RemoteScreenCommand['t']
@@ -425,6 +455,9 @@ export class AgentRegistry {
       }
       fail()
     }
+    for (const p of this.pendingMedia.values()) {
+      if (p.agentId === agentId) p.finish(undefined, 'agent_offline')
+    }
     for (const p of this.pendingScreen.values()) {
       if (p.agentId === agentId) p.finish(undefined, 'agent_offline')
     }
@@ -483,8 +516,13 @@ export class AgentRegistry {
         p.finish(undefined, 'screen_forbidden')
       }
     }
+    for (const p of this.pendingMedia.values()) {
+      if (p.agentId === agentId && !allowsRemoteMedia(policy.remoteMedia, p.command)) {
+        p.finish(undefined, 'media_forbidden')
+      }
+    }
     agent.policy = policy
-    this.send(agentId, { t: 'agent.policy', policy, ...screenNotice(policy) })
+    this.send(agentId, { t: 'agent.policy', policy, ...screenNotice(policy), ...mediaNotice(policy) })
   }
 
   /** Подписка на изменения онлайн-состава (register/unregister). */
@@ -1155,7 +1193,7 @@ export class AgentRegistry {
   }
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
-  async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | RemoteScreenResponse | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+  async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | RemoteMediaResponse | RemoteScreenResponse | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
     if (msg.t === 'agent.updateProgress' || msg.t === 'agent.updateResult') {
       const progress = msg.t === 'agent.updateProgress'
       if (progress && !AGENT_UPDATE_PHASES.includes(msg.phase)) return
@@ -1215,6 +1253,13 @@ export class AgentRegistry {
       // overtook tunnel.open and reached the target before tunnel.connect, which dropped it.
       tunnel.queue = (tunnel.queue ?? Promise.resolve()).then(() => this.handleTunnelFrame(agentId, tunnel, msg)).catch(() => undefined)
       return tunnel.queue
+    }
+    if (msg.t === 'media.result') {
+      const pending = this.pendingMedia.get(msg.requestId)
+      if (pending?.agentId !== agentId) return
+      if (msg.ok === true && !('error' in msg)) pending.finish(msg.result)
+      else pending.finish(undefined, msg.ok === false && typeof msg.error === 'string' && msg.error || 'media_failed')
+      return
     }
     if (msg.t === 'remoteScreen.result' || msg.t === 'remoteScreen.error') {
       const pending = this.pendingScreen.get(msg.requestId)

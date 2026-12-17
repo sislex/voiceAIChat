@@ -248,7 +248,7 @@ export function registerRemoteBashMcp(
   historicalEvidence?: HistoricalEvidence,
   makeFiles?: MakeFileTransfer,
   readStorageImage?: (token: string, conversationId: string, path: string) => Promise<string>,
-  screens?: { db: VoiceChatDb; scope(token: string): ScreenTurn | undefined }
+  screens?: { db: VoiceChatDb; ttsClient?: import('../tts/client/types.js').TtsClient; scope(token: string): ScreenTurn | undefined }
 ): void {
   // Тело читает сам транспорт, поэтому маршрут живёт в своей области видимости
   // с парсером-пустышкой: Fastify отдаёт управление, не трогая поток.
@@ -363,7 +363,7 @@ export function registerRemoteBashMcp(
         if (screens && !makeScoped && req.query.files) {
           const turn = screens.scope(req.query.files)
           if (turn && turn.conversationId === req.query.conv) {
-            await registerScreenTools(server, registry, screens.db, turn, agentId, readOnly)
+            await registerScreenTools(server, registry, screens.db, turn, agentId, readOnly, screens.ttsClient)
           }
         }
         server.registerTool(

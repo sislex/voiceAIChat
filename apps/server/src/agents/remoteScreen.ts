@@ -82,12 +82,12 @@ export async function screenMode(db: VoiceChatDb, actor: ScreenActor, id: string
   return record && (actor.admin || record.owner === actor.userId) ? record.policy.remoteScreen ?? 'off' : 'off'
 }
 
-export async function auditScreen(db: VoiceChatDb, actor: ScreenActor, machineId: string, command: string,
+export async function auditMachineAction(db: VoiceChatDb, actor: ScreenActor, machineId: string, command: string,
   startedAt: number, error: string | null) {
   await db.machines.addMachineCommand({
     machineId, userId: actor.userId, command, source: actor.conversationId ? 'chat' : 'console',
     conversationId: actor.conversationId ?? null, startedAt, durationMs: Date.now() - startedAt,
-    exitCode: error ? 1 : 0, error, timedOut: error === 'screen_timeout', outputExcerpt: ''
+    exitCode: error ? 1 : 0, error, timedOut: error === 'screen_timeout' || error === 'media_timeout', outputExcerpt: ''
   })
 }
 
@@ -107,6 +107,6 @@ export async function executeScreen(db: VoiceChatDb, registry: MachinesService, 
       ? e.message : 'screen_failed'
     throw new Error(error)
   } finally {
-    await auditScreen(db, actor, id, method, started, error)
+    await auditMachineAction(db, actor, id, method, started, error)
   }
 }
