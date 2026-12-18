@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-17 | ✓ |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: df9e3c4ec Declare optional content key for Storage entries … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded1 fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: df9e3c4ec Declare optional content key for Storage entries … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1882. Последние:
+Всего записей: 1883. Последние:
 
 - [2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md](log/2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md) — release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7
 - [2026-12-18-192-168-1-5-operator-storage-confirmation.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation.md) — operator-storage-confirmation
+- [2026-12-18-192-168-1-5-operator-server-verification.md](log/2026-12-18-192-168-1-5-operator-server-verification.md) — operator-server-verification
 - [2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md](log/2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md) — windows-agent-quarantine-diagnostics
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
@@ -76,7 +77,6 @@
 - [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
 - [2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md](log/2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md) — kanban-machines-proxy
 - [2026-12-17-alexeys-macbook-air-2-agent-installer-isolation.md](log/2026-12-17-alexeys-macbook-air-2-agent-installer-isolation.md) — agent-installer-isolation
-- [2026-12-17-alexeys-macbook-air-2-agent-installer-check.md](log/2026-12-17-alexeys-macbook-air-2-agent-installer-check.md) — agent-installer-check
 
 ## Исторические планы
 

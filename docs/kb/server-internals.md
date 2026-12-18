@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: e1d1e386
+updated: 2026-12-18
+checked: dddc8a638
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -121,6 +121,8 @@ code allowlist and masks missing/unknown codes as media_failed. executeMedia
 preserves those codes in its error and audit outcome. The REST media route returns
 the safe value in both error and code (HTTP 502 for device failures); arbitrary
 agent error text is not forwarded. Device hints retain optional code/settingsUrl.
+For `media.play`, Core strips MIME parameters such as `codecs=opus`, trims
+and lowercases the type, then validates the resulting audio type.
 See [machine media access](machines.md#remote-screen-and-browser).
 
 The output schemas in `agents/remoteScreen.ts` normalize Agent 0.31 results to
@@ -541,6 +543,10 @@ outputs use `artifacts/` and temporary files use `.generated/`. Virtual
 `conversation:<id>` paths start at the category. Filename reservations are
 persisted before consuming streams. Duplicate names receive a numeric suffix.
 Renaming only changes the display label.
+
+Before saving a managed chat storage binding, `routes/agents.ts` retries
+bootstrap up to six times when the first error line is `cleanup_or_consumer_busy`.
+The delay increases by `VC_CHAT_STORAGE_BUSY_DELAY_MS` (default 250 ms) each time.
 
 Migration first processes journaled folders in place, retaining space IDs,
 shares, labels and ACLs. Journal state may point either to the former `chat-<id>`
@@ -967,17 +973,19 @@ read the caller's current role from Identity before allowing the mode.
 In a project chat, `turns.ts` can enable board coordination without a Kanban
 widget snapshot. The KB MCP server registers operator tools only when
 `operatorContext` verifies an active admin who owns the project. Its guard
-binds one-time confirmations to the user, conversation, tool and arguments.
+binds one-time confirmations to the user, project, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`.
 
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns.
 The guard records the latest user message ID at issuance. Submitting the code
 while that message is still the latest returns `awaiting_user` without consuming it.
-For `package_release`, retrying without a code under the same binding returns the
-pending request with its original message ID and ten-minute deadline intact.
-Recovery never starts the job. The operator must check for explicit approval
-before submitting the code because the guard compares message IDs only.
+For `package_release` and `image_build_push`, an identical request without a code
+recovers the pending challenge without starting a job, extending the ten-minute
+deadline or recording a second request. The operator must verify explicit approval
+before submitting the code. For Storage, Core also checks the latest reply against
+`IMAGE_APPROVAL`. Ask for a standalone “да”. On redemption, other pending image
+builds for that user in the conversation require another reply.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
