@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: cd9f9b51
+checked: 4d86b3de8
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -182,12 +182,19 @@ Core от `release/<версия прода>`, приложения от зак�
 найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
 
-When GitHub returns HTTP 422 during installation token issuance, Core reports
-`github_token_unavailable` with the GitHub HTTP status in the message. Only repository
-creation reports `repo_name_taken`. The operator falls back to the release token
-`VC_GITHUB_TOKEN`. If it is unset, `repo_changes` reports the error per repository and
-`pr_status`, `pr_create` and `pr_merge` return it as a tool error. The hint explains
-how to check GitHub App access and the missing fallback token.
+При HTTP 422 от `POST /app/installations/{id}/access_tokens` Core возвращает
+`github_token_unavailable`, а в сообщении сохраняет статус GitHub HTTP 422;
+`repo_name_taken` остаётся только ошибкой создания репозитория. Это различение
+реализовано в `apps/server/src/github/service.ts`, а общий код ошибки объявлен в
+`packages/shared/src/github.ts`.
+
+Для `repo_changes`, `pr_status`, `pr_create` и `pr_merge` Core сначала запрашивает
+токен GitHub App, а при ошибке пробует запасной токен выпуска `VC_GITHUB_TOKEN`
+(`apps/server/src/server.ts`). Если запасной токен не задан, `repo_changes`
+возвращает `github_token_unavailable` отдельно для каждого репозитория, а три PR-инструмента
+— как ошибку инструмента; `detail` содержит HTTP 422, `hint` предлагает проверить доступ
+или настройку GitHub App и сообщает об отсутствующем `VC_GITHUB_TOKEN`
+(`apps/server/src/operator/operatorMcp.ts`).
 
 `make_stands` (read) shows the operator every stand of one Make conversation. It accepts the
 conversation id or its link; without an argument it lists the user's Make conversations. Core reads

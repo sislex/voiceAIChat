@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: a8da20e65
+checked: 4d86b3de8
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
