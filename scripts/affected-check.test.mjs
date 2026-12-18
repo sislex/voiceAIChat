@@ -426,7 +426,13 @@ function fixtureLauncher(repository, root) {
   const hostEnv = '/etc/voicechat/production.env'
   assert.ok(script.includes(hostEnv))
   const launcher = join(root, 'deploy.sh')
-  writeFileSync(launcher, script.replaceAll(hostEnv, '"${VC_REPO_DIR}/production.env"'), { mode: 0o755 })
+  mkdirSync(join(root, 'scripts/operator'), { recursive: true })
+  copyFileSync(join(repository, 'scripts/operator/prod-ops.sh'), join(root, 'scripts/operator/prod-ops.sh'))
+  mkdirSync(join(root, 'host-lib'))
+  writeFileSync(join(root, 'host-lib/prod-ops.sh'), 'exit 2\n')
+  assert.ok(script.includes('/usr/local/lib/voicechat'))
+  writeFileSync(launcher, script.replaceAll(hostEnv, '"${VC_REPO_DIR}/production.env"')
+    .replaceAll('/usr/local/lib/voicechat', '"${VC_REPO_DIR}/host-lib"'), { mode: 0o755 })
   return launcher
 }
 
@@ -791,6 +797,14 @@ test('controlled deployment pins a commit, persists detached completion and neve
     }))
   schedule('success is observed at the exact SHA and an identical request is read-only', () => scenario({}, ({ root, record, run, calls }) => {
     assert.equal(existsSync(join(root, 'rotation-calls')), false)
+    const installed = spawnSync(join(root, 'host-lib/prod-ops.sh'), ['disk'], {
+      env: { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH }, encoding: 'utf8'
+    })
+    assert.equal(installed.status, 0, installed.stderr)
+    const disk = JSON.parse(installed.stdout)
+    assert.ok(Number.isSafeInteger(disk.freeBytes) && disk.freeBytes >= 0)
+    assert.ok(Number.isSafeInteger(disk.usedBytes) && disk.usedBytes >= 0)
+    assert.equal(disk.dockerImagesSize, null)
     assert.equal(record.state, 'succeeded'); assert.equal(record.composeCompleted, true)
     assert.equal(record.request.expectedCommit, head); assert.equal(record.previousCommit, previous)
     assert.equal(JSON.parse(run('--status-operation', 'one').stdout).state, 'succeeded')

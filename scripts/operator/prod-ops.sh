@@ -30,7 +30,11 @@ case "${1:-}" in
     images=$(docker system df --format '{{if eq .Type "Images"}}{{.Size}}{{end}}' 2>/dev/null) || images=''
     python3 -c '
 import json, shutil, sys
-usage = shutil.disk_usage("/")
+try:
+    usage = shutil.disk_usage("/")
+except OSError as exc:
+    print(json.dumps({"error": "disk_measurement_failed", "path": "/", "errno": exc.errno}))
+    sys.exit(1)
 print(json.dumps({"freeBytes": usage.free, "usedBytes": usage.used, "dockerImagesSize": sys.argv[1].strip() or None}))
 ' "$images" ;;
   containers)

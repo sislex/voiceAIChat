@@ -574,6 +574,11 @@ for ((i = 1; i <= HEALTH_TRIES; i++)); do
     fi
     log "=== деплой успешен: $(curl -fsS -m 5 "$HEALTH_URL") ==="
     delivery_authority verify
+    # Keep the host agent's command set in sync with the healthy Core checkout.
+    ops_dir=/usr/local/lib/voicechat
+    install -d -m 755 "$ops_dir"
+    install -m 755 "$REPO/scripts/operator/prod-ops.sh" "$ops_dir/prod-ops.sh.new"
+    mv -f "$ops_dir/prod-ops.sh.new" "$ops_dir/prod-ops.sh"
     # The launcher exports VC_REPO_DIR only; load the timer settings in a subshell.
     if [[ -r /etc/voicechat/production.env ]]; then
       (

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { GithubError } from '../github/security.js'
 import { VoiceChatDb } from '../db/database.js'
@@ -534,6 +536,49 @@ describe('operator mode tools', () => {
     await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => true } })
     expect((await call('prod_disk')).json).toEqual(disk)
     expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh disk', 60_000, expect.anything())
+  })
+
+  it.each([false, true])('measures the stand through MCP with a legacy helper = %s', async legacy => {
+    const script = fileURLToPath(new URL('../../../../scripts/operator/prod-ops.sh', import.meta.url))
+    const exec = vi.fn(async (_agent: string, command: string) => {
+      if (command === '/usr/local/lib/voicechat/prod-ops.sh disk') {
+        if (legacy) return { exitCode: 2, timedOut: false, output: '{"error":"usage"}\n' }
+        command = 'source "$1" disk'
+      }
+      const result = spawnSync('bash', ['-c', 'docker() { echo 22.4GB; }\n' + command, 'stand', script], { encoding: 'utf8' })
+      return { exitCode: result.status, timedOut: false, output: result.stdout }
+    })
+    await makeApp({ prodAgentId: 'stand', machines: { exec, canUse: async () => true } })
+    const { json, isError } = await call('prod_disk')
+    expect(isError).toBeFalsy()
+    expect(json.freeBytes).toBeGreaterThanOrEqual(0)
+    expect(json.usedBytes).toBeGreaterThan(0)
+    expect(json.dockerImagesSize).toBe('22.4GB')
+    expect(exec).toHaveBeenCalledTimes(legacy ? 2 : 1)
+  })
+
+  it.each([
+    { output: '{}', exitCode: 0, timedOut: false, reason: 'invalid_metrics' },
+    { output: '{"error":"disk_measurement_failed"}', exitCode: 1, timedOut: false, reason: 'disk_measurement_failed' },
+    { output: '', exitCode: null, timedOut: true, reason: 'timeout' }
+  ])('reports disk measurement failure ($reason)', async result => {
+    const exec = vi.fn(async () => result)
+    await makeApp({ prodAgentId: 'stand', machines: { exec, canUse: async () => true } })
+    expect(await call('prod_disk')).toMatchObject({
+      isError: true, json: { error: 'prod_disk_measurement_failed', reason: result.reason }
+    })
+    expect(exec).toHaveBeenCalledTimes(1)
+  })
+
+  it('diagnoses an unsuccessful legacy probe and never retries it', async () => {
+    const exec = vi.fn()
+      .mockResolvedValueOnce({ output: '{"error":"usage"}', exitCode: 2, timedOut: false })
+      .mockResolvedValueOnce({ output: 'python3 unavailable', exitCode: 127, timedOut: false })
+    await makeApp({ prodAgentId: 'stand', machines: { exec, canUse: async () => true } })
+    expect(await call('prod_disk')).toMatchObject({
+      isError: true, json: { error: 'prod_disk_measurement_failed', exitCode: 127, hint: expect.stringContaining('prod-ops.sh') }
+    })
+    expect(exec).toHaveBeenCalledTimes(2)
   })
 
   it('reports an unconfigured production agent', async () => {

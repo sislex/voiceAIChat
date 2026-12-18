@@ -138,6 +138,17 @@ export interface OperatorDeps {
 
 /** The production operations script installed on the production host. */
 export const PROD_OPS = '/usr/local/lib/voicechat/prod-ops.sh'
+const diskMetrics = z.object({
+  freeBytes: z.number().int().nonnegative(),
+  usedBytes: z.number().int().nonnegative(),
+  dockerImagesSize: z.string().min(1).nullable()
+})
+
+// Older host helpers reject "disk". Keep the probe read-only and independent of tool input.
+const legacyDiskProbe = `images=$(docker system df --format '{{if eq .Type "Images"}}{{.Size}}{{end}}' 2>/dev/null) || images=''
+python3 -c 'import json, shutil, sys
+usage = shutil.disk_usage("/")
+print(json.dumps(dict(freeBytes=usage.free, usedBytes=usage.used, dockerImagesSize=sys.argv[1].strip() or None)))' "$images"`
 export const PROD_QUERIES = ['db-size', 'table-sizes', 'connections', 'long-queries', 'locks'] as const
 const SERVICE = /^[a-z][a-z0-9-]{1,40}$/
 const IMAGE = /^ghcr\.io\/sislex\/[a-z0-9._-]+:[A-Za-z0-9._-]{1,128}$/
@@ -528,11 +539,28 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const agentId = deps.prodAgentId
     if (!deps.machines || !agentId) return reply({ error: 'prod_agent_unconfigured', hint: 'Задай VC_OPERATOR_PROD_AGENT_ID — машину-агента на хосте прода.' }, true)
     if (!await deps.machines.canUse(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_forbidden' }, true)
-    const result = await deps.machines.exec(agentId, [PROD_OPS, ...args].join(' '), timeoutMs, { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
-    let body: Record<string, unknown>
-    try { body = JSON.parse(result.output.trim().split('\n').pop() ?? '{}') as Record<string, unknown> }
-    catch { body = { error: result.timedOut ? 'prod_ops_timeout' : 'prod_ops_unavailable', exitCode: result.exitCode, output: result.output.slice(-500) } }
-    return reply(body, Boolean(body.error))
+    const machines = deps.machines
+    const run = async (command: string) => {
+      const result = await machines.exec(agentId, command, timeoutMs, { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+      let body: Record<string, unknown>
+      try { body = JSON.parse(result.output.trim().split('\n').pop() ?? '{}') ?? {} }
+      catch { body = { error: result.timedOut ? 'prod_ops_timeout' : 'prod_ops_unavailable', exitCode: result.exitCode, output: result.output.slice(-500) } }
+      return { body, exitCode: result.exitCode, timedOut: result.timedOut }
+    }
+    let result = await run([PROD_OPS, ...args].join(' '))
+    if (args[0] !== 'disk') return reply(result.body, Boolean(result.body.error))
+
+    const legacy = !result.timedOut && result.body.error === 'usage'
+    if (legacy) result = await run(legacyDiskProbe)
+    const metrics = diskMetrics.safeParse(result.body)
+    if (result.timedOut || result.exitCode !== 0 || !metrics.success) {
+      return reply({
+        error: 'prod_disk_measurement_failed', path: '/', exitCode: result.exitCode,
+        reason: result.timedOut ? 'timeout' : result.body.error ?? (result.exitCode === 0 ? 'invalid_metrics' : 'command_failed'),
+        ...(legacy && { hint: 'Установленная версия prod-ops.sh не поддерживает disk. Резервное измерение не удалось.' })
+      }, true)
+    }
+    return reply(metrics.data)
   }
 
   server.registerTool('prod_disk', {
@@ -615,7 +643,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
-  'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
+  'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'Стенды беседы Make: make_stands по id или ссылке беседы показывает все её стенды, их папки и состояние рабочих копий. Вопрос о незакоммиченных изменениях или готовности к слиянию проверяй по всем стендам, а не только по рабочим копиям проекта; для точного сравнения с dev сделай fetch в нужной копии. В ответе назови, какие стенды и машины проверены, а какие нет.',
   'Готовность к слиянию проверяй только в рабочей копии стенда с правками. Машину и папку найди через make_stands. Если в этой копии нет node_modules, сообщи об этом и отметь проверки как незапущенные.',

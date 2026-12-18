@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: a8da20e65
+updated: 2026-12-19
+checked: bc4f8ec4a
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -141,8 +141,14 @@ changing it. The single JSON line contains `freeBytes` and `usedBytes` for `/`
 and the Images size from `docker system df` as `dockerImagesSize` (null if unavailable).
 For production, use `prod_disk` before preparation and again before deployment.
 If `freeBytes` is below 10,000,000,000, notify the owner and do not deploy.
-`apps/server/src/operator/operatorMcp.test.ts` checks the agent, command, parsed
-response and missing configuration without contacting production.
+After health and commit verification, `scripts/prod/deploy.sh` replaces
+`/usr/local/lib/voicechat/prod-ops.sh` with the checkout's executable helper,
+independently of component rotation. If an older helper returns JSON error
+`usage`, Core runs one fixed read-only probe on the same authorized agent.
+Timeouts, nonzero exits and invalid metrics produce `prod_disk_measurement_failed`.
+Treat a failed measurement as unknown free space and stop before deployment.
+`apps/server/src/operator/operatorMcp.test.ts` exercises both paths on the test
+host. `scripts/affected-check.test.mjs` checks the installed helper after update.
 
 ## Machine screen checks
 
