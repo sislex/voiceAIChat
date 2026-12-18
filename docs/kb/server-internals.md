@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 747bab74b
+checked: a8da20e65
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -991,12 +991,18 @@ binds one-time confirmations to the user, project, conversation, tool and argume
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`.
 
+The read-only `prod_disk` tool uses `prodOps(['disk'])`. Core checks access to the
+configured production agent before running `/usr/local/lib/voicechat/prod-ops.sh disk`
+and parses the last output line as JSON. A missing agent configuration returns
+`prod_agent_unconfigured`. The 10 GB deployment rule lives in `OPERATOR_INSTRUCTIONS`.
+
 For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
-to read the stand list and optional bound stand as that user. By default it
-checks Git state on accessible stand machines using local refs. Pass `git: false`
-to skip remote Git checks. For merge readiness, `OPERATOR_INSTRUCTIONS` directs
-the operator to run repository checks in the stand checkout containing the changes
-and report missing dependencies and skipped checks. See [operator checks](features/kb-usage.md).
+to read the stand list and optional bound stand as that user, then reports working
+copy state per stand. By default it checks Git state on accessible stand machines
+using local refs. Pass `git: false` to skip remote Git checks. For merge readiness,
+`OPERATOR_INSTRUCTIONS` directs the operator to run repository checks in the stand
+checkout containing the changes and report missing dependencies and skipped checks.
+See [operator checks](features/kb-usage.md).
 
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
 implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest

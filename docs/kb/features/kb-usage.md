@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: ba771847a
+checked: 50bb13d2
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -250,6 +250,17 @@ Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex
 `/usr/local/lib/voicechat/prod-ops.sh` — копию `scripts/operator/prod-ops.sh`; ответы — одна строка
 JSON, журналы и вывод запросов проходят фильтр секретов. Без переменной инструменты отвечают
 `prod_agent_unconfigured`.
+
+Проверку диска перед выпуском выполняет `prod_disk` уровня `read`: через настроенный
+`VC_OPERATOR_PROD_AGENT_ID` Core запускает `prod-ops.sh disk` на машине прода, разбирает последнюю
+строку JSON и возвращает `freeBytes` и `usedBytes` корневого раздела, а также
+`dockerImagesSize` из `docker system df`. Команда не меняет хост; если Docker недоступен, размер
+образов равен `null`, а без агента инструмент возвращает `prod_agent_unconfigured`.
+
+Инструкция оператора требует вызывать `prod_disk` перед подготовкой выпуска и повторно перед
+выкладкой. При `freeBytes < 10 000 000 000` оператор сообщает владельцу и не выкладывает выпуск.
+После слияния оператор должен установить обновлённый `scripts/operator/prod-ops.sh` на прод как
+`/usr/local/lib/voicechat/prod-ops.sh`.
 
 Пакеты и образы (этап 5): `package_release` (`confirm`; `package: core-ui`, `summary`) и
 `image_build_push` (`confirm`; `image: storage`, `commit`) запускают задания того же лаунчера на
