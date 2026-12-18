@@ -166,6 +166,8 @@ export interface StorageSpace {
 }
 
 export interface StorageEntry {
+  /** Opaque equality key in listings of the user's own spaces only. */
+  contentKey?: string
   labels?: string[]
   path: string
   size: number
