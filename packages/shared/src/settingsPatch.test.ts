@@ -1,3 +1,4 @@
+import { resolveModeGraph } from './types'
 // Санитайзер патча настроек: граница между «человек поменял тумблер» и записью
 // в БД. Настройки хранятся одной JSON-строкой и мержатся с прежними, поэтому
 // принятый мусорный ключ остаётся в записи навсегда.
@@ -134,4 +135,35 @@ describe('sanitizeSettingsPatch', () => {
     })
     expect(missing).toEqual([])
   })
+})
+
+describe('context mode catalog', () => {
+  const parent = { id: 'base', name: 'Base', disabled: ['git'] }
+  const child = { id: 'child', name: 'Child', version: 2, parentId: 'base',
+    disabled: ['stale'], ownDisabled: ['web'], revisions: [{ version: 1, name: 'Old', disabled: ['a'] }] }
+  it('rebuilds effective exclusions from the parent and preserves history', () => {
+    const patch = sanitizeSettingsPatch({contextPresets:[parent,child]})
+    expect(patch.contextPresets?.[1]).toMatchObject({version:2,disabled:['git','web'],revisions:[{name:'Old',version:1}]})
+    expect(sanitizeSettingsPatch(patch)).toEqual(patch)
+  })
+  it('keeps invalid graphs out of settings without dropping unrelated updates', () => {
+    const patch = sanitizeSettingsPatch({theme:'dark',contextPresets:[{...parent,version:1,parentId:'child'},child]})
+    expect(patch.contextPresets).toBeUndefined()
+    expect(patch.theme).toBe('dark')
+    expect(sanitizeSettingsPatch({contextPresets:[child]}).contextPresets).toBeUndefined()
+  })
+})
+
+it('resolves explicit model inheritance and rejects ambiguous or empty sources',()=>{
+  const base={id:'root',name:'Root',disabled:['locked','extra'],model:'claude:sonnet'}
+  const other={...base,id:'other',model:'codex:test'}
+  const child={...base,id:'child',model:'inherit',parentId:'root'}
+  const grandchild={...child,id:'grandchild',parentId:'child',mixins:['root']}
+  const graph=resolveModeGraph([base,child,grandchild],['locked'])
+  expect(graph.models.get('grandchild')).toBe('claude:sonnet')
+  expect([...graph.get('grandchild')!.keys()]).toEqual(['extra'])
+  expect(()=>resolveModeGraph([base,other,{...child,mixins:['other']}])).toThrow(/разные модели/)
+  expect(()=>resolveModeGraph([{...child,parentId:''}])).toThrow(/нет модели/)
+  expect(resolveModeGraph([base,other,{...child,model:'',mixins:['other']}]).models.has('child')).toBe(false)
+  expect(resolveModeGraph([base,other,{...child,model:'claude:haiku',mixins:['other']}]).models.get('child')).toBe('claude:haiku')
 })

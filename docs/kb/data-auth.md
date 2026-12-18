@@ -346,7 +346,9 @@ Storage calls carry the exchanged bearer and omit `x-sislexa-user`.
 Set `AUTH_MODE=identity`, `AUTH_URL`, `AUTH_CLIENT_ID=core`, `PUBLIC_URL`,
 optional `AUTH_CLIENT_SECRET_FILE`, and `STORAGE_URL` to opt into the Core
 adapter for pinned `@sislexa/auth-client`. `AUTH_MODE=legacy` retains the old
-login. With no explicit mode, `AUTH_URL` selects Identity. The owner client
+login. Without OAuth, Core registers GET /auth/session in server.ts as
+an empty HTTP 204 response with Cache-Control: no-store. This allows
+the browser to select legacy login before authentication. With no explicit mode, `AUTH_URL` selects Identity. The owner client
 implements discovery, PKCE S256 top-level `/auth/login` and `/auth/callback`,
 JWT/JWKS validation, refresh and audience-bound token exchange. `/auth/session`
 returns the CSRF token; cookie mutations require `x-csrf-token`. Tokens stay

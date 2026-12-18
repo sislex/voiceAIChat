@@ -945,6 +945,20 @@ projection's `serviceData` marker and reduced request never replace stored diagn
 
 ### Серверный снимок контекста разговора
 
+На стенде Context поле turnSizes[].sourceVersions содержит SHA-256 по категориям
+из сохранённого TurnRequestInfo. ChatRepo.recentRequestSizes читает до десяти
+опубликованных ответов с запросами из message_service_data и старого meta.
+Неизвестные ключи и некорректные отпечатки отбрасываются. Перезапись старых
+сообщений для миграции не требуется.
+
+knowledge учитывает режим БЗ и текст автоподборки. environment учитывает цель,
+рабочий каталог, режим, политику, навыки и ограничения. methods и outputs
+относятся к полному ответу tools/list обычного хода. Порядок методов и ключей
+объектов не влияет на версию. При неполном ответе версий каталога нет.
+review учитывает набор контрактов отправленных файловых проверок, включая
+назначенные пути и форму ответа. Отпечатки служат для сравнения и не содержат
+данных, из которых можно восстановить окружение или содержимое БЗ.
+
 `conversations.assistant_mode` defaults to `workspace`, including migrated rows.
 The Shared modes are `chat`, `workspace`, `make`, `console` and `operator`.
 The chat repository preserves `operator` when reading the stored row.

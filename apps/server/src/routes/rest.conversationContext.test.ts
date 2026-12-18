@@ -249,6 +249,20 @@ describe('REST: conversation Context', () => {
     expect(after.promptPreview.text).not.toContain('Алексей')
   })
 
+  it('uses the Make summary and the same four-message tail as the next cold start',async()=>{
+    const conv=await db.chat.createConversation(U,'Workshop','make',null,'make')
+    const messages=[]
+    for(let n=0;n<7;n++) messages.push(await db.chat.addMessage(U,conv.id,'u1','step-'+n,'10:00'))
+    await db.chat.setConversationSummary(U,conv.id,{text:'Prior work',coversUntilMessageId:messages[5]!.id,updatedAt:Date.now()})
+    const snap=(await inj({method:'GET',url:'/api/conversations/'+conv.id+'/context-snapshot'})).json()
+    const expected=coldStartPrompt(messages.slice(-4),[],'Prior work')
+    const item=snap.groups.flatMap((group:{items:unknown[]})=>group.items).find((row:{id:string})=>row.id==='conversation-history')
+    expect(item.details.prompt).toBe(expected)
+    expect(item.details.prompt).not.toContain('step-2')
+    expect(snap.promptPreview.turnTotal.historyChars).toBe(expected.length)
+    expect(snap.promptPreview.turnTotal.windowTokens).toBeGreaterThan(0)
+  })
+
   it('история: размер при пересборке и правда про сессию движка (resume)', async () => {
     const created = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'История' } })).json()
     await inj({ method: 'POST', url: `/api/conversations/${created.id}/messages`, payload: { role: 'user', text: 'Первый вопрос про сборку', time: '10:00' } })
@@ -567,17 +581,37 @@ describe('REST: conversation Context', () => {
     expect(sized.costUsd).not.toBeNull()
   })
 
+  it('сверяет каждый вызов Make отдельно, сохраняя порядок попыток', async () => {
+    const {id} = (await inj({method:'POST',url:'/api/conversations',payload:{title:'Этапы'}})).json()
+    const contextStages = [1,2].map(attempt=>({title:'Make',model:'sonnet',attempt,chars:400,
+      manifest:[{title:'Источник',itemIds:['old-source'],revision:'a'.repeat(64)}]}))
+    await inj({method:'POST',url:`/api/conversations/${id}/messages`,payload:{
+      role:'ai',text:'OK',time:'10:00',meta:{request:{provider:'claude',model:'sonnet',prompt:'base',promptChars:4,resumed:false,contextStages}}
+    }})
+    const {promptPreview:{turnTotal}}=(await inj({method:'GET',url:`/api/conversations/${id}/context-snapshot`})).json()
+    expect(turnTotal.blockCheck).toBeUndefined()
+    expect(turnTotal.stageChecks.map((s:{attempt:number})=>s.attempt)).toEqual([1,2])
+    expect(turnTotal.stageChecks[0].approxTokens).toBe(100)
+    expect(turnTotal.stageChecks[1].blocks).toContainEqual({title:'Источник',before:'a'.repeat(64),from:1})
+  })
+
   it('снимок отдаёт имена вложений, историю размеров и оценку стоимости', async () => {
     const created = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Размеры' } })).json()
     const turn = (chars: number, model: string, at: string) => inj({ method: 'POST', url: `/api/conversations/${created.id}/messages`, payload: {
       role: 'ai', text: 'Готово', time: at,
-      meta: { request: { provider: 'claude', model, prompt: 'x'.repeat(chars), promptChars: chars, resumed: false, attachments: ['/tmp/uploads/схема.png'] } }
+      meta: { inputTokens: 510, cacheReadTokens: 80, cacheCreationTokens: 10, contextInputTokens: 450,
+        request: { sourceVersions: {knowledge:'a'.repeat(64),environment:'invalid',extra:'private'}, contextManifest: [{itemIds:['old-source'],title:'Старый блок',revision:'a'.repeat(64)}], toolCatalog: { chars: 400, count: 2, complete: true }, provider: 'claude', model, prompt: 'x'.repeat(chars), promptChars: chars, resumed: false, attachments: ['/tmp/uploads/схема.png'] } }
     } })
     await turn(400, 'sonnet', '10:00')
     await turn(1200, 'sonnet', '10:05')
 
     const snapshot = (await inj({ method: 'GET', url: `/api/conversations/${created.id}/context-snapshot` })).json()
     // Имена, а не только количество.
+    expect(snapshot.promptPreview.turnTotal.blockCheck).toContainEqual({ title:'Старый блок', before:'a'.repeat(64), from:1 })
+    expect(snapshot.promptPreview.turnTotal.lastInput).toEqual({
+      model: 'sonnet', prompt: 300, catalog: 100, partial: false, resumed: false, call: 450, turn: 600
+    })
+    expect(snapshot.turnSizes[0].sourceVersions).toEqual({knowledge:'a'.repeat(64)})
     expect(snapshot.lastTurn.attachmentNames).toEqual(['схема.png'])
     // История новыми сверху: виден рост промпта.
     expect(snapshot.turnSizes.map((entry: { chars: number }) => entry.chars)).toEqual([1200, 400])
