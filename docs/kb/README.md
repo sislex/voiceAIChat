@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1891. Последние:
+Всего записей: 1893. Последние:
 
 - [2026-12-18-alexeys-macbook-air-2-operator-make-stands.md](log/2026-12-18-alexeys-macbook-air-2-operator-make-stands.md) — operator-make-stands
 - [2026-12-18-192-168-1-5-sisl-973-confirmation-recovery-kb.md](log/2026-12-18-192-168-1-5-sisl-973-confirmation-recovery-kb.md) — sisl-973-confirmation-recovery-kb
@@ -74,9 +74,9 @@
 - [2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md](log/2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md) — release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7
 - [2026-12-18-192-168-1-5-operator-storage-confirmation.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation.md) — operator-storage-confirmation
 - [2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md) — operator-storage-confirmation-recovery
+- [2026-12-18-192-168-1-5-operator-stand-merge-readiness.md](log/2026-12-18-192-168-1-5-operator-stand-merge-readiness.md) — operator-stand-merge-readiness
+- [2026-12-18-192-168-1-5-operator-stand-checks.md](log/2026-12-18-192-168-1-5-operator-stand-checks.md) — operator-stand-checks
 - [2026-12-18-192-168-1-5-operator-server-verification.md](log/2026-12-18-192-168-1-5-operator-server-verification.md) — operator-server-verification
-- [2026-12-18-192-168-1-5-operator-release-confirmations.md](log/2026-12-18-192-168-1-5-operator-release-confirmations.md) — operator-release-confirmations
-- [2026-12-18-192-168-1-5-operator-prod-disk.md](log/2026-12-18-192-168-1-5-operator-prod-disk.md) — operator-prod-disk
 
 ## Исторические планы
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: a8da20e65
+checked: cd9f9b51
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1000,9 +1000,12 @@ For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
 to read the stand list and optional bound stand as that user, then reports working
 copy state per stand. By default it checks Git state on accessible stand machines
 using local refs. Pass `git: false` to skip remote Git checks. For merge readiness,
-`OPERATOR_INSTRUCTIONS` directs the operator to run repository checks in the stand
-checkout containing the changes and report missing dependencies and skipped checks.
-See [operator checks](features/kb-usage.md).
+`OPERATOR_INSTRUCTIONS` directs the operator to use `make_stands` to locate the
+stand checkout containing the changes, verify that it has `node_modules`, and run
+`npm run typecheck` plus `npm run test:files -- <changed test files>` there without
+calling Vitest directly. Missing dependencies leave the checks unrun; the response
+distinguishes passed, failed and unrun checks. See
+[operator checks](features/kb-usage.md).
 
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
 implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest
