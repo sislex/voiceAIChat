@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 90620401b
+checked: f29847f1
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -21,6 +21,7 @@ areas:
   - packages/shared/src/kb.ts
   - packages/shared/src/kbGaps.ts
   - scripts/operator/release-train-launcher.sh
+  - apps/server/src/operator/operatorMcp.ts
 symbols:
   - createKbUsageTracker
   - registerKbMcp
@@ -254,7 +255,9 @@ exact arguments (including agentId, image and commit for Storage). Recovery pres
 original message and ten-minute deadline, creates no duplicate journal entry and starts no job.
 Only submit the recovered code once after explicit approval of that action. Storage also checks
 the latest user reply on the server. Ask for a standalone “да”. A refusal, question or conditional
-answer keeps the request waiting. Keep codes out of notes, logs and files.
+answer keeps the request waiting. Redeeming one Storage request makes every other pending image
+build for that user and conversation wait for another reply, so one approval cannot launch several
+builds. Keep codes out of notes, logs and files.
 
 Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
 (`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)

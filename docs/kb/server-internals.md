@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: dddc8a638
+checked: f29847f1
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -995,11 +995,13 @@ Core shares one in-memory `OperatorConfirmations` instance across MCP turns.
 The guard records the latest user message ID at issuance. Submitting the code
 while that message is still the latest returns `awaiting_user` without consuming it.
 For `package_release` and `image_build_push`, an identical request without a code
-recovers the pending challenge without starting a job, extending the ten-minute
-deadline or recording a second request. The operator must verify explicit approval
+recovers the pending challenge only for the same user, project, conversation, tool
+and argument hash. Recovery does not start a job, extend the original ten-minute
+deadline or record a second request. The operator must verify explicit approval
 before submitting the code. For Storage, Core also checks the latest reply against
-`IMAGE_APPROVAL`. Ask for a standalone “да”. On redemption, other pending image
-builds for that user in the conversation require another reply.
+`IMAGE_APPROVAL`; a refusal, question or qualified consent remains `awaiting_user`.
+Ask for a standalone “да”. Redeeming one Storage request updates other pending image
+builds for that user in the conversation to require another reply.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
