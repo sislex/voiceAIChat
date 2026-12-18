@@ -20,8 +20,10 @@ export function redact<T>(value: T): T {
 
 interface OperatorActor { userId: string; conversationId: string | null; projectId: string }
 interface PendingConfirmation extends OperatorActor { tool: string; argsHash: string; expires: number; userMessageId?: string }
-const canResume = (tool: string) => tool === 'package_release' || tool === 'image_build_push'
+const RESUMABLE_TOOLS = new Set(['package_release', 'image_build_push', 'release_train_start', 'release_deploy', 'prod_service_switch'])
+const canResume = (tool: string) => RESUMABLE_TOOLS.has(tool)
 // Accept only complete affirmative replies, never a prefix followed by conditions or a refusal.
+const APPROVAL = /^(?:да(?:,? подтверждаю)?|подтверждаю|yes)[.!]*$/iu
 const IMAGE_APPROVAL = /^(?:да|подтверждаю|yes)(?:[, ]+ *(?:подтверждаю|собери(?: и опубликуй)?|опубликуй|запускай)(?: (?:образ )?storage| образ)?)?[.!]*$/iu
 const CONFIRMATION_TTL_MS = 10 * 60_000
 
@@ -37,8 +39,20 @@ export class OperatorConfirmations {
     const sorted = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'confirmationCode').sort(([a], [b]) => a.localeCompare(b)))
     return createHash('sha256').update(JSON.stringify(sorted)).digest('hex')
   }
+  private sameScope(item: PendingConfirmation, actor: OperatorActor) {
+    return item.userId === actor.userId && item.conversationId === actor.conversationId && item.projectId === actor.projectId
+  }
   private matches(item: PendingConfirmation, actor: OperatorActor, tool: string, argsHash: string) {
-    return item.userId === actor.userId && item.conversationId === actor.conversationId && item.projectId === actor.projectId && item.tool === tool && item.argsHash === argsHash
+    return this.sameScope(item, actor) && item.tool === tool && item.argsHash === argsHash
+  }
+  hasCompetingRequest(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId: string) {
+    const now = this.now()
+    const argsHash = this.hash(args)
+    for (const item of this.pending.values()) {
+      if (item.expires > now && item.userMessageId !== userMessageId && canResume(item.tool)
+        && this.sameScope(item, actor) && (item.tool !== tool || item.argsHash !== argsHash)) return true
+    }
+    return false
   }
   resume(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId: string) {
     const now = this.now()
@@ -62,10 +76,10 @@ export class OperatorConfirmations {
     if (!item) return false
     const valid = item.expires > this.now() && this.matches(item, actor, tool, this.hash(args))
     if (valid && item.userMessageId !== undefined && item.userMessageId === userMessageId) return 'awaiting_user'
-    if (valid && tool === 'image_build_push') {
-      // One answer cannot authorize multiple pending builds in the same conversation.
+    if (valid && userMessageId) {
+      // Consume the reply synchronously across pending actions, including other tools.
       for (const other of this.pending.values()) {
-        if (other.tool === tool && other.userId === actor.userId && other.conversationId === actor.conversationId) {
+        if (this.sameScope(other, actor)) {
           other.userMessageId = userMessageId
         }
       }
@@ -150,19 +164,24 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
       if (canResume(tool)) {
         if (!actor.conversationId || !lastUserMessage) return reply({ confirmation_required: true, awaiting_user: true, summary })
-        const approved = tool !== 'image_build_push' || IMAGE_APPROVAL.test(
-          (await deps.db.chat.getMessage(actor.userId, actor.conversationId, lastUserMessage))?.text.trim() ?? ''
-        )
+        const answer = (await deps.db.chat.getMessage(actor.userId, actor.conversationId, lastUserMessage))?.text.trim() ?? ''
+        const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, lastUserMessage)
+        const approved = answer === 'Подтверждаю: ' + summary
+          || (!competing && APPROVAL.test(answer))
+          || (tool === 'image_build_push' && !APPROVAL.test(answer) && IMAGE_APPROVAL.test(answer))
+        const wait = competing
+          ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «Подтверждаю: ' + summary + '».'
+          : 'Дождись явного согласия владельца в следующем сообщении.'
         if (code && !approved) return reply({
           confirmation_required: true, awaiting_user: true, summary,
-          instruction: 'Остановись. Для публикации нужно отдельное явное «да» владельца.'
+          instruction: wait
         })
         if (!code) {
           const pending = deps.confirmations.resume(actor, tool, args, lastUserMessage)
           if (pending) return reply({
             confirmation_required: true, summary, ...pending, awaiting_user: pending.awaiting_user || !approved,
             instruction: pending.awaiting_user || !approved
-              ? 'Дождись явного согласия владельца в следующем сообщении.'
+              ? wait
               : 'Это прежний запрос. Повтори вызов с теми же аргументами и confirmationCode только если владелец явно подтвердил именно этот выпуск. Иначе остановись.'
           })
         }
@@ -505,7 +524,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'В начале работы прочитай operator_notes: там решения и постоянные разрешения владельца. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
-  'Если после ответа владельца код package_release или image_build_push недоступен, повтори запрос без кода с теми же аргументами. Используй восстановленный код только при явном согласии именно на этот выпуск. Не показывай и не записывай коды подтверждения.',
+  'Если после ответа владельца код package_release, image_build_push, release_train_start, release_deploy или prod_service_switch недоступен, повтори запрос без кода с теми же аргументами. Используй восстановленный код только при явном согласии именно на этот выпуск. Не показывай и не записывай коды подтверждения.',
   'Пакеты и образы: package_release (Core UI) и image_build_push (storage) идут на машине сборки и отслеживаются release_train_status; затем поезд Core или prod_service_switch.',
   'Обслуживание прода: prod_containers, prod_logs, prod_db_query — чтение; prod_service_switch — только с подтверждением. ssh и произвольные команды на хосте прода не используй.',
   'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',

@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { VoiceChatDb } from '../db/database.js'
 import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
+import { ReleaseBridge } from '../kb/releaseMcp.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
 import { OperatorConfirmations, redact, OPERATOR_INSTRUCTIONS, type OperatorDeps } from './operatorMcp.js'
 import { instructionsForMakeTesting } from '../prompt/chatInstructionFilter.js'
@@ -25,9 +26,9 @@ describe('operator mode tools', () => {
   let projectId: string
   const deploy = vi.fn(async () => ({ status: 'accepted' as const, message: 'deployment started' }))
 
-  async function makeApp(operator: Partial<Omit<OperatorDeps, 'db' | 'releaseBridge'>> = {}) {
+  async function makeApp(operator: Partial<Omit<OperatorDeps, 'db' | 'releaseBridge'>> = {}, releaseBridge?: ReleaseBridge) {
     app = Fastify({ logger: false })
-    registerKbMcp(app, { kb, secret: SECRET, usage: createKbUsageTracker({ db }), db, deployTrigger: { trigger: deploy }, operator: {
+    registerKbMcp(app, { kb, releaseBridge, secret: SECRET, usage: createKbUsageTracker({ db }), db, deployTrigger: { trigger: deploy }, operator: {
       confirmations: new OperatorConfirmations(),
       health: async () => ({ ok: true, version: '0.1.676', readOnly: false, reason: '' }),
       applications: async () => ({ coreId: 'core', applications: [{ id: 'storage', enabled: true, location: 'local', version: '0.1.4' }] }),
@@ -163,12 +164,14 @@ describe('operator mode tools', () => {
       output: command.includes(' start ') ? JSON.stringify({ id: '20261215-221500-42', apps: expected }) : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))
     await makeApp({ machines: { exec, canUse: async (_u, agent) => agent === 'm2' } })
     const args = { applications, agentId: 'm2' }
+    await db.chat.addMessage(U, conversationId, 'u1', 'Подготовь выпуск', '10:00')
     const asked = await call('release_train_start', args)
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
     expect(asked.json).toMatchObject({ confirmation_required: true,
       summary: `Запустить поезд выпуска из dev: ${expected.split(',').join(', ')} на машине m2` })
     const changed = await call('release_train_start', { ...args, applications: ['billing'], confirmationCode: asked.json.confirmationCode })
     expect(changed.json).toMatchObject({ confirmation_required: true })
-    const moved = await call('release_train_start', { applications: ['billing'], agentId: 'other', confirmationCode: changed.json.confirmationCode })
+    const moved = await call('release_train_start', { ...args, agentId: 'other', confirmationCode: asked.json.confirmationCode })
     expect(moved.json).toMatchObject({ confirmation_required: true })
     const again = await call('release_train_start', args)
     expect(exec).not.toHaveBeenCalled()
@@ -222,13 +225,93 @@ describe('operator mode tools', () => {
     expect((await call('prod_containers')).json).toMatchObject({ containers: expect.stringContaining('storage') })
     expect((await call('prod_db_query', { query: 'db-size' })).json).toMatchObject({ result: 'size\n1 GB' })
     expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh query db-size', 60_000, expect.objectContaining({ source: 'system' }))
+    await db.chat.addMessage(U, conversationId, 'u1', 'Переключи Storage', '10:00')
     const asked = await call('prod_service_switch', { service: 'storage', image: 'ghcr.io/sislex/storage:2' })
     expect(asked.json).toMatchObject({ confirmation_required: true })
     expect(exec.mock.calls.some(([, command]) => command.includes(' switch '))).toBe(false)
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
     expect((await call('prod_service_switch', { service: 'storage', image: 'ghcr.io/sislex/storage:2', confirmationCode: String(asked.json.confirmationCode) })).json)
       .toMatchObject({ status: 'running' })
     const bad = (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'prod_logs', arguments: { service: 'storage; rm -rf /' } } })).result
     expect(bad.isError).toBe(true)
+  })
+
+  const actions = [
+    { tool: 'release_train_start', args: { applications: ['core'], agentId: 'm2' }, change: { applications: ['billing'] } },
+    { tool: 'release_deploy', args: { releaseId: 'r1' }, change: { releaseId: 'r2' } },
+    { tool: 'prod_service_switch', args: { service: 'storage', image: 'ghcr.io/sislex/storage:2' }, change: { image: 'ghcr.io/sislex/storage:3' } }
+  ]
+
+  it.each(actions)('binds $tool recovery and redemption to the original scope and deadline', ({ tool, args, change }) => {
+    let now = 0
+    const confirmations = new OperatorConfirmations(() => now)
+    const actor = { userId: U, projectId, conversationId }
+    const code = confirmations.issue(actor, tool, args, 'before')
+    for (const diff of [{ userId: 'other' }, { projectId: 'other' }, { conversationId: 'other' }]) {
+      const other = { ...actor, ...diff }
+      expect(Boolean(confirmations.resume(other, tool, args, 'after'))).toBe(false)
+      expect(confirmations.redeem(code, other, tool, args, 'after')).toBe(false)
+    }
+    const foreign = { ...actor, projectId: 'other' }
+    const foreignCode = confirmations.issue(foreign, tool, args, 'before')
+    expect(confirmations.hasCompetingRequest(actor, tool, args, 'after')).toBe(false)
+    expect(confirmations.redeem(foreignCode, foreign, tool, args, 'after')).toBe(true)
+    expect(confirmations.resume(actor, tool, args, 'after')?.awaiting_user).toBe(false)
+    const changed = { ...args, ...change }
+    expect(Boolean(confirmations.resume(actor, tool, changed, 'after'))).toBe(false)
+    expect(confirmations.redeem(code, actor, tool, changed, 'after')).toBe(false)
+    now = 9 * 60_000
+    expect(confirmations.resume(actor, tool, args, 'after')?.expiresInMinutes).toBe(1)
+    now = 10 * 60_000
+    expect(Boolean(confirmations.resume(actor, tool, args, 'after'))).toBe(false)
+    expect(confirmations.redeem(code, actor, tool, args, 'after')).toBe(false)
+  })
+
+  it('recovers each release action across turns and spends each explicit reply once', async () => {
+    const row = { id: 'r1', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: 'a'.repeat(40),
+      agentId: 'pc', status: 'ready' as const, attempt: 1, triggeredBy: U, previousReleaseId: null,
+      createdAt: 1, releasedAt: null, checkoutPath: null, steps: [], deletedAt: null, archivedAt: null }
+    vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue(row)
+    const send = vi.fn(async () => Response.json({ ...row, id: 'deploy1', status: 'queued' }, { status: 202 }))
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"id":"20261215-221500-42","status":"running"}' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => true } }, new ReleaseBridge(db, 'http://kanban', send))
+    await db.chat.addMessage(U, conversationId, 'u1', 'Покажи действия', '10:00')
+    const requests = []
+    for (const { tool, args } of actions) {
+      const { confirmationCode: code, summary } = (await call(tool, args)).json
+      expect(typeof code).toBe('string')
+      const submit = (confirmationCode: unknown) => call(tool, { ...args, confirmationCode })
+      expect((await submit(code)).json.awaiting_user).toBe(true)
+      requests.push({ tool, args, code, submit, summary })
+    }
+    for (const answer of ['нет', 'да?', 'да, но не сейчас', 'Да, собери образ', 'да']) {
+      await db.chat.addMessage(U, conversationId, 'u1', answer, '10:01')
+      for (const { tool, args, code, submit } of requests) {
+        expect((await call(tool, args)).json.awaiting_user).toBe(true)
+        expect((await submit(code)).json.awaiting_user).toBe(true)
+      }
+    }
+    for (const [i, { tool, args, code, submit, summary }] of requests.entries()) {
+      const answer = i === requests.length - 1 ? 'Да!' : 'Подтверждаю: ' + String(summary)
+      await db.chat.addMessage(U, conversationId, 'u1', answer, '10:0' + (i + 2))
+      kbToolBroker.unregister(TURN)
+      kbToolBroker.register(TURN, { userId: U, conversationId, projectId, turnId: 'approval-' + i })
+      const recovered = (await call(tool, args)).json
+      expect(recovered.confirmationCode === code).toBe(true)
+      expect(recovered.awaiting_user).toBe(false)
+      expect((await submit(requests[(i + 1) % requests.length]!.code)).json.confirmation_required).toBe(true)
+      expect(exec.mock.calls.length + send.mock.calls.length).toBe(i)
+      expect((await submit(recovered.confirmationCode)).json.confirmation_required).toBeUndefined()
+      expect((await submit(code)).json.confirmation_required).toBe(true)
+      for (const other of requests.slice(i + 1)) {
+        expect((await other.submit(other.code)).json.awaiting_user).toBe(true)
+      }
+    }
+    expect(exec).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenCalledTimes(1)
+    const journal = JSON.stringify((await call('operator_journal')).json)
+    for (const { code } of requests) expect(journal.includes(String(code))).toBe(false)
+    expect(journal.includes('mcp-release-')).toBe(false)
   })
 
   it('recovers the original package request across turns and launches only once with its code', async () => {

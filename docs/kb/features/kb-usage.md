@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: f29847f1
+checked: 345f41737
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -249,15 +249,16 @@ beside cleanup. Cleanup warnings in the job log do not change the job result.
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
 
-For `package_release` and `image_build_push`, retrying without `confirmationCode` recovers the
-pending challenge in Core process memory for the same user, conversation, project, tool and
-exact arguments (including agentId, image and commit for Storage). Recovery preserves the
-original message and ten-minute deadline, creates no duplicate journal entry and starts no job.
-Only submit the recovered code once after explicit approval of that action. Storage also checks
-the latest user reply on the server. Ask for a standalone “да”. A refusal, question or conditional
-answer keeps the request waiting. Redeeming one Storage request makes every other pending image
-build for that user and conversation wait for another reply, so one approval cannot launch several
-builds. Keep codes out of notes, logs and files.
+For `package_release`, `image_build_push`, `release_train_start`, `release_deploy` and
+`prod_service_switch`, retrying without `confirmationCode` recovers the pending challenge in
+Core process memory for the same user, conversation, project, tool and exact arguments.
+Recovery preserves the ten-minute deadline, creates no duplicate journal entry and starts no job.
+Ask for a standalone “да” for each action. When multiple pending requests could use that
+reply, a bare “да” is ambiguous. For a train, deploy or switch, ask the owner to send
+“Подтверждаю: ” followed by the exact action summary. The server checks the latest reply on
+recovery and on submission. A refusal, question or conditional answer keeps the request waiting.
+Redeeming a code makes other pending actions in that user's conversation wait for another
+reply. Keep codes out of notes, logs and files.
 
 Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
 (`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)
