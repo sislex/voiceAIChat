@@ -15,6 +15,19 @@ let agentRegistry: AgentRegistry
 beforeEach(() => { ({ app, db, agentRegistry } = harness) })
 
 describe('REST: conversation Context', () => {
+  it('previews account instructions without a stored conversation or turn history', async () => {
+    const response = await inj({ method: 'GET', url: '/api/conversations/studio-preview/context-snapshot?assistantMode=make&disabledContext=make-ui-test' })
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({
+      conversationId: 'studio-preview', foreign: false, changes: [], turnSizes: []
+    })
+    expect(response.json().lastTurn).toBeFalsy()
+    expect(response.json().groups).toContainEqual(expect.objectContaining({ id: 'chat-instructions' }))
+    expect(await db.chat.getConversation(U, 'studio-preview')).toBeFalsy()
+    const missing = await inj({ method: 'GET', url: '/api/conversations/unknown-id/context-snapshot' })
+    expect(missing.statusCode).toBe(404)
+  })
+
   it('показывает инструкцию UI только в предпросмотре или сохранённом моде тестирования Make', async () => {
     const created = await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'UI QA', assistantKind: 'make' } })
     const base = `/api/conversations/${created.json().id}`

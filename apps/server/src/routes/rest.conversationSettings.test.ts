@@ -129,6 +129,10 @@ describe('REST: conversation Settings', () => {
     const { id } = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Operator' } })).json()
     const url = `/api/conversations/${id}`
     const payload = { assistantMode: 'operator' }
+    const preview = { method: 'GET' as const, url: url + '/context-snapshot?assistantMode=operator' }
+    const snapshot = await inj(preview)
+    expect(snapshot.statusCode).toBe(200)
+    expect(JSON.stringify(snapshot.json())).toContain('instruction-operator-mode')
     const reload = async () => (await inj({ method: 'GET', url: '/api/conversations' })).json()
       .find((entry: { id: string }) => entry.id === id)
 
@@ -138,6 +142,7 @@ describe('REST: conversation Settings', () => {
 
     await db.identity.createUser('second-admin', '', 'admin')
     await db.identity.setUserRole(U, 'developer')
+    expect((await inj(preview)).statusCode).toBe(403)
     expect((await inj({ method: 'PATCH', url, payload })).statusCode).toBe(403)
     expect((await inj({ method: 'POST', url: url + '/context-configuration', payload })).statusCode).toBe(403)
     expect(await reload()).toMatchObject({ assistantMode: 'chat' })
