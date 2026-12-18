@@ -43,11 +43,11 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ✓ |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 11c761386 chore(ui): pin Core UI 1.5.107 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-18 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |

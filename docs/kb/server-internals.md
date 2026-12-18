@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 54837deb
+checked: a8da20e65
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -990,6 +990,13 @@ widget snapshot. The KB MCP server registers operator tools only when
 binds one-time confirmations to the user, project, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`.
+
+The read-only `prod_disk` tool uses `prodOps(['disk'])`. Core checks access to the
+configured production agent before running `/usr/local/lib/voicechat/prod-ops.sh disk`
+and parses the last output line as JSON. A missing agent configuration returns
+`prod_agent_unconfigured`. The 10 GB deployment rule lives in `OPERATOR_INSTRUCTIONS`.
+For `make_stands`, Core requests the conversation's stand list and optional bound stand
+through Make routes as the user, then reports working copy state per stand.
 
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
 implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest
