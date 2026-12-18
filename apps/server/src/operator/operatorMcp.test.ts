@@ -189,8 +189,11 @@ describe('operator mode tools', () => {
     expect(stands[3]).toMatchObject({ number: 8, git: 'machine_offline', machineOnline: false })
     expect(exec).toHaveBeenCalledTimes(2)
     // The bound stand scans its component checkouts and their siblings; a quote in a folder stays inside the argument.
-    expect(exec.mock.calls[0]![1]).toContain(`for f in '/w/conv-core-ui' '/w/conv'; do for d in "$f" "$f"/src/* "$f"/* "$f"-*; do`)
-    expect(exec.mock.calls[1]![1]).toContain(`for f in '/s/it'\\''s'; do for d in "$f" "$f"/src/* "$f"/*; do`)
+    // The loop is passed to `sh -c '…'`, so its own single quotes arrive escaped.
+    const loop = (call: number) => String(exec.mock.calls[call]![1]).replace(/^sh -c '/, '').replace(/'$/, '').replaceAll(`'\\''`, `'`)
+    expect(exec.mock.calls[0]![1]).toMatch(/^sh -c '/)
+    expect(loop(0)).toContain(`for f in '/w/conv-core-ui' '/w/conv'; do for d in "$f" "$f"/src/* "$f"/* "$f"-*; do`)
+    expect(loop(1)).toContain(`for f in '/s/it'\\''s'; do for d in "$f" "$f"/src/* "$f"/*; do`)
     expect(standGitScript(['/a'], false)).not.toContain('fetch')
 
     exec.mockClear()
