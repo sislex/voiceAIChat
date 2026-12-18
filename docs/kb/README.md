@@ -15,7 +15,7 @@
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 11c761386 chore(ui): pin Core UI 1.5.107 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-19 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 7d104d46e fix(operator): run make_stands git scan under sh … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1897. Последние:
+Всего записей: 1898. Последние:
 
+- [2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md](log/2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md) — stand-proxy-stand-bearer
 - [2026-12-18-alexeys-macbook-air-2-studio-account-preview-operator-mode.md](log/2026-12-18-alexeys-macbook-air-2-studio-account-preview-operator-mode.md) — studio-account-preview-operator-mode
 - [2026-12-18-alexeys-macbook-air-2-operator-make-stands.md](log/2026-12-18-alexeys-macbook-air-2-operator-make-stands.md) — operator-make-stands
 - [2026-12-18-alexeys-macbook-air-2-operator-make-stands-zsh.md](log/2026-12-18-alexeys-macbook-air-2-operator-make-stands-zsh.md) — operator-make-stands-zsh
@@ -76,7 +77,6 @@
 - [2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md](log/2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md) — release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7
 - [2026-12-18-192-168-1-5-operator-storage-confirmation.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation.md) — operator-storage-confirmation
 - [2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md) — operator-storage-confirmation-recovery
-- [2026-12-18-192-168-1-5-operator-stand-merge-readiness.md](log/2026-12-18-192-168-1-5-operator-stand-merge-readiness.md) — operator-stand-merge-readiness
 
 ## Исторические планы
 

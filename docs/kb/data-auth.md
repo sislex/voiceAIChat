@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: 3c8d4b704
+updated: 2026-12-19
+checked: d99197362
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -306,7 +306,12 @@ Stand lease authentication (`apps/server/src/standProxy.ts` and
 through the same Identity session authenticator. Bearer verification uses a
 mutation-method check because leases include writes and WS upgrades, so
 read-only API tokens are rejected. Cookie authentication keeps its existing
-GET check; an explicit invalid Bearer never falls back to the cookie.
+GET check. A Bearer that Core does not recognise leaves the decision to the
+Core cookie when one is present: a stand that signs in by password keeps the
+Bearer of its own login in page memory and sends it to the lease origin, and
+without this rule every request after that login was refused with 401. A Bearer
+of another valid user still wins over the cookie and is refused, and an unknown
+Bearer without a cookie is refused.
 HTTP/WS admission requires the authenticated user to equal the lease owner.
 A successful result, including project membership or the unchanged user-stand
 target, is reused for 15 seconds only for the exact Cookie/Authorization pair;

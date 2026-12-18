@@ -157,7 +157,10 @@ describe('stand proxy listeners', () => {
     // Warm the cookie cache: an explicit Bearer must still be checked independently.
     expect((await fetch(lease.url, { headers: { cookie: 'vc_session=alice', connection: 'close' } })).status).toBe(200)
     for (const authorization of ['Bearer bob-token', 'Bearer invalid']) {
-      const denied = await fetch(lease.url, { headers: { authorization, cookie: 'vc_session=alice', connection: 'close' } })
+      // Another user's Bearer wins over the cookie; an unknown one is denied on its own.
+      const headers: Record<string, string> = { authorization, connection: 'close' }
+      if (authorization === 'Bearer bob-token') headers.cookie = 'vc_session=alice'
+      const denied = await fetch(lease.url, { headers })
       expect(denied.status).toBe(401)
       const ws = new WebSocket(lease.url.replace('http:', 'ws:'), { headers: { authorization } })
       const status = await new Promise<number>(resolve => {
@@ -225,6 +228,22 @@ describe('stand proxy listeners', () => {
     }
   })
 
+  it('admits a request whose Bearer is the stand\'s own login when the Core cookie is valid', async () => {
+    const gateway = createServer((req, res) => res.end(String(req.headers.authorization)))
+    await new Promise<void>((resolve, reject) => { gateway.once('error', reject); gateway.listen(ports[3], '127.0.0.1', resolve) })
+    cleanup.push(() => { gateway.closeAllConnections(); return new Promise<void>(resolve => gateway.close(() => resolve())) })
+    const session = vi.fn(async (cookie: string, authorization?: string) => authorization ? null : cookie.includes('vc_session=alice') ? 'alice' : null)
+    const proxy = new StandProxy({ ...deps(), session, connect: () => connect(ports[3]!, '127.0.0.1') })
+    cleanup.push(() => proxy.close())
+    const lease = await proxy.access('alice', 'p', 's', '127.0.0.1:25273')
+    const get = (headers: Record<string, string>) => fetch(lease.url, { headers: { ...headers, connection: 'close' } })
+    const admitted = await get({ cookie: 'vc_session=alice', authorization: 'Bearer stand-login' })
+    expect(admitted.status).toBe(200)
+    // The stand never receives a credential through the proxy, its own included.
+    expect(await admitted.text()).toBe('undefined')
+    expect((await get({ cookie: 'vc_session=mallory', authorization: 'Bearer stand-login' })).status).toBe(401)
+    expect((await get({ authorization: 'Bearer stand-login' })).status).toBe(401)
+  })
   it('serves public application artifacts without credentials only on live leases', async () => {
     const seen: Array<{ method?: string; url?: string; cookie?: string }> = []
     const gateway = createServer((req, res) => {
