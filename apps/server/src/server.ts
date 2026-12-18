@@ -602,6 +602,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       ? await registerRemoteIdentity(bearerHost, db, managedIdentity, sessionSecret, authOptions)
       : await registerAuth(bearerHost, db, sessionSecret, authOptions)
     oauth = await registerCoreOAuth(app, db, opts.config.oauth, identity.authenticate)
+  } else {
+    // The browser probes this route before login. Only OAuth returns a session.
+    app.get('/auth/session', async (_req, reply) => {
+      return reply.header('cache-control', 'no-store').code(204).send()
+    })
   }
   let sessionAuthenticate: AuthenticateFn
   const makeRequests = new MakeRequestAuthority(async userId => {
@@ -1373,7 +1378,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const widgetContexts = new WidgetContextStore()
   const widgetUiRelay = new WidgetUiRelay()
   const imageStudioCore = new LocalImageStudioCore({
-    db, client: codex, generationEnabled: opts.config.chatTextOnly !== true, generationCwd: opts.imageGenerationWorkdir,
+    db, client: codex, chatModels: opts.config.chatModels, generationEnabled: opts.config.chatTextOnly !== true, generationCwd: opts.imageGenerationWorkdir,
     readGenerated: async (userId, path) => {
       if (runnerFs) {
         const remote = await runnerFs.readFile(userId, path)
@@ -2117,6 +2122,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     historyMcpBaseUrl,
     previewMcpBaseUrl: opts.config.readerMode === 'off' ? undefined : previewMcpBaseUrl,
     consoleMcpBaseUrl,
+    measureToolCatalog: true,
     makeMcpBaseUrl: opts.config.makeMode === 'off' ? undefined : makeMcpBaseUrl,
     externalMcpUrl,
     imageStudioMcpBaseUrl: opts.config.imageStudioMode === 'off' ? undefined : imageStudioMcpBaseUrl,

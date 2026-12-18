@@ -54,6 +54,20 @@ CREATE TABLE IF NOT EXISTS conversations (
   context_usage_json TEXT
 );
 
+CREATE TABLE IF NOT EXISTS review_runs (
+  run_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  project_key TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  owner_token TEXT NOT NULL,
+  lease_until INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  snapshot TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_runs_updated ON review_runs(updated_at);
+
 CREATE TABLE IF NOT EXISTS conversation_groups (
   id         TEXT PRIMARY KEY,
   tenant_id  TEXT NOT NULL,

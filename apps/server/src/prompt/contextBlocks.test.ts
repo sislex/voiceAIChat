@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { DEFAULT_SETTINGS } from '@voicechat/shared'
 import type { ChatInstruction, UserPersonalization } from '@voicechat/shared'
 import { effectiveChatInstructions } from '@voicechat/shared'
-import { agentsChainDirs, ageFromBirth, buildContextBlocks, promptCostUsd, personalizationLines, personalizationPromptBlock, projectContextBlock, taskContextBlock } from './contextBlocks.js'
+import { compareContextBlocks, promptBlock, compileContext, agentsChainDirs, ageFromBirth, buildContextBlocks, promptCostUsd, personalizationLines, personalizationPromptBlock, projectContextBlock, taskContextBlock } from './contextBlocks.js'
 
 const empty: UserPersonalization = DEFAULT_SETTINGS.personalization
 
@@ -178,4 +178,46 @@ describe('makeContext в предпросмотре', () => {
     const blocks = buildContextBlocks({ personalization: empty, instructions: [], project: null, projectId: null, makeContext: '', now: new Date(0) })
     expect(blocks.some((block) => block.itemIds.includes('make-context'))).toBe(false)
   })
+})
+
+describe('compileContext', () => {
+  const input = {
+    personalization:null, project:null, projectId:null, now:new Date(0),
+    instructions:[{id:'one',title:'One',description:'',text:'Rule',enabled:true}],
+    taskContext:'Task',makeContext:'Make'
+  }
+  const runtime = {base:'Base',board:'',hasConversationPrompt:false}
+  it('uses the exact preview and source revisions for a regular turn', () => {
+    const preview = compileContext(input)
+    const actual = compileContext(input,runtime)
+    expect(actual.text).toBe('Base\n\n'+preview.text)
+    expect(actual.blocks).toEqual(preview.blocks)
+    expect(actual.blocks[1]?.revision).toHaveLength(64)
+    const edit = compileContext({...input,instructions:[{...input.instructions[0]!,text:'New'}]})
+    expect(edit.blocks[1]?.revision).not.toBe(preview.blocks[1]?.revision)
+  })
+  it('places a board snapshot after the task and before instructions', () => {
+    expect(compileContext(input,{...runtime,board:'\n\nBoard'}).text).toBe('Base\n\nTask\n\nBoard\n\nRule\n\nMake')
+  })
+  it('preserves empty prompts and separate conversation prompt behavior', () => {
+    const bare = {...input,taskContext:null,makeContext:null}
+    expect(compileContext(bare,{...runtime,base:''}).text).toBe('')
+    expect(compileContext(bare,{...runtime,base:'',hasConversationPrompt:true}).text).toBe('\n\nRule')
+  })
+})
+
+it('compares grouped sources, positions and content without exposing text', () => {
+  const a = promptBlock(['a','b'],'Pair','secret')
+  const b = promptBlock(['c'],'Old','old')
+  const changed = promptBlock(['a','b'],'Pair','new')
+  const added = promptBlock(['d'],'Added','new')
+  expect(compareContextBlocks([a,b],[added,changed])).toEqual([
+    {title:'Added',to:1,after:added.revision},
+    {title:'Pair',from:1,to:2,before:a.revision,after:changed.revision},
+    {title:'Old',from:2,before:b.revision}
+  ])
+  expect(compareContextBlocks([a,b],[b,a])?.[0]).toMatchObject({from:2,to:1,before:b.revision,after:b.revision})
+  expect(compareContextBlocks(undefined,[a])).toBeNull()
+  expect(compareContextBlocks([{...a,revision:undefined}],[])).toBeNull()
+  expect(compareContextBlocks([],[])).toEqual([])
 })

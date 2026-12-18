@@ -6,6 +6,23 @@ import { InvalidChatSettings, parseChatSettingsPatch } from '../chatSettingsVali
 
 /** Internal authenticated clients share these routes regardless of their UI host. */
 export function registerChatSettingsRoutes(app: FastifyInstance, db: VoiceChatDb): void {
+  const reviewsFor=async (req:import('fastify').FastifyRequest, id:string)=>{
+    const user=uid(req)
+    if (req.headers['x-sislexa-delegation'] || !await db.chat.ownsConversation(user,id)) return
+    const chat=await db.chat.getConversation(user,id)
+    if (chat) return db.reviewRuns(user,id,chat.projectId)
+  }
+  app.get<{Params:{id:string}}>('/api/conversations/:id/review-runs',async(req,reply)=>{
+    reply.header('Cache-Control','private, no-store')
+    const runs=await reviewsFor(req,req.params.id)
+    if (!runs) return reply.code(404).send({error:'not found'})
+    return {runs:await runs.recent()}
+  })
+  app.get<{Params:{id:string;run:string;node:string}}>('/api/conversations/:id/review-runs/:run/:node',async(req,reply)=>{
+    reply.header('Cache-Control','private, no-store')
+    const runs=await reviewsFor(req,req.params.id)
+    return await runs?.result(req.params.run,req.params.node) ?? reply.code(404).send({error:'not found'})
+  })
   for (const path of [REST.chatSettings, '/api/conversations/:id/settings']) {
     app.get<{ Params: { id?: string } }>(path, async (req, reply) => {
       const result = await db.settings.getChatSettings(uid(req), req.params.id)

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CHAT_INSTRUCTION_KINDS, WHISPER_MODELS, type ChatSettingsPatch } from '@voicechat/shared'
+import { resolveModeGraph, CHAT_INSTRUCTION_KINDS, WHISPER_MODELS, type ChatSettingsPatch } from '@voicechat/shared'
 
 const text = z.string()
 const nullableText = text.nullable()
@@ -19,19 +19,33 @@ const personalization = z.object({
   tone: z.enum(['neutral', 'friendly', 'business', 'plain']), avatar: nullableText.optional()
 }).strict().refine(p => p.birthDay === null || p.birthMonth === null
   || p.birthDay <= new Date(Date.UTC(p.birthYear ?? 2000, p.birthMonth, 0)).getUTCDate())
+const revision = z.object({
+  autoTag: z.string().regex(/^#[\p{L}\p{N}_-]{1,32}$/u).optional(),
+  name: text.max(60), description: text.max(240).optional(),
+  assistantMode: z.enum(['chat','workspace','make','console']).optional(),
+  version: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  parentId: text.max(160).optional(), mixins: z.array(text.min(1).max(160)).max(20).optional(),
+  model: text.max(160).optional(), ownDisabled: strings.optional(), disabled: strings
+}).strict()
+const presets = z.array(revision.extend({
+  id: text.min(1).max(160), version: revision.shape.version.optional(),
+  revisions: z.array(revision).max(10).optional()
+})).max(20).superRefine((items, ctx) => {
+  try {
+    if (items.some(m => !m.version && (m.parentId || m.mixins || m.ownDisabled || m.revisions || m.model || m.autoTag)))
+      throw new Error('Missing mode version')
+    resolveModeGraph(items)
+  } catch {
+    ctx.addIssue({code:'custom', message:'Invalid mode dependency graph'})
+  }
+})
 const account = z.object({
   ...common, defaultAgentId: nullableText, aiAssistProvider: provider, aiAssistModel: text,
   aiAssistPrompts: z.array(z.object({ id: text, title: text, text, enabled: z.boolean(), readonly: z.boolean().optional() }).strict()),
   personalization,
   chatInstructions: z.array(z.object({ id: text, title: text, description: text, enabled: z.boolean(),
     kind: z.enum(CHAT_INSTRUCTION_KINDS).optional(), text: text.optional() }).strict()),
-  contextPresets: z.array(z.object({
-    id: text,
-    name: text.max(60),
-    description: text.max(240).optional(),
-    assistantMode: z.enum(['chat', 'workspace', 'make']).optional(),
-    disabled: strings
-  }).strict()).max(20),
+  contextPresets: presets,
   defaultContextPresetId: nullableText, whisperModel: z.enum(WHISPER_MODELS),
   diarization: z.boolean(), voice: text, autoSpeak: z.boolean(), bargeIn: z.boolean(),
   handsFree: z.boolean(), theme: z.enum(['light', 'dark', 'green', 'system']), showConsole: z.boolean()

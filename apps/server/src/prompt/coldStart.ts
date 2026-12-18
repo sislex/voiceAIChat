@@ -1,7 +1,21 @@
-import { buildConversationPromptWithin, type PromptMessage } from '@voicechat/shared'
+import { buildConversationPromptWithin, type Conversation, type PromptMessage } from '@voicechat/shared'
 
 /** Shared by turn execution and the context inspector, including retry cold starts. */
 export function coldStartPrompt(messages: PromptMessage[], attachmentPaths: string[] = [], summary?: string): string {
   // An answer stopped before its first text is stored empty for its note; it is not a reply.
   return buildConversationPromptWithin(messages.filter(message => message.text.trim() !== ''), Number(process.env.VC_COLD_START_PROMPT_CHARS), { attachmentPaths, summary })
+}
+
+/** Use published messages, stop notes and the same summary boundary for both paths. */
+export async function conversationHistory(
+  repo: Pick<import('../db/repos/chat.js').ChatRepo,'historyText'>,
+  userId: string, conversationId: string,
+  conversation: Pick<Conversation,'assistantKind'|'summary'> | null | undefined,
+  untilMessageId?: string, attachmentPaths: string[] = []
+) {
+  const summary=conversation?.summary
+  const since=conversation?.assistantKind==='make' && summary
+    ? {afterMessageId:summary.coversUntilMessageId,minMessages:4} : undefined
+  const messages=await repo.historyText(userId,conversationId,untilMessageId,since)
+  return {count:messages.length,text:coldStartPrompt(messages,attachmentPaths,summary?.text)}
 }

@@ -6,7 +6,7 @@ import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
 import { renameChatSpaces } from './fileStorage/chatSpace.js'
 import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
-import { coldStartPrompt } from './prompt/coldStart.js'
+import { conversationHistory } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
 import { CHAT_TITLE_INSTRUCTION, chatTitleStream } from './chatTitle.js'
 import { clientEvent } from './serviceData.js'
@@ -19,7 +19,7 @@ import { billingOriginForConversation, capabilityForConversation, CONVERSATION_G
 // активных ходов с накопленным частичным текстом (claude.active).
 
 import { readFileSync } from 'node:fs'
-import { personalizationPromptBlock, projectContextBlock, taskContextBlock } from './prompt/contextBlocks.js'
+import { compileContext, taskContextBlock } from './prompt/contextBlocks.js'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { MakeService } from '@voicechat/make-contracts'
@@ -27,7 +27,7 @@ import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeTo
 import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
-import { type ChatStorageBinding, type CodexThreadUsage, appendChatInstructionHints, chatInstructionHints, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
 import type { VoiceChatDb } from './db/database.js'
@@ -40,6 +40,7 @@ import { buildKbAutoContext } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
+import { catalogSize, sourceRevision } from './llm/catalogSize.js'
 import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
 
 /**
@@ -135,6 +136,7 @@ export interface TurnManagerDeps {
   /** База URL MCP-эндпоинта консоли (с секретом k); ход адресуется query `conv`. */
   consoleMcpBaseUrl?: string
   /** База URL MCP-эндпоинта Make (с секретом k); ход адресуется query `conv` и `turn`. */
+  measureToolCatalog?: boolean
   makeMcpBaseUrl?: string
   /** Transport of Core's own Make tool calls on a model API stand; tests replace it. */
   makeToolFetch?: typeof fetch
@@ -705,6 +707,68 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     accountingPaused.delete(conversationId)
 
     const settings = await deps.db.settings.getSettings(userId)
+    const access = deploymentModelAccess(await deps.db.identity.getUserLlmAccess(userId), deps.chatModels)
+    // Only the user's own first segment can invoke a temporary mode.
+    const first = req.segments[0]
+    const input = first?.text.trim() ?? ''
+    const direct = !req.delegation && !req.assistantContext && !req.answerQuestionId
+    const explicit = direct && /^\/mode(?:\s|$)/i.test(input)
+    const tag = direct && !explicit && conv && !conv.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
+      && (conv.permissionMode ?? settings.permissionMode) !== 'plan'
+      ? /^(#[\p{L}\p{N}_-]{1,32})\s+([\s\S]+)$/u.exec(input) : null
+    const tagged = tag ? settings.contextPresets.filter(m => m.autoTag?.toLowerCase() === tag[1]!.toLowerCase()
+      && (m.assistantMode === 'chat' || (m.assistantMode ?? 'workspace') === (conv?.assistantMode ?? 'workspace'))) : []
+    const command = explicit || tagged.length > 0
+    if (command && first && conv) {
+      try {
+        const rules = resolveModeGraph(settings.contextPresets, settings.requiredContextItems)
+        const seen = new Set<string>()
+        const disabled = new Set(conv.disabledContext ?? [])
+        let task = explicit ? input : tag?.[2] ?? ''
+        // Only consecutive explicit prefixes form a path. Never redispatch a tag's payload.
+        do {
+          if (seen.size >= 5) throw Error('Допустимо не более пяти уровней вызова модов.')
+          let matches = tagged
+          if (explicit) {
+            const match = /^\/mode\s+(?:"([^"]+)"|([^\s"]+))\s+([\s\S]+)$/i.exec(task)
+            if (!match) throw Error('Формат: /mode "Название мода" задание')
+            const key = match[1] || match[2]
+            const byId = settings.contextPresets.find(m => m.id === key)
+            matches = byId ? [byId] : settings.contextPresets.filter(m => m.name === key)
+            task = match[3]!
+          }
+          if (!task.trim()) throw Error('Укажите задание для мода')
+          const preset = matches[0]
+          if (!preset || matches.length !== 1) throw Error('Мод не найден или имя неоднозначно. Укажите ID мода.')
+          if (seen.has(preset.id)) throw Error('Повторный вызов мода в одной цепочке запрещён.')
+          seen.add(preset.id)
+          const mode = preset.assistantMode ?? 'workspace'
+          if (mode === 'operator' || (mode !== 'chat' && mode !== (conv.assistantMode ?? 'workspace')))
+            throw Error('Разовый мод не может расширять режим разговора.')
+          for (const id of rules.get(preset.id)!.keys()) disabled.add(id)
+          conv = {...conv, assistantMode:mode, disabledContext:[...disabled]}
+          const inheritedModel=rules.models.get(preset.id)
+          if (inheritedModel) {
+            const [provider,...parts] = inheritedModel.split(':')
+            const model = parts.join(':')
+            if ((provider!=='claude' && provider!=='codex') || (provider==='codex' && !deps.codex) ||
+                !isProviderAllowed(access,provider) || !(provider==='claude'?CLAUDE_MODELS:CODEX_MODELS).some(m=>m.id===model) ||
+                deploymentModel(access,provider,model,deps.chatModels)!==model) throw Error('Модель мода недоступна')
+            conv = {...conv,llmProvider:provider,llmModel:model}
+          }
+        } while (explicit && /^\/mode(?:\s|$)/i.test(task))
+        req = {...req,segments:[{...first,text:task},...req.segments.slice(1)]}
+      } catch (error) {
+        starting.delete(conversationId)
+        if (req.fromQueue && req.messageId) {
+          await restoreQueuedTurn(req)
+          await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
+          await emitQueue(userId,conversationId)
+        }
+        broadcast({t:'claude.error',conversationId,message:error instanceof Error ? error.message : 'Ошибка мода'},userId)
+        return
+      }
+    }
     // Связанный с проектом чат всегда работает на паре проекта (или на
     // пользовательском дефолте проекта). Для непривязанного чата остаётся
     // обычное переопределение разговора → пользователь.
@@ -712,7 +776,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? await deps.db.ci.getCiLlmConfig('project', conv.projectId) ?? await deps.db.ci.ciLlmDefaultsForUser(userId)
       : null
     const wantProvider = conv?.llmProvider ?? projectLlm?.provider ?? settings.llmProvider
-    const access = deploymentModelAccess(await deps.db.identity.getUserLlmAccess(userId), deps.chatModels)
     const fallbackProvider = firstAllowedProvider(access)
     if (!fallbackProvider) {
       starting.delete(conversationId)
@@ -775,8 +838,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? makeFlow(req.segments.map(segment => segment.text).join('\n'), !!conv.disabledContext?.includes('make-ui-test'))
       : undefined
     // A temporary tool profile cannot reuse an earlier CLI session or leave one behind.
-    if (flow && conv?.claudeSessionId) await deps.db.chat.setClaudeSession(userId, conversationId, null)
-    const sessionId = textOnlyClaude || flow ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
+    if (!command && flow && conv?.claudeSessionId) await deps.db.chat.setClaudeSession(userId, conversationId, null)
+    const sessionId = textOnlyClaude || flow || command ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
     // Reasoning settings are snapshotted before the turn starts; later UI changes affect only the next turn.
     const reasoningEffort = conv?.reasoningEffort ?? settings.reasoningEffort ?? 'medium'
     const deepThinking = conv?.deepThinking ?? settings.deepThinking ?? false
@@ -806,6 +869,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId, storageTools: chatFilesEnabled }))
     })))
     const attachments = loadedAttachments.flatMap(({ attachment }) => attachment ? [attachment] : [])
+    // Only the explicit comparison receives the normalized image. Never pass the upload path.
+    let comparisonImage:LlmAttachment | undefined
+    let comparisonImageError:string | undefined
+    if (staged?.graph?.image && !staged.estimateOnly && staged.graph.budgetUsd===undefined && !req.delegation) {
+      if (loadedAttachments.length!==1) comparisonImageError='Для сравнения нужно ровно одно изображение.'
+      else if (attachments.length!==1) comparisonImageError='Вложение недоступно в текущем чате.'
+      else if (!await selectedClient.supportsInputImages?.(userId).catch(() => false))
+        comparisonImageError='Исполнитель не подтвердил поддержку изображений для этого провайдера.'
+      else {
+        const [normalized]=await chatInputImages(attachments)
+        if (!normalized) comparisonImageError='Не удалось подготовить изображение. Поддерживаются PNG, JPEG, WebP и GIF.'
+        else comparisonImage={...normalized,serverPath:normalized.runnerName}
+      }
+    }
     const inputImages = !chatFilesEnabled && !!deps.chatFileStorage && !req.delegation && conv?.assistantKind !== 'make'
       && (!modelApiTransit || !!deps.chatTextOnly || !isWorkspaceAssistantMode(conv?.assistantMode))
       && attachments.some(att => att.serverPath.startsWith('storage:'))
@@ -835,12 +912,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // истории БД, чтобы контекст модели совпадал с видимым (без удалённых реплик).
     // Хинт о формате уточняющих вопросов (```questions) — форма ответов в чате;
     // ```image — созданная картинка показывается прямо в сообщении.
+    let knowledgeRevision: string | undefined
     let kbContext: TurnRequestInfo['kbContext']
-    let conversationPrompt = sessionId && !chatFilesEnabled
+    let conversationPrompt = command || (sessionId && !chatFilesEnabled)
       ? buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
-      : coldStartPrompt(await deps.db.chat.historyText(userId, conversationId, req.messageId,
-          // A Make thread restarted after its summary carries the summary plus what followed it.
-          conv?.assistantKind === 'make' && conv.summary ? { afterMessageId: conv.summary.coversUntilMessageId, minMessages: 4 } : undefined), conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths, conv?.summary?.text)
+      : (await conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
+          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)).text
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
     if (inlineAttachmentText) conversationPrompt = conversationPrompt ? `${conversationPrompt}\n\n${inlineAttachmentText}` : inlineAttachmentText
@@ -904,6 +981,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(conv?.projectId ? { projectId: conv.projectId } : {})
           })
           if (auto.text) {
+            knowledgeRevision = sourceRevision(auto.text)
             kbContext = { confidence: auto.bundle.confidence, sections: auto.contextSections }
             basePrompt = `${basePrompt}${auto.text}`
             usage?.complete({
@@ -926,11 +1004,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // у проекта ещё нет описания или репозитория: модель не должна угадывать,
     // к какому проекту относится разговор.
     const projectContext = conv?.projectId ? await deps.db.projects.getProject(userId, conv.projectId) : null
-    if (workspaceMode && conv?.projectId && !disabledContext.has('project-binding')) {
-      // Тот же блок, что показывает инспектор контекста (`prompt/contextBlocks.ts`).
-      const block = projectContextBlock(projectContext, conv.projectId)
-      if (block) basePrompt = `${basePrompt}\n\n${block}`
-    }
+    const includeProject = workspaceMode && !!conv?.projectId && !disabledContext.has('project-binding')
+    let taskBlock: string | null = null
+    let boardBlock = ''
     // Контекст задачи, к которой привязан чат: иерархия, этап воркфлоу, папка и
     // ветка разработки. Без этого чат «знает» только проект, хотя task_id есть.
     // Контекст задачи выключается отдельно от проекта: постановка бывает
@@ -942,13 +1018,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // Текст строит `prompt/contextBlocks.ts` — тот же код, что и предпросмотр
         // инспектора. Дизайн из Make: макет — часть постановки, без ссылки
         // модель его не найдёт.
-        const block = taskContextBlock({
+        taskBlock = taskContextBlock({
           context: tc,
           description: task?.description ?? null,
           acceptanceCriteria: task?.acceptanceCriteria ?? null,
           designLines: task?.designs?.length ? designPromptLines(task.designs, makeDesignPreviewUrl) : []
         })
-        if (block) basePrompt = `${basePrompt}\n\n${block}`
       }
     }
     // Панель ассистента работает и в приватном kanban-чате, и в обычном чате
@@ -967,14 +1042,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // С инструментами канбана envelope не нужен: модель читает и меняет доску
       // сама. Без них (старый деплой, инструменты не подняты) остаётся прежний
       // режим предложений — иначе ассистент вообще ничего не сможет сделать.
-      basePrompt = kanbanToolsEnabled && (deps.kanbanMcpBaseUrl || externalKanban)
-        ? `${basePrompt}\n\n## Режим канбан-ассистента\nТы работаешь инструментами mcp__kanban__*: kanban_context (что открыто у пользователя прямо сейчас), kanban_board, kanban_task_get, kanban_search_tasks, project_info, project_api_get. Снимок ниже — стартовое состояние экрана на момент реплики; если сомневаешься, что он актуален, перечитай инструментом.\n${JSON.stringify(req.assistantContext)}`
-        : `${basePrompt}\n\n## Режим канбан-ассистента\nОтветь JSON-объектом {"text":"...","commands":[]}. Доступные команды: navigate.project-settings, navigate.task, propose.task-update, propose.rephrase, propose.acceptance-criteria, propose.settings-update. Для поиска карточек используй toolResults.query: шлюз предпочитает семантический UI-снимок, а без него делает API-fallback. Любые изменения только propose; они проходят общий action-шлюз после подтверждения — не утверждай, что они применены. Используй только безопасный снимок ниже.\n${JSON.stringify(req.assistantContext)}`
+      boardBlock = kanbanToolsEnabled && (deps.kanbanMcpBaseUrl || externalKanban)
+        ? `\n\n## Режим канбан-ассистента\nТы работаешь инструментами mcp__kanban__*: kanban_context (что открыто у пользователя прямо сейчас), kanban_board, kanban_task_get, kanban_search_tasks, project_info, project_api_get. Снимок ниже — стартовое состояние экрана на момент реплики; если сомневаешься, что он актуален, перечитай инструментом.\n${JSON.stringify(req.assistantContext)}`
+        : `\n\n## Режим канбан-ассистента\nОтветь JSON-объектом {"text":"...","commands":[]}. Доступные команды: navigate.project-settings, navigate.task, propose.task-update, propose.rephrase, propose.acceptance-criteria, propose.settings-update. Для поиска карточек используй toolResults.query: шлюз предпочитает семантический UI-снимок, а без него делает API-fallback. Любые изменения только propose; они проходят общий action-шлюз после подтверждения — не утверждай, что они применены. Используй только безопасный снимок ниже.\n${JSON.stringify(req.assistantContext)}`
     }
-    // Блок персонализации строит `prompt/contextBlocks.ts` — тот же код, что и
-    // предпросмотр в инспекторе контекста: иначе панель обещает не то, что уйдёт.
-    const personalizationBlock = !workspaceMode || req.delegation ? '' : personalizationPromptBlock(settings.personalization, new Date())
-    if (personalizationBlock && !disabledContext.has('personalization')) basePrompt = `${basePrompt}\n\n${personalizationBlock}`
     // Инструкции чата (терминал/проводник, вопросы, картинки, task-launch, свои) —
     // включённые в настройках и не выключенные в инспекторе этого разговора.
     // У «Консоли с ассистентом» терминал уже открыт справа: подсказка «вставь
@@ -995,7 +1066,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // показывает, значит ход обязан его слушать.
     // Model API stand: the model has no tools, so Core reads and writes Make files itself (makeTextFiles.ts).
     // Only an explicit «План» is read-only: the automatic plan of big requests needs the tool-driven flow.
-    const makeText = !testOnly && modelApiNoTools && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
+    const makeText = isWorkspaceAssistantMode(conv?.assistantMode) && !testOnly && modelApiNoTools && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
       ? { readOnly: permissionMode === 'plan' && !makeAutoPlan,
           call: makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}&note=${encodeURIComponent(req.segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80))}`, deps.makeToolFetch),
           live: makeFileStreamFilter() }
@@ -1028,10 +1099,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? await makeBrowserSession(deps.db, userId, conv, entitlements.capabilities)
       : null
     let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
-    const instructionPrompt = textOnlyTurn && conversationPrompt.trim()
-      ? basePrompt + chatInstructionHints(instructions).map(hint => `\n\n${hint}`).join('')
-      : appendChatInstructionHints(basePrompt, instructions)
-    const promptBase = instructionPrompt + (makeContextBlock ? `\n\n${makeContextBlock}` : '') + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
+    const compiled = compileContext({
+      personalization: workspaceMode && !req.delegation && !disabledContext.has('personalization') ? settings.personalization : null,
+      instructions, project:includeProject ? projectContext : null,
+      projectId:includeProject ? conv?.projectId ?? null : null,
+      taskContext:taskBlock, makeContext:makeContextBlock, now:new Date()
+    }, {base:basePrompt, board:boardBlock, hasConversationPrompt:!!(textOnlyTurn && conversationPrompt.trim())})
+    const promptBase = compiled.text + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
     // Режим вопроса (roadmap-4 п.4): пользователь сам выбрал «План» для Make-чата — ему нужен ответ, а не план.
     const makeQuestion = !testOnly && workspaceMode && conv?.assistantKind === 'make' && permissionMode === 'plan' && !makeAutoPlan
     const promptQ = makeQuestion ? `${promptBase}\n\n## Режим вопроса\nФайлы проекта менять нельзя (инструменты записи недоступны). Прочитай нужные файлы make_read_file и ответь по существу, коротко и конкретно; если для ответа нужна правка — опиши её, но не расписывай план на много пунктов.` : promptBase
@@ -1365,7 +1439,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // A resumed model may repeat the service prefix even after the first turn.
     const titleStream = ordinaryChat ? chatTitleStream() : undefined
     // Детали запроса для панели «Подробнее» (всё, что мы отправили модели).
+    const sourceVersions: NonNullable<TurnRequestInfo['sourceVersions']> = {
+      knowledge: sourceRevision([kbMode, knowledgeRevision ?? null])
+    }
     const requestInfo: TurnRequestInfo = {
+      sourceVersions,
       provider,
       model,
       prompt: textOnlyTurn ? conversationPrompt + prompt : prompt,
@@ -1450,10 +1528,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? instructionsForMakeTesting([], { assistantMode: 'make', assistantKind: 'make', disabledContext: ['make-ui-test'] })[0]?.text ?? ''
       : ''
     const stageClient = staged
-      ? makeFlowClient(client, staged, qaInstruction, permissionMode === 'plan', { browser: makeBrowserBlock, remote: remoteHint })
+      ? makeFlowClient(client, staged, qaInstruction, permissionMode === 'plan', { conversationId, comparisonImage, comparisonImageError, browser: makeBrowserBlock, remote: remoteHint, runId:turnId,
+          catalog:(provider==='claude'?CLAUDE_MODELS:CODEX_MODELS).map(m=>provider+':'+m.id),
+          selectModel: key => {
+            const [kind,id]=key.split(':')
+            if (!id || kind!==provider || !isProviderAllowed(access,provider) ||
+              !(provider==='claude'?CLAUDE_MODELS:CODEX_MODELS).some(m=>m.id===id) ||
+              deploymentModel(access,provider,id,deps.chatModels)!==id) return
+            return provider==='claude'?claudeModelAlias(id):id
+          },
+          onDispatch(stage) {
+            const stages = requestInfo.contextStages ??= []
+            stages.push(stage)
+            if (stage.resultRevision) sourceVersions.review = sourceRevision(
+              [...new Set(stages.map(item => item.resultRevision).filter(Boolean))].sort()
+            )
+          },
+          reviews:deps.db.reviewRuns(userId,conversationId,conv?.projectId), policy:JSON.stringify([provider,permissionMode,[...disabledContext].sort(),[...requiredContext].sort()]), sources:compiled.blocks, required:requiredContext })
       : client
-    turn.handle = stageClient.send(
-      {
+    const outbound: Parameters<typeof stageClient.send>[0] = {
         ...(req.delegation ? { application: deps.delegation!.attribution(req.delegation), ...(ticketDelegated ? {} : { textOnly: true }) } : {}),
         ...(chatFilesEnabled ? { toolOnly: true } : !workspaceMode || deps.chatTextOnly ? { textOnly: true } : {}),
         ...(workspaceMode && makeChat ? { toolOnly: true } : {}),
@@ -1475,10 +1568,41 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // Канбан read-only (&ro=1) только при явном «Плане» этого разговора; принудительный
         // plan хода без машины инструментов доски не касается — см. kanbanExplicitPlan.
         ...(kanbanMcpUrl ? { kanbanMcpUrl: kanbanExplicitPlan ? `${kanbanMcpUrl}&ro=1` : kanbanMcpUrl } : {})
-      },
+      }
+    sourceVersions.environment = sourceRevision({
+      target, cwd, mode: conv?.assistantMode, policy: outbound.remote?.policySummary,
+      skills: [...effectiveSkills].sort(), disabled: [...disallowedTools].sort(),
+      permission: outbound.permissionMode, readOnlyRemote, executionDisabled: outbound.executionDisabled,
+      surface: outbound.previewSurface, textOnly: outbound.textOnly, toolOnly: outbound.toolOnly
+    })
+    if (deps.measureToolCatalog && !staged && !req.delegation) {
+      const endpoints = [outbound.remote?.mcpUrl, outbound.kbMcpUrl, outbound.historyMcpUrl,
+        outbound.previewMcpUrl, outbound.consoleMcpUrl, outbound.makeMcpUrl,
+        outbound.imageStudioMcpUrl, outbound.kanbanMcpUrl]
+      const urls = endpoints.filter((url): url is string => !!url)
+      // Best effort, never delay dispatch or completion for diagnostics.
+      if (urls.length) void catalogSize(urls).then(size => {
+        if (!size) return
+        const { chars, count, complete, methods, outputs } = size
+        requestInfo.toolCatalog = { chars, count, complete }
+        if (methods && outputs) {
+          const slots = endpoints.map(Boolean)
+          sourceVersions.methods = sourceRevision([slots, methods])
+          sourceVersions.outputs = sourceRevision([slots, outputs])
+        }
+      }).catch(() => {})
+    }
+    // Only the ordinary client receives this prompt unchanged. A staged run
+    // can rewrite it independently for each node.
+    if (!staged && !req.delegation && (outbound.systemPrompt ?? outbound.prompt).startsWith(compiled.text)) {
+      requestInfo.contextManifest = compiled.blocks.map(({ itemIds, title, revision }) => ({
+        itemIds, title, revision: revision!
+      }))
+    }
+    turn.handle = stageClient.send(outbound,
       {
         onSession: async (sid) => {
-          if (flow) return
+          if (flow || command) return
           codexThreadId = sid
           if (conv?.claudeSessionId && conv.claudeSessionId !== `${provider}:${sid}`) {
             await deps.db.chat.setConversationContextUsage(userId, conversationId, null)
