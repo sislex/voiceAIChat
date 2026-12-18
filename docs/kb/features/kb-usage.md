@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: a66be1a59
+checked: ba771847a
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -244,6 +244,12 @@ Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex
 `/usr/local/lib/voicechat/prod-ops.sh` — копию `scripts/operator/prod-ops.sh`; ответы — одна строка
 JSON, журналы и вывод запросов проходят фильтр секретов. Без переменной инструменты отвечают
 `prod_agent_unconfigured`.
+
+`prod_disk` (`read`) runs `prod-ops.sh disk` without changing the host. It returns root filesystem
+`freeBytes` and `usedBytes`, plus `dockerImagesSize` from `docker system df` (null if unavailable).
+Operator instructions require checking before release preparation and again before deployment.
+Below 10 GB free, notify the owner and do not deploy. After merge, the operator must install the
+updated script at `/usr/local/lib/voicechat/prod-ops.sh` on the production host.
 
 Пакеты и образы (этап 5): `package_release` (`confirm`; `package: core-ui`, `summary`) и
 `image_build_push` (`confirm`; `image: storage`, `commit`) запускают задания того же лаунчера на

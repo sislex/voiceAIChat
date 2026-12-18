@@ -3,6 +3,7 @@
 # /usr/local/lib/voicechat/prod-ops.sh; Core runs it through the host's machine agent with
 # validated arguments only. Every answer is one JSON line; logs and query output are redacted.
 #
+#   prod-ops.sh disk                       # root filesystem usage and Docker image size
 #   prod-ops.sh containers                 # name, image, status of the compose project
 #   prod-ops.sh logs <service> <lines>     # last lines (≤ 300) of one service, without secrets
 #   prod-ops.sh query <name>               # one of the fixed read-only queries below
@@ -25,6 +26,13 @@ redact() {
 container() { echo "$PROJECT-$1-1"; }
 
 case "${1:-}" in
+  disk)
+    images=$(docker system df --format '{{if eq .Type "Images"}}{{.Size}}{{end}}' 2>/dev/null) || images=''
+    python3 -c '
+import json, shutil, sys
+usage = shutil.disk_usage("/")
+print(json.dumps({"freeBytes": usage.free, "usedBytes": usage.used, "dockerImagesSize": sys.argv[1].strip() or None}))
+' "$images" ;;
   containers)
     rows=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}\t{{.Status}}' | sort)
     json containers "$rows" ;;

@@ -15,6 +15,7 @@ export const OPERATOR_TOOL_POLICY = {
   release_train_status: 'read',
   release_train_start: 'confirm',
   pr_status: 'read',
+  prod_disk: 'read',
   prod_containers: 'read',
   prod_logs: 'read',
   prod_db_query: 'read',
