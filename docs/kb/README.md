@@ -11,12 +11,12 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 11c76138 chore(ui): pin Core UI 1.5.107 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 8 коммит(ов) в areas после проверенного SHA: c060704d chore(ui): pin Core UI 1.5.106 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 11c76138 chore(ui): pin Core UI 1.5.107 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-17 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 11c76138 chore(ui): pin Core UI 1.5.107 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb feat(context): plan, staged review runs, mode graph and context budget |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1884. Последние:
+Всего записей: 1885. Последние:
 
+- [2026-12-18-192-168-1-5-release-train-c5dc4e19-f71d-4b6b-8d8b-53e306c55f6c.md](log/2026-12-18-192-168-1-5-release-train-c5dc4e19-f71d-4b6b-8d8b-53e306c55f6c.md) — release-train-c5dc4e19-f71d-4b6b-8d8b-53e306c55f6c
 - [2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md](log/2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md) — release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7
 - [2026-12-18-192-168-1-5-operator-storage-confirmation.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation.md) — operator-storage-confirmation
 - [2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md) — operator-storage-confirmation-recovery
@@ -76,7 +77,6 @@
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
 - [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
 - [2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md](log/2026-12-17-alexeys-macbook-air-2-release-train-refresh-index-kb.md) — release-train-refresh-index-kb
-- [2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md](log/2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md) — kanban-machines-proxy
 
 ## Исторические планы
 
