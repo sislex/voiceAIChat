@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 // Блоки системного промпта, которые сервер дописывает к каждому ходу, и их
 // предпросмотр в инспекторе контекста.
 //
@@ -21,7 +22,8 @@ export function approxTokens(chars: number): number {
 
 /** Блок с посчитанным размером — форма, в которой его ждёт снимок контекста. */
 export function promptBlock(itemIds: string[], title: string, text: string): ContextPromptBlock {
-  return { itemIds, title, text, chars: text.length, approxTokens: approxTokens(text.length) }
+  const revision = createHash('sha256').update(JSON.stringify([itemIds,text])).digest('hex')
+  return { itemIds, title, text, revision, chars: text.length, approxTokens: approxTokens(text.length) }
 }
 
 const STYLE_LABEL: Record<string, string> = { brief: 'кратко', detailed: 'подробно', 'step-by-step': 'пошагово', normal: 'обычно' }
@@ -74,7 +76,7 @@ export function projectContextBlock(project: ProjectSummary | null, projectId: s
 }
 
 export interface ContextBlocksInput {
-  personalization: UserPersonalization
+  personalization: UserPersonalization | null
   /** Инструкции чата, уже отфильтрованные `effectiveChatInstructions`. */
   instructions: readonly ChatInstruction[]
   project: ProjectSummary | null
@@ -137,7 +139,7 @@ export function buildContextBlocks(input: ContextBlocksInput): ContextPromptBloc
   // Порядок тот же, что в `turns.ts`: проект, затем задача — иначе предпросмотр
   // показывал бы верный текст в неверном месте промпта.
   if (input.taskContext) blocks.push(promptBlock(['task-context'], 'Контекст задачи', input.taskContext))
-  const personalization = personalizationPromptBlock(input.personalization, input.now)
+  const personalization = input.personalization && personalizationPromptBlock(input.personalization, input.now)
   if (personalization) blocks.push(promptBlock(['personalization'], 'Персонализация пользователя', personalization))
   // Источники подсказки приходят от `chatInstructionHintEntries`: у склейки
   // консоль+проводник один текст на две инструкции, и оба пункта инспектора
@@ -189,4 +191,51 @@ export function promptCostUsd(
   const row = prices.find((price) => price.model === model && (price.provider === provider || !price.provider))
   if (!row) return null
   return (inputTokens * row.inputPerMillion) / 1_000_000
+}
+
+/** Keep the per-turn board snapshot between project/task and the user's rules.
+ * Empty prompts omit instruction hints unless a separate conversation prompt exists. */
+export function compileContext(input: ContextBlocksInput, runtime?: {
+  base: string
+  board: string
+  hasConversationPrompt: boolean
+}) {
+  const blocks = buildContextBlocks(input)
+  let prompt = runtime?.base ?? ''
+  let board = runtime?.board ?? ''
+  const selected: ContextPromptBlock[] = []
+  for (const block of blocks) {
+    const source = block.itemIds[0] ?? ''
+    if (source !== 'project-binding' && source !== 'task-context') {
+      prompt += board
+      board = ''
+    }
+    if (runtime && source.startsWith('instruction-') && !runtime.hasConversationPrompt && !prompt.trim()) continue
+    selected.push(block)
+    prompt += (runtime || prompt ? '\n\n' : '') + block.text
+  }
+  return { blocks:selected, text:prompt + board }
+}
+
+
+type Stamp = Pick<ContextPromptBlock, 'itemIds' | 'title' | 'revision'>
+
+export function compareContextBlocks(previous: Stamp[] | undefined, current: Stamp[]) {
+  // Missing legacy data must remain distinct from an explicitly empty prompt.
+  if (!Array.isArray(previous) || [...previous, ...current].some(block =>
+    !block || typeof block.title !== 'string' || typeof block.revision !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(block.revision) || !Array.isArray(block.itemIds) ||
+    !block.itemIds.every((id: unknown) => typeof id === 'string'))) return null
+
+  const key = (block: Stamp) => JSON.stringify(block.itemIds)
+  const remaining = previous.map((block, index) => ({ block, from: index + 1, key: key(block) }))
+  const rows: Array<{title: string; before?: string; after?: string; from?: number; to?: number}> = []
+  current.forEach((block, index) => {
+    const id = key(block)
+    const match = remaining.findIndex(entry => entry.key === id)
+    const old = match < 0 ? undefined : remaining.splice(match, 1)[0]
+    rows.push({ title: block.title, before: old?.block.revision, after: block.revision, from: old?.from, to: index + 1 })
+  })
+  for (const {block, from} of remaining) rows.push({title: block.title, before: block.revision, from})
+  return rows
 }

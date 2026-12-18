@@ -354,10 +354,10 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Bounded scalar-only history for context growth; never transfer stored prompts/activity. */
-  async recentRequestSizes(userId: string, conversationId: string): Promise<Array<Pick<TurnRequestInfo, 'provider' | 'model' | 'promptChars' | 'resumed'> & { time: string }>> {
+  async recentRequestSizes(userId: string, conversationId: string): Promise<Array<Pick<TurnRequestInfo, 'provider' | 'model' | 'promptChars' | 'resumed' | 'sourceVersions'> & { time: string }>> {
     if (!await this.ownsConversation(userId, conversationId)) return []
     const legacy = this.sql.engine === 'postgres' ? "(m.meta::jsonb->'request')::text" : "json_extract(m.meta, '$.request')"
-    const rows = await this.sql.all<{ time: string; provider: TurnRequestInfo['provider']; model: string; promptChars: number; resumed: string | number | boolean }>(
+    const rows = await this.sql.all<{ time: string; provider: TurnRequestInfo['provider']; model: string; promptChars: number; resumed: string | number | boolean; versions: string | null }>(
       `WITH recent AS (
         SELECT m.time, COALESCE(s.request, ${legacy}) AS request
         FROM messages m LEFT JOIN message_service_data s ON s.message_id = m.id
@@ -367,21 +367,43 @@ export class ChatRepo extends BaseRepo {
        SELECT time, ${this.j.text('request', 'provider')} AS provider,
          ${this.j.text('request', 'model')} AS model,
          ${this.j.num('request', 'promptChars')} AS "promptChars",
+         ${this.sql.engine === 'postgres' ? "(request::jsonb->'sourceVersions')::text" : "json_extract(request, '$.sourceVersions')"} AS versions,
          ${this.j.text('request', 'resumed')} AS resumed FROM recent`, [conversationId])
-    return rows.map(row => ({ ...row, promptChars: Number(row.promptChars), resumed: row.resumed === true || row.resumed === 1 || row.resumed === 'true' }))
+    return rows.map(({versions, ...row}) => {
+      const sourceVersions: NonNullable<TurnRequestInfo['sourceVersions']> = {}
+      if (typeof versions === 'string' && versions.startsWith('{')) {
+        try {
+          const values = JSON.parse(versions)
+          for (const key of ['knowledge','environment','methods','outputs','review'] as const) {
+            if (typeof values[key] === 'string' && /^[a-f0-9]{64}$/.test(values[key])) sourceVersions[key] = values[key]
+          }
+        } catch { /* Older imports may contain a plain string. */ }
+      }
+      return { ...row, promptChars: Number(row.promptChars), resumed: row.resumed === true || row.resumed === 1 || row.resumed === 'true',
+        ...(Object.keys(sourceVersions).length ? {sourceVersions} : {}) }
+    })
   }
 
-  async lastMessageRequest(userId: string, conversationId: string): Promise<{ time: string; request?: TurnRequestInfo } | null> {
+  async lastMessageRequest(userId: string, conversationId: string): Promise<{ time: string; request?: TurnRequestInfo; callInput?: number; turnInput?: number } | null> {
     if (!await this.ownsConversation(userId, conversationId)) return null
     const row = await this.sql.get<{ id: string; time: string }>("SELECT id, time FROM messages WHERE conversation_id = ? AND role = 'ai' AND state = 'published' ORDER BY history_position DESC, id DESC LIMIT 1", [conversationId])
     if (!row) return null
     const legacyRequest = this.sql.engine === 'postgres'
       ? "(m.meta::jsonb->'request')::text"
       : "json_extract(m.meta, '$.request')"
-    const data = await this.sql.get<{ request: string | null }>(
-      `SELECT COALESCE(s.request, ${legacyRequest}) AS request
+    // Read counters from the same reply, without loading legacy activity logs.
+    const keys = ['inputTokens', 'cacheReadTokens', 'cacheCreationTokens', 'contextInputTokens']
+    const counters = this.sql.engine === 'postgres'
+      ? "jsonb_build_array(" + keys.map(key => "m.meta::jsonb->'" + key + "'").join(',') + ")::text"
+      : "json_array(" + keys.map(key => "json_extract(m.meta, '$." + key + "')").join(',') + ")"
+    const data = await this.sql.get<{ request: string | null; counters: string }>(
+      `SELECT COALESCE(s.request, ${legacyRequest}) AS request, ${counters} AS counters
        FROM messages m LEFT JOIN message_service_data s ON s.message_id = m.id WHERE m.id = ?`, [row.id])
-    return { time: row.time, request: data?.request ? compactRequest(JSON.parse(data.request)) : undefined }
+    const [input, read, write, call] = JSON.parse(data?.counters ?? '[]')
+    const valid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    const sum = valid(input) && valid(read ?? 0) && valid(write ?? 0) ? input + (read ?? 0) + (write ?? 0) : undefined
+    return { time: row.time, request: data?.request ? compactRequest(JSON.parse(data.request)) : undefined,
+      ...(valid(call) ? { callInput: call } : {}), ...(valid(sum) ? { turnInput: sum } : {}) }
   }
 
   /** Lock the legacy row as well as the canonical revision during mixed-client writes. */

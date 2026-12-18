@@ -1383,6 +1383,262 @@ Windows-путь сходится без учёта регистра и напр
 
 ## Предпросмотр контекста обязан совпадать с ходом
 
+For ordinary non-delegated turns, turns.ts records contextManifest immediately
+before stageClient.send if the outgoing system prompt (or user prompt without
+one) starts with the compiled text. Entries preserve order, grouped itemIds,
+title and the SHA-256 revision of JSON.stringify([itemIds,text]). They omit
+block bodies. This covers compileContext blocks at the Core client boundary.
+For staged Make calls, makeFlowClient records contextStages before each
+client.send in dispatch order, including retries. Each entry contains stage
+title, attempt, selected model, prompt and system character count and source
+revisions. File-scoped calls use the same required and withInstruction filter
+as scopedPrompt. Other calls inherit the compiled blocks and UI appends
+make-ui-qa. Blocked stages without a dispatch have no entry. turnTotal.stageChecks
+compares each manifest with the current preview. Task text, prior results and
+tool hints affect prompt length but are outside the block comparison.
+
+For a single ordinary call the snapshot's
+turnTotal.blockCheck compares the latest stored request with today's preview
+by ordered source IDs. Positions start at one. Missing or invalid manifests
+produce null, while an empty array means both recorded sets were empty.
+
+The context snapshot's promptPreview.turnTotal.lastInput pairs the latest
+published assistant request with counters from that same message. The model
+and estimates refer to the recorded request even if the current model changed.
+call is contextInputTokens only. turn sums inputTokens, cacheReadTokens and
+cacheCreationTokens after turn normalization. Missing ordinary input leaves
+turn undefined. Neither a thread total nor a sum of calls measures a single
+context window. ChatRepo.lastMessageRequest reads the counters separately
+from the compact request without fetching the activity log.
+
+For ordinary non-delegated, non-staged dispatches Core samples tools/list
+from the outgoing MCP URLs in parallel (llm/catalogSize.ts). No redirects,
+2.5 s timeout, 1 MiB per endpoint. The turn never waits for the sample.
+TurnRequestInfo.toolCatalog contains only aggregate chars, count and
+completeness for name, description and inputSchema. Missing pages or a
+failed endpoint mark partial results. A late or entirely failed sample may
+leave no measurement. The inspector uses only the last request with matching
+provider and model and converts chars with approxTokens. This describes the
+previous available MCP catalog before runner filtering or lazy loading.
+It excludes native provider tools and cannot establish billed input usage.
+
+Both the inspector and cold starts use conversationHistory in prompt/coldStart.ts.
+It reads published history via ChatRepo.historyText, including stop notes and
+the Make summary boundary with at least four recent messages when available.
+The turn may also supply a retry cutoff and attachments. A preview has neither.
+turnTotal.windowTokens comes from modelWindowTokens. A resumed conversation
+includes sessionTokens only for a matching provider and model. This is the last
+measurement, not an exact token count for the next turn.
+
+Core uses compileContext for common prompt blocks in REST and turns. A revision
+is the SHA-256 digest of JSON.stringify([itemIds,text]). This digest does not
+cover later additions such as tool instructions. The /mode "name" task command
+also accepts an ID. A temporary mode can narrow the current mode, never widen
+it. It runs without a saved provider session. No delegation or assistant context
+can invoke that command. Form answers also skip mode dispatch.
+
+Versioned presets may set autoTag to # followed by 1–32 Unicode letters,
+numbers, underscores or hyphens. Tags are unique ignoring case. Core checks
+only the first trimmed user segment for a whole tag, whitespace and a task.
+Plan and required-only chats skip automatic selection. Unknown or incompatible
+tags remain ordinary text. A compatible preset uses the same one-turn session,
+model checks and union of exclusions as /mode. Tags never start a second dispatch.
+An explicit path uses /mode ID /mode "Unique name" task in the first
+segment. Core accepts up to five distinct preset IDs. Each step validates
+the model and can only retain or narrow the preceding assistant mode.
+Exclusions accumulate across the path. The last nonempty resolved model
+wins. Unknown, ambiguous, repeated or incompatible modes stop dispatch.
+Only the final task and remaining segments go to the single temporary
+request. Narrowing Make to Chat also disables the Make text file protocol.
+
+Model selection in a preset is explicit. Empty keeps the current chat model.
+The value "inherit" requires exactly one distinct effective model across parent
+and mixins. The shared resolver rejects conflicts and missing candidates. Both
+the configuration endpoint and /mode validate the resolved provider and model.
+
+The furniture regression in makeFlow.test.ts injects ECONNRESET into the
+CSS writer. It checks that only this writer retries, all three reviewers
+finish before one batch of three files, and the simulated signed preview
+confirms the catalog text and GET api/products. It uses mock model, file
+and browser calls.
+
+For static Make projects, /parallel --apply accepts scoped nodes with an
+optional write path. Each writer owns one existing file from its files array.
+Case-insensitive duplicate owners and unassigned paths invalidate the graph.
+Plan, QA, read-only endpoints and resume cannot apply writes. --estimate
+only computes costs. Writers have no tools and return change {path,content}
+alongside a passing report. Core strips the change before passing summaries
+to dependencies. Each task reads its assigned paths from the original snapshot with changes
+from its direct and transitive prerequisites overlaid. Independent branches
+cannot see each other's proposed changes. After all pass, Core
+re-reads every input and sends one make_apply_changes batch (60000 bytes
+per file, 150000 total). A process-local guard serializes concurrent graph
+submissions per conversation. This does not lock external editors between
+the final read and write. If confirmation is lost, inspect files before retrying.
+
+With acceptance:true, Core adds three mandatory static model reviews of the
+proposed files (accept-ui, accept-api, accept-security). These nodes depend
+on all writers and count toward estimates, concurrency, cost and depth limits.
+At most six writers at depth four or less and nine initial nodes are allowed.
+A failed or invalid report blocks submission. After a confirmed write Core
+calls make_check and compares all assigned paths against the reviewed snapshot.
+The static gate requires the Make MCP success response. Lint warnings alone
+can block acceptance even when the editor reports zero errors. Failure messages
+distinguish this gate, browser evidence, a failed reread and a content mismatch.
+A mismatch names the first differing assigned path.
+The web_reader_panel engine uses plain text and idle waits. The subsequent
+visibility, project URL, network and error checks remain mandatory.
+Use /parallel --verify {"text":"Catalog","api":"api/products"} to repeat
+only the browser checks on current files. This command neither invokes a
+model nor applies a batch or changes the outcome of an earlier review.
+Failed verification interrupts the run without reverting confirmed changes.
+Optional runtime {text, api?} requires acceptance:true. Core checks browser
+capabilities and status before billing and again before opening a fresh
+preview after the write. The embedded panel accepts only the current
+conversation's /api/preview/make/<id>/index.html, over HTTPS or local
+loopback HTTP. Only same-origin HTTP resources are allowed on loopback.
+Other engines require the signed app.internal preview link. It waits for visible text and
+network idle, verifies page identity from page.url (route.url fallback,
+ignoring the hash), and rejects browser errors, failed or external HTTP
+requests and incomplete network logs. If api is set, the app must issue a
+GET returning 2xx at the specified project-relative api/... path. Core does
+not synthesize requests or interact with forms. Verification precedes the
+final file comparison. The preview grant and logs stay out of model requests
+and result summaries. Estimates do not open the preview.
+
+For read-only Make reviews, an explicit dependency graph can be supplied as
+`/parallel --graph {"nodes":[{"id":"a","task":"review"},{"id":"b","task":"summarize","needs":["a"]}]}`.
+The parser accepts at most 12 nodes with depth up to 5 and concurrency 1 to 3.
+Only direct dependencies supply result text (4000 characters each), the digest
+of the full result and a truncation flag. Core stores completed graph results in review_runs. Each row is scoped to a
+user, conversation and project. Snapshot exports exclude this table.
+With concurrency 1, budgetUsd stops admission of the next node on unknown
+or exhausted cost. It cannot cap the cost of an in-flight call.
+
+A graph can assign a files array to every node. In this case Core reads the
+listed Make files, validates the path, byte size and total size, and sends a
+tool-free request with the task, required source blocks, assigned files and
+direct dependency results. A root needs at least one file. Limits are eight
+paths per node, 24 distinct paths, 60000 bytes each and 150000 bytes total.
+The JSON verdict must have exactly verdict (pass or fail), summary and files.
+File-scoped review groups use {id, task, children}. Each group has one to six
+children. Dependencies refer to siblings in the same scope and IDs are unique
+across the entire graph. Groups normalize to local nodes with kind=collect,
+files=[] and needs listing the children. The flat form is also accepted.
+The shared limits are 12 steps including collectors, depth five and up to three
+concurrent jobs. All steps share the same ownership lease and checkpoint.
+A collector never dispatches a model. It records direct input IDs, SHA-256
+revisions and summaries capped at 320 characters each, shortened further to
+fit a 4000-character JSON report. Nested groups identify their member IDs.
+A failed prerequisite blocks its parent and is named in the failure message.
+
+/parallel --estimate accepts a new file-scoped review graph in a Make
+conversation. Core validates dependencies, permissions and files and reports
+tariff estimates without claiming a run or calling a model. Each estimate uses
+the scoped prompt, a 4000-character allowance per direct dependency and 1000
+output tokens. Retries are excluded. A new sequential scoped run with a budget
+and a known total above the threshold stops before model dispatch. Unpriced
+calls still close budget admission. The optional graph instruction (up to 1500
+characters) is part of the scenario and its fingerprint, never the library.
+
+recover:true opts a scoped review into one retry after a silent idle timeout
+or malformed output. Idle recovery requires a successful cancellation request,
+no prior output, activity or usage, no configured budget and time left before
+the deadline. The retry shares the network retry allowance. Late events are
+ignored. Negative verdicts and questions are not automatically resubmitted.
+
+Failed or malformed reports block descendants. Opt-in repair permits one
+delayed retry for malformed output, subject to the budget. It does not retry
+a negative verdict or a clarification request. Resume compares SHA-256 file
+snapshots per node and drops changed results and their transitive descendants.
+
+For scoped text reviews, economy:true ranks models from the current provider
+after access checks. The forecast uses the shared pricing catalog, the prompt
+length divided by four (rounded up), and 1000 output tokens. Unknown prices are
+excluded. A sequential graph with budgetUsd blocks the next call when the
+forecast exceeds the remainder. The estimate is not a hard cap on an answer.
+Model evaluation graphs reject economy and automatic format repair.
+
+Independent evaluation nodes use expected (pass or fail), an optional provider-
+qualified model and optional guidance. Core checks model availability for the
+current provider before reading files. The expected verdict stays out of the
+model prompt. The comparison reports time and the returned price when known.
+New comparison results persist elapsedMs per attempt alongside the verdict.
+Older records omit the duration. Setting image:true on a comparison graph
+requires exactly one attachment on the current turn and a positive executor
+inputImages capability for the provider. Core converts the first frame to
+JPEG (up to 768 px per side and 128 KiB) and forwards the same normalized
+copy as input-0.jpg to all variants, including holdouts. It does not include
+the upload path in the scoped prompt. The comparison record stores a flag,
+not the image bytes. Visual runs cannot resume, use a budget threshold or
+obtain a text-only estimate. Missing capability or invalid input stops
+dispatch before file reads and model calls.
+Agreement measures consistency with the supplied reference. A holdout node
+uses a separate file and the same model, guidance and optional instruction as
+a primary node. Core rejects reused paths and identical trimmed content before
+dispatch. Each check has an isolated prompt. A missed defect, false alarm and
+invalid response format have distinct labels. A comparison node may specify
+withInstruction for a single optional instruction already present in context.
+It requires a matching control without guidance or that instruction. Required
+blocks remain in both prompts. The comparison never edits chat settings.
+
+Graph reviews use plan permission mode without the KB and history MCPs.
+For feedback-enabled runs, the owner history can include per-attempt counts
+of tool calls, matched result IDs and structured check calls. Tool arguments,
+output text and provider IDs are excluded. Check counts convey invocation only.
+The numeric --journal export omits the feedback evidence object.
+With feedback:true, an optional trailing CONTEXT_FEEDBACK JSON object maps
+known source IDs to necessary, useful, unused, excess, duplicate, interfering
+or missing. Ratings are excluded from dependency text. After a successful
+graph, two or more exclusively unused, excess or duplicate ratings on an
+optional instruction can produce a make.recommendation event. It does not
+change any setting. Error-only or disabled diagnostics suppress these events.
+
+Make Flow supports --no-log or --log=errors|standard|detailed before --graph.
+GET /api/conversations/:id/review-runs returns the 20 most recently updated
+review checkpoints from the last seven days for the owner, conversation and
+project. Delegated requests are denied. This private, non-cacheable summary
+omits tasks and answer text. Completed answers expose a SHA-256 digest and
+assigned file names where available, for grouping identical results across runs. GET on the same path with /:run/:node appended
+reads one saved answer. /parallel --resume ID NODE schedules just that pending
+node when all dependencies remain valid. Siblings remain paused. Normal lease,
+fingerprint, file revision and budget checks apply. The snapshot retains short
+failure categories and per-node totals for dispatched calls. Estimates use
+prompt length divided by four (rounded up) and 1000 output tokens. When a
+completed call lacks costUsd but reports valid input and output counts, Core
+uses estimateCostUsd with the resolved model and usage counters. Positive
+tariff estimates are accumulated as tokenEstimate and estimatedCalls, separate
+from the preflight forecast and reported charges. They never reopen budget
+admission. The history shows unconfirmed prices explicitly. Missing
+prices flag incomplete totals. A budgeted review stops on an unpriced network
+failure before an automatic retry.
+
+For a review graph, /parallel --journal ID returns a JSON report in the
+original chat without calling a model. It includes up to 256 events from
+the last seven days. The stored report contains numeric node positions,
+attempt numbers, timestamps, state and elapsed time. Detailed reports add
+token counts and cost. It never includes prompts, model output or file text.
+Off suppresses these events, independently of the recovery checkpoint.
+
+Detailed events include the turn ID, node ID, prompt block identifiers, revisions
+and usage. Tool payloads are omitted. Usage reporting is independent of logging.
+A review may retry once after 1500 ms on specific early connection failures
+before activity or usage. A write with uncertain outcome needs reconciliation.
+The default elapsed limit is one hour. For a review graph, /parallel --status ID reads progress
+without calling a model. /parallel --resume ID restores a non-lean graph and
+only dispatches unfinished nodes. For /lean, submit the original graph with
+a resume field. The fingerprint covers the normalized graph, model, provider,
+permission mode, disabled and required context, lean flag and source revisions.
+It does not detect changes in project files. Use a fresh run after code changes.
+
+A conditional SQL update claims a 90-second lease. Core renews it every 25
+seconds. An expired owner cannot update the checkpoint. An unfinished active
+attempt after lease loss marks cost as unknown, blocking further budgeted
+admissions. Completed results do not bill again on resume. Checkpoints expire
+after seven days of inactivity and are purged on the next claim. Recovery is
+explicit and limited to read-only graphs. Write stages are never replayed.
+
+
 В Make мод «Тестирование UI» сохраняет assistantMode=make и маркер make-ui-test в disabledContext. В routes/rest.ts инспектор получает make-ui-qa через instructionsForMakeTesting. В turns.ts для временных этапов Core передаёт эту инструкцию в makeFlowClient, который добавляет её только к проверке UI. Она охватывает общие компоненты, CSS-переменные, мобильную раскладку, перекрытия и разные размеры экрана.
 
 Временные этапы Make (apps/server/src/makeFlow.ts, turns.ts) определяются по текущему запросу в беседе Make без required-only и делегирования. Постоянный мод беседы не меняется. Ручной выбор тестирования имеет приоритет над командами. Этапы запускаются с sessionId=null, их сессии не сохраняются в разговоре.
@@ -1531,6 +1787,19 @@ Make-контекст приклеиваются к сообщению **каж�
 отвечать на вопрос, ради которого сделан.
 
 ## Генерация картинок для студии (2026-09-12)
+
+На стенде Context в поле рисования Студии префикс `/mode "Имя мода" описание`
+выбирает для одного нового рисунка закреплённую или унаследованную модель
+Codex мода Chat. Допустим и ID вместо имени. LocalImageStudioCore проверяет
+права Студии, каталог Codex и ограничения пользователя и установки до вызова.
+Неоднозначное имя, цепочка команд, недоступная модель, редактирование и
+референсы в этом режиме отклоняются. Мод определяет только модель. Клиент
+получает задание без префикса, со статической инструкцией SVG, без инструментов
+и истории. Sharp превращает результат в PNG. По умолчанию размер 1024×1024,
+при наличии targetSize обе стороны должны быть целыми от 1 до 4096.
+Этот путь не требует поддержки входных изображений.
+
+Далее описан стандартный путь без префикса мода.
 
 `apps/server/src/imageStudioBridge/generator.ts` — один ход codex без сессии.
 Три обязательных условия, без любого из них модель отвечает текстом и ран

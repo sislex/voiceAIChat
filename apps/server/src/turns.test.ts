@@ -3458,3 +3458,184 @@ describe('deployment model allowlist at execution', () => {
     } finally { await db.close() }
   })
 })
+
+it('invokes a named mode for one turn without persisting the model or exclusions', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U,'Mode')
+    const settings = await db.settings.getSettings(U)
+    await db.settings.saveSettings(U,{...settings,contextPresets:[
+      {id:'base',name:'Base',disabled:['instruction-console']},
+      {id:'qa',name:'QA test',assistantMode:'chat',parentId:'base',model:'claude:haiku',version:1,disabled:[]}
+    ]})
+    const rec = recorder()
+    const turns = createTurnManager({db,claude:rec.client})
+    await db.chat.addMessage(U,conv.id,'u1','unrelated prior history','10:00')
+    await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text:'/mode "QA test" Answer briefly'}]})
+    await turns.idle()
+    expect(rec.last()?.prompt).toContain('Answer briefly')
+    expect(rec.last()?.prompt).not.toContain('unrelated prior history')
+    expect(rec.last()?.prompt).not.toContain('/mode "QA test"')
+    expect(rec.last()?.model).toContain('haiku')
+    expect(rec.last()?.sessionId).toBeNull()
+    const saved = await db.chat.getConversation(U,conv.id)
+    expect(saved?.llmModel).toBe(conv.llmModel)
+    expect(saved?.disabledContext).toEqual(conv.disabledContext)
+  } finally { await db.close() }
+})
+
+it('routes an exact leading tag for one turn without persisting the model or exclusions', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U,'Mode')
+    const settings = await db.settings.getSettings(U)
+    await db.settings.saveSettings(U,{...settings,contextPresets:[
+      {id:'base',name:'Base',disabled:['instruction-console']},
+      {id:'qa',autoTag:'#ревью',name:'QA test',assistantMode:'chat',parentId:'base',model:'claude:haiku',version:1,disabled:[]}
+    ]})
+    const rec = recorder()
+    const turns = createTurnManager({db,claude:rec.client})
+    await db.chat.addMessage(U,conv.id,'u1','unrelated prior history','10:00')
+    await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text:'#РЕВЬЮ Answer briefly'}]})
+    await turns.idle()
+    expect(rec.last()?.prompt).toContain('Answer briefly')
+    expect(rec.last()?.prompt).not.toContain('unrelated prior history')
+    expect(rec.last()?.prompt).not.toContain('#РЕВЬЮ')
+    expect(rec.last()?.model).toContain('haiku')
+    expect(rec.last()?.sessionId).toBeNull()
+    for (const text of ['#ревью2 задание','позже #ревью задание','#ревью','/mode base #ревью задание']) {
+      const {id:messageId} = await db.chat.addMessage(U,conv.id,'u1',text,'10:01')
+      await turns.start({userId:U,conversationId:conv.id,messageId,segments:[{speakerId:1,text}]})
+      await turns.idle()
+      expect(rec.last()?.prompt?.includes(text.replace('/mode base ','')),text).toBe(true)
+      if (text.startsWith('/mode')) expect(rec.last()?.prompt).not.toContain('/mode base')
+      expect(rec.last()?.model).not.toContain('haiku')
+    }
+    await db.settings.saveSettings(U,{...await db.settings.getSettings(U),permissionMode:'plan'})
+    const plan = await db.chat.addMessage(U,conv.id,'u1','#ревью план','10:02')
+    await turns.start({userId:U,conversationId:conv.id,messageId:plan.id,segments:[{speakerId:1,text:'#ревью план'}]})
+    await turns.idle()
+    expect(rec.last()?.prompt).toContain('#ревью план')
+    expect(rec.last()?.model).not.toContain('haiku')
+    const saved = await db.chat.getConversation(U,conv.id)
+    expect(saved?.llmModel).toBe(conv.llmModel)
+    expect(saved?.disabledContext).toEqual(conv.disabledContext)
+  } finally { await db.close() }
+})
+
+it('composes explicit modes once, retaining outer restrictions and the selected model', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U,'Nested')
+    await db.settings.saveSettings(U,{...await db.settings.getSettings(U),contextPresets:[
+      {id:'outer',name:'Outer QA',version:1,model:'claude:haiku',disabled:['instruction-console']},
+      {id:'inner',name:'Inner',disabled:['instruction-explorer']}
+    ]})
+    const rec = recorder()
+    const turns = createTurnManager({db,claude:rec.client})
+    await turns.start({userId:U,conversationId:conv.id,segments:[
+      {speakerId:1,text:'/mode "Outer QA" /mode inner Проверь\nкорзину'},
+      {speakerId:1,text:'Второй фрагмент'}
+    ]})
+    await turns.idle()
+    const request = rec.last()
+    expect(request?.model).toContain('haiku')
+    expect(request?.sessionId).toBeNull()
+    expect(request?.prompt).toContain('Проверь\nкорзину')
+    expect(request?.prompt).toContain('Второй фрагмент')
+    expect(request?.prompt).not.toContain('/mode')
+    expect(request?.prompt).not.toContain('"kind": "console"')
+    expect(request?.prompt).not.toContain('"kind": "explorer"')
+    expect((await db.chat.getConversation(U,conv.id))?.disabledContext).toEqual(conv.disabledContext)
+  } finally { await db.close() }
+})
+
+it('rejects invalid nested paths before dispatch and releases the conversation',async()=>{
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U,'Nested')
+    await db.settings.saveSettings(U,{...await db.settings.getSettings(U),contextPresets:[
+      ...['a','b','c','d','e','f'].map(id=>({id,name:'Mode '+id,disabled:[]})),
+      {id:'plain',name:'Plain',assistantMode:'chat',disabled:[]}
+    ]})
+    const rec = recorder()
+    const turns = createTurnManager({db,claude:rec.client})
+    const errors:string[] = []
+    turns.subscribe(m=>{ if(m.t==='claude.error') errors.push(m.message) })
+    async function run(text:string) {
+      await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text}]})
+      await turns.idle()
+    }
+    for (const [path,reason] of [
+      ['plain /mode b task','расширять'],
+      ['a /mode "Mode a" task','Повторный'],
+      ['a /mode bad task','не найден'],
+      ['a /mode b','Формат'],
+      ['a /mode b /mode c /mode d /mode e /mode f task','пяти']
+    ] as const) {
+      await run('/mode '+path)
+      expect(errors.pop()).toContain(reason)
+      expect(rec.last()).toBeNull()
+    }
+    await run('/mode a /mode b /mode c /mode d /mode e task')
+    expect(rec.last()?.prompt).toContain('task')
+  } finally { await db.close() }
+})
+
+it('does not pass Make files through the text protocol after narrowing to chat',async()=>{
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U,'Make','make',null,'make')
+    await db.settings.saveSettings(U,{...await db.settings.getSettings(U),contextPresets:[
+      {id:'site',name:'Site',assistantMode:'make',disabled:[]},
+      {id:'plain',name:'Plain',assistantMode:'chat',disabled:[]}
+    ]})
+    const rec = recorder()
+    const makeToolFetch = vi.fn<typeof fetch>(async()=>Response.json({result:{content:[]}}))
+    const turns = createTurnManager({db,claude:rec.client,chatModelApi:true,chatTextOnly:true,
+      makeMcpBaseUrl:'http://stand/make',makeToolFetch})
+    await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text:'/mode site /mode plain Hello'}]})
+    await turns.idle()
+    expect(rec.last()?.prompt).toContain('Hello')
+    expect(rec.last()?.textOnly).toBe(true)
+    expect(makeToolFetch).not.toHaveBeenCalled()
+    expect((await db.chat.getConversation(U,conv.id))?.assistantMode).toBe('make')
+  } finally { await db.close() }
+})
+
+it.each([true,false])('gates Make reference images on executor support=%s',async supported=>{
+  const db=await freshDb()
+  const transport=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,init)=>{
+    const call=JSON.parse(String(init?.body)).params.name
+    const text=call==='make_list_files'?'index.html (4 байт)':'test'
+    return Response.json({result:{content:[{type:'text',text}]}})
+  })
+  try {
+    const conv=await db.chat.createConversation(U,'Make','make',null,'make')
+    const rec=recorder()
+    const sharp=(await import('sharp')).default
+    const bytes=await sharp({create:{width:980,height:120,channels:3,background:'red'}}).png().toBuffer()
+    const client={...rec.client,supportsInputImages:async()=>supported}
+    const turns=createTurnManager({db,claude:client,codex:client,agents:onlineAgents,
+      makeMcpBaseUrl:'http://stand/make?k=test',
+      resolveUpload:()=>({serverPath:'storage:s/private.png',runnerName:'private.png',dataBase64:bytes.toString('base64')})})
+    const text='/parallel --graph '+JSON.stringify({image:true,nodes:[
+      {id:'sample',task:'compare',files:['index.html'],expected:'pass'}
+    ]})
+    await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text}],attachments:['upload']})
+    await vi.waitFor(async()=>expect((await db.chat.listMessages(U,conv.id)).length).toBeGreaterThan(0))
+    await turns.idle()
+    if (!supported) {
+      expect(rec.last()).toBeNull()
+      expect(transport).not.toHaveBeenCalled()
+      expect((await db.chat.listMessages(U,conv.id)).at(-1)?.text).toContain('не подтвердил поддержку изображений')
+    } else {
+      const request=rec.last()
+      expect(request?.attachments).toHaveLength(1)
+      const image=request!.attachments![0]!
+      expect(image.serverPath).toBe('input-0.jpg')
+      expect(request?.prompt).not.toContain('private.png')
+      expect(await sharp(Buffer.from(image.dataBase64,'base64')).metadata()).toMatchObject({width:768,format:'jpeg'})
+    }
+  } finally { transport.mockRestore(); await db.close() }
+})

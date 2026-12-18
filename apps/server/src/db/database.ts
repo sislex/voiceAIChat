@@ -1,3 +1,4 @@
+import { ReviewRuns } from './reviewRuns.js'
 import { GithubRepo } from './repos/github.js'
 import { EnvironmentsRepo } from './repos/environments.js'
 // Точка входа слоя данных: открывает SQLite, применяет схему и миграции и раздаёт доменные
@@ -94,6 +95,9 @@ export class VoiceChatDb {
   readonly identity: AsyncPort<IdentityRepo>
   readonly settings: AsyncPort<SettingsRepo>
   readonly llm: AsyncPort<LlmRepo>
+  reviewRuns(userId:string,conversationId:string,projectId?:string|null) {
+    return new ReviewRuns(this.sql,userId,conversationId,projectId ?? '')
+  }
   readonly chat: AsyncPort<ChatRepo>
   readonly machines: AsyncPort<MachinesRepo>
   readonly projects: AsyncPort<ProjectsRepo>

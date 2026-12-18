@@ -1,3 +1,4 @@
+import { drawingMode } from './localCore.js'
 import { describe, expect, it, vi } from 'vitest'
 import { llmImageStudioGenerator } from './generator.js'
 import { imageBlock } from '@voicechat/shared'
@@ -105,5 +106,29 @@ describe('llmImageStudioGenerator', () => {
       '/studio/mask.png',
       '/studio/reference-1-образец.png'
     ])
+  })
+})
+
+describe('drawingMode',()=>{
+  const preset = { id:'draw',name:'QA Draw',assistantMode:'chat' as const,disabled:[],model:'codex:gpt-6-luna' }
+  const settings = { contextPresets:[preset], requiredContextItems:[] }
+  it('resolves a Chat model and strips only its command',()=>{
+    expect(drawingMode('/mode "QA Draw" sailboat',settings,[])).toEqual({model:'gpt-6-luna',prompt:'sailboat'})
+  })
+  it('rejects inaccessible and ambiguous choices without falling back',()=>{
+    expect(()=>drawingMode('/mode draw boat',settings,[],[{provider:'codex',model:'gpt-6.2-sol'}])).toThrow()
+    expect(()=>drawingMode('/mode "QA Draw" boat',{contextPresets:[preset,{...preset,id:'second'}]},[])).toThrow()
+    expect(()=>drawingMode('/mode draw /mode draw boat',settings,[])).toThrow()
+    expect(()=>drawingMode('/mode draw boat',{contextPresets:[{...preset,assistantMode:'workspace'}]},[])).toThrow()
+  })
+  it('renders a text-only SVG as PNG without a shell or filesystem',async()=>{
+    const generate=llmImageStudioGenerator({userId:'a', model:'gpt-6-luna',chatSize:{width:64,height:64},
+      client:fakeClient(request=>{
+        expect(request).toMatchObject({model:'gpt-6-luna',executionDisabled:true,textOnly:true,sessionId:null})
+        return '<svg width="64" height="64"><circle cx="32" cy="32" r="20" fill="orange"/></svg>'
+      })})
+    const data=await generate({prompt:'sun'})
+    expect(data.subarray(1,4).toString()).toBe('PNG')
+    expect(data.readUInt32BE(16)).toBe(64)
   })
 })

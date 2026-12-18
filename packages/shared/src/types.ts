@@ -1371,12 +1371,24 @@ export interface TurnMeta extends TurnUsage {
   ciRunSummary?: { runId: string }
 }
 
+export interface SourceVersions {
+  knowledge?: string
+  environment?: string
+  methods?: string
+  outputs?: string
+  review?: string
+}
+
 /**
  * Детали запроса одного хода: всё, что мы отправили модели, плюс окружение хода
  * (инструменты/навыки из system/init CLI). Внутренний системный промпт Claude Code
  * из CLI недоступен и здесь не фигурирует.
  */
 export interface TurnRequestInfo {
+  sourceVersions?: SourceVersions
+  contextStages?: Array<{ resultRevision?: string; title: string; attempt: number; model: string; chars: number; manifest: NonNullable<TurnRequestInfo['contextManifest']> }>
+  contextManifest?: Array<{ itemIds: string[]; title: string; revision: string }>
+  toolCatalog?: { chars: number; count: number; complete: boolean }
   /** Движок хода. */
   provider: LlmProvider
   /** Модель хода (алиас claude / id codex). */
@@ -1873,6 +1885,12 @@ export interface ConversationContextSnapshot {
      * части плюс новое сообщение.
      */
     turnTotal: {
+      windowTokens?: number
+      stageChecks?: Array<{ title: string; attempt: number; model: string; approxTokens: number; blocks: Array<{ title: string; before?: string; after?: string; from?: number; to?: number }> | null }>
+      blockCheck?: Array<{ title: string; before?: string; after?: string; from?: number; to?: number }> | null
+      lastInput?: { model: string; prompt: number; catalog?: number; partial?: boolean; resumed: boolean; call?: number; turn?: number }
+      toolCatalog?: { approxTokens: number; count: number; complete: boolean; at: string }
+      sessionTokens?: number
       chars: number
       approxTokens: number
       historyChars: number
@@ -1962,6 +1980,7 @@ export interface ContextLastTurn {
 
 /** Размер промпта одного состоявшегося хода — для истории роста контекста. */
 export interface ContextTurnSize {
+  sourceVersions?: SourceVersions
   at: string
   model: string
   chars: number
@@ -2006,6 +2025,13 @@ export interface ContextDiff {
  * в контракте для совместимости с уже сохранёнными настройками.
  */
 export interface ContextPreset {
+  autoTag?: string
+  version?: number
+  parentId?: string
+  mixins?: string[]
+  ownDisabled?: string[]
+  model?: string
+  revisions?: ModeRevision[]
   id: string
   name: string
   /** Коротко объясняет назначение конфигурации в селекторе и каталоге. */
@@ -2032,6 +2058,8 @@ export interface ContextChangeEvent {
 
 /** Блок системного промпта: чем он добавлен и какой у него текст. */
 export interface ContextPromptBlock {
+  /** Stable content revision of this exact ordered set of sources. */
+  revision?: string
   /**
    * id пунктов инспектора, за которыми стоит этот блок (`personalization`,
    * `instruction-…`). Их может быть несколько: стандартные «терминал» и
@@ -2117,6 +2145,85 @@ export const DEFAULT_SETTINGS: Settings = {
  * «нечто») иначе оседал бы в записи навсегда и ломал экран при каждом чтении.
  * Общая для клиента и сервера: границу проверяет тот, кто пишет.
  */
+
+export interface ModeRevision {
+  autoTag?: string
+  version: number
+  name: string
+  description?: string
+  assistantMode?: ConversationAssistantMode
+  disabled: string[]
+  parentId?: string
+  mixins?: string[]
+  ownDisabled?: string[]
+  model?: string
+}
+
+// Disabled sources are restrictions. Combining modes can only narrow access.
+export function resolveModeGraph(modes: ContextPreset[], required: string[] = []) {
+  const tags = new Set<string>()
+  for (const {autoTag} of modes) {
+    if (autoTag === undefined) continue
+    if (typeof autoTag !== 'string' || !/^#[\p{L}\p{N}_-]{1,32}$/u.test(autoTag))
+      throw Error('После # укажите от 1 до 32 букв, цифр, дефисов или подчёркиваний')
+    const key = autoTag.toLowerCase()
+    if (tags.has(key)) throw Error('Метка ' + autoTag + ' уже используется другим модом')
+    tags.add(key)
+  }
+  const byId = new Map(modes.map(m => [m.id, m]))
+  if (byId.size !== modes.length || modes.length > 20) throw new Error('Проверьте уникальность ID и лимит в 20 модов')
+  const active = new Set<string>()
+  const models = new Map<string,string>()
+  const resolved = new Map<string, Map<string, string>>()
+  function visit(id: string): Map<string, string> {
+    const cached = resolved.get(id)
+    if (cached) return cached
+    const m = byId.get(id)
+    if (!m) throw new Error('Отсутствует связанный мод ' + id)
+    if (active.has(id)) throw new Error('Циклическая зависимость у мода «' + m.name + '»')
+    active.add(id)
+    const sources = new Map<string, string>()
+    const candidates = new Set<string>()
+    for (const ref of [m.parentId, ...(m.mixins ?? [])]) {
+      if (!ref) continue
+      for (const [key, owner] of visit(ref)) sources.set(key, owner)
+      const candidate = models.get(ref)
+      if (candidate) candidates.add(candidate)
+    }
+    if (m.model==='inherit') {
+      if (candidates.size!==1) throw Error(candidates.size
+        ? 'У связанных модов разные модели. Выберите модель для «'+m.name+'».'
+        : 'Для «'+m.name+'» нет модели для наследования.')
+      models.set(id,[...candidates][0]!)
+    } else if (m.model) models.set(id,m.model)
+    for (const key of m.ownDisabled ?? m.disabled) if (!sources.has(key)) sources.set(key, id)
+    for (const key of required) sources.delete(key)
+    active.delete(id)
+    resolved.set(id, sources)
+    return sources
+  }
+  for (const m of modes) visit(m.id)
+  return Object.assign(resolved,{models})
+}
+
+function modeMetadata(item: ContextPreset): Partial<ContextPreset> {
+  const clean = (x: unknown) => typeof x === 'string' ? x.trim().slice(0,160) : ''
+  const ids = (x: unknown) => Array.isArray(x) ? [...new Set(x.map(clean).filter(Boolean))] : []
+  const fields = (v: Partial<ModeRevision>) => ({
+    version: Number.isSafeInteger(v.version) && Number(v.version)>0 ? Number(v.version) : 1,
+    parentId: clean(v.parentId), mixins: ids(v.mixins).slice(0,20),
+    ...(v.autoTag !== undefined ? {autoTag:v.autoTag} : {}),
+    model: clean(v.model), ownDisabled: Array.isArray(v.ownDisabled) ? v.ownDisabled.filter(key => typeof key === 'string') : Array.isArray(v.disabled) ? v.disabled.filter(key => typeof key === 'string') : []
+  })
+  if (!item.version) return {}
+  return { ...fields(item), revisions: Array.isArray(item.revisions) ? item.revisions.slice(-10)
+    .filter(v => v && typeof v === 'object').map(v => ({
+      ...fields(v), name: clean(v.name).slice(0,60), description: String(v.description ?? '').slice(0,240),
+      assistantMode: v.assistantMode === 'chat' || v.assistantMode === 'make' || v.assistantMode === 'console' ? v.assistantMode : 'workspace',
+      disabled: Array.isArray(v.disabled) ? v.disabled.filter(key => typeof key === "string") : []
+    })) : [] }
+}
+
 export function sanitizeSettingsPatch(raw: unknown): Partial<Settings> {
   if (typeof raw !== 'object' || raw === null) return {}
   const input = raw as Record<string, unknown>
@@ -2164,9 +2271,10 @@ export function sanitizeSettingsPatch(raw: unknown): Partial<Settings> {
     patch.requiredContextItems = [...new Set(input.requiredContextItems.filter((entry): entry is string => typeof entry === 'string'))].slice(0, 200)
   }
   if (Array.isArray(input.contextPresets)) {
-    patch.contextPresets = (input.contextPresets as unknown[])
+    const presets: ContextPreset[] = (input.contextPresets as unknown[])
       .filter((item): item is ContextPreset => typeof item === 'object' && item !== null && typeof (item as ContextPreset).id === 'string')
       .map((item) => ({
+        ...modeMetadata(item),
         id: item.id,
         name: String(item.name ?? '').trim().slice(0, 60) || 'Без названия',
         description: String(item.description ?? '').trim().slice(0, 240),
@@ -2176,6 +2284,14 @@ export function sanitizeSettingsPatch(raw: unknown): Partial<Settings> {
         disabled: Array.isArray(item.disabled) ? item.disabled.filter((entry): entry is string => typeof entry === 'string') : []
       }))
       .slice(0, 20)
+    try {
+      const graph = resolveModeGraph(presets)
+      patch.contextPresets = presets.map(m => m.version
+        ? { ...m, disabled: Array.from(graph.get(m.id)!.keys()) }
+        : m)
+    } catch {
+      // Ignore malformed catalogs in legacy settings patches without replacing saved modes.
+    }
   }
   if (typeof input.personalization === 'object' && input.personalization !== null) patch.personalization = input.personalization
   return patch as Partial<Settings>

@@ -112,6 +112,13 @@ describe('server: HTTP', () => {
     expect(oversized.statusCode).toBe(414)
   })
 
+  it('returns an empty, uncached legacy session probe before login', async () => {
+    const res = await app.inject({ method: 'GET', url: '/auth/session' })
+    expect(res.statusCode).toBe(204)
+    expect(res.body).toBe('')
+    expect(res.headers['cache-control']).toBe('no-store')
+  })
+
   it('GET /api/health → ok', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' })
     expect(res.statusCode).toBe(200)

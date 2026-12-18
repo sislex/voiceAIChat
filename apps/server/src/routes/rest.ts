@@ -3,16 +3,16 @@ import { CONVERSATION_GONE } from '../accountAccess.js'
 import { effectiveCapabilities } from '../deploymentApplications.js'
 import { storageError } from '../fileStorage/routes.js'
 import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileStorage/chatSpace.js'
-import { coldStartPrompt } from '../prompt/coldStart.js'
-import { INVALID_HISTORY_CURSOR, normalizeClaudeModel } from '@voicechat/shared'
+import { conversationHistory } from '../prompt/coldStart.js'
+import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
 import { clientMessages, loadsServiceData } from '../serviceData.js'
 // REST-роуты поверх VoiceChatDb (Ф3): разговоры, сообщения, настройки.
 
 import { join } from 'node:path'
-import { ageFromBirth, agentsChainDirs, approxTokens, buildContextBlocks, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
+import { ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, compileContext, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import type { VoiceChatDb } from '../db/database.js'
@@ -106,6 +106,7 @@ const kbDisplay: Record<KbContextMode, { displayName: string; explanation: strin
  * Make-контекста) сделал бы это окончательно нечитаемым.
  */
 interface ContextSnapshotOptions {
+  chatTextOnly?: boolean
   chatModels?: ChatModelPolicy
   isOnline?: (id: string) => boolean
   kbStatus?: KbStatus | null
@@ -246,11 +247,14 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const kbMode: KbContextMode = workspaceMode && !disabled.has('knowledge-mode') ? (conversation.kbContextMode ?? 'auto') : 'off'
   const projectMachine = project?.machines.find((entry) => entry.agentId === resolution?.agentId)
   const workdir = makeChat ? conversation.workdir : conversation.workdir ?? projectMachine?.path ?? settings.workdir
-  const messages = await db.chat.listMessages(userId, conversationId)
+  const history = await conversationHistory(db.chat,userId,conversationId,conversation)
   // Тот же разбор resume-id, что и у хода модели (`turns.ts`), и тот же билдер
   // истории: иначе размер в панели не совпадёт с отправленным.
-  const resumeId = resumeSessionIdFor(conversation.claudeSessionId ?? null, provider)
-  const historyText = coldStartPrompt(messages)
+  const resumeId = provider==='claude' && (options.chatTextOnly || !workspaceMode)
+    ? null : resumeSessionIdFor(conversation.claudeSessionId ?? null, provider)
+  const historyText = history.text
+  const measured=conversation.contextUsage
+  const sessionTokens=resumeId && measured?.provider===provider && measured.model===model ? measured.usedTokens : undefined
   // Контекст задачи — тот же блок, что уходит в ход: раньше предпросмотр про
   // него не знал, и в чате задачи инспектор обещал заметно меньше, чем уходило.
   const linkedTask = conversation.taskId && conversation.projectId ? await db.tasks.getCiTask(userId, conversation.projectId, conversation.taskId) : null
@@ -519,16 +523,16 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       contextItem({ id: 'conversation-history', type: 'История', source: 'Текущий разговор', scope: 'Следующий ход', priority: '10 · история',
         title: 'История разговора',
         description: resumeId
-          ? `${messages.length} сообщений уже в сессии движка`
-          : `${messages.length} сообщений, ≈${approxTokens(historyText.length)} токенов`,
+          ? `${history.count} сообщений уже в сессии движка`
+          : `${history.count} сообщений, ≈${approxTokens(historyText.length)} токенов`,
         explanation: resumeId
           ? 'Ход продолжает сессию движка (resume): история в промпт не пересобирается, уходит только новое сообщение — но все блоки настроек ниже отправляются заново каждым ходом. Сессия сбрасывается при смене движка и правке или удалении сообщений.'
-          : messages.length > 0
+          : history.count > 0
             ? 'Сессии движка нет — в промпт включается свежая часть истории в пределах лимита символов.'
             : 'Истории пока нет: в ход уйдёт только ваше сообщение.',
-        configured: messages.length > 0, available: true, includedInNextTurn: messages.length > 0,
+        configured: history.count > 0, available: true, includedInNextTurn: history.count > 0,
         size: resumeId ? null : { chars: historyText.length, approxTokens: approxTokens(historyText.length) },
-        details: { messageCount: messages.length, ...(!resumeId ? { prompt: historyText } : {}), 'Сессия движка': resumeId ? 'есть (resume)' : 'нет', 'Символов при пересборке': historyText.length } }),
+        details: { messageCount: history.count, ...(!resumeId ? { prompt: historyText } : {}), 'Сессия движка': resumeId ? 'есть (resume)' : 'нет', 'Символов при пересборке': historyText.length } }),
       contextItem({ id: 'current-message', type: 'Текущее сообщение', source: 'Поле ввода', scope: 'Следующий ход', priority: '11 · текущая задача', title: 'Текущее сообщение', description: 'Сообщение ещё не отправлено серверу.', explanation: 'Preview не считает будущий текст включённым.', configured: false, available: false, includedInNextTurn: false })
     ] }
   ]
@@ -540,6 +544,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     .map((info) => {
       return {
         at: info.time,
+        ...(info.sourceVersions ? {sourceVersions:info.sourceVersions} : {}),
         model: info.model,
         chars: info.promptChars,
         approxTokens: approxTokens(info.promptChars),
@@ -618,6 +623,10 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // Факт последнего хода: `meta.request` сохранённого ответа. Ничего не
   // досчитываем — это ответ на вопрос «что было отправлено», а не прогноз.
   const request = lastRequest?.request
+  const stages = Array.isArray(request?.contextStages) ? request.contextStages.filter(stage =>
+    stage && typeof stage.title === 'string' && typeof stage.model === 'string' &&
+    Number.isSafeInteger(stage.attempt) && stage.attempt > 0 && Number.isSafeInteger(stage.chars) && stage.chars >= 0
+  ) : []
   const lastTurn: ContextLastTurn | null = request
     ? {
         at: lastRequest!.time,
@@ -639,8 +648,8 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // Предпросмотр «что именно уйдёт»: тот же билдер, что у хода модели, поэтому
   // выключенный пункт исчезает и здесь. История и автоконтекст БЗ в него не
   // входят — им нужен текст ещё не отправленного сообщения.
-  const previewBlocks = buildContextBlocks({
-    personalization: !workspaceMode || disabled.has('personalization') ? { ...p, preferredName: '', responseLanguage: '', responseStyle: 'normal', tone: 'neutral', birthYear: null, birthMonth: null, birthDay: null } : p,
+  const {blocks:previewBlocks, text:previewText} = compileContext({
+    personalization: !workspaceMode || disabled.has('personalization') ? null : p,
     // Фильтр по виду чата общий с ходом: в «Консоли с ассистентом» не уходит
     // подсказка про терминал, в Make — про терминал и заведение задачи, у
     // канбан-ассистента с «Автопилотом» — task-launch.
@@ -652,7 +661,6 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     makeContext: !workspaceMode || disabled.has('make-context') ? null : makeContext,
     now
   })
-  const previewText = previewBlocks.map((block) => block.text).join('\n\n')
   // Всё выключено: модель получит только историю и сообщение. Это законный
   // режим (отладка «а что она сама умеет»), но случайно в него попадают чаще.
   if (!previewBlocks.length && [...disabled].some((id) => isContextToggleable(id))) {
@@ -776,6 +784,23 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       // Итог хода: постоянная часть плюс история. При живой сессии движка
       // история заново не уходит — тогда итог равен постоянной части.
       turnTotal: {
+        ...(stages.length ? { stageChecks: stages.map(stage => ({
+          title: stage.title, attempt: stage.attempt, model: stage.model, approxTokens: approxTokens(stage.chars),
+          blocks: compareContextBlocks(stage.manifest, previewBlocks)
+        })) } : request ? { blockCheck: compareContextBlocks(request.contextManifest, previewBlocks) } : {}),
+        ...(request && lastRequest && (lastRequest.callInput != null || lastRequest.turnInput != null) ? {
+          lastInput: {
+            model: request.model, prompt: approxTokens(request.promptChars), resumed: request.resumed,
+            ...(request.toolCatalog ? { catalog: approxTokens(request.toolCatalog.chars), partial: !request.toolCatalog.complete } : {}),
+            call: lastRequest.callInput, turn: lastRequest.turnInput
+          }
+        } : {}),
+        ...(request?.toolCatalog && request.provider === provider && request.model === model ? {
+          toolCatalog: { count: request.toolCatalog.count, complete: request.toolCatalog.complete,
+            approxTokens: approxTokens(request.toolCatalog.chars), at: lastRequest!.time }
+        } : {}),
+        windowTokens: modelWindowTokens(model ?? ''),
+        sessionTokens,
         chars: previewText.length + (resumeId ? 0 : historyText.length),
         approxTokens: approxTokens(previewText.length + (resumeId ? 0 : historyText.length)),
         historyChars: resumeId ? 0 : historyText.length,
@@ -1279,6 +1304,7 @@ export async function registerRest(
       ? await opts.makeContext(req.params.id).catch(() => '')
       : null
     const snapshot = await (owner ? contextSnapshot(db, owner, req.params.id, {
+      chatTextOnly: opts.chatTextOnly,
       chatModels: opts.chatModels,
       isOnline: opts.isAgentOnline,
       kbStatus: await kbStatusSafe(),
@@ -1307,7 +1333,7 @@ export async function registerRest(
       // item by item, or repeats its last request, gets the snapshot instead of an error toast.
       const settings = await db.settings.getSettings(owner)
       if (req.body?.enabled === false && !(settings.requiredContextItems ?? []).includes(req.params.itemId)) {
-        const snapshot = await contextSnapshot(db, owner, req.params.id, { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
+        const snapshot = await contextSnapshot(db, owner, req.params.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
         return snapshot ?? reply.code(404).send({ error: 'not found' })
       }
       return reply.code(400).send({ error: 'Источники базового мода Required меняются в редакторе мода' })
@@ -1318,7 +1344,7 @@ export async function registerRest(
     }
     const updated = await db.chat.setConversationContextEnabled(owner, req.params.id, req.params.itemId, req.body?.enabled !== false, uid(req))
     if (!updated) return reply.code(404).send({ error: 'not found' })
-    const snapshot = await contextSnapshot(db, owner, req.params.id, { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
+    const snapshot = await contextSnapshot(db, owner, req.params.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
     return snapshot ?? reply.code(404).send({ error: 'not found' })
   })
 
@@ -1328,21 +1354,48 @@ export async function registerRest(
    * interleave with the first. `requiredOnly` builds the Required list on the server (the marker
    * plus every configurable item outside the base mode), `disabled` is a preset's own list.
    */
-  app.post<{ Params: { id: string }; Body: { assistantMode?: string; requiredOnly?: boolean; disabled?: string[] } }>('/api/conversations/:id/context-configuration', async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { presetId?: string; presetVersion?: number; assistantMode?: string; requiredOnly?: boolean; disabled?: string[] } }>('/api/conversations/:id/context-configuration', async (req, reply) => {
     const owner = await contextOwnerFor(req, req.params.id)
     if (!owner) return reply.code(404).send({ error: 'not found' })
     const conversation = await db.chat.getConversation(owner, req.params.id)
     if (!conversation) return reply.code(404).send({ error: 'not found' })
     const requiredOnly = req.body?.requiredOnly === true
-    const mode = requiredOnly ? 'chat' : req.body?.assistantMode
+    const settings = await db.settings.getSettings(owner)
+    const required = new Set(settings.requiredContextItems ?? [])
+    const preset = settings.contextPresets.find(item=>item.id===req.body?.presetId)
+    let selected: {provider:'claude'|'codex'; model:string} | undefined
+    let resolved: string[] | undefined
+    let effectiveModel:string|undefined
+    if (req.body?.presetId !== undefined) {
+      if (!preset || requiredOnly || (preset.version ?? 1) !== req.body.presetVersion)
+        return reply.code(409).send({error:'Мод изменён. Откройте актуальную версию.'})
+      try {
+        const graph=resolveModeGraph(settings.contextPresets,[...required])
+        resolved = [...graph.get(preset.id)!.keys()]
+        effectiveModel=graph.models.get(preset.id)
+      } catch {
+        return reply.code(422).send({error:'Проверьте зависимости мода'})
+      }
+      if (effectiveModel) {
+        const [provider,...parts] = effectiveModel.split(':')
+        const model = parts.join(':')
+        const access = deploymentModelAccess(await db.identity.getUserLlmAccess(owner),opts.chatModels)
+        if ((provider !== 'claude' && provider !== 'codex') || !model || !isProviderAllowed(access,provider) ||
+            !(provider === 'claude' ? CLAUDE_MODELS : CODEX_MODELS).some(m=>m.id===model) ||
+            deploymentModel(access,provider,model,opts.chatModels)!==model)
+          return reply.code(422).send({error:'Модель мода недоступна для этого аккаунта'})
+        selected = {provider,model}
+      }
+    }
+    const mode = requiredOnly ? 'chat' : preset ? preset.assistantMode ?? 'workspace' : req.body?.assistantMode
     if (mode !== 'chat' && mode !== 'workspace' && mode !== 'make' && mode !== 'console' && mode !== 'operator') return reply.code(400).send({ error: 'Неизвестный режим ассистента' })
     if (mode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin') return reply.code(403).send({ error: 'Operator mode is available to admins' })
     if (mode === 'make' && conversation.assistantKind !== 'make') return reply.code(400).send({ error: 'Make mode belongs to a Make conversation' })
     if (mode === 'console' && conversation.assistantKind !== 'console-reader') return reply.code(400).send({ error: 'Console mode belongs to a Console Assistant conversation' })
-    const requested = Array.isArray(req.body?.disabled) ? req.body.disabled.filter((item): item is string => typeof item === 'string') : []
+    const requested = resolved ?? (Array.isArray(req.body?.disabled) ? req.body.disabled.filter((item): item is string => typeof item === 'string') : [])
     if (requested.some((item) => !isContextToggleable(item))) return reply.code(400).send({ error: 'Этот пункт нельзя выключить' })
-    const snapshotOptions = { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) }
-    const required = new Set((await db.settings.getSettings(owner)).requiredContextItems ?? [])
+    const snapshotOptions = { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) }
+    if (selected) await db.chat.setConversationExecTarget(owner,req.params.id,conversation.execTarget,undefined,undefined,selected.provider,selected.model)
     await db.chat.setConversationAssistantMode(owner, req.params.id, mode)
     let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && !required.has(item))
     if (requiredOnly) {
@@ -1369,8 +1422,8 @@ export async function registerRest(
    */
   app.get<{ Params: { id: string; otherId: string } }>('/api/conversations/:id/context-diff/:otherId', async (req, reply) => {
     const userId = uid(req)
-    const here = await contextSnapshot(db, userId, req.params.id, { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
-    const there = await contextSnapshot(db, userId, req.params.otherId, { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
+    const here = await contextSnapshot(db, userId, req.params.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
+    const there = await contextSnapshot(db, userId, req.params.otherId, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
     const otherConversation = await db.chat.getConversation(userId, req.params.otherId)
     if (!here || !there || !otherConversation) return reply.code(404).send({ error: 'not found' })
     const itemsOf = (snapshot: ConversationContextSnapshot): Map<string, ContextSnapshotItem> =>
@@ -1423,7 +1476,7 @@ export async function registerRest(
       if (enabledNow === shouldBeEnabled) continue // уже как надо
       await db.chat.setConversationContextEnabled(userId, target.id, itemId, shouldBeEnabled, userId)
     }
-    const snapshot = await contextSnapshot(db, userId, target.id, { chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
+    const snapshot = await contextSnapshot(db, userId, target.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
     return snapshot ?? reply.code(404).send({ error: 'not found' })
   })
 
