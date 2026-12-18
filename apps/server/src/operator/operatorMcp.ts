@@ -117,7 +117,10 @@ export interface OperatorDeps {
   machines?: {
     exec(agentId: string, command: string, timeoutMs: number, meta: { source: 'system'; userId: string; conversationId: string | null }): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>
     canUse(userId: string, agentId: string, projectId: string): Promise<boolean>
+    isOnline?(agentId: string): boolean
   }
+  /** Stands of one Make conversation as Make answers them: `GET /api/make/:id/stands` and the bound stand state. */
+  makeStands?: (userId: string, conversationId: string) => Promise<{ list: unknown; bound: unknown }>
   /** Machine agent on the production host (`VC_OPERATOR_PROD_AGENT_ID`); runs `scripts/operator/prod-ops.sh`. */
   prodAgentId?: string
   fetch?: typeof fetch
@@ -212,6 +215,22 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
   }
 }
 
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'"
+
+/**
+ * Lists Git working copies of stand folders on a machine: the folder itself, `src/*` and direct
+ * children (a stand root holds one clone per component), plus `<folder>-*` siblings for the bound
+ * stand, whose component checkouts share a prefix. Read-only: no fetch, local refs only.
+ */
+export function standGitScript(folders: string[], siblings: boolean): string {
+  return `for f in ${folders.map(shellQuote).join(' ')}; do for d in "$f" "$f"/src/* "$f"/*${siblings ? ' "$f"-*' : ''}; do ` +
+    `[ -e "$d/.git" ] || continue; b=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse --short HEAD); ` +
+    `n=$(git -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' '); ` +
+    `c=$(git -C "$d" rev-list --left-right --count HEAD...origin/dev 2>/dev/null | tr '\\t' ' '); ` +
+    `printf '%s\\t%s\\t%s\\t%s\\n' "$d" "$b" "$n" "$c"; done; done | sort -u | head -80`
+}
+
 const SKIP_COMMIT = /^(Merge pull request|Merge branch|docs\(kb\)|docs: обновить индекс БЗ|Pin release train)/
 
 export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null }) {
@@ -277,6 +296,60 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       }
     }))
     return reply(results)
+  }))
+
+  server.registerTool('make_stands', {
+    description: 'Оператор: все стенды беседы Make — номер, название, адрес, папка, машина (в сети или нет), роли и компоненты привязанного стенда. По каждой рабочей копии в папке стенда — ветка, число незакоммиченных файлов (dirty) и расхождение с origin/dev по локальным ссылкам (ahead/behind, без fetch). conversationId — id беседы Make или ссылка на неё; без него — список бесед Make пользователя. git:false — без обращения к машинам.',
+    inputSchema: { conversationId: z.string().max(500).optional(), git: z.boolean().optional() }
+  }, guarded('make_stands', () => 'make stands', async (args) => {
+    if (typeof args.conversationId !== 'string' || !args.conversationId.trim()) {
+      const conversations = await deps.db.chat.listConversations(actor.userId, { scope: 'make' })
+      return reply({ conversations: conversations.slice(0, 50).map(item => ({ id: item.id, title: item.title, updatedAt: item.updatedAt })) })
+    }
+    const raw = args.conversationId.trim()
+    const conversationId = /\/make\/([\w-]{1,64})/.exec(raw)?.[1] ?? UUID.exec(raw)?.[0] ?? (/^[\w-]{1,64}$/.test(raw) ? raw : undefined)
+    if (!conversationId) return reply({ error: 'invalid_conversation', hint: 'Передай id беседы Make или ссылку вида …/#/make/<id>.' }, true)
+    const conversation = await deps.db.chat.getConversation(actor.userId, conversationId)
+    if (!conversation || conversation.assistantKind !== 'make') return reply({ error: 'conversation_not_found' }, true)
+    if (!deps.makeStands) return reply({ error: 'make_unavailable' }, true)
+    const { list, bound } = await deps.makeStands(actor.userId, conversationId)
+    const view = (list ?? {}) as { stands?: Array<Record<string, unknown>>; roles?: { develop?: string[]; observe?: string[]; test?: string | null } }
+    const components = (Array.isArray((bound as { components?: unknown } | null)?.components) ? (bound as { components: Array<Record<string, unknown>> }).components : [])
+      .map(item => ({ component: item.component, branch: item.branch, folder: item.workingCopyPath, phase: item.phase }))
+    const stands = await Promise.all((view.stands ?? []).map(async stand => {
+      const id = String(stand.id)
+      const machineId = typeof stand.machineId === 'string' ? stand.machineId : null
+      const folder = typeof stand.folder === 'string' ? stand.folder : null
+      const roles = [view.roles?.develop?.includes(id) && 'develop', view.roles?.observe?.includes(id) && 'observe', view.roles?.test === id && 'test'].filter(Boolean)
+      const base = {
+        id, number: stand.number ?? null, name: stand.name, url: stand.url ?? null, folder, machineId, builtIn: stand.builtIn === true, roles,
+        ...(machineId && deps.machines?.isOnline ? { machineOnline: deps.machines.isOnline(machineId) } : {}),
+        ...(stand.builtIn === true && components.length ? { components } : {})
+      }
+      if (args.git === false) return base
+      if (!folder || !machineId) return { ...base, git: 'no_folder' }
+      const folders = [...new Set([folder, ...(stand.builtIn === true ? components.map(item => item.folder).filter((item): item is string => typeof item === 'string') : [])])]
+      if (folders.some(item => !item.startsWith('/'))) return { ...base, git: 'unsupported_path' }
+      if (!deps.machines) return { ...base, git: 'machines_unavailable' }
+      const allowed = await deps.machines.canUse(actor.userId, machineId, conversation.projectId ?? actor.projectId)
+        || await deps.machines.canUse(actor.userId, machineId, actor.projectId)
+      if (!allowed) return { ...base, git: 'machine_forbidden' }
+      if (deps.machines.isOnline && !deps.machines.isOnline(machineId)) return { ...base, git: 'machine_offline' }
+      try {
+        const result = await deps.machines.exec(machineId, standGitScript(folders, stand.builtIn === true), 45_000,
+          { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+        if (result.timedOut) return { ...base, git: 'timeout' }
+        const repositories = result.output.split('\n').map(line => line.replace(/\r$/, '').split('\t')).filter(parts => parts.length === 4 && parts[0]!.startsWith('/')).map(parts => {
+          const [ahead, behind] = parts[3]!.trim().split(/\s+/).map(Number)
+          return { path: parts[0], branch: parts[1], dirty: Number(parts[2]) || 0,
+            ...(Number.isFinite(ahead) && Number.isFinite(behind) ? { aheadOfDev: ahead, behindDev: behind } : { dev: 'unknown' }) }
+        })
+        return { ...base, repositories }
+      } catch (error) {
+        return { ...base, git: 'machine_unavailable', detail: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }
+      }
+    }))
+    return reply({ conversationId, title: conversation.title, stands })
   }))
 
   server.registerTool('prod_smoke', {
@@ -521,6 +594,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
+  'Стенды беседы Make: make_stands по id или ссылке беседы показывает все её стенды, их папки и состояние рабочих копий. Вопрос о незакоммиченных изменениях или готовности к слиянию проверяй по всем стендам, а не только по рабочим копиям проекта; для точного сравнения с dev сделай fetch в нужной копии. В ответе назови, какие стенды и машины проверены, а какие нет.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'В начале работы прочитай operator_notes: там решения и постоянные разрешения владельца. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
