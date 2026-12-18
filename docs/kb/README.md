@@ -11,11 +11,11 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 11c761386 chore(ui): pin Core UI 1.5.107 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
@@ -41,15 +41,15 @@
 | [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode … |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode |
+| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-18 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode |
+| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
 
