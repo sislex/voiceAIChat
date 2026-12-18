@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-18
+checked: 90620401b
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -248,11 +248,13 @@ beside cleanup. Cleanup warnings in the job log do not change the job result.
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
 
-For `package_release`, retrying without `confirmationCode` recovers the pending challenge in
-Core process memory for the same user, conversation and exact arguments (including summary and
-agentId). It preserves the original message and ten-minute deadline. Recovery never starts a job.
-Only after explicit approval of that release should the operator submit the returned code once.
-A new user message alone does not trigger a release. Keep codes out of notes, logs and files.
+For `package_release` and `image_build_push`, retrying without `confirmationCode` recovers the
+pending challenge in Core process memory for the same user, conversation, project, tool and
+exact arguments (including agentId, image and commit for Storage). Recovery preserves the
+original message and ten-minute deadline, creates no duplicate journal entry and starts no job.
+Only submit the recovered code once after explicit approval of that action. Storage also checks
+the latest user reply on the server. Ask for a standalone “да”. A refusal, question or conditional
+answer keeps the request waiting. Keep codes out of notes, logs and files.
 
 Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
 (`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)

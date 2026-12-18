@@ -286,6 +286,64 @@ describe('operator mode tools', () => {
     expect(exec).not.toHaveBeenCalled()
   })
 
+  it('recovers the Storage request across turns and launches once only after explicit approval', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"kind":"image"}' }))
+    await makeApp({ machines: { exec, canUse: async () => true } })
+    const args = { image: 'storage', commit: 'a'.repeat(40), agentId: 'm2' }
+    const request = async () => (await call('image_build_push', args)).json
+    await db.chat.addMessage(U, conversationId, 'u1', 'Собери Storage', '10:00')
+    const other = { ...args, commit: 'c'.repeat(40) }
+    const otherCode = (await call('image_build_push', other)).json.confirmationCode
+    const first = (await request()).confirmationCode
+    expect(typeof first).toBe('string')
+    const submit = (changes = {}) => call('image_build_push', { ...args, confirmationCode: first, ...changes })
+    expect((await request()).awaiting_user).toBe(true)
+    expect((await submit()).json.awaiting_user).toBe(true)
+    for (const answer of ['нет', 'какой коммит?', 'да, но не публикуй']) {
+      await db.chat.addMessage(U, conversationId, 'u1', answer, '10:01')
+      expect((await request()).awaiting_user).toBe(true)
+      expect((await submit()).json.awaiting_user).toBe(true)
+    }
+    await db.chat.addMessage(U, conversationId, 'u1', 'Да, собери и опубликуй Storage!', '10:02')
+    kbToolBroker.unregister(TURN)
+    kbToolBroker.register(TURN, { userId: U, conversationId, projectId, turnId: 't2' })
+    expect((await submit({ agentId: 'm1' })).json.confirmation_required).toBe(true)
+    expect((await submit({ commit: 'b'.repeat(40) })).json.confirmation_required).toBe(true)
+    const recovered = await request()
+    expect(recovered.confirmationCode === first).toBe(true)
+    expect(recovered.awaiting_user).toBe(false)
+    expect(exec).not.toHaveBeenCalled()
+    expect((await submit()).json.kind).toBe('image')
+    expect((await call('image_build_push', { ...other, confirmationCode: otherCode })).json.awaiting_user).toBe(true)
+    expect((await submit()).json.confirmation_required).toBe(true)
+    expect(exec).toHaveBeenCalledTimes(1)
+    const journal = await db.settings.listOperatorJournal(projectId, 20)
+    expect(journal.filter(entry => entry.outcome === 'confirmation_required' && entry.args.commit === args.commit)).toHaveLength(1)
+    expect(JSON.stringify(journal).includes(String(first))).toBe(false)
+  })
+
+  it('scopes Storage recovery and redemption and preserves the original deadline', () => {
+    let now = 0
+    const confirmations = new OperatorConfirmations(() => now)
+    const actor = { userId: U, conversationId, projectId }
+    const args = { image: 'storage', commit: 'a'.repeat(40), agentId: 'm2' }
+    const tool = 'image_build_push'
+    const code = confirmations.issue(actor, tool, args, 'before')
+    for (const key of ['userId', 'conversationId', 'projectId']) {
+      const other = { ...actor, [key]: 'other' }
+      expect(Boolean(confirmations.resume(other, tool, args, 'after'))).toBe(false)
+      expect(confirmations.redeem(code, other, tool, args, 'after')).toBe(false)
+    }
+    for (const changed of [{ ...args, commit: 'b'.repeat(40) }, { ...args, agentId: 'm1' }, { ...args, image: 'other' }]) {
+      expect(Boolean(confirmations.resume(actor, tool, changed, 'after'))).toBe(false)
+    }
+    now = 9 * 60_000
+    expect(confirmations.resume(actor, tool, args, 'after')?.expiresInMinutes).toBe(1)
+    now = 10 * 60_000
+    expect(Boolean(confirmations.resume(actor, tool, args, 'after'))).toBe(false)
+    expect(confirmations.redeem(code, actor, tool, args, 'after')).toBe(false)
+  })
+
   it('releases Core UI and builds images on the build machine after confirmation', async () => {
     const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false, output: `{"id": "20261216-010000-1", "kind": "${command.split(' ')[1]}"}` }))
     await makeApp({ machines: { exec, canUse: async () => true } })

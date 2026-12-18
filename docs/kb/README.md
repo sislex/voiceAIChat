@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-17 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 27b74644 chore(ui): pin Core UI 1.5.103 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 8 коммит(ов) в areas после проверенного SHA: c060704d8 chore(ui): pin Core UI 1.5.106 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 27b74644 chore(ui): pin Core UI 1.5.103 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 8 коммит(ов) в areas после проверенного SHA: c060704d8 chore(ui): pin Core UI 1.5.106 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-17 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ✓ |
@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-17 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-17 | ✓ |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-17 | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-18 | ✓ |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-17 | ✓ |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-17 | ✓ |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-17 | ✓ |
@@ -38,16 +38,16 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-17 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-17 | ✓ |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded1 fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-17 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 73dcbc47 chore: pin agent 0.32.2 and accept camera_no_frames |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: df9e3c4ec Declare optional content key for Storage entries … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93bc0ded1 fix(storage): retry chat storage bootstrap while agent cleanup holds the machine … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: df9e3c4ec Declare optional content key for Storage entries … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 27b74644 chore(ui): pin Core UI 1.5.103 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 8 коммит(ов) в areas после проверенного SHA: c060704d8 chore(ui): pin Core UI 1.5.106 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-17 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1881. Последние:
+Всего записей: 1882. Последние:
 
 - [2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md](log/2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md) — release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7
+- [2026-12-18-192-168-1-5-operator-storage-confirmation.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation.md) — operator-storage-confirmation
 - [2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md](log/2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md) — windows-agent-quarantine-diagnostics
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
@@ -76,7 +77,6 @@
 - [2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md](log/2026-12-17-alexeys-macbook-air-2-kanban-machines-proxy.md) — kanban-machines-proxy
 - [2026-12-17-alexeys-macbook-air-2-agent-installer-isolation.md](log/2026-12-17-alexeys-macbook-air-2-agent-installer-isolation.md) — agent-installer-isolation
 - [2026-12-17-alexeys-macbook-air-2-agent-installer-check.md](log/2026-12-17-alexeys-macbook-air-2-agent-installer-check.md) — agent-installer-check
-- [2026-12-17-192-168-1-5-verify-sislexa-home-paths.md](log/2026-12-17-192-168-1-5-verify-sislexa-home-paths.md) — verify-sislexa-home-paths
 
 ## Исторические планы
 
