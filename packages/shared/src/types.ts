@@ -2171,7 +2171,7 @@ export function resolveModeGraph(modes: ContextPreset[], required: string[] = []
     tags.add(key)
   }
   const byId = new Map(modes.map(m => [m.id, m]))
-  if (byId.size !== modes.length || modes.length > 20) throw new Error('Проверьте уникальность ID и лимит в 20 модов')
+  if (byId.size !== modes.length || modes.filter(m => !/^builtin:(workspace|chat|make|console|make-ui-test|operator)$/.test(m.id)).length > 20) throw new Error('Проверьте уникальность ID и лимит в 20 модов')
   const active = new Set<string>()
   const models = new Map<string,string>()
   const resolved = new Map<string, Map<string, string>>()
@@ -2219,7 +2219,7 @@ function modeMetadata(item: ContextPreset): Partial<ContextPreset> {
   return { ...fields(item), revisions: Array.isArray(item.revisions) ? item.revisions.slice(-10)
     .filter(v => v && typeof v === 'object').map(v => ({
       ...fields(v), name: clean(v.name).slice(0,60), description: String(v.description ?? '').slice(0,240),
-      assistantMode: v.assistantMode === 'chat' || v.assistantMode === 'make' || v.assistantMode === 'console' ? v.assistantMode : 'workspace',
+      assistantMode: item.id === 'builtin:operator' ? 'operator' : v.assistantMode === 'chat' || v.assistantMode === 'make' || v.assistantMode === 'console' ? v.assistantMode : 'workspace',
       disabled: Array.isArray(v.disabled) ? v.disabled.filter(key => typeof key === "string") : []
     })) : [] }
 }
@@ -2278,12 +2278,12 @@ export function sanitizeSettingsPatch(raw: unknown): Partial<Settings> {
         id: item.id,
         name: String(item.name ?? '').trim().slice(0, 60) || 'Без названия',
         description: String(item.description ?? '').trim().slice(0, 240),
-        assistantMode: item.assistantMode === 'chat' || item.assistantMode === 'make' || item.assistantMode === 'console'
+        assistantMode: item.id === 'builtin:operator' ? 'operator' as const : item.assistantMode === 'chat' || item.assistantMode === 'make' || item.assistantMode === 'console'
           ? item.assistantMode
           : 'workspace' as const,
         disabled: Array.isArray(item.disabled) ? item.disabled.filter((entry): entry is string => typeof entry === 'string') : []
       }))
-      .slice(0, 20)
+      .slice(0, 26)
     try {
       const graph = resolveModeGraph(presets)
       patch.contextPresets = presets.map(m => m.version

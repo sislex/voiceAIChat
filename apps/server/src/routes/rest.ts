@@ -105,7 +105,10 @@ const kbDisplay: Record<KbContextMode, { displayName: string; explanation: strin
  * подряд, и на вызове было не понять, что означает шестой; новый вход (текст
  * Make-контекста) сделал бы это окончательно нечитаемым.
  */
+const STUDIO_PREVIEW_ID = 'studio-preview'
+
 interface ContextSnapshotOptions {
+  accountPreview?: boolean
   chatTextOnly?: boolean
   chatModels?: ChatModelPolicy
   isOnline?: (id: string) => boolean
@@ -132,7 +135,14 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     isOnline, kbStatus, cliMcpServers = [], viewer = userId, makeContext = null, preview,
     capabilities = ['web-reader.use'], browserMcpEnabled = true
   } = options
-  const storedConversation = await db.chat.getConversation(userId, conversationId)
+  // This transient input is never inserted into the conversation store.
+  const accountPreview = options.accountPreview === true
+  const storedConversation: import('@voicechat/shared').Conversation | null | undefined = accountPreview ? {
+    id: STUDIO_PREVIEW_ID, title: '', createdAt: 0, updatedAt: 0, messageCount: 0,
+    scope: 'chat', execTarget: null, lastExecTarget: null, workdir: null, skillNames: [],
+    claudeSessionId: null, llmProvider: null, llmModel: null, permissionMode: null,
+    reasoningEffort: 'medium', deepThinking: false, assistantMode: 'workspace'
+  } : await db.chat.getConversation(userId, conversationId)
   if (!storedConversation) return null
   const conversation = preview
     ? { ...storedConversation, assistantMode: preview.assistantMode, assistantKind: preview.assistantKind, disabledContext: preview.disabledContext }
@@ -186,7 +196,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const role = (await db.identity.getUser(viewer))?.role ?? 'developer'
   // Match turn execution: Make uses the explicitly configured machine only.
   const makeChat = conversation.assistantKind === 'make'
-  const resolution = !workspaceMode || (makeChat && (!conversation.execTarget || conversation.execTarget === 'none')) ? null : await db.chat.resolveConversationMachine(userId, conversationId, { isOnline })
+  const resolution = accountPreview || !workspaceMode || (makeChat && (!conversation.execTarget || conversation.execTarget === 'none')) ? null : await db.chat.resolveConversationMachine(userId, conversationId, { isOnline })
   const agent = resolution?.agentId ? (await db.machines.listUsableAgents(userId, conversation.projectId)).find((a) => a.id === resolution.agentId) : undefined
   const machineAvailable = Boolean(resolution?.agentId && !resolution.error)
   const project = conversation.projectId ? await db.projects.getProject(userId, conversation.projectId) : null
@@ -247,7 +257,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const kbMode: KbContextMode = workspaceMode && !disabled.has('knowledge-mode') ? (conversation.kbContextMode ?? 'auto') : 'off'
   const projectMachine = project?.machines.find((entry) => entry.agentId === resolution?.agentId)
   const workdir = makeChat ? conversation.workdir : conversation.workdir ?? projectMachine?.path ?? settings.workdir
-  const history = await conversationHistory(db.chat,userId,conversationId,conversation)
+  const history = accountPreview ? { text: '', count: 0 } : await conversationHistory(db.chat,userId,conversationId,conversation)
   // Тот же разбор resume-id, что и у хода модели (`turns.ts`), и тот же билдер
   // истории: иначе размер в панели не совпадёт с отправленным.
   const resumeId = provider==='claude' && (options.chatTextOnly || !workspaceMode)
@@ -394,16 +404,16 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       // стояло `responseLanguage || responseStyle`, и в карточке было просто «normal».
       contextItem({ id: 'personalization', type: 'Персонализация', source: 'Настройки пользователя', scope: 'Ответы пользователю', priority: '3 · пользователь', title: 'Предпочтения ответа', description: personalizationSummary, explanation: 'Учитываются при сборке прикладных инструкций.', configured: Object.values(settings.personalization).some(Boolean), available: true, includedInNextTurn: Object.values(settings.personalization).some(Boolean), details: personalizationDetails })
     ] },
-    { id: 'chat-instructions', order: 2, title: 'Инструкции чата', description: 'Подсказки из «Настройки → Инструкции»; здесь их можно выключить только для этого разговора.', items: chatInstructions.map((item) => contextItem({
-      id: instructionContextId(item.id), type: item.id === 'make-ui-qa' || item.kind ? 'Встроенная инструкция' : 'Своя инструкция', source: item.id === 'make-ui-qa' ? 'Мод «Тестирование UI»' : 'Настройки пользователя', scope: 'Каждый ход', priority: '3 · инструкция чата',
+    { id: 'chat-instructions', order: 2, title: 'Инструкции чата', description: accountPreview ? 'Инструкции аккаунта для выбранного мода.' : 'Подсказки из «Настройки → Инструкции»; здесь их можно выключить только для этого разговора.', items: chatInstructions.map((item) => contextItem({
+      id: instructionContextId(item.id), type: item.id === 'operator-mode' || item.id === 'make-ui-qa' || item.kind ? 'Встроенная инструкция' : 'Своя инструкция', source: item.id === 'operator-mode' ? 'Мод «Оператор»' : item.id === 'make-ui-qa' ? 'Мод «Тестирование UI»' : 'Настройки пользователя', scope: 'Каждый ход', priority: '3 · инструкция чата',
       title: item.title, description: item.description || (item.kind ? 'Стандартная подсказка.' : 'Текст пользователя.'),
-      explanation: item.id === 'make-ui-qa' ? 'Добавляется при выборе мода «Тестирование UI» в Make.' : item.enabled ? 'Включена в настройках; тумблер справа выключает её только в этом разговоре.' : 'Выключена в настройках пользователя — в ход не попадает независимо от тумблера.',
+      explanation: item.id === 'operator-mode' ? 'Инструкция для выпуска и эксплуатации проекта в режиме «Оператор».' : item.id === 'make-ui-qa' ? 'Добавляется при выборе мода «Тестирование UI» в Make.' : accountPreview ? (item.enabled ? 'Включена в настройках аккаунта. Состав инструкций можно изменить в редакторе мода.' : 'Выключена в настройках аккаунта.') : item.enabled ? 'Включена в настройках; тумблер справа выключает её только в этом разговоре.' : 'Выключена в настройках пользователя — в ход не попадает независимо от тумблера.',
       configured: item.enabled, available: true, includedInNextTurn: item.enabled,
       details: {
-        'Вид': item.id === 'make-ui-qa' ? 'инструкция мода' : item.kind ?? 'своя',
+        'Вид': item.id === 'operator-mode' || item.id === 'make-ui-qa' ? 'инструкция мода' : item.kind ?? 'своя',
         // Где выключено: в общих настройках (тогда её нет во всех чатах) или
         // тумблером этого разговора. Раньше оба случая выглядели одинаково.
-        'Где выключена': item.enabled ? (disabled.has(instructionContextId(item.id)) ? 'только в этом разговоре' : '—') : 'в общих настройках (во всех чатах)',
+        'Где выключена': item.enabled ? (disabled.has(instructionContextId(item.id)) ? (accountPreview ? 'в выбранном моде' : 'только в этом разговоре') : '—') : 'в общих настройках (во всех чатах)',
         'Порядок в промпте': `${chatInstructions.indexOf(item) + 1} из ${chatInstructions.length}`,
         'Символов в тексте': instructionText(item).length,
         'Текст': instructionText(item)
@@ -539,8 +549,8 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // Рост контекста: размеры промптов последних ходов. Отвечает на «почему стало
   // дороже» — из meta.request, без досчёта.
   const prices = await db.llm.listModelPrices()
-  const lastRequest = await db.chat.lastMessageRequest(userId, conversation.id)
-  const turnSizes: ContextTurnSize[] = (await db.chat.recentRequestSizes(userId, conversation.id))
+  const lastRequest = accountPreview ? null : await db.chat.lastMessageRequest(userId, conversation.id)
+  const turnSizes: ContextTurnSize[] = accountPreview ? [] : (await db.chat.recentRequestSizes(userId, conversation.id))
     .map((info) => {
       return {
         at: info.time,
@@ -765,7 +775,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     foreign: viewer !== userId,
     turnSizes,
     lastTurn,
-    changes: await db.chat.listConversationContextEvents(userId, conversationId, 20),
+    changes: accountPreview ? [] : await db.chat.listConversationContextEvents(userId, conversationId, 20),
     // Тот же список, что уйдёт исполнителю (`turns.ts` → LlmRequest.disallowedTools).
     disallowedTools: [
       ...[...disabledTools].map(toolNameForContextId).filter((tool): tool is string => tool !== null),
@@ -1280,16 +1290,19 @@ export async function registerRest(
     // CLI, а не что подключает приложение. Ошибка или отсутствие движка не
     // должны ломать снимок — тогда список просто пуст.
     const cliMcp = await runnerFs?.listMcpServers(uid(req)).catch(() => []) ?? []
-    const owner = await contextOwnerFor(req, req.params.id)
+    const accountPreview = req.params.id === STUDIO_PREVIEW_ID
+    const owner = accountPreview ? uid(req) : await contextOwnerFor(req, req.params.id)
     // Контекст Make-проекта (токены темы и открытые комментарии) уходит в ход
     // отдельным блоком. Читается с диска, поэтому здесь, а не внутри снимка:
     // сам снимок синхронный. Ошибка чтения не должна ломать экран — тогда
     // блока просто не будет, как и в ходе (там та же `.catch`).
-    const makeConv = owner ? await db.chat.getConversation(owner, req.params.id) : null
+    const makeConv = owner && !accountPreview ? await db.chat.getConversation(owner, req.params.id) : null
     const accountAccess = owner ? await db.identity.getAccountAccess(owner, makeConv?.tenantId) : null
     if (accountAccess && opts.deployment) {
       accountAccess.capabilities = effectiveCapabilities(accountAccess.capabilities, opts.deployment)
     }
+    if (req.query.assistantMode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin')
+      return reply.code(403).send({ error: 'Operator mode is available to admins' })
     const previewMode: ConversationAssistantMode | null = req.query.assistantMode === 'workspace' || req.query.assistantMode === 'chat' || req.query.assistantMode === 'make' || req.query.assistantMode === 'console' || req.query.assistantMode === 'operator'
       ? req.query.assistantMode as ConversationAssistantMode
       : null
@@ -1300,10 +1313,11 @@ export async function registerRest(
           disabledContext: req.query.disabledContext ? req.query.disabledContext.split(',').filter(Boolean) : []
         }
       : undefined
-    const makeContextText = (preview?.assistantKind === 'make' || makeConv?.assistantKind === 'make') && opts.makeContext
+    const makeContextText = !accountPreview && (preview?.assistantKind === 'make' || makeConv?.assistantKind === 'make') && opts.makeContext
       ? await opts.makeContext(req.params.id).catch(() => '')
       : null
     const snapshot = await (owner ? contextSnapshot(db, owner, req.params.id, {
+      accountPreview,
       chatTextOnly: opts.chatTextOnly,
       chatModels: opts.chatModels,
       isOnline: opts.isAgentOnline,

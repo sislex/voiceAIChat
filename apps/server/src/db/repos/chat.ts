@@ -511,9 +511,6 @@ export class ChatRepo extends BaseRepo {
       ? settings.contextPresets.find((entry) => entry.id === defaultMode)
       : undefined
     const specializedMode = assistantKind === 'make' || assistantKind === 'console-reader'
-    const disabledContext = defaultMode === 'mode:required' && !specializedMode
-      ? [REQUIRED_ONLY_CONTEXT_ID]
-      : preset ? preset.disabled.filter(isContextToggleable) : []
     const assistantMode = assistantKind === 'make'
       ? 'make'
       : assistantKind === 'console-reader'
@@ -521,6 +518,11 @@ export class ChatRepo extends BaseRepo {
         : defaultMode === 'mode:chat' || defaultMode === 'mode:required' || preset?.assistantMode === 'chat'
           ? 'chat'
           : 'workspace'
+    const builtin = settings.contextPresets.find(entry => entry.id === 'builtin:' + assistantMode && entry.assistantMode === assistantMode)
+    const source = specializedMode ? builtin ?? preset : preset ?? builtin
+    const disabledContext = defaultMode === 'mode:required' && !specializedMode
+      ? [REQUIRED_ONLY_CONTEXT_ID]
+      : source ? source.disabled.filter(id => isContextToggleable(id) && !settings.requiredContextItems?.includes(id)) : []
     await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, id, userId])
     return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
   }

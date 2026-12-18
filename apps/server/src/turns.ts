@@ -549,6 +549,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     let conv = await deps.db.chat.getConversation(userId, conversationId)
+    if (conv?.assistantMode === 'operator' && account.role !== 'admin') {
+      await retainFailedQueuedTurn(req)
+      broadcast({ t: 'claude.error', conversationId, message: 'Режим «Оператор» доступен только администратору. Выберите другой мод.' }, userId)
+      return
+    }
     const accountedTurn = !!deps.accounting && !!conv
     const backgroundStop = !!deps.chatTextOnly && !!conv &&
       deps.accounting?.stopsInBackground(billingOriginForConversation(conv), !!req.delegation) === true
