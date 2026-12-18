@@ -233,6 +233,12 @@ const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'"
  * stand, whose component checkouts share a prefix. Read-only: no fetch, local refs only.
  */
 export function standGitScript(folders: string[], siblings: boolean): string {
+  // Machines run commands in the user's login shell. zsh aborts the whole command on a glob without
+  // matches, so the loop runs under POSIX sh, where such a glob stays literal and is skipped.
+  return `sh -c ${shellQuote(standGitLoop(folders, siblings))}`
+}
+
+function standGitLoop(folders: string[], siblings: boolean): string {
   return `for f in ${folders.map(shellQuote).join(' ')}; do for d in "$f" "$f"/src/* "$f"/*${siblings ? ' "$f"-*' : ''}; do ` +
     `[ -e "$d/.git" ] || continue; b=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse --short HEAD); ` +
     `n=$(git -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' '); ` +

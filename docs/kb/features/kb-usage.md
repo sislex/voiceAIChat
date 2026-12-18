@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 43c659563
+checked: cd3ac4f62
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -204,7 +204,8 @@ folder, machine and its online state, role markers and the component checkouts o
 Unless `git:false`, `standGitScript` runs on the stand machine and reports branch, the count of
 uncommitted files and ahead/behind `origin/dev` for each working copy: the folder, `src/*`, direct
 children and, for the bound stand, `<folder>-*` siblings. It never fetches, so the comparison uses
-local refs. A stand without a folder, on an offline or forbidden machine or with a Windows path
+local refs. The loop runs as `sh -c '…'`: machines execute commands in the login shell, and zsh aborts
+a command on a glob without matches, which returned an empty list for single-repository stands. A stand without a folder, on an offline or forbidden machine or with a Windows path
 carries a `git` reason instead of repositories. Before this tool the operator found only the project
 working copies of the machine and missed stands registered in the conversation.
 
