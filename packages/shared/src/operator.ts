@@ -10,6 +10,7 @@ export const OPERATOR_TOOL_POLICY = {
   release_list: 'read',
   release_preflight: 'read',
   repo_changes: 'read',
+  make_stands: 'read',
   operator_journal: 'read',
   release_train_status: 'read',
   release_train_start: 'confirm',

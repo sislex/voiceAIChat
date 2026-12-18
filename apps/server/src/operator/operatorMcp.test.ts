@@ -5,7 +5,7 @@ import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
 import { ReleaseBridge } from '../kb/releaseMcp.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
-import { OperatorConfirmations, redact, OPERATOR_INSTRUCTIONS, type OperatorDeps } from './operatorMcp.js'
+import { OperatorConfirmations, redact, standGitScript, OPERATOR_INSTRUCTIONS, type OperatorDeps } from './operatorMcp.js'
 import { instructionsForMakeTesting } from '../prompt/chatInstructionFilter.js'
 
 const SECRET = 'operator-secret'
@@ -143,6 +143,57 @@ describe('operator mode tools', () => {
       repositories: () => ({ chat: { repository: 'sislex/sislexa-core-ui', commit: 'a'.repeat(40) } }) })
     const { json } = await call('repo_changes', { applications: ['chat'] })
     expect(json).toEqual([expect.objectContaining({ id: 'chat', error: 'github_404', hint: expect.stringContaining('закреплённого коммита') })])
+  })
+
+  it('lists every stand of a Make conversation with the Git state of its working copies', async () => {
+    const make = await db.chat.createConversation(U, 'Проект 2', 'make', projectId)
+    const boundId = '11111111-1111-4111-8111-111111111111'
+    const makeStands = vi.fn(async () => ({
+      list: { stands: [
+        { id: 'bound', number: 1, name: 'Sislexa', url: 'http://127.0.0.1:28851/', folder: '/w/conv-core-ui', machineId: 'm2', builtIn: true },
+        { id: boundId, number: 6, name: 'Context', url: 'http://127.0.0.1:46273/', folder: "/s/it's", machineId: 'm2', builtIn: false },
+        { id: 'url-only', number: 7, name: 'Prod', url: 'https://example.test/', folder: null, machineId: null, builtIn: false },
+        { id: 'offline', number: 8, name: 'M6', url: 'http://m6/', folder: '/m6/stand', machineId: 'm6', builtIn: false }
+      ], roles: { develop: ['bound', boundId], observe: [], test: boundId } },
+      bound: { components: [{ component: 'core', branch: 'make/x', workingCopyPath: '/w/conv', phase: 'ready' }] }
+    }))
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false, output: command.includes('/w/conv')
+      ? '/w/conv\tmake/x\t0\t0 342\n'
+      : "/s/it's/src/core-ui\tstand/context\t15\t0 0\n/s/it's/src/new\tmain\t2\t\n" }))
+    await makeApp({ makeStands, machines: { exec, canUse: async () => true, isOnline: agent => agent === 'm2' } })
+    expect(await tools()).toContain('make_stands')
+
+    const { json } = await call('make_stands', { conversationId: `http://127.0.0.1:25273/#/make/${make.id}` })
+    expect(makeStands).toHaveBeenCalledWith(U, make.id)
+    const stands = json.stands as Array<Record<string, unknown>>
+    expect(stands[0]).toMatchObject({ number: 1, builtIn: true, roles: ['develop'], machineOnline: true,
+      components: [{ component: 'core', folder: '/w/conv' }],
+      repositories: [{ path: '/w/conv', branch: 'make/x', dirty: 0, aheadOfDev: 0, behindDev: 342 }] })
+    expect(stands[1]).toMatchObject({ number: 6, roles: ['develop', 'test'], repositories: [
+      { path: "/s/it's/src/core-ui", dirty: 15, aheadOfDev: 0, behindDev: 0 }, { path: "/s/it's/src/new", dirty: 2, dev: 'unknown' }] })
+    expect(stands[2]).toMatchObject({ number: 7, git: 'no_folder' })
+    expect(stands[3]).toMatchObject({ number: 8, git: 'machine_offline', machineOnline: false })
+    expect(exec).toHaveBeenCalledTimes(2)
+    // The bound stand scans its component checkouts and their siblings; a quote in a folder stays inside the argument.
+    expect(exec.mock.calls[0]![1]).toContain(`for f in '/w/conv-core-ui' '/w/conv'; do for d in "$f" "$f"/src/* "$f"/* "$f"-*; do`)
+    expect(exec.mock.calls[1]![1]).toContain(`for f in '/s/it'\\''s'; do for d in "$f" "$f"/src/* "$f"/*; do`)
+    expect(standGitScript(['/a'], false)).not.toContain('fetch')
+
+    exec.mockClear()
+    expect(((await call('make_stands', { conversationId: make.id, git: false })).json.stands as unknown[]).length).toBe(4)
+    expect(exec).not.toHaveBeenCalled()
+  })
+
+  it('lists Make conversations without an id and refuses other conversations', async () => {
+    const make = await db.chat.createConversation(U, 'Проект 2', 'make', projectId)
+    const makeStands = vi.fn()
+    await makeApp({ makeStands })
+    expect((await call('make_stands')).json).toEqual({ conversations: [expect.objectContaining({ id: make.id, title: 'Проект 2' })] })
+    expect((await call('make_stands', { conversationId: 'не ссылка' })).json).toMatchObject({ error: 'invalid_conversation' })
+    // An ordinary chat of the same user is not a Make conversation.
+    expect((await call('make_stands', { conversationId })).json).toMatchObject({ error: 'conversation_not_found' })
+    expect((await call('make_stands', { conversationId: '22222222-2222-4222-8222-222222222222' })).json).toMatchObject({ error: 'conversation_not_found' })
+    expect(makeStands).not.toHaveBeenCalled()
   })
 
   it('rejects mixed Core and application trains before confirmation or launch', async () => {

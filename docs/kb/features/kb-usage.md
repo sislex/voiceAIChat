@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 54837deb
+checked: a66be1a59
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -181,6 +181,18 @@ Core от `release/<версия прода>`, приложения от зак�
 `repo_changes` на 404 GitHub отвечает `github_404` с подсказкой: закреплённый коммит или `dev` не
 найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
+
+`make_stands` (read) shows the operator every stand of one Make conversation. It accepts the
+conversation id or its link; without an argument it lists the user's Make conversations. Core reads
+`GET /api/make/:id/stands` and `GET /api/make/:id/stand` as the user (`OperatorDeps.makeStands` in
+`server.ts`), so Make remains the owner of the stand list. The answer gives number, name, URL,
+folder, machine and its online state, role markers and the component checkouts of the bound stand.
+Unless `git:false`, `standGitScript` runs on the stand machine and reports branch, the count of
+uncommitted files and ahead/behind `origin/dev` for each working copy: the folder, `src/*`, direct
+children and, for the bound stand, `<folder>-*` siblings. It never fetches, so the comparison uses
+local refs. A stand without a folder, on an offline or forbidden machine or with a Windows path
+carries a `git` reason instead of repositories. Before this tool the operator found only the project
+working copies of the machine and missed stands registered in the conversation.
 
 For `release_train_start`, pass `["core"]` for Core alone or list applications without
 `core` because the train already includes Core. The operator removes duplicates before

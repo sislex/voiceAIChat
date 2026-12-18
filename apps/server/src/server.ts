@@ -1440,7 +1440,22 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}),
       machines: {
         exec: (agentId, command, timeoutMs, meta) => agentRegistry.exec(agentId, command, timeoutMs, undefined, meta),
-        canUse: (userId, agentId, projectId) => db.machines.canUseAgent(userId, agentId, projectId)
+        canUse: (userId, agentId, projectId) => db.machines.canUseAgent(userId, agentId, projectId),
+        isOnline: agentId => agentRegistry.isOnline(agentId)
+      },
+      // Make owns the stand list of a conversation; Core reads it through Make's own routes as the user.
+      makeStands: async (userId, conversationId) => {
+        const read = (path: string) => {
+          const url = `/api/make/${encodeURIComponent(conversationId)}/${path}`
+          return makeRequests.run(userId, 'GET', url, async authorization => {
+            const response = await app.inject({ method: 'GET', url, headers: { authorization } })
+            return response.statusCode === 200 ? response.json() as unknown : null
+          })
+        }
+        const list = await read('stands')
+        if (!list) throw new Error('make_stands_unavailable')
+        // The bound stand state lists the component checkouts; absent for conversations without a project stand.
+        return { list, bound: await read('stand').catch(() => null) }
       }
     }
   })
