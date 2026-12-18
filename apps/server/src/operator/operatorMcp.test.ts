@@ -516,6 +516,12 @@ describe('operator mode tools', () => {
     expect((await call('prod_containers')).json).toMatchObject({ error: 'prod_agent_unconfigured' })
   })
 
+  it('requires repository checks in the stand working copy containing the changes', () => {
+    expect(OPERATOR_INSTRUCTIONS).toContain('в рабочей копии стенда с правками')
+    expect(OPERATOR_INSTRUCTIONS).toContain('npm run typecheck')
+    expect(OPERATOR_INSTRUCTIONS).toContain('npm run test:files --')
+  })
+
   it('hides credentials and sends operator instructions only in operator mode', () => {
     expect(redact({ value: 'token ghp_' + 'x'.repeat(30) })).toEqual({ value: 'token <hidden>' })
     const operator = instructionsForMakeTesting([], { assistantMode: 'operator', assistantKind: null, disabledContext: [] })

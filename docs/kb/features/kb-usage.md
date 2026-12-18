@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: a66be1a59
+checked: ba771847a
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -193,6 +193,12 @@ children and, for the bound stand, `<folder>-*` siblings. It never fetches, so t
 local refs. A stand without a folder, on an offline or forbidden machine or with a Windows path
 carries a `git` reason instead of repositories. Before this tool the operator found only the project
 working copies of the machine and missed stands registered in the conversation.
+
+For merge readiness, `OPERATOR_INSTRUCTIONS` directs the operator to locate the working copy
+containing the changes via `make_stands` and run checks there on the stand machine. If
+`node_modules` is missing, report that the checks did not run. Otherwise run `npm run typecheck`
+and pass the changed test files to `npm run test:files -- <files>` as described in `AGENTS.md`.
+Never invoke Vitest directly. Report which checks passed, failed or did not run.
 
 For `release_train_start`, pass `["core"]` for Core alone or list applications without
 `core` because the train already includes Core. The operator removes duplicates before
