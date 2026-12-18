@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-19
-checked: b385cbb78
+checked: daa88591
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -272,12 +272,15 @@ JSON, журналы и вывод запросов проходят фильт�
 `dockerImagesSize` из `docker system df`. Команда не меняет хост; если Docker недоступен, размер
 образов равен `null`, а без агента инструмент возвращает `prod_agent_unconfigured`.
 
-If an older helper returns JSON error `usage` without timing out, Core runs one
-read-only probe on the same agent. A failed measurement returns
-`prod_disk_measurement_failed`. The operator checks before release preparation
-and again before deployment. If the check fails or `freeBytes < 10 000 000 000`,
-the operator alerts the owner and stops deployment. After a healthy deployment,
-`scripts/prod/deploy.sh` refreshes the installed helper automatically.
+The helper from commit `d2e1071d7` predates the `disk` command: its default case
+returns JSON error `usage` with exit code 2, and older deployments did not refresh
+the installed copy. For this non-timeout response Core runs one fixed read-only probe
+on the same authorized agent; other failures are not retried. The final result must
+contain valid nonnegative disk metrics, otherwise the tool returns
+`prod_disk_measurement_failed`. The operator checks before release preparation and
+again before deployment; failure or `freeBytes < 10 000 000 000` stops deployment.
+After health, expected-commit and delivery-authority verification, `scripts/prod/deploy.sh`
+atomically refreshes `/usr/local/lib/voicechat/prod-ops.sh` from the release checkout.
 
 Пакеты и образы (этап 5): `package_release` (`confirm`; `package: core-ui`, `summary`) и
 `image_build_push` (`confirm`; `image: storage`, `commit`) запускают задания того же лаунчера на
