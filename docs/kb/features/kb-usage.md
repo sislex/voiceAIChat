@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 345f41737
+checked: 54837deb
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -252,13 +252,15 @@ beside cleanup. Cleanup warnings in the job log do not change the job result.
 For `package_release`, `image_build_push`, `release_train_start`, `release_deploy` and
 `prod_service_switch`, retrying without `confirmationCode` recovers the pending challenge in
 Core process memory for the same user, conversation, project, tool and exact arguments.
-Recovery preserves the ten-minute deadline, creates no duplicate journal entry and starts no job.
-Ask for a standalone “да” for each action. When multiple pending requests could use that
-reply, a bare “да” is ambiguous. For a train, deploy or switch, ask the owner to send
-“Подтверждаю: ” followed by the exact action summary. The server checks the latest reply on
-recovery and on submission. A refusal, question or conditional answer keeps the request waiting.
-Redeeming a code makes other pending actions in that user's conversation wait for another
-reply. Keep codes out of notes, logs and files.
+Recovery preserves the original ten-minute deadline, creates no duplicate journal entry and
+starts no job. Ask for a standalone “да” for each action. When another resumable request with
+different tool or arguments is pending in the same scope, a bare “да” is ambiguous: ask the owner
+to send “Подтверждаю: ” followed by the exact action summary. The server checks the latest reply
+on recovery and on submission. A refusal, question or conditional answer keeps the request
+waiting. Redeeming a code marks every other pending action for the same user, project and
+conversation as requiring a new reply. Codes remain absent from notes, logs and files. The
+source of these rules is `apps/server/src/operator/operatorMcp.ts`
+(`OperatorConfirmations` and `operatorGuard`).
 
 Память и токены (этап 6): `operator_notes` (`read`), `operator_note_save` и `operator_note_delete`
 (`act`) хранят до 100 заметок проекта (`decision`/`permission`/`fact`, текст через фильтр секретов)

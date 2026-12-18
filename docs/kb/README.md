@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1886. Последние:
+Всего записей: 1888. Последние:
 
+- [2026-12-18-192-168-1-5-sisl-973-confirmation-recovery-kb.md](log/2026-12-18-192-168-1-5-sisl-973-confirmation-recovery-kb.md) — sisl-973-confirmation-recovery-kb
 - [2026-12-18-192-168-1-5-release-train-c5dc4e19-f71d-4b6b-8d8b-53e306c55f6c.md](log/2026-12-18-192-168-1-5-release-train-c5dc4e19-f71d-4b6b-8d8b-53e306c55f6c.md) — release-train-c5dc4e19-f71d-4b6b-8d8b-53e306c55f6c
 - [2026-12-18-192-168-1-5-release-train-83b3a6da-3bb6-4eb5-b05a-acefcec124ac.md](log/2026-12-18-192-168-1-5-release-train-83b3a6da-3bb6-4eb5-b05a-acefcec124ac.md) — release-train-83b3a6da-3bb6-4eb5-b05a-acefcec124ac
 - [2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md](log/2026-12-18-192-168-1-5-release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7.md) — release-train-2b324a70-5c0c-4481-ba3e-743114ab03b7
 - [2026-12-18-192-168-1-5-operator-storage-confirmation.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation.md) — operator-storage-confirmation
 - [2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md](log/2026-12-18-192-168-1-5-operator-storage-confirmation-recovery.md) — operator-storage-confirmation-recovery
 - [2026-12-18-192-168-1-5-operator-server-verification.md](log/2026-12-18-192-168-1-5-operator-server-verification.md) — operator-server-verification
+- [2026-12-18-192-168-1-5-operator-release-confirmations.md](log/2026-12-18-192-168-1-5-operator-release-confirmations.md) — operator-release-confirmations
 - [2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md](log/2026-12-17-alexeys-macbook-air-2-windows-agent-quarantine-diagnostics.md) — windows-agent-quarantine-diagnostics
 - [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery.md) — SISL-951 speech recovery test
-- [2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md](log/2026-12-17-alexeys-macbook-air-2-sisl-951-speech-recovery-stability-kb.md) — sisl-951-speech-recovery-stability-kb
-- [2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md](log/2026-12-17-alexeys-macbook-air-2-release-train-start-applications.md) — release-train-start-applications
 
 ## Исторические планы
 

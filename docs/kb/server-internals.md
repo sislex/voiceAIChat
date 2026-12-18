@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: e26308c73
+checked: 54837deb
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -991,20 +991,22 @@ binds one-time confirmations to the user, project, conversation, tool and argume
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`.
 
-Core shares one in-memory `OperatorConfirmations` instance across MCP turns.
-The guard records the latest user message ID at issuance. Submitting the code
-while that message is still the latest returns `awaiting_user` without consuming it.
-For `package_release`, `image_build_push`, `release_train_start`, `release_deploy`
-and `prod_service_switch`, an identical request without a code recovers the pending
-challenge for the same user, project, conversation, tool and argument hash.
-Recovery preserves the original ten-minute deadline, starts no job and adds no
-duplicate journal entry. Core checks the latest user reply both on recovery and
-on submission. A refusal, question or conditional answer keeps the request waiting.
-A standalone “да” suffices for a single eligible request. If several requests
-could use that reply, ask for “Подтверждаю: ” followed by the exact action summary.
-Storage also accepts the image-specific phrases in `IMAGE_APPROVAL`.
-Redeeming a code makes every other pending action for the same user, project
-and conversation wait for a new reply.
+Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
+implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest
+user message ID at issuance. Submitting the code while that message is still the latest returns
+`awaiting_user` without consuming it. For `package_release`, `image_build_push`,
+`release_train_start`, `release_deploy` and `prod_service_switch`, an identical request
+without a code recovers the pending challenge for the same user, project, conversation, tool
+and argument hash. A different argument set cannot redeem or recover the original challenge.
+
+Recovery preserves the original ten-minute deadline, starts no job and adds no duplicate
+journal entry. Core checks the latest user reply both on recovery and on submission. A refusal,
+question or conditional answer keeps the request waiting. A standalone “да” suffices when no
+different resumable request competes in the same scope. Otherwise the owner must send
+“Подтверждаю: ” followed by the exact action summary. Storage also accepts the image-specific
+phrases in `IMAGE_APPROVAL`. Redeeming a code synchronously marks every other pending action
+for the same user, project and conversation with that reply ID, so each remaining action needs
+a newer reply.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
