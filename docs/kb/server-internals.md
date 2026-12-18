@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 54837deb
+checked: 747bab74b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -990,6 +990,13 @@ widget snapshot. The KB MCP server registers operator tools only when
 binds one-time confirmations to the user, project, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`.
+
+For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
+to read the stand list and optional bound stand as that user. By default it
+checks Git state on accessible stand machines using local refs. Pass `git: false`
+to skip remote Git checks. For merge readiness, `OPERATOR_INSTRUCTIONS` directs
+the operator to run repository checks in the stand checkout containing the changes
+and report missing dependencies and skipped checks. See [operator checks](features/kb-usage.md).
 
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
 implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest
