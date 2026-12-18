@@ -525,9 +525,24 @@ describe('operator mode tools', () => {
     expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh tokens 14', 240_000, expect.anything())
   })
 
+  it('reads root disk usage and Docker image size from the production agent', async () => {
+    const disk = { freeBytes: 9_000_000_000, usedBytes: 41_000_000_000, dockerImagesSize: '22.4GB' }
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: JSON.stringify(disk) + '\n' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => true } })
+    expect((await call('prod_disk')).json).toEqual(disk)
+    expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh disk', 60_000, expect.anything())
+  })
+
   it('reports an unconfigured production agent', async () => {
     await makeApp({ machines: { exec: vi.fn(), canUse: async () => true } })
+    expect((await call('prod_disk')).json).toMatchObject({ error: 'prod_agent_unconfigured' })
     expect((await call('prod_containers')).json).toMatchObject({ error: 'prod_agent_unconfigured' })
+  })
+
+  it('requires repository checks in the stand working copy containing the changes', () => {
+    expect(OPERATOR_INSTRUCTIONS).toContain('в рабочей копии стенда с правками')
+    expect(OPERATOR_INSTRUCTIONS).toContain('npm run typecheck')
+    expect(OPERATOR_INSTRUCTIONS).toContain('npm run test:files --')
   })
 
   it('hides credentials and sends operator instructions only in operator mode', () => {

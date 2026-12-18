@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 3c8d4b704
+checked: cd9f9b51
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -990,6 +990,22 @@ widget snapshot. The KB MCP server registers operator tools only when
 binds one-time confirmations to the user, project, conversation, tool and arguments.
 It removes the confirmation code and redacts sensitive values before writing
 to `operator_journal`.
+
+The read-only `prod_disk` tool uses `prodOps(['disk'])`. Core checks access to the
+configured production agent before running `/usr/local/lib/voicechat/prod-ops.sh disk`
+and parses the last output line as JSON. A missing agent configuration returns
+`prod_agent_unconfigured`. The 10 GB deployment rule lives in `OPERATOR_INSTRUCTIONS`.
+
+For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
+to read the stand list and optional bound stand as that user, then reports working
+copy state per stand. By default it checks Git state on accessible stand machines
+using local refs. Pass `git: false` to skip remote Git checks. For merge readiness,
+`OPERATOR_INSTRUCTIONS` directs the operator to use `make_stands` to locate the
+stand checkout containing the changes, verify that it has `node_modules`, and run
+`npm run typecheck` plus `npm run test:files -- <changed test files>` there without
+calling Vitest directly. Missing dependencies leave the checks unrun; the response
+distinguishes passed, failed and unrun checks. See
+[operator checks](features/kb-usage.md).
 
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
 implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest

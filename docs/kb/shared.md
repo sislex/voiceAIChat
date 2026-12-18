@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 3c8d4b704
+checked: a8da20e65
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -61,7 +61,9 @@ See [the wire API](protocol.md#make-desktop-distribution).
 
 The shared barrel exports `operator.ts`. Its tool policy distinguishes
 `read`, `act` and `confirm`. The `operator` conversation mode is separate
-from the project-level operator assistant configuration.
+from the project-level operator assistant configuration. `OPERATOR_TOOL_POLICY`
+classifies both `prod_disk` (production filesystem and Docker image usage) and
+`make_stands` (conversation stands and working copies) as `read`.
 
 `github.ts`, exported by `index.ts`, declares access metadata and write-only
 token input, Make defaults, repository/Pages results, error codes, the internal

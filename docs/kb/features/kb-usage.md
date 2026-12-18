@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: ba771847a
+checked: cd9f9b51
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -201,6 +201,12 @@ local refs. A stand without a folder, on an offline or forbidden machine or with
 carries a `git` reason instead of repositories. Before this tool the operator found only the project
 working copies of the machine and missed stands registered in the conversation.
 
+For merge readiness, `OPERATOR_INSTRUCTIONS` directs the operator to locate the working copy
+containing the changes via `make_stands` and run checks there on the stand machine. If
+`node_modules` is missing, report that the checks did not run. Otherwise run `npm run typecheck`
+and pass the changed test files to `npm run test:files -- <files>` as described in `AGENTS.md`.
+Never invoke Vitest directly. Report which checks passed, failed or did not run.
+
 For `release_train_start`, pass `["core"]` for Core alone or list applications without
 `core` because the train already includes Core. The operator removes duplicates before
 confirmation and uses the same ordered list for the confirmation and the launcher.
@@ -251,6 +257,17 @@ Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex
 `/usr/local/lib/voicechat/prod-ops.sh` — копию `scripts/operator/prod-ops.sh`; ответы — одна строка
 JSON, журналы и вывод запросов проходят фильтр секретов. Без переменной инструменты отвечают
 `prod_agent_unconfigured`.
+
+Проверку диска перед выпуском выполняет `prod_disk` уровня `read`: через настроенный
+`VC_OPERATOR_PROD_AGENT_ID` Core запускает `prod-ops.sh disk` на машине прода, разбирает последнюю
+строку JSON и возвращает `freeBytes` и `usedBytes` корневого раздела, а также
+`dockerImagesSize` из `docker system df`. Команда не меняет хост; если Docker недоступен, размер
+образов равен `null`, а без агента инструмент возвращает `prod_agent_unconfigured`.
+
+Инструкция оператора требует вызывать `prod_disk` перед подготовкой выпуска и повторно перед
+выкладкой. При `freeBytes < 10 000 000 000` оператор сообщает владельцу и не выкладывает выпуск.
+После слияния оператор должен установить обновлённый `scripts/operator/prod-ops.sh` на прод как
+`/usr/local/lib/voicechat/prod-ops.sh`.
 
 Пакеты и образы (этап 5): `package_release` (`confirm`; `package: core-ui`, `summary`) и
 `image_build_push` (`confirm`; `image: storage`, `commit`) запускают задания того же лаунчера на
