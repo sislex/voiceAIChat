@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Fastify, { type FastifyInstance } from 'fastify'
+import { GithubError } from '../github/security.js'
 import { VoiceChatDb } from '../db/database.js'
 import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
@@ -111,6 +112,19 @@ describe('operator mode tools', () => {
     expect(deleted).toEqual(['space-1'])
   })
 
+  it('explains unavailable GitHub tokens per repository and for pull requests', async () => {
+    const unavailable = async () => { throw new GithubError('github_token_unavailable', 502, 422) }
+    await makeApp({ github: { readToken: unavailable, pullRequestToken: unavailable } })
+    const failure = {
+      error: 'github_token_unavailable', detail: expect.stringContaining('HTTP 422'),
+      hint: expect.stringMatching(/нет доступа к репозиторию.*не настроено.*VC_GITHUB_TOKEN не задан/)
+    }
+    expect((await call('repo_changes', { applications: ['core'] })).json).toMatchObject([{ id: 'core', ...failure }])
+    const repository = 'sislex/demo'
+    expect((await call('pr_status', { repository, number: 7 })).json).toMatchObject(failure)
+    expect((await call('pr_create', { repository, head: 'feature', title: 'Test' })).json).toMatchObject(failure)
+    expect((await call('pr_merge', { repository, number: 7 })).json).toMatchObject(failure)
+  })
   it('lists unreleased commits per repository without merges and KB-only commits', async () => {
     const fetchStub = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify(String(url).includes('voiceAIChat')
       ? { ahead_by: 3, commits: [{ sha: 'a'.repeat(40), commit: { message: 'feat: one\n\nbody' } }, { sha: 'b'.repeat(40), commit: { message: 'Merge pull request #1' } }, { sha: 'c'.repeat(40), commit: { message: 'docs(kb): update' } }] }

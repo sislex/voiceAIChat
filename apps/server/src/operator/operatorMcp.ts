@@ -2,12 +2,21 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { operatorToolLevel, type OperatorJournalEntry } from '@voicechat/shared'
+import { GithubError } from '../github/security.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from '../kb/kbMcp.js'
 import type { ReleaseBridge } from '../kb/releaseMcp.js'
 
 type Reply = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
 const reply = (data: unknown, isError = false): Reply => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], isError })
+
+function githubTokenFailure(error: unknown) {
+  if (!(error instanceof GithubError) || error.code !== 'github_token_unavailable') return
+  return {
+    error: error.code, detail: error.message,
+    hint: 'У приложения GitHub нет доступа к репозиторию или оно не настроено. Запасной токен выпуска VC_GITHUB_TOKEN не задан.'
+  }
+}
 
 /** Values that look like credentials never reach the journal or a tool answer. */
 const SECRET = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9-]{20,}|Bearer\s+[A-Za-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g
@@ -241,7 +250,9 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       const stop = await guard.before(tool, args, summary(args))
       if (stop) return stop
       let result: Reply
-      try { result = redact(await handler(args)) } catch (error) { result = reply({ error: 'operator_tool_failed', detail: error instanceof Error ? error.message : String(error) }, true) }
+      try { result = redact(await handler(args)) } catch (error) {
+        result = reply(githubTokenFailure(error) ?? { error: 'operator_tool_failed', detail: error instanceof Error ? error.message : String(error) }, true)
+      }
       await guard.after(tool, args, result)
       return result
     }
@@ -292,7 +303,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
           .filter(item => !SKIP_COMMIT.test(item.subject))
         return { id: target.id, repository: target.repository, base: target.base, aheadBy: body.ahead_by ?? 0, commits: commits.slice(-15) }
       } catch (error) {
-        return { id: target.id, repository: target.repository, error: error instanceof Error ? error.message : 'unknown' }
+        return { id: target.id, repository: target.repository, ...(githubTokenFailure(error) ?? { error: error instanceof Error ? error.message : 'unknown' }) }
       }
     }))
     return reply(results)

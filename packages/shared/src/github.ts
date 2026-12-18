@@ -9,7 +9,7 @@ export interface MakeProjectDefaults {
 export const DEFAULT_MAKE_PROJECT_DEFAULTS: MakeProjectDefaults = {
   visibility: 'public', owner: 'sislexa', template: 'html', pages: false,
 }
-export type GithubErrorCode = 'github_token_invalid' | 'github_token_expired'
+export type GithubErrorCode = 'github_token_invalid' | 'github_token_expired' | 'github_token_unavailable'
   | 'github_insufficient_scope' | 'repo_name_taken' | 'agent_offline'
   | 'agent_git_missing' | 'push_rejected' | 'pages_requires_public' | 'rate_limited'
   | 'github_own_unavailable' | 'github_app_unavailable' | 'github_unavailable'

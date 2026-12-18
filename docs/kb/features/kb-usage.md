@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: a66be1a59
+checked: ba771847a
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -181,6 +181,13 @@ Core от `release/<версия прода>`, приложения от зак�
 `repo_changes` на 404 GitHub отвечает `github_404` с подсказкой: закреплённый коммит или `dev` не
 найдены (например, устаревшее закрепление `@voicechat/chat-app`), это не ошибка доступа. Вызовы `act` и `confirm` пишутся в таблицу `operator_journal` без кода и
 секретов. План этапов — `docs/plans/operator-mode.md`.
+
+When GitHub returns HTTP 422 during installation token issuance, Core reports
+`github_token_unavailable` with the GitHub HTTP status in the message. Only repository
+creation reports `repo_name_taken`. The operator falls back to the release token
+`VC_GITHUB_TOKEN`. If it is unset, `repo_changes` reports the error per repository and
+`pr_status`, `pr_create` and `pr_merge` return it as a tool error. The hint explains
+how to check GitHub App access and the missing fallback token.
 
 `make_stands` (read) shows the operator every stand of one Make conversation. It accepts the
 conversation id or its link; without an argument it lists the user's Make conversations. Core reads
