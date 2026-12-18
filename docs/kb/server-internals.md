@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: 54837deb
+checked: 3c8d4b704
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1481,6 +1481,11 @@ margin. REST 401 and git authentication failures evict the token and allow one
 refresh; Pages and repository creation continue with the refreshed REST token.
 Issuance retries network errors or 5xx once after 200 ms, never 4xx. Git output
 redacts both credentials used by a retry. The process restart clears this cache;
+
+`server.ts` falls back to `VC_GITHUB_TOKEN` for operator GitHub reads and pull
+requests. If the fallback is empty, the original error reaches `operatorMcp.ts`.
+For `github_token_unavailable`, it includes the GitHub status in `detail` and
+an access hint in `hint`. `repo_changes` keeps failures local to each repository.
 see [token scope and lifecycle](protocol.md#github).
 
 

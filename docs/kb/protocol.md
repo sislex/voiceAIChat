@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: a9129880
+updated: 2026-12-18
+checked: 3c8d4b704
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -87,6 +87,12 @@ administration token remains a separate cache entry. Entries are reused only
 until five minutes before expiry. App configuration is captured at construction;
 restarting Core after changing the App ID or private key starts with an empty
 cache. Installation tokens are neither persisted nor logged.
+
+When GitHub returns HTTP 422 for `POST /app/installations/{id}/access_tokens`,
+Core GitHub REST routes return HTTP 502 with `github_token_unavailable` in both
+`error` and `code`. The service error message retains the upstream HTTP 422.
+A 422 from `POST /user/repos` or `POST /orgs/{org}/repos` maps to HTTP 409
+with `repo_name_taken`.
 
 Token issuance retries a network failure or HTTP 5xx once after 200 ms; HTTP
 4xx is not retried. An authenticated GitHub REST 401 evicts the installation

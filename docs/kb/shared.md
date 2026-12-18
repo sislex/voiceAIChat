@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: e1d1e386
+updated: 2026-12-18
+checked: 3c8d4b704
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -68,6 +68,8 @@ token input, Make defaults, repository/Pages results, error codes, the internal
 `GithubMakeCore` port, and `git.run` wire envelopes. `agentProtocol.ts` adds
 these envelopes to the owner-protocol compatibility unions; `protocol.ts`
 defines the three personal REST paths.
+`GithubErrorCode` distinguishes `github_token_unavailable` for installation token
+issuance from `repo_name_taken` for repository creation. See [GitHub errors](protocol.md#github).
 The default Make template is `html`. Agent 0.28.0 / contracts 1.7 replies with
 `git.result`; Core also accepts legacy `git.run.result` and `git.run.error`.
 The current result carries `exitCode` (nullable on failure), stdout/stderr and

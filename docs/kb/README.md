@@ -11,12 +11,12 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-17 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-18 | ✓ |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 11c761386 chore(ui): pin Core UI 1.5.107 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-18 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget |
@@ -41,15 +41,15 @@
 | [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget … |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-17 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
+| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-18 | ✓ |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-18 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ✓ |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-17 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 11c761386 chore(ui): pin Core UI 1.5.107 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
+| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-18 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-18
-checked: d6496f5e
+checked: 3c8d4b704
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1858,6 +1858,10 @@ must agree: `apps/server/src/db/ownership.ts` (`githubSecrets`) and
 the App key file inside the container. `VC_GITHUB_TOKEN` is a separate existing
 setting; it does not replace the Make-specific `VC_GITHUB_TOKEN_KEY` encryption
 key or the GitHub App settings consumed by `GithubService`.
+For operator comparisons and pull requests, Core tries `VC_GITHUB_TOKEN` if the
+App cannot issue a token. If `github_token_unavailable` appears with HTTP 422,
+check the App installation's repository access and whether Core has a nonempty
+release token.
 GithubService snapshots its environment at construction and keeps installation
 tokens only in process memory. Restart Core after changing the App ID or private
 key to discard cached tokens and load the new configuration. No new environment

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3391d1f5c
+updated: 2026-12-18
+checked: 3c8d4b704
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -119,6 +119,8 @@ a crash after remote creation but before persistence can leave an unbound remote
 repository. A pending reservation blocks retries with `rate_limited`; if creation
 is retried without a pending reservation, an existing remote name yields
 `repo_name_taken`. Core has no automatic adoption or cleanup in this path.
+An HTTP 422 from the installation token endpoint yields `github_token_unavailable`
+even when Core requested the token as part of repository creation.
 Sources: `apps/server/src/github/service.ts` and `apps/server/src/db/repos/github.ts`.
 
 
