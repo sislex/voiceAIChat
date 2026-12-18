@@ -441,6 +441,9 @@ export class StandProxy {
     if (cached && cached.cookie === cookie && cached.authorization === authorization && cached.until > this.now()) return cached.target
     let user: string | null = null
     try { user = await this.deps.session(cookie, authorization) } catch {}
+    // The stand's own page keeps the Bearer of its login in memory and sends it to this origin. That token
+    // belongs to the stand, so a Bearer Core does not recognise leaves the decision to the Core cookie.
+    if (user === null && authorization && cookie) try { user = await this.deps.session(cookie) } catch {}
     const current = user === lease.user ? await this.authorized(lease) : null
     lease.access = current ? { cookie, authorization, target: current, until: this.now() + ACCESS_CACHE_MS } : undefined
     return current
