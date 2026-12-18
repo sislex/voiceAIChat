@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: cd3ac4f62
+updated: 2026-12-19
+checked: b385cbb78
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -272,10 +272,12 @@ JSON, журналы и вывод запросов проходят фильт�
 `dockerImagesSize` из `docker system df`. Команда не меняет хост; если Docker недоступен, размер
 образов равен `null`, а без агента инструмент возвращает `prod_agent_unconfigured`.
 
-Инструкция оператора требует вызывать `prod_disk` перед подготовкой выпуска и повторно перед
-выкладкой. При `freeBytes < 10 000 000 000` оператор сообщает владельцу и не выкладывает выпуск.
-После слияния оператор должен установить обновлённый `scripts/operator/prod-ops.sh` на прод как
-`/usr/local/lib/voicechat/prod-ops.sh`.
+If an older helper returns JSON error `usage` without timing out, Core runs one
+read-only probe on the same agent. A failed measurement returns
+`prod_disk_measurement_failed`. The operator checks before release preparation
+and again before deployment. If the check fails or `freeBytes < 10 000 000 000`,
+the operator alerts the owner and stops deployment. After a healthy deployment,
+`scripts/prod/deploy.sh` refreshes the installed helper automatically.
 
 Пакеты и образы (этап 5): `package_release` (`confirm`; `package: core-ui`, `summary`) и
 `image_build_push` (`confirm`; `image: storage`, `commit`) запускают задания того же лаунчера на

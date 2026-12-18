@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-19
+checked: b385cbb78
 title: Версионные release-ветки и публикация в production
 aliases:
   - auto-releases
@@ -164,6 +164,12 @@ launcher exit before the Core HTTP health loop. Effective configuration includes
 the intended owner switches and retained operator/environment overrides.
 See [owner image verification](../deploy.md#release-owner-image-verification)
 for source precedence and pinning details.
+
+The operator runs [production disk checks](../testing-operations.md#production-disk-checks)
+before preparation and again before deployment. An unsuccessful measurement or
+less than 10,000,000,000 free bytes stops the operator from deploying.
+After verifying the healthy runtime and delivery authority, `deploy.sh` replaces
+the host's `prod-ops.sh` with the helper from the release checkout.
 
 ## Release-ветки
 

@@ -16,12 +16,12 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 11c761386 chore(ui): pin Core UI 1.5.107 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-19 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-18 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-19 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-18 | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-19 | ✓ |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode … |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-17 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-19 | ✓ |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-17 | ✓ |
@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-18 | ⚠ 4 коммит(ов) в areas после проверенного SHA: dbc66b8b4 fix(stand-proxy): let the Core cookie admit a request carrying the stand's own Bearer … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-19 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |

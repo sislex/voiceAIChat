@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: 14e4a32a
+updated: 2026-12-19
+checked: b385cbb78
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -2766,6 +2766,14 @@ concurrent runs. A successful `voicechat-deploy` installs/enables the timer when
 --install` from a verified release checkout. Inspect
 `systemctl list-timers voicechat-component-rotation.timer` and
 `journalctl -u voicechat-component-rotation.service`.
+
+After health, readiness, expected commit (when supplied) and delivery authority
+checks, `scripts/prod/deploy.sh` installs `$REPO/scripts/operator/prod-ops.sh`
+with mode 0755 as `/usr/local/lib/voicechat/prod-ops.sh.new` and renames it to
+`prod-ops.sh` in the same directory. This happens even without
+`SISLEXA_COMPONENTS_DIR`. The controlled deployment test in
+`scripts/affected-check.test.mjs` replaces an old helper and runs `disk`
+from the isolated installation.
 
 On 2026-11-19 every token issued on 2026-10-20 expired because the previous hourly service, run
 as UID 1000, could not enter the checkout under `/root`; the model API answered

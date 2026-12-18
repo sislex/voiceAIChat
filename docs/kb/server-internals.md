@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: 4d86b3de8
+updated: 2026-12-19
+checked: b385cbb78
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -994,7 +994,12 @@ to `operator_journal`.
 The read-only `prod_disk` tool uses `prodOps(['disk'])`. Core checks access to the
 configured production agent before running `/usr/local/lib/voicechat/prod-ops.sh disk`
 and parses the last output line as JSON. A missing agent configuration returns
-`prod_agent_unconfigured`. The 10 GB deployment rule lives in `OPERATOR_INSTRUCTIONS`.
+`prod_agent_unconfigured`. Only a non-timeout JSON error `usage` triggers
+`legacyDiskProbe` once on the same agent. The final result must exit successfully
+without timing out and include nonnegative integer `freeBytes` and `usedBytes`
+and a nonempty string or null for `dockerImagesSize`. Otherwise MCP returns
+`prod_disk_measurement_failed` with a reason and exit code.
+`OPERATOR_INSTRUCTIONS` stops deployment on failure or below 10 GB free.
 
 For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
 to read the stand list and optional bound stand as that user, then reports working
@@ -2314,7 +2319,10 @@ Every other HTTP request and every WebSocket upgrade authenticates the cookie
 or Bearer credential against the lease owner and rechecks project membership
 before opening a tunnel. Bearer admission uses the mutating-method auth policy
 even for GET and upgrades, so read-only API tokens cannot enter an interactive
-stand. An explicit invalid Bearer does not fall back to a cookie. The credential
+stand. If a request carries both credentials and session lookup returns no user,
+`StandProxy.admitted` retries with the Core cookie alone. This allows a stand's
+own Bearer token alongside a valid Core session. A recognized user who does
+not own the lease still fails the check. The credential
 is consumed by Core and stripped before forwarding to the stand; the existing
 `sxs_<leaseKey>_` stand cookie namespace remains independent.
 A positive check is reused for the same cookie and Authorization header for
