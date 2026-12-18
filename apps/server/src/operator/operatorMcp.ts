@@ -2,12 +2,21 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { operatorToolLevel, type OperatorJournalEntry } from '@voicechat/shared'
+import { GithubError } from '../github/security.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from '../kb/kbMcp.js'
 import type { ReleaseBridge } from '../kb/releaseMcp.js'
 
 type Reply = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
 const reply = (data: unknown, isError = false): Reply => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], isError })
+
+function githubTokenFailure(error: unknown) {
+  if (!(error instanceof GithubError) || error.code !== 'github_token_unavailable') return
+  return {
+    error: error.code, detail: error.message,
+    hint: 'У приложения GitHub нет доступа к репозиторию или оно не настроено. Запасной токен выпуска VC_GITHUB_TOKEN не задан.'
+  }
+}
 
 /** Values that look like credentials never reach the journal or a tool answer. */
 const SECRET = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9-]{20,}|Bearer\s+[A-Za-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g
@@ -241,7 +250,9 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       const stop = await guard.before(tool, args, summary(args))
       if (stop) return stop
       let result: Reply
-      try { result = redact(await handler(args)) } catch (error) { result = reply({ error: 'operator_tool_failed', detail: error instanceof Error ? error.message : String(error) }, true) }
+      try { result = redact(await handler(args)) } catch (error) {
+        result = reply(githubTokenFailure(error) ?? { error: 'operator_tool_failed', detail: error instanceof Error ? error.message : String(error) }, true)
+      }
       await guard.after(tool, args, result)
       return result
     }
@@ -292,7 +303,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
           .filter(item => !SKIP_COMMIT.test(item.subject))
         return { id: target.id, repository: target.repository, base: target.base, aheadBy: body.ahead_by ?? 0, commits: commits.slice(-15) }
       } catch (error) {
-        return { id: target.id, repository: target.repository, error: error instanceof Error ? error.message : 'unknown' }
+        return { id: target.id, repository: target.repository, ...(githubTokenFailure(error) ?? { error: error instanceof Error ? error.message : 'unknown' }) }
       }
     }))
     return reply(results)
@@ -518,6 +529,11 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply(body, Boolean(body.error))
   }
 
+  server.registerTool('prod_disk', {
+    description: 'Оператор: свободное и занятое место на корневом разделе прода в байтах и суммарный размер образов Docker.',
+    inputSchema: {}
+  }, guarded('prod_disk', () => 'disk', async () => prodOps(['disk'])))
+
   server.registerTool('prod_containers', {
     description: 'Оператор: контейнеры прода — сервис, образ и статус (Up/Exited, healthy).',
     inputSchema: {}
@@ -593,8 +609,11 @@ export const OPERATOR_INSTRUCTIONS = [
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
+  'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'Стенды беседы Make: make_stands по id или ссылке беседы показывает все её стенды, их папки и состояние рабочих копий. Вопрос о незакоммиченных изменениях или готовности к слиянию проверяй по всем стендам, а не только по рабочим копиям проекта; для точного сравнения с dev сделай fetch в нужной копии. В ответе назови, какие стенды и машины проверены, а какие нет.',
+  'Готовность к слиянию проверяй только в рабочей копии стенда с правками. Машину и папку найди через make_stands. Если в этой копии нет node_modules, сообщи об этом и отметь проверки как незапущенные.',
+  'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'В начале работы прочитай operator_notes: там решения и постоянные разрешения владельца. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',

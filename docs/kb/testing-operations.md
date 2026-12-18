@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-18
+checked: a8da20e65
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -133,6 +133,16 @@ The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed 
 ## TypeScript runner platform pin
 
 The root `package-lock.json` resolves `tsx` to 4.23.0. That package requests `esbuild ~0.28.0`; its nested `esbuild` and the optional `@esbuild/darwin-arm64` binary are both locked to 0.28.1. The Darwin package is restricted to `cpu: arm64` and `os: darwin`, so diagnostics for an Apple Silicon runner must compare this nested platform package rather than an unrelated top-level esbuild installation.
+
+## Production disk checks
+
+Run `bash scripts/operator/prod-ops.sh disk` to inspect the current host without
+changing it. The single JSON line contains `freeBytes` and `usedBytes` for `/`
+and the Images size from `docker system df` as `dockerImagesSize` (null if unavailable).
+For production, use `prod_disk` before preparation and again before deployment.
+If `freeBytes` is below 10,000,000,000, notify the owner and do not deploy.
+`apps/server/src/operator/operatorMcp.test.ts` checks the agent, command, parsed
+response and missing configuration without contacting production.
 
 ## Machine screen checks
 

@@ -2,7 +2,9 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import type { GithubErrorCode } from '@voicechat/shared'
 
 export class GithubError extends Error {
-  constructor(public readonly code: GithubErrorCode, public readonly statusCode = 409) { super(code) }
+  constructor(public readonly code: GithubErrorCode, public readonly statusCode = 409, githubStatus?: number) {
+    super(githubStatus === undefined ? code : `${code} (GitHub HTTP ${githubStatus})`)
+  }
 }
 /** Include exact opaque secrets as well as common GitHub token and URL shapes. */
 export function maskGithubSecrets(value: string, secrets: string[] = []): string {

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: e1d1e386
+updated: 2026-12-18
+checked: 4d86b3de8
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -61,13 +61,17 @@ See [the wire API](protocol.md#make-desktop-distribution).
 
 The shared barrel exports `operator.ts`. Its tool policy distinguishes
 `read`, `act` and `confirm`. The `operator` conversation mode is separate
-from the project-level operator assistant configuration.
+from the project-level operator assistant configuration. `OPERATOR_TOOL_POLICY`
+classifies both `prod_disk` (production filesystem and Docker image usage) and
+`make_stands` (conversation stands and working copies) as `read`.
 
 `github.ts`, exported by `index.ts`, declares access metadata and write-only
 token input, Make defaults, repository/Pages results, error codes, the internal
 `GithubMakeCore` port, and `git.run` wire envelopes. `agentProtocol.ts` adds
 these envelopes to the owner-protocol compatibility unions; `protocol.ts`
 defines the three personal REST paths.
+`GithubErrorCode` distinguishes `github_token_unavailable` for installation token
+issuance from `repo_name_taken` for repository creation. See [GitHub errors](protocol.md#github).
 The default Make template is `html`. Agent 0.28.0 / contracts 1.7 replies with
 `git.result`; Core also accepts legacy `git.run.result` and `git.run.error`.
 The current result carries `exitCode` (nullable on failure), stdout/stderr and

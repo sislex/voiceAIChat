@@ -58,7 +58,11 @@ export class GithubService {
       throw new GithubError('rate_limited', 429)
     if (response.status === 403) throw new GithubError('github_insufficient_scope')
     if (response.status === 404 && allow404) return { data: null, headers: response.headers, status: 404, token }
-    if (!response.ok) throw Object.assign(new GithubError(response.status === 422 ? 'repo_name_taken' : 'github_unavailable', response.status === 422 ? 409 : 502), { retryable: response.status >= 500 && response.status < 600 })
+    if (response.status === 422 && method === 'POST') {
+      if (path.endsWith('/access_tokens')) throw new GithubError('github_token_unavailable', 502, response.status)
+      if (path === '/user/repos' || (path.startsWith('/orgs/') && path.endsWith('/repos'))) throw new GithubError('repo_name_taken')
+    }
+    if (!response.ok) throw Object.assign(new GithubError('github_unavailable', 502), { retryable: response.status >= 500 && response.status < 600 })
     let data: any
     try { data = response.status === 204 ? null : await response.json() }
     catch { throw new GithubError('github_unavailable', 502) }

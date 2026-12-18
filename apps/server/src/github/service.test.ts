@@ -91,6 +91,18 @@ describe('GitHub access', () => {
     await expect(service.installationToken('demo')).rejects.toThrow()
     expect(installationRequests()).toHaveLength(1)
   })
+  it.each(['installationToken', 'readToken', 'pullRequestToken'] as const)('reports GitHub HTTP 422 for %s', async method => {
+    fetcher.mockResolvedValueOnce(response({}, 422))
+    await expect(service[method](method === 'installationToken' ? 'demo' : 'sislex/demo')).rejects.toMatchObject({
+      code: 'github_token_unavailable', message: expect.stringContaining('HTTP 422')
+    })
+  })
+  it('keeps the name conflict when repository creation returns 422 after a successful availability check', async () => {
+    fetcher.mockResolvedValueOnce(response({ token: 'ghs_test', expires_at: new Date(Date.now() + 3600000).toISOString() }))
+      .mockResolvedValueOnce(response({}, 404))
+      .mockResolvedValueOnce(response({}, 422))
+    await expect(create('sislexa')).rejects.toMatchObject({ code: 'repo_name_taken', statusCode: 409 })
+  })
   it('stops after the second issuance 5xx', async () => {
     fetcher.mockResolvedValue(response({}, 503))
     await expect(service.installationToken('demo')).rejects.toThrow('github_unavailable')

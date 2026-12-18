@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Fastify, { type FastifyInstance } from 'fastify'
+import { GithubError } from '../github/security.js'
 import { VoiceChatDb } from '../db/database.js'
 import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
@@ -111,6 +112,19 @@ describe('operator mode tools', () => {
     expect(deleted).toEqual(['space-1'])
   })
 
+  it('explains unavailable GitHub tokens per repository and for pull requests', async () => {
+    const unavailable = async () => { throw new GithubError('github_token_unavailable', 502, 422) }
+    await makeApp({ github: { readToken: unavailable, pullRequestToken: unavailable } })
+    const failure = {
+      error: 'github_token_unavailable', detail: expect.stringContaining('HTTP 422'),
+      hint: expect.stringMatching(/нет доступа к репозиторию.*не настроено.*VC_GITHUB_TOKEN не задан/)
+    }
+    expect((await call('repo_changes', { applications: ['core'] })).json).toMatchObject([{ id: 'core', ...failure }])
+    const repository = 'sislex/demo'
+    expect((await call('pr_status', { repository, number: 7 })).json).toMatchObject(failure)
+    expect((await call('pr_create', { repository, head: 'feature', title: 'Test' })).json).toMatchObject(failure)
+    expect((await call('pr_merge', { repository, number: 7 })).json).toMatchObject(failure)
+  })
   it('lists unreleased commits per repository without merges and KB-only commits', async () => {
     const fetchStub = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify(String(url).includes('voiceAIChat')
       ? { ahead_by: 3, commits: [{ sha: 'a'.repeat(40), commit: { message: 'feat: one\n\nbody' } }, { sha: 'b'.repeat(40), commit: { message: 'Merge pull request #1' } }, { sha: 'c'.repeat(40), commit: { message: 'docs(kb): update' } }] }
@@ -511,9 +525,24 @@ describe('operator mode tools', () => {
     expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh tokens 14', 240_000, expect.anything())
   })
 
+  it('reads root disk usage and Docker image size from the production agent', async () => {
+    const disk = { freeBytes: 9_000_000_000, usedBytes: 41_000_000_000, dockerImagesSize: '22.4GB' }
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: JSON.stringify(disk) + '\n' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => true } })
+    expect((await call('prod_disk')).json).toEqual(disk)
+    expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh disk', 60_000, expect.anything())
+  })
+
   it('reports an unconfigured production agent', async () => {
     await makeApp({ machines: { exec: vi.fn(), canUse: async () => true } })
+    expect((await call('prod_disk')).json).toMatchObject({ error: 'prod_agent_unconfigured' })
     expect((await call('prod_containers')).json).toMatchObject({ error: 'prod_agent_unconfigured' })
+  })
+
+  it('requires repository checks in the stand working copy containing the changes', () => {
+    expect(OPERATOR_INSTRUCTIONS).toContain('в рабочей копии стенда с правками')
+    expect(OPERATOR_INSTRUCTIONS).toContain('npm run typecheck')
+    expect(OPERATOR_INSTRUCTIONS).toContain('npm run test:files --')
   })
 
   it('hides credentials and sends operator instructions only in operator mode', () => {
