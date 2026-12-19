@@ -1464,7 +1464,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     if (opts.config.chatTextOnly) return 'text_only'
     if (opts.config.chatModelApi && !toolTransitClient?.available()) return 'transit_unavailable'
     return 'ready'
-  })
+  }, () => ({
+    make: makeExternal || opts.config.makeMode !== 'off',
+    kanban: kanbanRemote || Boolean(kanbanExternalUrl && kanbanServiceToken)
+  }))
   registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage })
   // Действия веб-превью (mcp__browser__*): relay «сервер → клиенты пользователя»,
   // сессии WS подписываются на подключении; сам MCP собирает модуль ридера ниже.

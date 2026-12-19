@@ -1,3 +1,4 @@
+import {hasProductCapability} from '@sislexa/identity/contracts/accountAccess'
 import { executeChecks,plan,invalidArguments } from './studioChecks.js'
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
@@ -5,10 +6,14 @@ import { z } from 'zod'
 import type { VoiceChatDb } from '../db/database.js'
 import { historyTurnBroker, HISTORY_MCP_PATH } from '../mcp/historyMcp.js'
 
-export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string, modelTools:()=> 'ready'|'text_only'|'transit_unavailable'){
+export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string, modelTools:()=> 'ready'|'text_only'|'transit_unavailable',services:()=>{make:boolean;kanban:boolean}){
  app.get('/api/studio/status',async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  return {checks:1,historyProbe:true,seriesBudget:1,modelTools:modelTools()}
+  return {checks:1,historyProbe:true,seriesBudget:1,modelTools:modelTools(),
+   services:services(), permissions:{
+    make:hasProductCapability(req.user.account,'make.use'),
+    projects:hasProductCapability(req.user.account,'projects.use')
+   }}
  })
  app.post('/api/studio/budget',{bodyLimit:2048},async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
