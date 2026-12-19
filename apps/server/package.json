@@ -30,7 +30,7 @@
     "@voicechat/browser-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-browser-contracts-1.1.0-d802fb7f6827.tgz",
     "@voicechat/image-studio-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-image-studio-contracts-1.0.0-c7a49a428d85.tgz",
     "@voicechat/knowledge": "*",
-    "@voicechat/make-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-make-contracts-1.8.43-2948b32c7e90.tgz",
+    "@voicechat/make-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-make-contracts-1.8.45-d23ec0023447.tgz",
     "@voicechat/playwright-reader-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-playwright-reader-contracts-1.2.0-4e80d5909968.tgz",
     "@voicechat/shared": "*",
     "@voicechat/voice-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-voice-contracts-1.0.0-0e65038616a6.tgz",
