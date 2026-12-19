@@ -209,6 +209,7 @@ INSERT OR IGNORE INTO model_prices (provider, model, input_per_million, cached_i
   ('codex','gpt-5.6-sol',5,0.5,6.25,30,'[{"mode":"standard","context":"long","inputPerMillion":10,"cachedInputPerMillion":1,"cacheWritePerMillion":12.5,"outputPerMillion":45}]','https://developers.openai.com/api/docs/pricing',1797033600000,1797033600000),
   ('codex','gpt-5.6-terra',2,0.2,2.5,12,'[{"mode":"standard","context":"long","inputPerMillion":4,"cachedInputPerMillion":0.4,"cacheWritePerMillion":5,"outputPerMillion":18}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
   ('codex','gpt-5.6-luna',0.2,0.02,0.25,1.2,'[{"mode":"standard","context":"long","inputPerMillion":0.4,"cachedInputPerMillion":0.04,"cacheWritePerMillion":0.5,"outputPerMillion":1.8}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
+  ('codex','gemma-4-31b',0,0,0,0,'[]','https://ollama.com/library/gemma4',1797638400000,1797638400000),
   ('codex','gpt-5.5',5,0.5,0,30,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),
   ('codex','gpt-5.5-pro',30,0,0,180,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),
   ('codex','gpt-5.4',2.5,0.25,0,15,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),

@@ -94,6 +94,8 @@ const OPENAI_PRICES: Record<string, { short: ModelPrice; long: ModelPrice }> = {
     short: { input: 0.2, cacheRead: 0.02, cacheWrite: 0.25, output: 1.2 },
     long: { input: 0.4, cacheRead: 0.04, cacheWrite: 0.5, output: 1.8 }
   },
+  // Runs on our own machine: the provider charges nothing, so the estimate is a real zero.
+  'gemma-4-31b': { short: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, long: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
   'gpt-5.5': { short: { input: 5, cacheRead: 0.5, cacheWrite: 0, output: 30 }, long: { input: 10, cacheRead: 1, cacheWrite: 0, output: 45 } },
   'gpt-5.4': { short: { input: 2.5, cacheRead: 0.25, cacheWrite: 0, output: 15 }, long: { input: 5, cacheRead: 0.5, cacheWrite: 0, output: 22.5 } },
   'gpt-5.4-mini': { short: { input: 0.75, cacheRead: 0.075, cacheWrite: 0, output: 4.5 }, long: { input: 0.75, cacheRead: 0.075, cacheWrite: 0, output: 4.5 } },
