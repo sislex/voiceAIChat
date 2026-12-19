@@ -2141,6 +2141,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
 
+    if(await deps.db.chat.studioBudget(userId,conversationId)){
+      await emitQueue(userId,conversationId)
+      return
+    }
     const merged = await deps.db.chat.mergeQueuedTurnIntoMessage(
       userId,
       conversationId,

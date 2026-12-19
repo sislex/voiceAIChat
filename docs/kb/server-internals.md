@@ -21,6 +21,9 @@ runs the guarded `codex_standard_prices_20261212` migration; see
 
 ## HTTP-маршруты
 
+Studio verification is registered in `routes/studioRuns.ts`. Clients discover version 1 via the X-Studio-Checks response header on system capabilities. POST /api/studio/execute accepts an owned temporary chat ID, its marker and up to twelve ordered checks. The route reads the single saved assistant turn from the database, rejects unrelated projects and checks tenant membership. The interpreter in studioChecks.ts compares normalized fragments, JSON field values, file bundle shape, required tool order and forbidden tool names. Missing activity cannot satisfy a tool check. This endpoint checks recorded evidence and does not run arbitrary code or start model turns. The separate history probe uses a temporary History MCP broker registration and removes it in finally. It requires a project-free conversation with exactly one owned marker message, checks that the advertised tools are exactly history_search and history_get, and passes the verified search hit ID to history_get. The denied-context check uses a fresh unregistered turn. Empty JSON expectations and empty check sequences cannot pass. These source-level changes require an updated Core process.
+
+
 `buildServer` in `apps/server/src/server.ts` is the composition root for Core HTTP:
 it installs request-wide infrastructure and the authentication guard before
 registering domain routers. The bulk REST API is registered from
