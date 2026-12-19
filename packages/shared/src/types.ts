@@ -2042,7 +2042,7 @@ export interface CodexModelInfo {
 }
 
 /**
- * Codex CLI presets followed by supported hidden legacy models.
+ * Codex CLI presets followed by supported hidden legacy models and the models of our own machines.
  * Stale saved selections (including the old empty default) are resolved to the
  * first allowed catalog model by clampModel before a chat turn is dispatched.
  */
@@ -2057,7 +2057,9 @@ export const CODEX_MODELS: CodexModelInfo[] = [
   { id: 'gpt-6-luna', label: 'gpt-6-luna — Fast and affordable model for easier tasks.' },
   { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Legacy model for coding and everyday work.' },
   { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
-  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' }
+  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' },
+  // Served by the runner's private-network provider (Ollama on machine m5) through Codex CLI.
+  { id: 'gemma-4-31b', label: 'gemma-4-31b — Gemma 4 31B on our own machine m5; no provider charge.' }
 ]
 
 /** Модель Codex по умолчанию — первый пункт меню. */
