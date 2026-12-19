@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-19
-checked: 830286bb9
+updated: 2026-12-20
+checked: 6d161c46b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -612,7 +612,10 @@ selectable; `gpt-6.3-astra` needs Codex CLI 0.177.3 (runner 0.3.14 or newer).
 The last catalog entry, `gemma-4-31b`, is not an OpenAI model: runner 0.3.16 maps this alias
 (`VC_M5_MODELS`) to Gemma 4 31B served by Ollama on our machine m5 and runs it through the same
 Codex CLI, so tools, MCP servers and sessions work as for other Codex models. Its price row is
-zero and its context window is 65 536 tokens. The alias has no colon because `VC_CHAT_MODELS`
+zero and its context window is 131 072 tokens. Since runner 0.3.18 the same alias is also the last
+`CLAUDE_MODELS` entry: Claude Code talks to the Anthropic Messages protocol of the same endpoint,
+sends a far shorter chat prompt (about 1,100 tokens against 7,400 through Codex) and streams the
+answer natively; production lists it as `claude:gemma-4-31b`. The alias has no colon because `VC_CHAT_MODELS`
 entries are `provider:model`; production must list `codex:gemma-4-31b` there.
 The pure `chatModelMenu` projection treats a chat as new only when
 `messageCount === 0`. Its top level contains available `CODEX_MODELS`,
