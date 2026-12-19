@@ -138,6 +138,17 @@ CREATE INDEX IF NOT EXISTS idx_message_service_data_conversation
 CREATE INDEX IF NOT EXISTS idx_messages_conversation
   ON messages(conversation_id, created_at);
 
+-- Неизменяемый порог фоновой серии Студии в миллионных долях USD.
+CREATE TABLE IF NOT EXISTS studio_series_budget (
+  conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  limit_micros INTEGER NOT NULL,
+  message_ids TEXT NOT NULL,
+  dispatched INTEGER NOT NULL DEFAULT 0,
+  spent_micros INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT ''
+);
+
 -- Персистентная FIFO-очередь ходов. message_id одновременно является ключом
 -- идемпотентности: повторная доставка claude.send не создаёт второй элемент.
 CREATE TABLE IF NOT EXISTS conversation_turn_queue (

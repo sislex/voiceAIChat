@@ -1482,6 +1482,46 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
+  async studioBudget(userId:string,conversationId:string){
+    return this.sql.get<{limit_micros:number;spent_micros:number;dispatched:number;reason:string;message_ids:string}>(
+      'SELECT limit_micros,spent_micros,dispatched,reason,message_ids FROM studio_series_budget WHERE user_id=? AND conversation_id=?',[userId,conversationId])
+  }
+
+  async bindStudioBudget(userId:string,conversationId:string,limit:number,ids:string[]){
+    if(!Number.isSafeInteger(limit)||limit<1||limit>1000000000||ids.length<2||ids.length>9||new Set(ids).size!==ids.length)return false
+    const saved=await this.sql.run(`INSERT INTO studio_series_budget(conversation_id,user_id,limit_micros,message_ids)
+      SELECT id,user_id,?,? FROM conversations WHERE id=? AND user_id=?
+      AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id=?)
+      ON CONFLICT(conversation_id) DO NOTHING`,[limit,JSON.stringify(ids),conversationId,userId,conversationId])
+    return saved.changes===1
+  }
+
+  private async admitStudioTurn(userId:string,conversationId:string,messageId:string){
+    const budget=await this.studioBudget(userId,conversationId)
+    if(!budget)return true
+    const ids:string[]=JSON.parse(budget.message_ids)
+    const n=Number(budget.dispatched)
+    const rows=await this.sql.all<{id:string;role:string;meta:string|null}>(
+      "SELECT id,role,meta FROM messages WHERE conversation_id=? AND state='published' ORDER BY history_position ASC,id ASC",[conversationId])
+    let spent=0
+    let reason=budget.reason
+    if(!reason&&(ids[n]!==messageId||rows.length!==2*n))reason='unconfirmed'
+    for(let i=0;!reason&&i<n;i++){
+      const request=rows[2*i],answer=rows[2*i+1]
+      if(request.role!=='u0'||request.id!==ids[i]||answer.role!=='ai'){reason='unconfirmed';break}
+      const meta=JSON.parse(answer.meta||'null')
+      if(meta?.costPending||!Number.isFinite(meta?.costUsd)||meta.costUsd<0){reason='unknown_cost';break}
+      spent+=Math.ceil(meta.costUsd*1000000)
+    }
+    spent=Math.min(1000000000,Math.max(spent,Number(budget.spent_micros)))
+    if(!reason&&spent>=Number(budget.limit_micros))reason='limit'
+    const result=await this.sql.run(`UPDATE studio_series_budget SET reason=?,spent_micros=?,dispatched=?
+      WHERE conversation_id=? AND user_id=? AND dispatched=? AND reason=''`,
+      [reason,spent,reason?n:n+1,conversationId,userId,n])
+    if(reason)await this.setTurnQueuePaused(userId,conversationId,true)
+    return !reason&&result.changes===1
+  }
+
   async takeQueuedTurn(userId: string, conversationId: string, id?: string, publish = true): Promise<{ id: string; messageId: string; payload: QueueTurnPayload; message: Message } | null> {
     return await this.sql.transaction(async () => {
       const row = (await this.sql.get(`SELECT id, message_id, payload FROM conversation_turn_queue
@@ -1489,6 +1529,7 @@ export class ChatRepo extends BaseRepo {
            AND (? IS NULL OR id = ?)
          ORDER BY position LIMIT 1`, [userId, conversationId, id ?? null, id ?? null])) as { id: string; message_id: string; payload: string } | undefined
       if (!row) return null
+      if(!await this.admitStudioTurn(userId,conversationId,row.message_id))return null
       const position = ((await this.sql.get(`SELECT COALESCE(MAX(history_position), 0) + 1 AS position FROM messages WHERE conversation_id = ? AND state = 'published'`, [conversationId])) as { position: number }).position
       const parentId = await this.activeLeafId(conversationId)
       await this.sql.run(`UPDATE messages SET state = 'published', history_position = ?, parent_message_id = ?, branch_selected = 1 WHERE id = ? AND conversation_id = ? AND state = 'queued'`, [position, parentId, row.message_id, conversationId])

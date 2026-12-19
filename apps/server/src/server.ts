@@ -199,6 +199,7 @@ import { createKbUsageTracker, type KbUsageTracker } from './kb/usage.js'
 import { ReleaseBridge } from './kb/releaseMcp.js'
 import { OperatorConfirmations, type OperatorDeps } from './operator/operatorMcp.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
+import { registerStudioRuns } from './routes/studioRuns.js'
 import { registerHistoryMcp, historyTurnBroker, HISTORY_MCP_PATH } from './mcp/historyMcp.js'
 import { PreviewActionRelay } from '@voicechat/web-reader-contracts'
 import { createPreviewTurnTokens } from '@voicechat/web-reader-contracts'
@@ -1459,6 +1460,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       }
     }
   })
+  registerStudioRuns(app, db, mcpSecret)
   registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage })
   // Действия веб-превью (mcp__browser__*): relay «сервер → клиенты пользователя»,
   // сессии WS подписываются на подключении; сам MCP собирает модуль ридера ниже.
@@ -1575,7 +1577,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     value.analytics = { configured: Boolean(managedAnalytics) }
     return value
   }
-  app.get(REST.systemCapabilities, async (req): Promise<SystemCapabilities> => {
+  app.get(REST.systemCapabilities, async (req,reply): Promise<SystemCapabilities> => {
+    reply.header('X-Studio-Probe','history-v1')
+    reply.header('X-Studio-Checks','1')
     await Promise.all([refreshSttHealth(), refreshTtsHealth()])
     const value = await capabilities()
     if (!hasProductCapability(req.user?.account, 'voice.stt')) value.stt = { ...value.stt, available: false, reason: TARIFF_DENIED, code: 'tariff_denied', retryable: false }
