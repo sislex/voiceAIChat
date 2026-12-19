@@ -1,9 +1,11 @@
+import {join} from 'node:path'
+import {VoiceChatDb} from '../db/database.js'
 import {invalidArguments} from './studioChecks.js'
 import {it,expect} from 'vitest'
 import {randomUUID} from 'node:crypto'
 import {setupRestHarness} from './restHarness.js'
 
-const h=setupRestHarness()
+const h=setupRestHarness({newId:randomUUID})
 const marker=()=> 'studio'+randomUUID().replaceAll('-','')
 it('checks the persisted assistant turn and rejects mismatched scope and missing activity',async()=>{
  const title=marker()
@@ -92,4 +94,29 @@ it.each([true,false])('checks confirmed cost before continuing a series (known=%
  expect(next).toBeNull()
  expect((await h.db.chat.studioBudget(h.U,chat.id))?.reason).toBe('unknown_cost')
  expect(await h.db.chat.listQueuedTurns(h.U,chat.id)).toHaveLength(1)
+})
+
+it('persists budget and queue across SQLite reopen and grants a turn to only one claimant',async()=>{
+ const file=join(h.dataDir,'studio-recovery.sqlite')
+ const ids=[randomUUID(),randomUUID()]
+ let db=new VoiceChatDb(file)
+ try{
+  await db.ready
+  const {id}=await db.chat.createConversation(h.U,marker())
+  expect(await db.chat.bindStudioBudget(h.U,id,1000,ids)).toBe(true)
+  for(const message of ids){
+   await db.chat.addMessage(h.U,id,'u0','sample','12:00',undefined,undefined,'none',undefined,message)
+   await db.chat.enqueueTurn(h.U,id,message,{segments:[{speakerId:0,text:'sample'}],execTarget:'none'},true,true)
+  }
+  const [first]=await db.chat.listQueuedTurns(h.U,id)
+  const claims=await Promise.all([0,1].map(()=>db.chat.takeQueuedTurn(h.U,id,first.id)))
+  expect(claims.filter(Boolean).map(turn=>turn?.messageId)).toEqual([ids[0]])
+  await db.chat.addMessage(h.U,id,'ai','reply','12:01',undefined,{costUsd:0.001})
+  await db.close()
+  db=new VoiceChatDb(file)
+  await db.ready
+  expect(await db.chat.takeQueuedTurn(h.U,id)).toBeNull()
+  expect(await db.chat.studioBudget(h.U,id)).toMatchObject({reason:'limit',dispatched:1,spent_micros:1000})
+  expect((await db.chat.listQueuedTurns(h.U,id)).map(row=>row.messageId)).toEqual([ids[1]])
+ }finally{await db.close()}
 })
