@@ -125,7 +125,7 @@
     "@sislexa/billing": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-billing-1.2.6-bc8d70d917ee.tgz",
     "@sislexa/identity": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-identity-1.6.3-85df5218e2e9.tgz",
     "@sislexa/image-studio": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-image-studio-1.1.2-c7a49a428d85.tgz",
-    "@sislexa/make": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-make-1.8.44-3868c8da9a5d.tgz",
+    "@sislexa/make": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-make-1.8.45-8a0b0703f2bd.tgz",
     "@sislexa/playwright-reader": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-playwright-reader-1.2.8-39e57fc825af.tgz",
     "@sislexa/sdk": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-sdk-1.2.0-354b8e560bac.tgz",
     "@sislexa/voice": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-voice-1.1.2-9f8925b2fae1.tgz",
