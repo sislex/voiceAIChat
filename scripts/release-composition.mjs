@@ -72,6 +72,7 @@ export function verifyArchive(bytes, pkg, commit, inspect = inspectArchive) {
   assertReleaseVersions(inside, 'Release archive contents')
   if (inside.name !== pkg.name || inside.version !== pkg.version) throw new Error(`${pkg.asset}: внутри ${inside.name}@${inside.version}, ожидался ${pkg.name}@${pkg.version}`)
   if (inside.commit && inside.commit !== commit) throw new Error(`${pkg.asset}: собран из ${inside.commit}, выпуск — ${commit}`)
+  return inside
 }
 
 /** `package/package.json` и `package/release-source.json` из npm-архива. */
@@ -81,7 +82,7 @@ export function inspectArchive(bytes) {
   }
   const pkg = JSON.parse(read('package/package.json') ?? '{}')
   const source = read('package/release-source.json')
-  return { name: pkg.name, version: pkg.version, commit: source ? JSON.parse(source).commit : undefined }
+  return { name: pkg.name, version: pkg.version, peerDependencies: pkg.peerDependencies, commit: source ? JSON.parse(source).commit : undefined }
 }
 
 const imagePattern = (name) => new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:[a-f0-9]{40}`, 'g')
@@ -90,8 +91,10 @@ const imagePattern = (name) => new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g,
 export function checkRelease(core, manifest, dir, { inspect = inspectArchive } = {}) {
   assertReleaseVersions(manifest, 'Release composition')
   const rows = MANIFESTS.filter((file) => existsSync(join(core, file))).flatMap((file) => readJson(join(core, file)).packages.map((row) => ({ file, row })))
+  const peers = new Map()
   for (const pkg of manifest.packages) {
-    verifyArchive(readFileSync(join(dir, pkg.asset)), pkg, manifest.commit, inspect)
+    const inside = verifyArchive(readFileSync(join(dir, pkg.asset)), pkg, manifest.commit, inspect)
+    if (inside.peerDependencies) peers.set(pkg.name, inside.peerDependencies)
     const pinned = rows.filter(({ row }) => row.name === pkg.name)
     // Состав релиза заменяет закреплённое; новый пакет — изменение Core, а не выбор версии.
     if (!pinned.length) throw new Error(`${pkg.name} не закреплён в Core: добавление пакета — отдельный PR`)
@@ -105,10 +108,11 @@ export function checkRelease(core, manifest, dir, { inspect = inspectArchive } =
   }
   const compose = composeFiles(core).map((file) => readFileSync(join(core, file), 'utf8'))
   for (const image of manifest.images) if (!compose.some((text) => imagePattern(image.name).test(text))) throw new Error(`Образ ${image.name} не закреплён в compose Core`)
+  return peers
 }
 
 /** Закрепить один проверенный выпуск; файлы архивов лежат в `dir`. Возвращает, что поменялось. */
-export function applyRelease(core, manifest, dir) {
+export function applyRelease(core, manifest, dir, peers = new Map()) {
   assertReleaseVersions(manifest, 'Release composition')
   const candidates = analyzeVendorArchives(core).archives.map(row => row.file)
   const changes = []
@@ -149,7 +153,11 @@ export function applyRelease(core, manifest, dir) {
         if (typeof entry.resolved === 'string' && entry.resolved.endsWith(`vendor/${previous.asset}`)) {
           entry.resolved = entry.resolved.slice(0, -previous.asset.length) + pkg.asset
           entry.integrity = pkg.integrity
-          if (key.endsWith(`node_modules/${pkg.name}`)) entry.version = pkg.version
+          if (key.endsWith(`node_modules/${pkg.name}`)) {
+            entry.version = pkg.version
+            // Web Reader pins its contracts as an exact peer in the published package.
+            if (peers.has(pkg.name)) entry.peerDependencies = peers.get(pkg.name)
+          }
         }
         for (const field of ['dependencies', 'devDependencies', 'optionalDependencies'])
           for (const [name, spec] of Object.entries(entry[field] ?? {}))
@@ -193,8 +201,8 @@ export function applyComposition(core, dir, options) {
     if (repositories.has(manifest.repository)) throw new Error(`Два выпуска одного репозитория: ${manifest.repository}`)
     repositories.add(manifest.repository)
   }
-  for (const { dir: releaseDir, manifest } of releases) checkRelease(core, manifest, releaseDir, options)
-  return releases.map(({ dir: releaseDir, manifest }) => applyRelease(core, manifest, releaseDir))
+  const checked = releases.map(({ dir, manifest }) => checkRelease(core, manifest, dir, options))
+  return releases.map(({ dir, manifest }, i) => applyRelease(core, manifest, dir, checked[i]))
 }
 
 export function main(args = process.argv.slice(2), core = resolve(import.meta.dirname, '..'), publisher = args.includes('--publish') ? ghVendorPublisher() : null) {

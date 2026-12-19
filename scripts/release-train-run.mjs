@@ -73,13 +73,67 @@ export function parseRunArgs(args) {
   return options
 }
 
-/** Knowledge topics (`<kbDir>/*.md` frontmatter `areas`) that cover any of the given repository files. */
+const pairedApps = new Set(['make', 'web-reader', 'playwright-reader', 'image-studio'])
+const pairFor = owner => owner.applications.find(app => pairedApps.has(app))
+const packageNames = app => [`@sislexa/${app}`, `@voicechat/${app}-contracts`]
+
+// Owners without set-version also pin their contracts in sibling workspaces.
+function bumpContracts(cwd, app, version, files) {
+  const [, name] = packageNames(app)
+  const file = `packages/${app}-contracts/package.json`
+  const contracts = json(join(cwd, file))
+  if (contracts.name !== name) throw Error(`Expected ${name} in ${file}`)
+  const previous = contracts.version
+  write(join(cwd, file), { ...contracts, version })
+  files.push(file)
+  for (const workspace of ['', ...json(join(cwd, 'package.json')).workspaces]) {
+    const path = join(workspace, 'package.json')
+    const pkg = json(join(cwd, path))
+    let changed = false
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      if (pkg[field]?.[name] !== previous) continue
+      pkg[field][name] = version
+      changed = true
+    }
+    if (changed) {
+      write(join(cwd, path), pkg)
+      if (!files.includes(path)) files.push(path)
+    }
+  }
+}
+
+function checkCorePairs(cwd, owners) {
+  const inventory = join(cwd, 'vendor/owner-artifacts.json')
+  const rows = existsSync(inventory) ? json(inventory).packages : []
+  const snapshots = join(cwd, 'dependency-snapshots.json')
+  const pinned = existsSync(snapshots) ? json(snapshots).packages : []
+  const lock = json(join(cwd, 'package-lock.json')).packages
+  const apps = new Set(owners.map(pairFor).filter(Boolean))
+  if (packageNames('make').some(name => lock?.[`node_modules/${name}`] || [...rows, ...pinned].some(row => row.name === name))) apps.add('make')
+  for (const app of apps) {
+    const names = packageNames(app)
+    const [main, contracts] = names.map(name => rows.find(row => row.name === name))
+    if (!main?.version || !main.commit || main.version !== contracts?.version || main.commit !== contracts.commit)
+      throw Error(`Core package mismatch: ${names[0]}@${main?.version} (${main?.commit}) vs ${names[1]}@${contracts?.version} (${contracts?.commit})`)
+    for (const row of [main, contracts]) {
+      const snapshot = pinned.find(pkg => pkg.name === row.name)
+      if ((snapshot || app !== 'image-studio') &&
+          (snapshot?.version !== row.version || snapshot.commit !== row.commit || snapshot.asset !== row.asset))
+        throw Error(`Core dependency-snapshots.json mismatch: expected ${row.name}@${row.version}, found ${snapshot?.version}`)
+      const installed = lock?.[`node_modules/${row.name}`]
+      if (installed?.version !== row.version || !installed.resolved?.endsWith(`/vendor/${row.asset}`))
+        throw Error(`Core package-lock.json mismatch: expected ${row.name}@${row.version}, found ${installed?.version}`)
+    }
+  }
+}
+
 /** Owners that keep several workspace versions in lockstep (Make) publish a `set-version` script;
  * it validates and rewrites manifests and the lock itself, so the train must not bump them directly. */
 export function ownerVersionCommand(pkg, version) {
   return pkg.scripts?.['set-version'] ? ['npm', ['run', 'set-version', '--', version]] : null
 }
 
+/** Knowledge topics (`<kbDir>/*.md` frontmatter `areas`) that cover any of the given repository files. */
 export function topicsCoveringFiles(kbDir, files) {
   if (!existsSync(kbDir)) return []
   const covers = (area, file) => area === file || file.startsWith(area.replace(/\/+$/, '') + '/')
@@ -412,7 +466,11 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
       if (ownerBump) {
         await run(...ownerBump, cwd)
         files = [...new Set([...files, ...(await git(cwd, 'diff', '--name-only')).split('\n').filter(file => file.endsWith('package.json'))])]
-      } else await run('npm', ['install', '--package-lock-only'], cwd)
+      } else {
+        const app = pairFor(owner)
+        if (app) bumpContracts(cwd, app, owner.version, files)
+        await run('npm', ['install', '--package-lock-only'], cwd)
+      }
       await git(cwd, 'add', '--', ...files, 'package-lock.json')
       const bumped = Boolean((await git(cwd, 'diff', '--cached', '--name-only')))
       if (bumped) await git(cwd, 'commit', '-m', `Release ${owner.version}`)
@@ -516,12 +574,16 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
         for (const image of expected) if (!manifest.images.some(row => row.name === image.name)) throw Error('Manifest image missing')
         await withDocker(async options => { for (const image of expected) await run('docker', ['manifest', 'inspect', `${image.name}:${commit}`], repository, { ...options, timeout: remaining() }) })
         const verified = { commit, version: owner.version, images: expected.map(image => image.name) }
-        if (owner.applications.includes('make')) {
-          const pkg = manifest.packages?.find(row => row.name === '@sislexa/make')
-          const archive = release.assets.find(row => row.name === pkg?.asset)
-          if (!archive || pkg.version !== owner.version || !/^sislexa-make-[\w.-]+\.tgz$/.test(pkg.asset))
-            throw Error('Missing or mismatched Make frontend archive')
-          verified.frontend = { pkg, url: archive.url }
+        const app = pairFor(owner)
+        if (app) {
+          verified.archives = packageNames(app).map(name => {
+            const pkg = manifest.packages?.find(row => row.name === name)
+            const archive = release.assets.find(row => row.name === pkg?.asset)
+            const prefix = name.slice(1).replace('/', '-') + '-' + owner.version + '-'
+            if (!archive || pkg.version !== owner.version || !pkg.asset.startsWith(prefix) || !/^[\w.-]+\.tgz$/.test(pkg.asset))
+              throw Error(`Missing or mismatched release archive: expected ${name}@${owner.version}, found ${pkg?.version}`)
+            return { pkg, url: archive.url }
+          })
         }
         return verified
       }
@@ -543,22 +605,29 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
           compose = compose.replace(new RegExp(`${escaped}:[a-f0-9]{40}`, 'g'), `${image}:${verified.commit}`)
         }
       }
-      const makeIndex = journal.owners.findIndex(row => row.applications.includes('make'))
-      if (makeIndex !== -1) {
-        const { commit, version, frontend } = journal.results[`owner-${makeIndex}-verify`]
-        const dir = join(workspace, 'composition'), release = join(dir, 'make')
-        mkdirSync(release, { recursive: true })
-        // Compose only the frontend. The shared train loop above owns image and tool pins.
-        write(join(release, 'sislexa-release.json'), {
-          schemaVersion: 1, repository: `https://github.com/${journal.owners[makeIndex].repository}`,
-          commit, version, packages: [frontend.pkg], images: [], tools: []
-        })
-        const response = await downloadAsset(frontend)
-        writeFileSync(join(release, frontend.pkg.asset), Buffer.from(await response.arrayBuffer()))
+      const dir = join(workspace, 'composition')
+      const paired = journal.owners.filter(pairFor)
+      if (paired.length) {
+        for (const owner of paired) {
+          const index = journal.owners.indexOf(owner)
+          const { commit, version, archives } = journal.results[`owner-${index}-verify`]
+          if (!archives) throw Error(`Missing verified package pair for ${owner.repository}. Start a new train.`)
+          const release = join(dir, pairFor(owner))
+          mkdirSync(release, { recursive: true })
+          for (const archive of archives) {
+            const response = await downloadAsset(archive)
+            writeFileSync(join(release, archive.pkg.asset), Buffer.from(await response.arrayBuffer()))
+          }
+          write(join(release, 'sislexa-release.json'), {
+            schemaVersion: 1, repository: `https://github.com/${owner.repository}`,
+            commit, version, packages: archives.map(row => row.pkg), images: [], tools: []
+          })
+        }
         // The fresh Core clone has no node_modules until the new archive is published.
         await run(process.execPath, ['--import', import.meta.resolve('tsx'), 'scripts/release-composition.mjs', 'apply', '--dir', resolve(dir)], cwd)
+        checkCorePairs(cwd, journal.owners)
         await run('npm', ['run', 'vendor:publish'], cwd)
-        await git(cwd, 'add', '-u', '--', 'package.json', 'apps/*/package.json', 'package-lock.json',
+        await git(cwd, 'add', '-u', '--', 'package.json', 'apps/*/package.json', 'packages/*/package.json', 'package-lock.json',
           'dependency-snapshots.json', 'vendor/owner-artifacts.json')
       }
       const marker = `<!-- release-train:${journal.id} -->`
@@ -642,6 +711,7 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
     }
     const version = journal.results.preflight?.version, branch = `release/${version}`
     if (action === 'branch') {
+      checkCorePairs(cwd, journal.owners)
       const rows = await rc('/branches'), branches = Array.isArray(rows) ? rows : rows.branches
       const existing = branches.find(row => row.branch === branch)
       if (existing) {

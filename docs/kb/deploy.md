@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-19
-checked: 40204b60
+checked: 56b4917b2
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -809,13 +809,24 @@ checkpoints from older sequential journals. Once every owner is verified, the tr
 writes all pins in one Core commit, checks Core once and promotes once (a concurrent
 Core dev push can still require a rebase and another check).
 
-When the train releases Make, verification records the `@sislexa/make` package and
-asset URL from the same GitHub release as the verified Make commit and version.
-During Core pinning the train downloads that archive, runs `release-composition.mjs apply`
-with the frontend package, then runs `npm run vendor:publish` before the Core gate.
-The shared pin commit includes the Core and server dependencies, lockfile, artifact
-inventory and dependency snapshots alongside the tool and image pins. The archive
-stays out of Git. Trains without a Make owner skip these frontend steps.
+Make, Web Reader, Playwright Reader and Image Studio release their main
+`@sislexa/<app>` and `@voicechat/<app>-contracts` packages together. Make uses
+`set-version`. For owners without that script the train bumps the contracts
+workspace and exact references in the root and sibling workspaces. Playwright
+Reader's separate `@voicechat/browser-contracts` has its own version. Kanban has
+no npm pair in Core.
+
+The owner's `pack:release` packs both archives from one clean commit. Verification
+requires both assets in that commit's release manifest at the release version.
+The train downloads them together and runs `release-composition.mjs apply` once
+for all selected pairs. Before the Core gate, `npm run vendor:publish` skips
+already published content-addressed asset names. Archives stay out of Git.
+One pin commit updates the root, server and shared package manifests,
+`package-lock.json`, `vendor/owner-artifacts.json` and applicable entries in
+`dependency-snapshots.json` alongside the tool and image pins. Before requesting
+a Core release branch, even with `--no-tests`, the train checks Make and each
+released pair for matching versions and commits and checks the lockfile against
+the artifact inventory. Unselected readers and Image Studio keep their existing pins.
 
 `plan --from-dev [--json]` previews the fast path. `run --from-dev` bumps
 changed owners from their planned dev commit and runs `gate:quick -- --base <pinned commit>`,

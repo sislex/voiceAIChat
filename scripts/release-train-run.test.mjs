@@ -393,21 +393,28 @@ test('--apps core releases Core alone without owner publications', t => {
 })
 
 const makeName = '@sislexa/make'
+const contractsName = '@voicechat/make-contracts'
 const vendorUrl = 'https://github.com/sislex/core/releases/download/vendor/'
 function seedMake(repository, commit) {
-  const asset = 'sislexa-make-1.0.0-abcdef123456.tgz'
-  const dependencies = { [makeName]: vendorUrl + asset }
+  const packages = [makeName, contractsName].map(name => ({
+    name, version: '1.0.0', asset: name.slice(1).replace('/', '-') + '-1.0.0-abcdef123456.tgz',
+    commit, repository: 'https://github.com/sislex/make'
+  }))
+  const dependencies = Object.fromEntries(packages.map(pkg => [pkg.name, vendorUrl + pkg.asset]))
   for (const file of ['package.json', 'apps/server/package.json']) {
     const path = join(repository, file)
     put(path, { ...read(path), dependencies })
   }
+  mkdirSync(join(repository, 'packages/shared'), { recursive: true })
+  put(join(repository, 'packages/shared/package.json'), { dependencies: { [contractsName]: dependencies[contractsName] } })
   put(join(repository, 'package-lock.json'), { packages: {
-    '': { dependencies }, [`node_modules/${makeName}`]: { version: '1.0.0', resolved: vendorUrl + asset }
+    '': { dependencies }, ...Object.fromEntries(packages.map(pkg =>
+      [`node_modules/${pkg.name}`, { version: pkg.version, resolved: dependencies[pkg.name] }]))
   } })
   mkdirSync(join(repository, 'vendor'))
   writeFileSync(join(repository, '.gitignore'), 'vendor/*.tgz\n')
   for (const file of ['vendor/owner-artifacts.json', 'dependency-snapshots.json'])
-    put(join(repository, file), { packages: [{ name: makeName, version: '1.0.0', asset, commit, repository: 'https://github.com/sislex/make' }] })
+    put(join(repository, file), { packages })
 }
 
 function fixture(t, realGit = true, application = 'identity') {
@@ -426,6 +433,13 @@ function fixture(t, realGit = true, application = 'identity') {
     put(join(cwd, 'package-lock.json'), {})
     git(cwd, 'add', '.'); git(cwd, 'commit', '-m', 'base')
   }
+  if (application === 'make') {
+    mkdirSync(join(owner, 'packages/make-contracts'), { recursive: true })
+    put(join(owner, 'packages/make-contracts/package.json'), { name: contractsName, version: '1.0.0' })
+    put(join(owner, 'package.json'), { ...read(join(owner, 'package.json')), workspaces: ['apps/server', 'packages/make-contracts'] })
+    put(join(owner, 'apps/server/package.json'), { dependencies: { [contractsName]: '1.0.0' } })
+    git(owner, 'add', '.'); git(owner, 'commit', '-m', 'Contracts workspace')
+  }
   const old = git(owner, 'rev-parse', 'HEAD')
   git(owner, 'checkout', '-b', 'dev'); writeFileSync(join(owner, 'change'), 'owner'); git(owner, 'add', '.'); git(owner, 'commit', '-m', 'owner change')
   const source = git(owner, 'rev-parse', 'HEAD'); git(owner, 'checkout', '--detach')
@@ -441,7 +455,8 @@ function fixture(t, realGit = true, application = 'identity') {
   const plan = { ready: true, core, applications: [{ application, repository: `sislex/${application}`,
     proposedVersion: '1.0.1', pinnedVersion: '1.0.0', pinnedCommit: old, changes: { ahead: true, dev: source }, release: { matchesPinnedCommit: true } }] }
   const calls = [], prs = [], branches = [], releases = []
-  let published, archive, failPublish = false, failPreflight = false
+  const archives = new Map()
+  let published, failPublish = false, failPreflight = false
   const env = { GH_TOKEN: randomUUID(), RELEASE_CENTER_TOKEN: randomUUID(), RELEASE_CENTER_URL: 'https://center.test', RELEASE_CENTER_PROJECT_ID: 'core', RELEASE_HEALTH_URL: 'https://health.test' }
   const run = (binary, args, cwd, options = {}) => {
     calls.push({ binary, args, cwd, config: options.env?.DOCKER_CONFIG })
@@ -475,13 +490,19 @@ function fixture(t, realGit = true, application = 'identity') {
       published = { repository: `https://github.com/sislex/${application}`, version: read(join(sourceDir, 'package.json')).version,
         commit: git(sourceDir, 'rev-parse', 'HEAD'), images: [{ name: image }] }
       if (application === 'make') {
-        const pkg = { name: makeName, version: published.version }
-        mkdirSync(join(directory, 'package'), { recursive: true })
-        put(join(directory, 'package/package.json'), pkg)
-        put(join(directory, 'package/release-source.json'), { commit: published.commit })
-        execute('tar', ['-czf', 'make.tgz', 'package'], directory)
-        archive = readFileSync(join(directory, 'make.tgz'))
-        published.packages = [releasePackage(archive, pkg)]
+        const contracts = read(join(sourceDir, 'packages/make-contracts/package.json'))
+        assert.equal(read(join(sourceDir, 'apps/server/package.json')).dependencies[contractsName], published.version)
+        published.packages = [{ name: makeName, version: published.version, peerDependencies: { [contractsName]: contracts.version } }, contracts].map(pkg => {
+          mkdirSync(join(directory, 'package'), { recursive: true })
+          put(join(directory, 'package/package.json'), pkg)
+          put(join(directory, 'package/release-source.json'), { commit: published.commit })
+          const file = pkg.name.split('/')[1] + '.tgz'
+          execute('tar', ['-czf', file, 'package'], directory)
+          const bytes = readFileSync(join(directory, file))
+          const row = releasePackage(bytes, pkg)
+          archives.set('/assets/make/' + row.asset, bytes)
+          return row
+        })
       }
       return ''
     }
@@ -515,10 +536,10 @@ function fixture(t, realGit = true, application = 'identity') {
     assert.equal(init.headers.Authorization, `Bearer ${env.GH_TOKEN}`)
     if (path === '/user') return reply({ login: 'fixture' })
     if (path.endsWith(`/assets/${application}`)) return reply(published)
-    if (path.endsWith('/assets/make.tgz')) return new Response(archive)
+    if (archives.has(path)) return new Response(archives.get(path))
     if (path.includes('/releases/tags/')) return reply({ draft: false, published_at: 'today', assets: [
       { name: 'sislexa-release.json', url: `https://api.github.com/assets/${application}` },
-      ...(published?.packages ?? []).map(pkg => ({ name: pkg.asset, url: 'https://api.github.com/assets/make.tgz' }))
+      ...(published?.packages ?? []).map(pkg => ({ name: pkg.asset, url: 'https://api.github.com/assets/make/' + pkg.asset }))
     ] })
     if (path.includes('/commits/v')) return reply({ sha: published.commit })
     if (path.endsWith('/commits/main')) return reply({ sha: git(repository, 'rev-parse', 'main') })
@@ -1027,6 +1048,23 @@ for (const failure of ['disabled', 'unknown', 'ignored', 'moved']) {
   })
 }
 
+test('Core release stops before branch creation when Make contracts drift', async t => {
+  const f = fixture(t)
+  seedMake(f.repository, f.plan.applications[0].pinnedCommit)
+  const path = join(f.repository, 'vendor/owner-artifacts.json')
+  const inventory = read(path)
+  inventory.packages[1].version = '0.9.9'
+  put(path, inventory)
+  f.git(f.repository, 'add', '.')
+  f.git(f.repository, 'commit', '-m', 'Mismatched contracts')
+  f.plan.core.dev = f.git(f.repository, 'rev-parse', 'HEAD')
+  f.git(f.repository, 'branch', '-f', 'dev', f.plan.core.dev)
+  const journal = createJournal(f.plan, { apps: ['core'], fromDev: true, noTests: true }, f.repository)
+  await assert.rejects(executeJournal(journal, f.directory, concreteAdapter(f)),
+    /@sislexa\/make@1\.0\.0.*@voicechat\/make-contracts@0\.9\.9/)
+  assert.ok(!f.calls.some(c => c.method === 'POST' && c.url.endsWith('/branches')))
+})
+
 for (const app of ['make', 'identity']) test(`Core frontend pin with --apps ${app}`, async t => {
   const f = fixture(t, true, app)
   seedMake(f.repository, f.plan.applications[0].pinnedCommit)
@@ -1057,19 +1095,28 @@ for (const app of ['make', 'identity']) test(`Core frontend pin with --apps ${ap
     }
     assert.ok(apply >= 0 && apply < publish && publish < gate && gate < branch)
     const commit = journal.results['owner-0-publish']
-    const pkg = releasePackage(readFileSync(join(f.directory, 'make.tgz')), { name: makeName, version: '1.0.1' })
-    for (const file of files.slice(0, 2)) assert.equal(read(join(core, file)).dependencies[makeName], vendorUrl + pkg.asset)
     const lock = read(join(core, 'package-lock.json')).packages
-    assert.equal(lock[''].dependencies[makeName], vendorUrl + pkg.asset)
-    assert.deepEqual(lock[`node_modules/${makeName}`], { version: pkg.version, resolved: vendorUrl + pkg.asset, integrity: pkg.integrity })
-    for (const file of files.slice(3)) {
-      const [row] = read(join(core, file)).packages
-      assert.equal(row.commit, commit)
-      assert.equal(row.version, pkg.version)
-      assert.equal(row.asset, pkg.asset)
-      assert.equal(row.sha256, pkg.sha256)
+    for (const name of [makeName, contractsName]) {
+      const bytes = readFileSync(join(f.directory, name.split('/')[1] + '.tgz'))
+      const pkg = releasePackage(bytes, { name, version: '1.0.1' })
+      const manifests = files.slice(0, 2)
+      if (name === contractsName) manifests.push('packages/shared/package.json')
+      for (const file of manifests) assert.equal(read(join(core, file)).dependencies[name], vendorUrl + pkg.asset)
+      assert.equal(lock[''].dependencies[name], vendorUrl + pkg.asset)
+      assert.deepEqual(lock[`node_modules/${name}`], {
+        version: pkg.version, resolved: vendorUrl + pkg.asset, integrity: pkg.integrity,
+        ...(name === makeName ? { peerDependencies: { [contractsName]: pkg.version } } : {})
+      })
+      for (const file of files.slice(3)) {
+        const row = read(join(core, file)).packages.find(row => row.name === name)
+        assert.equal(row.commit, commit)
+        assert.equal(row.version, pkg.version)
+        assert.equal(row.asset, pkg.asset)
+        assert.equal(row.sha256, pkg.sha256)
+      }
+      assert.deepEqual(readFileSync(join(core, 'vendor', pkg.asset)), bytes)
     }
-    assert.deepEqual(readFileSync(join(core, 'vendor', pkg.asset)), readFileSync(join(f.directory, 'make.tgz')))
+    assert.equal(f.git(core, 'diff', '--name-only', f.plan.core.dev, 'HEAD', '--', 'packages/shared/package.json'), 'packages/shared/package.json')
     assert.equal(f.git(core, 'ls-files', 'vendor/*.tgz'), '')
   }
 })
