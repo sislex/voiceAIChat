@@ -21,3 +21,4 @@ public_client_refresh
 session_revocations
 sessions
 review_runs
+studio_series_budget
