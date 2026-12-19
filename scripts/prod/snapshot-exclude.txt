@@ -18,6 +18,7 @@ password_reset_tokens
 public_client_access
 public_client_codes
 public_client_refresh
+review_runs
 session_revocations
 sessions
-review_runs
+studio_series_budget

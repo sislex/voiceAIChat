@@ -12,8 +12,8 @@ export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:s
  })
  app.post('/api/studio/budget',{bodyLimit:2048},async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  const parsed=z.object({id:z.string().uuid(),marker:z.string().regex(/^studio[a-f0-9]{32}$/),
-   limit:z.number().int().min(1).max(1000000000).optional(),ids:z.array(z.string().uuid()).min(2).max(9).optional()}).strict().safeParse(req.body)
+  const parsed=z.object({id:z.string().min(1).max(64),marker:z.string().regex(/^studio[a-f0-9]{32}$/),
+   limit:z.number().int().min(1).max(1000000000).optional(),ids:z.array(z.string().min(1).max(64)).min(2).max(9).optional()}).strict().safeParse(req.body)
   if(!parsed.success)return reply.code(400).send({error:'invalid_budget'})
   const {id,marker,limit,ids}=parsed.data
   const user=req.user.name
@@ -45,7 +45,7 @@ export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:s
  // Only the two read-only History tools are reachable, and only for a fresh owned fixture.
  app.post('/api/studio/probe',{bodyLimit:1024},async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  const parsed=z.object({id:z.string().uuid(),marker:z.string().regex(/^studio[a-f0-9]{32}$/),messageId:z.string().uuid()}).strict().safeParse(req.body)
+  const parsed=z.object({id:z.string().min(1).max(64),marker:z.string().regex(/^studio[a-f0-9]{32}$/),messageId:z.string().min(1).max(64)}).strict().safeParse(req.body)
   if(!parsed.success)return reply.code(400).send()
   const {id,marker,messageId}=parsed.data
   const userId=req.user.name
