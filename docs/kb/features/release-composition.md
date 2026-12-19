@@ -2,8 +2,8 @@
 title: Состав релиза из опубликованных выпусков приложений
 aliases:
   - auto-releases
-updated: 2026-12-17
-checked: ea5fb452
+updated: 2026-12-19
+checked: 16babd8ad
 areas:
   - scripts/release-composition.mjs
   - scripts/owner-release-publish.mjs
@@ -73,6 +73,12 @@ reading them. Composition updates preserve URL references as well as legacy
 publication step before consumers install the new pins. Replaced archives are
 removed locally only after their last reference disappears. These operations
 are implemented in `release-composition.mjs` and `vendor-store.mjs`.
+
+When a verified archive declares `peerDependencies`, composition copies that
+map from `package/package.json` into the matching installed package entry in
+`package-lock.json`. This keeps Web Reader's exact contracts peer in sync with
+the new archive. The [release train](../deploy.md#release-train-execution-c01)
+applies the main package and its contracts from the same owner release together.
 
 ## Закрепление
 

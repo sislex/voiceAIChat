@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-19
-checked: daa88591
+checked: 16babd8ad
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -367,6 +367,14 @@ not establish live model-provider access or a production database migration.
 The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
+
+Run the Make pinning regression tests offline with
+`node --import tsx --test --test-name-pattern='Core frontend pin with --apps make|Core release stops before branch creation' scripts/release-train-run.test.mjs`.
+The Make fixture checks that the main and contracts archives share a release
+version and commit, that the shared workspace manifest is committed, and that
+the lockfile reflects the archive's peer dependencies. The Core-only fixture
+checks that mismatched Make versions stop the train before the Release Center
+branch request even with `--no-tests`.
 
 Deployment tests in `scripts/affected-check.test.mjs` run a copy of the launcher
 that reads the fixture's production.env even after the detached child re-executes

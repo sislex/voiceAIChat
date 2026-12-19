@@ -29,7 +29,7 @@
 | [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: bcbc9e88c feat(context): preview account context without a conversation and gate the operator mode … |
 | [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-17 | ✓ |
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-17 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 01db5ffba feat(operator): show every stand of a Make conversation … |
-| [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-17 | ✓ |
+| [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
 | [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-19 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 5c74e778f Pin release train 3b77d017-dfa6-4b37-b66a-e14544c9d048 |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-17 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 7191f5fb9 feat(context): plan, staged review runs, mode graph and context budget |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 5c74e778f Pin release train 3b77d017-dfa6-4b37-b66a-e14544c9d048 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-19 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8f1468d05 chore(make): pin Make contracts 1.8.45 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-19 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 5c74e778f Pin release train 3b77d017-dfa6-4b37-b66a-e14544c9d048 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-18 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 43c659563 Merge remote-tracking branch 'origin/dev' into feat/studio-account-preview … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1905. Последние:
+Всего записей: 1906. Последние:
 
 - [2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md](log/2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md) — stand-proxy-stand-bearer
 - [2026-12-19-alexeys-macbook-air-2-operator-instructions-gaps.md](log/2026-12-19-alexeys-macbook-air-2-operator-instructions-gaps.md) — operator-instructions-gaps
+- [2026-12-19-192-168-1-5-release-train-kb-review.md](log/2026-12-19-192-168-1-5-release-train-kb-review.md) — release-train-kb-review
 - [2026-12-19-192-168-1-5-release-train-contract-pairs.md](log/2026-12-19-192-168-1-5-release-train-contract-pairs.md) — release-train-contract-pairs
 - [2026-12-19-192-168-1-5-release-train-a1c70006-d605-4283-8991-6c4bd2f7806c.md](log/2026-12-19-192-168-1-5-release-train-a1c70006-d605-4283-8991-6c4bd2f7806c.md) — release-train-a1c70006-d605-4283-8991-6c4bd2f7806c
 - [2026-12-19-192-168-1-5-release-train-3b77d017-dfa6-4b37-b66a-e14544c9d048.md](log/2026-12-19-192-168-1-5-release-train-3b77d017-dfa6-4b37-b66a-e14544c9d048.md) — release-train-3b77d017-dfa6-4b37-b66a-e14544c9d048
@@ -76,7 +77,6 @@
 - [2026-12-19-192-168-1-5-operator-prod-disk-compat.md](log/2026-12-19-192-168-1-5-operator-prod-disk-compat.md) — operator-prod-disk-compat
 - [2026-12-18-alexeys-macbook-air-2-studio-account-preview-operator-mode.md](log/2026-12-18-alexeys-macbook-air-2-studio-account-preview-operator-mode.md) — studio-account-preview-operator-mode
 - [2026-12-18-alexeys-macbook-air-2-operator-make-stands.md](log/2026-12-18-alexeys-macbook-air-2-operator-make-stands.md) — operator-make-stands
-- [2026-12-18-alexeys-macbook-air-2-operator-make-stands-zsh.md](log/2026-12-18-alexeys-macbook-air-2-operator-make-stands-zsh.md) — operator-make-stands-zsh
 
 ## Исторические планы
 
