@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-19
+checked: 830286bb9
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -609,6 +609,11 @@ is `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-so
 `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
 `gpt-5.6-luna`; the first entry is `DEFAULT_CODEX_MODEL`. `gpt-5.5` is no longer
 selectable; `gpt-6.3-astra` needs Codex CLI 0.177.3 (runner 0.3.14 or newer).
+The last catalog entry, `gemma-4-31b`, is not an OpenAI model: runner 0.3.16 maps this alias
+(`VC_M5_MODELS`) to Gemma 4 31B served by Ollama on our machine m5 and runs it through the same
+Codex CLI, so tools, MCP servers and sessions work as for other Codex models. Its price row is
+zero and its context window is 65 536 tokens. The alias has no colon because `VC_CHAT_MODELS`
+entries are `provider:model`; production must list `codex:gemma-4-31b` there.
 The pure `chatModelMenu` projection treats a chat as new only when
 `messageCount === 0`. Its top level contains available `CODEX_MODELS`,
 «Скорость работы» and «Модели» with available `CLAUDE_MODELS`. После появления сообщения верхний уровень содержит текущую модель,

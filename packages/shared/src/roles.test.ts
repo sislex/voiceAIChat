@@ -135,7 +135,8 @@ describe('меню моделей Codex', () => {
       { id: 'gpt-6-luna', label: 'gpt-6-luna — Fast and affordable model for easier tasks.' },
       { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Legacy model for coding and everyday work.' },
       { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
-      { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' }
+      { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' },
+      { id: 'gemma-4-31b', label: 'gemma-4-31b — Gemma 4 31B on our own machine m5; no provider charge.' }
     ])
     expect(new Set(CODEX_MODELS.map(({ id }) => id)).size).toBe(CODEX_MODELS.length)
     expect(DEFAULT_CODEX_MODEL).toBe(CODEX_MODELS[0]?.id)
