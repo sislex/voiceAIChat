@@ -138,6 +138,17 @@ CREATE INDEX IF NOT EXISTS idx_message_service_data_conversation
 CREATE INDEX IF NOT EXISTS idx_messages_conversation
   ON messages(conversation_id, created_at);
 
+-- Неизменяемый порог фоновой серии Студии в миллионных долях USD.
+CREATE TABLE IF NOT EXISTS studio_series_budget (
+  conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  limit_micros INTEGER NOT NULL,
+  message_ids TEXT NOT NULL,
+  dispatched INTEGER NOT NULL DEFAULT 0,
+  spent_micros INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT ''
+);
+
 -- Персистентная FIFO-очередь ходов. message_id одновременно является ключом
 -- идемпотентности: повторная доставка claude.send не создаёт второй элемент.
 CREATE TABLE IF NOT EXISTS conversation_turn_queue (
@@ -210,6 +221,7 @@ INSERT OR IGNORE INTO model_prices (provider, model, input_per_million, cached_i
   ('codex','gpt-5.6-terra',2,0.2,2.5,12,'[{"mode":"standard","context":"long","inputPerMillion":4,"cachedInputPerMillion":0.4,"cacheWritePerMillion":5,"outputPerMillion":18}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
   ('codex','gpt-5.6-luna',0.2,0.02,0.25,1.2,'[{"mode":"standard","context":"long","inputPerMillion":0.4,"cachedInputPerMillion":0.04,"cacheWritePerMillion":0.5,"outputPerMillion":1.8}]','https://developers.openai.com/api/docs/pricing',1788825600000,1788825600000),
   ('codex','gemma-4-31b',0,0,0,0,'[]','https://ollama.com/library/gemma4',1797638400000,1797638400000),
+  ('claude','gemma-4-31b',0,0,0,0,'[]','https://ollama.com/library/gemma4',1797638400000,1797638400000),
   ('codex','gpt-5.5',5,0.5,0,30,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),
   ('codex','gpt-5.5-pro',30,0,0,180,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),
   ('codex','gpt-5.4',2.5,0.25,0,15,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),

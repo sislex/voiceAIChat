@@ -911,7 +911,8 @@ describe('REST: conversation Context', () => {
     // Цена других моделей — только там, где прайс известен; своя модель в список
     // не попадает.
     expect(Array.isArray(preview.costByModel)).toBe(true)
-    expect(preview.costByModel.every((entry: { model: string; costUsd: number }) => entry.model !== snapshot.summary.model && entry.costUsd > 0)).toBe(true)
+    // A model on our own machine has no provider charge, so its entry is zero.
+    expect(preview.costByModel.every((entry: { model: string; costUsd: number }) => entry.model !== snapshot.summary.model && (entry.costUsd > 0 || entry.model === 'gemma-4-31b'))).toBe(true)
   })
 
   it('предупреждает, когда история занимает больше, чем все настройки', async () => {
