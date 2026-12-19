@@ -3,7 +3,7 @@ title: Состав релиза из опубликованных выпуск�
 aliases:
   - auto-releases
 updated: 2026-12-19
-checked: 16babd8ad
+checked: dc02ffe1
 areas:
   - scripts/release-composition.mjs
   - scripts/owner-release-publish.mjs
