@@ -5,10 +5,10 @@ import { z } from 'zod'
 import type { VoiceChatDb } from '../db/database.js'
 import { historyTurnBroker, HISTORY_MCP_PATH } from '../mcp/historyMcp.js'
 
-export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string){
+export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string, modelTools:()=> 'ready'|'text_only'|'transit_unavailable'){
  app.get('/api/studio/status',async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  return {checks:1,historyProbe:true,seriesBudget:1}
+  return {checks:1,historyProbe:true,seriesBudget:1,modelTools:modelTools()}
  })
  app.post('/api/studio/budget',{bodyLimit:2048},async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()

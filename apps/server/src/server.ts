@@ -1460,7 +1460,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       }
     }
   })
-  registerStudioRuns(app, db, mcpSecret)
+  registerStudioRuns(app, db, mcpSecret, () => {
+    if (opts.config.chatTextOnly) return 'text_only'
+    if (opts.config.chatModelApi && !toolTransitClient?.available()) return 'transit_unavailable'
+    return 'ready'
+  })
   registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage })
   // Действия веб-превью (mcp__browser__*): relay «сервер → клиенты пользователя»,
   // сессии WS подписываются на подключении; сам MCP собирает модуль ридера ниже.

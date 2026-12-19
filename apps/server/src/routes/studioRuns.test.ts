@@ -120,3 +120,9 @@ it('persists budget and queue across SQLite reopen and grants a turn to only one
   expect((await db.chat.listQueuedTurns(h.U,id)).map(row=>row.messageId)).toEqual([ids[1]])
  }finally{await db.close()}
 })
+
+it('reports direct history and model transport independently',async()=>{
+ const status=await h.inj({method:'GET',url:'/api/studio/status'})
+ expect(status.statusCode).toBe(200)
+ expect(status.json()).toMatchObject({historyProbe:true,modelTools:'ready',seriesBudget:1})
+})
