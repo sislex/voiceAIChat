@@ -1,3 +1,4 @@
+import {historySearch,historyGet} from '../mcp/historyMcp.js'
 import {join} from 'node:path'
 import {VoiceChatDb} from '../db/database.js'
 import {invalidArguments} from './studioChecks.js'
@@ -125,4 +126,19 @@ it('reports direct history and model transport independently',async()=>{
  const status=await h.inj({method:'GET',url:'/api/studio/status'})
  expect(status.statusCode).toBe(200)
  expect(status.json()).toMatchObject({historyProbe:true,modelTools:'ready',seriesBudget:1})
+})
+
+it('isolates a single-use History receipt from the direct transport check',async()=>{
+ const title=marker()
+ const chat=await h.db.chat.createConversation(h.U,title)
+ const msg=await h.db.chat.addMessage(h.U,chat.id,'u0',title,'10:00')
+ const probe=(receipt?:string)=>h.inj({method:'POST',url:'/api/studio/probe',payload:{id:chat.id,marker:title,messageId:msg.id,receipt}})
+ expect((await probe('arm')).statusCode).toBe(200)
+ expect((await probe('arm')).statusCode).toBe(409)
+ expect((await probe()).statusCode).toBe(200)
+ const entry={userId:h.U,conversationId:chat.id}
+ await historySearch(h.db,entry,title,1)
+ await historyGet(h.db,entry,msg.id,0)
+ expect((await probe('read')).json()).toEqual({calls:['history_search','history_get']})
+ expect((await probe('read')).statusCode).toBe(409)
 })

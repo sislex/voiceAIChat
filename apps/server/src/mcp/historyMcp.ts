@@ -10,7 +10,7 @@ export const HISTORY_MCP_PATH = '/mcp/history'
 export const HISTORY_SEARCH_SNIPPET_CHARS = 400
 export const HISTORY_GET_MESSAGE_CHARS = 4_000
 
-export interface HistoryTurnEntry extends ChatFileContext { filesOnly?: boolean; output?: ChatOutput }
+export interface HistoryTurnEntry extends ChatFileContext { studioProbe?: boolean; filesOnly?: boolean; output?: ChatOutput }
 
 export function createHistoryTurnBroker() {
   const entries = new Map<string, HistoryTurnEntry>()
@@ -27,17 +27,44 @@ export function createHistoryTurnBroker() {
 
 export const historyTurnBroker = createHistoryTurnBroker()
 
+// One short-lived receipt per explicitly armed Studio fixture. No message bodies.
+const receipts = new Map<string, { expires: number; marker: string; messageId: string; calls: string[] }>()
+const keyOf = (entry: HistoryTurnEntry) => JSON.stringify([entry.userId, entry.conversationId])
+export function studioHistoryReceipt(entry: HistoryTurnEntry, marker: string, messageId: string, arm: boolean) {
+  const now = Date.now()
+  for (const [key, r] of receipts) if (r.expires <= now) receipts.delete(key)
+  const key = keyOf(entry)
+  if (arm) {
+    if (receipts.size >= 128 || receipts.has(key)) return null
+    receipts.set(key, { expires: now + 180000, marker, messageId, calls: [] })
+    return []
+  }
+  const r = receipts.get(key)
+  if (!r || r.marker !== marker || r.messageId !== messageId) return null
+  receipts.delete(key)
+  return r.calls
+}
+function observe(entry: HistoryTurnEntry, name: string, value: string, ids: string[]) {
+  if (entry.studioProbe) return
+  const r = receipts.get(keyOf(entry))
+  if (!r || Date.now() >= r.expires || r.calls.length >= 3) return
+  const expected = name === 'history_search' ? r.marker : r.messageId
+  r.calls.push(value === expected && ids.includes(r.messageId) ? name : 'mismatch')
+}
+
 function truncate(text: string, cap: number): string {
   return text.length <= cap ? text : `${text.slice(0, cap - 1)}…`
 }
 
 export async function historySearch(db: VoiceChatDb, entry: HistoryTurnEntry, query: string, limit: number) {
   const messages = await db.chat.searchConversationHistory(entry.userId, entry.conversationId, query, limit)
+  observe(entry, 'history_search', query, messages.map(m => m.id))
   return messages.map(({ id: messageId, role, time, text }) => ({ messageId, role, time, snippet: truncate(text, HISTORY_SEARCH_SNIPPET_CHARS) }))
 }
 
 export async function historyGet(db: VoiceChatDb, entry: HistoryTurnEntry, messageId: string, around: number) {
   const messages = await db.chat.conversationHistoryAround(entry.userId, entry.conversationId, messageId, around)
+  observe(entry, 'history_get', messageId, messages.map(m => m.id))
   return messages.map(({ id: foundId, role, time, text }) => ({ messageId: foundId, role, time, text: truncate(text, HISTORY_GET_MESSAGE_CHARS) }))
 }
 
