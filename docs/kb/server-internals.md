@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-19
-checked: b385cbb78
+checked: b1625d8f4
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1011,6 +1011,13 @@ stand checkout containing the changes, verify that it has `node_modules`, and ru
 calling Vitest directly. Missing dependencies leave the checks unrun; the response
 distinguishes passed, failed and unrun checks. See
 [operator checks](features/kb-usage.md).
+
+`OPERATOR_INSTRUCTIONS` also covers the gaps found by the four-model production run of 2026-12-19:
+the current repository copy (machine and folder) comes from `operator_notes`, a missing file leads to
+listing the clones instead of stopping, a failing `prod_disk` falls back to `release_preflight` as an
+indirect measurement, a browser refusal yields the `#/web-reader/<chat id>` link plus `prod_smoke`,
+answers carry exact numbers and ids, a list of exactly the limit size is reported as "at least N", and
+day periods use the owner's time zone.
 
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
 implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest

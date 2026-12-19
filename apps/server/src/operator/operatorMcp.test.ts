@@ -590,6 +590,12 @@ describe('operator mode tools', () => {
   it('requires repository checks in the stand working copy containing the changes', () => {
     expect(OPERATOR_INSTRUCTIONS).toContain('в рабочей копии стенда с правками')
     expect(OPERATOR_INSTRUCTIONS).toContain('npm run typecheck')
+    expect(OPERATOR_INSTRUCTIONS).toContain('перечисли клоны этого репозитория')
+    expect(OPERATOR_INSTRUCTIONS).toContain('возьми свободное место прода из release_preflight')
+    expect(OPERATOR_INSTRUCTIONS).toContain('#/web-reader/<id чата>')
+    expect(OPERATOR_INSTRUCTIONS).toContain('называй числа и идентификаторы')
+    expect(OPERATOR_INSTRUCTIONS).toContain('не меньше N')
+    expect(OPERATOR_INSTRUCTIONS).toContain('по часовому поясу владельца')
     expect(OPERATOR_INSTRUCTIONS).toContain('npm run test:files --')
   })
 
