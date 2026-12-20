@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 36d9e8d1b
+checked: 460036c81
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -980,6 +980,9 @@ A tool-only turn (Web tools in Chat, chat files) is sent in the `default` permis
 Core would fall back to `plan` because no machine is selected: native CLI plan rejects every MCP call
 («Cannot call mcp__web__web_fetch while in plan mode»), and such a run has no local execution tools
 to guard. A plan chosen by the user is kept (`toolOnlyPermissionMode` in `apps/server/src/turnGuards.ts`).
+A turn of a temporary Studio project (`workspaceFor` in `apps/server/src/routes/studioWorkspace.ts`) is
+tool-only for the same reason: it works only through `studio_read` and `studio_submit` of the history
+server, and in native plan every Claude model failed the real-project scenarios with a missing report.
 
 `VC_WEB_PER_TURN` (10) and `VC_WEB_PER_DAY` (100) cap MCP tool calls,
 including failed attempts. Zero blocks calls. Discovery is free. The
