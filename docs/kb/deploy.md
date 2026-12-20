@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 13dc723d
+checked: ff338c8c
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага

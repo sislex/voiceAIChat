@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 8ab939548
+checked: ff338c8c
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -953,15 +953,27 @@ reach Core via its MCP public base and support `webMcpUrl` and
 also works in Required. Delegated runs receive no Web grant.
 
 Core gives the runner an opaque grant for `/mcp/web?turn=…` and revokes
-it on turn cleanup. Only Core sends the signed W1 Bearer token to
+it on turn cleanup, which also aborts pending proxy/search work. Grant creation
+and the proxy contract live in `apps/server/src/mcp/webMcp.ts`; turn assembly is
+in `apps/server/src/turns.ts`. Only Core sends the signed W1 Bearer token to
 `POST /mcp`. The token is `v1.payload.signature`, with base64url JSON
 `{sub,cid,exp}` (user, conversation, Unix seconds one hour ahead) and
-base64url HMAC-SHA256 of `v1.payload`. Page content and search results
-are untrusted data. The runner enables Claude WebSearch or live Codex
-search, including tool-only runs. The MCP catalog has `web_fetch` and
-adds `web_search` only for `gemma-*`. W1 provides fetch. Core runs
-search through Haiku with native search and no MCP, under the caller's
-billing session. Its cost is added to the answer's `costUsd`.
+base64url HMAC-SHA256 of `v1.payload`. Required does not implicitly disable
+`mcp-web`: this source remains a separate conversation switch and an explicit
+disable still removes the grant. Thus Chat, Workspace and Required all use the
+same grant path when configured, while missing service settings preserve the
+former tool-free behavior. Page content and search results are untrusted data;
+`turns.ts` injects that rule into every Web-enabled prompt.
+
+The runner enables Claude WebSearch or live Codex search when
+`nativeWebSearch` is set, including tool-only runs. The MCP catalog has
+`web_fetch` and adds `web_search` only for `gemma-*`. W1 provides fetch;
+Core implements Gemma search through Haiku with native search and no MCP, under
+the caller's billing session. Its cost is added to the answer's `costUsd`.
+The shared request fields and `webCost` frame are defined in
+`packages/shared/src/llm.ts`; provider and consumer handling is in
+`apps/server/src/routes/modelRunner.ts` and
+`apps/server/src/llm/remoteClient.ts`.
 
 `VC_WEB_PER_TURN` (10) and `VC_WEB_PER_DAY` (100) cap MCP tool calls,
 including failed attempts. Zero blocks calls. Discovery is free. The
@@ -973,8 +985,11 @@ environment. The saved `PUBLIC_MODEL_API_WEB` setting feeds
 `VC_MODEL_API_WEB` in dev and Docker. The consumer sends
 `webConversationId` through the existing space-token Model API. Production
 Core constructs the grant for the authenticated token owner, independently
-of tool transit. It sends the search cost in a `webCost` NDJSON frame.
-Keep the signing secret on the provider.
+of tool transit; caller-supplied user identity, Web URL and native-search flag do
+not determine provider authority. Gemma's Haiku intermediary is a separate
+accounting operation for that same owner. Provider Core sends its cost in a
+`webCost` NDJSON frame, and the consumer adds accepted finite positive frames to
+the parent answer's displayed `costUsd`. Keep the signing secret on the provider.
 
 ## Make: инструменты `mcp__make__*`
 
