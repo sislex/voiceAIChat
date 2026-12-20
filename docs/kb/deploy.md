@@ -71,7 +71,8 @@ state `.env` take precedence, including empty values.
 ## Raw model provider proxy
 
 The Core Compose service passes `VC_MODEL_API_PROVIDER_PROXY` (default false),
-`VC_MODEL_API_PROVIDER_CONCURRENCY` (default 8), and `VC_LLM_RUNNER_URL`
+`VC_MODEL_API_PROVIDER_CONCURRENCY` (default 8), `VC_MODEL_API_CONCURRENCY`
+(simultaneous model API turns per token, default 4), and `VC_LLM_RUNNER_URL`
 (default `http://runner-work:8790`). It uses `VC_LLM_RUNNER_TOKEN` for private
 runner authentication and requires the runner's `capabilities.providerProxy`.
 Enabling the flag alone does not add that capability to an older runner.

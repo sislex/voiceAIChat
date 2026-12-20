@@ -177,6 +177,8 @@ services:
       VC_SPEECH_API_PROXY: ${VC_SPEECH_API_PROXY:-false}
       VC_MODEL_API_PROVIDER_PROXY: ${VC_MODEL_API_PROVIDER_PROXY:-false}
       VC_MODEL_API_PROVIDER_CONCURRENCY: ${VC_MODEL_API_PROVIDER_CONCURRENCY:-8}
+      # Simultaneous model API turns per token; without this line the .env value never reached Core.
+      VC_MODEL_API_CONCURRENCY: ${VC_MODEL_API_CONCURRENCY:-4}
       # Адрес сервера для изолированного Chromium: по нему он открывает прокси
       # превью в браузерных проверках задач. Должен совпадать с
       # VC_BROWSER_PREVIEW_ORIGIN у browser-runner — иначе SSRF-гейт раннера
