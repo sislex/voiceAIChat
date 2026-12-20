@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 1143ddb6e
+checked: 429172e87
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -976,6 +976,15 @@ Task-source scopes are not admitted as user-wide Storage authority. See
 **Авто-проверка после записи (roadmap-2 п.1).** `make_write_file` после записи сам вызывает `workspaces.check` и дописывает в ответ инструмента блок «Замечания по файлу» — только по записанному пути (битые ссылки, ошибка компиляции jsx/tsx/ts с номером строки). Так модель видит ошибку до следующего шага и не зависит от того, вспомнит ли она про `make_check`; общий `make_check` по-прежнему нужен для проверки проекта целиком.
 
 **Транзакции и патчи (roadmap-4 пп.1–2).** `make_apply_changes { files[], delete[] }` пишет несколько файлов разом (`MakeWorkspaces.applyChanges`): после записи запускается `check`, и если в любом из записанных файлов ошибка компиляции — все они возвращаются к прежнему содержимому (созданные удаляются, удалённые восстанавливаются), инструмент отвечает ошибкой «Изменения откачены». `make_edit_file { path, find, replace, all? }` (`editFile`) заменяет фрагмент: без `all` он должен встречаться ровно один раз (0 → `not_found`, >1 → `exists` с подсказкой расширить фрагмент). Хинт велит использовать патч для больших файлов и транзакцию для связанных правок; `make_write_file` остаётся для новых/маленьких файлов.
+
+
+**Plan approvals and operator chats without a project (2026-12-20, `apps/server/src/turnGuards.ts`).** `isPlanConfirmation`
+runs before `isBigMakeRequest`: the contract recognises approvals with `\b`, which JavaScript applies to ASCII letters
+only, so "Да, выполнить полностью" was taken for a new big request and the plan could never be executed. A short
+(<80 characters) message with an approval word no longer switches the turn to plan mode. An operator conversation
+with no `projectId` gets `OPERATOR_WITHOUT_PROJECT_NOTE` as its board block: Kanban tools are scoped to the
+conversation's project (`resolveKanbanScope` in Kanban returns null without one), so the model is told they are
+absent and answers that the question needs a chat inside a project instead of guessing tool names in the shell.
 
 **Режим вопроса (roadmap-4 п.4).** Если Make-разговор идёт в `plan` не из-за авто-плана (`isBigMakeRequest`), а по выбору пользователя, `turns.ts` добавляет хинт «## Режим вопроса» (ответь по существу, файлы не меняй, план не расписывай) вместо «Режима плана»; make MCP уходит с `ro=1`. В UI кнопка ❓ «Только спросить» в шапке Make (`askOnly`/`onAskOnlyChange`): `App` перед отправкой переключает разговор в «План» (`changeConversationMode`), а когда голосовое состояние возвращается в `idle`, восстанавливает прежний режим и сбрасывает переключатель.
 

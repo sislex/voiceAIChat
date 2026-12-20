@@ -30,6 +30,7 @@ import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatI
 import { resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
+import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
 import { hasImagesToRelocate, relocateImagesToMachine } from './imageRelocate.js'
 import { resolveManagedChatStorage } from './uploads.js'
@@ -854,6 +855,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // планом и ждёт «да». Явно выставленный пользователем режим не трогаем — только default → plan.
     const testOnly = flow?.kind === 'ui' || flow?.kind === 'parallel'
     const makeAutoPlan = !testOnly && conv?.assistantKind === 'make' && permissionMode !== 'plan'
+      && !isPlanConfirmation(req.segments.map((s) => s.text).join(' '))
       && isBigMakeRequest(req.segments.map((s) => s.text).join(' '))
     if (makeAutoPlan) permissionMode = 'plan'
     const staged = flow && !makeAutoPlan && (testOnly || (!modelApiNoTools && !deps.chatTextOnly)) ? flow : undefined
@@ -1043,6 +1045,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         ? deps.externalMcpUrl?.(application, { userId, conversationId: toolConversationId, turnId }) : undefined
     // External Kanban (projects=https://…) serves `/mcp/kanban` with a core MCP token instead of the shared secret.
     const externalKanban = kanbanTurn && kanbanToolsEnabled ? externalTools('projects') : undefined
+    // An operator conversation outside any project has no board tools although its instruction names them.
+    if (workspaceMode && (conv?.assistantMode as string | undefined) === 'operator' && !conv?.assistantKind && !conv?.projectId) {
+      boardBlock = OPERATOR_WITHOUT_PROJECT_NOTE
+    }
     if (kanbanTurn && req.assistantContext) {
       // С инструментами канбана envelope не нужен: модель читает и меняет доску
       // сама. Без них (старый деплой, инструменты не подняты) остаётся прежний
