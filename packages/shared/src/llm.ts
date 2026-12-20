@@ -96,6 +96,11 @@ export interface LlmRequest {
   kbMcpUrl?: string
   /** Conversation-scoped read-only MCP. The turn grant selects history search or attachment list/read only. */
   historyMcpUrl?: string
+  /** Core-owned Web endpoint and native search permission for this turn. */
+  webMcpUrl?: string
+  nativeWebSearch?: boolean
+  /** Ask the Model API provider to supply its own Web grant. */
+  webConversationId?: string
   /**
    * Режим БЗ разговора для системного хинта: 'manual' — авто-контекста нет,
    * инструменты единственный путь к базе (усиленная формулировка).
@@ -231,6 +236,7 @@ export interface LlmRunBody extends LlmRequest {
  * протокол пришлось бы менять при каждом изменении формата вывода CLI.
  */
 export type LlmRunFrame =
+  | { t: 'webCost'; usd: number }
   | { t: 'out'; s: string }
   | { t: 'err'; s: string }
   | { t: 'exit'; code: number | null }
@@ -248,7 +254,10 @@ export function parseLlmRunFrame(line: string): LlmRunFrame | null {
   // `null`/число/строка — валидный JSON, но не конверт: без этой проверки обращение
   // к полю уронило бы весь ход на одной мусорной строке потока.
   if (!parsed || typeof parsed !== 'object') return null
-  const frame = parsed as { t?: unknown; s?: unknown; code?: unknown }
+  const frame = parsed as { t?: unknown; s?: unknown; code?: unknown; usd?: unknown }
+  if (frame.t === 'webCost' && typeof frame.usd === 'number' && Number.isFinite(frame.usd) && frame.usd > 0) {
+    return { t: 'webCost', usd: frame.usd }
+  }
   if (frame.t === 'out' || frame.t === 'err') {
     return typeof frame.s === 'string' ? { t: frame.t, s: frame.s } : null
   }

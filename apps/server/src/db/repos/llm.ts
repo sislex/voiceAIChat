@@ -39,6 +39,18 @@ export class LlmRepo extends BaseRepo {
     }
   }
 
+  /** Atomic across concurrent turns and Core processes. */
+  async reserveWebCall(user: string, limit: number, now = Date.now()): Promise<boolean> {
+    if (limit <= 0) return false
+    const result = await this.sql.run(`INSERT INTO web_daily_usage (user_id, day_utc, calls) VALUES (?, ?, 1)
+      ON CONFLICT(user_id) DO UPDATE SET day_utc = excluded.day_utc,
+        calls = CASE WHEN web_daily_usage.day_utc < excluded.day_utc THEN 1 ELSE web_daily_usage.calls + 1 END
+      WHERE web_daily_usage.day_utc < excluded.day_utc
+        OR (web_daily_usage.day_utc = excluded.day_utc AND web_daily_usage.calls < ?)`,
+      [user, Math.floor(now / 86400000), limit])
+    return result.changes > 0
+  }
+
   /** Whether an administrator allowed this model API token to relay tool calls (tool transit). */
   async modelTokenToolTransit(sid: string): Promise<boolean> {
     const row = await this.sql.get('SELECT tool_transit FROM model_token_grants WHERE sid = ?', [sid]) as { tool_transit: number } | undefined

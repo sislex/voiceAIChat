@@ -113,6 +113,9 @@ test('the model API takes the token and Core URL from a thin client .env instead
     assert.match(env, /PUBLIC_RUNNER_TOKEN=full-token/)
     assert.match(env, /PUBLIC_CHAT_MODEL_API=true/)
     assert.match(env, /PUBLIC_KEEP=1/)
+    assert.match(env, /PUBLIC_MODEL_API_WEB=false/)
+    applyModelApi(state, { web: 'true' }, {})
+    assert.match(readFileSync(join(state, '.env'), 'utf8'), /PUBLIC_MODEL_API_WEB=true/)
     assert.equal(readFileSync(join(state, 'model-api-ca.crt'), 'utf8'), '')
 
     const bare = join(state, 'token')

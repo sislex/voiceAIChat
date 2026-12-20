@@ -245,10 +245,14 @@ export class RemoteLlmClient implements LlmClient {
     let terminal: (() => void) | undefined
     // Raw-frame consumers must see the exit frame even when a provider emits its
     // semantic result before process exit. Ordinary chat retains its early result.
+    const web = { cost: 0 }
     const sink = createSink(this.opts.kind, this.opts.onFrame ? {
       ...handlers,
       onDone: (text, meta) => { terminal = () => handlers.onDone(text, meta) },
       onError: message => { terminal = () => handlers.onError(message) }
+    } : req.webConversationId ? {
+      ...handlers,
+      onDone: (text, meta) => handlers.onDone(text, web.cost ? { ...meta, costUsd: (meta?.costUsd ?? 0) + web.cost } : meta)
     } : handlers)
     const abort = new AbortController()
     let cancelled = false
@@ -256,7 +260,7 @@ export class RemoteLlmClient implements LlmClient {
     const transit = this.opts.transit
     let declared = transit?.prepare(req) ?? null
     const run = async (): Promise<void> => {
-      const first = await this.pump(runId, declared?.req ?? req, sink, abort, Boolean(declared && transit?.reconnected))
+      const first = await this.pump(runId, declared?.req ?? req, sink, abort, web, Boolean(declared && transit?.reconnected))
       if (first !== 'transit_refused') return
       // The provider refused the run before starting it (it no longer knows this connection), so
       // nothing ran and nothing was charged: reconnect, declare the tools again, send it once more.
@@ -266,7 +270,7 @@ export class RemoteLlmClient implements LlmClient {
       if (cancelled) return
       declared = live ? transit!.prepare(req) : null
       if (!declared) { sink.fail(TOOL_TRANSIT_UNAVAILABLE_MESSAGE); return }
-      await this.pump(runId, declared.req, sink, abort, false)
+      await this.pump(runId, declared.req, sink, abort, web, false)
     }
     void run().finally(() => { declared?.release(); if (!cancelled) terminal?.() })
 
@@ -291,6 +295,7 @@ export class RemoteLlmClient implements LlmClient {
     req: LlmRequest,
     sink: LlmStreamSink,
     abort: AbortController,
+    web: { cost: number },
     retryTransit = false
   ): Promise<'transit_refused' | void> {
     const fetchImpl = this.opts.fetchImpl ?? globalThis.fetch
@@ -376,6 +381,10 @@ export class RemoteLlmClient implements LlmClient {
       for await (const line of createInterface({ input: stream })) {
         const ev = parseRunnerLine(line)
         if (!ev) continue
+        if (ev.t === 'webCost') {
+          if (req.webConversationId) web.cost += ev.usd
+          continue
+        }
         this.opts.onFrame?.(ev)
         if (ev.t === 'out') sink.line(ev.s)
         else if (ev.t === 'err') sink.stderrChunk(ev.s)

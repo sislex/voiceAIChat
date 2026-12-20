@@ -39,6 +39,7 @@ import type { KnowledgeBaseService } from './kb/types.js'
 import { kbViewOf } from './kb/access.js'
 import { buildKbAutoContext } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
+import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
 import { catalogSize, sourceRevision } from './llm/catalogSize.js'
@@ -77,6 +78,8 @@ export interface TurnManagerDeps {
   chatTextOnly?: boolean
   /** Disable workspace tools when using the upstream model API. */
   chatModelApi?: boolean
+  webGrant?: WebGrantFactory
+  modelApiWeb?: boolean
   /** How often and how long a stopped model API answer asks the provider for its actual cost. */
   stoppedCostPollMs?: number
   stoppedCostWaitMs?: number
@@ -422,6 +425,7 @@ interface TurnState {
   /** Токен MCP-инструмента БЗ этого хода (снимается при завершении/отмене). */
   kbToolToken: string | null
   historyToolGrantId: string | null
+  closeWeb?: () => void
   /** Токен бинарного файлового контекста remote:image. */
   remoteFileToken: string | null
   source: StartTurnRequest
@@ -942,17 +946,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (!requiredContext.has('personalization')) disabledContext.add('personalization')
       if (!requiredContext.has('knowledge-mode')) disabledContext.add('knowledge-mode')
       for (const itemId of CONTEXT_MCP_ITEM_IDS) {
-        if (!requiredContext.has(itemId)) disabledContext.add(itemId)
+        if (itemId !== 'mcp-web' && !requiredContext.has(itemId)) disabledContext.add(itemId)
       }
       for (const instruction of settings.chatInstructions) {
         const itemId = instructionContextId(instruction.id)
         if (!requiredContext.has(itemId)) disabledContext.add(itemId)
       }
     }
-    const workspaceMode = !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
+    const workspaceMode = !(deps.webGrant && deps.chatTextOnly) && !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
-    let basePrompt = textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt
+    const webEnabled = !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
+    let basePrompt = textOnlyTurn && webEnabled
+      ? 'Используй только предоставленные инструменты. Shell и локальные файлы недоступны.'
+      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
     const effectiveSkills = workspaceMode ? enabledContextSkills(conv?.skillNames ?? [], disabledContext) : []
@@ -1116,7 +1123,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       projectId:includeProject ? conv?.projectId ?? null : null,
       taskContext:taskBlock, makeContext:makeContextBlock, now:new Date()
     }, {base:basePrompt, board:boardBlock, hasConversationPrompt:!!(textOnlyTurn && conversationPrompt.trim())})
-    const promptBase = compiled.text + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
+    const promptBase = compiled.text + (webEnabled ? '\n\n' + WEB_RULE : '') + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
     // Режим вопроса (roadmap-4 п.4): пользователь сам выбрал «План» для Make-чата — ему нужен ответ, а не план.
     const makeQuestion = !testOnly && workspaceMode && conv?.assistantKind === 'make' && permissionMode === 'plan' && !makeAutoPlan
     const promptQ = makeQuestion ? `${promptBase}\n\n## Режим вопроса\nФайлы проекта менять нельзя (инструменты записи недоступны). Прочитай нужные файлы make_read_file и ответь по существу, коротко и конкретно; если для ответа нужна правка — опиши её, но не расписывай план на много пунктов.` : promptBase
@@ -1557,9 +1564,24 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           },
           reviews:deps.db.reviewRuns(userId,conversationId,conv?.projectId), policy:JSON.stringify([provider,permissionMode,[...disabledContext].sort(),[...requiredContext].sort()]), sources:compiled.blocks, required:requiredContext })
       : client
+    let webCost = 0
+    const web = webEnabled && deps.webGrant ? deps.webGrant({
+      userId, conversationId, model: model ?? '',
+      client: accountedTurn ? deps.accounting!.wrap(deps.claude, {
+        login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(conv)
+      }) : deps.claude,
+      onCost: usd => { webCost += usd }
+    }) : undefined
+    turn.closeWeb = web?.close
+    if (web?.nativeWebSearch) {
+      const index = disallowedTools.indexOf('WebSearch')
+      if (index >= 0) disallowedTools.splice(index, 1)
+    }
     const outbound: Parameters<typeof stageClient.send>[0] = {
         ...(req.delegation ? { application: deps.delegation!.attribution(req.delegation), ...(ticketDelegated ? {} : { textOnly: true }) } : {}),
-        ...(chatFilesEnabled ? { toolOnly: true } : !workspaceMode || deps.chatTextOnly ? { textOnly: true } : {}),
+        ...(web ? { webMcpUrl: web.webMcpUrl, nativeWebSearch: web.nativeWebSearch } :
+          webEnabled && deps.modelApiWeb ? { webConversationId: conversationId } : {}),
+        ...(chatFilesEnabled || (web && textOnlyTurn) ? { toolOnly: true } : !workspaceMode || deps.chatTextOnly ? { textOnly: true } : {}),
         ...(workspaceMode && makeChat ? { toolOnly: true } : {}),
         userId, prompt: textOnlyTurn ? conversationPrompt : prompt,
         ...(textOnlyTurn && prompt ? { systemPrompt: prompt } : {}),
@@ -1587,7 +1609,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       surface: outbound.previewSurface, textOnly: outbound.textOnly, toolOnly: outbound.toolOnly
     })
     if (deps.measureToolCatalog && !staged && !req.delegation) {
-      const endpoints = [outbound.remote?.mcpUrl, outbound.kbMcpUrl, outbound.historyMcpUrl,
+      const endpoints = [outbound.remote?.mcpUrl, outbound.kbMcpUrl, outbound.historyMcpUrl, outbound.webMcpUrl,
         outbound.previewMcpUrl, outbound.consoleMcpUrl, outbound.makeMcpUrl,
         outbound.imageStudioMcpUrl, outbound.kanbanMcpUrl]
       const urls = endpoints.filter((url): url is string => !!url)
@@ -1665,6 +1687,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             // live-снапшот: так счётчики не теряются при различиях форматов CLI.
             ...turn.usage,
             ...meta,
+            ...(webCost ? { costUsd: (meta?.costUsd ?? 0) + webCost } : {}),
             ...(codexThreadId ? { sessionId: codexThreadId } : {}),
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
@@ -1902,6 +1925,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
   function releaseTurnTools(turn: TurnState): void {
+    turn.closeWeb?.()
+    turn.closeWeb = undefined
     if (turn.kbToolToken) {
       deps.kbTool?.unregister(turn.kbToolToken)
       turn.kbToolToken = null

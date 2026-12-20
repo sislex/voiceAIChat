@@ -95,6 +95,10 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
     await hold
     await onRun?.(req.body)
     finish(req.body)
+    if (req.body.kind === 'claude') return reply.type('application/x-ndjson').send([
+      { t: 'out', s: JSON.stringify({ type: 'result', subtype: 'success', result: 'Search summary', total_cost_usd: req.body.model === 'haiku' ? 0.001 : 0 }) },
+      { t: 'exit', code: 0 }
+    ].map(frame => JSON.stringify(frame)).join('\n') + '\n')
     return reply.type('application/x-ndjson').send([
       { t: 'out', s: JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Hello from production Core' } }) },
       { t: 'out', s: JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 100, output_tokens: 10 } }) },
@@ -130,6 +134,32 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
     onRun(fn: (body: LlmRunBody) => Promise<void>) { onRun = fn },
     hold() { hold = new Promise(resolve => { release = resolve }); return () => release?.() } }
 }
+
+it('binds Web to the space token and bills a separate search under the same account', async () => {
+  const f = await fixture({ VC_WEB_URL: 'https://web.invalid', VC_WEB_TURN_SECRET: 'test-secret' })
+  let toolResult = ''
+  f.onRun(async body => {
+    if (!body.webMcpUrl) return
+    const address = new URL(body.webMcpUrl)
+    const result = await f.app.inject({ method: 'POST', url: address.pathname + address.search,
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'web_search', arguments: { query: 'weather' } } } })
+    toolResult = result.body
+  })
+  const caller = new RemoteLlmClient({ kind: 'claude', baseUrl: f.url + '/api/model-runner', token: f.token })
+  const result = await new Promise(resolve => caller.send({
+    prompt: 'weather', model: 'gemma-4-31b-direct', sessionId: null, userId: 'victim',
+    webConversationId: 'chat', webMcpUrl: 'http://caller.invalid/web', nativeWebSearch: true
+  }, { onDelta() {}, onSession() {}, onDone: (_, meta) => resolve(meta?.costUsd), onError: error => resolve(error) }))
+  expect(f.bodies[0]).toMatchObject({ userId: 'admin', toolOnly: true, nativeWebSearch: false, webMcpUrl: expect.stringContaining('/mcp/web?turn=') })
+  expect(toolResult).toContain('Search summary')
+  expect(f.bodies[1]).toMatchObject({ userId: 'admin', model: 'haiku', nativeWebSearch: true, toolOnly: true })
+  expect(f.bodies[1].accounting?.operationId).not.toBe(f.bodies[0].accounting?.operationId)
+  expect(result).toBe(0.001)
+  await vi.waitFor(async () => {
+    const usage = await f.app.inject({ url: '/api/me/usage', headers: f.headers })
+    expect(usage.json().tokens[0].requests).toBe(2)
+  })
+})
 
 const providerPath = '/api/model-runner/v1/provider/anthropic/v1/messages'
 it('forwards only bounded visual inputs when the executor advertises support', async () => {

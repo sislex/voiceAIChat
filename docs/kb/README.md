@@ -42,7 +42,7 @@
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-18 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 678d1dd3b fix(turns): accept Russian plan approvals in Make and explain missing board tools to project-less operator chats … |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-18 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 5d5d09da4 Scope Studio project MCP evidence and cleanup, add shared guide approvals and rollback … |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-18 | ⚠ 14 коммит(ов) в areas после проверенного SHA: ed455b22b fix(studio): match the live Workspace reply by content, return the saved report as evidence … |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-20 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 968cac242 feat(models): direct Gemma 4 31B variant and provider marks in the model menu … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 4a540170e Merge branch 'stand6-core' into feat/studio-acceptance-cf2fda81 … |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1916. Последние:
+Всего записей: 1917. Последние:
 
 - [2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md](log/2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md) — studio-live-evidence
 - [2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md](log/2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md) — plan-confirm-operator-note
 - [2026-12-20-alexeys-macbook-air-2-gemma-direct.md](log/2026-12-20-alexeys-macbook-air-2-gemma-direct.md) — gemma-direct
 - [2026-12-20-alexeys-macbook-air-2-gemma-claude-provider.md](log/2026-12-20-alexeys-macbook-air-2-gemma-claude-provider.md) — gemma-claude-provider
+- [2026-12-20-192-168-1-5-web-chat-turns.md](log/2026-12-20-192-168-1-5-web-chat-turns.md) — web-chat-turns
 - [2026-12-20-192-168-1-5-release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e.md](log/2026-12-20-192-168-1-5-release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e.md) — release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e
 - [2026-12-20-192-168-1-5-release-train-7e66e1e5-5896-43a4-bfa4-11871421d852.md](log/2026-12-20-192-168-1-5-release-train-7e66e1e5-5896-43a4-bfa4-11871421d852.md) — release-train-7e66e1e5-5896-43a4-bfa4-11871421d852
 - [2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md](log/2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md) — stand-proxy-stand-bearer
 - [2026-12-19-alexeys-macbook-air-2-operator-instructions-gaps.md](log/2026-12-19-alexeys-macbook-air-2-operator-instructions-gaps.md) — operator-instructions-gaps
 - [2026-12-19-alexeys-macbook-air-2-gemma-m5-codex-model.md](log/2026-12-19-alexeys-macbook-air-2-gemma-m5-codex-model.md) — gemma-m5-codex-model
-- [2026-12-19-192-168-1-5-release-train-kb-review.md](log/2026-12-19-192-168-1-5-release-train-kb-review.md) — release-train-kb-review
 
 ## Исторические планы
 

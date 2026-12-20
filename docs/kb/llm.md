@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 429172e87
+checked: 8ab939548
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -943,6 +943,38 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 результат в БД. Клиент при подключении получает `claude.active` со списком
 незакрытых ходов и накопленным частичным текстом — так восстанавливается стрим
 после F5. Модель хода зажимается по роли пользователя (`clampModelForRole`).
+
+## Web tools in chat turns
+
+Set both `VC_WEB_URL` (service origin) and `VC_WEB_TURN_SECRET` (the Web
+service's `WEB_TURN_SECRET`) on Core. Both are required. The runner must
+reach Core via its MCP public base and support `webMcpUrl` and
+`nativeWebSearch`. No machine binding is needed. The `mcp-web` switch
+also works in Required. Delegated runs receive no Web grant.
+
+Core gives the runner an opaque grant for `/mcp/web?turn=…` and revokes
+it on turn cleanup. Only Core sends the signed W1 Bearer token to
+`POST /mcp`. The token is `v1.payload.signature`, with base64url JSON
+`{sub,cid,exp}` (user, conversation, Unix seconds one hour ahead) and
+base64url HMAC-SHA256 of `v1.payload`. Page content and search results
+are untrusted data. The runner enables Claude WebSearch or live Codex
+search, including tool-only runs. The MCP catalog has `web_fetch` and
+adds `web_search` only for `gemma-*`. W1 provides fetch. Core runs
+search through Haiku with native search and no MCP, under the caller's
+billing session. Its cost is added to the answer's `costUsd`.
+
+`VC_WEB_PER_TURN` (10) and `VC_WEB_PER_DAY` (100) cap MCP tool calls,
+including failed attempts. Zero blocks calls. Discovery is free. The
+daily counter in `web_daily_usage` is per user and resets at UTC midnight.
+These counters do not cover the CLI's own native searches.
+
+Minimal builds opt in with `SISLEXA_WEB=true` in the project .env or
+environment. The saved `PUBLIC_MODEL_API_WEB` setting feeds
+`VC_MODEL_API_WEB` in dev and Docker. The consumer sends
+`webConversationId` through the existing space-token Model API. Production
+Core constructs the grant for the authenticated token owner, independently
+of tool transit. It sends the search cost in a `webCost` NDJSON frame.
+Keep the signing secret on the provider.
 
 ## Make: инструменты `mcp__make__*`
 

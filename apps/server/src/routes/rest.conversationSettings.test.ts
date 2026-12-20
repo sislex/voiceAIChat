@@ -11,6 +11,21 @@ let db: VoiceChatDb
 let agentRegistry: AgentRegistry
 beforeEach(() => { ({ db, agentRegistry } = harness) })
 
+describe('Web context', () => {
+  const web = setupRestHarness({ env: { VC_WEB_URL: 'https://web.invalid', VC_WEB_TURN_SECRET: 'test-secret' } })
+  it('keeps Web available and toggleable after applying Required', async () => {
+    const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Web' } })).json()
+    const base = '/api/conversations/' + created.id
+    for (const enabled of [true, false]) {
+      const response = await web.inj({ method: 'POST', url: base + (enabled ? '/context-configuration' : '/context/mcp-web'),
+        payload: enabled ? { requiredOnly: true } : { enabled } })
+      expect(response.statusCode).toBe(200)
+      const items = response.json().groups.flatMap((group: { items: unknown[] }) => group.items)
+      expect(items).toContainEqual(expect.objectContaining({ id: 'mcp-web', toggleable: true, enabled, includedInNextTurn: enabled }))
+    }
+  })
+})
+
 describe('REST: conversation Settings', () => {
   it('список моделей содержит все поддерживаемые', async () => {
     const res = await inj({ method: 'GET', url: '/api/stt/models' })

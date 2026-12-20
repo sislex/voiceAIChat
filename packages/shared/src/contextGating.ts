@@ -36,7 +36,7 @@ const CONTEXT_TOOL_NAMES: Readonly<Record<string, string>> = {
 export const CONTEXT_MCP_ITEM_IDS = [
   'mcp-remote-machines', 'mcp-remote-read', 'mcp-remote-edit', 'mcp-remote-bash',
   'mcp-browser-preview', 'mcp-console-pty', 'mcp-make-files', 'mcp-make-design', 'mcp-kanban-board',
-  'mcp-kb-search', 'mcp-kb-document', 'mcp-kb-topics', 'mcp-history'
+  'mcp-kb-search', 'mcp-kb-document', 'mcp-kb-topics', 'mcp-history', 'mcp-web'
 ] as const
 
 /**
@@ -71,7 +71,7 @@ export function isContextDisabled(disabledContext: Iterable<string>, id: string,
   const disabled = disabledContext instanceof Set ? disabledContext : new Set(disabledContext)
   const required = requiredContext instanceof Set ? requiredContext : new Set(requiredContext)
   if (required.has(id)) return false
-  return disabled.has(id) || (disabled.has(REQUIRED_ONLY_CONTEXT_ID) && isContextToggleable(id))
+  return disabled.has(id) || (id !== 'mcp-web' && disabled.has(REQUIRED_ONLY_CONTEXT_ID) && isContextToggleable(id))
 }
 
 /** Удаляет из выключений обязательные источники, сохраняя маркер Required. */

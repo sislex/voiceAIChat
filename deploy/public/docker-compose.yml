@@ -82,6 +82,7 @@ services:
       VC_LLM_RUNNER_CODEX_URL: ${PUBLIC_RUNNER_URL}
       VC_LLM_RUNNER_TOKEN: ${PUBLIC_RUNNER_TOKEN}
       # Production Core's model API instead of a runner (npm run minimal:* -- --model-api-token-file FILE).
+      VC_MODEL_API_WEB: ${PUBLIC_MODEL_API_WEB:-false}
       VC_CHAT_MODEL_API: ${PUBLIC_CHAT_MODEL_API:-false}
       NODE_EXTRA_CA_CERTS: ${PUBLIC_MODEL_API_CA_PATH:-}
       VC_INTERNAL_TOKEN: ${PUBLIC_INTERNAL_TOKEN}

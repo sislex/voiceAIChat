@@ -255,7 +255,9 @@ export function applyModelApi(state, opts = {}, environment = process.env) {
   const parsed = new URL(url)
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.search || parsed.hash) throw Error('Model API URL must be an HTTP(S) URL without query')
   const trusted = readFileSync(caFile, 'utf8').trim() ? '/run/public/model-api-ca.crt' : ''
-  const values = { ...load(state), PUBLIC_RUNNER_URL: url.replace(/\/+$/, ''), PUBLIC_RUNNER_TOKEN: token, PUBLIC_CHAT_MODEL_API: 'true', PUBLIC_MODEL_API_CA_PATH: trusted }
+  const values = { ...load(state), PUBLIC_RUNNER_URL: url.replace(/\/+$/, ''), PUBLIC_RUNNER_TOKEN: token, PUBLIC_CHAT_MODEL_API: 'true',
+    PUBLIC_MODEL_API_WEB: (opts.web ?? environment.SISLEXA_WEB ?? saved.PUBLIC_MODEL_API_WEB) === 'true' ? 'true' : 'false',
+    PUBLIC_MODEL_API_CA_PATH: trusted }
   writeFileSync(join(state, '.env'), renderEnv(values), { mode: 0o600 })
   chmodSync(join(state, '.env'), 0o600)
   return true
@@ -748,6 +750,7 @@ async function startDev(opts, state, children, stop) {
       VC_FILE_STORAGE_SERVICE_TOKEN_FILE: join(storage, 'core-service.token'), VC_FILE_STORAGE_NODES: nodes,
       VC_FILE_STORAGE_DEFAULT_QUOTA_BYTES: env.PUBLIC_STORAGE_QUOTA_BYTES,
       VC_LLM_RUNNER_CLAUDE_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_CODEX_URL: env.PUBLIC_RUNNER_URL, VC_LLM_RUNNER_TOKEN: env.PUBLIC_RUNNER_TOKEN,
+      VC_MODEL_API_WEB: env.PUBLIC_MODEL_API_WEB === 'true' ? 'true' : 'false',
       VC_CHAT_MODEL_API: env.PUBLIC_CHAT_MODEL_API === 'true' ? 'true' : 'false',
       ...(readFileSync(join(state, 'model-api-ca.crt'), 'utf8').trim() ? { NODE_EXTRA_CA_CERTS: join(state, 'model-api-ca.crt') } : {}),
       VC_INTERNAL_TOKEN: env.PUBLIC_INTERNAL_TOKEN, VC_MCP_SECRET: env.PUBLIC_MCP_SECRET, VC_MCP_PUBLIC_BASE: `http://127.0.0.1:${p.core}`,

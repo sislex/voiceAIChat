@@ -109,6 +109,7 @@ const STUDIO_PREVIEW_ID = 'studio-preview'
 
 interface ContextSnapshotOptions {
   accountPreview?: boolean
+  webEnabled?: boolean
   chatTextOnly?: boolean
   chatModels?: ChatModelPolicy
   isOnline?: (id: string) => boolean
@@ -148,7 +149,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     ? { ...storedConversation, assistantMode: preview.assistantMode, assistantKind: preview.assistantKind, disabledContext: preview.disabledContext }
     : storedConversation
   const workspaceMode = isWorkspaceAssistantMode(conversation.assistantMode)
-  const chatModeItemIds = new Set(['platform-instructions', 'application-instructions', 'assistant-mode', 'conversation-history', 'current-message'])
+  const chatModeItemIds = new Set(['mcp-web', 'platform-instructions', 'application-instructions', 'assistant-mode', 'conversation-history', 'current-message'])
   // Тумблеры: пункт можно выключить (кроме безопасности/информации); выключенный
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const disabled = new Set(conversation.disabledContext ?? [])
@@ -161,7 +162,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const disabledTools = effectiveDisabledContext(disabled, requiredContext)
   if (requiredMode) {
     for (const itemId of CONTEXT_MCP_ITEM_IDS) {
-      if (!requiredContext.has(itemId)) disabledTools.add(itemId)
+      if (itemId !== 'mcp-web' && !requiredContext.has(itemId)) disabledTools.add(itemId)
     }
   }
   /**
@@ -181,11 +182,12 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const contextItem = (value: Omit<ContextSnapshotItem, 'configurable' | 'toggleable' | 'enabled' | 'lockReason' | 'effect'>): ContextSnapshotItem => {
     const configurable = isContextToggleable(value.id)
     const inheritedRequired = configurable && requiredContext.has(value.id)
-    const toggleable = configurable && !inheritedRequired && !requiredMode
+    const lockedByMode = requiredMode && value.id !== 'mcp-web'
+    const toggleable = configurable && !inheritedRequired && !lockedByMode
     const enabled = configurable ? !isContextDisabled(disabled, value.id, requiredContext) : true
     // Унаследованные из Required источники и сам базовый мод правятся только
     // через редактор Required, а не тумблером отдельного разговора.
-    const lockReason = configurable && (inheritedRequired || requiredMode) ? 'required' : toggleable ? null : contextLockReason(value.id)
+    const lockReason = configurable && (inheritedRequired || lockedByMode) ? 'required' : toggleable ? null : contextLockReason(value.id)
     // Required — база каждого мода. Если источник выбран в ней, фильтр
     // наполнения конкретного режима не должен второй раз исключить его из
     // предпросмотра; физическая доступность по виду чата остаётся в `available`.
@@ -506,6 +508,12 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
         configured: true, available: tool.available, includedInNextTurn: tool.available,
         details: { 'Инструменты': tool.tools, 'Подключает': tool.source, ...(tool.readOnlyInPlan ? { 'В режиме планирования': 'только чтение' } : {}) } })),
       ...(['search', 'document', 'topics'] as const).map((name) => contextItem({ id: `mcp-kb-${name}`, type: 'MCP-инструмент', source: 'MCP kb', scope: 'База знаний', priority: 'Возможность', title: `kb:${name}`, description: String(mcpToolDetails[`mcp-kb-${name}`]?.['Назначение'] ?? 'Инструмент базы знаний.'), explanation: kbMode === 'off' ? 'БЗ отключена.' : 'Подключается для выбранного режима.', configured: kbMode !== 'off', available: kbMode !== 'off', includedInNextTurn: kbMode !== 'off', details: { ...mcpToolDetails[`mcp-kb-${name}`], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('kb')) ? 'да' : 'нет данных' } })),
+      ...(options.webEnabled ? [contextItem({ id: 'mcp-web', type: 'MCP-инструмент', source: 'MCP web',
+        scope: 'Текущий разговор', priority: 'Возможность', title: 'Web',
+        description: 'Чтение веб-страниц и поиск для Gemma.', explanation: 'Доступен без подключения машины.',
+        configured: true, available: true, includedInNextTurn: true,
+        details: { 'Инструменты': ['mcp__web__web_fetch', ...(model?.startsWith('gemma-') ? ['mcp__web__web_search'] : [])] }
+      })] : []),
       contextItem({ id: 'mcp-history', type: 'MCP-инструмент', source: 'MCP history', scope: 'Текущий разговор', priority: 'Возможность', title: 'history:search/get', description: 'Находит и читает прежние опубликованные сообщения этого разговора.', explanation: 'Подключается к обычному ходу; delegated/text-only ходы его не получают.', configured: true, available: true, includedInNextTurn: true, details: { ...mcpToolDetails['mcp-history'], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('history')) ? 'да' : 'нет данных' } })
     ] },
     { id: 'knowledge', order: 7, title: 'База знаний', description: 'Режим и фактически подготовленный автоматический контекст.', items: [
@@ -894,6 +902,7 @@ export async function registerRest(
   opts: {
     modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
     chatModels?: ChatModelPolicy
+    webEnabled?: boolean
     chatTextOnly?: boolean
     /** Mode of new ordinary conversations (not Make/readers); defaults to the schema value `workspace`. */
     defaultAssistantMode?: 'chat' | 'workspace'
@@ -1318,7 +1327,7 @@ export async function registerRest(
       : null
     const snapshot = await (owner ? contextSnapshot(db, owner, req.params.id, {
       accountPreview,
-      chatTextOnly: opts.chatTextOnly,
+      webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly,
       chatModels: opts.chatModels,
       isOnline: opts.isAgentOnline,
       kbStatus: await kbStatusSafe(),
@@ -1342,12 +1351,12 @@ export async function registerRest(
     if (!owner) return reply.code(404).send({ error: 'not found' })
     const conversation = await db.chat.getConversation(owner, req.params.id)
     if (!conversation) return reply.code(404).send({ error: 'not found' })
-    if (conversation.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID) && req.params.itemId !== REQUIRED_ONLY_CONTEXT_ID) {
+    if (conversation.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID) && req.params.itemId !== REQUIRED_ONLY_CONTEXT_ID && req.params.itemId !== 'mcp-web') {
       // Turning off what Required already keeps off changes nothing: a client that applies a mode
       // item by item, or repeats its last request, gets the snapshot instead of an error toast.
       const settings = await db.settings.getSettings(owner)
       if (req.body?.enabled === false && !(settings.requiredContextItems ?? []).includes(req.params.itemId)) {
-        const snapshot = await contextSnapshot(db, owner, req.params.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
+        const snapshot = await contextSnapshot(db, owner, req.params.id, { webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
         return snapshot ?? reply.code(404).send({ error: 'not found' })
       }
       return reply.code(400).send({ error: 'Источники базового мода Required меняются в редакторе мода' })
@@ -1358,7 +1367,7 @@ export async function registerRest(
     }
     const updated = await db.chat.setConversationContextEnabled(owner, req.params.id, req.params.itemId, req.body?.enabled !== false, uid(req))
     if (!updated) return reply.code(404).send({ error: 'not found' })
-    const snapshot = await contextSnapshot(db, owner, req.params.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
+    const snapshot = await contextSnapshot(db, owner, req.params.id, { webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) })
     return snapshot ?? reply.code(404).send({ error: 'not found' })
   })
 
@@ -1408,7 +1417,7 @@ export async function registerRest(
     if (mode === 'console' && conversation.assistantKind !== 'console-reader') return reply.code(400).send({ error: 'Console mode belongs to a Console Assistant conversation' })
     const requested = resolved ?? (Array.isArray(req.body?.disabled) ? req.body.disabled.filter((item): item is string => typeof item === 'string') : [])
     if (requested.some((item) => !isContextToggleable(item))) return reply.code(400).send({ error: 'Этот пункт нельзя выключить' })
-    const snapshotOptions = { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) }
+    const snapshotOptions = { webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) }
     if (selected) await db.chat.setConversationExecTarget(owner,req.params.id,conversation.execTarget,undefined,undefined,selected.provider,selected.model)
     await db.chat.setConversationAssistantMode(owner, req.params.id, mode)
     let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && !required.has(item))
@@ -1419,7 +1428,7 @@ export async function registerRest(
       })
       disabled = [
         REQUIRED_ONLY_CONTEXT_ID,
-        ...(clean?.groups.flatMap((group) => group.items) ?? []).filter((item) => (item.configurable ?? item.toggleable) && !required.has(item.id)).map((item) => item.id)
+        ...(clean?.groups.flatMap((group) => group.items) ?? []).filter((item) => item.id !== 'mcp-web' && (item.configurable ?? item.toggleable) && !required.has(item.id)).map((item) => item.id)
       ]
     }
     const updated = await db.chat.replaceConversationDisabledContext(owner, req.params.id, disabled, uid(req))
@@ -1436,8 +1445,8 @@ export async function registerRest(
    */
   app.get<{ Params: { id: string; otherId: string } }>('/api/conversations/:id/context-diff/:otherId', async (req, reply) => {
     const userId = uid(req)
-    const here = await contextSnapshot(db, userId, req.params.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
-    const there = await contextSnapshot(db, userId, req.params.otherId, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
+    const here = await contextSnapshot(db, userId, req.params.id, { webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
+    const there = await contextSnapshot(db, userId, req.params.otherId, { webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
     const otherConversation = await db.chat.getConversation(userId, req.params.otherId)
     if (!here || !there || !otherConversation) return reply.code(404).send({ error: 'not found' })
     const itemsOf = (snapshot: ConversationContextSnapshot): Map<string, ContextSnapshotItem> =>
@@ -1490,7 +1499,7 @@ export async function registerRest(
       if (enabledNow === shouldBeEnabled) continue // уже как надо
       await db.chat.setConversationContextEnabled(userId, target.id, itemId, shouldBeEnabled, userId)
     }
-    const snapshot = await contextSnapshot(db, userId, target.id, { chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
+    const snapshot = await contextSnapshot(db, userId, target.id, { webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe() })
     return snapshot ?? reply.code(404).send({ error: 'not found' })
   })
 

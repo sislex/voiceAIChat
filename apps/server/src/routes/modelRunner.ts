@@ -13,6 +13,7 @@ import type { AccountingStore } from '../billing/accountingStore.js'
 import type { BillingSessions } from '../billing/sessions.js'
 
 interface Options {
+  webGrant?: import('../mcp/webMcp.js').WebGrantFactory
   db: VoiceChatDb
   token(req: FastifyRequest): ModelToken | undefined
   accounting?: ChatAccounting
@@ -127,8 +128,11 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     // Reserve the token slot before any asynchronous policy or Billing work.
     let handle: LlmHandle | undefined, cancelled = false
     const stream = new PassThrough()
+    let closeWeb: (() => void) | undefined
     let transitClosed = false
     const release = () => {
+      closeWeb?.()
+      closeWeb = undefined
       if (active.get(runId) === entry) active.delete(runId)
       if (transit && !transitClosed) {
         transitClosed = true
@@ -192,9 +196,25 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
         }
         if (!await base.supportsInputImages(user.name)) return fail(400, 'input_images_unsupported')
       }
+      // Only accept a conversation identifier. The token owner and provider configuration
+      // determine the principal, runner and MCP address, even without tool transit.
+      if (cancelled) return
+      const web = opts.webGrant && typeof body.webConversationId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(body.webConversationId)
+        ? opts.webGrant({
+          userId: user.name, conversationId: body.webConversationId, model: model!,
+          client: opts.accounting.wrap(opts.claude, {
+            login: user.name, session, originModuleId: 'chat', modelApi: true,
+            application: { version: 1, originApplicationId: 'core', executorApplicationId: 'core', tokenId: token.sid, delegationId: null }
+          }),
+          onCost(usd) {
+            if (!cancelled && !stream.destroyed && !stream.writableEnded) stream.write(JSON.stringify({ t: 'webCost', usd }) + '\n')
+          }
+        }) : undefined
+      closeWeb = web?.close
       const request: LlmRequest = {
         userId: user.name, prompt: body.prompt, model: body.model || model!, sessionId: body.sessionId as string | null ?? null,
-        ...(transit ? declared!.build(transit.url) : { textOnly: true, executionDisabled: true }),
+        ...(transit ? declared!.build(transit.url) : web ? { toolOnly: true, executionDisabled: true } : { textOnly: true, executionDisabled: true }),
+        ...(web ? { webMcpUrl: web.webMcpUrl, nativeWebSearch: web.nativeWebSearch } : {}),
         ...(inputImages?.length ? { attachments: inputImages } : {}),
         ...(typeof body.systemPrompt === 'string' ? { systemPrompt: body.systemPrompt } : {}),
         ...(typeof body.deepThinking === 'boolean' ? { deepThinking: body.deepThinking } : {}),

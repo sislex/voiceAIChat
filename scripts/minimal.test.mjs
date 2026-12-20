@@ -205,6 +205,8 @@ test('the project .env credentials win over the token saved by an earlier start'
   const args = ['--workspace', project]
   const ca = join(project, 'env', 'prod-caddy-root.crt')
   writeFileSync(join(state, '.env'), 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_TOKEN=saved-token\n')
+  assert.equal(withModelApi(args, 'dev', {}, project).includes('--web'), false)
+  assert.deepEqual(withModelApi(args, 'dev', { SISLEXA_WEB: 'true' }, project).slice(-3), ['--web', 'true', '--require-model-api'])
   assert.equal(withModelApi(args, 'dev', {}, project).some(arg => arg.startsWith('--model-api-')), false)
   writeFileSync(join(project, '.env'), 'SISLEXA_CORE_URL=https://core.example/\n')
   assert.deepEqual(withModelApi(args, 'dev', {}, project).slice(-3), ['--model-api-url', 'https://core.example/api/model-runner', '--require-model-api'])

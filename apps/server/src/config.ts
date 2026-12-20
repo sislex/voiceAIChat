@@ -19,6 +19,8 @@ export interface ServerConfig {
   defaultAssistantMode?: 'chat' | 'workspace'
   /** Use upstream model API billing and disable workspace tools on the stand. */
   chatModelApi?: boolean
+  webService?: { url: string; secret: string; perTurn: number; perDay: number }
+  modelApiWeb?: boolean
   chatRequireBilling?: boolean
   deployment?: DeploymentManifest
   /** Explicit opt-in for delegated external applications; disabled until S3 acceptance. */
@@ -320,6 +322,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     chatTextOnly: env.VC_CHAT_TEXT_ONLY === 'true',
     defaultAssistantMode: env.VC_DEFAULT_ASSISTANT_MODE === 'chat' ? 'chat' : 'workspace',
     chatModelApi: env.VC_CHAT_MODEL_API === 'true',
+    modelApiWeb: env.VC_CHAT_MODEL_API === 'true' && env.VC_MODEL_API_WEB === 'true',
+    ...(env.VC_WEB_URL?.trim() && env.VC_WEB_TURN_SECRET?.trim() && env.VC_CHAT_MODEL_API !== 'true' ? {
+      webService: {
+        url: new URL('/mcp', env.VC_WEB_URL.trim()).href, secret: env.VC_WEB_TURN_SECRET,
+        perTurn: /^\d+$/.test(env.VC_WEB_PER_TURN ?? '') ? Number(env.VC_WEB_PER_TURN) : 10,
+        perDay: /^\d+$/.test(env.VC_WEB_PER_DAY ?? '') ? Number(env.VC_WEB_PER_DAY) : 100
+      }
+    } : {}),
     chatRequireBilling: env.VC_CHAT_REQUIRE_BILLING === 'true',
     mailFrom: env.VC_MAIL_FROM ?? null,
     publicUrl: env.PUBLIC_URL ?? env.VC_PUBLIC_URL ?? null,

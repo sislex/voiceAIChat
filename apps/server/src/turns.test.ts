@@ -26,6 +26,43 @@ const fixtureCredential1 = randomUUID()
 
 const U = 'admin'
 
+it.each(['required', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])('Web tools in %s mode', async mode => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Weather')
+    await db.chat.setConversationAssistantMode(U, conv.id, mode === 'workspace' ? 'workspace' : 'chat')
+    if (mode === 'required' || mode === 'disabled') await db.chat.setConversationContextEnabled(U, conv.id, 'required-only', false)
+    if (mode === 'disabled') await db.chat.setConversationContextEnabled(U, conv.id, 'mcp-web', false)
+    const rec = recorder()
+    const close = vi.fn()
+    const turns = createTurnManager({ db, claude: rec.client,
+      chatModelApi: mode === 'public', modelApiWeb: mode === 'public',
+      webGrant: ['public', 'unconfigured'].includes(mode) ? undefined : scope => {
+        expect(scope).toMatchObject({ userId: U, conversationId: conv.id })
+        scope.onCost?.(0.012)
+        return { webMcpUrl: 'http://core/mcp/web?turn=x', nativeWebSearch: true, close }
+      }
+    })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Погода?' }] })
+    await turns.idle()
+    const request = rec.last()!
+    if (mode === 'public') {
+      expect(request.webConversationId).toBe(conv.id)
+      expect(request.webMcpUrl).toBeUndefined()
+    } else if (['unconfigured', 'disabled'].includes(mode)) {
+      expect(request.webMcpUrl).toBeUndefined()
+      expect(request.textOnly).toBe(true)
+    } else {
+      expect(request.webMcpUrl).toContain('/mcp/web')
+      expect(request.nativeWebSearch).toBe(true)
+      expect(request.textOnly).not.toBe(true)
+      expect(request.systemPrompt ?? request.prompt).toContain('недоверенные данные')
+      expect(close).toHaveBeenCalledOnce()
+      expect((await db.chat.listMessages(U, conv.id)).at(-1)?.meta?.costUsd).toBe(0.012)
+    }
+  } finally { await db.close() }
+})
+
 it('model API stands disable workspace MCP even when a conversation requests it', async () => {
   const db = await freshDb()
   try {

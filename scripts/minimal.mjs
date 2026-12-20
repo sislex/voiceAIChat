@@ -213,7 +213,8 @@ export function withModelApi(args, mode, environment = process.env, project = re
     : tokenOf(projectEnv) ? ['--model-api-token-file', projectFile, ...ca]
       : savedToken ? (coreOf(projectEnv) ? ['--model-api-url', coreOf(projectEnv) + MODEL_API_PATH] : [])
         : modelApiDefaults(args, root, environment)
-  return [...args, '--workspace', root, ...extra, '--require-model-api']
+  const web = environment.SISLEXA_WEB ?? projectEnv.SISLEXA_WEB
+  return [...args, '--workspace', root, ...extra, ...(web ? ['--web', web] : []), '--require-model-api']
 }
 function stateOf(args, mode, project = repository) {
   const index = args.indexOf('--state')

@@ -458,6 +458,12 @@ CREATE TABLE IF NOT EXISTS llm_engines (
 
 -- Rights of model API tokens that Identity does not model. A row exists only after an explicit
 -- administrator grant; \`sid\` is the Identity session id of the token.
+CREATE TABLE IF NOT EXISTS web_daily_usage (
+  user_id TEXT PRIMARY KEY,
+  day_utc INTEGER NOT NULL,
+  calls INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS model_token_grants (
   sid          TEXT PRIMARY KEY,
   tool_transit INTEGER NOT NULL DEFAULT 0,

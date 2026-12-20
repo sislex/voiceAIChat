@@ -157,6 +157,7 @@ import { createSharedServiceAuthority } from './auth/sharedServiceCallers.js'
 import { externalMcpUrls, externalServiceFetch, externalTaskMakeSources } from './sharedServices/externalService.js'
 import { registerMakeProxy } from './makeBridge/proxy.js'
 import { registerInternalRoutes } from './routes/internal.js'
+import { registerWebMcp, WEB_PATH } from './mcp/webMcp.js'
 import { buildPublicMcpUrl } from './mcp/publicBase.js'
 import { createSession } from './session.js'
 import { createTurnManager, type TurnManager } from './turns.js'
@@ -926,6 +927,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
   await registerRest(app, db, opts.config.dataDir, {
+    webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
     draftUploads: options => draftUploadSweep ? draftUploadSweep(options) : Promise.resolve(null),
     conversationDeleted: async (userId, conversationId) => { await conversationUploadsRemoved?.(userId, conversationId) },
     modelTokenUsage: (login, from, to) => accountingStore?.modelUsage(login, from, to) ?? [],
@@ -1493,6 +1495,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
 
   const remoteBashMcpBaseUrl = buildPublicMcpUrl(opts.config, REMOTE_BASH_MCP_PATH, mcpSecret)
   const kbMcpBaseUrl = buildPublicMcpUrl(opts.config, KB_MCP_PATH, mcpSecret)
+  const webGrant = opts.config.webService ? registerWebMcp(app,
+    buildPublicMcpUrl(opts.config, WEB_PATH, mcpSecret), opts.config.webService,
+    (user, limit) => db.llm.reserveWebCall(user, limit)) : undefined
   const historyMcpBaseUrl = buildPublicMcpUrl(opts.config, HISTORY_MCP_PATH, mcpSecret)
   // Web Reader отдельным процессом: MCP «browser» слушает он — исполнителю нужен его адрес (docs/plans/web-reader-service.md).
   const readerRemote = opts.config.readerMode === 'remote'
@@ -2055,7 +2060,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     tts: { url: opts.config.ttsRunnerUrl, token: opts.config.ttsRunnerToken }
   } }
   registerSpeechRunner(app, { ...speechProxy, authenticate, token: modelTokens.token })
-  registerModelRunner(app, { db, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
+  registerModelRunner(app, { db, webGrant, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
     speechProxy: async req => (await speechProxyCapabilities(speechProxy)).filter(kind =>
       req.user?.account?.capabilities.includes(kind === 'stt' ? 'voice.stt' : 'voice.tts')),
     ...(opts.config.modelApiProviderProxy && opts.config.modelApiProviderUrl && opts.config.llmRunnerToken
@@ -2067,6 +2072,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const turnManager: TurnManager = settledTurns = createTurnManager({
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,
+    webGrant, modelApiWeb: opts.config.modelApiWeb,
     ...(toolTransitClient ? { modelApiTools: () => toolTransitClient.available() } : {}),
     chatModels: opts.config.chatModels,
     deployment,
