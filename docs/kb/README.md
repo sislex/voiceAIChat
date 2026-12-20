@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-17 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 0a20d708 Opt in to native loopback Studio tools and embedded Make, report service and account access separately … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-18 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 3dd4fb1f chore(ui): pin Core UI 1.5.112 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-18 | ⚠ 14 коммит(ов) в areas после проверенного SHA: da12421c chore(ui): pin Core UI 1.5.113 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-17 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 0a20d708 Opt in to native loopback Studio tools and embedded Make, report service and account access separately … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 3dd4fb1f chore(ui): pin Core UI 1.5.112 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-17 | ⚠ 16 коммит(ов) в areas после проверенного SHA: da12421c chore(ui): pin Core UI 1.5.113 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-17 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 968cac24 feat(models): direct Gemma 4 31B variant and provider marks in the model menu … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-19 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 968cac24 feat(models): direct Gemma 4 31B variant and provider marks in the model menu … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-20 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-18 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 968cac24 feat(models): direct Gemma 4 31B variant and provider marks in the model menu … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-17 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 4a540170 Merge branch 'stand6-core' into feat/studio-acceptance-cf2fda81 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-12 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 0a20d708 Opt in to native loopback Studio tools and embedded Make, report service and account access separately |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-19 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 3dd4fb1f chore(ui): pin Core UI 1.5.112 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-19 | ⚠ 10 коммит(ов) в areas после проверенного SHA: da12421c chore(ui): pin Core UI 1.5.113 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-17 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 4a540170 Merge branch 'stand6-core' into feat/studio-acceptance-cf2fda81 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-18 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 968cac24 feat(models): direct Gemma 4 31B variant and provider marks in the model menu … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1913. Последние:
+Всего записей: 1914. Последние:
 
 - [2026-12-20-alexeys-macbook-air-2-gemma-direct.md](log/2026-12-20-alexeys-macbook-air-2-gemma-direct.md) — gemma-direct
 - [2026-12-20-alexeys-macbook-air-2-gemma-claude-provider.md](log/2026-12-20-alexeys-macbook-air-2-gemma-claude-provider.md) — gemma-claude-provider
+- [2026-12-20-192-168-1-5-release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e.md](log/2026-12-20-192-168-1-5-release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e.md) — release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e
 - [2026-12-20-192-168-1-5-release-train-7e66e1e5-5896-43a4-bfa4-11871421d852.md](log/2026-12-20-192-168-1-5-release-train-7e66e1e5-5896-43a4-bfa4-11871421d852.md) — release-train-7e66e1e5-5896-43a4-bfa4-11871421d852
 - [2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md](log/2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md) — stand-proxy-stand-bearer
 - [2026-12-19-alexeys-macbook-air-2-operator-instructions-gaps.md](log/2026-12-19-alexeys-macbook-air-2-operator-instructions-gaps.md) — operator-instructions-gaps
@@ -76,7 +77,6 @@
 - [2026-12-19-192-168-1-5-release-train-kb-review.md](log/2026-12-19-192-168-1-5-release-train-kb-review.md) — release-train-kb-review
 - [2026-12-19-192-168-1-5-release-train-e5267157-c390-42a6-aa6c-8380d7d65abf.md](log/2026-12-19-192-168-1-5-release-train-e5267157-c390-42a6-aa6c-8380d7d65abf.md) — release-train-e5267157-c390-42a6-aa6c-8380d7d65abf
 - [2026-12-19-192-168-1-5-release-train-contract-pairs.md](log/2026-12-19-192-168-1-5-release-train-contract-pairs.md) — release-train-contract-pairs
-- [2026-12-19-192-168-1-5-release-train-contract-pairs-merge-review.md](log/2026-12-19-192-168-1-5-release-train-contract-pairs-merge-review.md) — release-train-contract-pairs-merge-review
 
 ## Исторические планы
 
