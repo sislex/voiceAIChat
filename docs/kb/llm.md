@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: ff338c8c
+checked: 276494aa2
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -966,8 +966,9 @@ former tool-free behavior. Page content and search results are untrusted data;
 `turns.ts` injects that rule into every Web-enabled prompt.
 
 The runner enables Claude WebSearch or live Codex search when
-`nativeWebSearch` is set, including tool-only runs. The MCP catalog has
-`web_fetch` and adds `web_search` only for `gemma-*`. W1 provides fetch;
+`nativeWebSearch` is set, including tool-only runs. The MCP catalog relays
+`web_fetch` and `web_open` of the service (the service lists `web_open` only when its browser engine is
+configured; the relay waits up to 60 s for it) and adds `web_search` only for `gemma-*`. W1 provides fetch;
 Core implements Gemma search through Haiku with native search and no MCP, under
 the caller's billing session. Its cost is added to the answer's `costUsd`.
 The shared request fields and `webCost` frame are defined in

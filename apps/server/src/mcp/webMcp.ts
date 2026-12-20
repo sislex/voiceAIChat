@@ -9,10 +9,14 @@ type Config = NonNullable<ServerConfig['webService']>
 type Scope = { userId: string; conversationId: string; model: string; client: LlmClient; onCost?(usd: number): void }
 type Grant = Scope & { token: string; expires: number; calls: number; abort: AbortController }
 type Rpc = { id?: number | string; method: string; params?: { name?: string; arguments?: { query?: string } } }
+/** A browser navigation in `web_open` takes up to 40 s on the service side. */
+const RELAY_TIMEOUT_MS = 60000
 const searchTool = {
   name: 'web_search', description: 'Search the web and return a summary with source links.',
   inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 1000 } }, required: ['query'], additionalProperties: false }
 }
+/** Service tools relayed as is; the service lists `web_open` only when its browser engine is configured. */
+const PASSED = new Set(['web_fetch', 'web_open'])
 const message = (text: string, isError = false) => ({ content: [{ type: 'text', text }], isError })
 
 // W1 only exposes fetch. Run the search intermediary under the same billing principal,
@@ -62,7 +66,7 @@ export function registerWebMcp(app: FastifyInstance, base: string, config: Confi
     try {
       if (body.method === 'tools/call') {
         const name = body.params?.name
-        if (name !== 'web_fetch' && !(gemma && name === 'web_search')) return deny('Инструмент недоступен для этой модели.')
+        if (!PASSED.has(name ?? '') && !(gemma && name === 'web_search')) return deny('Инструмент недоступен для этой модели.')
         if (grant.calls >= config.perTurn) return deny('Исчерпан лимит вызовов Web за ход.')
         grant.calls++
         if (!await reserve(grant.userId, config.perDay)) return deny('Исчерпан суточный лимит вызовов Web. Новый лимит в 00:00 UTC.')
@@ -75,14 +79,14 @@ export function registerWebMcp(app: FastifyInstance, base: string, config: Confi
         return { jsonrpc: '2.0', id: body.id, error: { code: -32601, message: 'Method not found' } }
       }
       const response = await request(config.url, {
-        method: 'POST', redirect: 'error', signal: AbortSignal.any([grant.abort.signal, AbortSignal.timeout(30000)]),
+        method: 'POST', redirect: 'error', signal: AbortSignal.any([grant.abort.signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]),
         headers: { authorization: 'Bearer ' + grant.token, 'content-type': 'application/json' },
         body: JSON.stringify(body)
       })
       if (!response.ok) throw Error('web_unavailable')
       const rpc = await response.json() as { result?: { tools?: { name: string }[] } }
       if (body.method === 'tools/list' && rpc.result?.tools) {
-        rpc.result.tools = rpc.result.tools.filter(tool => tool.name === 'web_fetch')
+        rpc.result.tools = rpc.result.tools.filter(tool => PASSED.has(tool.name))
         if (gemma) rpc.result.tools.push(searchTool)
       }
       return rpc

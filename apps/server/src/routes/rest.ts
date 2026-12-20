@@ -510,9 +510,9 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       ...(['search', 'document', 'topics'] as const).map((name) => contextItem({ id: `mcp-kb-${name}`, type: 'MCP-инструмент', source: 'MCP kb', scope: 'База знаний', priority: 'Возможность', title: `kb:${name}`, description: String(mcpToolDetails[`mcp-kb-${name}`]?.['Назначение'] ?? 'Инструмент базы знаний.'), explanation: kbMode === 'off' ? 'БЗ отключена.' : 'Подключается для выбранного режима.', configured: kbMode !== 'off', available: kbMode !== 'off', includedInNextTurn: kbMode !== 'off', details: { ...mcpToolDetails[`mcp-kb-${name}`], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('kb')) ? 'да' : 'нет данных' } })),
       ...(options.webEnabled ? [contextItem({ id: 'mcp-web', type: 'MCP-инструмент', source: 'MCP web',
         scope: 'Текущий разговор', priority: 'Возможность', title: 'Web',
-        description: 'Чтение веб-страниц и поиск для Gemma.', explanation: 'Доступен без подключения машины.',
+        description: 'Чтение и открытие веб-страниц, поиск для Gemma.', explanation: 'Доступен без подключения машины.',
         configured: true, available: true, includedInNextTurn: true,
-        details: { 'Инструменты': ['mcp__web__web_fetch', ...(model?.startsWith('gemma-') ? ['mcp__web__web_search'] : [])] }
+        details: { 'Инструменты': ['mcp__web__web_fetch', 'mcp__web__web_open', ...(model?.startsWith('gemma-') ? ['mcp__web__web_search'] : [])] }
       })] : []),
       contextItem({ id: 'mcp-history', type: 'MCP-инструмент', source: 'MCP history', scope: 'Текущий разговор', priority: 'Возможность', title: 'history:search/get', description: 'Находит и читает прежние опубликованные сообщения этого разговора.', explanation: 'Подключается к обычному ходу; delegated/text-only ходы его не получают.', configured: true, available: true, includedInNextTurn: true, details: { ...mcpToolDetails['mcp-history'], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('history')) ? 'да' : 'нет данных' } })
     ] },

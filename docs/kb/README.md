@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1919. Последние:
+Всего записей: 1920. Последние:
 
+- [2026-12-20-alexeys-macbook-air-2-web-open-relay.md](log/2026-12-20-alexeys-macbook-air-2-web-open-relay.md) — web-open-relay
 - [2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md](log/2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md) — studio-live-evidence
 - [2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md](log/2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md) — plan-confirm-operator-note
 - [2026-12-20-alexeys-macbook-air-2-gemma-direct.md](log/2026-12-20-alexeys-macbook-air-2-gemma-direct.md) — gemma-direct
@@ -76,7 +77,6 @@
 - [2026-12-20-192-168-1-5-release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e.md](log/2026-12-20-192-168-1-5-release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e.md) — release-train-ff6ff17c-049c-4f8f-8f30-5daeea1e654e
 - [2026-12-20-192-168-1-5-release-train-7e66e1e5-5896-43a4-bfa4-11871421d852.md](log/2026-12-20-192-168-1-5-release-train-7e66e1e5-5896-43a4-bfa4-11871421d852.md) — release-train-7e66e1e5-5896-43a4-bfa4-11871421d852
 - [2026-12-20-192-168-1-5-release-train-6b979de9-e890-4429-8ccb-c5fcc807b830.md](log/2026-12-20-192-168-1-5-release-train-6b979de9-e890-4429-8ccb-c5fcc807b830.md) — release-train-6b979de9-e890-4429-8ccb-c5fcc807b830
-- [2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md](log/2026-12-19-alexeys-macbook-air-2-stand-proxy-stand-bearer.md) — stand-proxy-stand-bearer
 
 ## Исторические планы
 
