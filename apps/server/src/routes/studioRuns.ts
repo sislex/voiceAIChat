@@ -1,19 +1,24 @@
+import {hasProductCapability} from '@sislexa/identity/contracts/accountAccess'
 import { executeChecks,plan,invalidArguments } from './studioChecks.js'
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { VoiceChatDb } from '../db/database.js'
-import { historyTurnBroker, HISTORY_MCP_PATH } from '../mcp/historyMcp.js'
+import { studioHistoryReceipt, historyTurnBroker, HISTORY_MCP_PATH } from '../mcp/historyMcp.js'
 
-export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string){
+export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string, modelTools:()=> 'ready'|'text_only'|'transit_unavailable',services:()=>{make:boolean;kanban:boolean}){
  app.get('/api/studio/status',async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  return {checks:1,historyProbe:true,seriesBudget:1}
+  return {checks:1,historyProbe:true,historyReceipt:true,seriesBudget:1,modelTools:modelTools(),
+   services:services(), permissions:{
+    make:hasProductCapability(req.user.account,'make.use'),
+    projects:hasProductCapability(req.user.account,'projects.use')
+   }}
  })
  app.post('/api/studio/budget',{bodyLimit:2048},async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  const parsed=z.object({id:z.string().min(1).max(64),marker:z.string().regex(/^studio[a-f0-9]{32}$/),
-   limit:z.number().int().min(1).max(1000000000).optional(),ids:z.array(z.string().min(1).max(64)).min(2).max(9).optional()}).strict().safeParse(req.body)
+  const parsed=z.object({id:z.string().uuid(),marker:z.string().regex(/^studio[a-f0-9]{32}$/),
+   limit:z.number().int().min(1).max(1000000000).optional(),ids:z.array(z.string().uuid()).min(2).max(9).optional()}).strict().safeParse(req.body)
   if(!parsed.success)return reply.code(400).send({error:'invalid_budget'})
   const {id,marker,limit,ids}=parsed.data
   const user=req.user.name
@@ -45,15 +50,23 @@ export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:s
  // Only the two read-only History tools are reachable, and only for a fresh owned fixture.
  app.post('/api/studio/probe',{bodyLimit:1024},async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  const parsed=z.object({id:z.string().min(1).max(64),marker:z.string().regex(/^studio[a-f0-9]{32}$/),messageId:z.string().min(1).max(64)}).strict().safeParse(req.body)
+  const parsed=z.object({id:z.string().uuid(),marker:z.string().regex(/^studio[a-f0-9]{32}$/),messageId:z.string().uuid(),receipt:z.enum(['arm','read']).optional()}).strict().safeParse(req.body)
   if(!parsed.success)return reply.code(400).send()
   const {id,marker,messageId}=parsed.data
   const userId=req.user.name
   const chat=await db.chat.getConversation(userId,id)
   if(!chat||chat.title!==marker||chat.tenantId&&chat.tenantId!==req.user.account?.tenantId)return reply.code(403).send()
   const rows=await db.chat.listMessages(userId,id)
+  if(parsed.data.receipt==='read'&&!chat.projectId){
+   const calls=studioHistoryReceipt({userId,conversationId:id},marker,messageId,false)
+   return calls?{calls}:reply.code(409).send({error:'missing_receipt'})
+  }
   if(chat.projectId||rows.length!==1||rows[0]?.id!==messageId||rows[0].role!=='u0'||rows[0].text!==marker)
    return reply.code(409).send({error:'invalid_history_fixture'})
+  if(parsed.data.receipt==='arm'){
+   const calls=studioHistoryReceipt({userId,conversationId:id},marker,messageId,true)
+   return calls?{calls}:reply.code(409).send({error:'receipt_unavailable'})
+  }
   const token=randomUUID()
   const rpc=async(method:string,params:object,turn=token,negative=false)=>{
    const response=await app.inject({method:'POST',url:HISTORY_MCP_PATH+'?'+new URLSearchParams({k:secret,turn}),
@@ -66,7 +79,7 @@ export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:s
    if(!result)throw Error('MCP response')
    return result
   }
-  historyTurnBroker.register(token,{userId,conversationId:id})
+  historyTurnBroker.register(token,{userId,conversationId:id,studioProbe:true})
   try{
    const init=await rpc('initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'studio',version:'1'}})
    const list=await rpc('tools/list',{})

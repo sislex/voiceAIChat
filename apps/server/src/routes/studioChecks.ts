@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 const term=z.string().trim().min(1).max(256)
 export const plan=z.object({
- id:z.string().min(1).max(64), marker:z.string().regex(/^studio[a-f0-9]{32}$/),
+ id:z.string().uuid(), marker:z.string().regex(/^studio[a-f0-9]{32}$/),
  steps:z.array(z.discriminatedUnion('kind',[
   z.object({kind:z.literal('contains'),values:z.array(term).min(1).max(40)}),
   z.object({kind:z.literal('ordered'),values:z.array(term).min(1).max(40)}),
