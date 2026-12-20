@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: c4b1ae94a
+checked: 460036c81
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2522,6 +2522,10 @@ rejected with `ACCOUNTING_PENDING_MESSAGE`: a stored message (new, edited or ret
 conversation queue, which is paused with `pauseReason: 'accounting'` and resumes after settlement.
 
 ## Studio live Workspace evidence (2026-12-20)
+
+POST `/api/studio/workspace` with action `open` returns HTTP 409 with
+`{"error":"studio_workspace_busy"}` while the same user is opening or holding a project.
+Only this conflict is retryable by Studio. No model request has been sent for the waiting scenario.
 
 `apps/server/src/routes/studioWorkspace.ts` runs a Studio scenario on a temporary real project: the model calls
 `studio_read` then `studio_submit` (tools of the history MCP, offered only while the job is active), the report is
