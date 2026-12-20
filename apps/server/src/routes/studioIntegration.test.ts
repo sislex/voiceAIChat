@@ -73,6 +73,8 @@ it('uses actual MCP transport for both project operations and verifies cleanup',
     payload:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}})).json().result
   expect((await call('studio_read',{})).content[0].text).toContain('invoice')
   expect((await call('studio_submit',{report:'result'})).content[0].text).toContain('saved')
+  await h.db.chat.addMessage(h.U,id,'ai','checking','09:59')
+  expect((await post({action:'verify',id})).json()).toMatchObject({reason:'reply_mismatch'})
   await h.db.chat.addMessage(h.U,id,'ai','result','10:00')
   expect((await post({action:'verify',id})).json().calls).toEqual(['studio_read','studio_submit'])
   expect((await post({action:'close',id})).statusCode).toBe(200)
@@ -87,4 +89,5 @@ it('accepts a reply that carries the saved report with a remark or a questions w
  expect(carries('Готово.```questions\n[{"q":'+JSON.stringify(report)+',"options":["a","b"]}]\n```',report)).toBe(true)
  expect(carries('Отчёт сохранён.',report)).toBe(false)
  expect(carries(report,'')).toBe(false)
+ expect(carries('a'.repeat(90)+'wrong','a'.repeat(90)+'right')).toBe(false)
 })
