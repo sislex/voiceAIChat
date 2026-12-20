@@ -23,3 +23,12 @@ export const OPERATOR_WITHOUT_PROJECT_NOTE = '\n\n## Доска недоступ
   + 'Этот чат не привязан к проекту, поэтому инструментов доски mcp__kanban__* в этом ходе нет. '
   + 'Не пытайся вызвать их через терминал или другие инструменты. Если вопрос о карточках, ранах или доске — '
   + 'сразу ответь, что для этого нужен чат внутри проекта (например, проекта Sislexa) с режимом «Оператор», и предложи открыть такой чат.'
+
+/**
+ * Permission mode of a tool-only turn. Core falls back to `plan` when no machine is selected, but
+ * native CLI plan rejects MCP calls, so the fallback would silence the only tools the turn has.
+ * A plan the user chose (conversation or personal default) is kept.
+ */
+export function toolOnlyPermissionMode<T extends string | undefined>(mode: T, toolOnly: boolean, explicitPlan: boolean): T | 'default' {
+  return toolOnly && mode === 'plan' && !explicitPlan ? 'default' : mode
+}

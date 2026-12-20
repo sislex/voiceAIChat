@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 276494aa2
+checked: 36d9e8d1b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -975,6 +975,11 @@ The shared request fields and `webCost` frame are defined in
 `packages/shared/src/llm.ts`; provider and consumer handling is in
 `apps/server/src/routes/modelRunner.ts` and
 `apps/server/src/llm/remoteClient.ts`.
+
+A tool-only turn (Web tools in Chat, chat files) is sent in the `default` permission mode even when
+Core would fall back to `plan` because no machine is selected: native CLI plan rejects every MCP call
+(«Cannot call mcp__web__web_fetch while in plan mode»), and such a run has no local execution tools
+to guard. A plan chosen by the user is kept (`toolOnlyPermissionMode` in `apps/server/src/turnGuards.ts`).
 
 `VC_WEB_PER_TURN` (10) and `VC_WEB_PER_DAY` (100) cap MCP tool calls,
 including failed attempts. Zero blocks calls. Discovery is free. The

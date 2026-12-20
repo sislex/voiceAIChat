@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
-import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE } from './turnGuards.js'
+import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 
 describe('isPlanConfirmation', () => {
   it('recognises Russian approvals that the contract check treats as a big request', () => {
@@ -31,5 +31,17 @@ describe('OPERATOR_WITHOUT_PROJECT_NOTE', () => {
   it('tells the model that board tools are absent and what to answer', () => {
     expect(OPERATOR_WITHOUT_PROJECT_NOTE).toContain('mcp__kanban__*')
     expect(OPERATOR_WITHOUT_PROJECT_NOTE).toContain('внутри проекта')
+  })
+})
+
+describe('toolOnlyPermissionMode', () => {
+  it('drops the no-machine plan fallback so MCP tools of a tool-only turn can run', () => {
+    expect(toolOnlyPermissionMode('plan', true, false)).toBe('default')
+  })
+  it('keeps a plan chosen for the conversation and every mode of ordinary turns', () => {
+    expect(toolOnlyPermissionMode('plan', true, true)).toBe('plan')
+    expect(toolOnlyPermissionMode('plan', false, false)).toBe('plan')
+    expect(toolOnlyPermissionMode('acceptEdits', true, false)).toBe('acceptEdits')
+    expect(toolOnlyPermissionMode(undefined, true, false)).toBeUndefined()
   })
 })
