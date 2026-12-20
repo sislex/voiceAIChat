@@ -17,8 +17,11 @@ export function workspaceFor(db:VoiceChatDb,user:string,id:string){
 const plain=(text:string)=>text.replace(/\\[nrt"\\]/g,'').replace(/[^\p{L}\p{N}]/gu,'').toLocaleLowerCase('ru-RU')
 /** The chat reply must carry the report the model saved, not some other text. */
 export function carries(reply:string,report:string){
- const head=plain(report).slice(0,80)
- return head.length>0&&plain(reply).includes(head)
+ const body=plain(report)
+ return body.length>0&&plain(reply).includes(body)
+}
+class EvidenceError extends Error {
+ constructor(readonly reason:string){super('studio_evidence')}
 }
 export async function prepare(db:VoiceChatDb,user:string,tenant:string|undefined,source:string,input:string,tenantKind:'personal'|'team'='personal'){
  const marker='studio'+randomUUID().replaceAll('-','')
@@ -78,8 +81,13 @@ export async function prepare(db:VoiceChatDb,user:string,tenant:string|undefined
    const rows=await db.chat.listMessages(user,id)
    const last=rows.at(-1)
    const task=card&&await db.tasks.getTask(pid,card)
-   if(!output||!task||task.description!==output||await readFile(join(dir,'result.md'),'utf8')!==output||
-     last?.role!=='ai'||rows.filter(row=>row.role==='ai').length!==1||!carries(last.text,output))throw Error('studio_evidence')
+   if(!output)throw new EvidenceError('missing_report')
+   if(calls.join()!=='studio_read,studio_submit')throw new EvidenceError('call_order')
+   if(!task||task.description!==output)throw new EvidenceError('card')
+   if(await readFile(join(dir,'result.md'),'utf8').catch(()=>null)!==output)throw new EvidenceError('file')
+   if(last?.role!=='ai')throw new EvidenceError('missing_reply')
+   // Tool progress may be persisted as earlier AI messages. Only the final answer is evidence.
+   if(!carries(last.text,output))throw new EvidenceError('reply_mismatch')
    // The saved report is the evidence: a real model may prepend a remark or wrap the reply in a questions block.
    return {calls,answer:output,messageId:last.id}
   }
@@ -120,6 +128,8 @@ export function registerWorkspace(app:FastifyInstance,db:VoiceChatDb,ready:()=>b
   const job=workspaceFor(db,user,cmd.id)
   if(!job||job.tenant!==tenant)return reply.code(403).send()
   if(cmd.action==='close'){await job.dispose();return {closed:true}}
-  try{return await job.verify()}catch{return reply.code(422).send()}
+  try{return await job.verify()}catch(error){
+   return reply.code(422).send({error:'studio_evidence',reason:error instanceof EvidenceError?error.reason:'scope_or_storage'})
+  }
  })
 }
