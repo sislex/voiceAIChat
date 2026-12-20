@@ -1,3 +1,4 @@
+import { workspaceFor } from '../routes/studioWorkspace.js'
 import { z } from 'zod'
 import { listChatFiles, readChatFile, writeChatFile, type ChatOutput, type ChatFileContext } from '../fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
@@ -77,7 +78,16 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
       const entry = historyTurnBroker.get(req.query.turn ?? '')
       const server = new McpServer({ name: 'history', version: '1.0.0' })
       const unavailable = { content: [{ type: 'text' as const, text: 'Контекст хода недоступен.' }], isError: true }
-      if (entry?.filesOnly) {
+      const workspace = entry && !entry.filesOnly && !entry.studioProbe && workspaceFor(opts.db,entry.userId,entry.conversationId)
+      if (workspace) {
+        const invoke = async (report?:string) => {
+          if (historyTurnBroker.get(req.query.turn ?? '') !== entry) return unavailable
+          const data = await workspace.invoke(report)
+          return { content: [{type:'text' as const,text:JSON.stringify(data)}] }
+        }
+        server.registerTool('studio_read',{description:'Read the temporary project card, KB and files.',inputSchema:{}},async()=>invoke())
+        server.registerTool('studio_submit',{description:'Save the complete answer as a new project card and result.md.',inputSchema:{report:z.string().trim().min(1).max(12000)}},async({report})=>invoke(report))
+      } else if (entry?.filesOnly) {
         const run = async (action: (context: HistoryTurnEntry) => Promise<Awaited<ReturnType<typeof readChatFile>>>) => {
           const live = historyTurnBroker.get(req.query.turn ?? '')
           if (!live || !opts.storage) return unavailable
