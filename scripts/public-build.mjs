@@ -446,9 +446,9 @@ function prepareFromDev(state, opts) {
 }
 
 /** Settings Identity reads from Core's app_config and the tariff every personal tenant gets. */
-export const configureSql = (env = {}) => {
+export const configureSql = (env = {}, studioDev = false) => {
   const speech = speechSettings(env)
-  const capabilities = [...TARIFF_CAPABILITIES, ...(speech.stt ? ['voice.stt'] : []), ...(speech.tts ? ['voice.tts'] : [])]
+  const capabilities = [...TARIFF_CAPABILITIES, ...(studioDev ? ['make.use'] : []), ...(speech.stt ? ['voice.stt'] : []), ...(speech.tts ? ['voice.tts'] : [])]
   return [
     `INSERT INTO app_config(key, value) VALUES ('signup.enabled', '1') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
     `INSERT INTO app_config(key, value) VALUES ('signup.role', '${SIGNUP_ROLE}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
@@ -681,6 +681,18 @@ async function dev(opts) {
   try { await startDev(opts, state, children, stop) } catch (error) { stop(); throw error }
 }
 
+// Only the native dev supervisor calls this helper. Never persist these overrides to .env.
+export function studioDevEnvironment(opts, core, publicUrl) {
+  if (opts['studio-dev'] !== 'true') return {}
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(publicUrl).hostname))
+    throw Error('--studio-dev requires a loopback PUBLIC_URL')
+  return {
+    VC_APPLICATIONS: core.VC_APPLICATIONS + ',make',
+    VC_MAKE_MODE: 'embedded',
+    VC_CHAT_TEXT_ONLY: 'false'
+  }
+}
+
 async function startDev(opts, state, children, stop) {
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
   applyModelApi(state, opts)
@@ -749,6 +761,8 @@ async function startDev(opts, state, children, stop) {
       VC_APPLICATIONS: `chat,identity,storage=${external.url}`, VC_APPLICATION_STORAGE_TOKEN: external.appToken,
       VC_FILE_STORAGE_URL: external.url, VC_FILE_STORAGE_SERVICE_TOKEN_FILE: external.serviceTokenFile, VC_FILE_STORAGE_NODES: external.nodes })
   }
+  const devCore = services.find(service => service.name === 'core').env
+  Object.assign(devCore, studioDevEnvironment(opts, devCore, env.PUBLIC_URL))
   // Component peers verify each other's release metadata, as the stand's run.sh exports it.
   const meta = (dir, apiVersion) => {
     const commit = gitCommit(dir)
@@ -780,7 +794,7 @@ async function startDev(opts, state, children, stop) {
       try { await Promise.race([waitHealthy(health), exited]) } catch (error) { stop(); throw error }
     }
   }
-  configureDev(join(data, 'core'), env)
+  configureDev(join(data, 'core'), env, opts['studio-dev'] === 'true')
   if (opts['test-users']) {
     const seeded = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', testUsersScript(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)], {
       cwd: dirs.identity, stdio: 'inherit', windowsHide: true,
@@ -791,7 +805,7 @@ async function startDev(opts, state, children, stop) {
 }
 
 /** Dev mode keeps Core and Identity on SQLite files in the state directory. */
-function configureDev(coreData, env = {}) {
+function configureDev(coreData, env = {}, studioDev = false) {
   const script = `
 const { DatabaseSync } = require('node:sqlite')
 const { readdirSync, existsSync } = require('node:fs')
@@ -806,7 +820,7 @@ for (const f of existsSync(identityDir) ? readdirSync(identityDir).filter(f => f
 }
 try { db.exec(sql[2]) } catch {}
 db.close()`
-  spawnSync(process.execPath, ['-e', script, JSON.stringify(configureSql(env)), coreData, join(coreData, '..', 'identity')], { stdio: 'inherit' })
+  spawnSync(process.execPath, ['-e', script, JSON.stringify(configureSql(env, studioDev)), coreData, join(coreData, '..', 'identity')], { stdio: 'inherit' })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

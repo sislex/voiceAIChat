@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, externalStorage, speechEnvironment, testUsersScript } from './public-build.mjs'
+import { studioDevEnvironment, applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, externalStorage, speechEnvironment, testUsersScript } from './public-build.mjs'
 
 test('speech is discovered from Core and explicit settings survive', async () => {
   const state = mkdtempSync(join(tmpdir(), 'speech-api-'))
@@ -228,4 +228,17 @@ test('dev stand can use an external storage service', () => {
   assert.throws(() => externalStorage({ PUBLIC_STORAGE_EXTERNAL_URL: 'https://files.example' }), /needs PUBLIC_STORAGE_EXTERNAL_NODES/)
   assert.throws(() => externalStorage({ ...env, PUBLIC_STORAGE_EXTERNAL_NODES: '[{"id":"node-1"}]' }, () => 'x'), /id, url and tokenFile/)
   assert.throws(() => externalStorage(env, () => ' '), /token file is empty/)
+})
+
+test('native studio opt-in preserves normal minimal and external storage settings', () => {
+  const core = { VC_APPLICATIONS: 'chat,identity,storage=http://127.0.0.1:29899' }
+  const opts = { 'studio-dev': 'true' }
+  assert.deepEqual(studioDevEnvironment({}, core), {})
+  assert.deepEqual(studioDevEnvironment({'studio-dev':'false'}, core), {})
+  assert.throws(() => studioDevEnvironment(opts, core, 'https://example.org'), /loopback/)
+  assert.deepEqual(studioDevEnvironment(opts, core, 'http://localhost:29273'), {
+    VC_APPLICATIONS: core.VC_APPLICATIONS + ',make', VC_MAKE_MODE: 'embedded', VC_CHAT_TEXT_ONLY: 'false'
+  })
+  assert.match(configureSql({}, true)[2], /make\.use/)
+  assert.doesNotMatch(configureSql({})[2], /make\.use/)
 })

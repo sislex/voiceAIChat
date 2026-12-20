@@ -4279,6 +4279,17 @@ file protocol and does not enter the Chat attachment path. See
 support. A native stand must restart Core to pick up this behavior.
 
 
+For a dedicated native development state only, add `--studio-dev` to
+`public:dev` with a loopback PUBLIC_URL. This enables embedded Make, adds
+make.use to the development standard tariff and disables VC_CHAT_TEXT_ONLY.
+No project access or Kanban process is provisioned. The default composition
+is unchanged. After restart check /api/studio/status as the test user.
+services.make and permissions.make must both be true. Model tool transit
+also needs the upstream token grant. A ready transport does not prove a
+model invoked a tool. Studio can arm and consume a three-minute, one-use
+History receipt for a fresh owned marker chat via POST /api/studio/probe.
+Direct transport probes do not count as model calls.
+
 Native `public:dev` starts Core with `npx tsx src/index.ts` from `apps/server`,
 without watch mode (`scripts/public-build.mjs`, `startDev`). Changes to Core or
 shared TypeScript require a process restart; Vite updating Core UI does not restart
