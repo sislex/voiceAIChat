@@ -24,7 +24,7 @@ it('signs W1 requests, limits calls, restricts search and revokes grants', async
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString())
     expect(claims).toMatchObject({ sub: 'alice', cid: 'chat' })
     expect(claims.exp).toBeGreaterThan(Date.now() / 1000)
-    return Response.json({ result: { tools: [{ name: 'web_fetch' }, { name: 'web_search' }] } })
+    return Response.json({ result: { tools: [{ name: 'web_fetch' }, { name: 'web_open' }, { name: 'web_search' }] } })
   })
   const open = (model: string) => issue({ model, userId: 'alice', conversationId: 'chat', onCost: cost,
     client: { send(req, h) {
@@ -38,13 +38,13 @@ it('signs W1 requests, limits calls, restricts search and revokes grants', async
   try {
     for (const model of ['sonnet', 'gpt-5']) {
       const grant = open(model)
-      expect((await call(grant.webMcpUrl)).json().result.tools).toEqual([{ name: 'web_fetch' }])
+      expect((await call(grant.webMcpUrl)).json().result.tools).toEqual([{ name: 'web_fetch' }, { name: 'web_open' }])
       expect((await call(grant.webMcpUrl, 'web_search')).json().result.isError).toBe(true)
       grant.close()
       expect((await call(grant.webMcpUrl)).statusCode).toBe(403)
     }
     const gemma = open('gemma-4-31b-direct')
-    expect((await call(gemma.webMcpUrl)).json().result.tools.map((t: { name: string }) => t.name)).toEqual(['web_fetch', 'web_search'])
+    expect((await call(gemma.webMcpUrl)).json().result.tools.map((t: { name: string }) => t.name)).toEqual(['web_fetch', 'web_open', 'web_search'])
     expect((await call(gemma.webMcpUrl, 'web_search')).body).toContain('summary')
     expect(cost).toHaveBeenCalledWith(0.01)
     expect((await call(gemma.webMcpUrl, 'web_fetch')).body).toContain('за ход')
