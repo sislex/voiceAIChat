@@ -30,7 +30,7 @@ import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatI
 import { resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
-import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE } from './turnGuards.js'
+import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
 import { hasImagesToRelocate, relocateImagesToMachine } from './imageRelocate.js'
 import { resolveManagedChatStorage } from './uploads.js'
@@ -1511,7 +1511,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // запускаем CLI в default, но remote-мост получает ro=1 и отклоняет любые
     // изменения; так в план-фазе доступны только чтение файлов и БЗ.
     const readOnlyRemote = permissionMode === 'plan' && Boolean(remote)
-    const executionPermissionMode = readOnlyRemote || kanbanMcpOnly ? 'default' : permissionMode
+    // A tool-only turn (chat files, Web tools in Chat) has no local execution tools to guard, while
+    // native plan rejects every MCP call («Cannot call mcp__web__web_fetch while in plan mode»).
+    const toolOnlyTurn = chatFilesEnabled || (webEnabled && textOnlyTurn)
+    const executionPermissionMode = readOnlyRemote || kanbanMcpOnly ? 'default'
+      : toolOnlyPermissionMode(permissionMode, toolOnlyTurn, (conv?.permissionMode ?? settings.permissionMode) === 'plan')
     const executionRemote = readOnlyRemote && remote
       ? { ...remote, mcpUrl: `${remote.mcpUrl}&ro=1` }
       : remote
