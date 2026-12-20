@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-19
-checked: b1625d8f4
+updated: 2026-12-20
+checked: 8d06bd00f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2514,3 +2514,12 @@ again.
 A question sent while a stopped public answer is still being settled (`hasPendingUser`) is no longer
 rejected with `ACCOUNTING_PENDING_MESSAGE`: a stored message (new, edited or retried) goes into the
 conversation queue, which is paused with `pauseReason: 'accounting'` and resumes after settlement.
+
+## Studio live Workspace evidence (2026-12-20)
+
+`apps/server/src/routes/studioWorkspace.ts` runs a Studio scenario on a temporary real project: the model calls
+`studio_read` then `studio_submit` (tools of the history MCP, offered only while the job is active), the report is
+saved as a card and `result.md`, and `verify` matches them. The chat reply is not compared literally: a real model
+prepends a remark and a conversation in plan mode wraps the reply in a questions block, so `carries()` only requires
+the reply to contain the beginning of the saved report (letters and digits, JSON escapes dropped). `verify` returns the
+saved report as `answer`; the UI runs the scenario criteria on it.

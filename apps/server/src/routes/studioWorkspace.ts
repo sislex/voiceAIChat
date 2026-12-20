@@ -13,6 +13,13 @@ export function workspaceFor(db:VoiceChatDb,user:string,id:string){
  const job=active.get(db)?.get(id)
  return job?.user===user?job:undefined
 }
+/** Letters and digits only; JSON escapes are dropped because a reply may arrive wrapped in a questions block. */
+const plain=(text:string)=>text.replace(/\\[nrt"\\]/g,'').replace(/[^\p{L}\p{N}]/gu,'').toLocaleLowerCase('ru-RU')
+/** The chat reply must carry the report the model saved, not some other text. */
+export function carries(reply:string,report:string){
+ const head=plain(report).slice(0,80)
+ return head.length>0&&plain(reply).includes(head)
+}
 export async function prepare(db:VoiceChatDb,user:string,tenant:string|undefined,source:string,input:string,tenantKind:'personal'|'team'='personal'){
  const marker='studio'+randomUUID().replaceAll('-','')
  const project=await db.projects.createProject(user,{name:marker,tenantId:tenant,tenantKind:tenant?tenantKind:undefined})
@@ -72,8 +79,9 @@ export async function prepare(db:VoiceChatDb,user:string,tenant:string|undefined
    const last=rows.at(-1)
    const task=card&&await db.tasks.getTask(pid,card)
    if(!output||!task||task.description!==output||await readFile(join(dir,'result.md'),'utf8')!==output||
-     last?.role!=='ai'||rows.filter(row=>row.role==='ai').length!==1||last.text.trim()!==output.trim())throw Error('studio_evidence')
-   return {calls,answer:last.text,messageId:last.id}
+     last?.role!=='ai'||rows.filter(row=>row.role==='ai').length!==1||!carries(last.text,output))throw Error('studio_evidence')
+   // The saved report is the evidence: a real model may prepend a remark or wrap the reply in a questions block.
+   return {calls,answer:output,messageId:last.id}
   }
   function invoke(report?:string){
    const work=pending.then(async()=>report===undefined?await read():await submit(report))
