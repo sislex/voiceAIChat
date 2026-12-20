@@ -5,7 +5,7 @@ import {registerWorkspace} from './studioWorkspace.js'
 import {it,expect} from 'vitest'
 import {randomUUID} from 'node:crypto'
 import {setupRestHarness} from './restHarness.js'
-import {prepare} from './studioWorkspace.js'
+import {prepare,carries} from './studioWorkspace.js'
 
 const h=setupRestHarness({newId:randomUUID})
 it('publishes, rejects a stale head and restores the previous text',async()=>{
@@ -78,4 +78,13 @@ it('uses actual MCP transport for both project operations and verifies cleanup',
   expect((await post({action:'close',id})).statusCode).toBe(200)
   expect(await h.db.projects.getProject(h.U,projectId)).toBeNull()
  }finally{historyTurnBroker.unregister(turn);await app.close()}
+})
+
+it('accepts a reply that carries the saved report with a remark or a questions wrapper, and rejects another text',()=>{
+ const report='В файле `orders.csv` найдены повторяющийся номер заказа и пропуск суммы.\n\n- **Строки 2 и 3** — заказ Z9 указан дважды.'
+ expect(carries(report,report)).toBe(true)
+ expect(carries('Проверю CSV в Студии.'+report,report)).toBe(true)
+ expect(carries('Готово.```questions\n[{"q":'+JSON.stringify(report)+',"options":["a","b"]}]\n```',report)).toBe(true)
+ expect(carries('Отчёт сохранён.',report)).toBe(false)
+ expect(carries(report,'')).toBe(false)
 })
