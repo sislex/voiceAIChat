@@ -389,6 +389,13 @@ export class ProjectsRepo extends BaseRepo {
   }
 
   /** Создаёт проект: владелец-участник + дефолтные колонки (в одной транзакции). */
+  async disposeStudioProject(user:string,id:string,name:string) {
+    if (!/^studio[a-f0-9]{32}$/.test(name) || !await this.isProjectOwner(user,id)) throw Error('studio_owner')
+    await this.sql.run(`DELETE FROM projects WHERE id=? AND name=? AND created_by=? AND NOT EXISTS
+      (SELECT 1 FROM project_members WHERE project_id=? AND username<>?)`,[id,name,user,id,user])
+    if (await this.sql.get('SELECT 1 FROM projects WHERE id=?',[id])) throw Error('studio_cleanup')
+  }
+
   async createProject(
     userId: string,
     args: { name: string; tenantId?: string; tenantKind?: 'personal' | 'team'; typeId?: string; description?: string; gitUrl?: string; technologies?: string[]; skills?: string[]; defaultSkills?: Partial<WorkItemDefaultSkills>; commitPolicy?: 'agent_commits' | 'final_system_commit' | 'manual_user_confirmation'; mergeTransport?: 'local' | 'github_pull_request'; agentPlanApprovalMode?: 'manual' | 'automatic' }

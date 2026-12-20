@@ -1,3 +1,5 @@
+import {registerWorkspace} from './studioWorkspace.js'
+import {registerSharedGuides} from './studioPublications.js'
 import {hasProductCapability} from '@sislexa/identity/contracts/accountAccess'
 import { executeChecks,plan,invalidArguments } from './studioChecks.js'
 import type { FastifyInstance } from 'fastify'
@@ -7,9 +9,11 @@ import type { VoiceChatDb } from '../db/database.js'
 import { studioHistoryReceipt, historyTurnBroker, HISTORY_MCP_PATH } from '../mcp/historyMcp.js'
 
 export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string, modelTools:()=> 'ready'|'text_only'|'transit_unavailable',services:()=>{make:boolean;kanban:boolean}){
+ registerSharedGuides(app,db)
+ registerWorkspace(app,db,()=>services().kanban&&modelTools()==='ready')
  app.get('/api/studio/status',async(req,reply)=>{
   if(!req.user||req.user.mustChangePassword)return reply.code(401).send()
-  return {checks:1,historyProbe:true,historyReceipt:true,seriesBudget:1,modelTools:modelTools(),
+  return {checks:1,workspace:1,historyProbe:true,historyReceipt:true,seriesBudget:1,modelTools:modelTools(),
    services:services(), permissions:{
     make:hasProductCapability(req.user.account,'make.use'),
     projects:hasProductCapability(req.user.account,'projects.use')
