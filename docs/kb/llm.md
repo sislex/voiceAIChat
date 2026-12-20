@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 6d161c46b
+checked: 1143ddb6e
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -617,6 +617,10 @@ zero and its context window is 131 072 tokens. Since runner 0.3.18 the same alia
 sends a far shorter chat prompt (about 1,100 tokens against 7,400 through Codex) and streams the
 answer natively; production lists it as `claude:gemma-4-31b`. The alias has no colon because `VC_CHAT_MODELS`
 entries are `provider:model`; production must list `codex:gemma-4-31b` there.
+A third entry, `claude:gemma-4-31b-direct` (runner 0.3.19, `VC_M5_DIRECT_MODELS`), skips both CLIs: the
+runner calls Ollama itself with thinking off and keeps the MCP tool loop for the servers Core passes.
+It reports no session id, so Core sends the whole history every turn. Menu labels tell the three
+variants apart: through Codex, through Claude, direct.
 The pure `chatModelMenu` projection treats a chat as new only when
 `messageCount === 0`. Its top level contains available `CODEX_MODELS`,
 «Скорость работы» and «Модели» with available `CLAUDE_MODELS`. После появления сообщения верхний уровень содержит текущую модель,
