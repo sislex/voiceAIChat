@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 9f4252c3
+checked: b602cdeb
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -4853,3 +4853,5 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 <!-- release-train:6b979de9-e890-4429-8ccb-c5fcc807b830 -->
 
 <!-- release-train:5e151881-c0c3-4757-948c-5770121c5857 -->
+
+<!-- release-train:8bdacc76-d368-4d6b-9103-534baf5551dc -->
