@@ -1,4 +1,5 @@
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
+import { workspaceFor } from './routes/studioWorkspace.js'
 import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
@@ -1513,7 +1514,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const readOnlyRemote = permissionMode === 'plan' && Boolean(remote)
     // A tool-only turn (chat files, Web tools in Chat) has no local execution tools to guard, while
     // native plan rejects every MCP call («Cannot call mcp__web__web_fetch while in plan mode»).
-    const toolOnlyTurn = chatFilesEnabled || (webEnabled && textOnlyTurn)
+    // A Studio project turn works only through studio_read / studio_submit of the history server.
+    const studioProjectTurn = Boolean(workspaceFor(deps.db, userId, conversationId))
+    const toolOnlyTurn = chatFilesEnabled || (webEnabled && textOnlyTurn) || studioProjectTurn
     const executionPermissionMode = readOnlyRemote || kanbanMcpOnly ? 'default'
       : toolOnlyPermissionMode(permissionMode, toolOnlyTurn, (conv?.permissionMode ?? settings.permissionMode) === 'plan')
     const executionRemote = readOnlyRemote && remote
