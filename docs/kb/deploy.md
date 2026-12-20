@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 3d0ae889
+checked: c4b1ae94a
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -205,6 +205,13 @@ a ten-second timeout and no redirects before starting services; 401 explains
 token replacement, 402 explains replenishing the token user's production balance.
 An invalid or empty catalog also stops startup. The catalog does not reserve
 funds: a later run can still fail with 402.
+
+For optional [Web tools](llm.md#web-tools-in-chat-turns), set
+`VC_WEB_URL` and `VC_WEB_TURN_SECRET` on the provider Core and deploy a
+runner supporting `webMcpUrl` and `nativeWebSearch`. Set `SISLEXA_WEB=true`
+in the minimal project's .env or environment to opt in. Both dev and Docker
+propagate the saved `PUBLIC_MODEL_API_WEB` setting as `VC_MODEL_API_WEB`.
+The signing secret stays on the provider.
 
 This mode sets `VC_CHAT_MODEL_API=true`, `VC_CHAT_TEXT_ONLY=true` and
 `VC_CHAT_REQUIRE_BILLING=false`. Core suppresses workspace MCP (Make, KB,
@@ -552,9 +559,10 @@ skip activity/report requests only when the value is explicitly false; a
 configured service outage must remain visible. An omitted field preserves
 older-server behavior. See [the capability contract](protocol.md#analytics-module-configuration).
 
-`VC_CHAT_TEXT_ONLY=true` forces tool-free requests from the turn manager. It
-ignores saved and request-level machine preferences, skips machine availability
-checks and Git preflight, and supplies no remote machine transport. Requests
+`VC_CHAT_TEXT_ONLY=true` disables workspace execution. Separate grants can
+still enable conversation file tools and Web. Core ignores saved and
+request-level machine preferences, skips machine availability checks and
+Git preflight, and supplies no remote machine transport. Tool-free requests
 carry `textOnly: true` and `executionDisabled: true` with plan permissions, even
 for administrators. This prevents a harmless chat from emitting a preliminary
 machine error or being blocked by a stale offline target. Only the server's

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: 3c8d4b704
+updated: 2026-12-20
+checked: c4b1ae94a
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -43,6 +43,11 @@ Core suppresses workspace tools when model API transit is unavailable or
 `chatTextOnly` is enabled. A live transit can still expose [Chat file tools](llm.md#storage-backed-chat-attachments)
 for reading and creating files and generating images. With available transit and text-only disabled, the
 consumer retains its own workspace tools. This changes no published UI archive. See [consumer mode](llm.md#local-stand-consumer-mode).
+
+The context snapshot exposes `mcp-web` when configured. Applying Required
+preserves Web availability. The conversation can still toggle this item
+unless it is explicitly inherited from `requiredContextItems`. Details list
+`web_fetch` for all models and `web_search` for Gemma.
 
 ## Speech availability consumer contract
 

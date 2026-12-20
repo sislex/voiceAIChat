@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 8d06bd00f
+checked: c4b1ae94a
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -596,7 +596,13 @@ path answers 413 `file_too_large` with `limitBytes` (`uploadTooLarge` in
 `uploadBody.ts`). The limit is enforced inside the streamed body, so the remote
 adapter rethrows a failure of the source instead of reporting a storage outage.
 
-Tool-free turns (Chat, Required, `VC_CHAT_TEXT_ONLY`, a model API stand) cannot
+Chat, Required and model API turns can receive [Web tools](llm.md#web-tools-in-chat-turns)
+without workspace access. Core registers `POST /mcp/web` when the service
+is configured. A turn grant expires after an hour and cleanup revokes it
+and cancels pending requests. Web-enabled prompts treat page content as
+untrusted data and omit the no-tools hint.
+
+Tool-free turns without a grant cannot
 open attachment paths. `prompt/inlineAttachments.ts` puts UTF-8 text attachments
 (64 KB each, 200 KB per turn) into the prompt, lists images, binary and larger
 files with the reason they are unreadable, and the files are not sent to the

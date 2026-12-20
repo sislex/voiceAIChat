@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: 3c8d4b704
+updated: 2026-12-20
+checked: c4b1ae94a
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -91,6 +91,8 @@ With Storage and live transit, even an empty Chat conversation can use
 [conversation file tools](llm.md#storage-backed-chat-attachments) to list,
 read and create files and generate PNG images.
 Storage authorization stays with the consuming Core.
+[Web](llm.md#web-tools-in-chat-turns) is a separate opt-in. The provider
+owns the Web grant, service credentials, call limits and search accounting.
 See [consumer configuration](llm.md#local-stand-consumer-mode).
 
 While the provider relays tool calls (`VC_MODEL_API_TOOL_TRANSIT` there), the stand keeps workspace

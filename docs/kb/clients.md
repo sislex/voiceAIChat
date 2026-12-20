@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-20
+checked: c4b1ae94a
 title: Клиенты и упаковка: web, desktop и agent-tray
 areas:
   - apps/server/src/github/routes.ts
@@ -90,6 +90,8 @@ A server-side client can set both `VC_LLM_RUNNER_CLAUDE_URL` and
 `VC_LLM_RUNNER_TOKEN` holding the user's token. The provider Core authenticates
 and bills the token owner. By default execution is tool-free; the provider's
 opt-in tool transit and per-token grant can relay the application's own MCP tools.
+A minimal client with `SISLEXA_WEB=true` requests provider-managed
+[Web tools](llm.md#web-tools-in-chat-turns) without requiring tool transit.
 Its `models` token cannot be used for browser sessions, conversations or
 other Core APIs. Machine-local CLI clients can instead use the opt-in raw
 `provider/anthropic` or `provider/openai` base beneath `/api/model-runner/v1/`;

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-20
+checked: c4b1ae94a
 title: External agent access through API tokens
 areas:
   - packages/shared/src/protocol.ts
@@ -68,6 +68,10 @@ access to the provider's machines or bypass the token's REST scope. Full-token t
 against the pinned Identity package; models metadata is covered by a simulated
 Identity response/session until its issuing release is installed.
 
+
+A space token can also request [Web tools](llm.md#web-tools-in-chat-turns)
+from a configured provider. The provider derives the user from the token,
+ignores caller-supplied Web URLs and charges search to that account.
 
 ## Speech API authority
 

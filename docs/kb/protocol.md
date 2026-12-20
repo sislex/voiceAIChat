@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: 3c8d4b704
+updated: 2026-12-20
+checked: c4b1ae94a
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -216,6 +216,11 @@ The provider's configured runner address may use HTTP or HTTPS, including
 private-network HTTP; this does not expand the public operation allowlist.
 
 ## Model runner API
+
+Core supplies the runner's `webMcpUrl`. A Model API consumer sends
+`webConversationId` to request a provider-owned grant. The provider sends
+`{t:"webCost",usd:number}` before the answer finishes. The consumer adds
+finite positive amounts to the answer cost. See [Web tools](llm.md#web-tools-in-chat-turns).
 
 GET `health` includes `capabilities.inputImages` for providers whose selected
 executor advertises that provider kind. Without transit, POST `run` accepts
@@ -574,8 +579,9 @@ use actual component configuration in
 `operatorAssistantModel: OperatorAssistantModel`. The shared contract exports
 `OperatorAssistantExecution`, `DEFAULT_OPERATOR_ASSISTANT_MODEL` and
 `normalizeOperatorAssistantModel`; see [model normalization](projects.md#operator-assistant-model).
-`LlmRequest.toolOnly?: boolean` (also inherited by `LlmRunBody`) requests only
-MCP tools; no shell, file or web tools. Enforcement belongs to the runner adapters.
+A `toolOnly` request restricts local shell and file access. The runner permits
+the supplied MCP tools and, when `nativeWebSearch` is set, native search.
+See [Model runner API](#model-runner-api).
 
 `projects.ts` exports `OperatorAssistantMode` (`off | answers | full`) and
 `OPERATOR_ASSISTANT_MODES`. `ProjectDetail` and the `projects:update` patch in

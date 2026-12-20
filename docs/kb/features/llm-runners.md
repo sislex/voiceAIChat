@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-20
+checked: c4b1ae94a
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -51,6 +51,14 @@ Acceptance still requires an authenticated fresh Make session: sum the first
 assistant message's input, cache-creation and cache-read usage (target <= 40,000),
 then exercise Make write/check and browser preview inspection. Unit argv checks
 do not establish that token budget or live browser behavior.
+
+## Web tools on the runner
+
+Core sends `webMcpUrl` for the Web server. With `nativeWebSearch`, Claude
+also gets WebSearch and Codex selects live search, including tool-only
+turns. Gemma gets MCP search instead. A configured provider can issue
+[Web grants](../llm.md#web-tools-in-chat-turns) independently of the
+consumer's tool transit. The upstream request contains `webConversationId`.
 
 ## Model API base paths
 

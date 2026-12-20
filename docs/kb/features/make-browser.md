@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 3521922d4
+updated: 2026-12-20
+checked: c4b1ae94a
 
 title: "Make: браузер ассистента"
 aliases:
@@ -65,7 +65,9 @@ This text path does not give the model browser, shell or Make MCP tools.
 The Make browser/tool assembly described below requires effective workspace
 mode. With `VC_CHAT_MODEL_API=true`, Core disables it when tool transit is unavailable
 or `VC_CHAT_TEXT_ONLY=true`; then the request omits Make MCP, browser/remote tools
-and `toolOnly`. Authorized tool transit can preserve the consumer's own workspace
+and `toolOnly` on the consumer. The provider can still supply its own
+[Web grant](../llm.md#web-tools-in-chat-turns) in tool-only mode.
+Authorized tool transit can preserve the consumer's own workspace
 tools. This does not change the stored browser binding or its HTTP management contract.
 
 ## Scoped Make execution

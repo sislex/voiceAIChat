@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: a9129880
+updated: 2026-12-20
+checked: c4b1ae94a
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -128,7 +128,8 @@ machine or remote-tool access.
 
 On a model API stand, machine execution requires a live tool transit, workspace
 mode and `VC_CHAT_TEXT_ONLY` disabled. The [Chat file tools](llm.md#storage-backed-chat-attachments)
-use Storage directly. Chat saves generated PNGs and other files without
+use Storage directly. [Web tools](llm.md#web-tools-in-chat-turns) also
+work without a machine and require no agent permissions. Chat saves generated PNGs and other files without
 resolving a machine or relocating images to machine storage. Saved machine bindings,
 agent connections and PTY/file API authorization are independent of this choice.
 

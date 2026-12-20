@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-18
-checked: 4d86b3de8
+updated: 2026-12-20
+checked: c4b1ae94a
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -104,7 +104,10 @@ the new prefix does not alter their frame shapes. See
 Current context contracts include `ConversationAssistantMode`,
 `requiredContextItems`, configurable snapshot items and the `required` lock
 reason. `contextGating.ts` applies Required inheritance before tool exclusions;
-Chat mode omits workspace context. A file-only grant can reuse `historyMcpUrl`
+Chat mode omits workspace context. Required leaves `mcp-web` available
+unless explicitly disabled. The Web request fields and `webCost` frame
+are defined in `llm.ts`. See [Web tools](llm.md#web-tools-in-chat-turns).
+A file-only grant can reuse `historyMcpUrl`
 to list, read and create conversation files and generate images. `LlmClient.supportsInputImages` is optional,
 and `LlmRunnerHealth.capabilities.inputImages` lists the provider kinds accepting
 visual attachments in text-only requests. See [model runner API](protocol.md#model-runner-api).

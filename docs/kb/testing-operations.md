@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-19
-checked: dc02ffe1
+updated: 2026-12-20
+checked: c4b1ae94a
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -251,6 +251,11 @@ The Chat/Required cases cover the separate file-only grant, including text-only
 deployments, and verify that visual fallback requires executor support.
 `fileStorage/chatRead.test.ts` covers ownership, limits, UTF-8 ranges and previews.
 `mcp/historyMcp.test.ts` checks the tool inventory and grant revocation.
+`mcp/webMcp.test.ts` checks W1 signing, model-specific tool lists, revocation
+and quotas. `routes/rest.conversationSettings.test.ts` applies Required
+and toggles Web. `routes/modelRunner.test.ts` checks that the space token
+owns both the parent operation and search, and that search cost reaches
+the consumer. These tests use simulated services.
 
 `npm run test:files -- apps/server/src/routes/modelRunner.test.ts` includes a
 two-Core WebSocket test with a local Billing transport that must never be called,

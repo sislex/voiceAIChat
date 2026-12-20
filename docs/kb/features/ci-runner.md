@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: e1d1e386
+updated: 2026-12-20
+checked: c4b1ae94a
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature

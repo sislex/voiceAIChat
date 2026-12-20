@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-19
-checked: d99197362
+updated: 2026-12-20
+checked: c4b1ae94a
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1054,6 +1054,12 @@ unknown-price or incomplete-usage work retains its hold. Codex usage is the
 per-turn delta from the runner's authoritative pre-spawn cumulative baseline, with
 cached input separated once. Settlements remain deliverable after user logout.
 Back up the outbox together with Core data, Billing's ledger and runner receipts.
+
+The LLM repository reserves [Web](llm.md#web-tools-in-chat-turns) calls
+with a conditional upsert into `web_daily_usage`. The user ID is the primary
+key. A later UTC day resets the count on the first accepted call. Gemma's
+Haiku search runs as a separate operation under the same billing session.
+The parent answer includes its cost for display.
 
 In a server configured with `VC_CHAT_TEXT_ONLY=true`, Stop on an ordinary Chat
 turn stops display immediately and preserves the visible partial answer. After
