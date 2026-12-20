@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: c4b1ae94a
+checked: 79de280d7
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2523,9 +2523,14 @@ conversation queue, which is paused with `pauseReason: 'accounting'` and resumes
 
 ## Studio live Workspace evidence (2026-12-20)
 
+POST `/api/studio/workspace` with action `open` returns HTTP 409 with
+`{"error":"studio_workspace_busy"}` while the same user is opening or holding a project.
+Only this conflict is retryable by Studio. No model request has been sent for the waiting scenario.
+
 `apps/server/src/routes/studioWorkspace.ts` runs a Studio scenario on a temporary real project: the model calls
 `studio_read` then `studio_submit` (tools of the history MCP, offered only while the job is active), the report is
 saved as a card and `result.md`, and `verify` matches them. The chat reply is not compared literally: a real model
 prepends a remark and a conversation in plan mode wraps the reply in a questions block, so `carries()` only requires
-the reply to contain the beginning of the saved report (letters and digits, JSON escapes dropped). `verify` returns the
+the final reply to contain the entire normalized report (letters and digits, JSON escapes dropped).
+Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.

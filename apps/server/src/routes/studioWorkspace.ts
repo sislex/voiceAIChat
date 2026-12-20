@@ -116,7 +116,7 @@ export function registerWorkspace(app:FastifyInstance,db:VoiceChatDb,ready:()=>b
   const cmd=parsed.data,user=req.user.name,tenant=req.user.account?.tenantId
   if(cmd.action!=='close'&&(!ready()||!hasProductCapability(req.user.account,'projects.use')))return reply.code(403).send()
   if(cmd.action==='open'){
-   if(opening.has(user)||[...jobs.values()].some(j=>j.user===user))return reply.code(409).send()
+   if(opening.has(user)||[...jobs.values()].some(j=>j.user===user))return reply.code(409).send({error:'studio_workspace_busy'})
    opening.add(user)
    try{
    const job=await prepare(db,user,tenant,cmd.source,cmd.input,req.user.account?.tenantKind)

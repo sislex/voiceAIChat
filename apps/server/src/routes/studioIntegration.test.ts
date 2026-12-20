@@ -66,6 +66,9 @@ it('uses actual MCP transport for both project operations and verifies cleanup',
  try{
   const open=await post({action:'open',source:'csv',input:'invoice'})
   expect(open.statusCode).toBe(200)
+  const busy=await post({action:'open',source:'csv',input:'another series'})
+  expect(busy.statusCode).toBe(409)
+  expect(busy.json()).toEqual({error:'studio_workspace_busy'})
   const {id,projectId}=open.json()
   historyTurnBroker.register(turn,{userId:h.U,conversationId:id})
   const call=async(name:string,args:object)=>(await app.inject({method:'POST',url:HISTORY_MCP_PATH+'?'+new URLSearchParams({k:secret,turn}),
