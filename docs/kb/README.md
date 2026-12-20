@@ -42,7 +42,7 @@
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-20 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 22377b973 fix(web): run tool-only turns in default mode so native plan does not reject MCP tools … |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-20 | ⚠ 2 коммит(ов) в areas после проверенного SHA: d4e2f04f6 Studio: verify the full final report after progress messages and diagnose 422 … |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-20 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-20 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-20 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-20 | ✓ |

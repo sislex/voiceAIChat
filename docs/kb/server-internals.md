@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: 460036c81
+checked: 79de280d7
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2531,5 +2531,6 @@ Only this conflict is retryable by Studio. No model request has been sent for th
 `studio_read` then `studio_submit` (tools of the history MCP, offered only while the job is active), the report is
 saved as a card and `result.md`, and `verify` matches them. The chat reply is not compared literally: a real model
 prepends a remark and a conversation in plan mode wraps the reply in a questions block, so `carries()` only requires
-the reply to contain the beginning of the saved report (letters and digits, JSON escapes dropped). `verify` returns the
+the final reply to contain the entire normalized report (letters and digits, JSON escapes dropped).
+Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.

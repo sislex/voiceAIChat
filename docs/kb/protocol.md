@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-20
-checked: c4b1ae94a
+checked: 79de280d7
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1048,6 +1048,19 @@ first-turn baseline, deltas and reset recommendation for the active session.
 Conversation settings include `threadReset: off | hint | auto` (default `hint`).
 See [session cost and reset](llm.md#session-cost-and-summary-reset).
 
+### Studio Workspace
+
+`POST /api/studio/workspace` accepts three actions.
+
+- `{action:"open",source,input}` returns `{id,projectId}`. If the same user is opening
+  or already holds a workspace, Core returns HTTP 409 with `{"error":"studio_workspace_busy"}`.
+  Clients can retry this open without submitting a model request.
+- `{action:"verify",id}` checks the tool order, card, file and final assistant reply.
+  The reply must contain the entire normalized report. Earlier progress messages are allowed.
+  HTTP 422 returns `{error:"studio_evidence",reason}`, where reason is one of
+  `missing_report`, `call_order`, `card`, `file`, `missing_reply`, `reply_mismatch` or `scope_or_storage`.
+- `{action:"close",id}` disposes of the project and returns `{closed:true}`.
+
 ### Tenant selection
 
 An authenticated REST client selects one of its current Identity memberships
@@ -1150,6 +1163,10 @@ and all attached conversations move atomically. A tenant mismatch returns 404.
 (`POST /api/conversations/:id/context-copy` — перенос выключений из другого
 разговора: источник передаётся телом, потому что это данные операции, а не
 адрес). Module details: `core-ui:README.md`.
+
+When the context snapshot includes the Web capability, its tool list contains
+`mcp__web__web_fetch` and `mcp__web__web_open`. Models with the `gemma-` prefix
+also receive `mcp__web__web_search`.
 
 Чтение репозитория проекта из Make: `GET /api/make/:id/project-files?path=`
 (листинг машины), `GET …/project-links` (статусы связей) и
