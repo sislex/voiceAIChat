@@ -281,6 +281,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
             ...(msg.queueOnly === true ? { queueOnly: true } : {}),
             segments: msg.segments,
             attachments: msg.attachments,
+            ...(msg.thin === true ? { thin: true } : {}),
             verbose: msg.verbose,
             execTarget: msg.execTarget,
             skipProjectSync: msg.skipProjectSync,

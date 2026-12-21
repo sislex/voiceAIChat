@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: e6833e24d
+checked: f98b6b35f
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -67,7 +67,10 @@ user prompt. `RemoteLlmClient` checks `capabilities.systemPrompt` at the same
 base-path-preserving health URL before dispatch (five-second discovery timeout).
 Missing support or discovery failure appends instructions back to the prompt and
 omits the field; cancellation during discovery prevents dispatch. No model run is
-retried by this negotiation. See [text-only transport](../llm.md#text-only-claude-turns-never-resume).
+retried by this negotiation. For Claude with `textOnly: true` and nonblank
+instructions, `systemPromptMode: "replace"` requires the destination to advertise
+`capabilities.systemPromptReplace: true`. Without it the client omits the mode.
+Codex never receives the field. See [text-only transport](../llm.md#text-only-claude-turns-never-resume).
 
 The public model API defaults to four concurrent operations per token. A busy Codex
 thread is reported as an `err` frame containing `model_api_thread_busy`; the

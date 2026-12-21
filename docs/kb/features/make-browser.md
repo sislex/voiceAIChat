@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: e6833e24d
+checked: f98b6b35f
 
 title: "Make: браузер ассистента"
 aliases:
@@ -61,6 +61,10 @@ the user prompt and places the `<make-file>`/`<make-delete>` output protocol
 in `systemPrompt`. Core filters file bodies from live chat output and applies
 the completed blocks through Make. An explicit Plan request forbids writes.
 This text path does not give the model browser, shell or Make MCP tools.
+
+Core bounds embedded stand lookup and bound browser session resolution with
+the chat preparation deadline. Staged Make flows manage child deadlines
+internally because they suppress child session events.
 
 The Make browser/tool assembly described below requires effective workspace
 mode. With `VC_CHAT_MODEL_API=true`, Core disables it when tool transit is unavailable

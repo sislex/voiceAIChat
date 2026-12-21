@@ -60,7 +60,9 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     const providerProxy = opts.providerProxy ? await opts.providerProxy().catch(() => []) : []
     const speechProxy = await opts.speechProxy?.(req).catch(() => []) ?? []
     const inputImages = (['claude', 'codex'] as const).filter(kind => (kind === 'claude' ? claude : codex)?.capabilities?.inputImages?.includes(kind))
-    return { capabilities: { ...(inputImages.length ? { inputImages } : {}), ...(speechProxy.length ? { speechProxy } : {}), systemPrompt: true, ...(toolTransit ? { toolTransit: true } : {}), ...(providerProxy.length ? { providerProxy } : {}) }, ok: !!opts.accounting && !!(claude?.ok || codex?.ok),
+    return { capabilities: { ...(inputImages.length ? { inputImages } : {}), ...(speechProxy.length ? { speechProxy } : {}), systemPrompt: true,
+      ...(claude?.capabilities?.systemPromptReplace === true ? { systemPromptReplace: true } : {}),
+      ...(toolTransit ? { toolTransit: true } : {}), ...(providerProxy.length ? { providerProxy } : {}) }, ok: !!opts.accounting && !!(claude?.ok || codex?.ok),
       bins: { claude: claude?.bins?.claude ?? { present: false, version: null }, codex: codex?.bins?.codex ?? { present: false, version: null } },
       login: { claude: claude?.login?.claude ?? { loggedIn: false }, codex: codex?.login?.codex ?? { loggedIn: false } },
       runs: [...active.values()].filter(run => run.sid === opts.token(req)?.sid).length }
@@ -100,6 +102,9 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     if (!user.account?.capabilities.includes('chat.use') || user.role === 'observer') return reply.code(403).send({ error: 'tariff_denied' })
     if (!body || (body.kind !== 'claude' && body.kind !== 'codex') || typeof body.prompt !== 'string' || !body.prompt.trim()
       || (body.systemPrompt !== undefined && (typeof body.systemPrompt !== 'string' || body.systemPrompt.length > 100_000))
+      || (body.systemPromptMode !== undefined && (body.systemPromptMode !== 'replace'
+        || body.textOnly !== true || typeof body.systemPrompt !== 'string' || !body.systemPrompt.trim()
+        || body.transit !== undefined || body.webConversationId !== undefined))
       || typeof body.model !== 'string' || (body.sessionId != null && typeof body.sessionId !== 'string')
       || (body.runId !== undefined && (typeof body.runId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(body.runId)))) {
       return reply.code(400).send({ error: 'invalid_request' })
@@ -217,6 +222,7 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
         ...(web ? { webMcpUrl: web.webMcpUrl, nativeWebSearch: web.nativeWebSearch } : {}),
         ...(inputImages?.length ? { attachments: inputImages } : {}),
         ...(typeof body.systemPrompt === 'string' ? { systemPrompt: body.systemPrompt } : {}),
+        ...(body.kind === 'claude' && body.systemPromptMode === 'replace' ? { systemPromptMode: 'replace' } : {}),
         ...(typeof body.deepThinking === 'boolean' ? { deepThinking: body.deepThinking } : {}),
         ...(['low', 'medium', 'high', 'xhigh', 'max'].includes(String(body.reasoningEffort))
           ? { reasoningEffort: body.reasoningEffort as LlmRequest['reasoningEffort'] } : {})

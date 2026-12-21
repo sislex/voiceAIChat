@@ -60,13 +60,13 @@ export interface ConversationSummaryService {
   refresh(userId: string, conversationId: string): Promise<Conversation | null>
 }
 
+const SUMMARY_INSTRUCTIONS = `Update the rolling conversation summary below using the new messages. Preserve useful prior facts.
+Include decisions, chosen styles and tokens, open tasks, and names of files and components. Be factual and concise.
+Return only the updated summary, at most 1,500 words. Do not use tools.`
+
 function summaryPrompt(previous: Conversation['summary'], messages: Message[]): string {
   const history = messages.map(excerpt).join('\n\n')
-  return `Update the rolling conversation summary below using the new messages. Preserve useful prior facts.
-Include decisions, chosen styles and tokens, open tasks, and names of files and components. Be factual and concise.
-Return only the updated summary, at most 1,500 words. Do not use tools.
-
-PREVIOUS SUMMARY:
+  return `PREVIOUS SUMMARY:
 ${previous?.text.slice(0, SUMMARY_TEXT_CHARS) ?? '(none)'}
 
 NEW MESSAGES:
@@ -116,6 +116,7 @@ export function createConversationSummaryService(deps: {
               try {
                 handle = runner.client.send({
                   userId, prompt, sessionId: null, model: runner.model,
+                  systemPrompt: SUMMARY_INSTRUCTIONS, systemPromptMode: 'replace',
                   permissionMode: 'plan', textOnly: true, executionDisabled: true
                 }, {
                   onDelta: () => {}, onSession: () => {},

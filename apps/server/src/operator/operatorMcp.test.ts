@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerStandChat } from '../kb/standChat.js'
@@ -13,7 +13,7 @@ import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
 import { ReleaseBridge } from '../kb/releaseMcp.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
-import { OperatorConfirmations, redact, standGitScript, OPERATOR_INSTRUCTIONS, type OperatorDeps } from './operatorMcp.js'
+import { OperatorConfirmations, redact, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, type OperatorDeps } from './operatorMcp.js'
 import { instructionsForMakeTesting } from '../prompt/chatInstructionFilter.js'
 
 const SECRET = 'operator-secret'
@@ -244,6 +244,77 @@ describe('operator mode tools', () => {
       repositories: () => ({ chat: { repository: 'sislex/sislexa-core-ui', commit: 'a'.repeat(40) } }) })
     const { json } = await call('repo_changes', { applications: ['chat'] })
     expect(json).toEqual([expect.objectContaining({ id: 'chat', error: 'github_404', hint: expect.stringContaining('закреплённого коммита') })])
+  })
+
+  it('syncs clean stand copies with POSIX sh and aborts conflicting merges without losing work', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "stand's ")))
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+    const commit = (file: string, value: string) => {
+      writeFileSync(join(root, file), value)
+      git('add', file)
+      git('commit', '-qm', value)
+      return git('rev-parse', 'HEAD')
+    }
+    const sync = () => execFileSync('sh', ['-c', standSyncScript([root], false)], { encoding: 'utf8' }).trimEnd()
+    try {
+      git('init', '-q', '-b', 'dev')
+      git('config', 'user.name', 'Test')
+      git('config', 'user.email', 'test@example.org')
+      git('config', 'commit.gpgsign', 'false')
+      git('remote', 'add', 'origin', '.')
+      const base = commit('file', 'base')
+      git('branch', 'stand')
+      const dev = commit('file', 'dev')
+      git('switch', '-q', 'stand')
+      writeFileSync(join(root, 'untracked'), 'keep')
+      expect(sync()).toBe(`${root}\t${base}\tdirty\t${base}`)
+      expect(git('branch', '-r')).toBe('')
+      rmSync(join(root, 'untracked'))
+      expect(sync()).toBe(`${root}\t${base}\tupdated\t${dev}`)
+      expect(sync()).toContain('\tup_to_date\t')
+      const own = commit('other', 'mine')
+      git('switch', '-q', 'dev')
+      const next = commit('file', 'next')
+      git('switch', '-q', 'stand')
+      expect(sync()).toContain('\tupdated\t')
+      expect(git('show', '-s', '--format=%P')).toBe(`${own} ${next}`)
+      const local = commit('file', 'local')
+      git('switch', '-q', 'dev')
+      commit('file', 'remote')
+      git('switch', '-q', 'stand')
+      expect(sync()).toBe(`${root}\t${local}\tconflict\t${local}\tfile`)
+      expect(git('status', '--porcelain')).toBe('')
+      expect(git('rev-parse', 'HEAD')).toBe(local)
+      expect(spawnSync('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: root }).status).toBe(1)
+      symlinkSync(root, join(root, 'escape'), 'dir')
+      expect(sync()).toContain('escape\t\tunsupported_path')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('restricts sync to selected Make stands and restarts only after a change', async () => {
+    const make = await db.chat.createConversation(U, 'Sync', 'make', projectId)
+    const makeStands = async () => ({ list: { stands: [
+      { id: 'one', folder: '/stand', machineId: 'm2', url: 'http://stand/' },
+      { id: 'bad', folder: '/stand/../other', machineId: 'm2' },
+      { id: 'bound', folder: '/work/conv', machineId: 'm2', builtIn: true },
+      { id: 'off', folder: '/other', machineId: 'm6' }
+    ] }, bound: { components: [{ workingCopyPath: '/outside' }] } })
+    const restartMakeStand = vi.fn(async () => ({ restarted: true, status: 'running' }))
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '/stand\ta\tupdated\tb\t\n' }))
+    await makeApp({ makeStands, restartMakeStand, machines: { exec, canUse: async () => true, isOnline: id => id === 'm2' } })
+    const args = { conversationId: make.id }
+    expect((await call('stand_sync_dev', args)).json.stands).toMatchObject([
+      { restarted: true, status: 'running', url: 'http://stand/', repositories: [{ before: 'a', after: 'b', result: 'updated' }] },
+      { git: 'unsupported_path' }, { git: 'unsupported_path' }, { git: 'machine_offline' }
+    ])
+    expect(exec).toHaveBeenCalledTimes(1)
+    expect(restartMakeStand).toHaveBeenCalledWith(U, make.id, 'one', null)
+    await call('stand_sync_dev', { ...args, restart: false })
+    exec.mockResolvedValueOnce({ exitCode: 0, timedOut: false, output: '/stand\tb\tconflict\tb\tfile one\tfile2\t\n' })
+    expect((await call('stand_sync_dev', { ...args, standIds: ['one'] })).json.stands).toMatchObject([
+      { restarted: false, repositories: [{ result: 'conflict', files: ['file one', 'file2'] }] }
+    ])
+    expect(restartMakeStand).toHaveBeenCalledTimes(1)
   })
 
   it('lists every stand of a Make conversation with the Git state of its working copies', async () => {

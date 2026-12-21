@@ -35,7 +35,7 @@ import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMo
 import type { VoiceChatDb } from './db/database.js'
 import { hasImagesToRelocate, relocateImagesToMachine } from './imageRelocate.js'
 import { resolveManagedChatStorage } from './uploads.js'
-import type { LlmClient, LlmHandle } from './claude/types.js'
+import type { LlmClient, LlmHandle, LlmStreamHandlers } from './claude/types.js'
 import type { KnowledgeBaseService } from './kb/types.js'
 import { kbViewOf } from './kb/access.js'
 import { buildKbAutoContext } from './kb/autoContext.js'
@@ -304,6 +304,7 @@ async function loadAttachment(
 }
 
 export interface StartTurnRequest {
+  thin?: true
   delegation?: import('@voicechat/shared').ChatDelegationReference
   billingSession?: LlmBillingSession
   /** Владелец разговора (логин пользователя) — для изоляции данных. */
@@ -401,7 +402,12 @@ function turnInputTokens(meta: TurnMeta): number | null {
   return sum > 0 ? sum : null
 }
 
+const TURN_START_TIMEOUT_MS = 90_000
+
+class TurnStartTimeout extends Error {}
+
 interface TurnState {
+  startupTimer?: ReturnType<typeof setTimeout>
   handle: LlmHandle
   partial: string
   verbose: boolean
@@ -535,7 +541,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // for explicit recovery, without replacing its original grant reference.
         if (req.messageId) {
           await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-            segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+            segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
             execTarget: req.execTarget, assistantContext: req.assistantContext,
             delegation: req.delegation, billingSession: req.billingSession
           }, false)
@@ -611,7 +617,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (req.queueOnly && req.messageId && !req.fromQueue && !turns.has(conversationId)
         && !starting.has(conversationId) && !saving.has(conversationId) && !queueStarting.has(conversationId)) {
       await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-        segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+        segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget, assistantContext: req.assistantContext,
         delegation: req.delegation, billingSession: req.billingSession
       }, true, true)
@@ -636,7 +642,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
           segments: req.segments,
           attachments: req.attachments,
-          verbose: req.verbose,
+          verbose: req.verbose, thin: req.thin,
           execTarget: req.execTarget,
           assistantContext: req.assistantContext,
           delegation: req.delegation,
@@ -665,7 +671,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await deps.db.chat.enqueueTurn(userId, conversationId, messageId, {
         segments: req.segments,
         attachments: req.attachments,
-        verbose: req.verbose,
+        verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget,
         assistantContext: req.assistantContext,
         delegation: req.delegation,
@@ -689,13 +695,33 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       starting.delete(conversationId)
       throw error
     }
+    const turnId = randomUUID()
+    let kbToolToken: string | null = null
+    let historyToolGrantId: string | null = null
+    let remoteFileToken: string | null = null
+    let activeTurn: TurnState | undefined
+    const deadline = Date.now() + TURN_START_TIMEOUT_MS
+    // Race each dependency, never the entire start function: late resolutions must
+    // not resume preparation and dispatch a second run after the user retries.
+    async function prepare<T>(stage: string, work: Promise<T> | T): Promise<T> {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        return await Promise.race([work, new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new TurnStartTimeout(stage)), Math.max(0, deadline - Date.now()))
+          timer.unref?.()
+        })])
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    try {
     // Refresh after admission: a reset could finish while access checks were awaiting.
-    conv = await deps.db.chat.getConversation(userId, conversationId)
+    conv = await prepare('чтение беседы', deps.db.chat.getConversation(userId, conversationId))
     if (!conv) { starting.delete(conversationId); return }
     try {
-      const chatSettings = await deps.db.settings.getChatSettings(userId, conversationId)
+      const chatSettings = await prepare('настройки беседы', deps.db.settings.getChatSettings(userId, conversationId))
       if (chatSettings?.conversation.threadReset === 'auto' && conv.claudeSessionId) {
-        const cost = await conversationThreadCost(deps.db, userId, conv)
+        const cost = await prepare('стоимость треда', conversationThreadCost(deps.db, userId, conv))
         if (cost.recommendation === 'reset') {
           conv = await performThreadReset(userId, conversationId, true) ?? conv
         }
@@ -705,6 +731,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         conv = await performThreadReset(userId, conversationId, true, makeThreadRolloverNote(rolloverTokens)) ?? conv
       }
     } catch (error) {
+      if (error instanceof TurnStartTimeout) throw error
       try {
         if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
@@ -717,8 +744,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     await deps.db.chat.setTurnQueuePaused(userId, conversationId, false)
     accountingPaused.delete(conversationId)
 
-    const settings = await deps.db.settings.getSettings(userId)
-    const access = deploymentModelAccess(await deps.db.identity.getUserLlmAccess(userId), deps.chatModels)
+    const settings = await prepare('настройки', deps.db.settings.getSettings(userId))
+    const access = deploymentModelAccess(await prepare('доступ к модели', deps.db.identity.getUserLlmAccess(userId)), deps.chatModels)
     // Only the user's own first segment can invoke a temporary mode.
     const first = req.segments[0]
     const input = first?.text.trim() ?? ''
@@ -784,7 +811,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // пользовательском дефолте проекта). Для непривязанного чата остаётся
     // обычное переопределение разговора → пользователь.
     const projectLlm = conv?.projectId && conv.llmProvider === null
-      ? await deps.db.ci.getCiLlmConfig('project', conv.projectId) ?? await deps.db.ci.ciLlmDefaultsForUser(userId)
+      ? await prepare('модель проекта', deps.db.ci.getCiLlmConfig('project', conv.projectId)) ?? await prepare('модель по умолчанию', deps.db.ci.ciLlmDefaultsForUser(userId))
       : null
     const wantProvider = conv?.llmProvider ?? projectLlm?.provider ?? settings.llmProvider
     const fallbackProvider = firstAllowedProvider(access)
@@ -797,7 +824,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const provider = permittedProvider === 'codex' && deps.codex ? 'codex' : 'claude'
     const role = account.role
     const wantedEngineId = conv?.llmEngineId ?? projectLlm?.llmEngineId ?? settings.llmEngineId
-    const resolvedEngine = await deps.db.llm.resolveLlmEngine(wantedEngineId, provider, role)
+    const resolvedEngine = await prepare('выбор движка', deps.db.llm.resolveLlmEngine(wantedEngineId, provider, role))
     const selectedClient = resolvedEngine.engine && deps.engineClient
       ? deps.engineClient(resolvedEngine.engine)
       : provider === 'codex' ? deps.codex! : deps.claude
@@ -874,12 +901,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
       && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
     const storedChatFiles = chatFilesCandidate
-      ? await listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => [])
+      ? await prepare('файлы чата', listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => []))
       : []
     const chatFilesEnabled = chatFilesCandidate
-    const loadedAttachments = await Promise.all((req.attachments ?? []).map(async (uploadId) => ({
+    const loadedAttachments = await prepare('вложения', Promise.all((req.attachments ?? []).map(async (uploadId) => ({
       uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId, storageTools: chatFilesEnabled }))
-    })))
+    }))))
     const attachments = loadedAttachments.flatMap(({ attachment }) => attachment ? [attachment] : [])
     // Only the explicit comparison receives the normalized image. Never pass the upload path.
     let comparisonImage:LlmAttachment | undefined
@@ -887,10 +914,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (staged?.graph?.image && !staged.estimateOnly && staged.graph.budgetUsd===undefined && !req.delegation) {
       if (loadedAttachments.length!==1) comparisonImageError='Для сравнения нужно ровно одно изображение.'
       else if (attachments.length!==1) comparisonImageError='Вложение недоступно в текущем чате.'
-      else if (!await selectedClient.supportsInputImages?.(userId).catch(() => false))
+      else if (!await prepare('поддержка изображений', selectedClient.supportsInputImages?.(userId).catch(() => false)))
         comparisonImageError='Исполнитель не подтвердил поддержку изображений для этого провайдера.'
       else {
-        const [normalized]=await chatInputImages(attachments)
+        const [normalized]=await prepare('обработка изображения', chatInputImages(attachments))
         if (!normalized) comparisonImageError='Не удалось подготовить изображение. Поддерживаются PNG, JPEG, WebP и GIF.'
         else comparisonImage={...normalized,serverPath:normalized.runnerName}
       }
@@ -898,8 +925,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const inputImages = !chatFilesEnabled && !!deps.chatFileStorage && !req.delegation && conv?.assistantKind !== 'make'
       && (!modelApiTransit || !!deps.chatTextOnly || !isWorkspaceAssistantMode(conv?.assistantMode))
       && attachments.some(att => att.serverPath.startsWith('storage:'))
-      && await selectedClient.supportsInputImages?.(userId).catch(() => false)
-      ? await chatInputImages(attachments.filter(att => att.serverPath.startsWith('storage:'))) : []
+      && await prepare('поддержка изображений', selectedClient.supportsInputImages?.(userId).catch(() => false))
+      ? await prepare('обработка изображений', chatInputImages(attachments.filter(att => att.serverPath.startsWith('storage:')))) : []
     const makeAttachmentLabels = loadedAttachments.flatMap(({ uploadId, attachment }) => attachment
       ? [JSON.stringify({ uploadId, name: attachment.runnerName })] : [])
     const attachmentPaths = attachments.map((att) => att.serverPath)
@@ -928,8 +955,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let kbContext: TurnRequestInfo['kbContext']
     let conversationPrompt = command || (sessionId && !chatFilesEnabled)
       ? buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
-      : (await conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
-          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)).text
+      : (await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
+          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))).text
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
     if (inlineAttachmentText) conversationPrompt = conversationPrompt ? `${conversationPrompt}\n\n${inlineAttachmentText}` : inlineAttachmentText
@@ -975,7 +1002,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const consoleToolsEnabled = !disabledContext.has('mcp-console-pty')
     const makeToolsEnabled = !disabledContext.has('mcp-make-files')
     const kanbanToolsEnabled = !disabledContext.has('mcp-kanban-board')
-    const turnId = randomUUID()
     const historyEnabled = workspaceMode && !req.delegation && !disabledContext.has('mcp-history') && Boolean(deps.historyMcpBaseUrl && deps.historyTool)
     if (historyEnabled && (conv?.messageCount ?? 0) > 200) {
       basePrompt += '\n\nЭтот разговор длинный. Если для ответа нужны прежние детали, используй mcp__history__history_search и затем mcp__history__history_get вместо догадок.'
@@ -983,18 +1009,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (workspaceMode && !req.delegation && deps.kb && kbMode === 'auto') {
       const kbQuery = req.segments.map((segment) => segment.text).join(' ').trim()
       if (kbQuery) {
-        const usage = await deps.kbUsage?.begin(
+        const usage = await prepare('учёт обращений к базе знаний', deps.kbUsage?.begin(
           { userId, conversationId, projectId: conv?.projectId ?? null, turnId, source: 'auto' },
           kbQuery
-        )
+        ))
         try {
           // Вид пользователя: общий раздел + его персональные знания + знания
           // проекта чата. Права считает kbViewOf (kb/access.ts), а не ход.
           // Сборку блоков делает kb/autoContext.ts — та же, что у CI-рана.
-          const auto = await buildKbAutoContext(deps.kb, kbQuery, {
-            ...(await kbViewOf(deps.db, userId)),
+          const auto = await prepare('поиск в базе знаний', buildKbAutoContext(deps.kb, kbQuery, {
+            ...(await prepare('доступ к базе знаний', kbViewOf(deps.db, userId))),
             ...(conv?.projectId ? { projectId: conv.projectId } : {})
-          })
+          }))
           if (auto.text) {
             knowledgeRevision = sourceRevision(auto.text)
             kbContext = { confidence: auto.bundle.confidence, sections: auto.contextSections }
@@ -1012,13 +1038,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         } catch (err) {
           // KB не должна блокировать основной ход: exact/BM25/reranker могут быть временно недоступны.
           usage?.fail(err instanceof Error ? err.message : String(err))
+          if (err instanceof TurnStartTimeout) throw err
         }
       }
     }
     // Контекст проекта — явная часть каждого хода связанного чата, даже если
     // у проекта ещё нет описания или репозитория: модель не должна угадывать,
     // к какому проекту относится разговор.
-    const projectContext = conv?.projectId ? await deps.db.projects.getProject(userId, conv.projectId) : null
+    const projectContext = conv?.projectId ? await prepare('контекст проекта', deps.db.projects.getProject(userId, conv.projectId)) : null
     const includeProject = workspaceMode && !!conv?.projectId && !disabledContext.has('project-binding')
     let taskBlock: string | null = null
     let boardBlock = ''
@@ -1027,9 +1054,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Контекст задачи выключается отдельно от проекта: постановка бывает
     // длинной, и «убрать критерии приёмки, оставив проект» — законное желание.
     if (workspaceMode && !req.delegation && conv?.taskId && !disabledContext.has('project-binding') && !disabledContext.has('task-context')) {
-      const tc = await deps.db.tasks.getTaskChatContext(userId, conversationId, deps.agents ? (agentId) => deps.agents!.isOnline(agentId) : undefined)
+      const tc = await prepare('контекст задачи', deps.db.tasks.getTaskChatContext(userId, conversationId, deps.agents ? (agentId) => deps.agents!.isOnline(agentId) : undefined))
       if (tc) {
-        const task = conv.projectId ? await deps.db.tasks.getCiTask(userId, conv.projectId, conv.taskId) : null
+        const task = conv.projectId ? await prepare('задача проекта', deps.db.tasks.getCiTask(userId, conv.projectId, conv.taskId)) : null
         // Текст строит `prompt/contextBlocks.ts` — тот же код, что и предпросмотр
         // инспектора. Дизайн из Make: макет — часть постановки, без ссылки
         // модель его не найдёт.
@@ -1090,32 +1117,32 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           call: makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}&note=${encodeURIComponent(req.segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80))}`, deps.makeToolFetch),
           live: makeFileStreamFilter() }
       : undefined
-    const makeTextContext = makeText ? await makeTextFilesContext(makeText.call, makeText.readOnly) : null
+    const makeTextContext = makeText ? await prepare('файлы Make', makeTextFilesContext(makeText.call, makeText.readOnly)) : null
     const makeTextBlock = makeTextContext?.instructions ?? ''
     if (makeTextContext) conversationPrompt += `\n\n${makeTextContext.files}`
     // A Make turn with tools starts from the same file snapshot, so the model edits at once instead of
     // spending model calls (each a full context round trip) on listing and reading the project.
     const makeToolFiles = !staged && !makeText && workspaceMode && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
-      ? await makeToolFilesContext(
+      ? await prepare('снимок Make', makeToolFilesContext(
           makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}`, deps.makeToolFetch),
           permissionMode === 'plan'
-        ).catch(() => null)
+        ).catch(() => null))
       : null
     const makeContextBlock = (workspaceMode || makeTextBlock) && !req.delegation && conv?.assistantKind === 'make' && deps.make && !disabledContext.has('make-context')
-      ? await deps.make.promptContext(conversationId).catch(() => '')
+      ? await prepare('контекст Make', deps.make.promptContext(conversationId).catch(() => ''))
       : ''
     // Чат студии картинок: модель должна знать, что уже лежит в галерее, и
     // что нарисованное надо показать fenced-блоком — иначе оно туда не попадёт.
     const studioContextBlock = workspaceMode && !req.delegation && conv?.assistantKind === 'images' && deps.studioContext
-      ? await deps.studioContext(conversationId).catch(() => '')
+      ? await prepare('контекст студии', deps.studioContext(conversationId).catch(() => ''))
       : ''
     // A selected embedded stand is the default Make browser. A separate stand window reports
     // no embedded target and therefore keeps its bound Playwright Reader route.
     const makeStandBrowser = workspaceMode && !req.delegation && conv?.assistantKind === 'make'
-      ? await deps.make?.browserTarget?.(conversationId).catch(() => null) ?? null
+      ? await prepare('браузер Make', deps.make?.browserTarget?.(conversationId).catch(() => null) ?? null)
       : null
     const makeBrowser = workspaceMode && !req.delegation && conv?.assistantKind === 'make' && !makeStandBrowser
-      ? await makeBrowserSession(deps.db, userId, conv, entitlements.capabilities)
+      ? await prepare('сеанс Make', makeBrowserSession(deps.db, userId, conv, entitlements.capabilities))
       : null
     let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
     const compiled = compileContext({
@@ -1140,11 +1167,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // regardless of saved or request-level machine preferences.
     const stand = workspaceMode && !makeChat && !req.delegation && !deps.chatTextOnly &&
       req.execTarget !== 'none' && conv?.execTarget !== 'none' && conv?.workspace?.mode !== 'task_workspace'
-      ? await deps.db.chat.machineStand(userId, conversationId) : null
-    const machine = !workspaceMode || (makeChat && (!conv?.execTarget || conv.execTarget === 'none')) || deps.chatTextOnly === true ? null : await deps.db.chat.resolveConversationMachine(userId, conversationId, {
+      ? await prepare('привязка стенда', deps.db.chat.machineStand(userId, conversationId)) : null
+    const machine = !workspaceMode || (makeChat && (!conv?.execTarget || conv.execTarget === 'none')) || deps.chatTextOnly === true ? null : await prepare('выбор машины', deps.db.chat.resolveConversationMachine(userId, conversationId, {
       ...(stand ? { execTarget: stand.machineId } : !makeChat && req.execTarget !== undefined ? { execTarget: req.execTarget } : {}),
       ...(deps.agents ? { isOnline: (agentId: string) => deps.agents!.isOnline(agentId) } : {})
-    })
+    }))
     const executionDisabled = !workspaceMode || deps.chatTextOnly === true || machine?.source === 'disabled' || !!(stand && machine?.error)
     if (!stand && machine?.error === 'unavailable') {
       starting.delete(conversationId)
@@ -1160,7 +1187,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Пустой проект у admin сохраняет legacy server-side ход; если машины у
     // проекта есть, но ни одна не доступна online, это уже явная блокировка.
     // Make сюда не попадает: ему машина не нужна, и её отсутствие не блокировка.
-    if (!makeChat && !executionDisabled && !target && conv?.projectId && (await deps.db.machines.listUsableAgents(userId, conv.projectId)).length > 0) {
+    if (!makeChat && !executionDisabled && !target && conv?.projectId && (await prepare('список машин', deps.db.machines.listUsableAgents(userId, conv.projectId))).length > 0) {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: 'Нет доступной online-машины: запуск чата заблокирован' }, userId)
       return
@@ -1174,7 +1201,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // CI lifecycle: переключать его на main означало бы потерять контекст задачи.
     if (!stand && conv?.projectId && projectContext?.gitUrl && target && deps.ensureProjectMainCurrent
       && conv.assistantKind !== 'make' && conv.workspace?.mode !== 'task_workspace') {
-      const projectMachine = await deps.db.machines.getProjectMachine(conv.projectId, target)
+      const projectMachine = await prepare('машина проекта', deps.db.machines.getProjectMachine(conv.projectId, target))
       const projectPath = projectMachine?.directories?.projectWorkdir.path || projectMachine?.path || ''
       // Машина хода унаследована чатом, но к проекту не привязана (свежий проект,
       // машина по умолчанию пользователя): проверять нечего — на ней нет общей копии
@@ -1188,15 +1215,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         prompt = `${prompt}\n\nСистемный preflight общей копии проекта пропущен для этого хода: копия ${projectPath} не сверена с origin/${projectContext.ciBaseBranch || 'main'}. Приведи её в порядок сам и не считай базовую ветку актуальной.`
       } else {
         try {
-          const snapshot = await deps.ensureProjectMainCurrent({
+          const snapshot = await prepare('синхронизация проекта', deps.ensureProjectMainCurrent({
             userId, projectId: conv.projectId, conversationId, agentId: target,
             path: projectPath, branch: projectContext.ciBaseBranch || 'main', gitUrl: projectContext.gitUrl
-          })
+          }))
           prompt = `${prompt}\n\nАктуальная базовая ветка: ${projectContext.ciBaseBranch || 'main'} @ ${snapshot.baseSha}. Системный preflight подтвердил совпадение с origin.`
           // Модель обязана знать, что копию перед ходом чинили: спрятанный stash
           // и смена ветки объясняют, почему прежние правки в файлах исчезли.
           if (snapshot.autoHealed) prompt = `${prompt} Копию пришлось привести в порядок: ${snapshot.autoHealed}. Не восстанавливай спрятанное сам — сообщи пользователю, если это похоже на его незавершённую работу.`
         } catch (error) {
+          if (error instanceof TurnStartTimeout) throw error
           starting.delete(conversationId)
           const detail = error instanceof Error ? error.message : String(error)
           const base = projectContext.ciBaseBranch || 'main'
@@ -1251,9 +1279,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return false // сломанный индекс = инструмента нет, ход продолжается
       }
     }
-    let kbToolToken: string | null = null
     let kbMcpUrl: string | undefined
-    if (!req.delegation && await kbToolAvailable()) {
+    if (!req.delegation && await prepare('статус базы знаний', kbToolAvailable())) {
       if (!makeChat && !staged) {
         prompt += '\n\n' + MACHINE_STAND_HINT
         if (stand) prompt += '\nПодключённый стенд: ' + JSON.stringify(stand) +
@@ -1297,7 +1324,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         }
       })
     }
-    let historyToolGrantId: string | null = null
     let historyMcpUrl: string | undefined
     const chatOutput: ChatOutput = {
       files: [],
@@ -1379,7 +1405,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       kanbanMcpUrl = `${externalKanban ?? deps.kanbanMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}`
     }
     let remote: { mcpUrl: string; agentName: string; policySummary?: string } | undefined
-    let remoteFileToken: string | null = null
     let remoteHint = ''
     const needsMakeRemote = !flow || ((flow.kind === 'make' || flow.kind === 'sequence') &&
       (!flow.lean || loadedAttachments.length > 0 || /машин|remote|вложен|перенес|скопируй/i.test(flow.tasks.join(' ')) ||
@@ -1408,7 +1433,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // Чат проекта видит и остальные машины проекта: query `project` включает в
       // мосте инструмент machines и параметр machine, а имена уходят в системный
       // хинт CLI. Без других машин (или вне проекта) ход остаётся прежним.
-      const projectMachines = conv?.projectId ? await deps.db.machines.listProjectMachines(conv.projectId) : []
+      const projectMachines = conv?.projectId ? await prepare('машины проекта', deps.db.machines.listProjectMachines(conv.projectId)) : []
       const otherMachines = projectMachines.filter((m) => m.agentId !== target).map((m) => m.name)
       remoteFileToken = deps.remoteFileTool ? randomUUID() : null
       if (remoteFileToken) {
@@ -1457,7 +1482,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const kanbanMcpOnly = Boolean(kanbanMcpUrl) && provider === 'claude' && !remote && !kanbanExplicitPlan && permissionMode === 'plan'
     if (kanbanMcpOnly) disallowedTools.push(...MAKE_ONLY_DISALLOWED_TOOLS.filter((t) => !disallowedTools.includes(t)))
     // Store history references, never duplicate the transcript in every reply.
-    const historySummary = await deps.db.chat.historySummary(userId, conversationId)
+    const historySummary = await prepare('история беседы', deps.db.chat.historySummary(userId, conversationId))
     const initialTitle = conv.title
     const ordinaryChat = !req.delegation && !conv.assistantKind && conv.scope !== 'kanban' && !conv.taskId
     const requestTitle = ordinaryChat && initialTitle.trim().toLowerCase() === 'новый разговор'
@@ -1511,6 +1536,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       backgroundStop
     }
     starting.delete(conversationId)
+    activeTurn = turn
     turns.set(conversationId, turn)
     const finish = (): void => {
       turn.done = true
@@ -1531,7 +1557,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const executionRemote = readOnlyRemote && remote
       ? { ...remote, mcpUrl: `${remote.mcpUrl}&ro=1` }
       : remote
-    const linkedTask = !req.delegation && conv?.taskId && conv.projectId ? await deps.db.tasks.getCiTask(userId, conv.projectId, conv.taskId) : null
+    const linkedTask = !req.delegation && conv?.taskId && conv.projectId ? await prepare('задача проекта', deps.db.tasks.getCiTask(userId, conv.projectId, conv.taskId)) : null
     const makeSources = workspaceMode && !disabledContext.has('mcp-make-design') && linkedTask && conv?.projectId
       ? deps.make?.taskSources({ designs: linkedTask.designs ?? [], userId, projectId: conv.projectId, taskId: linkedTask.id }) ?? []
       : []
@@ -1539,22 +1565,26 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // `turn.completed`, so the turn's own spend is the difference from the
     // previous priced reply of this thread. The baseline is read before the
     // turn starts: the live counter and the saved meta then share it.
-    const previousThreadUsage = provider === 'codex' ? await deps.db.chat.lastCodexThreadUsage(conversationId) : null
+    const previousThreadUsage = provider === 'codex' ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
     let codexThreadId: string | null = sessionId
     const asTurnSpend = <T extends TurnUsage & { codexThreadUsage?: CodexThreadUsage }>(usage: T): T => {
       if (!usage.codexThreadUsage) return usage
       const thread = { ...usage.codexThreadUsage, ...(codexThreadId ? { sessionId: codexThreadId } : {}) }
       return { ...usage, ...codexTurnUsage(thread, previousThreadUsage), codexThreadUsage: thread }
     }
+    if (turn.done) return
     if (req.delegation) {
-      try { await deps.delegation!.authorize(req.delegation, 'execute', conversationId) }
-      catch {
+      try { await prepare('проверка доступа', deps.delegation!.authorize(req.delegation, 'execute', conversationId)) }
+      catch (error) {
+        if (turn.done) return
+        if (error instanceof TurnStartTimeout) throw error
         finish()
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
         broadcast({ t: 'claude.error', conversationId, message: 'delegation_denied' }, userId)
         return
       }
     }
+    if (turn.done) return
     // Identity-delegated turns stay tool-free. A shared service's ticket delegation keeps that
     // service's MCP tools (B21) and loses only shell execution: the Codex runner has no tool-free mode.
     const ticketDelegated = Boolean(req.delegation && deps.delegation!.referenceTicket(req.delegation))
@@ -1618,6 +1648,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // plan хода без машины инструментов доски не касается — см. kanbanExplicitPlan.
         ...(kanbanMcpUrl ? { kanbanMcpUrl: kanbanExplicitPlan ? `${kanbanMcpUrl}&ro=1` : kanbanMcpUrl } : {})
       }
+    if (req.thin === true && provider === 'claude' && outbound.textOnly && !outbound.webConversationId && outbound.systemPrompt?.trim()) {
+      outbound.systemPromptMode = 'replace'
+    }
     sourceVersions.environment = sourceRevision({
       target, cwd, mode: conv?.assistantMode, policy: outbound.remote?.policySummary,
       skills: [...effectiveSkills].sort(), disabled: [...disallowedTools].sort(),
@@ -1648,9 +1681,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         itemIds, title, revision: revision!
       }))
     }
-    turn.handle = stageClient.send(outbound,
-      {
+    const started = () => {
+      if (!turn.startupTimer) return
+      clearTimeout(turn.startupTimer)
+      turn.startupTimer = undefined
+    }
+    const handlers: LlmStreamHandlers = {
         onSession: async (sid) => {
+          if (turn.done) return
+          started()
           if (flow || command) return
           codexThreadId = sid
           if (conv?.claudeSessionId && conv.claudeSessionId !== `${provider}:${sid}`) {
@@ -1659,11 +1698,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           await deps.db.chat.setClaudeSession(userId, conversationId, `${provider}:${sid}`)
         },
         onInit: (info) => {
+          if (turn.done) return
+          started()
           initInfo = info
           if (info.model) turn.resolvedModel = info.model
         },
         onDelta: async (delta) => {
           if (turn.done) return
+          started()
           if (titleStream) delta = titleStream.push(delta)
           if (!delta) return
           turn.partial += delta
@@ -1674,6 +1716,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // claude.log, который зависит от verbose) и попадает в снапшот active().
         onUsage: (rawUsage) => {
           if (turn.done) return
+          started()
           const usage = asTurnSpend(rawUsage)
           turn.usage = usage
           broadcast({ t: 'claude.usage', conversationId, usage }, userId)
@@ -1877,6 +1920,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         },
         onError: async (message) => {
           if (turn.done) return
+          if (turn.startupTimer) {
+            console.warn('[turns] startup failed', JSON.stringify({
+              conversationId, turnId, provider, model, stage: 'runner', elapsedMs: now() - startedAt
+            }))
+          }
           deps.onAuthError?.(userId, provider, message)
           finish()
           // The runner lost the Codex thread (for example a recreated runner volume): forget it so
@@ -1897,7 +1945,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
                 segments: req.segments,
                 attachments: req.attachments,
-                verbose: req.verbose,
+                verbose: req.verbose, thin: req.thin,
                 execTarget: req.execTarget,
                 assistantContext: req.assistantContext,
                 delegation: req.delegation,
@@ -1921,6 +1969,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // консоль (событие claude.log) шлём только если ход запрошен с verbose.
         onActivity: (entry) => {
           if (turn.done) return
+          started()
           // Смещение действия в тексте = длина уже накопленного ответа. Клиент
           // применяет токены и лог в том же порядке, поэтому по `at` UI чередует
           // действия с абзацами (и в живом потоке, и в сохранённом сообщении).
@@ -1930,9 +1979,40 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (req.verbose) broadcast({ t: 'claude.log', conversationId, entry: stamped }, userId)
         }
       }
-    )
+    // Make flows manage child deadlines internally and suppress Codex session events.
+    if (!staged) turn.startupTimer = setTimeout(() => {
+      if (turn.done) return
+      console.warn('[turns] startup timeout', JSON.stringify({
+        conversationId, turnId, provider, model, stage: 'first_model_event', timeoutMs: TURN_START_TIMEOUT_MS
+      }))
+      started()
+      // Finish before cancellation so even a synchronous cancel callback is ignored.
+      track(Promise.resolve(handlers.onError(`Исполнитель не прислал первое событие модели за ${TURN_START_TIMEOUT_MS / 1000} с. Повторите запрос.`)))
+      turn.handle.cancel()
+    }, TURN_START_TIMEOUT_MS)
+    turn.startupTimer?.unref?.()
+    turn.handle = stageClient.send(outbound, handlers)
     // Мгновенно завершившийся ход (мок/ошибка спавна) уже убран из реестра.
     if (turn.done) turn.handle = { cancel: () => {} }
+    } catch (error) {
+      if (activeTurn?.done) return
+      if (activeTurn) {
+        activeTurn.done = true
+        releaseTurnTools(activeTurn)
+        turns.delete(conversationId)
+      } else {
+        starting.delete(conversationId)
+        releaseTurnTools({ kbToolToken, historyToolGrantId, remoteFileToken })
+      }
+      const timeout = error instanceof TurnStartTimeout
+      console.warn('[turns] startup failed', JSON.stringify({
+        conversationId, turnId, stage: timeout ? error.message : 'preparation', timeoutMs: timeout ? TURN_START_TIMEOUT_MS : undefined
+      }))
+      broadcast({ t: 'claude.error', conversationId, message: timeout
+        ? `Подготовка хода превысила ${TURN_START_TIMEOUT_MS / 1000} с (этап: ${error.message}). Повторите запрос.`
+        : 'Не удалось подготовить ход. Повторите запрос.' }, userId)
+      await retainFailedQueuedTurn(req)
+    }
   }
 
   /**
@@ -1940,7 +2020,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * хода (готово, ошибка, отмена, остановка сервера) — иначе каждый отменённый
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
-  function releaseTurnTools(turn: TurnState): void {
+  function releaseTurnTools(turn: Pick<TurnState, 'startupTimer' | 'closeWeb' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+    clearTimeout(turn.startupTimer)
     turn.closeWeb?.()
     turn.closeWeb = undefined
     if (turn.kbToolToken) {
@@ -1960,7 +2041,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   async function restoreQueuedTurn(req: StartTurnRequest): Promise<void> {
     if (!req.messageId) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+      segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       delegation: req.delegation, billingSession: req.billingSession
     })
@@ -1972,7 +2053,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!req.fromQueue || !req.messageId ||
         !await deps.db.chat.hasMessage(req.userId, req.conversationId, req.messageId)) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+      segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       delegation: req.delegation, billingSession: req.billingSession
     }, false)
@@ -2200,7 +2281,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       {
         segments: turn.source.segments,
         attachments: turn.source.attachments,
-        verbose: turn.source.verbose,
+        verbose: turn.source.verbose, thin: turn.source.thin,
         execTarget: turn.source.execTarget,
         assistantContext: turn.source.assistantContext,
         delegation: turn.source.delegation,

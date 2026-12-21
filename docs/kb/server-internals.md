@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: fc358fa06
+checked: f98b6b35f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -161,6 +161,25 @@ Text-only turn assembly keeps history in `prompt` and Core instructions in
 count. Make file snapshots remain user data, while Core applies the text output
 protocol through its own Make calls. See [transport](llm.md#text-only-claude-turns-never-resume)
 and [Make text execution](features/make-browser.md#model-api-stand-restriction).
+
+The optional `claude.send` flag `thin: true` survives every queue save,
+restore and retry through `QueueTurnPayload`. Turn assembly in `turns.ts` requests
+`systemPromptMode: "replace"` for Claude only when the final outbound request is
+already `textOnly`, has nonblank instructions and has no web conversation. Thus
+`thin` describes a text step; it neither makes an agentic turn text-only nor
+changes tool permissions. Rolling summaries use the same transport directly:
+summary instructions are the `systemPrompt`, while prior summary and new messages
+remain in `prompt`.
+
+The model-runner boundary is deliberately negotiated twice. The public
+`POST /api/model-runner/v1/run` validator requires explicit `textOnly: true` and
+a nonblank `systemPrompt` for `systemPromptMode: "replace"`; unknown modes and
+combinations with tool transit or a web conversation return 400 before dispatch.
+Its health response relays `capabilities.systemPromptReplace` only from the Claude
+runner. Before any downstream dispatch, `RemoteLlmClient` checks that capability
+at the destination health endpoint and sends replacement only for Claude. Codex
+and older or unavailable-capability destinations receive no `systemPromptMode`
+and continue through ordinary system-prompt negotiation without an error or retry.
 
 Model API Stop clears the saved runner session so the next message can start with
 rebuilt history while the upstream run finishes. It records `stopped` and
@@ -1032,6 +1051,20 @@ that route. See [access](data-auth.md#machine-stand-access).
 
 ### Operator Make stands
 
+After `pr_merge` into dev, run `stand_sync_dev` (act) with the Make
+`conversationId`, then verify with `make_stands`. Optional `standIds` restricts
+the selection. Only Make supplies checkout folders. The POSIX shell loop skips
+dirty copies and unfinished Git operations, fetches origin, fast-forwards to
+origin/dev or merges divergent histories, and aborts a conflicting merge after
+collecting the unmerged paths. Each repository reports before/after SHAs and
+its result. Offline machines and unsupported paths are reported separately.
+Nothing is pushed. Unless `restart: false`, a changed stand gets one restart
+request followed by status. User stands use Make stop/start/status. Bound
+stands use the Core Make adapter's internal restart option on status under the
+write lock. It restarts project previews or reapplies live to existing conversation
+worktrees without branch preparation, then refreshes the binding through
+`POST /api/make/:id/stand` with `op: status`. Startup may still be in progress.
+
 For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
 to read the stand list and optional bound stand as that user, then reports working
 copy state per stand. By default it checks Git state on accessible stand machines
@@ -1129,6 +1162,15 @@ A Codex turn that fails with `no rollout found for thread id` (the runner lost t
 STT session аккумулирует PCM, конвертирует в WAV и вызывает engine. TTS session сериализует запросы, возвращает аудио/ошибки и поддерживает cancel. Resource capabilities проверяются сервером до запуска тяжёлого процесса.
 
 ## Процесс-глобальные ходы
+
+After queue admission, `turns.ts` gives preparation reads a shared 90-second
+budget. On timeout Core releases the turn's tool grants, clears the reservation
+or active entry, sends `claude.error` and retains failed queued requests.
+After dispatch, ordinary turns have a separate 90-second wait for the first
+session, init, delta, usage or activity callback. A silent run goes through
+the error handler and its handle is cancelled. Look for `[turns]` with
+`conversationId`, `turnId`, `stage` and `timeoutMs`. The stage
+`first_model_event` identifies the post-dispatch wait.
 
 `turns.ts` хранит по одному активному ходу на conversation id. `start()` выбирает Claude/Codex client, строит запрос с cwd/profile/MCP и подписывается на token/activity/usage. Partial хранится в памяти и транслируется всем заинтересованным соединениям.
 

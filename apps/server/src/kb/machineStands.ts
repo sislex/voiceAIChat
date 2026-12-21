@@ -76,9 +76,9 @@ export async function registerMachineStands(server: McpServer, db: VoiceChatDb, 
   tool('stand_control', 'Управление подключённым стендом или службой через run.sh.',
     { action: z.enum(STAND_ACTIONS), service: z.string().regex(/^[a-zA-Z0-9][\w.-]{0,80}$/).optional() },
     args => bound('control', args))
-  tool('stand_sync_dev', 'Получить dev из origin и обновить чистые копии стенда только fast-forward. repository — путь или имя одной копии.',
-    { repository: z.string().min(1).max(1024).optional() }, args => bound('sync', args))
   if (!operator || attached) {
+    tool('stand_sync_dev', 'Получить dev из origin и обновить чистые копии стенда только fast-forward. repository — путь или имя одной копии.',
+      { repository: z.string().min(1).max(1024).optional() }, args => bound('sync', args))
     tool('make_stands', 'Папка и рабочие копии подключённого локального стенда Make.',
       { conversationId: z.string().optional(), git: z.boolean().optional() }, ({ git }) => bound('describe', { git }))
   }
