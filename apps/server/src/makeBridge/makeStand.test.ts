@@ -276,6 +276,16 @@ describe('makeStand concrete Kanban and agent adapters', () => {
     expect(f.fetchImpl).toHaveBeenCalledWith('http://kanban.test/api/projects/host/dev-stands', expect.objectContaining({ method: 'POST', body: JSON.stringify({ machineId: 'agent', baseEnvironmentId: 'base' }) }))
   })
 
+  it('restarts an existing live stand without preparing the worktree or switching branches', async () => {
+    const f = fixture()
+    f.bind()
+    const result = await f.adapter.makeStand('alice', 'conversation', { op: 'status', ...identity }, true)
+    expect(result.phase).toBe('installing')
+    expect(f.machines.exec).not.toHaveBeenCalled()
+    expect(f.fetchImpl).toHaveBeenCalledWith('http://kanban.test/api/projects/host/dev-stands/stand/components/core-ui/live',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ workingCopyPath: root }) }))
+  })
+
   it.each([{ newBranch: 'make/new' }, { branch: 'existing' }, {}])('prepares a conversation worktree and enables live with %j', async branch => {
     const f = fixture()
     expect(await f.call({ op: 'attach', ...identity, ...branch })).toMatchObject({ ...identity, phase: 'installing', workingCopyPath: root,

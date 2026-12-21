@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a7c0b2ab9
+checked: b1eabff23
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature

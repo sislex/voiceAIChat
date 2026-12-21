@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a7c0b2ab9
+checked: d153b6f7f
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -908,6 +908,11 @@ Remote-MCP кроме `bash` предоставляет модели специ�
 плана, и в fix-loop, потому что живёт в самом инструменте `bash`.
 
 ## Выбор машины для чата
+
+Machine selection, project machine lookup and project copy synchronization
+share the chat preparation deadline. If the deadline expires, Core reports the
+stage in `claude.error` and stops waiting. A late synchronization result cannot
+launch that turn.
 
 Assistant configuration is applied before machine resolution in `turns.ts`.
 Chat mode disables execution and does not resolve a machine. Workspace-family

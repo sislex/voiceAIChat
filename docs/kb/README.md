@@ -12,10 +12,10 @@
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-21 | ✓ |
 | [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ✓ |
-| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-20 | ✓ |
+| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ✓ |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ✓ |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-20 | ✓ |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-21 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-21 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ✓ |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
@@ -28,12 +28,12 @@
 | [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-21 | ✓ |
 | [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-21 | ✓ |
 | [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-17 | ✓ |
-| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-20 | ✓ |
+| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-21 | ✓ |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
 | [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-21 | ✓ |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-20 | ✓ |
-| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-20 | ✓ |
+| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-21 | ✓ |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-17 | ✓ |
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-21 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
@@ -42,7 +42,7 @@
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ✓ |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-20 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-21 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1934. Последние:
+Всего записей: 1937. Последние:
 
 - [2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md](log/2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md) — operator-repo-changes-core-ui
-- [2026-12-21-192-168-1-5-thin-text-turns.md](log/2026-12-21-192-168-1-5-thin-text-turns.md) — thin-text-turns
+- [2026-12-21-192-168-1-5-turn-start-timeout.md](log/2026-12-21-192-168-1-5-turn-start-timeout.md) — turn-start-timeout
+- [2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md](log/2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md) — sislex-985-turn-start-web-tools
 - [2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md](log/2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md) — release-train-9c07a040-220d-4699-b3e0-e6936af49343
+- [2026-12-21-192-168-1-5-operator-stand-sync-dev.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev.md) — operator-stand-sync-dev
+- [2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md) — operator-stand-sync-dev-kb
 - [2026-12-20-model-api-concurrency-env.md](log/2026-12-20-model-api-concurrency-env.md) — 2026-12-20-model-api-concurrency-env
 - [2026-12-20-alexeys-macbook-air-2-web-tools-plan-mode.md](log/2026-12-20-alexeys-macbook-air-2-web-tools-plan-mode.md) — web-tools-plan-mode
 - [2026-12-20-alexeys-macbook-air-2-web-open-relay.md](log/2026-12-20-alexeys-macbook-air-2-web-open-relay.md) — web-open-relay
 - [2026-12-20-alexeys-macbook-air-2-studio-project-turn-tool-only.md](log/2026-12-20-alexeys-macbook-air-2-studio-project-turn-tool-only.md) — studio-project-turn-tool-only
-- [2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md](log/2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md) — studio-live-evidence
-- [2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md](log/2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md) — plan-confirm-operator-note
-- [2026-12-20-alexeys-macbook-air-2-gemma-direct.md](log/2026-12-20-alexeys-macbook-air-2-gemma-direct.md) — gemma-direct
 
 ## Исторические планы
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a7c0b2ab9
+checked: b1eabff23
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -64,6 +64,8 @@ The shared barrel exports `operator.ts`. Its tool policy distinguishes
 from the project-level operator assistant configuration. `OPERATOR_TOOL_POLICY`
 classifies both `prod_disk` (production filesystem and Docker image usage) and
 `make_stands` (conversation stands and working copies) as `read`.
+`stand_sync_dev` is an `act` tool. It updates Make conversation stands from
+origin/dev and can restart changed stands.
 
 `github.ts`, exported by `index.ts`, declares access metadata and write-only
 token input, Make defaults, repository/Pages results, error codes, the internal

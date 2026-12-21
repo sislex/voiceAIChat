@@ -130,6 +130,8 @@ export interface OperatorDeps {
   }
   /** Stands of one Make conversation as Make answers them: `GET /api/make/:id/stands` and the bound stand state. */
   makeStands?: (userId: string, conversationId: string) => Promise<{ list: unknown; bound: unknown }>
+  restartMakeStand?: (userId: string, conversationId: string, standId: string, binding: unknown) =>
+    Promise<{ restarted: boolean; status: unknown; url?: string; error?: string }>
   /** Machine agent on the production host (`VC_OPERATOR_PROD_AGENT_ID`); runs `scripts/operator/prod-ops.sh`. */
   prodAgentId?: string
   fetch?: typeof fetch
@@ -246,15 +248,81 @@ const shellQuote = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'"
 export function standGitScript(folders: string[], siblings: boolean): string {
   // Machines run commands in the user's login shell. zsh aborts the whole command on a glob without
   // matches, so the loop runs under POSIX sh, where such a glob stays literal and is skipped.
-  return `sh -c ${shellQuote(standGitLoop(folders, siblings))}`
+  return `sh -c ${shellQuote(standGitState(folders, siblings))}`
 }
 
-function standGitLoop(folders: string[], siblings: boolean): string {
+function standGitLoop(folders: string[], siblings: boolean, action: string): string {
   return `for f in ${folders.map(shellQuote).join(' ')}; do for d in "$f" "$f"/src/* "$f"/*${siblings ? ' "$f"-*' : ''}; do ` +
-    `[ -e "$d/.git" ] || continue; b=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse --short HEAD); ` +
+    `[ -e "$d/.git" ] || continue; ${action}; done; done`
+}
+
+function standGitState(folders: string[], siblings: boolean): string {
+  const action = `b=$(git -C "$d" symbolic-ref -q --short HEAD || git -C "$d" rev-parse --short HEAD); ` +
     `n=$(git -C "$d" status --porcelain 2>/dev/null | wc -l | tr -d ' '); ` +
     `c=$(git -C "$d" rev-list --left-right --count HEAD...origin/dev 2>/dev/null | tr '\\t' ' '); ` +
-    `printf '%s\\t%s\\t%s\\t%s\\n' "$d" "$b" "$n" "$c"; done; done | sort -u | head -80`
+    `printf '%s\\t%s\\t%s\\t%s\\n' "$d" "$b" "$n" "$c"`
+  return standGitLoop(folders, siblings, action) + ' | sort -u | head -80'
+}
+
+function supportedStandFolder(path: string) {
+  return path.startsWith('/') && path !== '/' && !/[\x00-\x1f]/.test(path)
+    && !path.split('/').slice(1).some(part => !part || part === '.' || part === '..')
+}
+
+export function standSyncScript(folders: string[], siblings: boolean): string {
+  if (!folders.every(supportedStandFolder)) throw new Error('unsupported_path')
+  const sync = String.raw`
+export GIT_TERMINAL_PROMPT=0
+sync_copy() (
+  before=
+  files=
+  report() {
+    printf '%s\t%s\t%s\t%s\t%s\n' "$d" "$before" "$1" "$2" "$files"
+    exit 0
+  }
+  cd -P "$d" || report unsupported_path ""
+  [ "$(pwd -P)" = "$d" ] && [ ! -L .git ] && [ "$(git rev-parse --show-toplevel)" = "$d" ] || report unsupported_path ""
+  before=$(git rev-parse --verify HEAD) || report git_error ""
+  changes=$(git status --porcelain --untracked-files=normal --ignore-submodules=none) || report git_error "$before"
+  [ -z "$changes" ] || report dirty "$before"
+  for marker in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
+    [ ! -e "$(git rev-parse --git-path "$marker")" ] || report dirty "$before"
+  done
+  git fetch origin >/dev/null || report fetch_failed "$before"
+  if git merge-base --is-ancestor origin/dev HEAD; then
+    report up_to_date "$before"
+  elif git merge-base --is-ancestor HEAD origin/dev; then
+    git merge --ff-only --no-autostash --no-overwrite-ignore origin/dev >/dev/null || report merge_failed "$before"
+  elif ! git merge --no-edit --no-autostash --no-overwrite-ignore origin/dev >/dev/null; then
+    files=$(git -c core.quotePath=false diff --name-only --diff-filter=U | tr '\n' '\t')
+    if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+      git merge --abort >/dev/null || report abort_failed "$before"
+    fi
+    [ -n "$files" ] && report conflict "$before"
+    report merge_failed "$before"
+  fi
+  after=$(git rev-parse HEAD) || report git_error ""
+  report updated "$after"
+)
+seen='
+'
+`
+  const action = `case "$seen" in *"
+$d
+"*) continue;; esac
+seen="$seen$d
+"
+sync_copy 2>/dev/null`
+  return `sh -c ${shellQuote(sync + standGitLoop(folders, siblings, action))}`
+}
+
+function syncRepositories(output: string) {
+  return output.split('\n').flatMap(line => {
+    const [path, before, result, after, ...files] = line.replace(/\r$/, '').split('\t')
+    if (!path?.startsWith('/') || !result || after === undefined) return []
+    return [{ path, before: before || null, after: after || null, result,
+      ...(result === 'conflict' ? { files: files.filter(Boolean) } : {}) }]
+  })
 }
 
 const SKIP_COMMIT = /^(Merge pull request|Merge branch|docs\(kb\)|docs: обновить индекс БЗ|Pin release train)/
@@ -326,10 +394,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply(results)
   }))
 
-  server.registerTool('make_stands', {
-    description: 'Оператор: все стенды беседы Make — номер, название, адрес, папка, машина (в сети или нет), роли и компоненты привязанного стенда. По каждой рабочей копии в папке стенда — ветка, число незакоммиченных файлов (dirty) и расхождение с origin/dev по локальным ссылкам (ahead/behind, без fetch). conversationId — id беседы Make или ссылка на неё; без него — список бесед Make пользователя. git:false — без обращения к машинам.',
-    inputSchema: { conversationId: z.string().max(500).optional(), git: z.boolean().optional() }
-  }, guarded('make_stands', () => 'make stands', async (args) => {
+  async function conversationStands(args: Record<string, unknown>, sync: boolean) {
     if (typeof args.conversationId !== 'string' || !args.conversationId.trim()) {
       const conversations = await deps.db.chat.listConversations(actor.userId, { scope: 'make' })
       return reply({ conversations: conversations.slice(0, 50).map(item => ({ id: item.id, title: item.title, updatedAt: item.updatedAt })) })
@@ -344,12 +409,14 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const view = (list ?? {}) as { stands?: Array<Record<string, unknown>>; roles?: { develop?: string[]; observe?: string[]; test?: string | null } }
     const components = (Array.isArray((bound as { components?: unknown } | null)?.components) ? (bound as { components: Array<Record<string, unknown>> }).components : [])
       .map(item => ({ component: item.component, branch: item.branch, folder: item.workingCopyPath, phase: item.phase }))
-    const stands = await Promise.all((view.stands ?? []).map(async stand => {
+    const selected = Array.isArray(args.standIds) ? new Set(args.standIds) : null
+    const stands = await Promise.all((view.stands ?? []).filter(stand => !selected || selected.has(String(stand.id))).map(async stand => {
       const id = String(stand.id)
       const machineId = typeof stand.machineId === 'string' ? stand.machineId : null
       const folder = typeof stand.folder === 'string' ? stand.folder : null
       const roles = [view.roles?.develop?.includes(id) && 'develop', view.roles?.observe?.includes(id) && 'observe', view.roles?.test === id && 'test'].filter(Boolean)
       const base = {
+        ...(sync ? { restarted: false } : {}),
         id, number: stand.number ?? null, name: stand.name, url: stand.url ?? null, folder, machineId, builtIn: stand.builtIn === true, roles,
         ...(machineId && deps.machines?.isOnline ? { machineOnline: deps.machines.isOnline(machineId) } : {}),
         ...(stand.builtIn === true && components.length ? { components } : {})
@@ -357,13 +424,36 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       if (args.git === false) return base
       if (!folder || !machineId) return { ...base, git: 'no_folder' }
       const folders = [...new Set([folder, ...(stand.builtIn === true ? components.map(item => item.folder).filter((item): item is string => typeof item === 'string') : [])])]
-      if (folders.some(item => !item.startsWith('/'))) return { ...base, git: 'unsupported_path' }
+      if (folders.some(item => sync ? !supportedStandFolder(item) : !item.startsWith('/'))) return { ...base, git: 'unsupported_path' }
+      if (sync && base.builtIn) {
+        const binding = bound as { workingCopyPath?: string; machineId?: string } | null
+        if ((binding?.machineId && binding.machineId !== machineId) ||
+            (binding?.workingCopyPath && binding.workingCopyPath !== folder) ||
+            folders.some(path => path !== folder && !path.startsWith(folder + '-') && !['core', 'core-ui', 'make'].some(component => folder === path + '-' + component) && !path.startsWith(folder + '/'))) {
+          return { ...base, git: 'unsupported_path' }
+        }
+      }
       if (!deps.machines) return { ...base, git: 'machines_unavailable' }
       const allowed = await deps.machines.canUse(actor.userId, machineId, conversation.projectId ?? actor.projectId)
         || await deps.machines.canUse(actor.userId, machineId, actor.projectId)
       if (!allowed) return { ...base, git: 'machine_forbidden' }
       if (deps.machines.isOnline && !deps.machines.isOnline(machineId)) return { ...base, git: 'machine_offline' }
       try {
+        if (sync) {
+          const result = await deps.machines.exec(machineId, standSyncScript(folders, base.builtIn), 120_000,
+            { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+          const repositories = syncRepositories(result.output)
+          const report = { ...base, repositories }
+          if (result.timedOut || result.exitCode !== 0) return { ...report, git: result.timedOut ? 'timeout' : 'git_error' }
+          if (args.restart === false || !repositories.some(repo => repo.result === 'updated' && repo.before !== repo.after)) return report
+          if (!deps.restartMakeStand) return { ...report, error: 'restart_unavailable' }
+          try {
+            const restart = await deps.restartMakeStand(actor.userId, conversationId, id, base.builtIn ? bound ?? {} : null)
+            return { ...report, ...restart }
+          } catch (error) {
+            return { ...report, error: 'restart_failed', detail: error instanceof Error ? error.message : 'unknown' }
+          }
+        }
         const result = await deps.machines.exec(machineId, standGitScript(folders, stand.builtIn === true), 45_000,
           { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
         if (result.timedOut) return { ...base, git: 'timeout' }
@@ -378,7 +468,17 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       }
     }))
     return reply({ conversationId, title: conversation.title, stands })
-  }))
+  }
+
+  server.registerTool('make_stands', {
+    description: 'Оператор: все стенды беседы Make — номер, название, адрес, папка, машина (в сети или нет), роли и компоненты привязанного стенда. По каждой рабочей копии в папке стенда — ветка, число незакоммиченных файлов (dirty) и расхождение с origin/dev по локальным ссылкам (ahead/behind, без fetch). conversationId — id беседы Make или ссылка на неё; без него — список бесед Make пользователя. git:false — без обращения к машинам.',
+    inputSchema: { conversationId: z.string().max(500).optional(), git: z.boolean().optional() }
+  }, guarded('make_stands', () => 'make stands', args => conversationStands(args, false)))
+
+  server.registerTool('stand_sync_dev', {
+    description: 'Обновить чистые рабочие копии стендов беседы Make из origin/dev. standIds ограничивает выбор. Изменённые стенды перезапускаются по умолчанию.',
+    inputSchema: { conversationId: z.string().trim().min(1).max(500), standIds: z.array(z.string().min(1)).optional(), restart: z.boolean().optional() }
+  }, guarded('stand_sync_dev', () => 'sync Make stands from dev', args => conversationStands(args, true)))
 
   server.registerTool('prod_smoke', {
     description: 'Оператор: проверка после выкладки — health Core и запись, чтение и удаление файла в хранилище от имени пользователя во временном пространстве.',
@@ -647,6 +747,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
   'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'Стенды беседы Make: make_stands по id или ссылке беседы показывает все её стенды, их папки и состояние рабочих копий. Вопрос о незакоммиченных изменениях или готовности к слиянию проверяй по всем стендам, а не только по рабочим копиям проекта; для точного сравнения с dev сделай fetch в нужной копии. В ответе назови, какие стенды и машины проверены, а какие нет.',
+  'После pr_merge в dev вызови stand_sync_dev по беседе Make, затем make_stands для проверки. Сообщи о пропущенных копиях, конфликтах и результате перезапуска.',
   'Готовность к слиянию проверяй только в рабочей копии стенда с правками. Машину и папку найди через make_stands. Если в этой копии нет node_modules, сообщи об этом и отметь проверки как незапущенные.',
   'Код и тесты dev смотри в актуальной копии репозитория: её машину и папку возьми из operator_notes. Перед чтением файла или запуском теста выполни там git log -1 и назови коммит. Если файла или папки нет, не останавливайся на «не найдено»: перечисли клоны этого репозитория на машине, выбери самый свежий и назови, из какого взят результат.',
   'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a7c0b2ab9
+checked: fcbe916d5
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -169,6 +169,11 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 [stand setup](deploy.md#стенд-за-3-шага) for configuration and lifecycle commands.
 
 ## Turn context and Make browser composition
+
+Core tracks [chat startup](llm.md#исполнитель-по-http-remotellmclient) in
+`TurnManager`. The chat start notification and HTTP response headers can both
+precede the first model event. A timeout ends the affected turn and identifies
+the conversation and stage in the Core log.
 
 `turns.ts` applies required-only context selection to personalization,
 knowledge mode, MCP surfaces and custom instructions. Disabled browser, console,

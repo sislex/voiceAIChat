@@ -1895,6 +1895,76 @@ describe('turns: MCP-инструменты базы знаний и режим�
     return { register: (t) => live.add(t), unregister: (t) => live.delete(t), live: () => [...live] }
   }
 
+  it.each(['preparation', 'silent runner', 'long answer', 'cancel'])('bounds Codex startup: %s', async mode => {
+    const db = await freshDb()
+    const conv = await db.chat.createConversation(U, 'Оператор')
+    await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.3-astra')
+    await db.chat.setConversationKbContextMode(U, conv.id, 'manual')
+    const tool = broker()
+    const cancel = vi.fn()
+    let stream: LlmStreamHandlers | undefined
+    const send = vi.fn((_req: LlmRequest, handlers: LlmStreamHandlers) => {
+      stream = handlers
+      return { cancel }
+    })
+    let resume!: () => void
+    const blocked = new Promise<void>(resolve => { resume = resolve })
+    const turns = createTurnManager({ db, claude: recorder().client, codex: { send },
+      kb: { ...kb, async status() {
+        if (mode === 'preparation') await blocked
+        return kb.status()
+      } }, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: tool })
+    const errors: string[] = []
+    turns.subscribe(m => { if (m.t === 'claude.error' && m.conversationId === conv.id) errors.push(m.message) })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const request = { userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Привет' }] }
+      const pending = turns.start(request)
+      await vi.advanceTimersByTimeAsync(0)
+      if (mode !== 'preparation') {
+        await pending
+        expect(send).toHaveBeenCalledOnce()
+        expect(tool.live()).toHaveLength(1)
+      }
+      if (mode === 'long answer') await stream!.onSession('thread')
+      if (mode === 'cancel') await turns.cancel(conv.id)
+      await vi.advanceTimersByTimeAsync(240_000)
+      await pending
+      await turns.idle()
+      if (mode === 'long answer') {
+        expect(turns.active(U)).toHaveLength(1)
+        expect(cancel).not.toHaveBeenCalled()
+        await stream!.onDone('Ответ')
+      }
+      expect(tool.live()).toEqual([])
+      expect(turns.active(U)).toEqual([])
+      if (mode === 'preparation' || mode === 'silent runner') {
+        expect(errors).toHaveLength(1)
+        expect(errors[0]).toContain('90 с')
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('[turns]'), expect.stringContaining(conv.id))
+      } else expect(errors).toEqual([])
+      if (mode === 'preparation') {
+        resume()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(send).not.toHaveBeenCalled()
+        await turns.start(request)
+        expect(send).toHaveBeenCalledOnce()
+        await turns.cancel(conv.id)
+      } else if (mode !== 'long answer') {
+        expect(cancel).toHaveBeenCalledOnce()
+        await stream!.onError('late')
+        expect(errors).not.toContain('late')
+      }
+    } finally {
+      resume()
+      vi.useRealTimers()
+      warn.mockRestore()
+      await turns.idle()
+      await db.close()
+    }
+  })
+
   it('auto: инструмент подключён и без машины, режим хинта — auto', async () => {
     const db = await freshDb(); const conv = await db.chat.createConversation(U, 'Чат'); const rec = recorder(); const tool = broker()
     const turns = createTurnManager({ db: await db, claude: rec.client, kb, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: tool })
