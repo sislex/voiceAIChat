@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 27191f2c
+checked: da7f82f0
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -254,7 +254,12 @@ Mixing `core` with applications returns `invalid_applications` before confirmati
 обновляет `CORE_CHECKOUT` до `origin/dev`, запускает `release-train.mjs run --from-dev --no-tests` в
 фоне и отвечает JSON с `id`; второй поезд при живом первом отклоняется (`train_running`).
 `release_train_status` читает `status <id>`: `running`, `exit` и 40 последних строк журнала без
-токенов. Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
+токенов. Для Core-only запуска ошибка подготовки журнала содержит безопасный список имён всех
+неуспешных `prerequisites` и `missing core`, когда данных Core нет; подробности проверок и ошибки
+сторонних приложений не выводятся. Лаунчер передаёт эту строку через очищенный tail, поэтому
+причина `Release plan blocked` видна оператору до публикации. Источники поведения —
+`scripts/release-train-run.mjs` и `scripts/operator/release-train-launcher.sh`.
+Выкладка остаётся отдельным `release_deploy`. Машина должна быть доступна пользователю
 (`canUseAgent` в проекте).
 
 Для завершившегося с `exit=1` задания Core UI команда `status`, которую вызывает
