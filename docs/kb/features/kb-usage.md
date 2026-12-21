@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 4ab22f297
+checked: 9fd85d99
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -319,9 +319,13 @@ build machine before issuing or recovering a code. The agent has 20 seconds to
 verify the executable launcher, Docker CLI, API access (`docker info`) and Buildx
 (`docker buildx version`). The probe starts no services. On failure the operator
 records an error and returns the machine ID and a diagnostic without a code.
+Docker readiness is determined by `docker info` in the agent's active context;
+the code does not assume a particular socket path such as `~/.docker/run/docker.sock`.
 The confirmation includes the resolved machine ID even when it comes from the
-journal. A successful `release_preflight` does not establish builder readiness.
-`package_release` runs independently of this probe.
+journal. A successful `release_preflight` does not establish builder readiness:
+it checks ReleaseBridge, not the selected machine's image builder. The probe is
+specific to `image_build_push`; `package_release` and operations that do not need
+Docker run independently.
 
 The storage job delegates build, push and cleanup to
 `scripts/release-train-docker.mjs` from `CORE_CHECKOUT` (default
