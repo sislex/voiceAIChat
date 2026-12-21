@@ -58,7 +58,14 @@ export function registerAgentWsProxy(app: FastifyInstance, opts: AgentWsProxyOpt
       })
       socket.on('close', closeBoth)
       socket.on('error', closeBoth)
-      upstream.on('close', closeBoth)
+      upstream.on('close', code => {
+        if (closed) return
+        if (code !== 4009) return closeBoth()
+        closed = true
+        stopUpstream()
+        stopDownstream()
+        socket.close(code)
+      })
       upstream.on('error', (error) => { request.log.warn({ err: error }, '[machines-proxy] процесс машин недоступен для агента'); closeBoth() })
     })
   })

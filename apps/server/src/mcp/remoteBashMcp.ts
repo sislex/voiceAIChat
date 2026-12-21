@@ -707,7 +707,7 @@ export function registerRemoteBashMcp(
             'machines',
             {
               description:
-                'Машины проекта: имя, онлайн-статус и папка проекта. Без параметра machine операции ' +
+                'Машины проекта: имя, онлайн-статус, переподключения за 10 минут, дубли агентов и папка проекта. Без параметра machine операции ' +
                 'выполняются на выбранной машине; другой машине их адресует параметр machine у bash/read/image/grep/edit.',
               inputSchema: {}
             },
@@ -715,6 +715,11 @@ export function registerRemoteBashMcp(
               const lines = machines.map((m) => {
                 const marks = [registry.isOnline(m.agentId) ? 'в сети' : 'не в сети']
                 if (m.agentId === agentId) marks.push('выбранная машина этого хода')
+                const health = registry.healthOf?.(m.agentId)
+                if (health) {
+                  marks.push(`переподключений за 10 мин: ${health.reconnects10m}`)
+                  marks.push(health.warning ?? 'дублей нет')
+                }
                 return `- «${m.name}» (id ${m.agentId}) — ${marks.join('; ')}; папка проекта: ${m.path || 'не настроена'}`
               })
               return {

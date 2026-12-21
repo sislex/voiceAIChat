@@ -32,7 +32,7 @@ describe('agent proxy liveness', () => {
   it('keeps both streaming legs alive while pong waits behind data', async () => {
     vi.useFakeTimers()
     const makeSocket = () => Object.assign(new EventEmitter(), {
-      OPEN: 1, readyState: 1, send: vi.fn(), ping: vi.fn(), terminate: vi.fn()
+      OPEN: 1, readyState: 1, close: vi.fn(), send: vi.fn(), ping: vi.fn(), terminate: vi.fn()
     })
     const upstream = makeSocket()
     const downstream = makeSocket()
@@ -54,7 +54,8 @@ describe('agent proxy liveness', () => {
       expect(downstream.terminate).not.toHaveBeenCalled()
       upstream.emit('pong', Buffer.from(upstream.ping.mock.calls[0]![0]))
       downstream.emit('pong', Buffer.from(downstream.ping.mock.calls[0]![0]))
-      downstream.emit('close')
+      upstream.emit('close', 4009)
+      expect(downstream.close).toHaveBeenCalledWith(4009)
       expect(vi.getTimerCount()).toBe(0)
     } finally { vi.useRealTimers() }
   })
@@ -62,7 +63,7 @@ describe('agent proxy liveness', () => {
   it.each(['upstream', 'downstream'])('terminates both legs when %s stops answering', async silent => {
     vi.useFakeTimers()
     const makeSocket = () => Object.assign(new EventEmitter(), {
-      OPEN: 1, readyState: 1, send: vi.fn(), ping: vi.fn(), terminate: vi.fn()
+      OPEN: 1, readyState: 1, close: vi.fn(), send: vi.fn(), ping: vi.fn(), terminate: vi.fn()
     })
     const upstream = makeSocket()
     const downstream = makeSocket()

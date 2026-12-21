@@ -4,13 +4,13 @@
 
 import type { WebSocket } from 'ws'
 import { compareVersions } from '@sislexa/agent-contracts'
-import { mediaNotice, screenNotice, type AgentToServer, type ServerToAgent } from '@voicechat/shared'
+import { mediaNotice, screenNotice, type AgentInstance, type AgentRegister, type AgentToServer, type ServerToAgent } from '@voicechat/shared'
 import { servedAgent } from './agentScript.js'
 import { hashAgentToken, type VoiceChatDb } from '../db/database.js'
 import type { AgentRegistry } from './registry.js'
 
 /** Check both directions; outgoing traffic alone is not evidence of liveness. */
-export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void): () => void {
+export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void, onActivity?: () => void): () => void {
   const configured = Number(process.env.VC_AGENT_PONG_TIMEOUT_MS)
   const timeoutMs = Number.isFinite(configured) && configured > 0 && configured <= 2_147_483_647 ? configured : 45_000
   let pending: string | null = null
@@ -27,10 +27,12 @@ export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void): ()
   const fail = (): void => { stop(); onTimeout() }
   // Run directly on receipt, before asynchronous application-message processing.
   const activity = (): void => {
+    onActivity?.()
     if (pending !== null) deadline?.refresh()
   }
   const pong = (data: Buffer): void => {
     if (pending === null || data.toString() !== pending) return
+    onActivity?.()
     pending = null
     if (deadline) clearTimeout(deadline)
     deadline = null
@@ -45,6 +47,16 @@ export function monitorAgentSocket(socket: WebSocket, onTimeout: () => void): ()
   socket.on('pong', pong)
   socket.on('close', stop)
   return stop
+}
+
+function registrationInstance(msg: AgentRegister): AgentInstance | undefined {
+  const { instanceId, pid, startedAt, hostname, role } = msg
+  if (typeof instanceId !== 'string' || !instanceId || typeof hostname !== 'string' ||
+      typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 ||
+      typeof startedAt !== 'number' || !Number.isSafeInteger(startedAt) || startedAt < 0 ||
+      (role !== 'service' && role !== 'handoff' && role !== 'manual')) return
+  // Only forward instance metadata. The registration frame also contains a token.
+  return { instanceId, pid, startedAt, hostname, role }
 }
 
 export interface AgentWsMeta {
@@ -108,29 +120,37 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
       // Срок токена и привязка к IP (machines-roadmap п.11).
       if (rec.tokenExpiresAt !== null && rec.tokenExpiresAt <= Date.now()) return deny('Токен истёк — перевыпустите его в списке машин')
       if (rec.pinIp && rec.lastIp && ip && rec.lastIp !== ip) return deny(`Токен привязан к IP ${rec.lastIp}, подключение с ${ip} отклонено`)
+      if (stopped) return
+      const version = typeof msg.version === 'string' ? msg.version : '0.1.0'
+      const result = registry.register(rec.id, rec.name, socket, rec.policy, version, msg.imageHost, registrationInstance(msg))
+      if (result && !result.accepted) { stopped = true; return }
       agentId = rec.id
       owner = rec.userId
-      if (ip) await db.machines.recordAgentIp(rec.id, ip)
-      if (rec.userId) await db.identity.logSecurityEvent({ user: rec.userId, type: 'agent_connected', ip, details: `${rec.name} v${msg.version ?? '0.1.0'}` })
-      // Версия из рапорта агента; отсутствует (старый агент) → legacy '0.1.0'.
-      if (stopped) return
-      registry.register(rec.id, rec.name, socket, rec.policy, msg.version ?? '0.1.0', msg.imageHost)
       registered = true
+      if (result?.incident && owner) {
+        const writes = await Promise.allSettled([
+          db.machines.logMachineEvent({ machineId: rec.id, userId: owner, state: 'agent_duplicate', at: Date.now(), offlineForMs: 0 }),
+          db.identity.logSecurityEvent({ user: owner, type: 'agent_duplicate', ip, details: `${rec.name}: ${result.incident}` })
+        ])
+        for (const write of writes) if (write.status === 'rejected') console.error('[agent_duplicate] audit failed', write.reason)
+      }
+      if (ip) await db.machines.recordAgentIp(rec.id, ip)
+      if (owner) await db.identity.logSecurityEvent({ user: owner, type: 'agent_connected', ip, details: `${rec.name} v${version}` })
       await db.machines.touchAgent(rec.id)
-      if (stopped) return
+      if (stopped || socket.readyState !== socket.OPEN) return
       send({ t: 'agent.registered', id: rec.id, name: rec.name, policy: rec.policy, ...screenNotice(rec.policy), ...mediaNotice(rec.policy) })
       stopHeartbeat = monitorAgentSocket(socket, () => {
         // Remove online state immediately; running execs get a reconnect grace period.
         cleanup()
         socket.terminate()
-      })
+      }, () => registry.noteActivity(rec.id, socket))
       // Self-update (stand-https-v1 C01): only a supervised agent (systemd/launchd/Android restarts it) older
       // than the served bundle gets agent.update, once per connection. Unsupervised and legacy agents
       // keep the agent.updateAvailable hint sent by the registry version checks.
       if ((msg.supervisor === 'systemd' || msg.supervisor === 'launchd' || msg.supervisor === 'android') && !updateOffered) {
         let served: ReturnType<typeof servedAgent> | null = null
         try { served = servedAgent() } catch { /* bundle unreadable: no update offer */ }
-        if (served && compareVersions(served.version, msg.version ?? '0.1.0') > 0) {
+        if (served && compareVersions(served.version, version) > 0) {
           updateOffered = true
           registry.requestUpdate(rec.id, served.version, served.sha256)
           if (rec.userId) await db.identity.logSecurityEvent({ user: rec.userId, type: 'agent_update_sent', ip, details: `${rec.name} v${msg.version ?? '0.1.0'} → v${served.version} (${msg.supervisor})` })

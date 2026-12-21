@@ -236,6 +236,7 @@ export async function registerAgentRoutes(
       // Личная машина или предоставленная проектом, и права на неё (п.18).
       ...(userId ? { ownership: (a.userId === userId ? 'personal' : 'project') as 'personal' | 'project', access: await db.machines.machineAccess(userId, a.id, projectId) ?? undefined } : {}),
       online: online.has(a.id),
+      health: registry.healthOf(a.id),
       version: registry.versionOf(a.id),
       telemetry: registry.telemetryOf(a.id),
       vpn: vpnMachineView(registry.telemetryOf(a.id)),

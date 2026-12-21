@@ -10,8 +10,29 @@ export type { GitRunRequest, GitRunResult, GitRunRequestMessage, GitRunResponseM
 type OwnerAgentToServer = import('@sislexa/agent-contracts/agentProtocol').AgentToServer
 type OwnerAgentRegister = Extract<OwnerAgentToServer, { t: 'agent.register' }>
 
+export interface AgentInstance {
+  instanceId: string
+  pid: number
+  /** Unix milliseconds. */
+  startedAt: number
+  hostname: string
+  role: 'service' | 'handoff' | 'manual'
+}
+
+export interface AgentHealth {
+  reconnects10m: number
+  duplicate: boolean
+  warning?: string
+}
+
+export type AgentDuplicate = {
+  t: 'agent.duplicate'
+  action: 'stay' | 'exit'
+  other: AgentInstance & { version: string }
+}
+
 /** Android is supported by the Agent owner; the pinned archive predates that extension. */
-export type AgentRegister = Omit<OwnerAgentRegister, 'supervisor'> & {
+export type AgentRegister = Omit<OwnerAgentRegister, 'supervisor'> & Partial<AgentInstance> & {
   supervisor?: OwnerAgentRegister['supervisor'] | 'android'
 }
 
@@ -35,7 +56,7 @@ export type AgentPolicy = import('@sislexa/agent-contracts').AgentPolicy & {
   remoteMedia?: import('./remoteMedia').RemoteMediaPolicy
   remoteScreen?: import('./remoteScreen').RemoteScreenMode
 }
-export type AgentWithUpdate = import('@sislexa/agent-contracts').AgentInfo & { policy: AgentPolicy; updateStatus?: AgentUpdateStatus }
+export type AgentWithUpdate = import('@sislexa/agent-contracts').AgentInfo & { policy: AgentPolicy; health?: AgentHealth; updateStatus?: AgentUpdateStatus }
 
 export interface AgentUpdateResponse {
   ok: true
@@ -56,6 +77,7 @@ export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
 type OwnerServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
 type PolicyFrame = Extract<OwnerServerToAgent, { t: 'agent.registered' | 'agent.policy' }>
 export type ServerToAgent = Exclude<OwnerServerToAgent, PolicyFrame>
+  | AgentDuplicate
   | (PolicyFrame & { policy: AgentPolicy; remoteMediaNotice?: string; remoteScreenNotice?: typeof import('./remoteScreen').REMOTE_SCREEN_NOTICE })
   | import('./remoteMedia').RemoteMediaRequest
   | import('./remoteScreen').RemoteScreenRequest

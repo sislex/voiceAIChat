@@ -312,12 +312,12 @@ export class MachinesRepo extends BaseRepo {
   }
 
   /** Watchdog: тревога «не в сети» / «вернулась» (machines-roadmap п.1). */
-  async logMachineEvent(e: { machineId: string; userId: string; state: 'offline' | 'online'; at: number; offlineForMs: number }): Promise<void> {
+  async logMachineEvent(e: { machineId: string; userId: string; state: 'offline' | 'online' | 'agent_duplicate'; at: number; offlineForMs: number }): Promise<void> {
     await this.sql.run(`INSERT INTO machine_events (machine_id, user_id, state, at, offline_for_ms) VALUES (?, ?, ?, ?, ?)`, [e.machineId, e.userId, e.state, e.at, e.offlineForMs])
   }
 
-  async listMachineEvents(machineId: string, limit = 50): Promise<Array<{ id: number; machineId: string; userId: string; state: 'offline' | 'online'; at: number; offlineForMs: number }>> {
-    const rows = (await this.sql.all(`SELECT * FROM machine_events WHERE machine_id = ? ORDER BY id DESC LIMIT ?`, [machineId, Math.min(Math.max(limit, 1), 500)])) as Array<{ id: number; machine_id: string; user_id: string; state: 'offline' | 'online'; at: number; offline_for_ms: number }>
+  async listMachineEvents(machineId: string, limit = 50): Promise<Array<{ id: number; machineId: string; userId: string; state: 'offline' | 'online' | 'agent_duplicate'; at: number; offlineForMs: number }>> {
+    const rows = (await this.sql.all(`SELECT * FROM machine_events WHERE machine_id = ? ORDER BY id DESC LIMIT ?`, [machineId, Math.min(Math.max(limit, 1), 500)])) as Array<{ id: number; machine_id: string; user_id: string; state: 'offline' | 'online' | 'agent_duplicate'; at: number; offline_for_ms: number }>
     return rows.map((r) => ({ id: r.id, machineId: r.machine_id, userId: r.user_id, state: r.state, at: r.at, offlineForMs: r.offline_for_ms }))
   }
 

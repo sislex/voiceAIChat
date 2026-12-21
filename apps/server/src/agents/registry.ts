@@ -1,4 +1,5 @@
 import { maskGithubSecrets } from '../github/security.js'
+import type { AgentInstance, AgentHealth, AgentDuplicate } from '@voicechat/shared'
 import { DEFAULT_AGENT_POLICY, isMediaErrorCode, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
 import type { GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
@@ -13,12 +14,12 @@ import type { EnvironmentLinkInput } from '../db/repos/environments.js'
 import { randomUUID } from 'node:crypto'
 import { sanitizeVpnObservation, type VpnAgentRequest, type VpnObservation } from '@sislexa/agent-contracts'
 import { AGENT_UPDATE_PHASES, type AgentUpdateProgress, type AgentUpdateStatus, DEV_PROCESS_RESPONSE_TYPES, type DevProcessMethod, type DevProcessResponseMessage, type DevProcessRpc } from '@voicechat/shared'
-import { evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentTelemetry, type AgentToServer, type FsOp, type FsResult, type GitAccessRequest, type GitAccessResult, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
+import { compareVersions, evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentTelemetry, type AgentToServer, type FsOp, type FsResult, type GitAccessRequest, type GitAccessResult, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
 
 /** Минимальный интерфейс сокета агента (реальный ws.WebSocket ему соответствует). */
 export interface AgentSocket {
   send(data: string): void
-  close(): void
+  close(code?: number): void
   /** Bytes queued for sending (ws.WebSocket); drives tunnel relay backpressure. */
   readonly bufferedAmount?: number
 }
@@ -117,7 +118,33 @@ interface PendingHttp {
 /** Таймаут loopback HTTP-моста: чуть больше 10-секундного лимита агента. */
 export const HTTP_PROXY_REPLY_TIMEOUT_MS = 15_000
 
+const LIVE_WINDOW = 45_000
+const HEALTH_WINDOW = 600_000
+
+interface ConnectionHistory {
+  reconnects: number[]
+  replacements: number[]
+  blockedUntil: number
+  winnerId?: string
+  warning?: string
+  duplicateUntil: number
+  refresh?: ReturnType<typeof setTimeout>
+}
+
+function notifyDuplicate(socket: AgentSocket, action: AgentDuplicate['action'], other: AgentInstance, version: string): void {
+  try {
+    socket.send(JSON.stringify({ t: 'agent.duplicate', action, other: { ...other, version } } satisfies AgentDuplicate))
+  } catch { /* A failed notification must not prevent closing the loser. */ }
+}
+
+function challengerWins(current: AgentInstance, version: string, next: AgentInstance, nextVersion: string): boolean {
+  const priority = Number(next.role === 'service') - Number(current.role === 'service')
+  return (priority || compareVersions(nextVersion, version) || current.startedAt - next.startedAt) > 0
+}
+
 interface OnlineAgent {
+  instance?: AgentInstance
+  lastActivity: number
   name: string
   socket: AgentSocket
   policy: AgentPolicy
@@ -312,25 +339,101 @@ export class AgentRegistry {
     return new Error(this.offlineGraceMs > 0 ? `Машина не в сети (ждали ${Math.round(this.offlineGraceMs / 1000)} с)` : 'Машина не в сети')
   }
 
+  private readonly histories = new Map<string, ConnectionHistory>()
+
+  noteActivity(agentId: string, socket: AgentSocket): void {
+    const current = this.online.get(agentId)
+    if (current?.socket === socket) current.lastActivity = Date.now()
+  }
+
+  healthOf(agentId: string): AgentHealth {
+    const history = this.histories.get(agentId)
+    const now = Date.now()
+    const duplicate = !!history && history.duplicateUntil > now
+    return {
+      reconnects10m: history?.reconnects.filter(at => at > now - HEALTH_WINDOW).length ?? 0,
+      duplicate,
+      ...(duplicate ? { warning: history.warning } : {})
+    }
+  }
+
+  // Refresh pushed lists and the remote machines mirror as entries age out.
+  private scheduleHealthRefresh(agentId: string, history: ConnectionHistory): void {
+    clearTimeout(history.refresh)
+    const now = Date.now()
+    history.reconnects = history.reconnects.filter(at => at > now - HEALTH_WINDOW)
+    const first = history.reconnects[0]
+    const expiry = Math.min(first === undefined ? Infinity : first + HEALTH_WINDOW,
+      history.duplicateUntil > now ? history.duplicateUntil : Infinity)
+    if (!this.changeListeners.size || !Number.isFinite(expiry)) return
+    history.refresh = setTimeout(() => {
+      this.scheduleHealthRefresh(agentId, history)
+      this.emitChange()
+    }, expiry - now)
+    history.refresh.unref()
+  }
+
   register(
     agentId: string,
     name: string,
     socket: AgentSocket,
     policy: AgentPolicy = DEFAULT_AGENT_POLICY,
     version = '0.1.0',
-    imageHost?: AgentImageHost
-  ): void {
-    // Повторное подключение с тем же токеном вытесняет старое соединение.
+    imageHost?: AgentImageHost,
+    instance?: AgentInstance
+  ): { accepted: boolean; incident?: string } {
+    const now = Date.now()
     const prev = this.online.get(agentId)
+    const existing = this.histories.get(agentId)
+    const history: ConnectionHistory = existing ?? { reconnects: [], replacements: [], blockedUntil: 0, duplicateUntil: 0 }
+    this.histories.set(agentId, history)
+    const live = prev && now - prev.lastActivity < LIVE_WINDOW
+    const distinct = live && prev.instance?.instanceId !== instance?.instanceId
+    const blocked = now < history.blockedUntil && (!instance || instance.instanceId !== history.winnerId)
+    let incident: string | undefined
+    if (distinct && prev.instance && instance) {
+      const wins = !blocked && challengerWins(prev.instance, prev.version, instance, version)
+      notifyDuplicate(prev.socket, wins ? 'exit' : 'stay', instance, version)
+      notifyDuplicate(socket, wins ? 'stay' : 'exit', prev.instance, prev.version)
+      if (!blocked) {
+        history.warning = `На машине два агента с одним токеном: pid ${prev.instance.pid}, ${instance.pid}`
+        history.duplicateUntil = now + HEALTH_WINDOW
+      }
+      if (!wins) {
+        socket.close(4009)
+        if (!blocked) {
+          this.scheduleHealthRefresh(agentId, history)
+          this.emitChange()
+        }
+        return { accepted: false }
+      }
+    } else if (blocked) {
+      socket.close(1013)
+      return { accepted: false }
+    }
+
+    // Legacy peers cannot arbitrate. Count live replacements even without metadata.
+    if (live && (!instance || !prev.instance || distinct)) {
+      history.replacements = history.replacements.filter(at => at > now - 60_000)
+      history.replacements.push(now)
+      if (history.replacements.length > 5) {
+        history.blockedUntil = now + 30_000
+        history.winnerId = instance?.instanceId
+        history.duplicateUntil = now + HEALTH_WINDOW
+        incident = history.warning = `На машине два агента с одним токеном: pid ${prev.instance?.pid ?? '?'}, ${instance?.pid ?? '?'}`
+        console.warn('[agent_duplicate]', agentId, incident)
+      }
+    }
     if (prev) {
       this.unregister(agentId, prev.socket)
       try {
-        prev.socket.close()
-      } catch {
-        /* уже закрыт */
-      }
+        if (distinct && prev.instance && instance) prev.socket.close(4009)
+        else prev.socket.close()
+      } catch { /* Already closed. */ }
     }
-    this.online.set(agentId, { name, socket, policy, version, imageHost })
+    if (existing) history.reconnects.push(now)
+    this.scheduleHealthRefresh(agentId, history)
+    this.online.set(agentId, { name, socket, policy, version, imageHost, instance, lastActivity: now })
     for (const p of this.pending.values()) {
       if (p.agentId !== agentId) continue
       clearTimeout(p.reconnectTimer)
@@ -338,6 +441,7 @@ export class AgentRegistry {
     }
     for (const done of this.onlineWaiters.get(agentId) ?? []) done()
     this.emitChange()
+    return { accepted: true, incident }
   }
 
   /** Раздача картинок машиной (undefined — офлайн или агент её не умеет). */
@@ -503,7 +607,10 @@ export class AgentRegistry {
         /* слушатель не должен ронять реестр */
       }
     }
-    if (had) this.emitChange()
+    if (had) {
+      clearTimeout(this.histories.get(agentId)?.refresh)
+      this.emitChange()
+    }
     if (ptysClosed) this.emitPtyChange()
   }
 
@@ -527,7 +634,11 @@ export class AgentRegistry {
 
   /** Подписка на изменения онлайн-состава (register/unregister). */
   onChange(cb: () => unknown): () => void {
+    const first = !this.changeListeners.size
     this.changeListeners.add(cb)
+    if (first) {
+      for (const [id, history] of this.histories) if (this.online.has(id)) this.scheduleHealthRefresh(id, history)
+    }
     return () => this.changeListeners.delete(cb)
   }
 
@@ -583,6 +694,7 @@ export class AgentRegistry {
   disconnect(agentId: string): void {
     const a = this.online.get(agentId)
     this.unregister(agentId)
+    this.histories.delete(agentId)
     try {
       a?.socket.close()
     } catch {

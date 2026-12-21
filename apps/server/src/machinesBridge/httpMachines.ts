@@ -166,6 +166,7 @@ export class HttpMachines implements MachinesService {
   isOnline(agentId: string): boolean { return this.machines.has(agentId) }
   onlineIds(): Set<string> { return new Set(this.machines.keys()) }
   nameOf(agentId: string): string | undefined { return this.machines.get(agentId)?.name }
+  healthOf(agentId: string) { return this.machines.get(agentId)?.health ?? { reconnects10m: 0, duplicate: false } }
   versionOf(agentId: string): string | undefined { return this.machines.get(agentId)?.version }
   platformOf(agentId: string): string | undefined { return this.machines.get(agentId)?.platform ?? this.machines.get(agentId)?.telemetry?.os.platform }
   policyOf(agentId: string): AgentPolicy | undefined { return this.machines.get(agentId)?.policy }

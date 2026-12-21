@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 66e204116
+checked: f992df319
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -221,6 +221,22 @@ folders are never an installer discovery dependency.
 терминал и телеметрию.
 
 ## Подключение и жизненный цикл
+
+Core accepts optional top-level `agent.register` fields `instanceId` (random per
+process), `pid`, `hostname`, `startedAt` (Unix milliseconds) and `role`
+(`service`, `manual` or `handoff`). Registration, inbound messages and matching
+pongs count as activity. Within 45 seconds, distinct identified instances receive
+`agent.duplicate` with the peer's metadata and version in `other`. Service wins,
+then higher version, then earlier start, then incumbent. The loser receives
+`exit` and close 4009 (also through the machines proxy), the winner `stay`.
+Same-instance reconnects, silent sockets and incomplete metadata use replacement.
+
+Six live replacements in 60 seconds (including legacy, excluding same-instance)
+freeze the winning connection for 30 seconds and emit `agent_duplicate` in
+the owner's security and machine logs. The Core registry tracks accepted reconnects
+and duplicate warnings in memory for ten minutes. REST and pushed agent lists
+expose `health.{reconnects10m,duplicate,warning}`. The project MCP tool
+`machines` includes the count and warning, with PIDs when available.
 
 Core-terminated TCP streams (`agents/coreTunnel.ts`) install a permanent
 `error` listener in their constructor and log failures with the
