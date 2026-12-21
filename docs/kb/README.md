@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-21 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 42c26d0d chore(ui): pin Core UI 1.5.121 |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ✓ |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 42c26d0d chore(ui): pin Core UI 1.5.121 |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-21 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-21 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 42c26d0d chore(ui): pin Core UI 1.5.121 |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1943. Последние:
+Всего записей: 1944. Последние:
 
 - [2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md](log/2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md) — operator-repo-changes-core-ui
 - [2026-12-21-192-168-1-5-turn-start-timeout.md](log/2026-12-21-192-168-1-5-turn-start-timeout.md) — turn-start-timeout
 - [2026-12-21-192-168-1-5-thin-text-turns.md](log/2026-12-21-192-168-1-5-thin-text-turns.md) — thin-text-turns
 - [2026-12-21-192-168-1-5-thin-model-runner-negotiation.md](log/2026-12-21-192-168-1-5-thin-model-runner-negotiation.md) — thin-model-runner-negotiation
 - [2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md](log/2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md) — sislex-985-turn-start-web-tools
+- [2026-12-21-192-168-1-5-release-train-fe238618-889f-4bce-9879-8ff81ae85e3e.md](log/2026-12-21-192-168-1-5-release-train-fe238618-889f-4bce-9879-8ff81ae85e3e.md) — release-train-fe238618-889f-4bce-9879-8ff81ae85e3e
 - [2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md](log/2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md) — release-train-9c07a040-220d-4699-b3e0-e6936af49343
 - [2026-12-21-192-168-1-5-operator-stand-sync-dev.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev.md) — operator-stand-sync-dev
 - [2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md) — operator-stand-sync-dev-kb
 - [2026-12-21-192-168-1-5-make-stand-dev.md](log/2026-12-21-192-168-1-5-make-stand-dev.md) — make-stand-dev
-- [2026-12-21-192-168-1-5-make-stand-dev-bridge.md](log/2026-12-21-192-168-1-5-make-stand-dev-bridge.md) — make-stand-dev-bridge
 
 ## Исторические планы
 
