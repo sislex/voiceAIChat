@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: f8ef8aa94
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -241,6 +241,17 @@ containing the changes via `make_stands` and run checks there on the stand machi
 and pass the changed test files to `npm run test:files -- <files>` as described in `AGENTS.md`.
 Never invoke Vitest directly. Report which checks passed, failed or did not run.
 
+Use `release_train_resume` (confirm) after a train stopped at branch. Pass the
+failed launcher job ID as `trainId`. Core resolves the original build machine
+from the project's successful operator launch record, checks access again and
+rejects a conflicting optional `agentId`. A new affirmative owner message and
+one-time code are required. The installed launcher must support
+`resume <jobId> <projectId>` and the Core checkout must export `runOperatorResume`.
+Poll the returned **new** `trainId` with `release_train_status`. Resume jobs
+return a reason code on failure and omit log output. For another attempt use
+the failed child job ID. A repeat on its parent returns `already_resumed`
+and the child ID. Deployment requires separate approval.
+
 For `release_train_start`, pass `["core"]` for Core alone or list applications without
 `core` because the train already includes Core. The operator removes duplicates before
 confirmation and uses the same ordered list for the confirmation and the launcher.
@@ -324,7 +335,7 @@ beside cleanup. Cleanup warnings in the job log do not change the job result.
 Одновременно идёт одно задание (`job_running`); ход — `release_train_status`. Хранилище на прод
 переводится `prod_service_switch`; пин Core UI в Core dev делает сам скрипт выпуска.
 
-For `package_release`, `image_build_push`, `release_train_start`, `release_deploy` and
+For `package_release`, `image_build_push`, `release_train_start`, `release_train_resume`, `release_deploy` and
 `prod_service_switch`, retrying without `confirmationCode` recovers the pending challenge in
 Core process memory for the same user, conversation, project, tool and exact arguments.
 Recovery preserves the original ten-minute deadline, creates no duplicate journal entry and

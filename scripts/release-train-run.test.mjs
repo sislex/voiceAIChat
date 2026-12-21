@@ -1080,6 +1080,39 @@ test('from-dev owner rebase rechecks the new commit and resumes a failed gate', 
   assert.equal(f.git(f.owner, 'merge-base', '--is-ancestor', concurrent, 'dev'), '')
 })
 
+test('operator resume requires a failed branch snapshot and never repeats owner actions', async t => {
+  const f = fixture(t), project = 'project'
+  const journal = createJournal(f.plan, { apps: [], fromDev: true, deploy: false }, f.repository)
+  journal.target = { project }
+  const adapter = concreteAdapter(f)
+  await assert.rejects(executeJournal(journal, f.directory, async (...args) => {
+    if (args[0] === 'branch') throw Error('timeout')
+    return adapter(...args)
+  }), /stopped at branch/)
+  const file = join(f.directory, journal.id + '.json')
+  const actions = []
+  const resume = (snapshot, id = project) => executeJournal(snapshot, f.directory, async (...args) => {
+    actions.push(args[0])
+    return adapter(...args)
+  }, id)
+  await assert.rejects(resume(journal, 'foreign'), /project_mismatch/)
+  for (const change of [{ deploy: true }, { status: 'completed' }, { pending: 'pin' }, { fromDev: false }]) {
+    const unsafe = { ...journal, ...change }
+    put(file, unsafe)
+    await assert.rejects(resume(unsafe), /not_resumable/)
+  }
+  const incomplete = structuredClone(journal)
+  delete incomplete.results['owner-0-publish']
+  put(file, incomplete)
+  await assert.rejects(resume(incomplete), /incomplete_checkpoints/)
+  put(file, journal)
+  const stale = read(file)
+  await resume(journal)
+  await assert.rejects(resume(stale), /journal_changed/)
+  assert.deepEqual(actions, ['branch'])
+  assert.equal(read(file).status, 'completed')
+})
+
 for (const outcome of ['created', 'absent', 'delayed', 'wrong SHA', 'wrong fast']) {
   test(`from-dev reconciles a timed-out branch POST: ${outcome}`, async t => {
     const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true, deploy: true }, f.repository)

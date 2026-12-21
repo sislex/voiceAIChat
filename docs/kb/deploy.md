@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 3fc57eb5
+checked: f8ef8aa94
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -804,6 +804,16 @@ stops the train immediately. If preflight fails, no branch is created.
 `run --resume <id>` resumes the pending step with completed publications
 intact. The same preflight check runs again before a new branch POST.
 The POST itself is outside this retry policy.
+
+The operator launcher derives the journal UUID from the failed job's
+`stopped at branch; run --resume` line and records it alongside each retry.
+It serializes job creation and permits one child per failed job. The guarded
+CLI entry runs `run --resume <uuid>` only for a matching checkout and Release
+Center target. Under the journal lock it requires an unchanged failed from-dev
+snapshot pending branch, no deployment, completed owner and Core checkpoints,
+and matching pin and push SHAs. A retry checks live origin/dev even when the
+branch already exists. An existing fast branch with matching SHA completes
+the step without another POST.
 
 `node scripts/release-train.mjs run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]]` executes the plan.
 
