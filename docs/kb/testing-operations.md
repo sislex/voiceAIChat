@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 9e9b20cc
+checked: 161eeae54
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -400,6 +400,14 @@ sleep commands. Both the deploy helper and the release train Git adapter allow
 four attempts for transient network failures, waiting 20 seconds before each
 of the three retries. Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
 release train's error classification.
+
+Run `node --import tsx --test --test-name-pattern='preflight' scripts/release-train-run.test.mjs`
+offline to check recovery before branch creation. The fixture injects a timeout
+on the agent-specific preflight request and HTTP 503 on the branch list, then
+checks the retry logs and a single branch POST. Three consecutive timeouts
+must leave preflight pending after delays of 1 and 2 seconds. Resuming the saved
+journal runs only preflight and branch, with one owner publication across both
+runs. An explicit rejection stops after one check without creating a branch.
 
 Run `node --import tsx --test --test-name-pattern='timed-out branch POST|from-dev stops on Release Center' scripts/release-train-run.test.mjs`
 offline to check fast branch creation. The fixture simulates a lost POST response

@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: d8f15e163 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: d8f15e163 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: d8f15e163 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
