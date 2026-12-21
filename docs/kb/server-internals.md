@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 1135c2b0a
+checked: da6558f6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2178,12 +2178,13 @@ Local URL stands (`us-<machine>-<port>`) may carry the stand URL host (`preview.
 ### User stands (Make stands library)
 
 Make conversations without a project use user-scoped stands (name, URL, optional
-folder/command/machine stored by Make). Core implements
-`MakeProjectCore.userStand(userId, operation)` (make-contracts 1.8.16) in
-`makeBridge/userStand.ts` (`UserStands`), wired through `LocalMakeCore.userStand`;
-`coreRpc.ts` dispatches `userStand` with a local zod schema while Core still pins
-make-contracts 1.8.15, and the shared-service authority table grants it per user
-(`u0`). Operations: `machines` (own machines plus machines shared with any project
+folder/command/machine stored by Make). This path is the Core make-bridge: the
+Make RPC reaches `createMakeCoreDispatcher`, then `LocalMakeCore.userStand`, and
+finally `UserStands` in `makeBridge/userStand.ts`; `server.ts` injects the shared
+command gate, machine registry, workspace-lock storage and `GithubService`.
+`coreRpc.ts` validates `userStand` with a local zod schema while Core still pins
+make-contracts 1.8.15 (the method is from make-contracts 1.8.16), and the
+shared-service authority table grants it per user (`u0`). Operations: `machines` (own machines plus machines shared with any project
 where the user is an active member, `db.machines.listUserMachineAccess`),
 `start|status|stop` (same fixed program via `ProjectPreviews.runAt` with root =
 the absolute stand folder, state id `sha256(user, machine, folder, port)`, command

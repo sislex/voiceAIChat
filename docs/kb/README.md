@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1942. Последние:
+Всего записей: 1943. Последние:
 
 - [2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md](log/2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md) — operator-repo-changes-core-ui
 - [2026-12-21-192-168-1-5-turn-start-timeout.md](log/2026-12-21-192-168-1-5-turn-start-timeout.md) — turn-start-timeout
@@ -76,7 +76,7 @@
 - [2026-12-21-192-168-1-5-operator-stand-sync-dev.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev.md) — operator-stand-sync-dev
 - [2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md) — operator-stand-sync-dev-kb
 - [2026-12-21-192-168-1-5-make-stand-dev.md](log/2026-12-21-192-168-1-5-make-stand-dev.md) — make-stand-dev
-- [2026-12-21-192-168-1-5-machine-stands.md](log/2026-12-21-192-168-1-5-machine-stands.md) — machine-stands
+- [2026-12-21-192-168-1-5-make-stand-dev-bridge.md](log/2026-12-21-192-168-1-5-make-stand-dev-bridge.md) — make-stand-dev-bridge
 
 ## Исторические планы
 
