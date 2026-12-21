@@ -977,7 +977,7 @@ export interface Conversation {
   archivedAt?: number | null
   /** Пользовательские группы беседы; архивная беседа всегда имеет пустой список. */
   groupIds?: string[]
-  /** Суммарная стоимость всех сохранённых AI-ходов; null, пока итог недостоверен. */
+  /** Sum of priced AI turns in USD. Partial means a lower bound, unknown means null. */
   costUsd?: number | null
   /** Полнота серверного агрегата стоимости. Поле отсутствует у legacy-клиентов. */
   costStatus?: 'known' | 'partial' | 'unknown'
