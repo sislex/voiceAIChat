@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: da6558f6
+checked: 27191f2c
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1101,6 +1101,12 @@ user message ID at issuance. Submitting the code while that message is still the
 without a code recovers the pending challenge for the same user, project, conversation, tool
 and argument hash. A different argument set cannot redeem or recover the original challenge.
 
+For `release_deploy`, the guard hashes the verified version, SHA and build agent
+along with the release ID. The summary shows the version, ID and SHA. With a
+single request, the owner can send the exact suggested reply “Да, подтверждаю
+деплой x.y.z” using the displayed version. With competing requests the operator
+suggests the full summary confirmation below.
+
 Recovery preserves the original ten-minute deadline, starts no job and adds no duplicate
 journal entry. Core checks the latest user reply both on recovery and on submission. A refusal,
 question or conditional answer keeps the request waiting. A standalone “да” suffices when no
@@ -1109,6 +1115,19 @@ different resumable request competes in the same scope. Otherwise the owner must
 phrases in `IMAGE_APPROVAL`. Redeeming a code synchronously marks every other pending action
 for the same user, project and conversation with that reply ID, so each remaining action needs
 a newer reply.
+
+Before issuing or recovering a Storage confirmation, `image_build_push` resolves the
+authorized build machine and checks the executable launcher, Docker CLI, Docker API
+(`docker info`) and Buildx (`docker buildx version`) through the agent with a 20-second
+timeout. The check starts no services. It relies on `docker info` and the agent's
+active Docker context rather than hard-coding `~/.docker/run/docker.sock` or another
+socket path. Failure returns the agent ID and a diagnostic without a code; exit codes
+127, 126, 1 and 2 identify the launcher, Docker CLI, Docker API and Buildx respectively,
+while timeout and unexpected agent failures have separate generic diagnostics. The
+resolved agent ID is bound to the confirmation even when selected from the journal.
+`release_preflight` checks ReleaseBridge and does not establish this builder readiness.
+Only `image_build_push` uses the probe, so Core UI publishing and other operations that
+do not require Docker remain independent.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
@@ -1196,7 +1215,11 @@ and turn completion, cancellation, or failure revokes its token. Conversations
 with more than 200 published messages add a short prompt hint telling the model
 to discover older details through these tools.
 
-По завершении сервер сохраняет AI message и метаданные в SQLite, обновляет conversation и отправляет `done`. Каждый возвращаемый `Conversation` содержит серверный агрегат стоимости сохранённых AI-сообщений: `costUsd` и `costStatus` (`known`, `partial`, `unknown`). Источник расчёта — `conversationCosts` в `apps/server/src/db/database.ts`: он связывает фактический `messages.engine` и `meta.model` с `model_prices`, используя `conversations.llm_model` только как fallback модели. Обычный вход равен `max(inputTokens - cacheReadTokens, 0)`, чтение и создание кэша и output тарифицируются отдельно. AI-ход считается известным только при числовых input/output (и, если присутствуют, cache) usage и найденном тарифе для provider/model; все известны — `known`, известна лишь часть — `partial`, нет ни одного известного или AI-ходов ещё нет — `unknown`. Для `partial`/`unknown` `costUsd` равен `null`, чтобы известная часть или отсутствие usage не выглядели полной нулевой суммой.
+По завершении сервер сохраняет AI message и метаданные в SQLite, обновляет conversation и отправляет `done`. Каждый возвращаемый `Conversation` содержит серверный агрегат стоимости сохранённых AI-сообщений: `costUsd` и `costStatus` (`known`, `partial`, `unknown`). Источник расчёта — `conversationCosts` в `apps/server/src/db/repos/chat.ts`: он связывает фактический `messages.engine` и `meta.model` с `model_prices`, используя `conversations.llm_model` только как fallback модели. Обычный вход равен `max(inputTokens - cacheReadTokens, 0)`, чтение и создание кэша и output тарифицируются отдельно. AI-ход считается известным только при числовых input/output (и, если присутствуют, cache) usage и найденном тарифе для provider/model; все известны — `known`, известна лишь часть — `partial`, нет ни одного известного или AI-ходов ещё нет — `unknown`.
+
+For `partial`, `costUsd` is the subtotal of priced turns. For `unknown`, it is
+`null`. The cache preserves zero subtotals and recomputes legacy partial rows
+that lack a subtotal.
 
 **Итог кэшируется в самой беседе** (`conversations.cost_usd`, `cost_status`, `cost_prices_stamp`, `cost_dirty`): полный агрегат сканирует все AI-сообщения беседы и разбирает JSON каждого, и на списке сайдбара это было 95% его времени (17.5 мс на 22 беседы, 353 мс на 158). Протухание ловят **триггеры** на `messages` (INSERT/UPDATE/DELETE → `cost_dirty = 1`), а не вызовы по коду: сообщения пишет десяток мест (ход, правка, откат, импорт legacy), и любое забытое давало бы устаревшую цену в списке — ошибку, которую никто не заметит. Смену прайса ловит `cost_prices_stamp` (`MAX(updated_at)` и число строк `model_prices` — второе нужно, чтобы заметить удаление цены). Триггеры снимаются в начале миграций и создаются в конце: пересборка `conversations` (DROP + RENAME) падает, пока жив триггер с телом, ссылающимся на эту таблицу. После кэша список стоит 0.6 мс на окно недели и 7 мс на все 158 бесед.
 

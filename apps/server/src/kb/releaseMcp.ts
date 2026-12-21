@@ -80,26 +80,33 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
   const reply = (data: unknown, isError = false) => ({
     content: [{ type: 'text' as const, text: JSON.stringify(data) }], isError
   })
-  const run = async (action: 'branches' | 'deploy' | 'status', value: string, agentId?: string) => {
+  const submit = async (actor: Actor, action: 'branches' | 'deploy', branch: string, agentId?: string) => {
+    if (!bridge) return reply({ error: 'kanban_unavailable' }, true)
+    try {
+      const result = await bridge.submit(actor, action, branch, agentId)
+      return reply(result, 'error' in result)
+    } catch {
+      return reply({ error: 'release_result_unknown' }, true)
+    }
+  }
+  const run = async (action: 'branches' | 'deploy' | 'status', value: string,
+    { agentId, confirmationCode }: { agentId?: string; confirmationCode?: string } = {}) => {
     if (!db || !entry?.projectId || entry.coreReadOnly) return reply({ error: 'project_required' }, true)
     const actor = { userId: entry.userId, projectId: entry.projectId }
     try {
       if (!await allowed(db, actor)) return reply({ error: 'forbidden' }, true)
-      let branch = 'release/' + value
-      if (action !== 'branches') {
-        const record = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
-        if (!record || record.projectId !== actor.projectId || record.deletedAt || record.archivedAt)
-          return reply({ error: 'release_not_found' }, true)
-        const release = summary.parse(record)
-        if (release.branch !== 'release/' + release.version) return reply({ error: 'invalid_branch' }, true)
-        if (action === 'status') return reply(release)
-        if (release.status !== 'ready' || !release.sha) return reply({ error: 'release_not_ready' }, true)
-        branch = release.branch
-        agentId = record.agentId ?? undefined
-      }
-      if (!bridge) return reply({ error: 'kanban_unavailable' }, true)
-      const result = await bridge.submit(actor, action, branch, agentId)
-      return reply(result, 'error' in result)
+      if (action === 'branches') return submit(actor, action, 'release/' + value, agentId)
+      const record = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
+      if (!record || record.id !== value || record.projectId !== actor.projectId || record.deletedAt || record.archivedAt)
+        return reply({ error: 'release_not_found' }, true)
+      const release = summary.parse(record)
+      if (release.branch !== 'release/' + release.version) return reply({ error: 'invalid_branch' }, true)
+      if (action === 'status') return reply(release)
+      if (release.status !== 'ready' || !release.sha) return reply({ error: 'release_not_ready' }, true)
+      const target = { releaseId: release.id, version: release.version, sha: release.sha, agentId: record.agentId ?? undefined }
+      return withGuard('release_deploy', { ...target, confirmationCode },
+        `Выложить на прод выпуск ${target.version} (ID ${target.releaseId}, SHA ${target.sha})`,
+        () => submit(actor, action, release.branch, target.agentId))
     } catch {
       return reply({ error: 'release_result_unknown' }, true)
     }
@@ -108,7 +115,7 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
   const confirmCode = z.string().max(32).optional()
   const withGuard = async (tool: string, args: Record<string, unknown>, summary: string, action: () => Promise<ReturnType<typeof reply>>) => {
     const stop = guard ? await guard.before(tool, args, summary) : null
-    if (stop) return stop
+    if (stop) return { ...stop, isError: stop.isError ?? false }
     const result = await action()
     await guard?.after(tool, args, result)
     return result
@@ -116,7 +123,7 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
   server.registerTool('release_create', {
     description: 'Подготовить release/x.y.z из main текущего проекта через Release Center. Вернёт ID подготовки.',
     inputSchema: { version, agentId: id.optional(), confirmationCode: confirmCode }
-  }, (args) => withGuard('release_create', args, `Подготовить release/${args.version} из main`, () => run('branches', args.version, args.agentId)))
+  }, (args) => withGuard('release_create', args, `Подготовить release/${args.version} из main`, () => run('branches', args.version, args)))
   server.registerTool('release_status', {
     description: 'Проверить состояние подготовки или деплоя по ID в текущем проекте.',
     inputSchema: { releaseId: id }
@@ -124,5 +131,5 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
   server.registerTool('release_deploy', {
     description: 'После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Вернёт ID деплоя.',
     inputSchema: { releaseId: id, confirmationCode: confirmCode }
-  }, (args) => withGuard('release_deploy', args, `Выложить на прод готовый выпуск ${args.releaseId}`, () => run('deploy', args.releaseId)))
+  }, ({ releaseId, confirmationCode }) => run('deploy', releaseId, { confirmationCode }))
 }

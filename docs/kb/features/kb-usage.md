@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 27191f2c
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -314,6 +314,19 @@ atomically refreshes `/usr/local/lib/voicechat/prod-ops.sh` from the release che
 со следующим patch, затем `vendor:fetch`/`vendor:publish` в `CORE_CHECKOUT`; `image storage <sha>`:
 tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.io/sislex/storage:<sha>-amd64`).
 
+When called without a confirmation code, `image_build_push` checks the authorized
+build machine before issuing or recovering a code. The agent has 20 seconds to
+verify the executable launcher, Docker CLI, API access (`docker info`) and Buildx
+(`docker buildx version`). The probe starts no services. On failure the operator
+records an error and returns the machine ID and a diagnostic without a code.
+Docker readiness is determined by `docker info` in the agent's active context;
+the code does not assume a particular socket path such as `~/.docker/run/docker.sock`.
+The confirmation includes the resolved machine ID even when it comes from the
+journal. A successful `release_preflight` does not establish builder readiness:
+it checks ReleaseBridge, not the selected machine's image builder. The probe is
+specific to `image_build_push`; `package_release` and operations that do not need
+Docker run independently.
+
 The storage job delegates build, push and cleanup to
 `scripts/release-train-docker.mjs` from `CORE_CHECKOUT` (default
 `~/.sislexa/worktrees/core-pub`), so the checkout must contain this helper when
@@ -328,7 +341,10 @@ For `package_release`, `image_build_push`, `release_train_start`, `release_deplo
 `prod_service_switch`, retrying without `confirmationCode` recovers the pending challenge in
 Core process memory for the same user, conversation, project, tool and exact arguments.
 Recovery preserves the original ten-minute deadline, creates no duplicate journal entry and
-starts no job. Ask for a standalone “да” for each action. When another resumable request with
+starts no job. For a single `release_deploy`, relay the suggested “Да, подтверждаю деплой x.y.z”
+verbatim. Core checks the ready record and its release branch on every call, shows the version,
+ID and SHA, and binds the code to those values and the build machine. For other individual
+actions ask for a standalone “да”. When another resumable request with
 different tool or arguments is pending in the same scope, a bare “да” is ambiguous: ask the owner
 to send “Подтверждаю: ” followed by the exact action summary. The server checks the latest reply
 on recovery and on submission. A refusal, question or conditional answer keeps the request
