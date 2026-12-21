@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 3fc57eb5
+checked: da7f82f0
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -892,6 +892,10 @@ then `POST /api/projects/<id>/releases/deploy {branch}`.
 Without `--from-dev`, the full-gate/main path described below is unchanged.
 After a fast release, main catches up through a normal dev → main PR only
 on the owner's instruction; the train does not perform that promotion.
+For `--apps core`, `createJournal` stops before publication and lists every failed
+prerequisite by name plus `missing core` if Core data is absent. The error omits
+check details and application errors.
+
 With `--apps`, only the environment prerequisites, Core refs and the selected owners must be ready; blockers of owners that are not released (for example a stale pin) are reported by `plan` but do not stop the train. Without `--apps` the whole plan must be ready. Application names are tools-lock keys. Selecting one alias selects its entire
 owner repository (including both voice services). An unchanged owner with a
 missing release publishes the exact existing pin without a version bump.
@@ -4909,3 +4913,6 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 - sislex/sislexa-kanban: 0.2.112
 
 <!-- release-train:38ee1944-75e4-49a4-b660-5614458bd4d1 -->
+
+<!-- release-train:2c5c8c67-c299-40ee-9616-b66b39b6116d -->
+- sislex/make: 1.8.48

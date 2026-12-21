@@ -35,6 +35,21 @@ from the working-tree diff, while shared contracts and unknown paths broaden the
 selection. Use `gate:all` for the full gate; the exact script mapping is in
 `package.json` and selection behavior is covered by `scripts/application-gate.test.mjs`.
 
+### Task gate for the dev lane
+
+Run `npm run gate:task -- --base <sha>` for task feedback in the dev lane. The
+implementation in `scripts/task-gate.mjs` takes the merge base with the supplied
+SHA, combines tracked diff paths with untracked files, and selects workspace
+typechecks plus explicit changed tests through the quick-gate planner. A docs-only
+or empty diff runs only `kb:check`; root/config changes do not escalate to the full
+gate, and browser, system and owner suites remain promotion-gate work.
+
+The task gate caps one run at 1,000 reported test cases and 300 seconds, uses at
+most four test workers, and exits 2 with `GATE-TASK-SLOW` evidence when either
+budget is exceeded. It always prints the final `GATE-TASK` count/time summary and
+keeps failed assertion details at the end of the log. Selection, budgets and
+reporting are covered by `scripts/task-gate.test.mjs`.
+
 ## Extra test group (2026-12-09)
 
 Owner decision: long suites that start real processes or move large payloads form the **extra**
@@ -390,6 +405,12 @@ not establish live model-provider access or a production database migration.
 The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
+
+Run `node --test --test-name-pattern='reports all blockers' scripts/release-train-run.test.mjs`
+to check `--apps core --from-dev` offline. The test verifies that `createJournal`
+reports every failed prerequisite by name and flags missing Core data before
+publication. It checks the exact message to exclude secret details and confirms
+that an unrelated owner error alone does not block Core.
 
 Run the Make pinning regression tests offline with
 `node --import tsx --test --test-name-pattern='Core frontend pin with --apps make|Core release stops before branch creation' scripts/release-train-run.test.mjs`.

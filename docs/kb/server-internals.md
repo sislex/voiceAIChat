@@ -1106,6 +1106,12 @@ user message ID at issuance. Submitting the code while that message is still the
 without a code recovers the pending challenge for the same user, project, conversation, tool
 and argument hash. A different argument set cannot redeem or recover the original challenge.
 
+For `release_deploy`, the guard hashes the verified version, SHA and build agent
+along with the release ID. The summary shows the version, ID and SHA. With a
+single request, the owner can send the exact suggested reply “Да, подтверждаю
+деплой x.y.z” using the displayed version. With competing requests the operator
+suggests the full summary confirmation below.
+
 Recovery preserves the original ten-minute deadline, starts no job and adds no duplicate
 journal entry. Core checks the latest user reply both on recovery and on submission. A refusal,
 question or conditional answer keeps the request waiting. A standalone “да” suffices when no
@@ -1114,6 +1120,19 @@ different resumable request competes in the same scope. Otherwise the owner must
 phrases in `IMAGE_APPROVAL`. Redeeming a code synchronously marks every other pending action
 for the same user, project and conversation with that reply ID, so each remaining action needs
 a newer reply.
+
+Before issuing or recovering a Storage confirmation, `image_build_push` resolves the
+authorized build machine and checks the executable launcher, Docker CLI, Docker API
+(`docker info`) and Buildx (`docker buildx version`) through the agent with a 20-second
+timeout. The check starts no services. It relies on `docker info` and the agent's
+active Docker context rather than hard-coding `~/.docker/run/docker.sock` or another
+socket path. Failure returns the agent ID and a diagnostic without a code; exit codes
+127, 126, 1 and 2 identify the launcher, Docker CLI, Docker API and Buildx respectively,
+while timeout and unexpected agent failures have separate generic diagnostics. The
+resolved agent ID is bound to the confirmation even when selected from the journal.
+`release_preflight` checks ReleaseBridge and does not establish this builder readiness.
+Only `image_build_push` uses the probe, so Core UI publishing and other operations that
+do not require Docker remain independent.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
