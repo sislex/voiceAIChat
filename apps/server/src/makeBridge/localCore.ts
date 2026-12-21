@@ -279,6 +279,9 @@ export class LocalMakeCore implements MakeCore {
   standPreview(userId: string, projectId: string, operation: PreviewOperation) { return this.deps.standPreview ? this.deps.standPreview(userId, projectId, operation) : fail(503, 'stand_preview_unavailable') }
   createTransferTask(userId: string, args: CreateTransferTaskArgs) { return this.deps.transferTask ? this.deps.transferTask(userId, args) : fail(501, 'transfer_task_unavailable') }
   makeStand(userId: string, conversationId: string, operation: MakeStandOperation) { return this.deps.makeStand ? this.deps.makeStand(userId, conversationId, operation) : fail(501, 'make_stand_unavailable') }
+  // Preserve the narrower result for callers compiled against the pinned Make contract.
+  userStand(userId: string, operation: Parameters<NonNullable<MakeCore['userStand']>>[1]): ReturnType<NonNullable<MakeCore['userStand']>>
+  userStand(userId: string, operation: UserStandOperation): Promise<UserStandResult>
   userStand(userId: string, operation: UserStandOperation): Promise<UserStandResult> { return this.deps.userStand ? this.deps.userStand(userId, operation) : fail(503, 'stand_proxy_unavailable') }
   openStandWindow(userId: string, conversationId: string, standId: string, url: string, current?: MakeStandWindow | null): Promise<MakeStandWindow> {
     return this.deps.openStandWindow ? this.deps.openStandWindow(userId, conversationId, standId, url, current) : fail(503, 'stand_window_unavailable')

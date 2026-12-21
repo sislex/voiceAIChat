@@ -1,11 +1,14 @@
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { UserStandGitOperation } from './userStand.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ProjectPreviews } from './projectPreview.js'
 import { UserStands, externalUserStandId, userStandId } from './userStand.js'
+import { LocalMakeCore } from './localCore.js'
+import { createMakeCoreDispatcher } from './coreRpc.js'
 import { StandProxy } from '../standProxy.js'
 
 const freePort = () => new Promise<number>(resolve => {
@@ -14,7 +17,7 @@ const freePort = () => new Promise<number>(resolve => {
 let home = ''
 afterEach(() => { if (home) rmSync(home, { recursive: true, force: true }) })
 
-function stands(access: Array<{ agentId: string; name: string; access: 'owner' | 'full' | 'read' }> = [{ agentId: 'm1', name: 'Mac', access: 'owner' }], extra: { gate?: (input: { command: string }) => Promise<{ allowed: boolean }>; releaseAccess?: (user: string, stand: string) => Promise<void>; previewAccess?: (user: string, stand: string) => Promise<{ url: string }> } = {}) {
+function stands(access: Array<{ agentId: string; name: string; access: 'owner' | 'full' | 'read' }> = [{ agentId: 'm1', name: 'Mac', access: 'owner' }], extra: { missingUser?: boolean; github?: ConstructorParameters<typeof UserStands>[0]['github']; gate?: (input: { command: string }) => Promise<{ allowed: boolean }>; releaseAccess?: (user: string, stand: string) => Promise<void>; previewAccess?: (user: string, stand: string) => Promise<{ url: string }> } = {}) {
   home = mkdtempSync(path.join(tmpdir(), 'us-'))
   const folder = path.join(home, "stand with 'quotes'")
   mkdirSync(folder, { recursive: true })
@@ -31,7 +34,7 @@ function stands(access: Array<{ agentId: string; name: string; access: 'owner' |
   }
   const previews = new ProjectPreviews({ db: {} as never, machines: machines as never, gate: async () => ({ allowed: true }) as never, reservedPorts: [] })
   const locks = new Set<string>()
-  const db = { machines: {
+  const db = { identity: { getUser: async () => extra.missingUser ? null : ({ role: 'developer' }) }, machines: {
     listUserMachineAccess: async () => access,
     acquireGitWorkspaceLock: async (agent: string, root: string) => locks.has(agent + root) ? null : (locks.add(agent + root), { expiresAt: 1 }),
     releaseGitWorkspaceLock: async (agent: string, root: string) => { locks.delete(agent + root) }
@@ -40,6 +43,62 @@ function stands(access: Array<{ agentId: string; name: string; access: 'owner' |
 }
 
 describe('UserStands', () => {
+  it('requires repository write permission even for the machine owner', async () => {
+    const { folder, stands: s } = stands(undefined, { missingUser: true })
+    for (const op of ['sync_dev', 'push', 'merge_dev'] as const) {
+      await expect(s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation: { op } })).rejects.toThrow('machine_forbidden')
+    }
+  })
+
+  it('aborts a conflicting dev merge, preserves HEAD and restricts pushes', async () => {
+    const { folder, stands: s } = stands()
+    const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' }).trim()
+    const git = (operation: UserStandGitOperation) => s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation })
+    sh('git init -q -b main && git config user.name test && git config user.email test@example.com && git init -q --bare ../origin && git remote add origin ../origin && echo base > a && git add a && git commit -qm base')
+    for (const name of ['main', 'dev']) {
+      if (name === 'dev') sh('git checkout -qb dev')
+      await expect(git({ op: 'push', name })).resolves.toMatchObject({ git: { ok: false, output: 'branch_forbidden' } })
+    }
+    sh('echo dev > a && git commit -qam dev && git push -q origin dev && git checkout -qb stand/work main && echo stand > a && git commit -qam stand')
+    const before = sh('git rev-parse HEAD')
+    expect(await git({ op: 'sync_dev' })).toMatchObject({ git: { ok: false, output: 'conflict', files: [{ path: 'a', status: 'U' }] } })
+    expect(sh('git rev-parse HEAD')).toBe(before)
+    expect(sh('git status --porcelain')).toBe('')
+    expect(sh('git show :a')).toBe('stand')
+    sh('test ! -e .git/MERGE_HEAD')
+    expect(await git({ op: 'push' })).toMatchObject({ git: { ok: true, branch: 'stand/work' } })
+    expect(sh('git --git-dir=../origin rev-parse stand/work')).toBe(before)
+  })
+
+  it('checks the stand before push and forwards only the tested SHA to GitHub', async () => {
+    const mergeStandDev = vi.fn(async () => ({ op: 'merge_dev' as const, ok: false, prNumber: 7, output: 'checks_failed' }))
+    const { folder, stands: s } = stands(undefined, { github: { mergeStandDev } })
+    const dispatch = createMakeCoreDispatcher(new LocalMakeCore({ db: {} as never, userStand: s.userStand.bind(s) }))
+    const merge = () => dispatch({ method: 'userStand', args: ['alice', { op: 'git', machineId: 'm1', folder, operation: { op: 'merge_dev' } }] })
+    const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' }).trim()
+    sh('git init -q -b stand/work && git config user.name test && git config user.email test@example.com && git init -q --bare ../origin && git remote add origin git@github.com:org/demo.git')
+    writeFileSync(path.join(home, 'transport'), '#!/bin/sh\ncase "$*" in *receive-pack*) exec git-receive-pack ../origin ;; *) exec git-upload-pack ../origin ;; esac\n', { mode: 0o755 })
+    sh('git config core.sshCommand ../transport && git config ssh.variant ssh')
+    writeFileSync(path.join(folder, 'AGENTS.md'), 'npm run gate:task -- --base origin/dev')
+    for (const code of [1, 0]) {
+      writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ scripts: { 'gate:task': 'node gate.cjs' } }))
+      writeFileSync(path.join(folder, 'gate.cjs'), 'console.log("ghp_secret"); process.exit(' + code + ')')
+      sh('git add . && git commit -qm gate')
+      if (code) {
+        sh('git push -q origin HEAD:dev')
+        const failure = await merge()
+        expect(failure).toMatchObject({ git: { ok: false, output: 'gate_failed', gate: { ok: false, exitCode: 1 } } })
+        expect(JSON.stringify(failure)).not.toContain('ghp_secret')
+        expect(mergeStandDev).not.toHaveBeenCalled()
+        expect(sh('git --git-dir=../origin branch --list stand/work')).toBe('')
+      } else {
+        expect(await merge()).toMatchObject({ git: { ok: false, gate: { ok: true }, prNumber: 7, output: 'checks_failed' } })
+        expect(mergeStandDev).toHaveBeenCalledWith('alice', 'org/demo', 'stand/work', sh('git --git-dir=../origin rev-parse stand/work'), undefined)
+      }
+    }
+  })
+
+
   it('starts the stand command in its folder, reports running and stops it', async () => {
     const port = await freePort()
     const { folder, stands: s } = stands()
@@ -162,7 +221,7 @@ describe('UserStands', () => {
     expect(await git({ op: 'checkout', name: 'missing' })).toMatchObject({ git: { op: 'checkout', ok: false } })
     expect((await git({ op: 'commit', message: 'Nothing' }) as { git: { ok: boolean } }).git.ok).toBe(false)
     // Paths outside the folder, option-like branches and .git never reach the machine.
-    for (const bad of [{ op: 'commit', message: 'x', files: ['../x'] }, { op: 'commit', message: 'x', files: ['.git/config'] }, { op: 'checkout', name: '--orphan' }, { op: 'push' }])
+    for (const bad of [{ op: 'commit', message: 'x', files: ['../x'] }, { op: 'commit', message: 'x', files: ['.git/config'] }, { op: 'checkout', name: '--orphan' }, { op: 'push', name: '--all' }])
       await expect(git(bad)).rejects.toThrow('invalid_user_stand')
     // User data travels in environment variables, never in the script text.
     expect(commands.find(command => command.includes('Add a'))).toContain("export VC_GIT_MESSAGE='Add a'")

@@ -806,7 +806,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const commandGate = machinesModule?.commandGate ?? createDbCommandGate(db)
   const projectPreviews = new ProjectPreviews({ db, machines: agentRegistry, gate: commandGate, reservedPorts: proxyPorts(opts.config.standProxyPorts) })
   // User-scoped Make stands (stands library); the preview lease closes over `standProxy` lazily.
+  const github = new GithubService(db, agentRegistry, opts.githubOptions)
   const userStands: UserStands = new UserStands({
+    github,
     db, machines: agentRegistry, previews: projectPreviews, reservedPorts: proxyPorts(opts.config.standProxyPorts), gate: commandGate,
     releaseAccess: async (user: string, stand: string) => { await standProxy.release(user, stand) },
     previewAccess: proxyPorts(opts.config.standProxyPorts).length ? (user: string, stand: string): Promise<{ url: string }> => makeUserStandPreviewAccess(
@@ -1265,7 +1267,6 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     }
     return true
   }
-  const github = new GithubService(db, agentRegistry, opts.githubOptions)
   registerGithubRoutes(app, github)
   registerMakeDesktopRoutes(app, opts.makeDesktop)
   const makeCore = new LocalMakeCore({

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: 1135c2b0a
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2216,9 +2216,29 @@ and was reported as `machine_unavailable` even while the machine was online. Pat
 (checkout/create_branch/commit), user data only in `VC_GIT_*` variables. Every
 script goes through the command gate (`projectId: null`) and the per-folder
 `acquireGitWorkspaceLock` shared with project Git; mutations need owner or `full`
-access. A failing git command answers `{ git: { op, ok: false, output } }`
+access and the user's `repository:write` permission. A failing local git command answers `{ git: { op, ok: false, output } }`
 (last 20 lines), success carries `branch`, `files`, `branches`, `commit` or `diff`
 (capped at 200 000 characters, `truncated`).
+
+Shared defines `UserStandGitRequest`, `UserStandGitOperation` and `UserStandGitResult`
+in `gitWorkspace.ts`. Remote operations use machine Git credentials and return
+fixed failure codes in `output` without transport or npm logs. They reject
+detached HEAD, main and dev.
+
+- `sync_dev` requires a clean tree, fetches origin/dev and merges without editing
+  the message. A conflict returns `conflict` with `files` after aborting the merge.
+- `push {name?}` publishes HEAD to the same branch in origin. Outside `stand/*`
+  supply the exact current branch as `name`.
+- `merge_dev {name?, projectRef?}` fetches dev and runs the tracked AGENTS.md
+  gate (`npm run gate:task -- --base origin/dev` or `gate:quick`). Unknown
+  instructions fail closed. The response includes `gate` with command and exit
+  status. After a successful gate it pushes the checked commit. GithubService
+  uses the user's own token or the authorized repository binding for `projectRef`.
+  App bindings request a token restricted to that repository with contents and
+  pull request write access plus read access to checks, statuses and metadata.
+  It creates or reuses a PR into dev, checks both check runs and commit statuses,
+  and merges with a SHA precondition. Results include `prNumber` once available
+  and `mergeSha` on success. Pending checks time out and leave the PR open.
 
 `{ op: 'release', machineId, port }` / `{ op: 'release', url }` closes the
 caller's StandProxy leases of that `us-`/`ue-` id at once (`StandProxy.release`)
