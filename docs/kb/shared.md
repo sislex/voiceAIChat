@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 66e204116
+checked: 1cf68d4f6
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -564,6 +564,12 @@ when an older Desktop host does not expose them, while the web HTTP bridge alway
 provides both methods.
 
 ## Протокол компаньон-агента
+
+Core extends the pinned Agent contracts in `agentProtocol.ts`.
+`AgentRegister` accepts partial `AgentInstance` metadata and `ServerToAgent`
+includes `AgentDuplicate`.
+`AgentWithUpdate.health` is optional and carries `reconnects10m`,
+`duplicate` and an optional `warning` in REST and WebSocket lists.
 
 `agentProtocol.ts` re-exports `remoteMedia.ts`. Its `RemoteMediaRpc` map pairs
 each method with its input and result. The shared policy defaults to

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: dc6be16f7
+checked: 1cf68d4f6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1418,6 +1418,13 @@ Web Reader требует API ядра >=1.1.0; старое ядро без `co
 проекта в embedded и отдельном процессе Reader.
 
 ## Машины: модуль `machines/module.ts` и порт `MachinesService` (2026-09-07)
+
+The registry resolves [duplicate registrations](machines.md#подключение-и-жизненный-цикл)
+before acknowledging a socket. Rejected sockets skip the connected audit and
+update offer. The machines proxy forwards close 4009. The optional
+`MachinesService.healthOf` supplies the agent feed and project MCP list.
+The remote mirror gets health with online machine snapshots. The registry
+refreshes subscribed lists when reconnects or duplicate warnings expire.
 
 `CoreTunnel` owns a permanent logging `error` listener, so machine disconnect,
 connection timeout and peer tunnel errors remain confined to the stream even

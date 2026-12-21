@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 66e204116
+checked: 1cf68d4f6
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1709,6 +1709,12 @@ cookie `vc_preview_run`, а `previewRunUser` в `auth.ts` принимает е�
 **CSRF на сессионных роутах.** Префикс `/api/session/` публичный и общий preHandler его не проверяет, поэтому мутации, авторизованные cookie (без Bearer), проверяют `x-vc-csrf` сами (`csrfOk`): logout, logout-all, смена пароля, 2FA enable/disable, notices/seen. Инцидент 2026-08-28 на проде: вкладка со старым бандлом, лишившись localStorage-токена после миграции соседней вкладки, отправила `POST /api/session/logout` без Bearer — браузер приложил cookie, и общая сессия администратора была отозвана; после фикса такой запрос получает 403 и cookie не трогает.
 
 **Что сессия помнит о втором факторе.** Колонка `sessions.two_factor` отмечает вход, подтверждённый кодом (или доверенным устройством, которое код когда-то проходило). На ней держится правило: `PATCH /api/session/:sid { trusted: true }` отвечает 409, если у пользователя включена 2FA, а сама сессия код не проходила — иначе доверие выдавалось бы входу, который проверку обошёл. Роль укорачивает срок жизни сессии: `observer` и `tester` получают неделю вместо тридцати дней (`ROLE_SHORT_TTL_MS` в `users/auth.ts`), потому что заходят эпизодически. Мутации сессий (`PATCH`, `logout-all`, `panic`) ограничены общим `SlidingWindowLimiter` — 30 операций за 5 минут на пару «пользователь + адрес»; `app.resetLoginLimiters()` в тестах сбрасывает и его. Массовое закрытие входов (`logout-all` с отзывами и `panic`) шлёт письмо на подтверждённый адрес: если гасил не владелец, письмо — единственный оставшийся у него канал. `GET /api/session/:sid/history` отдаёт события журнала этого устройства (сопоставление по User-Agent и адресу — sid в журнале нет), `DELETE /api/admin/sessions/:sid/trust` позволяет админу снять доверие, не выгоняя человека.
+
+When a machine exceeds five live replacements in one minute,
+`wsAgent.ts` records `agent_duplicate` for the owner in `security_events`
+and in `machine_events` with `offline_for_ms = 0`. Security details include
+the machine name and available PIDs. The two writes run independently.
+See [machine lifecycle](machines.md#подключение-и-жизненный-цикл).
 
 **Журнал знает сессию.** У `security_events` есть `session_sid`: события входа, переименования, доверия и отзыва пишутся с идентификатором сессии, и `GET /api/session/:sid/history` строит ленту по нему. Прежняя привязка по паре «User-Agent + адрес» осталась фолбэком для записей, сделанных до колонки, иначе история старых сессий опустела бы. Сессия помнит и причину конца — `sessions.end_reason` (`revoked`, `evicted`, `panic`, `logout_all`, `admin`, `stale`; истечение срока причины не имеет и выводится из отсутствия отзыва), список завершённых её показывает. Вытеснение лимитом попадает в `unseenSecurityNotices` вместе с входом с нового устройства: сессия исчезла не сама, и человек должен это увидеть. Индексы по колонкам, которые добавляет `migrate()`, объявлять в `schema.ts` нельзя — схема выполняется раньше `ALTER TABLE`; на этом уже дважды спотыкались, теперь есть тест-сторож «старая база без новых колонок открывается без ошибок».
 
