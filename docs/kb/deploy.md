@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ee8727e3
+checked: d8f15e163
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -795,6 +795,15 @@ action through `run --deploy`. Fixture Git repositories and fake HTTP responses
 test these adapters without contacting real owners.
 
 ## Release train execution (C01)
+
+The train makes up to three attempts per Release Center preflight GET and per
+branch list GET used to select the version. Transport failures (including
+timeouts) and HTTP 408/502/503/504 trigger waits of 1 and 2 seconds. Logs
+include the endpoint, attempt, cause and next delay. An explicit `ok: false`
+stops the train immediately. If preflight fails, no branch is created.
+`run --resume <id>` resumes the pending step with completed publications
+intact. The same preflight check runs again before a new branch POST.
+The POST itself is outside this retry policy.
 
 `node scripts/release-train.mjs run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]]` executes the plan.
 

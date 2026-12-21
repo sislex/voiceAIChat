@@ -301,6 +301,26 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
   }
   const rc = (path, method = 'GET', body = undefined) => request(env.RELEASE_CENTER_URL,
     `/api/projects/${encodeURIComponent(env.RELEASE_CENTER_PROJECT_ID)}/releases${path}`, method, body, env.RELEASE_CENTER_TOKEN)
+  const preflightRead = async path => {
+    const attempts = 3
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await rc(path)
+      } catch (error) {
+        const detail = `Release Center preflight GET ${path.split('?')[0]} attempt ${attempt}/${attempts}: ${error.message}`
+        if (!error.transient && ![408, 502, 503, 504].includes(error.status)) throw Error(detail)
+        if (attempt === attempts) throw Error(detail)
+        const delay = 1000 * 2 ** (attempt - 1)
+        log(`${detail}. Retrying in ${delay}ms`)
+        await sleep(delay)
+      }
+    }
+  }
+  const checkPreflight = async () => {
+    const query = env.RELEASE_CENTER_AGENT_ID ? `?agentId=${encodeURIComponent(env.RELEASE_CENTER_AGENT_ID)}` : ''
+    const response = await preflightRead('/preflight' + query)
+    if (response?.ok !== true) throw Error('Release Center preflight blocked')
+  }
   // GitHub connections drop for minutes; network git operations (including partial-clone
   // object fetches during checkout) retry instead of stopping the train mid-way.
   const git = async (cwd, ...args) => {
@@ -701,9 +721,8 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
       return merge(slug, 'dev', journal.results.pin, journal.core.main)
     }
     if (action === 'preflight') {
-      const response = await rc('/preflight' + (env.RELEASE_CENTER_AGENT_ID ? `?agentId=${encodeURIComponent(env.RELEASE_CENTER_AGENT_ID)}` : ''))
-      if (response.ok !== true) throw Error('Release Center preflight blocked')
-      const rows = await rc('/branches')
+      await checkPreflight()
+      const rows = await preflightRead('/branches')
       const branches = Array.isArray(rows) ? rows : rows.branches
       const versions = branches.map(row => row.version).filter(version => /^\d+\.\d+\.\d+$/.test(version))
       versions.sort((a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] })
@@ -723,8 +742,7 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
       }
       const existing = await findBranch()
       if (existing) return existing
-      const check = await rc('/preflight' + (env.RELEASE_CENTER_AGENT_ID ? `?agentId=${encodeURIComponent(env.RELEASE_CENTER_AGENT_ID)}` : ''))
-      if (check.ok !== true) throw Error('Release Center preflight blocked')
+      await checkPreflight()
       const { githubRepository } = await import('./release-train.mjs')
       const slug = githubRepository((await git(cwd, 'remote', 'get-url', 'origin')))
       if (journal.fromDev) {

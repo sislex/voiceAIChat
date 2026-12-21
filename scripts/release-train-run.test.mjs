@@ -946,10 +946,67 @@ for (const fromDev of [false, true]) test(`lost responses reconcile without dupl
   assert.ok(f.calls.filter(call => call.url?.endsWith('/preparation')).length >= 2)
 })
 
+test('preflight retries a timeout and branch listing outage before creating one branch', async t => {
+  const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true }, f.repository)
+  const delays = [], logs = []
+  let checks = 0, lists = 0
+  f.env.RELEASE_CENTER_AGENT_ID = 'agent/1'
+  const adapter = concreteAdapter({ ...f, log: line => { if (line.includes('preflight GET')) logs.push(line) },
+    sleep: async ms => delays.push(ms),
+    fetcher: async (url, init) => {
+      if (url.endsWith('/preflight?agentId=agent%2F1') && ++checks === 1)
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+      if (url.endsWith('/branches') && init.method === 'GET' && ++lists === 1)
+        return Response.json({ message: 'unavailable' }, { status: 503 })
+      return f.fetcher(url, init)
+    } })
+  await executeJournal(journal, f.directory, adapter)
+  assert.equal(checks, 3)
+  assert.deepEqual(delays, [1000, 1000])
+  assert.match(logs[0], /preflight GET \/preflight attempt 1\/3: Release API HTTP unavailable: .*timeout.*Retrying in 1000ms/)
+  assert.match(logs[1], /preflight GET \/branches attempt 1\/3: Release API HTTP 503/)
+  assert.equal(f.calls.filter(c => c.url?.endsWith('/branches') && c.method === 'POST').length, 1)
+})
+
+test('exhausted preflight timeouts preserve checkpoints for --resume without republishing', async t => {
+  const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true }, f.repository)
+  const delays = []
+  let attempts = 0
+  const adapter = concreteAdapter({ ...f, sleep: async ms => delays.push(ms), log: () => {},
+    fetcher: async (url, init) => {
+      if (url.endsWith('/preflight')) {
+        attempts++
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+      }
+      return f.fetcher(url, init)
+    } })
+  await assert.rejects(executeJournal(journal, f.directory, adapter), /stopped at preflight.*--resume/)
+  assert.equal(attempts, 3)
+  assert.deepEqual(delays, [1000, 2000])
+  assert.ok(!f.calls.some(c => c.url?.endsWith('/branches')))
+  const { resume } = parseRunArgs(['--resume', journal.id])
+  const disk = read(join(f.directory, resume + '.json'))
+  assert.equal(disk.pending, 'preflight')
+  assert.match(disk.error, /preflight GET \/preflight attempt 3\/3: Release API HTTP unavailable: .*timeout/)
+  assert.ok(!Object.hasOwn(disk.results, 'preflight'))
+  assert.ok(Object.hasOwn(disk.results, 'owner-0-verify'))
+  assert.ok(Object.hasOwn(disk.results, 'corePush'))
+  const actions = [], resumed = concreteAdapter(f)
+  await executeJournal(disk, f.directory, async (...args) => {
+    actions.push(args[0])
+    return resumed(...args)
+  })
+  assert.deepEqual(actions, ['preflight', 'branch'])
+  assert.equal(disk.status, 'completed')
+  assert.equal(f.calls.filter(c => c.args?.includes('--source')).length, 1)
+  assert.equal(f.calls.filter(c => c.url?.endsWith('/branches') && c.method === 'POST').length, 1)
+})
+
 test('preflight blocks branch creation, and an active journal lock blocks execution', async t => {
   const f = fixture(t), journal = createJournal(f.plan, { apps: [], deploy: false }, f.repository)
   f.failPreflight(true)
-  await assert.rejects(executeJournal(journal, f.directory, concreteAdapter(f)), /preflight/)
+  await assert.rejects(executeJournal(journal, f.directory, concreteAdapter(f)), /preflight blocked/)
+  assert.equal(f.calls.filter(call => call.url?.endsWith('/preflight')).length, 1)
   assert.equal(f.calls.filter(call => call.url?.endsWith('/branches') && call.method === 'POST').length, 0)
   writeFileSync(join(f.directory, journal.id + '.json.lock'), '')
   await assert.rejects(executeJournal(journal, f.directory, () => assert.fail('locked')), /EEXIST/)
