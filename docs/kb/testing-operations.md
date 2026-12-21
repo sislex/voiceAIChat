@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: c6a9203cf
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -400,6 +400,15 @@ sleep commands. Both the deploy helper and the release train Git adapter allow
 four attempts for transient network failures, waiting 20 seconds before each
 of the three retries. Other errors stop immediately. `scripts/release-train-run.test.mjs` checks the
 release train's error classification.
+
+Run `node --import tsx --test --test-name-pattern='timed-out branch POST|from-dev stops on Release Center' scripts/release-train-run.test.mjs`
+offline to check fast branch creation. The fixture simulates a lost POST response
+and verifies that the train reuses the planned branch only when its SHA matches
+the journal pin and `fast` is true. Either mismatch blocks deployment. If the
+branch is missing, resume checks again and creates it only if still absent.
+The tests count branch requests and owner publications to catch duplicates,
+including when the branch first appears on resume. A separate rejection case
+checks the configuration hint for `fast_release_disabled`.
 
 The same suite uses temporary Git repositories to resume a train after pinning
 and before the Core gate. When only `docs/kb/README.md` conflicts, the regenerated
