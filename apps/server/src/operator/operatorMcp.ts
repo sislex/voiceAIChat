@@ -29,7 +29,7 @@ export function redact<T>(value: T): T {
 
 interface OperatorActor { userId: string; conversationId: string | null; projectId: string }
 interface PendingConfirmation extends OperatorActor { tool: string; argsHash: string; expires: number; userMessageId?: string }
-const RESUMABLE_TOOLS = new Set(['package_release', 'image_build_push', 'release_train_start', 'release_deploy', 'prod_service_switch'])
+const RESUMABLE_TOOLS = new Set(['package_release', 'image_build_push', 'release_train_start', 'release_train_resume', 'release_deploy', 'prod_service_switch'])
 const canResume = (tool: string) => RESUMABLE_TOOLS.has(tool)
 // Accept only complete affirmative replies, never a prefix followed by conditions or a refusal.
 const APPROVAL = /^(?:да(?:,? подтверждаю)?|подтверждаю|yes)[.!]*$/iu
@@ -54,7 +54,7 @@ export class OperatorConfirmations {
   private matches(item: PendingConfirmation, actor: OperatorActor, tool: string, argsHash: string) {
     return this.sameScope(item, actor) && item.tool === tool && item.argsHash === argsHash
   }
-  hasCompetingRequest(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId: string) {
+  hasCompetingRequest(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId?: string) {
     const now = this.now()
     const argsHash = this.hash(args)
     for (const item of this.pending.values()) {
@@ -213,16 +213,23 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       if (operatorToolLevel(tool) !== 'confirm') return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
+      let deployInstruction: string | undefined
       if (canResume(tool)) {
         if (!actor.conversationId || !lastUserMessage) return reply({ confirmation_required: true, awaiting_user: true, summary })
         const answer = (await deps.db.chat.getMessage(actor.userId, actor.conversationId, lastUserMessage))?.text.trim() ?? ''
-        const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, lastUserMessage)
-        const approved = answer === 'Подтверждаю: ' + summary
-          || (!competing && APPROVAL.test(answer))
+        const deployAnswer = tool === 'release_deploy' && typeof args.version === 'string'
+          ? `Да, подтверждаю деплой ${args.version}` : undefined
+        const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, deployAnswer ? undefined : lastUserMessage)
+        const exactAnswer = 'Подтверждаю: ' + summary
+        const approved = answer === exactAnswer
+          || (!competing && (APPROVAL.test(answer) || answer === deployAnswer))
           || (tool === 'image_build_push' && !APPROVAL.test(answer) && IMAGE_APPROVAL.test(answer))
-        const wait = competing
-          ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «Подтверждаю: ' + summary + '».'
-          : 'Дождись явного согласия владельца в следующем сообщении.'
+        if (deployAnswer) {
+          deployInstruction = `Покажи выпуск и попроси владельца ответить отдельным сообщением «${competing ? exactAnswer : deployAnswer}». Только после ответа повтори вызов с тем же releaseId и confirmationCode.`
+        }
+        const wait = deployInstruction ?? (competing
+          ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «' + exactAnswer + '».'
+          : 'Дождись явного согласия владельца в следующем сообщении.')
         if (code && !approved) return reply({
           confirmation_required: true, awaiting_user: true, summary,
           instruction: wait
@@ -240,7 +247,7 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       const redeemed = code ? deps.confirmations.redeem(code, actor, tool, args, lastUserMessage) : false
       if (redeemed === 'awaiting_user') return reply({
         confirmation_required: true, awaiting_user: true, summary,
-        instruction: 'Пользователь ещё не ответил. Опиши действие, спроси «да» и закончи ответ; код используй только после его ответа в следующем сообщении.'
+        instruction: deployInstruction ?? 'Пользователь ещё не ответил. Опиши действие, спроси «да» и закончи ответ; код используй только после его ответа в следующем сообщении.'
       })
       if (redeemed) return null
       if (canResume(tool) && code) return reply({
@@ -251,9 +258,9 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       await record(tool, args, 'confirmation_required', summary)
       return reply({
         confirmation_required: true, summary, confirmationCode: issued, expiresInMinutes: CONFIRMATION_TTL_MS / 60_000,
-        instruction: tool === 'image_build_push'
+        instruction: deployInstruction ?? (tool === 'image_build_push'
           ? 'Опиши сборку и публикацию, попроси владельца ответить отдельным сообщением «да». Только затем повтори вызов с теми же аргументами и confirmationCode.'
-          : 'Опиши пользователю действие и дождись явного «да» в беседе; затем повтори вызов с теми же аргументами и confirmationCode.'
+          : 'Опиши пользователю действие и дождись явного «да» в беседе; затем повтори вызов с теми же аргументами и confirmationCode.')
       })
     },
     async after(tool, args, result) {
@@ -554,8 +561,25 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
     let body: Record<string, unknown>
     try { body = JSON.parse(result.output.trim().split('\n').pop() ?? '{}') as Record<string, unknown> }
-    catch { body = { error: result.timedOut ? 'launcher_timeout' : 'launcher_unavailable', exitCode: result.exitCode, output: result.output.slice(-500) } }
-    return reply({ agentId, ...body }, Boolean(body.error))
+    catch { body = { error: 'launcher_unavailable' } }
+    if (result.timedOut) return reply({ error: 'launcher_timeout' }, true)
+    if (args[0] === 'status' && body.kind === 'resume') {
+      const reasons = ['project_mismatch', 'not_resumable', 'incomplete_checkpoints', 'journal_changed', 'journal_locked',
+        'journal_unavailable', 'dev_moved', 'branch_conflict', 'target_changed', 'resume_failed']
+      return reply({ agentId, id: args[1], kind: 'resume', running: body.running === 'true',
+        exit: body.exit === '0' || body.exit === '1' ? body.exit : '',
+        ...(body.exit === '1' ? { reason: reasons.includes(String(body.reason)) ? String(body.reason) : 'resume_failed' } : {}) })
+    }
+    if (args[0] === 'resume') {
+      if (body.error === 'already_resumed' && typeof body.id === 'string' && TRAIN_ID.test(body.id))
+        return reply({ agentId, error: 'already_resumed', trainId: body.id }, true)
+      const allowed = ['job_running', 'not_failed', 'journal_not_found', 'config_missing', 'github_token_missing',
+        'release_center_token_missing', 'project_mismatch', 'launcher_busy', 'usage']
+      if (result.exitCode !== 0 || body.error || body.kind !== 'resume' || typeof body.id !== 'string' || !TRAIN_ID.test(body.id))
+        return reply({ error: allowed.includes(String(body.error)) ? String(body.error) : 'launcher_unavailable' }, true)
+      return reply({ agentId, id: body.id, trainId: body.id, resumedFrom: args[1], kind: 'resume' })
+    }
+    return reply({ ...body, agentId }, Boolean(body.error))
   }
 
   const startTrain = guarded('release_train_start', args =>
@@ -574,6 +598,23 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     }
     return startTrain({ ...args, applications })
   })
+
+  server.registerTool('release_train_resume', {
+    description: 'Возобновить остановленный на branch поезд по ID задания на исходной машине сборки. Только после явного согласия владельца. Проверяй новый trainId через release_train_status.',
+    inputSchema: { trainId: z.string().regex(TRAIN_ID), agentId: z.string().regex(/^[\w-]{1,128}$/).optional(), confirmationCode: z.string().max(32).optional() }
+  }, guarded('release_train_resume', args =>
+    `Продолжить поезд ${args.trainId} с шага branch на исходной машине${args.agentId ? ' ' + args.agentId : ''} без выкладки`, async args => {
+    try {
+      const source = await deps.db.settings.trainMachine(actor.projectId, String(args.trainId))
+      if (!source) return reply({ error: 'train_not_found' }, true)
+      if (args.agentId && args.agentId !== source) return reply({ error: 'machine_mismatch' }, true)
+      const agentId = await buildMachine(source)
+      if (typeof agentId !== 'string') return agentId
+      if (deps.machines!.isOnline && !deps.machines!.isOnline(agentId)) return reply({ error: 'machine_offline' }, true)
+      if (!/^[\w-]{1,128}$/.test(actor.projectId)) return reply({ error: 'invalid_project' }, true)
+      return await launcher(agentId, ['resume', String(args.trainId), actor.projectId])
+    } catch { return reply({ error: 'launcher_unavailable' }, true) }
+  }))
 
   server.registerTool('package_release', {
     description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Требует подтверждения. Ход — release_train_status по trainId. После — поезд Core (release_train_start) и выкладка.',
@@ -610,9 +651,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',
     inputSchema: { trainId: z.string().regex(TRAIN_ID), agentId: z.string().max(128).optional() }
   }, guarded('release_train_status', () => 'train status', async (args) => {
-    const agentId = await buildMachine(args.agentId)
+    const source = await deps.db.settings.trainMachine(actor.projectId, String(args.trainId))
+    const agentId = await buildMachine(args.agentId ?? source)
     if (typeof agentId !== 'string') return agentId
-    return launcher(agentId, ['status', String(args.trainId)])
+    if (source && source !== agentId) return reply({ error: 'machine_mismatch' }, true)
+    try { return await launcher(agentId, ['status', String(args.trainId)]) }
+    catch { return reply({ error: 'launcher_unavailable' }, true) }
   }))
 
   // Pull requests in the sislex repositories. Merging into dev is routine; any other base needs confirmation.
@@ -725,7 +769,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, guarded('prod_db_query', () => 'db query', async (args) => prodOps(['query', String(args.query)])))
 
   server.registerTool('prod_service_switch', {
-    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — правит файл release override последнего выпуска (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
+    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
     inputSchema: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() }
   }, guarded('prod_service_switch', args => `Переключить сервис прода ${String(args.service)} на образ ${String(args.image)}`,
     async (args) => prodOps(['switch', String(args.service), String(args.image)], 300_000)))
@@ -783,9 +827,10 @@ export const OPERATOR_INSTRUCTIONS = [
   'Начинай с фактов: prod_status, release_list, repo_changes. Не угадывай версии и причины — проверь инструментом и назови источник.',
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
-  'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
+  'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
+  'Если поезд остановился на branch, используй release_train_resume с исходным trainId после явного подтверждения владельца. Не запускай новый поезд. Следи за новым trainId через release_train_status.',
   'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'Стенды беседы Make: make_stands по id или ссылке беседы показывает все её стенды, их папки и состояние рабочих копий. Вопрос о незакоммиченных изменениях или готовности к слиянию проверяй по всем стендам, а не только по рабочим копиям проекта; для точного сравнения с dev сделай fetch в нужной копии. В ответе назови, какие стенды и машины проверены, а какие нет.',
   'После pr_merge в dev вызови stand_sync_dev по беседе Make, затем make_stands для проверки. Сообщи о пропущенных копиях, конфликтах и результате перезапуска.',

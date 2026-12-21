@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,7 +28,7 @@ function failedJob(t) {
   const status = () => JSON.parse(execFileSync('zsh', ['-f', launcher, 'status', id], {
     env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8',
   }))
-  return { last, error, status }
+  return { last, error, status, home, logs }
 }
 
 test('failed Core UI status includes only the last publish cause and masks credentials', t => {
@@ -45,4 +45,47 @@ test('failed Core UI status includes only the last publish cause and masks crede
 test('missing last publish log preserves the original job error', t => {
   const { error, status } = failedJob(t)
   assert.equal(status().tail, error)
+})
+
+test('launcher maps a failed job to its journal, serializes launches and hides resume logs', async t => {
+  const { home, logs } = failedJob(t)
+  const journal = '01234567-89ab-cdef-0123-456789abcdef'
+  const run = (...args) => {
+    const result = spawnSync('zsh', ['-f', launcher, ...args], { encoding: 'utf8',
+      env: { HOME: home, PATH: home + ':' + process.env.PATH, GH_TOKEN: 'private-value' } })
+    return JSON.parse(result.stdout)
+  }
+  const resume = () => run('resume', id, 'project')
+  assert.equal(resume().error, 'journal_not_found')
+  writeFileSync(join(logs, id + '.log'), `Release train ${journal} stopped at branch; run --resume ${journal}\nprivate-value`)
+  const config = join(home, '.sislexa/config')
+  mkdirSync(join(config, 'core'), { recursive: true })
+  writeFileSync(join(config, 'core/api.token'), 'private-value')
+  writeFileSync(join(config, 'release-train.env'), 'CORE_CHECKOUT="$HOME"\nRELEASE_CENTER_PROJECT_ID=project\n')
+  writeFileSync(join(home, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  mkdirSync(join(home, 'scripts'))
+  writeFileSync(join(home, 'scripts/release-train-run.mjs'), `
+    export async function runOperatorResume(args, project) {
+      console.log(JSON.stringify({ args, project }))
+      console.log('private-value')
+      console.error('dev_moved')
+      process.exitCode = 1
+    }`)
+  writeFileSync(join(logs, id + '.pid'), String(process.pid))
+  assert.equal(resume().error, 'job_running')
+  rmSync(join(logs, id + '.pid'))
+  const job = resume()
+  assert.equal(job.kind, 'resume')
+  assert.notEqual(job.id, id)
+  let state
+  for (let n = 0; n < 70; n++) {
+    state = run('status', job.id)
+    if (state.exit) break
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  assert.equal(state.reason, 'dev_moved')
+  assert.doesNotMatch(JSON.stringify(state), /private-value/)
+  const log = readFileSync(join(logs, job.id + '.log'), 'utf8')
+  assert.deepEqual(JSON.parse(log.split('\n')[0]), { args: ['run', '--resume', journal], project: 'project' })
+  assert.equal(resume().error, 'already_resumed')
 })

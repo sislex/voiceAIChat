@@ -163,11 +163,20 @@ export function createJournal(plan, options, repository) {
   // With --apps only the selected owners must be releasable: blockers of unrelated owners
   // (for example a stale pin of an application that is not released) do not stop the train.
   const selectedRepositories = new Set(selected.map(row => row.repository))
+  const blockers = []
+  if (options.apps.length) {
+    for (const [name, check] of Object.entries(plan.prerequisites ?? {})) {
+      if (!check.ok) blockers.push(name)
+    }
+    if (!plan.core) blockers.push('missing core')
+  }
   const ready = options.apps.length
-    ? Object.values(plan.prerequisites ?? {}).every(check => check.ok) && Boolean(plan.core)
-      && !plan.applications.some(row => selectedRepositories.has(row.repository) && row.error)
+    ? !blockers.length && !plan.applications.some(row => selectedRepositories.has(row.repository) && row.error)
     : plan.ready
-  if (!ready) throw Error('Release plan blocked; run plan --json for prerequisites')
+  if (!ready) {
+    const reason = coreOnly ? `: ${blockers.join(', ')}` : ''
+    throw Error(`Release plan blocked${reason}; run plan --json for prerequisites`)
+  }
   const owners = []
   for (const row of selected) {
     if (owners.some(owner => owner.repository === row.repository)) continue
@@ -203,7 +212,27 @@ function cleanupFailedWorkspaces(directory, now = Date.now()) {
 
 // Atomic checkpoints plus an exclusive process lock. In-flight operations must reconcile
 // their external result before retrying (PRs, pushes, release branches and deployments).
-export async function executeJournal(journal, directory, adapter) {
+function ownerSteps(owner, fromDev) {
+  return owner.bump
+    ? ['prepare', 'gate', ...(fromDev ? ['push'] : ['merge', 'sync']), 'publish', 'verify']
+    : ['publish', 'verify']
+}
+
+// Check the persisted snapshot under the same lock that protects checkpoint writes.
+export function checkOperatorResume(journal, project) {
+  if (!project || journal.target?.project !== project) throw Error('project_mismatch')
+  const { results, owners } = journal
+  if (journal.status !== 'failed' || journal.pending !== 'branch' || journal.fromDev !== true ||
+      journal.deploy !== false || !Array.isArray(owners) || (!owners.length && !journal.core?.count) ||
+      Object.keys(journal.ownerPending ?? {}).length || !results || Object.hasOwn(results, 'branch') ||
+      Object.hasOwn(results, 'deploy') || Object.hasOwn(results, 'health')) throw Error('not_resumable')
+  if (!/^[a-f0-9]{40}$/.test(results.pin) || results.corePush !== results.pin ||
+      !Object.hasOwn(results, 'coreGate') || !/^\d+\.\d+\.\d+$/.test(results.preflight?.version) ||
+      owners.some((owner, i) => ownerSteps(owner, true).some(step => !Object.hasOwn(results, `owner-${i}-${step}`))))
+    throw Error('incomplete_checkpoints')
+}
+
+export async function executeJournal(journal, directory, adapter, operatorProject = undefined) {
   if (!/^[a-zA-Z0-9-]+$/.test(journal.id)) throw Error('Invalid journal id')
   if (journal.owners.some(owner => owner.repository === 'sislex/desktop' || owner.applications.includes('desktop')))
     throw Error('Desktop is frozen and excluded from release trains')
@@ -212,6 +241,10 @@ export async function executeJournal(journal, directory, adapter) {
   const fd = openSync(lock, 'wx', 0o600)
   const save = () => { write(`${file}.tmp`, journal); renameSync(`${file}.tmp`, file) }
   try {
+    if (operatorProject !== undefined) {
+      if (JSON.stringify(json(file)) !== JSON.stringify(journal)) throw Error('journal_changed')
+      checkOperatorResume(journal, operatorProject)
+    }
     save()
     // Keep legacy pending for Core checkpoints; migrate old owner checkpoints on resume.
     journal.ownerPending ??= {}
@@ -244,10 +277,7 @@ export async function executeJournal(journal, directory, adapter) {
     // Drain in-flight work before releasing the lock. After a failure no new owner
     // step starts; successful checkpoints remain available to the next resume.
     const owners = await Promise.allSettled(journal.owners.map(async (owner, index) => {
-      const actions = owner.bump
-        ? ['prepare', 'gate', ...(journal.fromDev ? ['push'] : ['merge', 'sync']), 'publish', 'verify']
-        : ['publish', 'verify']
-      for (const action of actions) {
+      for (const action of ownerSteps(owner, journal.fromDev)) {
         if (failure) break
         await step(action, owner, index)
       }
@@ -731,6 +761,11 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
     const version = journal.results.preflight?.version, branch = `release/${version}`
     if (action === 'branch') {
       checkCorePairs(cwd, journal.owners)
+      // A resumed branch may already exist after a lost POST response.
+      if (retry && journal.fromDev) {
+        const dev = await git(cwd, 'ls-remote', '--exit-code', 'origin', 'refs/heads/dev')
+        if (dev.split(/\s/)[0] !== journal.results.pin) throw Error('Core dev moved after gate')
+      }
       const findBranch = async () => {
         const rows = await rc('/branches')
         const existing = (Array.isArray(rows) ? rows : rows.branches).find(row => row.branch === branch)
@@ -838,8 +873,28 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
   }
 }
 
-export async function runCli(args, env = process.env) {
+// The launcher exposes only a fixed reason code through job status.
+export async function runOperatorResume(args, project) {
+  try {
+    if (!project || args.length !== 3 || args[0] !== 'run' || args[1] !== '--resume') throw Error('not_resumable')
+    await runCli(args.slice(1), process.env, project)
+  } catch (error) {
+    const message = error.message
+    const reason = ['project_mismatch', 'not_resumable', 'incomplete_checkpoints', 'journal_changed'].includes(message)
+      ? message : error.code === 'EEXIST' ? 'journal_locked'
+      : error.code === 'ENOENT' ? 'journal_unavailable'
+      : /target changed|does not belong/.test(message) ? 'target_changed'
+      : message.includes('Core dev moved') ? 'dev_moved'
+      : /provenance mismatch|fast: true for existing branch/.test(message) ? 'branch_conflict'
+      : 'resume_failed'
+    console.error(reason)
+    process.exitCode = 1
+  }
+}
+
+export async function runCli(args, env = process.env, operatorProject = undefined) {
   const options = parseRunArgs(args), repository = resolve(import.meta.dirname, '..')
+  if (operatorProject !== undefined && !options.resume) throw Error('not_resumable')
   requireDependencies(repository)
   const { journalDirectory: directory, worktreeRoot } = sislexaPaths({ env, resume: options.resume })
   for (const name of ['RELEASE_CENTER_URL', 'RELEASE_CENTER_PROJECT_ID', 'RELEASE_CENTER_TOKEN']) if (!env[name]) throw Error(`${name} required`)
@@ -854,6 +909,6 @@ export async function runCli(args, env = process.env) {
   journal.target = target
   if (journal.deploy && !env.RELEASE_HEALTH_URL) throw Error('RELEASE_HEALTH_URL required for deployment')
   await withReleaseDocker(pushLog =>
-    executeJournal(journal, directory, concreteAdapter({ repository, directory, env, pushLog })))
+    executeJournal(journal, directory, concreteAdapter({ repository, directory, env, pushLog }), operatorProject))
   console.log(`Release train ${journal.id}: completed`)
 }

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 1cf68d4f6
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -69,6 +69,8 @@ The shared barrel exports `operator.ts`. Its tool policy distinguishes
 from the project-level operator assistant configuration. `OPERATOR_TOOL_POLICY`
 classifies both `prod_disk` (production filesystem and Docker image usage) and
 `make_stands` (conversation stands and working copies) as `read`.
+`release_train_resume` requires `confirm`, just like `release_train_start`.
+`release_train_status` remains a `read` tool.
 `stand_sync_dev` is an `act` tool. It updates Make conversation stands from
 origin/dev and can restart changed stands.
 
@@ -562,6 +564,12 @@ when an older Desktop host does not expose them, while the web HTTP bridge alway
 provides both methods.
 
 ## Протокол компаньон-агента
+
+Core extends the pinned Agent contracts in `agentProtocol.ts`.
+`AgentRegister` accepts partial `AgentInstance` metadata and `ServerToAgent`
+includes `AgentDuplicate`.
+`AgentWithUpdate.health` is optional and carries `reconnects10m`,
+`duplicate` and an optional `warning` in REST and WebSocket lists.
 
 `agentProtocol.ts` re-exports `remoteMedia.ts`. Its `RemoteMediaRpc` map pairs
 each method with its input and result. The shared policy defaults to

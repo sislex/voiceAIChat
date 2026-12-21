@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 9fd85d99
+checked: 1cf68d4f6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -65,6 +65,10 @@ process starts with each deployment). The route adds `updatedAt` per
 application and Core health adds a top-level `updatedAt`; the versions dialog
 shows them as «Обновлено». Store failures leave dates unknown.
 See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
+
+## Conversation cost completeness
+
+`Conversation.costUsd` must be interpreted together with `costStatus`. `known` is the complete sum of priced AI turns. `partial` is the subtotal of the turns whose provider, model and token metadata can be priced, so it is only a lower bound and may legitimately be zero. `unknown` always returns `null`. Cached legacy `partial` rows without a subtotal are recomputed once; message changes and model-price changes invalidate the cached aggregate. The implementation and compatibility path are in `apps/server/src/db/repos/chat.ts`.
 
 ## Queue controls and user-input gates
 
@@ -1093,13 +1097,24 @@ indirect measurement, a browser refusal yields the `#/web-reader/<chat id>` link
 answers carry exact numbers and ids, a list of exactly the limit size is reported as "at least N", and
 day periods use the owner's time zone.
 
+After confirmation, `prod_service_switch` passes the validated service and image to
+`prod-ops.sh switch`. The host resolves the running container's Compose chain and checks
+the effective image before replacing a release pin or the Storage environment setting.
+See [Operator mode](features/kb-usage.md) for source selection, backup and rollback.
+
 Core shares one in-memory `OperatorConfirmations` instance across MCP turns; the
 implementation is in `apps/server/src/operator/operatorMcp.ts`. The guard records the latest
 user message ID at issuance. Submitting the code while that message is still the latest returns
 `awaiting_user` without consuming it. For `package_release`, `image_build_push`,
-`release_train_start`, `release_deploy` and `prod_service_switch`, an identical request
+`release_train_start`, `release_train_resume`, `release_deploy` and `prod_service_switch`, an identical request
 without a code recovers the pending challenge for the same user, project, conversation, tool
 and argument hash. A different argument set cannot redeem or recover the original challenge.
+
+For `release_deploy`, the guard hashes the verified version, SHA and build agent
+along with the release ID. The summary shows the version, ID and SHA. With a
+single request, the owner can send the exact suggested reply “Да, подтверждаю
+деплой x.y.z” using the displayed version. With competing requests the operator
+suggests the full summary confirmation below.
 
 Recovery preserves the original ten-minute deadline, starts no job and adds no duplicate
 journal entry. Core checks the latest user reply both on recovery and on submission. A refusal,
@@ -1209,7 +1224,7 @@ and turn completion, cancellation, or failure revokes its token. Conversations
 with more than 200 published messages add a short prompt hint telling the model
 to discover older details through these tools.
 
-По завершении сервер сохраняет AI message и метаданные в SQLite, обновляет conversation и отправляет `done`. Каждый возвращаемый `Conversation` содержит серверный агрегат стоимости сохранённых AI-сообщений: `costUsd` и `costStatus` (`known`, `partial`, `unknown`). Источник расчёта — `conversationCosts` в `apps/server/src/db/database.ts`: он связывает фактический `messages.engine` и `meta.model` с `model_prices`, используя `conversations.llm_model` только как fallback модели. Обычный вход равен `max(inputTokens - cacheReadTokens, 0)`, чтение и создание кэша и output тарифицируются отдельно. AI-ход считается известным только при числовых input/output (и, если присутствуют, cache) usage и найденном тарифе для provider/model; все известны — `known`, известна лишь часть — `partial`, нет ни одного известного или AI-ходов ещё нет — `unknown`. Для `partial`/`unknown` `costUsd` равен `null`, чтобы известная часть или отсутствие usage не выглядели полной нулевой суммой.
+По завершении сервер сохраняет AI message и метаданные в SQLite, обновляет conversation и отправляет `done`. Каждый возвращаемый `Conversation` содержит серверный агрегат стоимости сохранённых AI-сообщений: `costUsd` и `costStatus` (`known`, `partial`, `unknown`). Источник расчёта — `conversationCosts` в `apps/server/src/db/repos/chat.ts`: он связывает фактический `messages.engine` и `meta.model` с `model_prices`, используя `conversations.llm_model` только как fallback модели. Обычный вход равен `max(inputTokens - cacheReadTokens, 0)`, чтение и создание кэша и output тарифицируются отдельно. AI-ход считается известным только при числовых input/output (и, если присутствуют, cache) usage и найденном тарифе для provider/model; все известны — `known`, известна лишь часть — `partial`, нет ни одного известного или AI-ходов ещё нет — `unknown`. For `partial`, `costUsd` is the subtotal of priced turns. Only `unknown` returns `null`. Legacy cached `partial` rows with a null subtotal are recomputed on read. A cached zero remains valid.
 
 **Итог кэшируется в самой беседе** (`conversations.cost_usd`, `cost_status`, `cost_prices_stamp`, `cost_dirty`): полный агрегат сканирует все AI-сообщения беседы и разбирает JSON каждого, и на списке сайдбара это было 95% его времени (17.5 мс на 22 беседы, 353 мс на 158). Протухание ловят **триггеры** на `messages` (INSERT/UPDATE/DELETE → `cost_dirty = 1`), а не вызовы по коду: сообщения пишет десяток мест (ход, правка, откат, импорт legacy), и любое забытое давало бы устаревшую цену в списке — ошибку, которую никто не заметит. Смену прайса ловит `cost_prices_stamp` (`MAX(updated_at)` и число строк `model_prices` — второе нужно, чтобы заметить удаление цены). Триггеры снимаются в начале миграций и создаются в конце: пересборка `conversations` (DROP + RENAME) падает, пока жив триггер с телом, ссылающимся на эту таблицу. После кэша список стоит 0.6 мс на окно недели и 7 мс на все 158 бесед.
 
@@ -1403,6 +1418,13 @@ Web Reader требует API ядра >=1.1.0; старое ядро без `co
 проекта в embedded и отдельном процессе Reader.
 
 ## Машины: модуль `machines/module.ts` и порт `MachinesService` (2026-09-07)
+
+The registry resolves [duplicate registrations](machines.md#подключение-и-жизненный-цикл)
+before acknowledging a socket. Rejected sockets skip the connected audit and
+update offer. The machines proxy forwards close 4009. The optional
+`MachinesService.healthOf` supplies the agent feed and project MCP list.
+The remote mirror gets health with online machine snapshots. The registry
+refreshes subscribed lists when reconnects or duplicate warnings expire.
 
 `CoreTunnel` owns a permanent logging `error` listener, so machine disconnect,
 connection timeout and peer tunnel errors remain confined to the stream even

@@ -953,6 +953,7 @@ describe('remoteBashMcp: машины проекта (query project)', () => {
         return { root: '/', cwd: '' }
       },
       isOnline: (agentId: string) => agentId !== 'a3',
+      healthOf: (id: string) => id === 'a1' ? { reconnects10m: 6, duplicate: true, warning: 'Два агента: pid 12, 34' } : undefined,
       platformOf: () => undefined,
       cancelAll: () => {}
     } as unknown as AgentRegistry
@@ -1000,6 +1001,7 @@ describe('remoteBashMcp: машины проекта (query project)', () => {
       params: { name: 'machines', arguments: {} }
     }, Q)
     const text = (call.json() as { result: { content: Array<{ text: string }> } }).result.content[0].text
+    expect(text).toContain('переподключений за 10 мин: 6; Два агента: pid 12, 34')
     expect(text).toContain('«Мак» (id a1) — в сети; выбранная машина этого хода')
     expect(text).toContain('«Сервер» (id a2) — в сети; папка проекта: /srv/proj')
     expect(text).toContain('«Пустая» (id a3) — не в сети')

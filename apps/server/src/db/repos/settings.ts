@@ -196,6 +196,20 @@ export class SettingsRepo extends BaseRepo {
       JSON.stringify(entry.args), entry.outcome, entry.result, entry.createdAt])
   }
 
+  async trainMachine(projectId: string, trainId: string): Promise<string | null> {
+    const rows = await this.sql.all(`SELECT result FROM operator_journal
+      WHERE project_id = ? AND outcome = 'ok' AND tool IN ('release_train_start', 'release_train_resume')
+      AND result LIKE ?`, [projectId, '%' + trainId + '%']) as Array<{ result: string }>
+    const agents = new Set<string>()
+    for (const row of rows) {
+      try {
+        const job = JSON.parse(row.result)
+        if (job.id === trainId && typeof job.agentId === 'string') agents.add(job.agentId)
+      } catch { /* Ignore truncated journal entries. */ }
+    }
+    return agents.size === 1 ? [...agents][0]! : null
+  }
+
   async listOperatorJournal(projectId: string, limit = 20): Promise<OperatorJournalEntry[]> {
     const rows = await this.sql.all(`SELECT * FROM operator_journal WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`, [projectId, Math.max(1, Math.min(limit, 200))]) as Array<Record<string, unknown>>
     return rows.map(row => ({ id: String(row.id), userId: String(row.user_id), projectId: row.project_id == null ? null : String(row.project_id),

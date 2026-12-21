@@ -765,6 +765,29 @@ test('selected owners only need their own readiness', () => {
   assert.throws(() => createJournal({ ...plan, core: null }, { apps: ['a'] }, '.'), /blocked/)
 })
 
+test('--apps core reports all blockers without leaking plan details or unrelated owner errors', () => {
+  const options = { apps: ['core'], fromDev: true }
+  const failed = { ok: false, detail: 'GH_TOKEN=secret-token' }
+  const plan = {
+    ready: false, core: null, errors: ['secret-error'],
+    prerequisites: { token: failed, docker: { ok: true }, worktrees: failed, dependencies: failed },
+    applications: [{ application: 'x', repository: 'acme/x', error: 'secret-owner-error' }]
+  }
+  assert.throws(() => createJournal(plan, options, '.'), {
+    message: 'Release plan blocked: token, worktrees, dependencies, missing core; run plan --json for prerequisites'
+  })
+  plan.prerequisites = { docker: { ok: true } }
+  assert.throws(() => createJournal(plan, options, '.'), {
+    message: 'Release plan blocked: missing core; run plan --json for prerequisites'
+  })
+  plan.core = { count: 1 }
+  assert.deepEqual(createJournal(plan, options, '.').owners, [])
+  plan.prerequisites.docker = failed
+  assert.throws(() => createJournal(plan, options, '.'), {
+    message: 'Release plan blocked: docker; run plan --json for prerequisites'
+  })
+})
+
 test('run arguments, owner selection, shared aliases and pinned-only publication', () => {
   assert.deepEqual(parseRunArgs(['--apps', 'a,b', '--deploy']), { apps: ['a', 'b'], deploy: true, fromDev: false, noTests: false, resume: undefined })
   for (const args of [['--resume', '../escape'], ['--resume', 'x', '--deploy'], ['--unknown'], ['--apps']]) assert.throws(() => parseRunArgs(args))
@@ -1078,6 +1101,39 @@ test('from-dev owner rebase rechecks the new commit and resumes a failed gate', 
   await executeJournal(disk, f.directory, adapter)
   assert.equal(disk.results['owner-0-publish'], f.git(f.owner, 'rev-parse', 'dev'))
   assert.equal(f.git(f.owner, 'merge-base', '--is-ancestor', concurrent, 'dev'), '')
+})
+
+test('operator resume requires a failed branch snapshot and never repeats owner actions', async t => {
+  const f = fixture(t), project = 'project'
+  const journal = createJournal(f.plan, { apps: [], fromDev: true, deploy: false }, f.repository)
+  journal.target = { project }
+  const adapter = concreteAdapter(f)
+  await assert.rejects(executeJournal(journal, f.directory, async (...args) => {
+    if (args[0] === 'branch') throw Error('timeout')
+    return adapter(...args)
+  }), /stopped at branch/)
+  const file = join(f.directory, journal.id + '.json')
+  const actions = []
+  const resume = (snapshot, id = project) => executeJournal(snapshot, f.directory, async (...args) => {
+    actions.push(args[0])
+    return adapter(...args)
+  }, id)
+  await assert.rejects(resume(journal, 'foreign'), /project_mismatch/)
+  for (const change of [{ deploy: true }, { status: 'completed' }, { pending: 'pin' }, { fromDev: false }]) {
+    const unsafe = { ...journal, ...change }
+    put(file, unsafe)
+    await assert.rejects(resume(unsafe), /not_resumable/)
+  }
+  const incomplete = structuredClone(journal)
+  delete incomplete.results['owner-0-publish']
+  put(file, incomplete)
+  await assert.rejects(resume(incomplete), /incomplete_checkpoints/)
+  put(file, journal)
+  const stale = read(file)
+  await resume(journal)
+  await assert.rejects(resume(stale), /journal_changed/)
+  assert.deepEqual(actions, ['branch'])
+  assert.equal(read(file).status, 'completed')
 })
 
 for (const outcome of ['created', 'absent', 'delayed', 'wrong SHA', 'wrong fast']) {

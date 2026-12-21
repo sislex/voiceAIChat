@@ -41,6 +41,21 @@ Windows drive letters out of the URL scheme and encodes spaces on both Windows
 and POSIX. The runner reads the temporary JSON report before cleanup and prints
 failed repository-relative paths in `GATE-FAILED-TESTS`.
 
+### Task gate for the dev lane
+
+Run `npm run gate:task -- --base <sha>` for task feedback in the dev lane. The
+implementation in `scripts/task-gate.mjs` takes the merge base with the supplied
+SHA, combines tracked diff paths with untracked files, and selects workspace
+typechecks plus explicit changed tests through the quick-gate planner. A docs-only
+or empty diff runs only `kb:check`; root/config changes do not escalate to the full
+gate, and browser, system and owner suites remain promotion-gate work.
+
+The task gate caps one run at 1,000 reported test cases and 300 seconds, uses at
+most four test workers, and exits 2 with `GATE-TASK-SLOW` evidence when either
+budget is exceeded. It always prints the final `GATE-TASK` count/time summary and
+keeps failed assertion details at the end of the log. Selection, budgets and
+reporting are covered by `scripts/task-gate.test.mjs`.
+
 ## Extra test group (2026-12-09)
 
 Owner decision: long suites that start real processes or move large payloads form the **extra**
@@ -158,6 +173,16 @@ Timeouts, nonzero exits and invalid metrics produce `prod_disk_measurement_faile
 Treat a failed measurement as unknown free space and stop before deployment.
 `apps/server/src/operator/operatorMcp.test.ts` exercises both paths on the test
 host. `scripts/affected-check.test.mjs` checks the installed helper after update.
+
+## Operator service switch checks
+
+Run `python3 -B scripts/operator/test_prod_ops.py` from the repository root. The fixtures
+use the real `deploy/compose.storage.yml` overlay and `render_local_image_pins` with a
+fake Docker CLI. They check that the running container's Compose labels take precedence
+over a newer file and that switching Storage leaves `storage-node` unchanged. The suite
+covers a provisioned default, duplicate assignments, conflicting releases, shadowed pins
+and recovery after a failed recreation. Rejected ambiguous inputs must leave the files
+intact without a pull, backup or service restart.
 
 ## Local stand checks
 
@@ -386,6 +411,18 @@ not establish live model-provider access or a production database migration.
 The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
+
+To verify operator recovery from a failed branch step, run
+`node --import tsx --test --test-name-pattern='launcher maps|operator resume|from-dev reconciles a timed-out' scripts/operator/release-train-launcher.test.mjs scripts/release-train-run.test.mjs`.
+The fixtures check job deduplication, safe status, checkpoint validation and
+branch reconciliation after a lost response. The operator MCP tests cover
+owner confirmation and binding the job to its original project and machine.
+
+Run `node --test --test-name-pattern='reports all blockers' scripts/release-train-run.test.mjs`
+to check `--apps core --from-dev` offline. The test verifies that `createJournal`
+reports every failed prerequisite by name and flags missing Core data before
+publication. It checks the exact message to exclude secret details and confirms
+that an unrelated owner error alone does not block Core.
 
 Run the Make pinning regression tests offline with
 `node --import tsx --test --test-name-pattern='Core frontend pin with --apps make|Core release stops before branch creation' scripts/release-train-run.test.mjs`.

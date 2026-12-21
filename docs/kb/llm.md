@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 1cf68d4f6
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1358,6 +1358,11 @@ tools, thinking, prompt caching, SSE и beta-заголовки. Backend — л�
 всё равно не выставляют — фильтр по сети не заменяет авторизацию.
 
 ## Проброс Bash на машину пользователя
+
+For a project with accessible machines, the `machines` tool includes the
+number of accepted reconnects in the last ten minutes and any duplicate
+agent warning when the machines service provides health. See
+[machine lifecycle](machines.md#подключение-и-жизненный-цикл).
 
 Когда ход идёт с выбранной машиной, встроенный Bash у claude выключается, а
 вместо него подключается MCP-сервер `remote` (`apps/server/src/mcp/remoteBashMcp.ts`,

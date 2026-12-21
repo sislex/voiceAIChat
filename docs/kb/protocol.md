@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 1cf68d4f6
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1448,6 +1448,15 @@ csrf», а `POST …/qa/integration/runs` — 403. Регрессия закре
 `packages/ui/src/remote/remote.test.ts` рядом с таким же тестом для проводника.
 
 ## Сервер↔машина (`/agent`)
+
+The optional top-level fields of `agent.register` are `instanceId`, `pid`,
+`startedAt` (Unix milliseconds), `hostname` and `role` (`service`, `manual`
+or `handoff`). With complete metadata on both live connections, different
+instances receive `agent.duplicate`. Its `other` contains those five fields
+and the peer version. The winner receives `action: 'stay'` and the loser
+receives `action: 'exit'` followed by WebSocket close 4009. See
+[machine lifecycle](machines.md#подключение-и-жизненный-цикл) for priority
+and legacy behavior.
 
 Core sends `media.devices`, `media.snapshot`, `media.record`, `media.play` and
 `media.stop` with a request ID. Both outcomes use `t: 'media.result'` and the

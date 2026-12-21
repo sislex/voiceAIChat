@@ -21,6 +21,7 @@ export interface MachineState {
   version: string
   platform?: string
   policy: AgentPolicy
+  health?: import('@voicechat/shared').AgentHealth
   telemetry?: AgentTelemetry
   vpn?: MachineVpnView
   imageHost?: AgentImageHost
@@ -57,11 +58,12 @@ export type MachinesRpcMethod = (typeof MACHINES_RPC_METHODS)[number]
 export interface MachinesRpcErrorBody { error: string; code?: string }
 
 /** Снимок машин из порта (у процесса машин — из реестра). */
-export function machineStates(machines: Pick<MachinesService, 'onlineIds' | 'nameOf' | 'versionOf' | 'platformOf' | 'policyOf' | 'telemetryOf' | 'imageHostOf'>): MachineState[] {
+export function machineStates(machines: Pick<MachinesService, 'onlineIds' | 'nameOf' | 'versionOf' | 'platformOf' | 'policyOf' | 'healthOf' | 'telemetryOf' | 'imageHostOf'>): MachineState[] {
   return [...machines.onlineIds()].map((id) => {
     const state: MachineState = { id, name: machines.nameOf(id) ?? id, version: machines.versionOf(id) ?? '0.1.0', policy: machines.policyOf(id) ?? ({} as AgentPolicy) }
     const platform = machines.platformOf(id); if (platform !== undefined) state.platform = platform
     const telemetry = machines.telemetryOf(id); if (telemetry !== undefined) state.telemetry = telemetry
+    if (machines.healthOf) state.health = machines.healthOf(id)
     state.vpn = vpnMachineView(telemetry)
     const imageHost = machines.imageHostOf(id); if (imageHost !== undefined) state.imageHost = imageHost
     return state

@@ -22,6 +22,72 @@ function makeRegistry(): AgentRegistry {
   return new AgentRegistry({ newId: () => `exec-${++n}` })
 }
 
+describe('agent duplicate arbitration', () => {
+  const service = { instanceId: 'svc', pid: 12, startedAt: 200, hostname: 'm2', role: 'service' } as const
+  const handoff = { ...service, instanceId: 'child', pid: 34, startedAt: 100, role: 'handoff' } as const
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it.each([true, false])('keeps the service in either arrival order (service first: %s)', first => {
+    const reg = makeRegistry()
+    const winner = fakeSocket(), loser = fakeSocket()
+    const close = vi.spyOn(loser, 'close')
+    const registerService = () => reg.register('a', 'A', winner, undefined, '1.0.0', undefined, service)
+    if (first) registerService()
+    reg.register('a', 'A', loser, undefined, '2.0.0', undefined, handoff)
+    if (!first) registerService()
+    expect(winner.sent).toEqual([{ t: 'agent.duplicate', action: 'stay', other: { ...handoff, version: '2.0.0' } }])
+    expect(loser.sent).toEqual([{ t: 'agent.duplicate', action: 'exit', other: { ...service, version: '1.0.0' } }])
+    expect(close).toHaveBeenCalledWith(4009)
+    expect(winner.closed).toBe(false)
+    expect(reg.isCurrentSocket('a', winner)).toBe(true)
+    expect(reg.healthOf('a').duplicate).toBe(true)
+  })
+
+  it('orders peers by version then earlier start, ignores stale peers and same-instance reconnects', () => {
+    const reg = makeRegistry()
+    const join = (id: string, version: string, startedAt: number) => {
+      const socket = fakeSocket()
+      reg.register('a', 'A', socket, undefined, version, undefined, { ...service, instanceId: id, startedAt })
+      return socket
+    }
+    const first = join('a', '1.9.0', 10)
+    const second = join('b', '1.10.0', 30)
+    expect(first.closed).toBe(true)
+    const third = join('c', '1.10.0', 20)
+    expect(second.closed).toBe(true)
+    expect(third.closed).toBe(false)
+    const fourth = join('c', '1.10.0', 20)
+    expect(fourth.sent).toEqual([])
+    vi.advanceTimersByTime(46_000)
+    expect(join('d', '1.0.0', 40).sent).toEqual([])
+    expect(fourth.closed).toBe(true)
+  })
+
+  it('preserves legacy replacement and freezes only the affected machine after six live replacements', () => {
+    const reg = makeRegistry()
+    let current = fakeSocket()
+    reg.register('a', 'A', current)
+    for (let i = 1; i <= 6; i++) {
+      const next = fakeSocket()
+      const result = reg.register('a', 'A', next)
+      expect(current.closed).toBe(true)
+      expect(current.sent).toEqual([])
+      expect(Boolean(result.incident)).toBe(i === 6)
+      current = next
+    }
+    expect(reg.healthOf('a')).toMatchObject({ duplicate: true, reconnects10m: 6 })
+    vi.advanceTimersByTime(29_999)
+    expect(reg.register('a', 'A', fakeSocket()).accepted).toBe(false)
+    expect(reg.isCurrentSocket('a', current)).toBe(true)
+    expect(reg.register('b', 'B', fakeSocket()).accepted).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(reg.register('a', 'A', fakeSocket()).accepted).toBe(true)
+    vi.advanceTimersByTime(600_000)
+    expect(reg.healthOf('a')).toEqual({ duplicate: false, reconnects10m: 0 })
+  })
+})
+
 describe('AgentRegistry', () => {
   it.each(['abort', 'cancelAll', 'disconnect', 'timeout', 'grace'])('cleans up exec during reconnect grace: %s', async mode => {
     vi.useFakeTimers()

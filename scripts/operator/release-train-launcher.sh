@@ -9,6 +9,7 @@
 #   sislexa-release-train-launcher start core,make     # train from origin/dev, never deploys
 #   sislexa-release-train-launcher core-ui <base64 summary>  # release Core UI (next patch) and pin it in Core dev
 #   sislexa-release-train-launcher image storage <sha>  # build linux/amd64 image of a commit and push it to GHCR
+#   sislexa-release-train-launcher resume <failed job id> <project id>
 #   sislexa-release-train-launcher status <id>          # JSON: running, exit code, last log lines
 # Only one job runs at a time.
 set -u
@@ -38,11 +39,22 @@ status_tail() {
 # Runs one detached job; its last line "JOB-OK" marks success. Prints the job id as JSON.
 launch() {
   local kind=$1; shift
+  mkdir "$LOGS/.launch" 2>/dev/null || { json error launcher_busy; exit 3; }
+  trap 'rmdir "$LOGS/.launch"' EXIT
   for running in $LOGS/*.pid(N); do
     if kill -0 "$(cat $running)" 2>/dev/null; then json error job_running id "${running:t:r}"; exit 3; fi
   done
   [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] || { json error github_token_missing; exit 4; }
+  if [[ $kind == resume && -f "$LOGS/$SOURCE.next" ]]; then
+    json error already_resumed id "$(<"$LOGS/$SOURCE.next")"
+    exit 3
+  fi
   ID=$(date +%Y%m%d-%H%M%S)-$RANDOM
+  while [[ -e "$LOGS/$ID.log" ]]; do ID=$(date +%Y%m%d-%H%M%S)-$RANDOM; done
+  if [[ $kind == resume ]]; then
+    print -r -- "$JOURNAL" > "$LOGS/$ID.resume" || exit 4
+    print -r -- "$ID" > "$LOGS/$SOURCE.next" || exit 4
+  fi
   ( "$@" && echo JOB-OK ) > "$LOGS/$ID.log" 2>&1 &!
   PID=$!
   echo $PID > "$LOGS/$ID.pid"
@@ -57,6 +69,22 @@ train() {
   cd "${CORE_CHECKOUT:-$HOME/.sislexa/worktrees/core-pub}" || return 5
   git fetch -q origin && git checkout -q --detach origin/dev || return 6
   node scripts/release-train.mjs run --apps "$1" --from-dev --no-tests | tee /dev/stderr | grep -q 'Release train .*: completed'
+}
+
+# Resolve the CLI UUID only from the failed job on this machine. A retry of
+# a failed resume uses the sidecar, never a caller-provided journal path.
+resume_train() {
+  local journal=$1 project=$2
+  set -a; . "$CONFIG" || return 5; set +a
+  [[ ${RELEASE_CENTER_PROJECT_ID:-} == "$project" ]] || { echo project_mismatch; return 5; }
+  export RELEASE_CENTER_TOKEN="$(cat $HOME/.sislexa/config/core/api.token)"
+  cd "${CORE_CHECKOUT:-$HOME/.sislexa/worktrees/core-pub}" || return 5
+  git fetch -q origin && git checkout -q --detach origin/dev || return 6
+  # Require the guarded entry point. Older checkouts must fail closed.
+  node --input-type=module -e '
+    import { runOperatorResume } from "./scripts/release-train-run.mjs"
+    await runOperatorResume(process.argv.slice(2), process.argv[1])
+  ' -- "$project" run --resume "$journal"
 }
 
 # Core UI: the machine's release script promotes dev, bumps the patch, publishes, pins it in Core dev;
@@ -94,6 +122,24 @@ case "${1:-}" in
     [ -f "$CONFIG" ] || { json error config_missing; exit 4; }
     [ -s "$HOME/.sislexa/config/core/api.token" ] || { json error release_center_token_missing; exit 4; }
     launch train train "$APPS" ;;
+  resume)
+    SOURCE=${2:-}
+    [[ $SOURCE =~ '^[0-9]{8}-[0-9]{6}-[0-9]{1,5}$' && ${3:-} =~ '^[a-zA-Z0-9_-]{1,128}$' ]] || { json error invalid_id; exit 2; }
+    [[ -f "$LOGS/$SOURCE.log" && -f "$LOGS/$SOURCE.exit" && $(<"$LOGS/$SOURCE.exit") == 1 ]] || { json error not_failed; exit 3; }
+    if [[ -f "$LOGS/$SOURCE.resume" ]]; then
+      JOURNAL=$(<"$LOGS/$SOURCE.resume")
+    else
+      JOURNAL=$(python3 -c '
+import re,sys
+with open(sys.argv[1], errors="replace") as log:
+    ids = {m[1] for line in log if (m := re.fullmatch(r"Release train ([a-f0-9-]+) stopped at branch; run --resume \1", line.strip()))}
+if len(ids) == 1: print(ids.pop())
+' "$LOGS/$SOURCE.log" 2>/dev/null)
+    fi
+    [[ $JOURNAL =~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ]] || { json error journal_not_found; exit 3; }
+    [ -f "$CONFIG" ] || { json error config_missing; exit 4; }
+    [ -s "$HOME/.sislexa/config/core/api.token" ] || { json error release_center_token_missing; exit 4; }
+    launch resume resume_train "$JOURNAL" "$3" ;;
   core-ui)
     [[ ${#2} -ge 4 && ${#2} -le 2000 && ${2:-} =~ '^[A-Za-z0-9+/=]+$' ]] || { json error invalid_summary; exit 2; }
     SUMMARY=$(printf %s "$2" | base64 -d 2>/dev/null) && [ -n "$SUMMARY" ] || { json error invalid_summary; exit 2; }
@@ -108,6 +154,18 @@ case "${1:-}" in
     [ -f "$LOGS/$ID.log" ] || { json error not_found; exit 2; }
     RUNNING=false; [ -f "$LOGS/$ID.pid" ] && kill -0 "$(cat $LOGS/$ID.pid)" 2>/dev/null && RUNNING=true
     EXIT=$(cat "$LOGS/$ID.exit" 2>/dev/null || echo)
-    json id "$ID" running "$RUNNING" exit "$EXIT" tail "$(status_tail | redact)" ;;
+    if [[ -f "$LOGS/$ID.resume" ]]; then
+      REASON=""
+      if [[ $EXIT == 1 ]]; then
+        REASON=$(tail -1 "$LOGS/$ID.log")
+        case $REASON in
+          project_mismatch|not_resumable|incomplete_checkpoints|journal_changed|journal_locked|journal_unavailable|dev_moved|branch_conflict|target_changed) ;;
+          *) REASON=resume_failed ;;
+        esac
+      fi
+      json id "$ID" kind resume running "$RUNNING" exit "$EXIT" reason "$REASON"
+    else
+      json id "$ID" running "$RUNNING" exit "$EXIT" tail "$(status_tail | redact)"
+    fi ;;
   *) json error usage; exit 2 ;;
 esac

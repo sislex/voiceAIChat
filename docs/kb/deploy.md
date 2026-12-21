@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 04f1a140
+checked: 85d5e813
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -805,6 +805,16 @@ stops the train immediately. If preflight fails, no branch is created.
 intact. The same preflight check runs again before a new branch POST.
 The POST itself is outside this retry policy.
 
+The operator launcher derives the journal UUID from the failed job's
+`stopped at branch; run --resume` line and records it alongside each retry.
+It serializes job creation and permits one child per failed job. The guarded
+CLI entry runs `run --resume <uuid>` only for a matching checkout and Release
+Center target. Under the journal lock it requires an unchanged failed from-dev
+snapshot pending branch, no deployment, completed owner and Core checkpoints,
+and matching pin and push SHAs. A retry checks live origin/dev even when the
+branch already exists. An existing fast branch with matching SHA completes
+the step without another POST.
+
 `node scripts/release-train.mjs run [--apps a,b|core] [--deploy] [--from-dev [--no-tests]]` executes the plan.
 
 A `--from-dev` build also bundles the Identity UI (login page, profile, admin user card) from the
@@ -892,6 +902,10 @@ then `POST /api/projects/<id>/releases/deploy {branch}`.
 Without `--from-dev`, the full-gate/main path described below is unchanged.
 After a fast release, main catches up through a normal dev → main PR only
 on the owner's instruction; the train does not perform that promotion.
+For `--apps core`, `createJournal` stops before publication and lists every failed
+prerequisite by name plus `missing core` if Core data is absent. The error omits
+check details and application errors.
+
 With `--apps`, only the environment prerequisites, Core refs and the selected owners must be ready; blockers of owners that are not released (for example a stale pin) are reported by `plan` but do not stop the train. Without `--apps` the whole plan must be ready. Application names are tools-lock keys. Selecting one alias selects its entire
 owner repository (including both voice services). An unchanged owner with a
 missing release publishes the exact existing pin without a version bump.
@@ -4912,3 +4926,6 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 
 <!-- release-train:2c5c8c67-c299-40ee-9616-b66b39b6116d -->
 - sislex/make: 1.8.48
+
+<!-- release-train:fa080de9-fe06-4029-8863-df3ce04116fe -->
+- sislex/sislexa-kanban: 0.2.113

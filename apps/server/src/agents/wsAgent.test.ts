@@ -44,6 +44,32 @@ describe('attachAgentWs heartbeat and replacement', () => {
     return s
   }
 
+  it('audits the sixth replacement once and keeps the selected socket during cooldown', async () => {
+    const registry = new AgentRegistry()
+    const logSecurityEvent = vi.fn(async () => {})
+    const logMachineEvent = vi.fn(async () => {})
+    const store = {
+      identity: { logSecurityEvent },
+      machines: { ...db.machines, logMachineEvent,
+        findAgentByTokenHash: async () => ({ id: 'm2', name: 'Mac', userId: 'bob', tokenExpiresAt: null }) }
+    } as unknown as VoiceChatDb
+    const peers = Array.from({ length: 8 }, fakeSocket)
+    try {
+      for (const [i, peer] of peers.entries()) {
+        attachAgentWs(peer.socket, store, registry)
+        await peer.message({ t: 'agent.register', token: 'secret', version: '1.0.' + i,
+          role: 'service', hostname: 'Mac', instanceId: String(i), pid: 100 + i, startedAt: i })
+      }
+      expect(logMachineEvent).toHaveBeenCalledTimes(1)
+      expect(logMachineEvent).toHaveBeenCalledWith(expect.objectContaining({ state: 'agent_duplicate', machineId: 'm2' }))
+      expect(logSecurityEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'agent_duplicate', details: expect.stringContaining('105, 106') }))
+      expect(registry.isCurrentSocket('m2', peers[6]!.socket)).toBe(true)
+      expect(peers[7]!.socket.close).toHaveBeenCalledWith(4009)
+      expect(peers[7]!.sent).toMatchObject([{ t: 'agent.duplicate', action: 'exit' }])
+      expect(JSON.stringify(peers[7]!.sent)).not.toContain('secret')
+    } finally { for (const peer of peers) await peer.emit('close') }
+  })
+
   it('evicts a silent socket after 60 seconds and rejects work after reconnect grace', async () => {
     vi.useFakeTimers()
     try {

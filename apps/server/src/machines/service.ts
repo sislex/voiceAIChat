@@ -30,6 +30,7 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   versionOf(agentId: string): string | undefined
   /** Available when the backing registry exposes self-update outcomes. */
   requestUpdate?(agentId: string, version: string, sha256: string): AgentUpdateStatus
+  healthOf?(agentId: string): import('@voicechat/shared').AgentHealth
   updateStatusOf?(agentId: string): AgentUpdateStatus | undefined
   platformOf(agentId: string): string | undefined
   policyOf(agentId: string): AgentPolicy | undefined

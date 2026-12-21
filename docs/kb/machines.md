@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: 049188ec
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -133,6 +133,13 @@ work without a machine and require no agent permissions. Chat saves generated PN
 resolving a machine or relocating images to machine storage. Saved machine bindings,
 agent connections and PTY/file API authorization are independent of this choice.
 
+## Release train build machine
+
+For `release_train_resume`, Core resolves the original build agent from the
+project's operator journal and checks machine access and availability.
+A conflicting `agentId` returns `machine_mismatch`. The deployment target
+does not select the build machine. See [operator tools](features/kb-usage.md).
+
 ## Operator handoff (SK-115)
 
 Core exposes the administrator-and-machine-owner route described in
@@ -214,6 +221,38 @@ folders are never an installer discovery dependency.
 терминал и телеметрию.
 
 ## Подключение и жизненный цикл
+
+Core accepts optional top-level `agent.register` instance metadata defined in
+`packages/shared/src/agentProtocol.ts`: `instanceId` (random per process), `pid`,
+`hostname`, `startedAt` (Unix milliseconds) and `role` (`service`, `manual`
+or `handoff`). Registration, inbound messages and matching pongs refresh the
+connection activity timestamp. If the incumbent was active during the last 45
+seconds and both registrations contain complete metadata for different instances,
+`AgentRegistry` sends both peers `agent.duplicate` with the other instance and
+its version. A service process beats handoff/manual; peers of equal role are
+ordered by newer semantic version, then earlier `startedAt`, then the incumbent.
+The winner receives `stay`; the loser receives `exit` and WebSocket close 4009.
+The machines proxy preserves 4009 so the losing agent can treat it as a terminal
+duplicate decision. A same-instance reconnect, a stale incumbent or incomplete
+legacy metadata keeps the compatible replacement behavior.
+
+`AgentRegistry` also records live replacements per machine. The sixth within 60
+seconds selects the accepted connection as the cooldown winner, marks the machine
+as duplicated and rejects other connections for 30 seconds. An identified loser
+still receives `agent.duplicate { action: 'exit' }` and close 4009; a rejected
+legacy connection, which cannot participate in arbitration, is closed with the
+retryable 1013 code. The threshold occurrence emits one `agent_duplicate` record
+to both `security_events` and `machine_events` (the writes are independent), and
+the warning includes both PIDs when known.
+
+Connection health is held in memory for ten minutes. `healthOf` reports accepted
+reconnections in that window plus `duplicate` and an optional warning; expiry
+notifies list subscribers. REST and pushed machine lists carry this value as
+`health`, the remote machines mirror preserves it, and the project MCP `machines`
+tool prints the reconnect count and duplicate warning. These are the operator-facing
+checks for a ping-pong connection even when ordinary Core logs do not show every
+registration. The implementation is in `apps/server/src/agents/registry.ts` and
+the audit boundary is in `apps/server/src/agents/wsAgent.ts`.
 
 Core-terminated TCP streams (`agents/coreTunnel.ts`) install a permanent
 `error` listener in their constructor and log failures with the

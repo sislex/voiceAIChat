@@ -95,6 +95,7 @@ it('preserves all existing fields, owner isolation and offline outcomes on both 
   const expected = JSON.parse(JSON.stringify(rows.map(a => ({
     ...a,
     online: a.id === id,
+    health: { reconnects10m: 0, duplicate: false },
     version: a.id === id ? '0.25.0' : undefined,
     telemetry: a.id === id ? telemetry : undefined,
     imageHost: a.id === id ? imageHost : undefined,

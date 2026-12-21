@@ -2372,6 +2372,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
             version: agentRegistry.versionOf(a.id),
             telemetry: agentRegistry.telemetryOf(a.id),
             imageHost: agentRegistry.imageHostOf(a.id),
+            health: agentRegistry.healthOf?.(a.id),
             updateStatus: agentRegistry.updateStatusOf?.(a.id)
           }))
         },
