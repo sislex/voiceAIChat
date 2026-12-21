@@ -131,7 +131,7 @@ it('a text-only model API stand keeps the Make text protocol even when the provi
   } finally { await db.close() }
 })
 
-it('a text-only Claude turn never resumes a runner session and rebuilds the prompt from history', async () => {
+it.each([true, undefined] as const)('a text-only Claude turn rebuilds history without resuming (thin=%s)', async thin => {
   const db = await freshDb()
   try {
     const conv = await db.chat.createConversation(U, 'Chat')
@@ -141,10 +141,11 @@ it('a text-only Claude turn never resumes a runner session and rebuilds the prom
     const rec = recorder()
     const turns = createTurnManager({ db, claude: rec.client, chatModelApi: true })
     const question = await db.chat.addMessage(U, conv.id, 'u1', 'Which number?', '10:01')
-    await turns.start({ userId: U, conversationId: conv.id, messageId: question.id, segments: [{ speakerId: 1, text: question.text }] })
+    await turns.start({ userId: U, conversationId: conv.id, messageId: question.id, thin, segments: [{ speakerId: 1, text: question.text }] })
     await turns.idle()
     expect(rec.last()).toMatchObject({ textOnly: true })
     expect(rec.last()?.sessionId ?? null).toBeNull()
+    expect(rec.last()?.systemPromptMode).toBe(thin ? 'replace' : undefined)
     expect(rec.last()?.prompt).toContain('Remember 61')
     expect(rec.last()?.prompt).toContain('Which number?')
     expect(rec.last()?.prompt).not.toContain('```questions')

@@ -50,6 +50,8 @@ export interface LlmRequest {
   prompt: string
   /** Optional system instructions; at most 100,000 UTF-16 code units. */
   systemPrompt?: string
+  /** Request replacement of Claude's built-in instructions on compatible text-only runs. */
+  systemPromptMode?: 'replace'
   /** session-id Claude для продолжения разговора (null — новый/сброшенный). */
   sessionId: string | null
   /** Модель для CLI (алиас, напр. 'sonnet' | 'opus'). */
@@ -278,7 +280,7 @@ export interface LlmRunnerBinStatus {
 /** Ответ `GET /v1/health` исполнителя. */
 export interface LlmRunnerHealth {
   /** toolTransit relays application MCP calls; inputImages names providers accepting attachments as visual inputs even with textOnly. */
-  capabilities?: { systemPrompt?: boolean; toolTransit?: boolean; inputImages?: LlmRunKind[] }
+  capabilities?: { systemPrompt?: boolean; systemPromptReplace?: boolean; toolTransit?: boolean; inputImages?: LlmRunKind[] }
   ok: boolean
   bins: Record<LlmRunKind, LlmRunnerBinStatus>
   /** Статус входа обоих CLI в общем профиле исполнителя. */

@@ -34,6 +34,11 @@ describe('rolling conversation summary', () => {
         fallback: { client: secondary.client, model: 'secondary' }
       })
       expect((await service.refresh('alice', conversation.id))?.summary?.text).toBe('Recovered')
+      for (const runner of [primary, secondary]) {
+        expect(runner.requests[0]).toMatchObject({ textOnly: true, systemPromptMode: 'replace',
+          systemPrompt: expect.stringContaining('Update the rolling conversation summary') })
+        expect(runner.requests[0]?.systemPrompt).not.toContain('message 1')
+      }
       expect(secondary.requests[0]?.prompt).toBe(primary.requests[0]?.prompt)
       const event = JSON.parse(log.mock.calls[0]![0])
       expect(event).toEqual({

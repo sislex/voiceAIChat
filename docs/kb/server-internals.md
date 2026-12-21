@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a65f30423
+checked: fc358fa06
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -161,6 +161,19 @@ Text-only turn assembly keeps history in `prompt` and Core instructions in
 count. Make file snapshots remain user data, while Core applies the text output
 protocol through its own Make calls. See [transport](llm.md#text-only-claude-turns-never-resume)
 and [Make text execution](features/make-browser.md#model-api-stand-restriction).
+
+The optional `claude.send` flag `thin: true` survives queueing. It requests
+`systemPromptMode: "replace"` for Claude only when the outgoing turn is already
+`textOnly` and has nonblank instructions. It never disables tools. Rolling
+summaries request the same mode with summary instructions in `systemPrompt`
+and previous summaries and messages in `prompt`.
+
+`POST /api/model-runner/v1/run` requires explicit `textOnly: true` and a nonblank
+`systemPrompt` for replacement. Unknown modes and combinations with tool transit
+or a web conversation return 400 before dispatch. Model API health relays
+`capabilities.systemPromptReplace` from Claude. Each RemoteLlmClient checks the
+destination's health before dispatch and omits the mode for Codex or a missing
+capability, preserving ordinary system prompt negotiation.
 
 Model API Stop clears the saved runner session so the next message can start with
 rebuilt history while the upstream run finishes. It records `stopped` and

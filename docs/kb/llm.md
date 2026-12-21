@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 460036c81
+updated: 2026-12-21
+checked: fc358fa06
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -298,8 +298,8 @@ Both health endpoints advertise `capabilities.systemPrompt: true`. Before dispat
 `RemoteLlmClient` checks this capability (also when the endpoint is another Core's model API).
 Missing capability or failed discovery preserves legacy behavior by appending the instructions
 to the user prompt and omitting the field. Discovery cancellation never dispatches a run;
-there is no model-run retry. Claude uses `--append-system-prompt`, including its early
-text-only branch. Codex prefixes the instructions to stdin and retains text-only restrictions
+there is no model-run retry. Claude defaults to `--append-system-prompt`. Compatible runners
+can replace the CLI instructions for [thin text-only turns](server-internals.md#consuming-models-from-another-core). Codex prefixes the instructions to stdin and retains text-only restrictions
 and session resume. These changes require separate Core and runner rollout; an old hop still
 uses the legacy combined prompt.
 

@@ -304,6 +304,7 @@ async function loadAttachment(
 }
 
 export interface StartTurnRequest {
+  thin?: true
   delegation?: import('@voicechat/shared').ChatDelegationReference
   billingSession?: LlmBillingSession
   /** Владелец разговора (логин пользователя) — для изоляции данных. */
@@ -535,7 +536,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // for explicit recovery, without replacing its original grant reference.
         if (req.messageId) {
           await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-            segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+            segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
             execTarget: req.execTarget, assistantContext: req.assistantContext,
             delegation: req.delegation, billingSession: req.billingSession
           }, false)
@@ -611,7 +612,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (req.queueOnly && req.messageId && !req.fromQueue && !turns.has(conversationId)
         && !starting.has(conversationId) && !saving.has(conversationId) && !queueStarting.has(conversationId)) {
       await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-        segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+        segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget, assistantContext: req.assistantContext,
         delegation: req.delegation, billingSession: req.billingSession
       }, true, true)
@@ -636,7 +637,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
           segments: req.segments,
           attachments: req.attachments,
-          verbose: req.verbose,
+          verbose: req.verbose, thin: req.thin,
           execTarget: req.execTarget,
           assistantContext: req.assistantContext,
           delegation: req.delegation,
@@ -665,7 +666,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await deps.db.chat.enqueueTurn(userId, conversationId, messageId, {
         segments: req.segments,
         attachments: req.attachments,
-        verbose: req.verbose,
+        verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget,
         assistantContext: req.assistantContext,
         delegation: req.delegation,
@@ -1609,6 +1610,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // plan хода без машины инструментов доски не касается — см. kanbanExplicitPlan.
         ...(kanbanMcpUrl ? { kanbanMcpUrl: kanbanExplicitPlan ? `${kanbanMcpUrl}&ro=1` : kanbanMcpUrl } : {})
       }
+    if (req.thin === true && provider === 'claude' && outbound.textOnly && !outbound.webConversationId && outbound.systemPrompt?.trim()) {
+      outbound.systemPromptMode = 'replace'
+    }
     sourceVersions.environment = sourceRevision({
       target, cwd, mode: conv?.assistantMode, policy: outbound.remote?.policySummary,
       skills: [...effectiveSkills].sort(), disabled: [...disallowedTools].sort(),
@@ -1888,7 +1892,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
                 segments: req.segments,
                 attachments: req.attachments,
-                verbose: req.verbose,
+                verbose: req.verbose, thin: req.thin,
                 execTarget: req.execTarget,
                 assistantContext: req.assistantContext,
                 delegation: req.delegation,
@@ -1951,7 +1955,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   async function restoreQueuedTurn(req: StartTurnRequest): Promise<void> {
     if (!req.messageId) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+      segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       delegation: req.delegation, billingSession: req.billingSession
     })
@@ -1963,7 +1967,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!req.fromQueue || !req.messageId ||
         !await deps.db.chat.hasMessage(req.userId, req.conversationId, req.messageId)) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      segments: req.segments, attachments: req.attachments, verbose: req.verbose,
+      segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       delegation: req.delegation, billingSession: req.billingSession
     }, false)
@@ -2191,7 +2195,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       {
         segments: turn.source.segments,
         attachments: turn.source.attachments,
-        verbose: turn.source.verbose,
+        verbose: turn.source.verbose, thin: turn.source.thin,
         execTarget: turn.source.execTarget,
         assistantContext: turn.source.assistantContext,
         delegation: turn.source.delegation,
