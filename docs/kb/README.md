@@ -42,7 +42,7 @@
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ✓ |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-20 | ✓ |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-21 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 1937. Последние:
+Всего записей: 1939. Последние:
 
 - [2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md](log/2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md) — operator-repo-changes-core-ui
 - [2026-12-21-192-168-1-5-turn-start-timeout.md](log/2026-12-21-192-168-1-5-turn-start-timeout.md) — turn-start-timeout
+- [2026-12-21-192-168-1-5-thin-text-turns.md](log/2026-12-21-192-168-1-5-thin-text-turns.md) — thin-text-turns
+- [2026-12-21-192-168-1-5-thin-model-runner-negotiation.md](log/2026-12-21-192-168-1-5-thin-model-runner-negotiation.md) — thin-model-runner-negotiation
 - [2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md](log/2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md) — sislex-985-turn-start-web-tools
 - [2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md](log/2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md) — release-train-9c07a040-220d-4699-b3e0-e6936af49343
 - [2026-12-21-192-168-1-5-operator-stand-sync-dev.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev.md) — operator-stand-sync-dev
 - [2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev-kb.md) — operator-stand-sync-dev-kb
 - [2026-12-20-model-api-concurrency-env.md](log/2026-12-20-model-api-concurrency-env.md) — 2026-12-20-model-api-concurrency-env
 - [2026-12-20-alexeys-macbook-air-2-web-tools-plan-mode.md](log/2026-12-20-alexeys-macbook-air-2-web-tools-plan-mode.md) — web-tools-plan-mode
-- [2026-12-20-alexeys-macbook-air-2-web-open-relay.md](log/2026-12-20-alexeys-macbook-air-2-web-open-relay.md) — web-open-relay
-- [2026-12-20-alexeys-macbook-air-2-studio-project-turn-tool-only.md](log/2026-12-20-alexeys-macbook-air-2-studio-project-turn-tool-only.md) — studio-project-turn-tool-only
 
 ## Исторические планы
 

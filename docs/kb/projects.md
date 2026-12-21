@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: d153b6f7f
+checked: f98b6b35f
 title: Проекты и канбан-доска
 
 

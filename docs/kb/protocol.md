@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a7c0b2ab9
+checked: f98b6b35f
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
