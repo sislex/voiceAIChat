@@ -2428,8 +2428,11 @@ export class ChatRepo extends BaseRepo {
       const stamp = await this.repos.llm.modelPricesStamp()
       const stale: string[] = []
       for (const row of rows) {
-        if (row.cost_dirty === 0 && row.cost_prices_stamp === stamp && row.cost_status) {
-          costs.set(row.id, { costUsd: row.cost_status === 'known' ? row.cost_usd ?? 0 : null, costStatus: row.cost_status as Conversation['costStatus'] })
+        // Legacy partial rows have no subtotal. Recompute them once, preserving cached zeroes.
+        const status = row.cost_status
+        const valid = status === 'unknown' || ((status === 'known' || status === 'partial') && row.cost_usd != null)
+        if (row.cost_dirty === 0 && row.cost_prices_stamp === stamp && valid) {
+          costs.set(row.id, { costUsd: status === 'unknown' ? null : row.cost_usd ?? null, costStatus: status })
         } else stale.push(row.id)
       }
       if (stale.length === 0) return costs
@@ -2474,7 +2477,7 @@ export class ChatRepo extends BaseRepo {
         const costStatus = aiCount === 0 || knownCount === 0
           ? 'unknown'
           : knownCount === aiCount ? 'known' : 'partial'
-        const costUsd = costStatus === 'known' ? (result?.cost_usd ?? 0) : null
+        const costUsd = knownCount > 0 ? result?.cost_usd ?? null : null
         costs.set(id, { costUsd, costStatus })
         // Беседы без единого AI-хода тоже кэшируем: иначе пустые чаты гоняли бы
         // агрегат на каждом показе списка.

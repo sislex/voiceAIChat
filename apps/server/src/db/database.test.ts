@@ -284,7 +284,7 @@ describe('VoiceChatDb — разговоры', () => {
     expect((await db.llm.listModelPrices()).find((row) => row.model === input.model)).toMatchObject(input)
   })
 
-  it('агрегирует стоимость AI-ходов по фактическим provider/model и не выдаёт неполную сумму', async () => {
+  it('агрегирует стоимость AI-ходов по фактическим provider/model и отмечает неполную сумму', async () => {
     const conversation = await db.chat.createConversation(U, 'Стоимость')
     expect(conversation).toMatchObject({ costUsd: null, costStatus: 'unknown' })
     await db.llm.upsertModelPrice({
@@ -302,7 +302,10 @@ describe('VoiceChatDb — разговоры', () => {
 
     // Старый ответ без usage делает итог неполным; известную часть не показываем как полную.
     await db.chat.addMessage(U, conversation.id, 'ai', 'Старый ответ', '10:01', 'claude')
-    expect((await db.chat.listConversations(U))[0]).toMatchObject({ costUsd: null, costStatus: 'partial' })
+    const subtotal = { costUsd: 0.0172, costStatus: 'partial' }
+    expect((await db.chat.listConversations(U))[0]).toMatchObject(subtotal)
+    expect(await db.chat.getConversation(U, conversation.id)).toMatchObject(subtotal)
+    expect((await db.chat.listConversations(U))[0]).toMatchObject(subtotal)
   })
 
   it('кэш стоимости переживает повторный показ списка и протухает от правки сообщений', async () => {
@@ -404,6 +407,7 @@ describe('VoiceChatDb — разговоры', () => {
       await db.ready
       const valid = await db.chat.createConversation(U, 'Валидный')
       const broken = await db.chat.createConversation(U, 'Повреждённый')
+      const legacy = await db.chat.createConversation(U, 'Legacy subtotal')
       await db.llm.upsertModelPrice({
         provider: 'claude', model: 'priced', inputPerMillion: 1,
         cachedInputPerMillion: 2, cacheWritePerMillion: 3, outputPerMillion: 4,
@@ -412,18 +416,25 @@ describe('VoiceChatDb — разговоры', () => {
       await db.chat.addMessage(U, valid.id, 'ai', 'Сохранённый', '10:00', 'claude', {
         model: 'priced', inputTokens: 1_000, outputTokens: 500
       })
+      await db.chat.addMessage(U, legacy.id, 'ai', 'Priced', '10:00', 'claude', {
+        model: 'priced', inputTokens: 1_000, outputTokens: 500
+      })
+      await db.chat.addMessage(U, legacy.id, 'ai', 'No usage', '10:01', 'claude')
+      expect(await db.chat.getConversation(U, legacy.id)).toMatchObject({ costStatus: 'partial', costUsd: 0.003 })
       await db.chat.addMessage(U, broken.id, 'ai', 'Сломанный', '10:01', 'claude', {
         model: 'priced', inputTokens: 1, outputTokens: 1
       })
       expect(await db.chat.getConversation(U, valid.id)).toMatchObject({ costUsd: 0.003, costStatus: 'known' })
       await db.close()
       const raw = new Database(file)
+      raw.prepare('UPDATE conversations SET cost_usd = NULL, cost_dirty = 0 WHERE id = ?').run(legacy.id)
       raw.prepare(`UPDATE messages SET meta = '{' WHERE conversation_id = ?`).run(broken.id)
       await raw.close()
       db = new VoiceChatDb(file)
 
       await db.ready
       const restored = new Map((await db.chat.listConversations(U)).map((conversation) => [conversation.id, conversation]))
+      expect(restored.get(legacy.id)).toMatchObject({ costUsd: 0.003, costStatus: 'partial' })
       expect(restored.get(valid.id)).toMatchObject({ costUsd: 0.003, costStatus: 'known' })
       expect(restored.get(broken.id)).toMatchObject({ costUsd: null, costStatus: 'unknown' })
       expect((await db.chat.searchConversations(U, 'Валидный'))[0]).toMatchObject({ costUsd: 0.003, costStatus: 'known' })
