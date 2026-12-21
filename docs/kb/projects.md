@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: a452e534d
 title: Проекты и канбан-доска
 
 
@@ -27,6 +27,11 @@ areas:
 # Проекты и канбан-доска
 
 ## Make GitHub repository bindings
+
+For a user stand, `merge_dev` accepts an optional `projectRef`. Core verifies
+ownership and matches the saved owner and repository name to the stand origin.
+Without a binding reference the PR uses the user's own GitHub credentials.
+The machine's origin alone cannot select an App installation credential.
 
 `projectRef` for Make is the owned Make conversation ID. `db.github` stores its
 repository metadata and encrypted token override in `github_make_projects`, with

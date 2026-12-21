@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: a452e534d
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1868,7 +1868,12 @@ settings retain their intended environment overrides. Regression coverage in
 rotated dotenv credentials with Docker Compose config when Compose is available.
 
 
-GitHub access for Make is configured in Core's `GithubService`:
+Core configures GitHub access for Make in `GithubService`.
+
+Stand Git fetch and push use the machine's Git credentials. For an App-backed
+`merge_dev`, grant the installation read access to checks, commit statuses and
+metadata plus write access to contents and pull requests on the bound repository.
+See [GitHub access](data-auth.md#github-access).
 `VC_GITHUB_TOKEN_KEY` enables encrypted personal/project tokens;
 `VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID` and
 `VC_GITHUB_APP_KEY_FILE` enable Sislexa App access. The key file must be readable

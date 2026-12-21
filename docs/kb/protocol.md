@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: a452e534d
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -107,6 +107,13 @@ service in `service.test.ts`.
 
 
 ## GitHub access
+
+The Make `userStand` RPC accepts `{ op: 'git', machineId, folder, operation }`.
+The nested operation can be `sync_dev`, `push` or `merge_dev`. For publication
+outside `stand/*`, pass the current branch as `name`. Only `merge_dev` accepts
+`projectRef`. The `git` result reports conflicts in `files`, refusal codes in
+`output`, and the local `gate`, `prNumber` and `mergeSha` as available.
+See [User stands](server-internals.md#user-stands-make-stands-library).
 
 `packages/shared/src/github.ts` defines GitHub metadata, write-only token input,
 repository/defaults/Pages results, errors and the additive `GithubMakeCore`

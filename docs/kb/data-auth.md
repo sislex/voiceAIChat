@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: a452e534d
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -70,7 +70,7 @@ See [queue control wiring](server-internals.md#queue-controls-and-user-input-gat
 
 Core owns `apps/server/src/github/` and the `db.github` port. `server.ts`
 constructs `GithubService`, registers its authenticated REST routes and injects
-it into `LocalMakeCore`; `makeBridge/coreRpc.ts` validates the additive Make
+it into `LocalMakeCore` and `UserStands`; `makeBridge/coreRpc.ts` validates the additive Make
 methods. Repository and Pages calls execute in Core, while `githubGitRun` crosses
 `MachinesService` to the authorized agent through the direct `git.run` relay.
 
@@ -137,9 +137,13 @@ Expiration is taken from `github-authentication-token-expiration`.
 Sislexa mode requires `VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID`
 and `VC_GITHUB_APP_KEY_FILE`. Missing settings/key return
 `github_app_unavailable`. Core signs a ten-minute RS256 JWT. Creation uses
-an installation token with administration permission; operation tokens request
-exactly one repository with administration, contents, pages, workflows and actions write
-permissions. GitHub token lifetime is capped at one hour. The organization is
+an installation token with administration permission. Standard project tokens
+request administration, contents, pages, workflows and actions write permissions
+for one repository. Stand merges use a separate token for the verified binding
+with contents and pull requests write access and checks, statuses and metadata
+read access. Refresh preserves the scoped token's permissions. Stand Git mutations
+also require machine write access and `repository:write`.
+GitHub token lifetime is capped at one hour. The organization is
 `VC_GITHUB_APP_ORG` (default `sislexa-projects`). Installation tokens stay in an
 in-memory cache keyed by installation, repository and permissions, with a
 five-minute expiry margin; they are neither logged nor persisted. The service

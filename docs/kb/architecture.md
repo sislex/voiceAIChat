@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: a452e534d
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -29,6 +29,11 @@ lifecycle; Core only retrieves private release metadata/assets and proxies them.
 See [client distribution](clients.md#make-desktop-release-distribution).
 
 ## GitHub access for Make
+
+Core also injects the same `GithubService` into `UserStands`. The stand's
+machine runs Git and the local checks. Core creates or reuses the pull request,
+checks its head and targets dev through the GitHub API. See
+[User stands](server-internals.md#user-stands-make-stands-library).
 
 Core wires `GithubService` to `db.github`, authenticated personal REST routes,
 `LocalMakeCore` and `MachinesService`. Repository creation and Pages requests

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: a452e534d
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -58,6 +58,11 @@ GitHub access and release caching belong to Core's route adapter.
 See [the wire API](protocol.md#make-desktop-distribution).
 
 ## GitHub and Agent compatibility contracts
+
+The shared barrel exports `UserStandGitRequest`, `UserStandGitOperation` and
+`UserStandGitResult` from `gitWorkspace.ts`. They cover local stand Git and
+the [Make RPC operations](protocol.md#github-access) for syncing, pushing and
+merging into dev. Core validates requests and results in `makeBridge/userStand.ts`.
 
 The shared barrel exports `operator.ts`. Its tool policy distinguishes
 `read`, `act` and `confirm`. The `operator` conversation mode is separate
