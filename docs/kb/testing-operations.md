@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: dca1e7c5
+checked: 1c08a9b77
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -380,6 +380,12 @@ not establish live model-provider access or a production database migration.
 The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
+
+Run `node --test --test-name-pattern='reports all blockers' scripts/release-train-run.test.mjs`
+to check `--apps core --from-dev` offline. The test verifies that `createJournal`
+reports every failed prerequisite by name and flags missing Core data before
+publication. It checks the exact message to exclude secret details and confirms
+that an unrelated owner error alone does not block Core.
 
 Run the Make pinning regression tests offline with
 `node --import tsx --test --test-name-pattern='Core frontend pin with --apps make|Core release stops before branch creation' scripts/release-train-run.test.mjs`.
