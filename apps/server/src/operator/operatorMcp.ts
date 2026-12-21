@@ -687,7 +687,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, guarded('prod_db_query', () => 'db query', async (args) => prodOps(['query', String(args.query)])))
 
   server.registerTool('prod_service_switch', {
-    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — правит файл release override последнего выпуска (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
+    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
     inputSchema: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() }
   }, guarded('prod_service_switch', args => `Переключить сервис прода ${String(args.service)} на образ ${String(args.image)}`,
     async (args) => prodOps(['switch', String(args.service), String(args.image)], 300_000)))
