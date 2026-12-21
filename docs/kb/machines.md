@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: ac040eb14
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -734,6 +734,17 @@ remain explicit, so releasing Core does not require upgrading every installed ag
 PTY и preview-туннели не ждут — там обрыв виден пользователю сразу. В журнале команд `durationMs`
 включает время ожидания.
 
+## Local stands in chat
+
+Use `machine_stands` with an accessible machine name or ID. The agent scans
+`~/.sislexa/dev` and `~/.sislexa/stands/*/mode.json` through a POSIX shell and Node.
+It checks Core and UI on loopback and inspects Git checkouts, including roots
+from `run/*.source.json`. Select a stand by name, folder or UI port with
+`stand_attach`. Each agent call checks machine access in the current project
+and online status. The binding persists until replaced or cleared with
+`stand_detach`. See [permissions](data-auth.md#machine-stand-access) and
+[operations](server-internals.md#machine-stands-in-chat).
+
 ## Машина проекта vs личная: уровень доступа участников
 
 Личная машина принадлежит владельцу (`agents.user_id`), проектная — та же машина, предоставленная проекту
@@ -908,6 +919,11 @@ Remote-MCP кроме `bash` предоставляет модели специ�
 плана, и в fix-loop, потому что живёт в самом инструменте `bash`.
 
 ## Выбор машины для чата
+
+Machine selection, project machine lookup and project copy synchronization
+share the chat preparation deadline. If the deadline expires, Core reports the
+stage in `claude.error` and stops waiting. A late synchronization result cannot
+launch that turn.
 
 Assistant configuration is applied before machine resolution in `turns.ts`.
 Chat mode disables execution and does not resolve a machine. Workspace-family

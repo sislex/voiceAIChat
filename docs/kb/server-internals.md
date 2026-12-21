@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 79de280d7
+updated: 2026-12-21
+checked: da6558f6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -161,6 +161,25 @@ Text-only turn assembly keeps history in `prompt` and Core instructions in
 count. Make file snapshots remain user data, while Core applies the text output
 protocol through its own Make calls. See [transport](llm.md#text-only-claude-turns-never-resume)
 and [Make text execution](features/make-browser.md#model-api-stand-restriction).
+
+The optional `claude.send` flag `thin: true` survives every queue save,
+restore and retry through `QueueTurnPayload`. Turn assembly in `turns.ts` requests
+`systemPromptMode: "replace"` for Claude only when the final outbound request is
+already `textOnly`, has nonblank instructions and has no web conversation. Thus
+`thin` describes a text step; it neither makes an agentic turn text-only nor
+changes tool permissions. Rolling summaries use the same transport directly:
+summary instructions are the `systemPrompt`, while prior summary and new messages
+remain in `prompt`.
+
+The model-runner boundary is deliberately negotiated twice. The public
+`POST /api/model-runner/v1/run` validator requires explicit `textOnly: true` and
+a nonblank `systemPrompt` for `systemPromptMode: "replace"`; unknown modes and
+combinations with tool transit or a web conversation return 400 before dispatch.
+Its health response relays `capabilities.systemPromptReplace` only from the Claude
+runner. Before any downstream dispatch, `RemoteLlmClient` checks that capability
+at the destination health endpoint and sends replacement only for Claude. Codex
+and older or unavailable-capability destinations receive no `systemPromptMode`
+and continue through ordinary system-prompt negotiation without an error or retry.
 
 Model API Stop clears the saved runner session so the next message can start with
 rebuilt history while the upstream run finishes. It records `stopped` and
@@ -1010,6 +1029,52 @@ and a nonempty string or null for `dockerImagesSize`. Otherwise MCP returns
 `prod_disk_measurement_failed` with a reason and exit code.
 `OPERATOR_INSTRUCTIONS` stops deployment on failure or below 10 GB free.
 
+### Machine stands in chat
+
+The chat KB MCP registers machine tools on active, writable conversation turns with the
+machine service, independently of operator mode. When a user says that a stand runs
+on machine X, call `machine_stands`; if discovery returns several stands, ask which
+one to use, then call `stand_attach` with its name, folder or UI port. The attachment
+is stored in `conversations.machine_stand_json`, so later turns and newly created MCP
+sessions recover it. `stand_detach` clears it. Calls that need a stand return
+`stand_not_attached` until attachment; the registration and dispatch flow is in
+`apps/server/src/kb/machineStands.ts`.
+
+The agent-side program in `apps/server/src/kb/standAgent.ts` runs through the existing
+POSIX command channel. It examines `~/.sislexa/dev` and
+`~/.sislexa/stands/*/mode.json`, checks loopback health, and reports Git state from
+`src`, `repos` and `run/*.source.json` roots. The local launcher records `corePort`
+and `uiPort` in `mode.json` and generates `run.sh` for named stands without a custom
+script. Older launchers can be inspected via pid files and `lsof`.
+
+With a binding, ordinary workspace turns select the bound agent and expose the stand
+folder as the remote MCP working directory. `make_stands` describes that checkout
+instead of looking up a production Make conversation. `stand_sync_dev` fetches
+`origin/dev` and attempts only fast-forward merges in clean, attached branches;
+`stand_control` passes the action and optional service to `run.sh`.
+`stand_conversations` searches IDs and titles in the stand's separate database,
+including Make scope, and `stand_conversation_read` returns its recent messages.
+Both go through the agent to `GET /internal/stand/conversations` on the stand Core's
+loopback address rather than querying the production database. See
+[the route contract](protocol.md#local-stand-conversations) and
+[access rules](data-auth.md#machine-stand-access).
+
+### Operator Make stands
+
+After `pr_merge` into dev, run `stand_sync_dev` (act) with the Make
+`conversationId`, then verify with `make_stands`. Optional `standIds` restricts
+the selection. Only Make supplies checkout folders. The POSIX shell loop skips
+dirty copies and unfinished Git operations, fetches origin, fast-forwards to
+origin/dev or merges divergent histories, and aborts a conflicting merge after
+collecting the unmerged paths. Each repository reports before/after SHAs and
+its result. Offline machines and unsupported paths are reported separately.
+Nothing is pushed. Unless `restart: false`, a changed stand gets one restart
+request followed by status. User stands use Make stop/start/status. Bound
+stands use the Core Make adapter's internal restart option on status under the
+write lock. It restarts project previews or reapplies live to existing conversation
+worktrees without branch preparation, then refreshes the binding through
+`POST /api/make/:id/stand` with `op: status`. Startup may still be in progress.
+
 For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
 to read the stand list and optional bound stand as that user, then reports working
 copy state per stand. By default it checks Git state on accessible stand machines
@@ -1047,6 +1112,9 @@ a newer reply.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
+Core UI is compared from the `@sislexa/core-ui` pin and reported as `core-ui`; the
+legacy `@voicechat/chat-app` pin of the same repository is skipped because Core UI
+releases do not advance it. Release `core-ui` with `package_release`, not the train.
 See [operator tools](features/kb-usage.md#режим-оператор).
 
 Before calling the confirmation guard, `release_train_start` removes duplicate
@@ -1104,6 +1172,15 @@ A Codex turn that fails with `no rollout found for thread id` (the runner lost t
 STT session аккумулирует PCM, конвертирует в WAV и вызывает engine. TTS session сериализует запросы, возвращает аудио/ошибки и поддерживает cancel. Resource capabilities проверяются сервером до запуска тяжёлого процесса.
 
 ## Процесс-глобальные ходы
+
+After queue admission, `turns.ts` gives preparation reads a shared 90-second
+budget. On timeout Core releases the turn's tool grants, clears the reservation
+or active entry, sends `claude.error` and retains failed queued requests.
+After dispatch, ordinary turns have a separate 90-second wait for the first
+session, init, delta, usage or activity callback. A silent run goes through
+the error handler and its handle is cancelled. Look for `[turns]` with
+`conversationId`, `turnId`, `stage` and `timeoutMs`. The stage
+`first_model_event` identifies the post-dispatch wait.
 
 `turns.ts` хранит по одному активному ходу на conversation id. `start()` выбирает Claude/Codex client, строит запрос с cwd/profile/MCP и подписывается на token/activity/usage. Partial хранится в памяти и транслируется всем заинтересованным соединениям.
 
@@ -2101,12 +2178,13 @@ Local URL stands (`us-<machine>-<port>`) may carry the stand URL host (`preview.
 ### User stands (Make stands library)
 
 Make conversations without a project use user-scoped stands (name, URL, optional
-folder/command/machine stored by Make). Core implements
-`MakeProjectCore.userStand(userId, operation)` (make-contracts 1.8.16) in
-`makeBridge/userStand.ts` (`UserStands`), wired through `LocalMakeCore.userStand`;
-`coreRpc.ts` dispatches `userStand` with a local zod schema while Core still pins
-make-contracts 1.8.15, and the shared-service authority table grants it per user
-(`u0`). Operations: `machines` (own machines plus machines shared with any project
+folder/command/machine stored by Make). This path is the Core make-bridge: the
+Make RPC reaches `createMakeCoreDispatcher`, then `LocalMakeCore.userStand`, and
+finally `UserStands` in `makeBridge/userStand.ts`; `server.ts` injects the shared
+command gate, machine registry, workspace-lock storage and `GithubService`.
+`coreRpc.ts` validates `userStand` with a local zod schema while Core still pins
+make-contracts 1.8.15 (the method is from make-contracts 1.8.16), and the
+shared-service authority table grants it per user (`u0`). Operations: `machines` (own machines plus machines shared with any project
 where the user is an active member, `db.machines.listUserMachineAccess`),
 `start|status|stop` (same fixed program via `ProjectPreviews.runAt` with root =
 the absolute stand folder, state id `sha256(user, machine, folder, port)`, command
@@ -2139,9 +2217,29 @@ and was reported as `machine_unavailable` even while the machine was online. Pat
 (checkout/create_branch/commit), user data only in `VC_GIT_*` variables. Every
 script goes through the command gate (`projectId: null`) and the per-folder
 `acquireGitWorkspaceLock` shared with project Git; mutations need owner or `full`
-access. A failing git command answers `{ git: { op, ok: false, output } }`
+access and the user's `repository:write` permission. A failing local git command answers `{ git: { op, ok: false, output } }`
 (last 20 lines), success carries `branch`, `files`, `branches`, `commit` or `diff`
 (capped at 200 000 characters, `truncated`).
+
+Shared defines `UserStandGitRequest`, `UserStandGitOperation` and `UserStandGitResult`
+in `gitWorkspace.ts`. Remote operations use machine Git credentials and return
+fixed failure codes in `output` without transport or npm logs. They reject
+detached HEAD, main and dev.
+
+- `sync_dev` requires a clean tree, fetches origin/dev and merges without editing
+  the message. A conflict returns `conflict` with `files` after aborting the merge.
+- `push {name?}` publishes HEAD to the same branch in origin. Outside `stand/*`
+  supply the exact current branch as `name`.
+- `merge_dev {name?, projectRef?}` fetches dev and runs the tracked AGENTS.md
+  gate (`npm run gate:task -- --base origin/dev` or `gate:quick`). Unknown
+  instructions fail closed. The response includes `gate` with command and exit
+  status. After a successful gate it pushes the checked commit. GithubService
+  uses the user's own token or the authorized repository binding for `projectRef`.
+  App bindings request a token restricted to that repository with contents and
+  pull request write access plus read access to checks, statuses and metadata.
+  It creates or reuses a PR into dev, checks both check runs and commit statuses,
+  and merges with a SHA precondition. Results include `prNumber` once available
+  and `mergeSha` on success. Pending checks time out and leave the PR open.
 
 `{ op: 'release', machineId, port }` / `{ op: 'release', url }` closes the
 caller's StandProxy leases of that `us-`/`ue-` id at once (`StandProxy.release`)

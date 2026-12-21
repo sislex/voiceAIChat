@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: a452e534d
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -59,11 +59,24 @@ See [the wire API](protocol.md#make-desktop-distribution).
 
 ## GitHub and Agent compatibility contracts
 
+The shared barrel exports `UserStandGitRequest`, `UserStandGitOperation` and
+`UserStandGitResult` from `gitWorkspace.ts`. They cover local stand Git and
+the [Make RPC operations](protocol.md#github-access) for syncing, pushing and
+merging into dev. Core validates requests and results in `makeBridge/userStand.ts`.
+
 The shared barrel exports `operator.ts`. Its tool policy distinguishes
 `read`, `act` and `confirm`. The `operator` conversation mode is separate
 from the project-level operator assistant configuration. `OPERATOR_TOOL_POLICY`
 classifies both `prod_disk` (production filesystem and Docker image usage) and
 `make_stands` (conversation stands and working copies) as `read`.
+`stand_sync_dev` is an `act` tool. It updates Make conversation stands from
+origin/dev and can restart changed stands.
+
+The barrel also exports `machineStands.ts`. `MachineStandBinding` holds
+`machineId`, `stand` and `folder`. `MachineStand` reports ports, health and Git
+state. `MACHINE_STAND_POLICY` marks discovery, conversation reads and
+`make_stands` as read operations. Attachment, detachment, control and
+synchronization are actions. `STAND_ACTIONS` defines the launcher verbs.
 
 `github.ts`, exported by `index.ts`, declares access metadata and write-only
 token input, Make defaults, repository/Pages results, error codes, the internal
@@ -89,6 +102,10 @@ to disambiguate the same type name in Agent contracts 1.7.
 `browserWindow.ts`, exported by `index.ts`, defines `BrowserWindowPreparing`, `BrowserWindowStatus`, `BrowserWindowStatusResponse` and `BrowserWindowStatusFrame`. Preparing phases are download/dependencies/browser/starting; terminal states are ready/error. The GET response additionally permits idle. `protocol.ts` owns `REST.browserWindowStatus` and the server-frame registration. See [the transport contract](protocol.md#browser-window-preparation).
 
 ## Public model API prefix
+
+The WebSocket `claude.send` frame and `QueueTurnPayload` accept `thin?: true`.
+For eligible text-only Claude requests, `LlmRequest.systemPromptMode` can be
+`"replace"` when `LlmRunnerHealth.capabilities.systemPromptReplace` is true.
 
 `llm.ts` adds optional `LlmRequest.systemPrompt` and
 `LlmRunnerHealth.capabilities.systemPrompt`. The HTTP boundary validates the

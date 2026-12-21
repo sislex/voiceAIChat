@@ -156,6 +156,7 @@ import { createRemoteMake } from './makeBridge/remote.js'
 import { createSharedServiceAuthority } from './auth/sharedServiceCallers.js'
 import { externalMcpUrls, externalServiceFetch, externalTaskMakeSources } from './sharedServices/externalService.js'
 import { registerMakeProxy } from './makeBridge/proxy.js'
+import { registerStandChat } from './kb/standChat.js'
 import { registerInternalRoutes } from './routes/internal.js'
 import { registerWebMcp, WEB_PATH } from './mcp/webMcp.js'
 import { buildPublicMcpUrl } from './mcp/publicBase.js'
@@ -805,7 +806,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const commandGate = machinesModule?.commandGate ?? createDbCommandGate(db)
   const projectPreviews = new ProjectPreviews({ db, machines: agentRegistry, gate: commandGate, reservedPorts: proxyPorts(opts.config.standProxyPorts) })
   // User-scoped Make stands (stands library); the preview lease closes over `standProxy` lazily.
+  const github = new GithubService(db, agentRegistry, opts.githubOptions)
   const userStands: UserStands = new UserStands({
+    github,
     db, machines: agentRegistry, previews: projectPreviews, reservedPorts: proxyPorts(opts.config.standProxyPorts), gate: commandGate,
     releaseAccess: async (user: string, stand: string) => { await standProxy.release(user, stand) },
     previewAccess: proxyPorts(opts.config.standProxyPorts).length ? (user: string, stand: string): Promise<{ url: string }> => makeUserStandPreviewAccess(
@@ -1264,7 +1267,6 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     }
     return true
   }
-  const github = new GithubService(db, agentRegistry, opts.githubOptions)
   registerGithubRoutes(app, github)
   registerMakeDesktopRoutes(app, opts.makeDesktop)
   const makeCore = new LocalMakeCore({
@@ -1447,6 +1449,34 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         isOnline: agentId => agentRegistry.isOnline(agentId)
       },
       // Make owns the stand list of a conversation; Core reads it through Make's own routes as the user.
+      restartMakeStand: async (userId, conversationId, id, binding) => {
+        const request = (method: 'GET' | 'POST', path: string, payload?: Record<string, string>) => {
+          const url = `/api/make/${encodeURIComponent(conversationId)}/${path}`
+          return makeRequests.run(userId, method, url, async authorization => {
+            const response = await app.inject({ method, url, headers: { authorization }, payload })
+            if (response.statusCode >= 300) throw new Error(`Make ${path} HTTP ${response.statusCode}`)
+            const state = response.json() as Record<string, unknown>
+            if (state.status === 'failed' || state.phase === 'failed') throw new Error(String(state.error ?? 'stand_failed'))
+            return state
+          })
+        }
+        if (binding !== null) {
+          const { standId, hostProjectId } = binding as Record<string, unknown>
+          if (typeof standId !== 'string' || typeof hostProjectId !== 'string') throw new Error('missing_binding')
+          const op = { op: 'status', standId, hostProjectId } as const
+          const restarted = await makeProjectAdapters.makeStand(userId, conversationId, op, true)
+          if (restarted.phase === 'failed') throw new Error(restarted.error ?? 'restart_failed')
+          const state = await request('POST', 'stand', op)
+          return { restarted: true, status: state.phase,
+            ...(typeof state.previewUrl === 'string' ? { url: state.previewUrl } : {}) }
+        }
+        const path = 'stands/' + encodeURIComponent(id)
+        await request('POST', path + '/stop')
+        await request('POST', path + '/start')
+        const state = await request('GET', path + '/status')
+        return { restarted: state.status !== 'stopped', status: state.status,
+          ...(typeof state.url === 'string' ? { url: state.url } : {}) }
+      },
       makeStands: async (userId, conversationId) => {
         const read = (path: string) => {
           const url = `/api/make/${encodeURIComponent(conversationId)}/${path}`
@@ -2249,6 +2279,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const sharedServices = ticketDelegation
     ? createSharedServiceAuthority({ credentials: ticketOptions.credentials, enabled: ticketApplications, delegations: ticketStore.delegations,
       coreId: deployment.coreId, mcpSecrets: ticketOptions.mcpSecrets ?? {} }) : undefined
+  if (process.env.NODE_ENV === 'development' && opts.config.internalToken) {
+    registerStandChat(app, db, header => sameSecret(header, 'Bearer ' + opts.config.internalToken))
+  }
   if (opts.config.internalToken || component || sharedServices) {
     registerInternalRoutes(app, {
       maintenance, token: opts.config.internalToken ?? '', component, makeCore, authenticate, imageStudio: imageStudioCore, sharedServices,

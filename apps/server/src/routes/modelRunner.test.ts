@@ -72,7 +72,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   })
   let inputImages: string[] | undefined
   let onRun: ((body: LlmRunBody) => Promise<void>) | undefined
-  runner.get('/v1/health', async () => ({ ok: true, accountingVersion: 1, capabilities: { systemPrompt: true, providerProxy: providerCapability, inputImages }, application: { version: '0.3.8' },
+  runner.get('/v1/health', async () => ({ ok: true, accountingVersion: 1, capabilities: { systemPrompt: true, systemPromptReplace: true, providerProxy: providerCapability, inputImages }, application: { version: '0.3.8' },
     bins: { codex: { present: true, version: null }, claude: { present: true, version: null } }, login: {}, runs: 0 }))
   runner.get<{ Params: { id: string } }>('/v1/execution-receipts/:id', async (req, reply) =>
     receipts.get(req.params.id) ?? reply.code(404).send({ error: 'not_found' }))
@@ -279,12 +279,27 @@ it('accepts verified models provider authority and rejects other token scopes', 
 
 it('rejects invalid system instructions before dispatch or billing', async () => {
   const f = await fixture()
+  for (const invalid of [{ systemPrompt: 'Instructions' }, { textOnly: true }, { textOnly: true, systemPrompt: ' ' },
+    { textOnly: true, systemPrompt: 'Instructions', webConversationId: 'chat' }]) {
+    const res = await f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run', headers: f.headers,
+      payload: { ...f.payload, kind: 'claude', model: 'haiku', systemPromptMode: 'replace', ...invalid } })
+    expect(res.statusCode).toBe(400)
+  }
   for (const systemPrompt of [null, 42, {}, 'x'.repeat(100_001)]) {
     const res = await f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run',
       headers: f.headers, payload: { ...f.payload, systemPrompt } })
     expect(res.statusCode).toBe(400)
   }
   expect(f.bodies).toHaveLength(0)
+})
+
+it('relays text-only Claude replacement through a second Core', async () => {
+  const f = await fixture()
+  const caller = new RemoteLlmClient({ kind: 'claude', baseUrl: f.url + '/api/model-runner', token: f.token })
+  await new Promise<void>((resolve, reject) => caller.send({
+    prompt: 'hello', model: 'haiku', sessionId: null, textOnly: true, systemPrompt: 'Be concise', systemPromptMode: 'replace'
+  }, { onDelta() {}, onSession() {}, onDone: () => resolve(), onError: reject }))
+  expect(f.bodies[0]).toMatchObject({ textOnly: true, systemPrompt: 'Be concise', systemPromptMode: 'replace' })
 })
 
 it('a second Core uses the first as its runner, with token profile and settled sid usage', async () => {

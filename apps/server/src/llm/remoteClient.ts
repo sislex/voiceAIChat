@@ -303,7 +303,8 @@ export class RemoteLlmClient implements LlmClient {
     // Поля запроса уходят ПЛОСКО: исполнитель валидирует `prompt`/`model`/`kind`
     // на верхнем уровне тела (apps/llm-runner/src/server.ts) и на конверт
     // `{ id, request }` отвечает `400 prompt обязателен`.
-    const body: RunnerRunBody = { ...req, kind: this.opts.kind, runId }
+    const { systemPromptMode, ...request } = req
+    const body: RunnerRunBody = { ...request, kind: this.opts.kind, runId }
     if (req.systemPrompt) {
       // Negotiate before dispatch: older runners/Core silently ignore unknown fields.
       // Never retry a run, which could duplicate model work and accounting.
@@ -313,8 +314,12 @@ export class RemoteLlmClient implements LlmClient {
           headers: this.headers(), signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5_000)])
         })
         if (response.ok) {
-          const health = await response.json() as { capabilities?: { systemPrompt?: boolean } }
-          supported = health.capabilities?.systemPrompt === true
+          const health = await response.json() as import('@voicechat/shared').LlmRunnerHealth
+          if (systemPromptMode === 'replace' && body.kind === 'claude' && body.textOnly === true
+            && req.systemPrompt.trim() && health.capabilities?.systemPromptReplace === true) {
+            body.systemPromptMode = 'replace'
+          }
+          supported = health.capabilities?.systemPrompt === true || body.systemPromptMode === 'replace'
         }
       } catch { /* Legacy combined prompt remains usable when discovery fails. */ }
       if (abort.signal.aborted) return

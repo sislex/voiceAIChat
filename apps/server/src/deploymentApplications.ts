@@ -68,6 +68,13 @@ export function readApplicationRepositories(root = new URL('../../../', import.m
     const repository = entry && String(entry.repository).replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '')
     if (repository && /^[\w.-]+\/[\w.-]+$/.test(repository)) result[id] = { repository, ...(typeof entry.commit === 'string' ? { commit: entry.commit } : {}) }
   }
+  // Core UI ships the chat interface; the legacy chat-app pin of the same repository is not advanced by its releases.
+  const coreUi = record(find('@sislexa/core-ui'))
+  const coreUiRepository = typeof coreUi.repository === 'string' ? coreUi.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') : ''
+  if (/^[\w.-]+\/[\w.-]+$/.test(coreUiRepository) && typeof coreUi.commit === 'string') {
+    for (const [id, value] of Object.entries(result)) if (value.repository === coreUiRepository) delete result[id]
+    result['core-ui'] = { repository: coreUiRepository, commit: coreUi.commit }
+  }
   return result
 }
 

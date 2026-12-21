@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: a452e534d
 id: ci-runner
 title: CI-раннер канбана (Авто-подготовка окружения для таска)
 kind: feature
@@ -1197,6 +1197,10 @@ reconnect либо после пользовательской мутации. �
 `onError` запускал бы внутренний повтор у отменённой подготовки. Хук
 `app.onClose` отменяет все живые handle, чтобы CLI-дети не пережили закрытие
 приложения и не постучались в закрытую БД.
+
+With an active [local stand binding](../machines.md#local-stands-in-chat),
+an ordinary workspace turn skips the project checkout refresh. Task workspaces
+keep their existing machine and checkout selection.
 
 Для Git-проекта сервер до первого LLM-вызова подготовки и перед ходом в обычном
 проектном чате синхронизирует одну общую рабочую копию на выбранной машине через

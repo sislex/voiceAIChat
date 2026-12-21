@@ -804,6 +804,7 @@ export interface QueueControlState {
 }
 
 export interface QueueTurnPayload {
+  thin?: true
   delegation?: import('./chatContract').ChatDelegationReference
   billingSession?: import('./llmAccounting').LlmBillingSession
   segments: SttSegmentWire[]
@@ -853,6 +854,8 @@ export type ClientMessage =
   | { t: 'audio.stop' }
   | {
       t: 'claude.send'
+      /** Request a minimal system prompt only when the turn is already text-only. */
+      thin?: true
       conversationId: string
       /** Сохранённая пользовательская реплика; служит идемпотентным ключом очереди. */
       messageId?: string

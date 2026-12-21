@@ -282,6 +282,27 @@ export function isProtectedGitBranch(name: string): boolean {
   return value === 'main' || value === 'master' || value.startsWith('release/')
 }
 
+export type UserStandGitOperation =
+  | { op: 'status' }
+  | { op: 'branches' }
+  | { op: 'diff'; path?: string }
+  | { op: 'checkout'; name: string }
+  | { op: 'create_branch'; name: string; from?: string }
+  | { op: 'commit'; message: string; files?: string[] }
+  | { op: 'sync_dev' }
+  | { op: 'push'; name?: string }
+  | { op: 'merge_dev'; name?: string; projectRef?: string }
+
+export type UserStandGitRequest = { op: 'git'; machineId: string; folder: string; operation: UserStandGitOperation }
+
+export interface UserStandGitResult {
+  op: UserStandGitOperation['op']; ok: boolean; branch?: string | null; files?: Array<{ path: string; status: string }>
+  branches?: Array<{ name: string; current: boolean }>; commit?: string; diff?: string; truncated?: boolean; output?: string
+  prNumber?: number
+  mergeSha?: string
+  gate?: { command: string; ok: boolean; exitCode: number | null }
+}
+
 /**
  * Имя ветки для команды. Строгий allowlist, а не «всё, что примет git»: имя уходит в
  * shell (пусть и в кавычках), и любое расширение набора символов — это разговор о том,

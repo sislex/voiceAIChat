@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: a452e534d
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -129,6 +129,12 @@ Kanban model hooks run in `sislexa-kanban`; UI paths below belong to Core UI.
 
 ## Два места, где работает модель
 
+Chat turns share a 90-second preparation budget across usage tracking startup,
+KB access, automatic context search and the KB tool status check. A search
+timeout marks the usage attempt as failed and stops preparation. Other search
+errors still allow the chat to proceed without injected context. The chat
+deadline lives in `turns.ts` and does not govern CI runs.
+
 Чат (`turns.ts`) и работа модели в CI-ране (`ci/modelHooks.ts`) ходят в базу знаний одинаково — и намеренно одной реализацией. Сборку блока контекста (порог `autoInjectAllowed`, формат разделов, точные символы каждого) делает `kb/autoContext.ts`: вторая копия логики означала бы, что на один и тот же запрос чат и ран показывают в панели разные числа, и объяснить это нечем. Разбор запроса на дорожки тоже общий: чат отдаёт `buildKbAutoContext` сырой текст реплики, и та же `prepareKbQuery` снимает с него ```блоки кода``` и вытаскивает пути с символами. В телеметрию чата пишется исходная реплика, а не разобранный запрос.
 
 Разница ровно одна — откуда берётся режим. У чата это его собственная настройка (`conversations.kb_context_mode`), у рана — настройка ПРОЕКТА `ci_kb_context_mode`, снятая в `ci_runs.kb_context_mode` на момент старта. Ран исследует проект по задаче, и зависеть от настроек конкретного чата это не должно; фиксация снимка означает, что смена настройки действует со следующего рана, а идущий доживает в своём режиме.
@@ -199,6 +205,15 @@ Core от `release/<версия прода>`, приложения от зак�
 — как ошибку инструмента; `detail` содержит HTTP 422, `hint` предлагает проверить доступ
 или настройку GitHub App и сообщает об отсутствующем `VC_GITHUB_TOKEN`
 (`apps/server/src/operator/operatorMcp.ts`).
+The operator releases the `core-ui` row of `repo_changes` with `package_release`
+and excludes it from `release_train_start`.
+
+When a machine stand is attached, `make_stands` describes its working copies
+for the current user, including in operator mode. It bypasses the production
+Make lookup below until `stand_detach`. See [machine stands](../server-internals.md#machine-stands-in-chat).
+
+For the `core-ui` row of `repo_changes`, operator instructions direct the model
+to use `package_release` and exclude that row from `release_train_start`.
 
 `make_stands` (read) shows the operator every stand of one Make conversation. It accepts the
 conversation id or its link; without an argument it lists the user's Make conversations. Core reads
@@ -212,6 +227,13 @@ local refs. The loop runs as `sh -c '…'`: machines execute commands in the log
 a command on a glob without matches, which returned an empty list for single-repository stands. A stand without a folder, on an offline or forbidden machine or with a Windows path
 carries a `git` reason instead of repositories. Before this tool the operator found only the project
 working copies of the machine and missed stands registered in the conversation.
+
+After `pr_merge` into dev, the operator runs `stand_sync_dev` (act) with the Make
+`conversationId` and verifies the result with `make_stands`. Optional `standIds`
+limits the selection. The tool skips dirty copies, fetches origin, fast-forwards
+or merges origin/dev and aborts conflicting merges, reporting the affected files.
+It returns before and after SHAs and requests a restart only for changed stands
+unless `restart: false`. See [operator internals](../server-internals.md).
 
 For merge readiness, `OPERATOR_INSTRUCTIONS` directs the operator to locate the working copy
 containing the changes via `make_stands` and run checks there on the stand machine. If

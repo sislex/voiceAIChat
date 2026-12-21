@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: a452e534d
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -47,7 +47,9 @@ consumer retains its own workspace tools. This changes no published UI archive. 
 The context snapshot exposes `mcp-web` when configured. Applying Required
 preserves Web availability. The conversation can still toggle this item
 unless it is explicitly inherited from `requiredContextItems`. Details list
-`web_fetch` for all models and `web_search` for Gemma.
+`web_fetch` and `web_open` for all models and `web_search` for Gemma. The Web
+MCP relay exposes `web_open` when the service advertises it; the service advertises
+that tool only when its browser engine is configured.
 
 ## Speech availability consumer contract
 

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: a452e534d
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -70,7 +70,7 @@ See [queue control wiring](server-internals.md#queue-controls-and-user-input-gat
 
 Core owns `apps/server/src/github/` and the `db.github` port. `server.ts`
 constructs `GithubService`, registers its authenticated REST routes and injects
-it into `LocalMakeCore`; `makeBridge/coreRpc.ts` validates the additive Make
+it into `LocalMakeCore` and `UserStands`; `makeBridge/coreRpc.ts` validates the additive Make
 methods. Repository and Pages calls execute in Core, while `githubGitRun` crosses
 `MachinesService` to the authorized agent through the direct `git.run` relay.
 
@@ -137,9 +137,13 @@ Expiration is taken from `github-authentication-token-expiration`.
 Sislexa mode requires `VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID`
 and `VC_GITHUB_APP_KEY_FILE`. Missing settings/key return
 `github_app_unavailable`. Core signs a ten-minute RS256 JWT. Creation uses
-an installation token with administration permission; operation tokens request
-exactly one repository with administration, contents, pages, workflows and actions write
-permissions. GitHub token lifetime is capped at one hour. The organization is
+an installation token with administration permission. Standard project tokens
+request administration, contents, pages, workflows and actions write permissions
+for one repository. Stand merges use a separate token for the verified binding
+with contents and pull requests write access and checks, statuses and metadata
+read access. Refresh preserves the scoped token's permissions. Stand Git mutations
+also require machine write access and `repository:write`.
+GitHub token lifetime is capped at one hour. The organization is
 `VC_GITHUB_APP_ORG` (default `sislexa-projects`). Installation tokens stay in an
 in-memory cache keyed by installation, repository and permissions, with a
 five-minute expiry margin; they are neither logged nor persisted. The service
@@ -262,6 +266,32 @@ then stores observed usage as a settlement with token attribution. Disconnect
 aborts the upstream HTTP request and settles usage already observed; absent usage
 costs zero. A process crash before saving that settlement leaves a pending hold,
 since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
+
+## Machine stand access
+
+`conversations.machine_stand_json` stores only the agent ID, stand name and remote
+working directory. The chat MCP derives the actor from the current turn, verifies
+conversation ownership, resolves the machine only among that user's grants and calls
+`machines.canUse` for the current project before discovery and again before every
+bound operation. It also requires the agent to be online. Revoked access therefore
+fails with `machine_forbidden`, and an offline agent fails with `machine_offline`,
+even when an old binding remains in the conversation. Operator mode and administrator
+privileges are unnecessary; the feature is available to every user who may use the
+machine. `stand_detach` only clears this binding, works without contacting the agent
+and leaves the conversation's normal machine settings unchanged. These checks are
+centralized in `apps/server/src/kb/machineStands.ts`.
+
+The development-only route `GET /internal/stand/conversations` accepts only a
+loopback peer and the stand's `VC_INTERNAL_TOKEN`. This credential grants reads
+across users in that stand's separate database. The agent-side code reads it on the
+machine from the stand environment, its absolute `mode.json` shared home, or
+`private/secrets.json`, and sends it only to the loopback URL with redirects disabled.
+Neither the persisted binding nor the dispatched command contains the credential.
+The agent returns a fixed allowlist of conversation/message fields, replaces any
+credential occurrence in those fields, caps message output, and suppresses launcher
+stdout, process stderr, response headers and unexpected HTTP bodies. The enforcement
+is split between `apps/server/src/kb/standAgent.ts` and the loopback route in
+`apps/server/src/kb/standChat.ts`.
 
 ## Machine screen access
 

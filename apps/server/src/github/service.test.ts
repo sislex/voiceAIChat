@@ -38,6 +38,38 @@ const create = (owner: 'own' | 'sislexa' = 'own', visibility: 'public' | 'privat
   service.createRepository('alice', { projectRef: projectId, name: 'demo', visibility, owner, token: override })
 
 describe('GitHub access', () => {
+  it('limits stand App permissions to the bound repository', async () => {
+    const repo = await create('sislexa')
+    fetcher.mockClear()
+    const args = ['stand/test', 'a'.repeat(40), projectId] as const
+    expect(await service.mergeStandDev('alice', 'other/demo', ...args)).toMatchObject({ output: 'permission_denied' })
+    expect(fetcher).not.toHaveBeenCalled()
+    const result = await service.mergeStandDev('alice', repo.owner + '/demo', ...args)
+    expect(result).toMatchObject({ ok: false, output: 'permission_denied' })
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({
+      repositories: ['demo'], permissions: { contents: 'write', pull_requests: 'write', checks: 'read', statuses: 'read', metadata: 'read' }
+    })
+  })
+
+  it.each(['failure', 'success'])('merges only the checked stand commit on %s', async conclusion => {
+    await service.setAccess('alice', { mode: 'own', token })
+    const sha = 'a'.repeat(40)
+    const branch = 'stand/test'
+    fetcher.mockImplementation(async (url, init) => {
+      if (String(url).includes('/pulls?')) return response([])
+      if (init?.method === 'POST') return response({ number: 7 })
+      if (String(url).includes('/check-runs')) return response({ total_count: 1, check_runs: [{ status: 'completed', conclusion }] })
+      if (String(url).includes('/status')) return response({ total_count: 0, statuses: [], state: 'pending' })
+      if (init?.method === 'PUT') return response({ merged: true, sha: 'b'.repeat(40) })
+      return response({ base: { ref: 'dev' }, head: { ref: branch, sha, repo: { full_name: 'alice/demo' } }, mergeable: true })
+    })
+    const result = await service.mergeStandDev('alice', 'alice/demo', branch, sha)
+    expect(JSON.stringify(result)).not.toContain(token)
+    expect(result).toMatchObject(conclusion === 'failure' ? { ok: false, prNumber: 7, output: 'checks_failed' } :
+      { ok: true, prNumber: 7, mergeSha: 'b'.repeat(40) })
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(conclusion === 'failure' ? 0 : 1)
+  })
+
   const installationRequests = () => fetcher.mock.calls.filter(([url]) => String(url).endsWith('/access_tokens'))
   const gitInput = { machineId: 'm1', cwd: '/project', args: ['status'], timeoutMs: 1000 }
   const relay = (gitRun = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }))) => {

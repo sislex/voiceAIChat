@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: ff338c8c
+updated: 2026-12-21
+checked: ac040eb14
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -152,6 +152,14 @@ Timeouts, nonzero exits and invalid metrics produce `prod_disk_measurement_faile
 Treat a failed measurement as unknown free space and stop before deployment.
 `apps/server/src/operator/operatorMcp.test.ts` exercises both paths on the test
 host. `scripts/affected-check.test.mjs` checks the installed helper after update.
+
+## Local stand checks
+
+Run `npm run test:files -- apps/server/src/operator/operatorMcp.test.ts`
+for discovery, access checks, cross-turn attachment, loopback conversation
+reads, credential redaction and service arguments. The fixture uses a temporary
+home and a separate Core database. Run `node --test scripts/dev-stand-local.test.mjs`
+for the generated launcher's service status and restart checks.
 
 ## Machine screen checks
 

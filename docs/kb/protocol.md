@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 79de280d7
+updated: 2026-12-21
+checked: a452e534d
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -107,6 +107,13 @@ service in `service.test.ts`.
 
 
 ## GitHub access
+
+The Make `userStand` RPC accepts `{ op: 'git', machineId, folder, operation }`.
+The nested operation can be `sync_dev`, `push` or `merge_dev`. For publication
+outside `stand/*`, pass the current branch as `name`. Only `merge_dev` accepts
+`projectRef`. The `git` result reports conflicts in `files`, refusal codes in
+`output`, and the local `gate`, `prNumber` and `mergeSha` as available.
+See [User stands](server-internals.md#user-stands-make-stands-library).
 
 `packages/shared/src/github.ts` defines GitHub metadata, write-only token input,
 repository/defaults/Pages results, errors and the additive `GithubMakeCore`
@@ -237,6 +244,12 @@ GET `health` advertises `capabilities.systemPrompt: true`. Consumers negotiate
 this capability and retain a combined prompt with older endpoints. This adds no
 tool or filesystem authority and does not change the NDJSON frame shapes.
 
+POST `run` accepts `systemPromptMode: "replace"` only with explicit `textOnly: true`
+and a nonblank `systemPrompt`. Unknown modes, missing prerequisites and combinations
+with `transit` or `webConversationId` return HTTP 400 before dispatch. GET `health`
+relays Claude's `capabilities.systemPromptReplace`. Core omits the mode for Codex
+and when the destination does not advertise support.
+
 A busy Codex thread is conveyed with `{t:"err",s:"model_api_thread_busy"}` before
 the exit frame. Chat `TurnMeta` additionally has optional `stopped` and
 `costPending` flags. A model API Stop can persist an empty assistant message for
@@ -287,6 +300,16 @@ Public GET requests under `/api/agents/` serve `install-android.sh`,
 generation fails, Core returns HTTP 503 with `Cache-Control: no-store` and
 `{"error":"Agent installer unavailable"}`. Internal paths stay in the server
 log. A failed download does not take down `GET /api/health`.
+
+## Local stand conversations
+
+Development Core with an internal token registers `GET /internal/stand/conversations`.
+The request must arrive over loopback with the stand's bearer credential.
+An optional `query` filters IDs and titles across scopes, including Make.
+The list returns up to 50 conversations ordered by update time. With `id`,
+the response contains the ID and up to 30 recent messages with only `id`,
+`role`, `text` and `time`. Unauthorized requests return 403 and missing
+conversations return 404. See [machine stand access](data-auth.md#machine-stand-access).
 
 ## Machine storage migration
 
@@ -1332,6 +1355,10 @@ action или timeout. Детали действий и UI запуска — [u
 итогом). Гейт тот же, что у `kb-usage`: членство в проекте, чужому 404, а не
 пустой отчёт. Мост — `window.ci.getRunReport` / `getTaskReport`. Детали —
 `features/ci-runner.md`.
+
+The optional `claude.send` flag `thin: true` survives queueing and requests
+[system prompt replacement](#model-runner-api) for an already text-only Claude
+turn with instructions. It leaves tool permissions unchanged.
 
 `claude.send` несёт `verbose?: boolean` — режим консоли, при котором сервер шлёт
 поток `claude.log` с активностью агента. Управление ожидающими ходами использует

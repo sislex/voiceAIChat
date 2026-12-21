@@ -43,6 +43,30 @@ it.each([true, false, 'unavailable'])('negotiates system instructions without re
   expect(posts[0].systemPrompt).toBe(support === true ? '\n\nCore instructions' : undefined)
 })
 
+it.each([
+  { kind: 'claude', textOnly: true, replace: true, expected: 'replace' },
+  { kind: 'claude', textOnly: false, replace: true, expected: undefined },
+  { kind: 'claude', textOnly: true, replace: false, expected: undefined },
+  { kind: 'codex', textOnly: true, replace: true, expected: undefined }
+] as const)('filters replacement for $kind textOnly=$textOnly capability=$replace', async ({ kind, textOnly, replace, expected }) => {
+  const posts: RunnerRunBody[] = []
+  const client = new RemoteLlmClient({ kind, baseUrl: 'https://runner.test', token: 'token',
+    fetchImpl: async (url, options) => {
+      if (String(url).endsWith('/v1/health')) {
+        return Response.json({ capabilities: { systemPrompt: true, ...(replace ? { systemPromptReplace: true } : {}) } })
+      }
+      posts.push(JSON.parse(String(options?.body)))
+      return new Response(JSON.stringify({ t: 'exit', code: 0 }) + '\n')
+    } })
+  const collected = collect()
+  client.send({ prompt: 'History', systemPrompt: 'Instructions', systemPromptMode: 'replace', textOnly,
+    model: 'test', sessionId: null }, collected.handlers)
+  await collected.finished
+  expect(posts).toHaveLength(1)
+  expect(posts[0].systemPrompt).toBe('Instructions')
+  expect(posts[0].systemPromptMode).toBe(expected)
+})
+
 it('refuses an oversize run before dispatch and words an executor 413 the same way', async () => {
   let posts = 0
   const fetchImpl: typeof fetch = async () => { posts++; return new Response('{"code":"FST_ERR_CTP_BODY_TOO_LARGE"}', { status: 413 }) }

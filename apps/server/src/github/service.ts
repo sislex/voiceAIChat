@@ -1,4 +1,5 @@
 import { createSign } from 'node:crypto'
+import { isValidGitBranchName, type UserStandGitResult } from '@voicechat/shared'
 import { readFile } from 'node:fs/promises'
 import type { GithubAccess, GithubAccessInput, GithubCreateRepository, GithubCredential, GithubMode, GithubPagesStatus, GithubRepository, GithubVerification, MakeProjectDefaults } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -19,7 +20,7 @@ export class GithubService {
   private readonly env: NodeJS.ProcessEnv
   private readonly now: () => number
   private readonly cipher: GithubCipher
-  private readonly installationTokens = new Map<string, { token: string; expiresAt: string; repository?: string }>()
+  private readonly installationTokens = new Map<string, { token: string; expiresAt: string; repository?: string; refresh?: () => Promise<{ token: string }> }>()
   constructor(private readonly db: VoiceChatDb, private readonly machines?: Pick<MachinesService, 'gitRun' | 'isOnline'>, private readonly options: GithubOptions = {}) {
     this.fetcher = options.fetch ?? fetch
     this.env = { ...(options.env ?? process.env) }
@@ -48,7 +49,7 @@ export class GithubService {
       if (cached) {
         this.installationTokens.delete(cached[0])
         if (retryAuth) {
-          const fresh = await this.installationToken(cached[1].repository)
+          const fresh = await (cached[1].refresh?.() ?? this.installationToken(cached[1].repository))
           return this.request(fresh.token, path, method, body, allow404, false)
         }
       }
@@ -56,7 +57,9 @@ export class GithubService {
     }
     if (response.status === 429 || (response.status === 403 && (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after'))))
       throw new GithubError('rate_limited', 429)
-    if (response.status === 403) throw new GithubError('github_insufficient_scope')
+    if (response.status === 403 || (response.status === 404 && !allow404 && path.includes('/pulls'))) throw new GithubError('github_insufficient_scope')
+    if (method === 'PUT' && path.endsWith('/merge') && [405, 409].includes(response.status))
+      throw new Error(response.status === 409 ? 'pull_request_changed' : 'merge_refused')
     if (response.status === 404 && allow404) return { data: null, headers: response.headers, status: 404, token }
     if (response.status === 422 && method === 'POST') {
       if (path.endsWith('/access_tokens')) throw new GithubError('github_token_unavailable', 502, response.status)
@@ -197,7 +200,7 @@ export class GithubService {
       { permissions, repositories: [name] })
     if (typeof data?.token !== 'string' || !Number.isFinite(Date.parse(data.expires_at))) throw new GithubError('github_app_unavailable', 503)
     const value = { token: data.token, expiresAt: new Date(Math.min(Date.parse(data.expires_at), this.now() + 3_600_000)).toISOString() }
-    this.installationTokens.set(cacheKey, value)
+    this.installationTokens.set(cacheKey, { ...value, refresh: () => this.scopedToken(repository, scope, permissions) })
     return value
   }
   private async authorize(userId: string, projectRef: string): Promise<void> {
@@ -255,6 +258,64 @@ export class GithubService {
     if (!project) return fail(404, 'github_repository_not_found')
     return project.repository
   }
+  /** A stand has no implicit project. Never grant the organization installation
+   * access to a repository selected only by a machine's origin URL. */
+  async mergeStandDev(user: string, repository: string, branch: string, sha: string, projectRef?: string): Promise<UserStandGitResult> {
+    let prNumber: number | undefined
+    const refuse = (output: string): UserStandGitResult => ({ op: 'merge_dev', ok: false, output, prNumber })
+    if (!/^[\w-]+\/[\w.-]+$/.test(repository) || /\/\.{1,2}$/.test(repository) ||
+        !isValidGitBranchName(branch) || /^(main|dev)$/i.test(branch) || !/^[a-f0-9]{40}$/.test(sha)) return refuse('invalid_repository')
+    try {
+      const bound = projectRef ? await this.project(user, projectRef) : undefined
+      if (bound && (bound.owner + '/' + bound.name).toLowerCase() !== repository.toLowerCase()) return refuse('permission_denied')
+      const access = bound?.mode === 'sislexa'
+        ? await this.scopedToken(repository, 'stand-merge', {
+          contents: 'write', pull_requests: 'write', checks: 'read', statuses: 'read', metadata: 'read'
+        })
+        : await this.accessFor(user, projectRef, 'own')
+      const api = async (path: string, method = 'GET', body?: unknown) => {
+        const response = await this.request(access.token, '/repos/' + repository + path, method, body)
+        access.token = response.token
+        return response.data
+      }
+      const head = repository.split('/')[0] + ':' + branch
+      const existing = await api('/pulls?state=open&base=dev&head=' + encodeURIComponent(head))
+      const pull = existing[0] ?? await api('/pulls', 'POST', { head: branch, base: 'dev', title: 'Merge ' + branch + ' into dev' })
+      if (!Number.isSafeInteger(pull.number) || pull.number < 1) return refuse('invalid_pull_request')
+      prNumber = pull.number
+      const path = '/pulls/' + prNumber
+      const deadline = Date.now() + 180_000
+      // Allow checks to register after PR creation, including on repositories without required checks.
+      for (let attempt = 0; Date.now() < deadline; attempt++) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, 3000))
+        const [runs, status] = await Promise.all([
+          api('/commits/' + sha + '/check-runs?per_page=100'),
+          api('/commits/' + sha + '/status?per_page=100')
+        ])
+        if (runs.total_count !== runs.check_runs.length || status.total_count !== status.statuses.length)
+          return refuse('checks_incomplete')
+        if (runs.check_runs.some((run: { status: string; conclusion: string }) =>
+          run.status === 'completed' && !['success', 'neutral', 'skipped'].includes(run.conclusion)) ||
+          ['failure', 'error'].includes(status.state)) return refuse('checks_failed')
+        if (runs.check_runs.some((run: { status: string }) => run.status !== 'completed') ||
+            (status.total_count && status.state !== 'success') || (!attempt && !runs.total_count && !status.total_count)) continue
+        const current = await api(path)
+        if (current.base.ref !== 'dev' || current.head.ref !== branch || current.head.sha !== sha ||
+            current.head.repo.full_name.toLowerCase() !== repository.toLowerCase()) return refuse('pull_request_changed')
+        if (current.mergeable === false) return refuse('conflict')
+        if (current.mergeable !== true) continue
+        const merged = await api(path + '/merge', 'PUT', { sha })
+        if (!merged.merged || !/^[a-f0-9]{40}$/.test(merged.sha)) return refuse('merge_refused')
+        return { op: 'merge_dev', ok: true, prNumber, mergeSha: merged.sha }
+      }
+      return refuse('checks_timeout')
+    } catch (error) {
+      if (error instanceof Error && ['pull_request_changed', 'merge_refused'].includes(error.message)) return refuse(error.message)
+      if (error instanceof GithubError) return refuse(error.code === 'github_insufficient_scope' ? 'permission_denied' : error.code)
+      return refuse('permission_denied')
+    }
+  }
+
   async credentialFor(userId: string, projectRef: string): Promise<GithubCredential> {
     await this.project(userId, projectRef)
     const access = await this.accessFor(userId, projectRef)
@@ -316,7 +377,7 @@ export class GithubService {
         const cached = [...this.installationTokens.entries()].find(([, value]) => value.token === credential.password)
         if (cached) {
           this.installationTokens.delete(cached[0])
-          const fresh = await this.installationToken(cached[1].repository)
+          const fresh = await (cached[1].refresh?.() ?? this.installationToken(cached[1].repository))
           credential.password = fresh.token
           secrets.push(fresh.token)
           result = await this.machines.gitRun(input.machineId, { ...input, credential })

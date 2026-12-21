@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 460036c81
+updated: 2026-12-21
+checked: a452e534d
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -298,8 +298,8 @@ Both health endpoints advertise `capabilities.systemPrompt: true`. Before dispat
 `RemoteLlmClient` checks this capability (also when the endpoint is another Core's model API).
 Missing capability or failed discovery preserves legacy behavior by appending the instructions
 to the user prompt and omitting the field. Discovery cancellation never dispatches a run;
-there is no model-run retry. Claude uses `--append-system-prompt`, including its early
-text-only branch. Codex prefixes the instructions to stdin and retains text-only restrictions
+there is no model-run retry. Claude defaults to `--append-system-prompt`. Compatible runners
+can replace the CLI instructions for [thin text-only turns](server-internals.md#consuming-models-from-another-core). Codex prefixes the instructions to stdin and retains text-only restrictions
 and session resume. These changes require separate Core and runner rollout; an old hop still
 uses the legacy combined prompt.
 
@@ -512,6 +512,11 @@ a separate integration prerequisite. The tests use synthetic bytes and do not
 confirm historical hashes from task descriptions.
 
 ### Remote MCP file roots and retained operator materials
+
+For a bound [machine stand](machines.md#local-stands-in-chat), subsequent
+workspace turns use its folder as the remote MCP `cwd`. The chat prompt
+includes the stand identifiers and instructions for discovery and attachment.
+An unavailable bound machine disables remote execution for that turn.
 
 The ordinary remote file tools resolve relative paths under the turn `cwd`.
 An absolute path is accepted only when it is inside that `cwd` or one of the
@@ -771,6 +776,17 @@ codex `model: ''` намеренно.
 контейнер запущен», 401/403 → «проверьте токен `VC_LLM_RUNNER_TOKEN`», обрыв
 потока без `exit` → «соединение оборвалось до конца ответа — ход остановлен»
 (ход обязан закрыться, иначе он висит до перезапуска сервера).
+
+Core chat startup (SISL-985) has two deadlines in `apps/server/src/turns.ts`.
+After queue admission, model resolution, file and context preparation, KB status
+and pre-dispatch history reads share a 90-second budget. A timed-out dependency
+cannot resume dispatch. After `send`, ordinary turns allow 90 seconds for the
+first session, init, activity, usage or delta event. Completion, error and stop
+also clear the timer. Staged Make flows manage child deadlines separately.
+HTTP headers end the transport connect timeout in `llm/remoteClient.ts` but
+do not confirm CLI startup. A silent run is cancelled via its handle. Core logs
+`[turns]` with `conversationId`, `turnId`, stage and timeout and sends
+`claude.error` to the chat. The deadline does not limit subsequent reasoning.
 
 The runner sends a blank NDJSON line every 15 seconds while a run is open
 (`DEFAULT_HEARTBEAT_MS` in `apps/llm-runner/src/run/rawRun.ts`). This keeps the

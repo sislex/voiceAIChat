@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { hasProjectPermission } from '@sislexa/identity/server/users/auth'
+import type { UserStandGitRequest, UserStandGitOperation, UserStandGitResult } from '@voicechat/shared'
+export type { UserStandGitOperation, UserStandGitResult } from '@voicechat/shared'
+import type { GithubService } from '../github/service.js'
+import { maskGithubSecrets } from '../github/security.js'
 import { isSafeRepoRelativePath, isValidGitBranchName, normalizeCommitMessage, splitGitSections } from '@voicechat/shared'
 import type { MachineAccessLevel } from '@sislexa/agent-contracts'
 import type { VoiceChatDb } from '../db/database.js'
@@ -49,7 +54,10 @@ const gitOperation = z.discriminatedUnion('op', [
   z.object({ op: z.literal('checkout'), name: branch }).strict(),
   z.object({ op: z.literal('create_branch'), name: branch, from: branch.optional() }).strict(),
   z.object({ op: z.literal('commit'), message: z.string().min(1).max(4000), files: z.array(filePath).min(1).max(200).optional() }).strict(),
-  z.object({ op: z.literal('diff'), path: relative.optional() }).strict()
+  z.object({ op: z.literal('diff'), path: relative.optional() }).strict(),
+  z.object({ op: z.literal('sync_dev') }).strict(),
+  z.object({ op: z.literal('push'), name: branch.optional() }).strict(),
+  z.object({ op: z.literal('merge_dev'), name: branch.optional(), projectRef: machineId.optional() }).strict()
 ])
 export const USER_STAND_GIT_OUTPUT_MAX = 200_000
 
@@ -82,7 +90,9 @@ export const userStandResultSchema = z.union([
   z.object({ content: z.string(), encoding: z.enum(['utf8', 'base64']) }).strict(),
   z.object({ ok: z.literal(true) }).strict(),
   z.object({ git: z.object({
-    op: z.enum(['status', 'branches', 'checkout', 'create_branch', 'commit', 'diff']), ok: z.boolean(),
+    op: z.enum(['status', 'branches', 'checkout', 'create_branch', 'commit', 'diff', 'sync_dev', 'push', 'merge_dev']), ok: z.boolean(),
+    prNumber: z.number().int().positive().optional(), mergeSha: z.string().optional(),
+    gate: z.object({ command: z.string(), ok: z.boolean(), exitCode: z.number().int().nullable() }).strict().optional(),
     branch: z.string().nullable().optional(), files: z.array(z.object({ path: z.string(), status: z.string() }).strict()).optional(),
     branches: z.array(z.object({ name: z.string(), current: z.boolean() }).strict()).optional(),
     commit: z.string().optional(), diff: z.string().optional(), truncated: z.boolean().optional(), output: z.string().optional()
@@ -99,15 +109,10 @@ export type UserStandOperation =
   | { op: 'files'; machineId: string; folder: string; action: 'list'; dir: string }
   | { op: 'files'; machineId: string; folder: string; action: 'read'; path: string }
   | { op: 'files'; machineId: string; folder: string; action: 'write'; path: string; content: string; encoding: 'utf8' | 'base64' }
-  | { op: 'git'; machineId: string; folder: string; operation: UserStandGitOperation }
+  | UserStandGitRequest
   | { op: 'release'; machineId: string; port: number }
   | { op: 'release'; url: string }
   | StandResearchOperation
-export type UserStandGitOperation = z.infer<typeof gitOperation>
-export interface UserStandGitResult {
-  op: UserStandGitOperation['op']; ok: boolean; branch?: string | null; files?: Array<{ path: string; status: string }>
-  branches?: Array<{ name: string; current: boolean }>; commit?: string; diff?: string; truncated?: boolean; output?: string
-}
 export type UserStandResult =
   | { machines: Array<{ agentId: string; name: string; online: boolean }> }
   | ProjectPreviewRunResult
@@ -149,7 +154,8 @@ export function externalUserStandId(origin: string): string { return 'ue-' + cre
 
 export type UserStandMachines = Pick<MachinesService, 'isOnline' | 'fsList' | 'fsRead' | 'fsWrite' | 'exec'>
 interface Deps {
-  db: Pick<VoiceChatDb, 'machines'>
+  db: Pick<VoiceChatDb, 'machines' | 'identity'>
+  github?: Pick<GithubService, 'mergeStandDev'>
   /** Command policy (role layer; user stands have no project) applied to every Git script. */
   gate?: CommandGate
   /** Drops the StandProxy leases of this user for a `us-`/`ue-` stand id. */
@@ -325,8 +331,12 @@ export class UserStands {
    */
   private async git(user: string, op: Extract<UserStandOperation, { op: 'git' }>): Promise<UserStandGitResult> {
     const git = op.operation
-    const mutates = git.op === 'checkout' || git.op === 'create_branch' || git.op === 'commit'
+    const mutates = !['status', 'branches', 'diff'].includes(git.op)
     await this.machine(user, op.machineId, mutates)
+    if (mutates) {
+      const role = (await this.deps.db.identity.getUser(user))?.role
+      if (!role || !hasProjectPermission(role, 'repository:write')) userStandError('machine_forbidden')
+    }
     const root = (await this.deps.previews.check(user, op.machineId, op.folder, '.').catch(translate)).root
     const script = userStandGitScript(git, user)
     const command = buildShellCommand(script.script, root, { ...gitBaseEnv(), ...script.env, VC_GIT_ROOT: root })
@@ -334,16 +344,18 @@ export class UserStands {
     if (verdict && !verdict.allowed) userStandError('stand_command_forbidden')
     const holder = `${user}:${process.pid}:${Date.now()}`
     const locks = this.deps.db.machines
-    if (!await locks.acquireGitWorkspaceLock(op.machineId, root, holder, 'user-stand ' + git.op, 6 * 60_000))
+    if (!await locks.acquireGitWorkspaceLock(op.machineId, root, holder, 'user-stand ' + git.op, git.op === 'merge_dev' ? 12 * 60_000 : 6 * 60_000))
       return { op: git.op, ok: false, output: 'Another Git operation is running in this folder' }
     let result: { output: string; exitCode: number | null; timedOut: boolean }
     try {
-      result = await this.deps.machines.exec(op.machineId, command, git.op === 'checkout' ? 300_000 : 60_000, undefined, { source: 'console', userId: user })
+      const remote = git.op === 'sync_dev' || git.op === 'push' || git.op === 'merge_dev'
+      result = await this.deps.machines.exec(op.machineId, command, remote || git.op === 'checkout' ? 300_000 : 60_000, undefined, { source: 'console', userId: user })
+      if (remote && result.exitCode !== 64) return await remoteResult(git, user, this.deps.github, result)
     } catch { userStandError('machine_unavailable') } finally { await locks.releaseGitWorkspaceLock(op.machineId, root, holder) }
     if (result.exitCode === 64) userStandError('not_a_repository')
-    const output = result.output.length > USER_STAND_GIT_OUTPUT_MAX ? result.output.slice(0, USER_STAND_GIT_OUTPUT_MAX) : result.output
+    const output = result.output.slice(0, USER_STAND_GIT_OUTPUT_MAX)
     const tail = (text: string) => text.trim().split(/\r?\n/).slice(-20).join('\n').slice(-4000)
-    if (result.timedOut || result.exitCode !== 0) return { op: git.op, ok: false, output: tail(output.replace(/^==VC:[a-z_0-9]+==$/gm, '')) }
+    if (result.timedOut || result.exitCode !== 0) return { op: git.op, ok: false, output: maskGithubSecrets(tail(output.replace(/^==VC:[a-z_0-9]+==$/gm, ''))) }
     const sections = splitGitSections(output)
     const current = (sections.branch ?? '').trim() || null
     if (git.op === 'status') {
@@ -359,12 +371,83 @@ export class UserStands {
       return { op: 'diff', ok: true, branch: current, diff, truncated: result.output.length > USER_STAND_GIT_OUTPUT_MAX }
     }
     if (git.op === 'commit') return { op: 'commit', ok: true, branch: current, commit: /[0-9a-f]{7,40}/.exec(sections.sha ?? '')?.[0] }
-    return { op: git.op, ok: true, branch: current ?? git.name }
+    return { op: git.op, ok: true, branch: current ?? ('name' in git ? git.name : null) }
   }
 }
 
 const mark = (name: string): string => `printf '%s\\n' '==VC:${name}=='`
 const READ = 'git --no-optional-locks -c core.quotepath=false'
+
+type RemoteGit = Extract<UserStandGitOperation, { op: 'push' | 'sync_dev' | 'merge_dev' }>
+
+// Suppress transport and npm output at the source. Agent logs must not contain
+// credential-bearing URLs or arbitrary hook output. Emit only protocol fields.
+function remoteScript(git: RemoteGit, user: string): GitScript {
+  const env = { VC_GIT_NAME: git.op === 'sync_dev' ? '' : git.name ?? '', VC_GIT_USER: user }
+  const lines = [
+    'ref=$(git symbolic-ref --quiet HEAD) || exit 65',
+    'case "$ref" in refs/heads/*) branch=${ref#refs/heads/} ;; *) exit 65 ;; esac',
+    'case "$branch" in [Mm][Aa][Ii][Nn]|[Dd][Ee][Vv]|-*|*[!a-zA-Z0-9._/-]*) exit 65 ;; esac',
+    mark('branch'), 'printf "%s\\n" "$branch"'
+  ]
+  const clean = 'changes=$(git status --porcelain) && [ -z "$changes" ] || exit 66'
+  const fetchDev = 'git fetch --no-tags origin refs/heads/dev:refs/remotes/origin/dev >/dev/null 2>&1 || exit 67'
+  if (git.op === 'sync_dev') {
+    lines.push(clean, 'git rev-parse -q --verify MERGE_HEAD >/dev/null && exit 66', fetchDev,
+      'git -c merge.autoStash=false -c user.name="$VC_GIT_USER" -c user.email="$VC_GIT_USER@users.noreply.voicechat" merge --no-edit refs/remotes/origin/dev >/dev/null 2>&1 && exit 0',
+      'git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 68',
+      mark('conflicts'), 'git -c core.quotepath=false diff --name-only --diff-filter=U',
+      'git merge --abort >/dev/null 2>&1 || exit 69', 'exit 70')
+  } else {
+    lines.push('if [ -n "$VC_GIT_NAME" ]; then [ "$branch" = "$VC_GIT_NAME" ] || exit 65; else case "$branch" in stand/*) ;; *) exit 65 ;; esac; fi',
+      'sha=$(git rev-parse --verify HEAD) || exit 68')
+    if (git.op === 'merge_dev') {
+      lines.push(clean, fetchDev,
+        'url=$(git remote get-url --push --all origin 2>/dev/null) || exit 71',
+        'test "$url" = "$(git remote get-url origin 2>/dev/null)" || exit 71',
+        mark('repository'),
+        `printf '%s' "$url" | node -e 'const match = /^(?:https:\\/\\/github\\.com\\/|git@github\\.com:|ssh:\\/\\/git@github\\.com\\/)([\\w-]+\\/[\\w.-]+?)(?:\\.git)?\\/?$/i.exec(require("fs").readFileSync(0,"utf8")); if (!match) process.exit(1); console.log(match[1])' || exit 71`,
+        mark('gate'),
+        'if git grep -q -F "npm run gate:task" HEAD -- AGENTS.md; then',
+        '  echo "npm run gate:task -- --base origin/dev"',
+        '  npm run gate:task -- --base origin/dev >/dev/null 2>&1',
+        'elif git grep -q -F "npm run gate:quick" HEAD -- AGENTS.md; then',
+        '  echo "npm run gate:quick -- --base origin/dev"',
+        '  npm run gate:quick -- --base origin/dev >/dev/null 2>&1',
+        'else exit 72; fi',
+        'code=$?', mark('exit'), 'echo "$code"', '[ "$code" = 0 ] || exit 73', clean,
+        '[ "$(git rev-parse HEAD)" = "$sha" ] && [ "$(git remote get-url --push --all origin)" = "$url" ] || exit 74')
+    }
+    lines.push('git -c push.followTags=false push origin "$sha:refs/heads/$branch" >/dev/null 2>&1 || exit 75',
+      mark('sha'), 'echo "$sha"')
+  }
+  return { env, script: lines.join('\n') }
+}
+
+async function remoteResult(git: RemoteGit, user: string, github: Deps['github'],
+  result: { output: string; exitCode: number | null; timedOut: boolean }): Promise<UserStandGitResult> {
+  const sections = splitGitSections(maskGithubSecrets(result.output))
+  const branch = sections.branch && isValidGitBranchName(sections.branch.trim()) ? sections.branch.trim() : undefined
+  const command = sections.gate?.trim()
+  const code = sections.exit?.trim()
+  const gate = command && /^npm run gate:(task|quick) -- --base origin\/dev$/.test(command)
+    ? { command, ok: code === '0', exitCode: code && /^\d+$/.test(code) ? Number(code) : null } : undefined
+  const errors: Record<number, string> = {
+    65: 'branch_forbidden', 66: 'dirty_workspace', 67: 'fetch_failed', 68: 'merge_failed',
+    69: 'abort_failed', 70: 'conflict', 71: 'invalid_origin', 72: 'unsupported_gate',
+    73: 'gate_failed', 74: 'workspace_changed', 75: 'push_failed'
+  }
+  if (result.timedOut || result.exitCode !== 0 || !branch) {
+    const files = sections.conflicts?.split('\n').filter(Boolean).map(path => ({ path, status: 'U' }))
+    return { op: git.op, ok: false, branch, gate, files,
+      output: result.timedOut ? 'timeout' : errors[result.exitCode ?? -1] ?? 'git_failed' }
+  }
+  if (git.op !== 'merge_dev') return { op: git.op, ok: true, branch }
+  const sha = sections.sha?.trim()
+  const repository = sections.repository?.trim()
+  if (!github || !gate?.ok || !sha || !repository) return { op: git.op, ok: false, branch, gate, output: 'merge_unavailable' }
+  return { ...await github.mergeStandDev(user, repository, branch, sha, git.projectRef), branch, gate }
+}
 
 /**
  * Script for one stand Git operation. User data only travels in `VC_GIT_*` variables (see
@@ -381,6 +464,7 @@ export function userStandGitScript(git: UserStandGitOperation, user: string): Gi
   if (git.op === 'status') return wrap({ env: {}, script: [...branchSection, mark('status'), `${READ} status --porcelain=v1 --untracked-files=all`, mark('done')].join('\n') })
   if (git.op === 'branches') return wrap({ env: {}, script: [...branchSection, mark('branches'), `${READ} for-each-ref --format='%(HEAD) %(refname:short)' refs/heads`, mark('done')].join('\n') })
   if (git.op === 'diff') return wrap({ env: { VC_GIT_PATH: git.path ?? '.' }, script: [...branchSection, mark('diff'), `${READ} diff --no-color HEAD -- "$VC_GIT_PATH"`, mark('done')].join('\n') })
+  if (git.op === 'sync_dev' || git.op === 'push' || git.op === 'merge_dev') return wrap(remoteScript(git, user))
   if (git.op === 'checkout') return wrap(checkoutScript(git.name))
   if (git.op === 'create_branch') return wrap(createBranchScript(git.name, git.from ?? 'HEAD'))
   const message = normalizeCommitMessage(git.message) ?? 'Update'

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: a452e534d
 title: Проекты и канбан-доска
 
 
@@ -27,6 +27,11 @@ areas:
 # Проекты и канбан-доска
 
 ## Make GitHub repository bindings
+
+For a user stand, `merge_dev` accepts an optional `projectRef`. Core verifies
+ownership and matches the saved owner and repository name to the stand origin.
+Without a binding reference the PR uses the user's own GitHub credentials.
+The machine's origin alone cannot select an App installation credential.
 
 `projectRef` for Make is the owned Make conversation ID. `db.github` stores its
 repository metadata and encrypted token override in `github_make_projects`, with
@@ -116,6 +121,10 @@ returned; do not search for a local `kanban:README.md` file or infer that Kanban
 implementation moved back into Core.
 
 ## Operator assistant model
+
+In project conversations, `turns.ts` applies the shared 90-second preparation
+budget to project model settings, engine resolution and project and task context
+reads. A timeout ends the chat turn before dispatch.
 
 Project detail and update contracts accept optional `operatorAssistantModel`.
 `OperatorAssistantModel` selects `source: 'run' | 'custom'`, optional
@@ -768,6 +777,11 @@ id сообщения-предложения и идемпотентный кл�
 активной доски в UI, поэтому следующий query видит новую ревизию.
 
 ## Папка на машину, машина по умолчанию, связь с чатом (итерация 2)
+
+An attached [local stand](machines.md#local-stands-in-chat) takes precedence
+over the usual project machine and remote working directory on subsequent
+ordinary workspace turns. It leaves project paths and task workspaces intact.
+An explicit `none` execution target still disables remote execution.
 
 New machine bindings for project and task chats both use
 `projects/<projectId>/chats/<conversationId>`. Task checkout directories keep

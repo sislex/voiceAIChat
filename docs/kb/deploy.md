@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 0fc830c7
+updated: 2026-12-21
+checked: 8610b749
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -71,7 +71,8 @@ state `.env` take precedence, including empty values.
 ## Raw model provider proxy
 
 The Core Compose service passes `VC_MODEL_API_PROVIDER_PROXY` (default false),
-`VC_MODEL_API_PROVIDER_CONCURRENCY` (default 8), and `VC_LLM_RUNNER_URL`
+`VC_MODEL_API_PROVIDER_CONCURRENCY` (default 8), `VC_MODEL_API_CONCURRENCY`
+(simultaneous model API turns per token, default 4), and `VC_LLM_RUNNER_URL`
 (default `http://runner-work:8790`). It uses `VC_LLM_RUNNER_TOKEN` for private
 runner authentication and requires the runner's `capabilities.providerProxy`.
 Enabling the flag alone does not add that capability to an older runner.
@@ -1256,6 +1257,13 @@ the other. The mode is stored in `<home>/mode.json`; switching modes requires
 `npm run dev:stand:stop` first, and an empty `SISLEXA_STAND_SHARE=` returns to the
 isolated stand (its own database is kept).
 
+On startup, `scripts/dev-stand-local.mjs` records `share`, `corePort` and `uiPort`
+in `mode.json`. On non-Windows, non-portable stands it generates `<home>/run.sh`
+unless a custom launcher exists. The script supports start, stop, restart and
+status with an optional service ID, for example `./run.sh restart core`.
+For chat access to existing stands, run a development Core that serves
+[the local conversation API](protocol.md#local-stand-conversations).
+
 Limits of shared mode: machines connect to the shared instance's Core, so machine
 operations through the stand Core see them offline. Make stand operations through
 the stand Core fail with `make_request_denied`: Core passes Kanban one-time
@@ -1860,7 +1868,12 @@ settings retain their intended environment overrides. Regression coverage in
 rotated dotenv credentials with Docker Compose config when Compose is available.
 
 
-GitHub access for Make is configured in Core's `GithubService`:
+Core configures GitHub access for Make in `GithubService`.
+
+Stand Git fetch and push use the machine's Git credentials. For an App-backed
+`merge_dev`, grant the installation read access to checks, commit statuses and
+metadata plus write access to contents and pull requests on the bound repository.
+See [GitHub access](data-auth.md#github-access).
 `VC_GITHUB_TOKEN_KEY` enables encrypted personal/project tokens;
 `VC_GITHUB_APP_ID`, `VC_GITHUB_APP_INSTALLATION_ID` and
 `VC_GITHUB_APP_KEY_FILE` enable Sislexa App access. The key file must be readable
@@ -4861,3 +4874,12 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 <!-- release-train:dd767dc6-fa44-4cc0-8d74-9c81adaf0d6d -->
 
 <!-- release-train:ba941930-6106-4469-a6a1-46882eb2f63d -->
+
+<!-- release-train:b0416a2f-e7e9-48ba-8b15-d53787ebda3e -->
+
+<!-- release-train:1256c947-643b-4e3d-adb9-4e7288e60785 -->
+
+<!-- release-train:9c07a040-220d-4699-b3e0-e6936af49343 -->
+
+<!-- release-train:fe238618-889f-4bce-9879-8ff81ae85e3e -->
+- sislex/sislexa-kanban: 0.2.110

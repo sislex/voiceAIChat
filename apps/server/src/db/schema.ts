@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   deep_thinking     INTEGER NOT NULL DEFAULT 0,
   kb_context_mode   TEXT NOT NULL DEFAULT 'auto',
   assistant_mode    TEXT NOT NULL DEFAULT 'workspace',
+  machine_stand_json TEXT,
   disabled_context_json TEXT NOT NULL DEFAULT '[]',
   project_id        TEXT,
   preview_url       TEXT,
