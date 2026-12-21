@@ -11,12 +11,12 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-21 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 85601d6f chore(agent): pin agent 0.33.0 |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 714082b9 chore(ui): pin Core UI 1.5.125 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 85601d6f chore(agent): pin agent 0.33.0 |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 714082b9 chore(ui): pin Core UI 1.5.125 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-21 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-21 | ✓ |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-22 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e363a402 Pin release train fa080de9-fe06-4029-8863-df3ce04116fe |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e363a402 Pin release train fa080de9-fe06-4029-8863-df3ce04116fe |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 714082b9 chore(ui): pin Core UI 1.5.125 |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e363a402 Pin release train fa080de9-fe06-4029-8863-df3ce04116fe |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 1967. Последние:
+Всего записей: 1968. Последние:
 
+- [2026-12-22-192-168-1-5-release-train-8680b1dc-1ee2-46d3-999e-221299f01a30.md](log/2026-12-22-192-168-1-5-release-train-8680b1dc-1ee2-46d3-999e-221299f01a30.md) — release-train-8680b1dc-1ee2-46d3-999e-221299f01a30
 - [2026-12-21-alexeys-macbook-air-2-release-train-fdea913f-ab65-4b6b-8080-8eec961a4036.md](log/2026-12-21-alexeys-macbook-air-2-release-train-fdea913f-ab65-4b6b-8080-8eec961a4036.md) — release-train-fdea913f-ab65-4b6b-8080-8eec961a4036
 - [2026-12-21-alexeys-macbook-air-2-release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006.md](log/2026-12-21-alexeys-macbook-air-2-release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006.md) — release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006
 - [2026-12-21-alexeys-macbook-air-2-release-train-38ee1944-75e4-49a4-b660-5614458bd4d1.md](log/2026-12-21-alexeys-macbook-air-2-release-train-38ee1944-75e4-49a4-b660-5614458bd4d1.md) — release-train-38ee1944-75e4-49a4-b660-5614458bd4d1
@@ -76,7 +77,6 @@
 - [2026-12-21-192-168-1-5-turn-start-timeout.md](log/2026-12-21-192-168-1-5-turn-start-timeout.md) — turn-start-timeout
 - [2026-12-21-192-168-1-5-thin-text-turns.md](log/2026-12-21-192-168-1-5-thin-text-turns.md) — thin-text-turns
 - [2026-12-21-192-168-1-5-thin-model-runner-negotiation.md](log/2026-12-21-192-168-1-5-thin-model-runner-negotiation.md) — thin-model-runner-negotiation
-- [2026-12-21-192-168-1-5-storage-builder-preflight.md](log/2026-12-21-192-168-1-5-storage-builder-preflight.md) — storage-builder-preflight
 
 ## Исторические планы
 
