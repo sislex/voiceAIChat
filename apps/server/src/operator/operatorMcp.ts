@@ -54,7 +54,7 @@ export class OperatorConfirmations {
   private matches(item: PendingConfirmation, actor: OperatorActor, tool: string, argsHash: string) {
     return this.sameScope(item, actor) && item.tool === tool && item.argsHash === argsHash
   }
-  hasCompetingRequest(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId: string) {
+  hasCompetingRequest(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId?: string) {
     const now = this.now()
     const argsHash = this.hash(args)
     for (const item of this.pending.values()) {
@@ -188,16 +188,23 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       if (operatorToolLevel(tool) !== 'confirm') return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
+      let deployInstruction: string | undefined
       if (canResume(tool)) {
         if (!actor.conversationId || !lastUserMessage) return reply({ confirmation_required: true, awaiting_user: true, summary })
         const answer = (await deps.db.chat.getMessage(actor.userId, actor.conversationId, lastUserMessage))?.text.trim() ?? ''
-        const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, lastUserMessage)
-        const approved = answer === 'Подтверждаю: ' + summary
-          || (!competing && APPROVAL.test(answer))
+        const deployAnswer = tool === 'release_deploy' && typeof args.version === 'string'
+          ? `Да, подтверждаю деплой ${args.version}` : undefined
+        const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, deployAnswer ? undefined : lastUserMessage)
+        const exactAnswer = 'Подтверждаю: ' + summary
+        const approved = answer === exactAnswer
+          || (!competing && (APPROVAL.test(answer) || answer === deployAnswer))
           || (tool === 'image_build_push' && !APPROVAL.test(answer) && IMAGE_APPROVAL.test(answer))
-        const wait = competing
-          ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «Подтверждаю: ' + summary + '».'
-          : 'Дождись явного согласия владельца в следующем сообщении.'
+        if (deployAnswer) {
+          deployInstruction = `Покажи выпуск и попроси владельца ответить отдельным сообщением «${competing ? exactAnswer : deployAnswer}». Только после ответа повтори вызов с тем же releaseId и confirmationCode.`
+        }
+        const wait = deployInstruction ?? (competing
+          ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «' + exactAnswer + '».'
+          : 'Дождись явного согласия владельца в следующем сообщении.')
         if (code && !approved) return reply({
           confirmation_required: true, awaiting_user: true, summary,
           instruction: wait
@@ -215,7 +222,7 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       const redeemed = code ? deps.confirmations.redeem(code, actor, tool, args, lastUserMessage) : false
       if (redeemed === 'awaiting_user') return reply({
         confirmation_required: true, awaiting_user: true, summary,
-        instruction: 'Пользователь ещё не ответил. Опиши действие, спроси «да» и закончи ответ; код используй только после его ответа в следующем сообщении.'
+        instruction: deployInstruction ?? 'Пользователь ещё не ответил. Опиши действие, спроси «да» и закончи ответ; код используй только после его ответа в следующем сообщении.'
       })
       if (redeemed) return null
       if (canResume(tool) && code) return reply({
@@ -226,9 +233,9 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       await record(tool, args, 'confirmation_required', summary)
       return reply({
         confirmation_required: true, summary, confirmationCode: issued, expiresInMinutes: CONFIRMATION_TTL_MS / 60_000,
-        instruction: tool === 'image_build_push'
+        instruction: deployInstruction ?? (tool === 'image_build_push'
           ? 'Опиши сборку и публикацию, попроси владельца ответить отдельным сообщением «да». Только затем повтори вызов с теми же аргументами и confirmationCode.'
-          : 'Опиши пользователю действие и дождись явного «да» в беседе; затем повтори вызов с теми же аргументами и confirmationCode.'
+          : 'Опиши пользователю действие и дождись явного «да» в беседе; затем повтори вызов с теми же аргументами и confirmationCode.')
       })
     },
     async after(tool, args, result) {
@@ -745,7 +752,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Начинай с фактов: prod_status, release_list, repo_changes. Не угадывай версии и причины — проверь инструментом и назови источник.',
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
-  'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
+  'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
   'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',

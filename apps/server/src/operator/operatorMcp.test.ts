@@ -493,10 +493,45 @@ describe('operator mode tools', () => {
     expect(confirmations.redeem(code, actor, tool, args, 'after')).toBe(false)
   })
 
-  it('recovers each release action across turns and spends each explicit reply once', async () => {
-    const row = { id: 'r1', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: 'a'.repeat(40),
+  function readyRelease() {
+    return { id: 'r1', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: 'a'.repeat(40),
       agentId: 'pc', status: 'ready' as const, attempt: 1, triggeredBy: U, previousReleaseId: null,
       createdAt: 1, releasedAt: null, checkoutPath: null, steps: [], deletedAt: null, archivedAt: null }
+  }
+
+  it('accepts the suggested deploy reply only in a new message for the verified release', async () => {
+    const row = readyRelease()
+    const lookup = vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue(row)
+    const send = vi.fn(async () => Response.json({ ...row, id: 'deploy1', status: 'queued' }, { status: 202 }))
+    await makeApp({}, new ReleaseBridge(db, 'http://kanban', send))
+    const answer = 'Да, подтверждаю деплой 1.2.3'
+    const message = (text: string) => db.chat.addMessage(U, conversationId, 'u1', text, '10:00')
+    const request = (confirmationCode?: unknown, releaseId = row.id) => call('release_deploy', { releaseId, confirmationCode })
+    await message(answer)
+    lookup.mockResolvedValueOnce({ ...row, status: 'checking' }).mockResolvedValueOnce({ ...row, branch: 'release/1.2.4' })
+    expect((await request()).json.error).toBe('release_not_ready')
+    expect((await request()).json.error).toBe('invalid_branch')
+    const { summary, instruction, confirmationCode } = (await request()).json
+    for (const value of [row.version, row.id, row.sha]) expect(summary).toContain(value)
+    expect(instruction).toContain('«' + answer + '»')
+    expect((await request(confirmationCode)).json.awaiting_user).toBe(true)
+    for (const text of ['Да, подтверждаю деплой 1.2.30', answer + ', если тесты пройдут', 'Нет', answer + '?']) {
+      await message(text)
+      expect((await request()).json.awaiting_user).toBe(true)
+      expect((await request(confirmationCode)).json.awaiting_user).toBe(true)
+    }
+    await message(answer)
+    lookup.mockResolvedValueOnce({ ...row, sha: 'b'.repeat(40) }).mockResolvedValueOnce({ ...row, id: 'r2' })
+    expect((await request(confirmationCode)).json.confirmation_required).toBe(true)
+    expect((await request(confirmationCode, 'r2')).json.confirmation_required).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    expect((await request()).json).toMatchObject({ confirmationCode, awaiting_user: false })
+    expect((await request(confirmationCode)).json.id).toBe('deploy1')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers each release action across turns and spends each explicit reply once', async () => {
+    const row = readyRelease()
     vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue(row)
     const send = vi.fn(async () => Response.json({ ...row, id: 'deploy1', status: 'queued' }, { status: 202 }))
     const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"id":"20261215-221500-42","status":"running"}' }))
@@ -504,7 +539,8 @@ describe('operator mode tools', () => {
     await db.chat.addMessage(U, conversationId, 'u1', 'Покажи действия', '10:00')
     const requests = []
     for (const { tool, args } of actions) {
-      const { confirmationCode: code, summary } = (await call(tool, args)).json
+      const { confirmationCode: code, summary, instruction } = (await call(tool, args)).json
+      if (tool === 'release_deploy') expect(instruction).toContain('«Подтверждаю: ' + String(summary) + '»')
       expect(typeof code).toBe('string')
       const submit = (confirmationCode: unknown) => call(tool, { ...args, confirmationCode })
       expect((await submit(code)).json.awaiting_user).toBe(true)

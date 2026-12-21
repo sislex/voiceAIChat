@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: f8ef8aa94
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -328,7 +328,10 @@ For `package_release`, `image_build_push`, `release_train_start`, `release_deplo
 `prod_service_switch`, retrying without `confirmationCode` recovers the pending challenge in
 Core process memory for the same user, conversation, project, tool and exact arguments.
 Recovery preserves the original ten-minute deadline, creates no duplicate journal entry and
-starts no job. Ask for a standalone “да” for each action. When another resumable request with
+starts no job. For a single `release_deploy`, relay the suggested “Да, подтверждаю деплой x.y.z”
+verbatim. Core checks the ready record and its release branch on every call, shows the version,
+ID and SHA, and binds the code to those values and the build machine. For other individual
+actions ask for a standalone “да”. When another resumable request with
 different tool or arguments is pending in the same scope, a bare “да” is ambiguous: ask the owner
 to send “Подтверждаю: ” followed by the exact action summary. The server checks the latest reply
 on recovery and on submission. A refusal, question or conditional answer keeps the request
