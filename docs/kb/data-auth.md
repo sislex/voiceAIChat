@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: b1eabff23
+checked: ac040eb14
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -265,21 +265,29 @@ since raw provider calls have no CLI receipt. Billing remains the monetary autho
 
 ## Machine stand access
 
-`conversations.machine_stand_json` stores the agent ID, stand name and remote working directory.
-The chat MCP takes the user and conversation from the turn, checks ownership,
-resolves accessible machines and checks canUseAgent in the current project and
-online status on every agent call. Operator mode and administrator privileges
-are unnecessary. Subsequent ordinary workspace turns resolve the bound agent and pass the stand
-folder as the remote MCP working directory. Detaching preserves previous machine
-settings and works even if access has been revoked.
+`conversations.machine_stand_json` stores only the agent ID, stand name and remote
+working directory. The chat MCP derives the actor from the current turn, verifies
+conversation ownership, resolves the machine only among that user's grants and calls
+`machines.canUse` for the current project before discovery and again before every
+bound operation. It also requires the agent to be online. Revoked access therefore
+fails with `machine_forbidden`, and an offline agent fails with `machine_offline`,
+even when an old binding remains in the conversation. Operator mode and administrator
+privileges are unnecessary; the feature is available to every user who may use the
+machine. `stand_detach` only clears this binding, works without contacting the agent
+and leaves the conversation's normal machine settings unchanged. These checks are
+centralized in `apps/server/src/kb/machineStands.ts`.
 
-The local development Core checks a loopback socket and VC_INTERNAL_TOKEN
-for GET /internal/stand/conversations. The service credential allows reading
-conversations across that stand's users. The agent reads it from the stand
-environment (including mode.json share) or private/secrets.json and uses it only
-for loopback requests without redirects. Neither the command nor the binding
-contains the credential. The agent selects response fields and redacts the token
-before output. Launcher output and HTTP error bodies stay on the machine.
+The development-only route `GET /internal/stand/conversations` accepts only a
+loopback peer and the stand's `VC_INTERNAL_TOKEN`. This credential grants reads
+across users in that stand's separate database. The agent-side code reads it on the
+machine from the stand environment, its absolute `mode.json` shared home, or
+`private/secrets.json`, and sends it only to the loopback URL with redirects disabled.
+Neither the persisted binding nor the dispatched command contains the credential.
+The agent returns a fixed allowlist of conversation/message fields, replaces any
+credential occurrence in those fields, caps message output, and suppresses launcher
+stdout, process stderr, response headers and unexpected HTTP bodies. The enforcement
+is split between `apps/server/src/kb/standAgent.ts` and the loopback route in
+`apps/server/src/kb/standChat.ts`.
 
 ## Machine screen access
 

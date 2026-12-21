@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: f98b6b35f
+checked: ac040eb14
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1032,22 +1032,32 @@ and a nonempty string or null for `dockerImagesSize`. Otherwise MCP returns
 ### Machine stands in chat
 
 The chat KB MCP registers machine tools on active, writable conversation turns with the
-machine service, independently of operator mode. Ask which stand to use when
-`machine_stands` finds several. `stand_attach` accepts its name, folder or UI port.
-`stand_detach` clears the binding. The tool catalog remains stable for clients that
-cache it. Calls for an unbound stand return `stand_not_attached`.
+machine service, independently of operator mode. When a user says that a stand runs
+on machine X, call `machine_stands`; if discovery returns several stands, ask which
+one to use, then call `stand_attach` with its name, folder or UI port. The attachment
+is stored in `conversations.machine_stand_json`, so later turns and newly created MCP
+sessions recover it. `stand_detach` clears it. Calls that need a stand return
+`stand_not_attached` until attachment; the registration and dispatch flow is in
+`apps/server/src/kb/machineStands.ts`.
 
-The agent runs Node from a POSIX shell. It examines ~/.sislexa/dev and
-~/.sislexa/stands/*/mode.json, checks loopback health, and reports Git state from
-src, repos and run/*.source.json roots. The local launcher records corePort and
-uiPort in mode.json and generates run.sh for named stands without a custom script. Older launchers can be inspected via pid files and lsof.
-With a binding, `make_stands` describes that checkout instead of looking up a
-production conversation. `stand_sync_dev` fetches origin/dev and attempts only
-fast-forward merges in clean, attached branches. `stand_control` passes the action
-and optional service to run.sh. `stand_conversations` searches titles and IDs
-across scopes, including Make. `stand_conversation_read` reads recent published
-messages via GET /internal/stand/conversations on a development Core supporting
-that route. See [access](data-auth.md#machine-stand-access).
+The agent-side program in `apps/server/src/kb/standAgent.ts` runs through the existing
+POSIX command channel. It examines `~/.sislexa/dev` and
+`~/.sislexa/stands/*/mode.json`, checks loopback health, and reports Git state from
+`src`, `repos` and `run/*.source.json` roots. The local launcher records `corePort`
+and `uiPort` in `mode.json` and generates `run.sh` for named stands without a custom
+script. Older launchers can be inspected via pid files and `lsof`.
+
+With a binding, ordinary workspace turns select the bound agent and expose the stand
+folder as the remote MCP working directory. `make_stands` describes that checkout
+instead of looking up a production Make conversation. `stand_sync_dev` fetches
+`origin/dev` and attempts only fast-forward merges in clean, attached branches;
+`stand_control` passes the action and optional service to `run.sh`.
+`stand_conversations` searches IDs and titles in the stand's separate database,
+including Make scope, and `stand_conversation_read` returns its recent messages.
+Both go through the agent to `GET /internal/stand/conversations` on the stand Core's
+loopback address rather than querying the production database. See
+[the route contract](protocol.md#local-stand-conversations) and
+[access rules](data-auth.md#machine-stand-access).
 
 ### Operator Make stands
 
