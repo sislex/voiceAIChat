@@ -28,7 +28,7 @@ import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeTo
 import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
-import { resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
 import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -1138,17 +1138,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // null хранит наследование, явный override не получает молчаливый fallback.
     // The server's tool-free policy needs neither a machine nor Git preflight,
     // regardless of saved or request-level machine preferences.
+    const stand = workspaceMode && !makeChat && !req.delegation && !deps.chatTextOnly &&
+      req.execTarget !== 'none' && conv?.execTarget !== 'none' && conv?.workspace?.mode !== 'task_workspace'
+      ? await deps.db.chat.machineStand(userId, conversationId) : null
     const machine = !workspaceMode || (makeChat && (!conv?.execTarget || conv.execTarget === 'none')) || deps.chatTextOnly === true ? null : await deps.db.chat.resolveConversationMachine(userId, conversationId, {
-      ...(!makeChat && req.execTarget !== undefined ? { execTarget: req.execTarget } : {}),
+      ...(stand ? { execTarget: stand.machineId } : !makeChat && req.execTarget !== undefined ? { execTarget: req.execTarget } : {}),
       ...(deps.agents ? { isOnline: (agentId: string) => deps.agents!.isOnline(agentId) } : {})
     })
-    const executionDisabled = !workspaceMode || deps.chatTextOnly === true || machine?.source === 'disabled'
-    if (machine?.error === 'unavailable') {
+    const executionDisabled = !workspaceMode || deps.chatTextOnly === true || machine?.source === 'disabled' || !!(stand && machine?.error)
+    if (!stand && machine?.error === 'unavailable') {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: 'Выбранная машина больше недоступна для этого чата' }, userId)
       return
     }
-    if (machine?.error === 'offline' && machine.agentId) {
+    if (!stand && machine?.error === 'offline' && machine.agentId) {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: `Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline` }, userId)
       return
@@ -1169,7 +1172,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Проектный ход с Git-репозиторием стартует только после системного refresh
     // общей базовой ветки. Task-workspace уже содержит feature-ветку и управляется
     // CI lifecycle: переключать его на main означало бы потерять контекст задачи.
-    if (conv?.projectId && projectContext?.gitUrl && target && deps.ensureProjectMainCurrent
+    if (!stand && conv?.projectId && projectContext?.gitUrl && target && deps.ensureProjectMainCurrent
       && conv.assistantKind !== 'make' && conv.workspace?.mode !== 'task_workspace') {
       const projectMachine = await deps.db.machines.getProjectMachine(conv.projectId, target)
       const projectPath = projectMachine?.directories?.projectWorkdir.path || projectMachine?.path || ''
@@ -1251,6 +1254,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let kbToolToken: string | null = null
     let kbMcpUrl: string | undefined
     if (!req.delegation && await kbToolAvailable()) {
+      if (!makeChat && !staged) {
+        prompt += '\n\n' + MACHINE_STAND_HINT
+        if (stand) prompt += '\nПодключённый стенд: ' + JSON.stringify(stand) +
+          (executionDisabled ? ' Машина недоступна. Можно вызвать stand_detach.' : '')
+      }
       kbToolToken = randomUUID()
       kbMcpUrl = `${deps.kbMcpBaseUrl}&turn=${encodeURIComponent(kbToolToken)}`
       deps.kbTool?.register(kbToolToken, {
@@ -1408,11 +1416,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           path: item.serverPath, name: item.runnerName, dataBase64: item.dataBase64
         })), { userId, conversationId, screenAgentId: target })
       }
+      const remoteCwd = stand?.folder ?? conv?.workdir ?? projectMachines.find(m => m.agentId === target)?.path
       remote = {
         mcpUrl:
           `${deps.mcpBaseUrl}&agent=${encodeURIComponent(target)}&conv=${encodeURIComponent(conversationId)}` +
           `${remoteFileToken ? `&files=${encodeURIComponent(remoteFileToken)}` : ''}` +
-          `${(conv?.workdir ?? (conv?.projectId ? projectMachines.find((m) => m.agentId === target)?.path : null)) ? `&cwd=${encodeURIComponent((conv?.workdir ?? projectMachines.find((m) => m.agentId === target)?.path)!)}` : ''}` +
+          `${remoteCwd ? `&cwd=${encodeURIComponent(remoteCwd)}` : ''}` +
           `${conv?.projectId && otherMachines.length ? `&project=${encodeURIComponent(conv.projectId)}` : ''}`,
         agentName: deps.agents.nameOf(target) ?? target,
         policySummary: policy ? policySummary(policy, effectiveSkills) : undefined,

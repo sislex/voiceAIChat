@@ -105,6 +105,7 @@ export interface OperatorGuard {
 }
 
 export interface OperatorDeps {
+  localStandAttached?: boolean
   db: VoiceChatDb
   confirmations: OperatorConfirmations
   /** Core health, as `/api/health` answers it. */
@@ -326,7 +327,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply(results)
   }))
 
-  server.registerTool('make_stands', {
+  if (!deps.localStandAttached) server.registerTool('make_stands', {
     description: 'Оператор: все стенды беседы Make — номер, название, адрес, папка, машина (в сети или нет), роли и компоненты привязанного стенда. По каждой рабочей копии в папке стенда — ветка, число незакоммиченных файлов (dirty) и расхождение с origin/dev по локальным ссылкам (ahead/behind, без fetch). conversationId — id беседы Make или ссылка на неё; без него — список бесед Make пользователя. git:false — без обращения к машинам.',
     inputSchema: { conversationId: z.string().max(500).optional(), git: z.boolean().optional() }
   }, guarded('make_stands', () => 'make stands', async (args) => {

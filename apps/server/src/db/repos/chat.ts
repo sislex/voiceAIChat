@@ -11,7 +11,7 @@ import { parseJsonValue } from './support.js'
 import { ensureUserInputForm, parseQuestions } from '@voicechat/shared/questions'
 import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
-import type { ConversationHistory } from '@voicechat/shared'
+import type { ConversationHistory, MachineStandBinding } from '@voicechat/shared'
 import type { ConversationContextUsage } from '@voicechat/shared'
 
 interface ConversationRow {
@@ -727,6 +727,25 @@ export class ChatRepo extends BaseRepo {
    * догружается секция «Более старые» порциями. Без окна отдаётся всё: этим
    * пользуются мосты и тесты.
    */
+  async machineStand(userId: string, id: string): Promise<MachineStandBinding | null> {
+    const row = await this.sql.get<{ machine_stand_json: string | null }>(
+      'SELECT machine_stand_json FROM conversations WHERE id = ? AND user_id = ?', [id, userId])
+    return parseJsonValue<MachineStandBinding | null>(row?.machine_stand_json ?? null, null)
+  }
+
+  async setMachineStand(userId: string, id: string, binding: MachineStandBinding | null) {
+    await this.sql.run('UPDATE conversations SET machine_stand_json = ? WHERE id = ? AND user_id = ?',
+      [binding ? JSON.stringify(binding) : null, id, userId])
+  }
+
+  /** Local development Core only. The stand service credential grants access across stand users. */
+  async standConversations(query: string) {
+    return this.sql.all<{ id: string; title: string; scope: string; updated_at: number }>(
+      `SELECT id, title, scope, updated_at FROM conversations
+       WHERE lower(title) LIKE lower(?) ESCAPE '!' OR lower(id) LIKE lower(?) ESCAPE '!'
+       ORDER BY updated_at DESC LIMIT 50`, Array(2).fill('%' + query.replace(/[!%_]/g, '!  async listConversations(userId: string, opts?: {') + '%'))
+  }
+
   async listConversations(userId: string, opts?: {
     scope?: ConversationScope
     projectId?: string

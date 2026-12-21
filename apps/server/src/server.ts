@@ -156,6 +156,7 @@ import { createRemoteMake } from './makeBridge/remote.js'
 import { createSharedServiceAuthority } from './auth/sharedServiceCallers.js'
 import { externalMcpUrls, externalServiceFetch, externalTaskMakeSources } from './sharedServices/externalService.js'
 import { registerMakeProxy } from './makeBridge/proxy.js'
+import { registerStandChat } from './kb/standChat.js'
 import { registerInternalRoutes } from './routes/internal.js'
 import { registerWebMcp, WEB_PATH } from './mcp/webMcp.js'
 import { buildPublicMcpUrl } from './mcp/publicBase.js'
@@ -2249,6 +2250,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const sharedServices = ticketDelegation
     ? createSharedServiceAuthority({ credentials: ticketOptions.credentials, enabled: ticketApplications, delegations: ticketStore.delegations,
       coreId: deployment.coreId, mcpSecrets: ticketOptions.mcpSecrets ?? {} }) : undefined
+  if (process.env.NODE_ENV === 'development' && opts.config.internalToken) {
+    registerStandChat(app, db, header => sameSecret(header, 'Bearer ' + opts.config.internalToken))
+  }
   if (opts.config.internalToken || component || sharedServices) {
     registerInternalRoutes(app, {
       maintenance, token: opts.config.internalToken ?? '', component, makeCore, authenticate, imageStudio: imageStudioCore, sharedServices,

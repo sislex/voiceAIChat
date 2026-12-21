@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a65f30423
+checked: fc358fa06
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1009,6 +1009,28 @@ without timing out and include nonnegative integer `freeBytes` and `usedBytes`
 and a nonempty string or null for `dockerImagesSize`. Otherwise MCP returns
 `prod_disk_measurement_failed` with a reason and exit code.
 `OPERATOR_INSTRUCTIONS` stops deployment on failure or below 10 GB free.
+
+### Machine stands in chat
+
+The chat KB MCP registers machine tools on active, writable conversation turns with the
+machine service, independently of operator mode. Ask which stand to use when
+`machine_stands` finds several. `stand_attach` accepts its name, folder or UI port.
+`stand_detach` clears the binding. The tool catalog remains stable for clients that
+cache it. Calls for an unbound stand return `stand_not_attached`.
+
+The agent runs Node from a POSIX shell. It examines ~/.sislexa/dev and
+~/.sislexa/stands/*/mode.json, checks loopback health, and reports Git state from
+src, repos and run/*.source.json roots. The local launcher records corePort and
+uiPort in mode.json and generates run.sh for named stands without a custom script. Older launchers can be inspected via pid files and lsof.
+With a binding, `make_stands` describes that checkout instead of looking up a
+production conversation. `stand_sync_dev` fetches origin/dev and attempts only
+fast-forward merges in clean, attached branches. `stand_control` passes the action
+and optional service to run.sh. `stand_conversations` searches titles and IDs
+across scopes, including Make. `stand_conversation_read` reads recent published
+messages via GET /internal/stand/conversations on a development Core supporting
+that route. See [access](data-auth.md#machine-stand-access).
+
+### Operator Make stands
 
 For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
 to read the stand list and optional bound stand as that user, then reports working

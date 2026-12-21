@@ -7,6 +7,7 @@
 // in-memory брокер. Токен обязателен: без него нельзя понять, чью телеметрию
 // писать, а Bearer-токена у CLI нет.
 
+import { registerMachineStands } from './machineStands.js'
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
 import { z } from 'zod'
@@ -157,8 +158,12 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       })
       // Operator mode: extra tools and a confirmation guard for release actions in an operator conversation.
       const operatorActor = opts.db && opts.operator ? await operatorContext(opts.db, entry).catch(() => null) : null
+      const attached = entry?.conversationId && opts.db && opts.operator?.machines
+        ? await registerMachineStands(server, opts.db, opts.operator.machines,
+          { userId: entry.userId, conversationId: entry.conversationId, projectId: entry.projectId }, !!operatorActor)
+        : false
       const operatorGuard = operatorActor && opts.db && opts.operator
-        ? registerOperatorTools(server, { ...opts.operator, db: opts.db, releaseBridge: opts.releaseBridge }, operatorActor)
+        ? registerOperatorTools(server, { ...opts.operator, localStandAttached: attached, db: opts.db, releaseBridge: opts.releaseBridge }, operatorActor)
         : undefined
       registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard)
       server.registerTool('deploy_prod', {

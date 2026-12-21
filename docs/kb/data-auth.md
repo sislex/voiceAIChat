@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: fc358fa06
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -262,6 +262,24 @@ then stores observed usage as a settlement with token attribution. Disconnect
 aborts the upstream HTTP request and settles usage already observed; absent usage
 costs zero. A process crash before saving that settlement leaves a pending hold,
 since raw provider calls have no CLI receipt. Billing remains the monetary authority. See [API models](agent-api-access.md#api-моделей).
+
+## Machine stand access
+
+`conversations.machine_stand_json` stores the agent ID, stand name and remote working directory.
+The chat MCP takes the user and conversation from the turn, checks ownership,
+resolves accessible machines and checks canUseAgent in the current project and
+online status on every agent call. Operator mode and administrator privileges
+are unnecessary. Subsequent ordinary workspace turns resolve the bound agent and pass the stand
+folder as the remote MCP working directory. Detaching preserves previous machine
+settings and works even if access has been revoked.
+
+The local development Core checks a loopback socket and VC_INTERNAL_TOKEN
+for GET /internal/stand/conversations. The service credential allows reading
+conversations across that stand's users. The agent reads it from the stand
+environment (including mode.json share) or private/secrets.json and uses it only
+for loopback requests without redirects. Neither the command nor the binding
+contains the credential. The agent selects response fields and redacts the token
+before output. Launcher output and HTTP error bodies stay on the machine.
 
 ## Machine screen access
 

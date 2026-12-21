@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { registerStandChat } from '../kb/standChat.js'
 import { fileURLToPath } from 'node:url'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { GithubError } from '../github/security.js'
@@ -65,6 +70,86 @@ describe('operator mode tools', () => {
     await app?.close()
     db.close()
   })
+
+  it('attaches a local stand across regular user turns and keeps credentials on the agent', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'stand-chat-'))
+    const localhost = Fastify()
+    const standDb = new VoiceChatDb(':memory:')
+    const secret = 'unique-test-credential'
+    try {
+      await standDb.identity.createUser('local', '', 'developer')
+      const make = await standDb.chat.createConversation('local', 'Context', 'make')
+      await standDb.chat.addMessage('local', make.id, 'ai', 'last message ' + secret, '12:00')
+      localhost.get('/api/health', async () => ({ ok: true }))
+      registerStandChat(localhost, standDb, header => header === 'Bearer ' + secret)
+      const address = await localhost.listen({ host: '127.0.0.1', port: 0 })
+      const port = Number(new URL(address).port)
+      const dev = join(home, '.sislexa/dev')
+      const named = join(home, '.sislexa/stands/context-cf2fda81')
+      const repo = join(named, 'src/core')
+      for (const dir of [join(dev, 'env'), join(named, 'run'), repo]) mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dev, 'run.sh'), 'UI_PORT=25273\nprintf "%s " "$@" > called\necho ' + secret)
+      writeFileSync(join(dev, 'env/core.env'), 'PORT=' + port)
+      writeFileSync(join(dev, 'env/secrets.env'), 'VC_INTERNAL_TOKEN=' + secret)
+      writeFileSync(join(named, 'mode.json'), JSON.stringify({ share: dev, corePort: port, uiPort: port }))
+      writeFileSync(join(named, 'run/core.source.json'), JSON.stringify({ root: repo }))
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
+      git('init', '-q', '-b', 'dev')
+      git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init', '--allow-empty')
+      writeFileSync(join(repo, 'dirty'), 'test')
+      await db.identity.createUser('bob', '', 'developer')
+      const chat = await db.chat.createConversation('bob', 'stand')
+      const agent = await db.machines.createAgent('bob', 'm2')
+      const other = await db.machines.createAgent(U, 'private')
+      const turn = (turnId: string) => {
+        kbToolBroker.unregister(TURN)
+        kbToolBroker.register(TURN, { userId: 'bob', conversationId: chat.id, projectId: null, turnId })
+      }
+      turn('one')
+      let online = false
+      let grant = true
+      const outputs: string[] = []
+      const exec = vi.fn(async (_id: string, command: string) => {
+        const { stdout } = await promisify(execFile)('/bin/sh', ['-c', command], { env: { ...process.env, HOME: home } })
+        outputs.push(command, stdout)
+        return { output: stdout, timedOut: false, exitCode: 0 }
+      })
+      await makeApp({ machines: { exec, canUse: async (uid, id) => grant && db.machines.canUseAgent(uid, id), isOnline: () => online } })
+      expect(await tools()).not.toContain('prod_status')
+      expect((await call('stand_conversations')).json.error).toBe('stand_not_attached')
+      expect((await call('machine_stands', { machine: other.id })).json.error).toBe('machine_forbidden')
+      expect((await call('machine_stands', { machine: 'm2' })).json.error).toBe('machine_offline')
+      expect(exec).not.toHaveBeenCalled()
+      online = true
+      expect((await call('machine_stands', { machine: 'm2' })).json).toMatchObject({ stands: [
+        { name: 'dev', uiPort: 25273, corePort: port, coreAlive: true },
+        { name: 'context-cf2fda81', repositories: [{ branch: 'dev', dirty: 1, aheadOfDev: 0, behindDev: 0 }] }
+      ] })
+      expect((await call('stand_attach', { machine: agent.id, stand: 25273 })).json.stand).toBe('dev')
+      turn('two')
+      expect((await call('make_stands', { conversationId: make.id })).json.stands).toMatchObject([{ folder: dev }])
+      expect((await call('stand_conversations', { query: 'Context' })).json.conversations).toMatchObject([{ id: make.id, scope: 'make' }])
+      expect((await call('stand_conversation_read', { id: make.id })).json.messages).toMatchObject([{ text: 'last message [redacted]' }])
+      await call('stand_control', { action: 'restart', service: 'core' })
+      expect(readFileSync(join(dev, 'called'), 'utf8')).toBe('restart core ')
+      expect((await call('stand_attach', { machine: 'm2', stand: 'context-cf2fda81' })).json.stand).toBe('context-cf2fda81')
+      expect((await call('stand_sync_dev')).json.repositories).toMatchObject([{ path: repo, skipped: 'dirty' }])
+      expect((await call('stand_conversations')).json.conversations).toMatchObject([{ id: make.id }])
+      expect((await call('stand_conversation_read', { id: 'missing' })).json.error).toBe('conversation_not_found')
+      writeFileSync(join(dev, 'env/secrets.env'), 'VC_INTERNAL_TOKEN=wrong-token')
+      expect((await call('stand_conversations')).json).toMatchObject({ error: 'stand_api_unavailable', status: 403 })
+      expect(outputs.join('')).not.toContain('wrong-token')
+      expect(outputs.join('')).not.toContain(secret)
+      grant = false
+      expect((await call('stand_conversations')).json.error).toBe('machine_forbidden')
+      await call('stand_detach')
+      expect(await db.chat.machineStand('bob', chat.id)).toBeNull()
+    } finally {
+      await localhost.close()
+      standDb.close()
+      rmSync(home, { recursive: true, force: true })
+    }
+  }, 30000)
 
   it('offers operator tools only in an operator conversation of an admin project owner', async () => {
     await makeApp()
