@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: da6558f6
+checked: f8ef8aa94
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1109,6 +1109,13 @@ different resumable request competes in the same scope. Otherwise the owner must
 phrases in `IMAGE_APPROVAL`. Redeeming a code synchronously marks every other pending action
 for the same user, project and conversation with that reply ID, so each remaining action needs
 a newer reply.
+
+Before issuing or recovering a Storage confirmation, `image_build_push` resolves the
+authorized build machine and checks the executable launcher, Docker CLI, Docker API
+(`docker info`) and Buildx (`docker buildx version`) through the agent with a 20-second
+timeout. The check starts no services. Failure returns the agent ID and a diagnostic
+without a code. The resolved agent ID is bound to the confirmation even when selected
+from the journal. This check is independent of `release_preflight` and Core UI publishing.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.

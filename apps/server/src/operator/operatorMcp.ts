@@ -161,6 +161,31 @@ export const RELEASE_TRAIN_LAUNCHER = '"$HOME/.sislexa/bin/sislexa-release-train
 const TRAIN_APP = /^[a-z][a-z0-9-]{1,30}$/
 const TRAIN_ID = /^\d{8}-\d{6}-\d{1,5}$/
 
+const imageBuilderProbe = `[ -f ${RELEASE_TRAIN_LAUNCHER} ] && [ -x ${RELEASE_TRAIN_LAUNCHER} ] || exit 127
+command -v docker >/dev/null 2>&1 || exit 126
+docker info >/dev/null 2>&1 || exit 1
+docker buildx version >/dev/null 2>&1 || exit 2`
+
+async function checkImageBuilder(machines: NonNullable<OperatorDeps['machines']>, agentId: string,
+  actor: { userId: string; conversationId: string | null }): Promise<Reply | null> {
+  const fail = (error: string, hint: string) => reply({ agentId, error, hint }, true)
+  try {
+    const result = await machines.exec(agentId, imageBuilderProbe, 20_000,
+      { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+    if (result.timedOut) return fail('builder_timeout', 'Проверка сборщика Storage не завершилась за 20 секунд. Проверь доступность машины и Docker.')
+    switch (result.exitCode) {
+      case 0: return null
+      case 127: return fail('launcher_unavailable', 'Проверь наличие и права на запуск ~/.sislexa/bin/sislexa-release-train-launcher или выбери другую машину сборки.')
+      case 126: return fail('docker_cli_unavailable', 'Команда docker не найдена в PATH агента сборки.')
+      case 1: return fail('docker_unavailable', 'Docker API недоступен. Проверь Docker Desktop или daemon, активный контекст и доступ агента к сокету Docker.')
+      case 2: return fail('buildx_unavailable', 'Проверь установку плагина Docker Buildx на машине сборки.')
+    }
+  } catch {
+    // Agent errors can contain private machine details.
+  }
+  return fail('builder_unavailable', 'Не удалось проверить сборщик Storage. Проверь подключение агента или выбери другую машину сборки.')
+}
+
 /** Operator tools are offered only in an operator conversation of an active admin who owns the project. */
 export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null } | null> {
   if (!entry?.projectId || entry.coreReadOnly || !entry.conversationId) return null
@@ -559,14 +584,27 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return launcher(agentId, ['core-ui', Buffer.from(String(args.summary)).toString('base64')])
   }))
 
+  const buildImage = guarded('image_build_push', args =>
+    `Собрать и опубликовать ghcr.io/sislex/${String(args.image)}:${String(args.commit).slice(0, 12)}…-amd64`,
+    async args => launcher(String(args.agentId), ['image', String(args.image), String(args.commit)]))
+
   server.registerTool('image_build_push', {
-    description: 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Требует подтверждения. Ход — release_train_status; переключение прода — prod_service_switch.',
+    description: 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Перед подтверждением проверяет launcher, Docker API и Buildx на машине сборки. Ход — release_train_status; переключение прода — prod_service_switch.',
     inputSchema: { image: z.enum(['storage']), commit: z.string().regex(/^[0-9a-f]{40}$/), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
-  }, guarded('image_build_push', args => `Собрать и опубликовать ghcr.io/sislex/${String(args.image)}:${String(args.commit).slice(0, 12)}…-amd64`, async (args) => {
+  }, async args => {
     const agentId = await buildMachine(args.agentId)
     if (typeof agentId !== 'string') return agentId
-    return launcher(agentId, ['image', String(args.image), String(args.commit)])
-  }))
+    // Bind the confirmation to the probed machine even when the caller uses the journal default.
+    const request = { ...args, agentId }
+    if (!args.confirmationCode) {
+      const failure = await checkImageBuilder(deps.machines!, agentId, actor)
+      if (failure) {
+        await guard.after('image_build_push', request, failure)
+        return failure
+      }
+    }
+    return buildImage(request)
+  })
 
   server.registerTool('release_train_status', {
     description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',
