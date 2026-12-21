@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545 Merge remote-tracking branch 'origin/dev' into HEAD … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545 Merge remote-tracking branch 'origin/dev' into HEAD … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-21 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545 Merge remote-tracking branch 'origin/dev' into HEAD … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: d8f15e16 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ✓ |

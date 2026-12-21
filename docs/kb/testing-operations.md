@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: dca1e7c5
+checked: f053bf84d
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -152,6 +152,16 @@ Timeouts, nonzero exits and invalid metrics produce `prod_disk_measurement_faile
 Treat a failed measurement as unknown free space and stop before deployment.
 `apps/server/src/operator/operatorMcp.test.ts` exercises both paths on the test
 host. `scripts/affected-check.test.mjs` checks the installed helper after update.
+
+## Operator service switch checks
+
+Run `python3 -B scripts/operator/test_prod_ops.py` from the repository root. The fixtures
+use the real `deploy/compose.storage.yml` overlay and `render_local_image_pins` with a
+fake Docker CLI. They check that the running container's Compose labels take precedence
+over a newer file and that switching Storage leaves `storage-node` unchanged. The suite
+covers a provisioned default, duplicate assignments, conflicting releases, shadowed pins
+and recovery after a failed recreation. Rejected ambiguous inputs must leave the files
+intact without a pull, backup or service restart.
 
 ## Local stand checks
 
