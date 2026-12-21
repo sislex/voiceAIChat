@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: d22411f4
+checked: 74d71dbc2
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -853,7 +853,14 @@ that origin/dev still equals the pin commit and requests
 The Release Center must support fast releases and have fastReleaseTestCommand
 configured; rejection (including fast_release_disabled), or a response without
 `fast: true`, stops the train without falling back to the full path.
-Existing branches are reconciled only when their SHA and fast mode match.
+If the fast branch POST loses its response (transport failure, HTTP 408 or 5xx),
+the train reads the branch list again without repeating the POST. It accepts
+only the exact planned branch with the journal pin SHA and `fast: true`.
+Missing or conflicting results stop the train before deployment. Resume the
+same journal to recheck the branch without publishing packages again. Only
+if the branch is still absent can resume create it after preflight and the
+origin/dev check. An explicit `fast_release_disabled` rejection reports the
+Release Center configuration hint.
 Publication, verification, preflight, and optional deploy/health remain in place.
 The journal preserves from-dev mode on `run --resume <id>`; do not repeat mode,
 selection or deploy flags when resuming. The planner text and CLI parsing live in

@@ -1023,6 +1023,55 @@ test('from-dev owner rebase rechecks the new commit and resumes a failed gate', 
   assert.equal(f.git(f.owner, 'merge-base', '--is-ancestor', concurrent, 'dev'), '')
 })
 
+for (const outcome of ['created', 'absent', 'delayed', 'wrong SHA', 'wrong fast']) {
+  test(`from-dev reconciles a timed-out branch POST: ${outcome}`, async t => {
+    const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true, deploy: true }, f.repository)
+    let posts = 0, checks = 0
+    const adapter = concreteAdapter({ ...f, fetcher: async (url, init) => {
+      if (url.endsWith('/branches')) {
+        if (init.method === 'POST' && ++posts === 1) {
+          if (outcome !== 'absent') await f.fetcher(url, init)
+          throw new DOMException('The operation was aborted due to timeout', 'TimeoutError')
+        }
+        if (posts && init.method === 'GET') {
+          checks++
+          if (outcome === 'delayed' && checks === 1) return Response.json([])
+          const branches = await (await f.fetcher(url, init)).json()
+          if (outcome === 'wrong SHA') branches[0].sha = 'different'
+          if (outcome === 'wrong fast') branches[0].fast = false
+          return Response.json({ branches })
+        }
+      }
+      return f.fetcher(url, init)
+    } })
+    const run = executeJournal(journal, f.directory, adapter)
+    const deployments = () => f.calls.filter(c => c.url?.endsWith('/deploy')).length
+    if (outcome === 'created') {
+      await run
+      assert.equal(journal.results.branch.id, 'preparation')
+      assert.equal(journal.results.branch.sha, journal.results.pin)
+      assert.equal(deployments(), 1)
+    } else {
+      const missing = outcome === 'absent' || outcome === 'delayed'
+      await assert.rejects(run, missing ? /branch not found.*timeout/ :
+        outcome === 'wrong SHA' ? /provenance mismatch/ : /did not confirm fast/)
+      const disk = read(join(f.directory, journal.id + '.json'))
+      assert.equal(disk.pending, 'branch')
+      assert.doesNotMatch(disk.error, /rejected|fastReleaseTestCommand|disabled/)
+      assert.equal(deployments(), 0)
+      if (missing) {
+        assert.equal(posts, 1)
+        assert.equal(checks, 1)
+        await executeJournal(disk, f.directory, adapter)
+        assert.equal(deployments(), 1)
+      }
+    }
+    assert.equal(posts, outcome === 'absent' ? 2 : 1)
+    assert.equal(checks, outcome === 'delayed' ? 2 : posts)
+    assert.equal(f.calls.filter(c => c.args?.includes('--source')).length, 1)
+  })
+}
+
 for (const failure of ['disabled', 'unknown', 'ignored', 'moved']) {
   test(`from-dev stops on Release Center ${failure} without deployment or full fallback`, async t => {
     const f = fixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true, deploy: true }, f.repository)
@@ -1042,7 +1091,7 @@ for (const failure of ['disabled', 'unknown', 'ignored', 'moved']) {
         f.git(f.repository, 'checkout', '--detach')
       }
       return adapter(...args)
-    }), failure === 'disabled' ? /fast_release_disabled/ : failure === 'unknown' ? /Unknown field fast/ : failure === 'ignored' ? /did not confirm fast/ : /dev moved after gate/)
+    }), failure === 'disabled' ? /rejected: .*fast_release_disabled.*fastReleaseTestCommand/ : failure === 'unknown' ? /rejected: .*Unknown field fast/ : failure === 'ignored' ? /did not confirm fast/ : /dev moved after gate/)
     assert.equal(f.calls.some(call => call.url?.endsWith('/deploy')), false)
     assert.equal(f.calls.some(call => call.url?.includes('/pulls')), false)
   })

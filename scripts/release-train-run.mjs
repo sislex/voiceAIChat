@@ -712,13 +712,17 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
     const version = journal.results.preflight?.version, branch = `release/${version}`
     if (action === 'branch') {
       checkCorePairs(cwd, journal.owners)
-      const rows = await rc('/branches'), branches = Array.isArray(rows) ? rows : rows.branches
-      const existing = branches.find(row => row.branch === branch)
-      if (existing) {
-        if (journal.fromDev && existing.fast !== true) throw Error('Release Center did not confirm fast: true; fast release unsupported or disabled')
-        if (existing.sha !== (journal.fromDev ? journal.results.pin : journal.results.coreMerge)) throw Error('Core release branch provenance mismatch')
+      const findBranch = async () => {
+        const rows = await rc('/branches')
+        const existing = (Array.isArray(rows) ? rows : rows.branches).find(row => row.branch === branch)
+        if (!existing) return
+        if (journal.fromDev && existing.fast !== true) throw Error('Release Center did not confirm fast: true for existing branch')
+        const expected = journal.fromDev ? journal.results.pin : journal.results.coreMerge
+        if (!expected || existing.sha !== expected) throw Error('Core release branch provenance mismatch')
         return existing
       }
+      const existing = await findBranch()
+      if (existing) return existing
       const check = await rc('/preflight' + (env.RELEASE_CENTER_AGENT_ID ? `?agentId=${encodeURIComponent(env.RELEASE_CENTER_AGENT_ID)}` : ''))
       if (check.ok !== true) throw Error('Release Center preflight blocked')
       const { githubRepository } = await import('./release-train.mjs')
@@ -732,7 +736,16 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
         response = await rc('/branches', 'POST', { branch, baseBranch: journal.fromDev ? 'dev' : 'main',
           ...(journal.fromDev ? { fast: true } : {}), ...(env.RELEASE_CENTER_AGENT_ID ? { agentId: env.RELEASE_CENTER_AGENT_ID } : {}) })
       } catch (error) {
-        if (journal.fromDev) throw Error(`Fast release from dev rejected; enable fastReleaseTestCommand and fast API support in Release Center. ${error.message}`)
+        if (!journal.fromDev) throw error
+        if (error.transient || error.status === 408 || error.status >= 500) {
+          const confirmed = await findBranch()
+          if (confirmed) return confirmed
+          throw Error(`Creation of ${branch} unconfirmed; branch not found after ${error.message}`)
+        }
+        if (error.status >= 400 && error.status < 500) {
+          const hint = error.message.includes('fast_release_disabled') ? ' Check fastReleaseTestCommand in Release Center.' : ''
+          throw Error(`Fast release from dev rejected: ${error.message}${hint}`)
+        }
         throw error
       }
       if (journal.fromDev && response.fast !== true) throw Error('Release Center did not confirm fast: true; fast release unsupported or disabled')
