@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: fc358fa06
+checked: d7ae710b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
