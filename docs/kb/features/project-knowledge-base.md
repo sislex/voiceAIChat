@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 3b1271cde
+checked: 27191f2c
 
 id: project-knowledge-base
 title: База знаний проекта
