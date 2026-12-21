@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1949. Последние:
+Всего записей: 1950. Последние:
 
 - [2026-12-21-alexeys-macbook-air-2-release-train-fdea913f-ab65-4b6b-8080-8eec961a4036.md](log/2026-12-21-alexeys-macbook-air-2-release-train-fdea913f-ab65-4b6b-8080-8eec961a4036.md) — release-train-fdea913f-ab65-4b6b-8080-8eec961a4036
 - [2026-12-21-alexeys-macbook-air-2-release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006.md](log/2026-12-21-alexeys-macbook-air-2-release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006.md) — release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006
+- [2026-12-21-alexeys-macbook-air-2-release-train-38ee1944-75e4-49a4-b660-5614458bd4d1.md](log/2026-12-21-alexeys-macbook-air-2-release-train-38ee1944-75e4-49a4-b660-5614458bd4d1.md) — release-train-38ee1944-75e4-49a4-b660-5614458bd4d1
 - [2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md](log/2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md) — operator-repo-changes-core-ui
 - [2026-12-21-192-168-1-5-turn-start-timeout.md](log/2026-12-21-192-168-1-5-turn-start-timeout.md) — turn-start-timeout
 - [2026-12-21-192-168-1-5-thin-text-turns.md](log/2026-12-21-192-168-1-5-thin-text-turns.md) — thin-text-turns
@@ -76,7 +77,6 @@
 - [2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md](log/2026-12-21-192-168-1-5-sislex-985-turn-start-web-tools.md) — sislex-985-turn-start-web-tools
 - [2026-12-21-192-168-1-5-release-train-fe238618-889f-4bce-9879-8ff81ae85e3e.md](log/2026-12-21-192-168-1-5-release-train-fe238618-889f-4bce-9879-8ff81ae85e3e.md) — release-train-fe238618-889f-4bce-9879-8ff81ae85e3e
 - [2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md](log/2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md) — release-train-9c07a040-220d-4699-b3e0-e6936af49343
-- [2026-12-21-192-168-1-5-release-preflight-retry.md](log/2026-12-21-192-168-1-5-release-preflight-retry.md) — release-preflight-retry
 
 ## Исторические планы
 
