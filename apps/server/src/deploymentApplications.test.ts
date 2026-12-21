@@ -6,11 +6,28 @@ import Fastify from 'fastify'
 import { describe, expect, it } from 'vitest'
 import { parseApplications, type SessionUser } from '@voicechat/shared'
 import { loadConfig } from './config.js'
-import { effectiveCapabilities, effectiveUser, enabledMcp, registerDeploymentApplications, readApplicationReleases } from './deploymentApplications.js'
+import { effectiveCapabilities, effectiveUser, enabledMcp, registerDeploymentApplications, readApplicationReleases, readApplicationRepositories } from './deploymentApplications.js'
 import { registerApplicationTickets } from './routes/applicationTickets.js'
 import { disabledMake, disabledPlaywrightReader } from './disabledApplications.js'
 
 describe('deployment application matrix', () => {
+  it('compares Core UI from its own pin instead of the stale chat-app pin of the same repository', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'application-repositories-'))
+    try {
+      mkdirSync(join(dir, 'deploy'))
+      mkdirSync(join(dir, 'vendor'))
+      writeFileSync(join(dir, 'deploy/tools.lock.json'), JSON.stringify({ tools: { make: { repository: 'https://github.com/sislex/make', commit: 'make-sha' } } }))
+      writeFileSync(join(dir, 'vendor/owner-artifacts.json'), JSON.stringify({ packages: [
+        { name: '@voicechat/chat-app', repository: 'https://github.com/sislex/sislexa-core-ui', commit: 'rewritten-sha' },
+        { name: '@sislexa/core-ui', repository: 'https://github.com/sislex/sislexa-core-ui.git', commit: 'core-ui-sha' },
+      ] }))
+      expect(readApplicationRepositories(pathToFileURL(dir + '/'))).toEqual({
+        make: { repository: 'sislex/make', commit: 'make-sha' },
+        'core-ui': { repository: 'sislex/sislexa-core-ui', commit: 'core-ui-sha' },
+      })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('serves pinned public release fields without changing legacy application fields', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'application-releases-'))
     const root = pathToFileURL(dir + '/')

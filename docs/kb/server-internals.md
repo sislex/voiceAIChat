@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 79de280d7
+updated: 2026-12-21
+checked: a65f30423
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1047,6 +1047,9 @@ a newer reply.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
+Core UI is compared from the `@sislexa/core-ui` pin and reported as `core-ui`; the
+legacy `@voicechat/chat-app` pin of the same repository is skipped because Core UI
+releases do not advance it. Release `core-ui` with `package_release`, not the train.
 See [operator tools](features/kb-usage.md#режим-оператор).
 
 Before calling the confirmation guard, `release_train_start` removes duplicate
