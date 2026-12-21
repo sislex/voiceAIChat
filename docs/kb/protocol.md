@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 79de280d7
+updated: 2026-12-21
+checked: a7c0b2ab9
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -236,6 +236,12 @@ UTF-16 code units, rejected with HTTP 400 when malformed or oversized.
 GET `health` advertises `capabilities.systemPrompt: true`. Consumers negotiate
 this capability and retain a combined prompt with older endpoints. This adds no
 tool or filesystem authority and does not change the NDJSON frame shapes.
+
+POST `run` accepts `systemPromptMode: "replace"` only with explicit `textOnly: true`
+and a nonblank `systemPrompt`. Unknown modes, missing prerequisites and combinations
+with `transit` or `webConversationId` return HTTP 400 before dispatch. GET `health`
+relays Claude's `capabilities.systemPromptReplace`. Core omits the mode for Codex
+and when the destination does not advertise support.
 
 A busy Codex thread is conveyed with `{t:"err",s:"model_api_thread_busy"}` before
 the exit frame. Chat `TurnMeta` additionally has optional `stopped` and
@@ -1332,6 +1338,10 @@ action или timeout. Детали действий и UI запуска — [u
 итогом). Гейт тот же, что у `kb-usage`: членство в проекте, чужому 404, а не
 пустой отчёт. Мост — `window.ci.getRunReport` / `getTaskReport`. Детали —
 `features/ci-runner.md`.
+
+The optional `claude.send` flag `thin: true` survives queueing and requests
+[system prompt replacement](#model-runner-api) for an already text-only Claude
+turn with instructions. It leaves tool permissions unchanged.
 
 `claude.send` несёт `verbose?: boolean` — режим консоли, при котором сервер шлёт
 поток `claude.log` с активностью агента. Управление ожидающими ходами использует

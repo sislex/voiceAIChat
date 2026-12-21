@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: ff338c8c
+updated: 2026-12-21
+checked: a7c0b2ab9
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -78,8 +78,10 @@ signature against processes running as the same OS user.
 ## Model API stand boundary
 
 Tool-free turns separate Core instructions into `LlmRequest.systemPrompt` while
-conversation history stays in `prompt`. The HTTP client negotiates support and
-falls back to the combined prompt for older endpoints. This preserves the
+conversation history stays in `prompt`. The HTTP client falls back to the combined
+prompt for endpoints without separate instruction support. It negotiates replacement
+of Claude's built-in instructions separately for eligible text-only turns and
+summaries. This preserves the
 stand/upstream ownership boundary; see
 [instruction transport](llm.md#text-only-claude-turns-never-resume).
 

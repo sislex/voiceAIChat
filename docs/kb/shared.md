@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: a7c0b2ab9
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -89,6 +89,10 @@ to disambiguate the same type name in Agent contracts 1.7.
 `browserWindow.ts`, exported by `index.ts`, defines `BrowserWindowPreparing`, `BrowserWindowStatus`, `BrowserWindowStatusResponse` and `BrowserWindowStatusFrame`. Preparing phases are download/dependencies/browser/starting; terminal states are ready/error. The GET response additionally permits idle. `protocol.ts` owns `REST.browserWindowStatus` and the server-frame registration. See [the transport contract](protocol.md#browser-window-preparation).
 
 ## Public model API prefix
+
+The WebSocket `claude.send` frame and `QueueTurnPayload` accept `thin?: true`.
+For eligible text-only Claude requests, `LlmRequest.systemPromptMode` can be
+`"replace"` when `LlmRunnerHealth.capabilities.systemPromptReplace` is true.
 
 `llm.ts` adds optional `LlmRequest.systemPrompt` and
 `LlmRunnerHealth.capabilities.systemPrompt`. The HTTP boundary validates the
