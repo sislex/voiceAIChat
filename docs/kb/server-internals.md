@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 3b1271cde
+checked: 9fd85d99
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1115,6 +1115,19 @@ different resumable request competes in the same scope. Otherwise the owner must
 phrases in `IMAGE_APPROVAL`. Redeeming a code synchronously marks every other pending action
 for the same user, project and conversation with that reply ID, so each remaining action needs
 a newer reply.
+
+Before issuing or recovering a Storage confirmation, `image_build_push` resolves the
+authorized build machine and checks the executable launcher, Docker CLI, Docker API
+(`docker info`) and Buildx (`docker buildx version`) through the agent with a 20-second
+timeout. The check starts no services. It relies on `docker info` and the agent's
+active Docker context rather than hard-coding `~/.docker/run/docker.sock` or another
+socket path. Failure returns the agent ID and a diagnostic without a code; exit codes
+127, 126, 1 and 2 identify the launcher, Docker CLI, Docker API and Buildx respectively,
+while timeout and unexpected agent failures have separate generic diagnostics. The
+resolved agent ID is bound to the confirmation even when selected from the journal.
+`release_preflight` checks ReleaseBridge and does not establish this builder readiness.
+Only `image_build_push` uses the probe, so Core UI publishing and other operations that
+do not require Docker remain independent.
 
 On a GitHub 404, `repo_changes` returns `github_404` with the repository, base
 and a hint to check the pinned commit and the `dev` branch.
