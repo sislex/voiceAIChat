@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: e6833e24d
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -64,6 +64,12 @@ The shared barrel exports `operator.ts`. Its tool policy distinguishes
 from the project-level operator assistant configuration. `OPERATOR_TOOL_POLICY`
 classifies both `prod_disk` (production filesystem and Docker image usage) and
 `make_stands` (conversation stands and working copies) as `read`.
+
+The barrel also exports `machineStands.ts`. `MachineStandBinding` holds
+`machineId`, `stand` and `folder`. `MachineStand` reports ports, health and Git
+state. `MACHINE_STAND_POLICY` marks discovery, conversation reads and
+`make_stands` as read operations. Attachment, detachment, control and
+synchronization are actions. `STAND_ACTIONS` defines the launcher verbs.
 
 `github.ts`, exported by `index.ts`, declares access metadata and write-only
 token input, Make defaults, repository/Pages results, error codes, the internal

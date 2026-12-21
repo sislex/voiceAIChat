@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: e6833e24d
 title: Проекты и канбан-доска
 
 
@@ -768,6 +768,11 @@ id сообщения-предложения и идемпотентный кл�
 активной доски в UI, поэтому следующий query видит новую ревизию.
 
 ## Папка на машину, машина по умолчанию, связь с чатом (итерация 2)
+
+An attached [local stand](machines.md#local-stands-in-chat) takes precedence
+over the usual project machine and remote working directory on subsequent
+ordinary workspace turns. It leaves project paths and task workspaces intact.
+An explicit `none` execution target still disables remote execution.
 
 New machine bindings for project and task chats both use
 `projects/<projectId>/chats/<conversationId>`. Task checkout directories keep

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: e6833e24d
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -199,6 +199,13 @@ Core от `release/<версия прода>`, приложения от зак�
 — как ошибку инструмента; `detail` содержит HTTP 422, `hint` предлагает проверить доступ
 или настройку GitHub App и сообщает об отсутствующем `VC_GITHUB_TOKEN`
 (`apps/server/src/operator/operatorMcp.ts`).
+
+When a machine stand is attached, `make_stands` describes its working copies
+for the current user, including in operator mode. It bypasses the production
+Make lookup below until `stand_detach`. See [machine stands](../server-internals.md#machine-stands-in-chat).
+
+For the `core-ui` row of `repo_changes`, operator instructions direct the model
+to use `package_release` and exclude that row from `release_train_start`.
 
 `make_stands` (read) shows the operator every stand of one Make conversation. It accepts the
 conversation id or its link; without an argument it lists the user's Make conversations. Core reads

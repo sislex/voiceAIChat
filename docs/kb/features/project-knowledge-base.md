@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-17
-checked: 2013e9257
+updated: 2026-12-21
+checked: e6833e24d
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -78,6 +78,11 @@ reconciliation separately before its stale-source fixture and checks the
 [the maintenance workflow](../kb-workflow.md#scoped-owner-gate-diagnostics-sk-115).
 
 ## Portable stand exclusion and per-turn tools
+
+On turns with a conversation ID, database and machine service, the KB MCP
+registers [machine stand tools](../server-internals.md#machine-stands-in-chat)
+outside the operator check. The tools use the turn owner's identity and are
+excluded from Core read-only sessions.
 
 In `kbMcp.ts`, a resolved operator context with injected operator dependencies
 registers the operator tools and supplies the confirmation guard to the release

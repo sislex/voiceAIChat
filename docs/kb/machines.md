@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-21
+checked: e6833e24d
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -733,6 +733,17 @@ remain explicit, so releasing Core does not require upgrading every installed ag
 так что короткий обрыв агента (рестарт, смена сети) больше не превращается в «Не удалось сохранить».
 PTY и preview-туннели не ждут — там обрыв виден пользователю сразу. В журнале команд `durationMs`
 включает время ожидания.
+
+## Local stands in chat
+
+Use `machine_stands` with an accessible machine name or ID. The agent scans
+`~/.sislexa/dev` and `~/.sislexa/stands/*/mode.json` through a POSIX shell and Node.
+It checks Core and UI on loopback and inspects Git checkouts, including roots
+from `run/*.source.json`. Select a stand by name, folder or UI port with
+`stand_attach`. Each agent call checks machine access in the current project
+and online status. The binding persists until replaced or cleared with
+`stand_detach`. See [permissions](data-auth.md#machine-stand-access) and
+[operations](server-internals.md#machine-stands-in-chat).
 
 ## Машина проекта vs личная: уровень доступа участников
 

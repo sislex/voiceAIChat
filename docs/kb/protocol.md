@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 79de280d7
+updated: 2026-12-21
+checked: e6833e24d
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -287,6 +287,16 @@ Public GET requests under `/api/agents/` serve `install-android.sh`,
 generation fails, Core returns HTTP 503 with `Cache-Control: no-store` and
 `{"error":"Agent installer unavailable"}`. Internal paths stay in the server
 log. A failed download does not take down `GET /api/health`.
+
+## Local stand conversations
+
+Development Core with an internal token registers `GET /internal/stand/conversations`.
+The request must arrive over loopback with the stand's bearer credential.
+An optional `query` filters IDs and titles across scopes, including Make.
+The list returns up to 50 conversations ordered by update time. With `id`,
+the response contains the ID and up to 30 recent messages with only `id`,
+`role`, `text` and `time`. Unauthorized requests return 403 and missing
+conversations return 404. See [machine stand access](data-auth.md#machine-stand-access).
 
 ## Machine storage migration
 

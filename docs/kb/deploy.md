@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: c5c7e435
+checked: e6833e24d
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1256,6 +1256,13 @@ so files written by one instance (attachments, Make workspaces) are not visible 
 the other. The mode is stored in `<home>/mode.json`; switching modes requires
 `npm run dev:stand:stop` first, and an empty `SISLEXA_STAND_SHARE=` returns to the
 isolated stand (its own database is kept).
+
+On startup, `scripts/dev-stand-local.mjs` records `share`, `corePort` and `uiPort`
+in `mode.json`. On non-Windows, non-portable stands it generates `<home>/run.sh`
+unless a custom launcher exists. The script supports start, stop, restart and
+status with an optional service ID, for example `./run.sh restart core`.
+For chat access to existing stands, run a development Core that serves
+[the local conversation API](protocol.md#local-stand-conversations).
 
 Limits of shared mode: machines connect to the shared instance's Core, so machine
 operations through the stand Core see them offline. Make stand operations through

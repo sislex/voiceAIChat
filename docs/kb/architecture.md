@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: ff338c8c
+updated: 2026-12-21
+checked: e6833e24d
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -48,6 +48,12 @@ For workflow-built Pages, Core queries the latest `pages.yml` workflow run.
 Publishing an already enabled site dispatches that workflow on the repository's
 default branch; repository-scoped App tokens include `actions: write`.
 See [Pages transport](protocol.md#github-access).
+
+## Chat access to local stands
+
+The chat MCP uses the existing agent command channel to discover and control
+[local stands](machines.md#local-stands-in-chat). The agent queries the development
+Core over loopback. This keeps the stand database and service credential local.
 
 ## User-machine browser windows
 

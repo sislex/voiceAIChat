@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-20
-checked: 460036c81
+updated: 2026-12-21
+checked: e6833e24d
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -512,6 +512,11 @@ a separate integration prerequisite. The tests use synthetic bytes and do not
 confirm historical hashes from task descriptions.
 
 ### Remote MCP file roots and retained operator materials
+
+For a bound [machine stand](machines.md#local-stands-in-chat), subsequent
+workspace turns use its folder as the remote MCP `cwd`. The chat prompt
+includes the stand identifiers and instructions for discovery and attachment.
+An unavailable bound machine disables remote execution for that turn.
 
 The ordinary remote file tools resolve relative paths under the turn `cwd`.
 An absolute path is accepted only when it is inside that `cwd` or one of the
