@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: 3b1271cde
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -90,6 +90,9 @@ tools. Core's KB MCP exposes those project release actions through
 `apps/server/src/kb/releaseMcp.ts` when the Kanban bridge is available.
 `release_create` requests a version branch from main, `release_status` checks
 the project’s release, and `release_deploy` requires a ready release with a SHA.
+For operator deployments, Core checks the project, release ID, ready status, SHA
+and matching `release/x.y.z` branch before asking for confirmation. It reads the
+record again on each call. The version and SHA come from that record.
 See [tool authorization and confirmation](kb-usage.md#режим-оператор).
 
 The maintenance CLI topic walk (`packages/kb-tools/kb.mjs`) and search/preparation
