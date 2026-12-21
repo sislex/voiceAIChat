@@ -525,10 +525,45 @@ describe('operator mode tools', () => {
     expect(confirmations.redeem(code, actor, tool, args, 'after')).toBe(false)
   })
 
-  it('recovers each release action across turns and spends each explicit reply once', async () => {
-    const row = { id: 'r1', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: 'a'.repeat(40),
+  function readyRelease() {
+    return { id: 'r1', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: 'a'.repeat(40),
       agentId: 'pc', status: 'ready' as const, attempt: 1, triggeredBy: U, previousReleaseId: null,
       createdAt: 1, releasedAt: null, checkoutPath: null, steps: [], deletedAt: null, archivedAt: null }
+  }
+
+  it('accepts the suggested deploy reply only in a new message for the verified release', async () => {
+    const row = readyRelease()
+    const lookup = vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue(row)
+    const send = vi.fn(async () => Response.json({ ...row, id: 'deploy1', status: 'queued' }, { status: 202 }))
+    await makeApp({}, new ReleaseBridge(db, 'http://kanban', send))
+    const answer = 'Да, подтверждаю деплой 1.2.3'
+    const message = (text: string) => db.chat.addMessage(U, conversationId, 'u1', text, '10:00')
+    const request = (confirmationCode?: unknown, releaseId = row.id) => call('release_deploy', { releaseId, confirmationCode })
+    await message(answer)
+    lookup.mockResolvedValueOnce({ ...row, status: 'checking' }).mockResolvedValueOnce({ ...row, branch: 'release/1.2.4' })
+    expect((await request()).json.error).toBe('release_not_ready')
+    expect((await request()).json.error).toBe('invalid_branch')
+    const { summary, instruction, confirmationCode } = (await request()).json
+    for (const value of [row.version, row.id, row.sha]) expect(summary).toContain(value)
+    expect(instruction).toContain('«' + answer + '»')
+    expect((await request(confirmationCode)).json.awaiting_user).toBe(true)
+    for (const text of ['Да, подтверждаю деплой 1.2.30', answer + ', если тесты пройдут', 'Нет', answer + '?']) {
+      await message(text)
+      expect((await request()).json.awaiting_user).toBe(true)
+      expect((await request(confirmationCode)).json.awaiting_user).toBe(true)
+    }
+    await message(answer)
+    lookup.mockResolvedValueOnce({ ...row, sha: 'b'.repeat(40) }).mockResolvedValueOnce({ ...row, id: 'r2' })
+    expect((await request(confirmationCode)).json.confirmation_required).toBe(true)
+    expect((await request(confirmationCode, 'r2')).json.confirmation_required).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    expect((await request()).json).toMatchObject({ confirmationCode, awaiting_user: false })
+    expect((await request(confirmationCode)).json.id).toBe('deploy1')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  it('recovers each release action across turns and spends each explicit reply once', async () => {
+    const row = readyRelease()
     vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue(row)
     const send = vi.fn(async () => Response.json({ ...row, id: 'deploy1', status: 'queued' }, { status: 202 }))
     const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"id":"20261215-221500-42","status":"running"}' }))
@@ -536,7 +571,8 @@ describe('operator mode tools', () => {
     await db.chat.addMessage(U, conversationId, 'u1', 'Покажи действия', '10:00')
     const requests = []
     for (const { tool, args } of actions) {
-      const { confirmationCode: code, summary } = (await call(tool, args)).json
+      const { confirmationCode: code, summary, instruction } = (await call(tool, args)).json
+      if (tool === 'release_deploy') expect(instruction).toContain('«Подтверждаю: ' + String(summary) + '»')
       expect(typeof code).toBe('string')
       const submit = (confirmationCode: unknown) => call(tool, { ...args, confirmationCode })
       expect((await submit(code)).json.awaiting_user).toBe(true)
@@ -627,8 +663,48 @@ describe('operator mode tools', () => {
     expect(exec).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['missing launcher', false, 0, 'launcher_unavailable'],
+    ['unreachable Docker API', true, 1, 'docker_unavailable'],
+    ['ready builder', true, 0, null]
+  ] as const)('checks the Storage builder before confirmation: %s', async (_, installed, dockerExit, error) => {
+    const home = mkdtempSync(join(tmpdir(), 'operator-builder-'))
+    try {
+      const bin = join(home, '.sislexa/bin')
+      mkdirSync(bin, { recursive: true })
+      if (installed) writeFileSync(join(bin, 'sislexa-release-train-launcher'), '#!/bin/sh\nexit 99', { mode: 0o755 })
+      writeFileSync(join(bin, 'docker'), `#!/bin/sh
+case "$*" in
+  info) exit ${dockerExit} ;;
+  "buildx version") exit 0 ;;
+  *) exit 99 ;;
+esac`, { mode: 0o755 })
+      const exec = vi.fn(async (_id: string, command: string) => {
+        const run = spawnSync('/bin/sh', ['-c', command], { env: { HOME: home, PATH: bin } })
+        return { exitCode: run.status, timedOut: false, output: run.stderr.toString() }
+      })
+      await makeApp({ machines: { exec, canUse: async () => true } })
+      await db.chat.addMessage(U, conversationId, 'u1', 'Собери Storage', '10:00')
+      const result = await call('image_build_push', { image: 'storage', commit: 'a'.repeat(40), agentId: 'm2' })
+      expect(exec).toHaveBeenCalledTimes(1)
+      expect(exec.mock.calls[0]![0]).toBe('m2')
+      if (error) {
+        expect(result).toMatchObject({ isError: true, json: { agentId: 'm2', error, hint: expect.any(String) } })
+        expect(result.json).not.toHaveProperty('confirmationCode')
+        expect((await db.settings.listOperatorJournal(projectId, 10)).map(entry => entry.outcome)).toEqual(['error'])
+      } else {
+        expect(result.json).toMatchObject({ confirmation_required: true, confirmationCode: expect.any(String) })
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   it('recovers the Storage request across turns and launches once only after explicit approval', async () => {
-    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"kind":"image"}' }))
+    const exec = vi.fn(async (_agent: string, command: string) => ({
+      exitCode: 0, timedOut: false, output: command.includes(' image storage ') ? '{"kind":"image"}' : ''
+    }))
+    const launches = () => exec.mock.calls.filter(([, command]) => command.includes(' image storage '))
     await makeApp({ machines: { exec, canUse: async () => true } })
     const args = { image: 'storage', commit: 'a'.repeat(40), agentId: 'm2' }
     const request = async () => (await call('image_build_push', args)).json
@@ -653,11 +729,11 @@ describe('operator mode tools', () => {
     const recovered = await request()
     expect(recovered.confirmationCode === first).toBe(true)
     expect(recovered.awaiting_user).toBe(false)
-    expect(exec).not.toHaveBeenCalled()
+    expect(launches()).toHaveLength(0)
     expect((await submit()).json.kind).toBe('image')
     expect((await call('image_build_push', { ...other, confirmationCode: otherCode })).json.awaiting_user).toBe(true)
     expect((await submit()).json.confirmation_required).toBe(true)
-    expect(exec).toHaveBeenCalledTimes(1)
+    expect(launches()).toHaveLength(1)
     const journal = await db.settings.listOperatorJournal(projectId, 20)
     expect(journal.filter(entry => entry.outcome === 'confirmation_required' && entry.args.commit === args.commit)).toHaveLength(1)
     expect(JSON.stringify(journal).includes(String(first))).toBe(false)
@@ -700,7 +776,8 @@ describe('operator mode tools', () => {
     const image = await call('image_build_push', { image: 'storage', commit: sha })
     await db.chat.addMessage(U, conversationId, 'u1', 'Да, собери образ', '10:02')
     expect((await call('image_build_push', { image: 'storage', commit: sha, confirmationCode: String(image.json.confirmationCode) })).json).toMatchObject({ agentId: 'm2', kind: 'image' })
-    expect(exec.mock.calls[1]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
+    expect(exec.mock.calls[1]).toMatchObject(['m2', expect.stringContaining('docker info'), 20_000, expect.anything()])
+    expect(exec.mock.calls[2]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
   })
 
   it('keeps operator notes per project and lists expiring component tokens', async () => {

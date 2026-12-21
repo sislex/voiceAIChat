@@ -54,7 +54,7 @@ export class OperatorConfirmations {
   private matches(item: PendingConfirmation, actor: OperatorActor, tool: string, argsHash: string) {
     return this.sameScope(item, actor) && item.tool === tool && item.argsHash === argsHash
   }
-  hasCompetingRequest(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId: string) {
+  hasCompetingRequest(actor: OperatorActor, tool: string, args: Record<string, unknown>, userMessageId?: string) {
     const now = this.now()
     const argsHash = this.hash(args)
     for (const item of this.pending.values()) {
@@ -161,6 +161,31 @@ export const RELEASE_TRAIN_LAUNCHER = '"$HOME/.sislexa/bin/sislexa-release-train
 const TRAIN_APP = /^[a-z][a-z0-9-]{1,30}$/
 const TRAIN_ID = /^\d{8}-\d{6}-\d{1,5}$/
 
+const imageBuilderProbe = `[ -f ${RELEASE_TRAIN_LAUNCHER} ] && [ -x ${RELEASE_TRAIN_LAUNCHER} ] || exit 127
+command -v docker >/dev/null 2>&1 || exit 126
+docker info >/dev/null 2>&1 || exit 1
+docker buildx version >/dev/null 2>&1 || exit 2`
+
+async function checkImageBuilder(machines: NonNullable<OperatorDeps['machines']>, agentId: string,
+  actor: { userId: string; conversationId: string | null }): Promise<Reply | null> {
+  const fail = (error: string, hint: string) => reply({ agentId, error, hint }, true)
+  try {
+    const result = await machines.exec(agentId, imageBuilderProbe, 20_000,
+      { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+    if (result.timedOut) return fail('builder_timeout', 'Проверка сборщика Storage не завершилась за 20 секунд. Проверь доступность машины и Docker.')
+    switch (result.exitCode) {
+      case 0: return null
+      case 127: return fail('launcher_unavailable', 'Проверь наличие и права на запуск ~/.sislexa/bin/sislexa-release-train-launcher или выбери другую машину сборки.')
+      case 126: return fail('docker_cli_unavailable', 'Команда docker не найдена в PATH агента сборки.')
+      case 1: return fail('docker_unavailable', 'Docker API недоступен. Проверь Docker Desktop или daemon, активный контекст и доступ агента к сокету Docker.')
+      case 2: return fail('buildx_unavailable', 'Проверь установку плагина Docker Buildx на машине сборки.')
+    }
+  } catch {
+    // Agent errors can contain private machine details.
+  }
+  return fail('builder_unavailable', 'Не удалось проверить сборщик Storage. Проверь подключение агента или выбери другую машину сборки.')
+}
+
 /** Operator tools are offered only in an operator conversation of an active admin who owns the project. */
 export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null } | null> {
   if (!entry?.projectId || entry.coreReadOnly || !entry.conversationId) return null
@@ -188,16 +213,23 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       if (operatorToolLevel(tool) !== 'confirm') return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
+      let deployInstruction: string | undefined
       if (canResume(tool)) {
         if (!actor.conversationId || !lastUserMessage) return reply({ confirmation_required: true, awaiting_user: true, summary })
         const answer = (await deps.db.chat.getMessage(actor.userId, actor.conversationId, lastUserMessage))?.text.trim() ?? ''
-        const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, lastUserMessage)
-        const approved = answer === 'Подтверждаю: ' + summary
-          || (!competing && APPROVAL.test(answer))
+        const deployAnswer = tool === 'release_deploy' && typeof args.version === 'string'
+          ? `Да, подтверждаю деплой ${args.version}` : undefined
+        const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, deployAnswer ? undefined : lastUserMessage)
+        const exactAnswer = 'Подтверждаю: ' + summary
+        const approved = answer === exactAnswer
+          || (!competing && (APPROVAL.test(answer) || answer === deployAnswer))
           || (tool === 'image_build_push' && !APPROVAL.test(answer) && IMAGE_APPROVAL.test(answer))
-        const wait = competing
-          ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «Подтверждаю: ' + summary + '».'
-          : 'Дождись явного согласия владельца в следующем сообщении.'
+        if (deployAnswer) {
+          deployInstruction = `Покажи выпуск и попроси владельца ответить отдельным сообщением «${competing ? exactAnswer : deployAnswer}». Только после ответа повтори вызов с тем же releaseId и confirmationCode.`
+        }
+        const wait = deployInstruction ?? (competing
+          ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «' + exactAnswer + '».'
+          : 'Дождись явного согласия владельца в следующем сообщении.')
         if (code && !approved) return reply({
           confirmation_required: true, awaiting_user: true, summary,
           instruction: wait
@@ -215,7 +247,7 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       const redeemed = code ? deps.confirmations.redeem(code, actor, tool, args, lastUserMessage) : false
       if (redeemed === 'awaiting_user') return reply({
         confirmation_required: true, awaiting_user: true, summary,
-        instruction: 'Пользователь ещё не ответил. Опиши действие, спроси «да» и закончи ответ; код используй только после его ответа в следующем сообщении.'
+        instruction: deployInstruction ?? 'Пользователь ещё не ответил. Опиши действие, спроси «да» и закончи ответ; код используй только после его ответа в следующем сообщении.'
       })
       if (redeemed) return null
       if (canResume(tool) && code) return reply({
@@ -226,9 +258,9 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       await record(tool, args, 'confirmation_required', summary)
       return reply({
         confirmation_required: true, summary, confirmationCode: issued, expiresInMinutes: CONFIRMATION_TTL_MS / 60_000,
-        instruction: tool === 'image_build_push'
+        instruction: deployInstruction ?? (tool === 'image_build_push'
           ? 'Опиши сборку и публикацию, попроси владельца ответить отдельным сообщением «да». Только затем повтори вызов с теми же аргументами и confirmationCode.'
-          : 'Опиши пользователю действие и дождись явного «да» в беседе; затем повтори вызов с теми же аргументами и confirmationCode.'
+          : 'Опиши пользователю действие и дождись явного «да» в беседе; затем повтори вызов с теми же аргументами и confirmationCode.')
       })
     },
     async after(tool, args, result) {
@@ -593,14 +625,27 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return launcher(agentId, ['core-ui', Buffer.from(String(args.summary)).toString('base64')])
   }))
 
+  const buildImage = guarded('image_build_push', args =>
+    `Собрать и опубликовать ghcr.io/sislex/${String(args.image)}:${String(args.commit).slice(0, 12)}…-amd64`,
+    async args => launcher(String(args.agentId), ['image', String(args.image), String(args.commit)]))
+
   server.registerTool('image_build_push', {
-    description: 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Требует подтверждения. Ход — release_train_status; переключение прода — prod_service_switch.',
+    description: 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Перед подтверждением проверяет launcher, Docker API и Buildx на машине сборки. Ход — release_train_status; переключение прода — prod_service_switch.',
     inputSchema: { image: z.enum(['storage']), commit: z.string().regex(/^[0-9a-f]{40}$/), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
-  }, guarded('image_build_push', args => `Собрать и опубликовать ghcr.io/sislex/${String(args.image)}:${String(args.commit).slice(0, 12)}…-amd64`, async (args) => {
+  }, async args => {
     const agentId = await buildMachine(args.agentId)
     if (typeof agentId !== 'string') return agentId
-    return launcher(agentId, ['image', String(args.image), String(args.commit)])
-  }))
+    // Bind the confirmation to the probed machine even when the caller uses the journal default.
+    const request = { ...args, agentId }
+    if (!args.confirmationCode) {
+      const failure = await checkImageBuilder(deps.machines!, agentId, actor)
+      if (failure) {
+        await guard.after('image_build_push', request, failure)
+        return failure
+      }
+    }
+    return buildImage(request)
+  })
 
   server.registerTool('release_train_status', {
     description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',
@@ -724,7 +769,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, guarded('prod_db_query', () => 'db query', async (args) => prodOps(['query', String(args.query)])))
 
   server.registerTool('prod_service_switch', {
-    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — правит файл release override последнего выпуска (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
+    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
     inputSchema: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() }
   }, guarded('prod_service_switch', args => `Переключить сервис прода ${String(args.service)} на образ ${String(args.image)}`,
     async (args) => prodOps(['switch', String(args.service), String(args.image)], 300_000)))
@@ -782,7 +827,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Начинай с фактов: prod_status, release_list, repo_changes. Не угадывай версии и причины — проверь инструментом и назови источник.',
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
-  'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, закончи ответ вопросом и дождись явного «да» в этой беседе; код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
+  'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
   'Если поезд остановился на branch, используй release_train_resume с исходным trainId после явного подтверждения владельца. Не запускай новый поезд. Следи за новым trainId через release_train_status.',
