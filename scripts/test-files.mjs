@@ -49,7 +49,7 @@ export function runTests(group, { repository = root, spawn = spawnSync } = {}) {
   const files = group.files.map(file => relative(cwd, resolve(repository, file)))
   let args
   if (group.runner === 'node') {
-    args = ['--import', 'tsx', '--test', '--test-reporter', resolve(root, 'scripts/test-failure-reporter.mjs'), ...files]
+    args = ['--import', 'tsx', '--test', '--test-reporter', new URL('./test-failure-reporter.mjs', import.meta.url).href, ...files]
   } else {
     args = [resolve(repository, 'node_modules/vitest/vitest.mjs'),
       ...(group.related ? ['related', '--run'] : ['run']), ...files,

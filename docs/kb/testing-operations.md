@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: dca1e7c5
+checked: 34929a247
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -34,6 +34,12 @@ The root command runs `scripts/application-gate.mjs --worktree`: it selects chec
 from the working-tree diff, while shared contracts and unknown paths broaden the
 selection. Use `gate:all` for the full gate; the exact script mapping is in
 `package.json` and selection behavior is covered by `scripts/application-gate.test.mjs`.
+
+For Node suites, `npm run test:files -- <files>` resolves `test-failure-reporter.mjs`
+relative to `import.meta.url` and passes a file URL to `--test-reporter`. This keeps
+Windows drive letters out of the URL scheme and encodes spaces on both Windows
+and POSIX. The runner reads the temporary JSON report before cleanup and prints
+failed repository-relative paths in `GATE-FAILED-TESTS`.
 
 ## Extra test group (2026-12-09)
 

@@ -32,6 +32,16 @@ test('runner adapter keeps workspace cwd, related arguments, and failure status'
     }
   }), error => error.exitCode === 1 && error.failedTests[0] === 'packages/shared/src/example.test.ts')
 })
+test('node runner passes the reporter as a file URL', () => {
+  runTests({ path: '.', runner: 'node', files: ['scripts/example.test.mjs'] }, {
+    spawn(command, args) {
+      const index = args.indexOf('--test-reporter')
+      assert.ok(index >= 0)
+      assert.equal(args[index + 1], new URL('./test-failure-reporter.mjs', import.meta.url).href)
+      return { status: 0 }
+    }
+  })
+})
 test('node reporter collects actual failure events and preserves diagnostic output', async () => {
   const previous = { report: process.env.GATE_TEST_REPORT, root: process.env.GATE_REPOSITORY_ROOT }
   const { mkdtempSync, rmSync, readFileSync } = await import('node:fs')
