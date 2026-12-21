@@ -251,6 +251,7 @@ export class MakeProjectAdapters {
       if (op.op === 'detach') { this.previewBindings.delete(key); return { ...state, phase: 'idle' } }
       // A bound preview whose dev server exited (manual stop, crash, reboot) restarts on the next status poll.
       let current = op.op === 'attach' ? await previews.start(user, projectId, agentId) : await previews.status(user, projectId, agentId)
+      if (op.op === 'status' && write && current.status !== 'stopped') current = await previews.stop(user, projectId, agentId)
       if (current.status === 'stopped') current = await previews.start(user, projectId, agentId)
       this.previewBindings.set(key, agentId)
       return ready(agentId, current.status, current.root)
@@ -328,7 +329,7 @@ export class MakeProjectAdapters {
     return hosts.sort((a, b) => Number(b.project.id === projectId) - Number(a.project.id === projectId) || a.project.id.localeCompare(b.project.id))
   }
 
-  async makeStand(user: string, conversationId: string, operation: MakeStandOperation): Promise<MakeStandResult> {
+  async makeStand(user: string, conversationId: string, operation: MakeStandOperation, restart = false): Promise<MakeStandResult> {
     // Owner access is deliberately stricter than the project-viewer path in Make.
     if (await this.deps.db.chat.conversationOwner(conversationId) !== user) projectModeError(403, 'conversation_access_denied')
     const conversation = await this.deps.db.chat.getConversation(user, conversationId)
@@ -340,7 +341,8 @@ export class MakeProjectAdapters {
     const op = parsed.data
     const projectId = await this.deps.db.chat.makeConversationProject(conversationId)
     if (!projectId) projectModeError(404, 'project_not_found')
-    const write = !['options', 'status'].includes(op.op) && !(op.op === 'files' && ['list', 'read'].includes(op.action)) && !(op.op === 'git' && ['status', 'branches', 'compare'].includes(op.operation.op))
+    if (restart && op.op !== 'status') projectModeError(400, 'invalid_make_stand_operation')
+    const write = restart || (!['options', 'status'].includes(op.op) && !(op.op === 'files' && ['list', 'read'].includes(op.action)) && !(op.op === 'git' && ['status', 'branches', 'compare'].includes(op.operation.op)))
     const project = await this.project(user, projectId, write)
     const repository = repositoryId(project.gitUrl)
     const component = DEV_COMPONENT_IDS.find(id => DEV_COMPONENT_REGISTRY[id].repository.toLowerCase() === repository) ?? null
@@ -490,7 +492,17 @@ export class MakeProjectAdapters {
       const workspace = buildGitWorkspaceId({ kind: 'project-machine', agentId: machine.agentId })
       if (op.op !== 'status') await this.deps.git.resolve(user, projectId, workspace, { write })
       const livePath = '/api/projects/' + encodeURIComponent(hostProjectId) + '/dev-stands/' + encodeURIComponent(stand.standId) + '/components/' + selected + '/live'
-      if (op.op === 'attach' || (op.op === 'component' && op.action === 'attach')) {
+      if (restart) {
+        // Reapply live only to this conversation's existing worktrees. Never prepare or switch branches.
+        if (!machines.isOnline(machine.agentId) || state.phase !== 'ready') throw new Error('operation_conflict')
+        await this.deps.git.resolve(user, projectId, workspace, { write: true })
+        const targets = state.components?.length ? state.components : live ? [live] : []
+        if (!targets.length) throw new Error('component_not_in_stand')
+        for (const target of targets) {
+          const path = '/api/projects/' + encodeURIComponent(hostProjectId) + '/dev-stands/' + encodeURIComponent(stand.standId) + '/components/' + target.component + '/live'
+          await this.request(user, path, 'POST', { workingCopyPath: target.workingCopyPath }, () => { state.phase = 'installing' })
+        }
+      } else if (op.op === 'attach' || (op.op === 'component' && op.action === 'attach')) {
         state.phase = 'preparing'
         this.standProgress.set(lock!, state)
         const slug = (conversation.title ?? 'conversation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'conversation'

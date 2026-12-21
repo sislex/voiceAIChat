@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-20 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-20 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 56bbd96b1 fix(studio): run a Studio project turn as tool-only instead of native plan … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-20 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 56bbd96b1 fix(studio): run a Studio project turn as tool-only instead of native plan … |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-20 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 3032a0d38 fix(operator): compare Core UI changes from its own pin … |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-20 | ✓ |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-20 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 56bbd96b1 fix(studio): run a Studio project turn as tool-only instead of native plan … |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-20 | ✓ |
@@ -65,10 +65,11 @@
 
 ## Журнал сессий
 
-Всего записей: 1933. Последние:
+Всего записей: 1934. Последние:
 
 - [2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md](log/2026-12-21-alexeys-macbook-air-2-operator-repo-changes-core-ui.md) — operator-repo-changes-core-ui
 - [2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md](log/2026-12-21-192-168-1-5-release-train-9c07a040-220d-4699-b3e0-e6936af49343.md) — release-train-9c07a040-220d-4699-b3e0-e6936af49343
+- [2026-12-21-192-168-1-5-operator-stand-sync-dev.md](log/2026-12-21-192-168-1-5-operator-stand-sync-dev.md) — operator-stand-sync-dev
 - [2026-12-20-model-api-concurrency-env.md](log/2026-12-20-model-api-concurrency-env.md) — 2026-12-20-model-api-concurrency-env
 - [2026-12-20-alexeys-macbook-air-2-web-tools-plan-mode.md](log/2026-12-20-alexeys-macbook-air-2-web-tools-plan-mode.md) — web-tools-plan-mode
 - [2026-12-20-alexeys-macbook-air-2-web-open-relay.md](log/2026-12-20-alexeys-macbook-air-2-web-open-relay.md) — web-open-relay
@@ -76,7 +77,6 @@
 - [2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md](log/2026-12-20-alexeys-macbook-air-2-studio-live-evidence.md) — studio-live-evidence
 - [2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md](log/2026-12-20-alexeys-macbook-air-2-plan-confirm-operator-note.md) — plan-confirm-operator-note
 - [2026-12-20-alexeys-macbook-air-2-gemma-direct.md](log/2026-12-20-alexeys-macbook-air-2-gemma-direct.md) — gemma-direct
-- [2026-12-20-alexeys-macbook-air-2-gemma-claude-provider.md](log/2026-12-20-alexeys-macbook-air-2-gemma-claude-provider.md) — gemma-claude-provider
 
 ## Исторические планы
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a65f30423
+checked: fc358fa06
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1009,6 +1009,20 @@ without timing out and include nonnegative integer `freeBytes` and `usedBytes`
 and a nonempty string or null for `dockerImagesSize`. Otherwise MCP returns
 `prod_disk_measurement_failed` with a reason and exit code.
 `OPERATOR_INSTRUCTIONS` stops deployment on failure or below 10 GB free.
+
+After `pr_merge` into dev, run `stand_sync_dev` (act) with the Make
+`conversationId`, then verify with `make_stands`. Optional `standIds` restricts
+the selection. Only Make supplies checkout folders. The POSIX shell loop skips
+dirty copies and unfinished Git operations, fetches origin, fast-forwards to
+origin/dev or merges divergent histories, and aborts a conflicting merge after
+collecting the unmerged paths. Each repository reports before/after SHAs and
+its result. Offline machines and unsupported paths are reported separately.
+Nothing is pushed. Unless `restart: false`, a changed stand gets one restart
+request followed by status. User stands use Make stop/start/status. Bound
+stands use the Core Make adapter's internal restart option on status under the
+write lock. It restarts project previews or reapplies live to existing conversation
+worktrees without branch preparation, then refreshes the binding through
+`POST /api/make/:id/stand` with `op: status`. Startup may still be in progress.
 
 For a user's Make conversation, `make_stands` calls `makeStands` in `server.ts`
 to read the stand list and optional bound stand as that user, then reports working
