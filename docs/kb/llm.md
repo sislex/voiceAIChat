@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: b1eabff23
+checked: d7ae710b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -771,6 +771,17 @@ codex `model: ''` намеренно.
 контейнер запущен», 401/403 → «проверьте токен `VC_LLM_RUNNER_TOKEN`», обрыв
 потока без `exit` → «соединение оборвалось до конца ответа — ход остановлен»
 (ход обязан закрыться, иначе он висит до перезапуска сервера).
+
+Core chat startup (SISL-985) has two deadlines in `apps/server/src/turns.ts`.
+After queue admission, model resolution, file and context preparation, KB status
+and pre-dispatch history reads share a 90-second budget. A timed-out dependency
+cannot resume dispatch. After `send`, ordinary turns allow 90 seconds for the
+first session, init, activity, usage or delta event. Completion, error and stop
+also clear the timer. Staged Make flows manage child deadlines separately.
+HTTP headers end the transport connect timeout in `llm/remoteClient.ts` but
+do not confirm CLI startup. A silent run is cancelled via its handle. Core logs
+`[turns]` with `conversationId`, `turnId`, stage and timeout and sends
+`claude.error` to the chat. The deadline does not limit subsequent reasoning.
 
 The runner sends a blank NDJSON line every 15 seconds while a run is open
 (`DEFAULT_HEARTBEAT_MS` in `apps/llm-runner/src/run/rawRun.ts`). This keeps the

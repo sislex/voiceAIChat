@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: b1eabff23
+checked: d7ae710b
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -48,7 +48,8 @@ The context snapshot exposes `mcp-web` when configured. Applying Required
 preserves Web availability. The conversation can still toggle this item
 unless it is explicitly inherited from `requiredContextItems`. Details list
 `web_fetch` and `web_open` for all models and `web_search` for Gemma. The Web
-service advertises `web_open` only when its browser engine is configured.
+MCP relay exposes `web_open` when the service advertises it; the service advertises
+that tool only when its browser engine is configured.
 
 ## Speech availability consumer contract
 

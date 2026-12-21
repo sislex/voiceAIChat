@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: fc358fa06
+checked: d153b6f7f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1121,6 +1121,15 @@ A Codex turn that fails with `no rollout found for thread id` (the runner lost t
 STT session аккумулирует PCM, конвертирует в WAV и вызывает engine. TTS session сериализует запросы, возвращает аудио/ошибки и поддерживает cancel. Resource capabilities проверяются сервером до запуска тяжёлого процесса.
 
 ## Процесс-глобальные ходы
+
+After queue admission, `turns.ts` gives preparation reads a shared 90-second
+budget. On timeout Core releases the turn's tool grants, clears the reservation
+or active entry, sends `claude.error` and retains failed queued requests.
+After dispatch, ordinary turns have a separate 90-second wait for the first
+session, init, delta, usage or activity callback. A silent run goes through
+the error handler and its handle is cancelled. Look for `[turns]` with
+`conversationId`, `turnId`, `stage` and `timeoutMs`. The stage
+`first_model_event` identifies the post-dispatch wait.
 
 `turns.ts` хранит по одному активному ходу на conversation id. `start()` выбирает Claude/Codex client, строит запрос с cwd/profile/MCP и подписывается на token/activity/usage. Partial хранится в памяти и транслируется всем заинтересованным соединениям.
 

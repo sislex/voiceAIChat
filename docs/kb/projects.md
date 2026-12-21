@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: b1eabff23
+checked: d153b6f7f
 title: Проекты и канбан-доска
 
 
@@ -116,6 +116,10 @@ returned; do not search for a local `kanban:README.md` file or infer that Kanban
 implementation moved back into Core.
 
 ## Operator assistant model
+
+In project conversations, `turns.ts` applies the shared 90-second preparation
+budget to project model settings, engine resolution and project and task context
+reads. A timeout ends the chat turn before dispatch.
 
 Project detail and update contracts accept optional `operatorAssistantModel`.
 `OperatorAssistantModel` selects `source: 'run' | 'custom'`, optional

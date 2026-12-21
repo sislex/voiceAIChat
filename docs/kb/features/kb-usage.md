@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: b1eabff23
+checked: d153b6f7f
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -128,6 +128,12 @@ Kanban model hooks run in `sislexa-kanban`; UI paths below belong to Core UI.
 `auto` — сервер подмешивает контекст в промпт хода (`turns.ts`, режим разговора `kbContextMode='auto'`). `tool_search` / `tool_document` / `tool_topics` — модель сама вызвала инструмент MCP-сервера `kb`. Без инструментов метрика «сколько раз модель запросила БЗ» невозможна в принципе, поэтому они появились вместе с панелью.
 
 ## Два места, где работает модель
+
+Chat turns share a 90-second preparation budget across usage tracking startup,
+KB access, automatic context search and the KB tool status check. A search
+timeout marks the usage attempt as failed and stops preparation. Other search
+errors still allow the chat to proceed without injected context. The chat
+deadline lives in `turns.ts` and does not govern CI runs.
 
 Чат (`turns.ts`) и работа модели в CI-ране (`ci/modelHooks.ts`) ходят в базу знаний одинаково — и намеренно одной реализацией. Сборку блока контекста (порог `autoInjectAllowed`, формат разделов, точные символы каждого) делает `kb/autoContext.ts`: вторая копия логики означала бы, что на один и тот же запрос чат и ран показывают в панели разные числа, и объяснить это нечем. Разбор запроса на дорожки тоже общий: чат отдаёт `buildKbAutoContext` сырой текст реплики, и та же `prepareKbQuery` снимает с него ```блоки кода``` и вытаскивает пути с символами. В телеметрию чата пишется исходная реплика, а не разобранный запрос.
 
