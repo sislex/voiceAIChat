@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: 66e204116
+checked: dc6be16f7
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -65,6 +65,10 @@ process starts with each deployment). The route adds `updatedAt` per
 application and Core health adds a top-level `updatedAt`; the versions dialog
 shows them as «Обновлено». Store failures leave dates unknown.
 See [source precedence and mappings](deploy.md#application-manifest-release-metadata).
+
+## Conversation cost completeness
+
+`Conversation.costUsd` must be interpreted together with `costStatus`. `known` is the complete sum of priced AI turns. `partial` is the subtotal of the turns whose provider, model and token metadata can be priced, so it is only a lower bound and may legitimately be zero. `unknown` always returns `null`. Cached legacy `partial` rows without a subtotal are recomputed once; message changes and model-price changes invalidate the cached aggregate. The implementation and compatibility path are in `apps/server/src/db/repos/chat.ts`.
 
 ## Queue controls and user-input gates
 
