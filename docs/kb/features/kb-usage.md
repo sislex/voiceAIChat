@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 4ab22f297
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -313,6 +313,15 @@ atomically refreshes `/usr/local/lib/voicechat/prod-ops.sh` from the release che
 машине сборки (`core-ui <base64 summary>`: машинный `~/.local/bin/sislexa-core-ui-release-dev`
 со следующим patch, затем `vendor:fetch`/`vendor:publish` в `CORE_CHECKOUT`; `image storage <sha>`:
 tarball коммита, `docker buildx --platform linux/amd64 --push` в `ghcr.io/sislex/storage:<sha>-amd64`).
+
+When called without a confirmation code, `image_build_push` checks the authorized
+build machine before issuing or recovering a code. The agent has 20 seconds to
+verify the executable launcher, Docker CLI, API access (`docker info`) and Buildx
+(`docker buildx version`). The probe starts no services. On failure the operator
+records an error and returns the machine ID and a diagnostic without a code.
+The confirmation includes the resolved machine ID even when it comes from the
+journal. A successful `release_preflight` does not establish builder readiness.
+`package_release` runs independently of this probe.
 
 The storage job delegates build, push and cleanup to
 `scripts/release-train-docker.mjs` from `CORE_CHECKOUT` (default
