@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 66e204116
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -69,6 +69,8 @@ The shared barrel exports `operator.ts`. Its tool policy distinguishes
 from the project-level operator assistant configuration. `OPERATOR_TOOL_POLICY`
 classifies both `prod_disk` (production filesystem and Docker image usage) and
 `make_stands` (conversation stands and working copies) as `read`.
+`release_train_resume` requires `confirm`, just like `release_train_start`.
+`release_train_status` remains a `read` tool.
 `stand_sync_dev` is an `act` tool. It updates Make conversation stands from
 origin/dev and can restart changed stands.
 

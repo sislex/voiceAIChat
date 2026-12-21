@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 66e204116
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -48,6 +48,12 @@ grant. Existing enabled/location/openUrl fields, ticket redemption and shared-se
 RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
 
 ## Operator journal
+
+`SettingsRepo.trainMachine(projectId, trainId)` searches successful
+`release_train_start` and `release_train_resume` results in that project
+without the journal list limit. It matches the parsed job ID exactly and
+returns a machine only when one distinct agent matches. Truncated JSON
+cannot establish the machine.
 
 The settings repository owns `operator_journal`. `listOperatorJournal` filters by project, orders entries newest first and defaults to 20 results. It bounds the requested limit to 1–200.
 

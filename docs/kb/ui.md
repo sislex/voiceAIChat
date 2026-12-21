@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: a452e534d
+checked: 66e204116
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -80,6 +80,10 @@ change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
 
 ## Current Core consumer contracts
+
+Read `Conversation.costUsd` together with `costStatus`. A `partial` value
+is a lower bound covering only priced AI turns, including a possible zero.
+Only `known` represents a complete total. For `unknown`, Core returns null.
 
 Machine lists and the live `agents` frame carry an optional `updateStatus`.
 Clients can show reported phases and use the message for rollback or failure

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: ac040eb14
+checked: 66e204116
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -132,6 +132,13 @@ use Storage directly. [Web tools](llm.md#web-tools-in-chat-turns) also
 work without a machine and require no agent permissions. Chat saves generated PNGs and other files without
 resolving a machine or relocating images to machine storage. Saved machine bindings,
 agent connections and PTY/file API authorization are independent of this choice.
+
+## Release train build machine
+
+For `release_train_resume`, Core resolves the original build agent from the
+project's operator journal and checks machine access and availability.
+A conflicting `agentId` returns `machine_mismatch`. The deployment target
+does not select the build machine. See [operator tools](features/kb-usage.md).
 
 ## Operator handoff (SK-115)
 

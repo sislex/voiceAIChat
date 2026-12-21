@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-21
-checked: dca1e7c5
+checked: 66e204116
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -380,6 +380,12 @@ not establish live model-provider access or a production database migration.
 The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
+
+To verify operator recovery from a failed branch step, run
+`node --import tsx --test --test-name-pattern='launcher maps|operator resume|from-dev reconciles a timed-out' scripts/operator/release-train-launcher.test.mjs scripts/release-train-run.test.mjs`.
+The fixtures check job deduplication, safe status, checkpoint validation and
+branch reconciliation after a lost response. The operator MCP tests cover
+owner confirmation and binding the job to its original project and machine.
 
 Run the Make pinning regression tests offline with
 `node --import tsx --test --test-name-pattern='Core frontend pin with --apps make|Core release stops before branch creation' scripts/release-train-run.test.mjs`.

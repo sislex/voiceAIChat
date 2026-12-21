@@ -15,7 +15,7 @@
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ✓ |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: d8f15e163 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-21 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-21 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: d8f15e163 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
@@ -38,18 +38,18 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-21 | ✓ |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-21 | ✓ |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: d8f15e163 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: d8f15e163 Pin release train 5c54f8f0-65d9-47b1-888b-a2a7433eb006 … |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 27592545d Merge remote-tracking branch 'origin/dev' into HEAD … |
+| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
 
