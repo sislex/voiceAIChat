@@ -765,6 +765,29 @@ test('selected owners only need their own readiness', () => {
   assert.throws(() => createJournal({ ...plan, core: null }, { apps: ['a'] }, '.'), /blocked/)
 })
 
+test('--apps core reports all blockers without leaking plan details or unrelated owner errors', () => {
+  const options = { apps: ['core'], fromDev: true }
+  const failed = { ok: false, detail: 'GH_TOKEN=secret-token' }
+  const plan = {
+    ready: false, core: null, errors: ['secret-error'],
+    prerequisites: { token: failed, docker: { ok: true }, worktrees: failed, dependencies: failed },
+    applications: [{ application: 'x', repository: 'acme/x', error: 'secret-owner-error' }]
+  }
+  assert.throws(() => createJournal(plan, options, '.'), {
+    message: 'Release plan blocked: token, worktrees, dependencies, missing core; run plan --json for prerequisites'
+  })
+  plan.prerequisites = { docker: { ok: true } }
+  assert.throws(() => createJournal(plan, options, '.'), {
+    message: 'Release plan blocked: missing core; run plan --json for prerequisites'
+  })
+  plan.core = { count: 1 }
+  assert.deepEqual(createJournal(plan, options, '.').owners, [])
+  plan.prerequisites.docker = failed
+  assert.throws(() => createJournal(plan, options, '.'), {
+    message: 'Release plan blocked: docker; run plan --json for prerequisites'
+  })
+})
+
 test('run arguments, owner selection, shared aliases and pinned-only publication', () => {
   assert.deepEqual(parseRunArgs(['--apps', 'a,b', '--deploy']), { apps: ['a', 'b'], deploy: true, fromDev: false, noTests: false, resume: undefined })
   for (const args of [['--resume', '../escape'], ['--resume', 'x', '--deploy'], ['--unknown'], ['--apps']]) assert.throws(() => parseRunArgs(args))

@@ -163,11 +163,20 @@ export function createJournal(plan, options, repository) {
   // With --apps only the selected owners must be releasable: blockers of unrelated owners
   // (for example a stale pin of an application that is not released) do not stop the train.
   const selectedRepositories = new Set(selected.map(row => row.repository))
+  const blockers = []
+  if (options.apps.length) {
+    for (const [name, check] of Object.entries(plan.prerequisites ?? {})) {
+      if (!check.ok) blockers.push(name)
+    }
+    if (!plan.core) blockers.push('missing core')
+  }
   const ready = options.apps.length
-    ? Object.values(plan.prerequisites ?? {}).every(check => check.ok) && Boolean(plan.core)
-      && !plan.applications.some(row => selectedRepositories.has(row.repository) && row.error)
+    ? !blockers.length && !plan.applications.some(row => selectedRepositories.has(row.repository) && row.error)
     : plan.ready
-  if (!ready) throw Error('Release plan blocked; run plan --json for prerequisites')
+  if (!ready) {
+    const reason = coreOnly ? `: ${blockers.join(', ')}` : ''
+    throw Error(`Release plan blocked${reason}; run plan --json for prerequisites`)
+  }
   const owners = []
   for (const row of selected) {
     if (owners.some(owner => owner.repository === row.repository)) continue
