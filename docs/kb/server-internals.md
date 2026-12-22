@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: 5ad223d6
+checked: 59eaafb9c
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1163,7 +1163,8 @@ legacy `@voicechat/chat-app` pin of the same repository is skipped because Core 
 releases do not advance it. Release `core-ui` with `package_release`, not the train.
 See [operator tools](features/kb-usage.md#режим-оператор).
 
-Before calling the confirmation guard, `release_train_start` removes duplicate
+Before calling the confirmation guard, `release_train_start` expands each `voice`
+entry to `stt-runner` followed by `tts-runner`, then removes duplicate
 application IDs in first-seen order. Use `["core"]` for Core alone. Application
 releases already include Core, so mixing `core` with other IDs returns
 `invalid_applications` before the guard issues or redeems a code. The confirmation
