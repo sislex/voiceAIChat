@@ -33,6 +33,21 @@ describe('TTS session pipeline', () => {
   await vi.waitFor(() => expect(decoded(send)).toEqual(['Один.', 'Два.', 'Три.', 'Четыре.']))
  })
 
+ it('queues language changes inside later sentences and preserves delivery order', async () => {
+  const { client, created, finish } = fakeClient()
+  const send = vi.fn()
+  const session = createTtsSession({ client, send, ahead: 6 })
+  session.speak('Отлично!', 'v')
+  session.speak('Тестируем **voice recognition** и audio waveform, нажми OK.', 'v')
+  const expected = ['Отлично!', 'Тестируем', 'voice recognition', 'и', 'audio waveform,', 'нажми', 'OK.']
+  expect(created).toEqual(expected.slice(0, 6))
+  await finish('Отлично!')
+  await vi.waitFor(() => expect(created).toEqual(expected))
+  expect(client.create).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'OK.', language: 'en' }))
+  for (const id of expected.slice(1).reverse()) await finish(id)
+  await vi.waitFor(() => expect(decoded(send)).toEqual(expected))
+ })
+
  it('cancels every run in flight and drops late audio', async () => {
   const { client, cancelled, finish } = fakeClient()
   const send = vi.fn()

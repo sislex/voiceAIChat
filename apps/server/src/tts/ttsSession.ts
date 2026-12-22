@@ -1,5 +1,6 @@
 // TTS per-connection: preserves browser FIFO while synthesis is owned by TTS Runner.
-import type { ServerMessage } from '@voicechat/shared'
+import { splitSpeechLanguages } from './splitSpeechLanguages.js'
+import { prepareTtsText, type ServerMessage } from '@voicechat/shared'
 import type { TtsClient } from './client/types.js'
 import { TtsRunnerUnavailableError } from './client/remoteTtsClient.js'
 
@@ -19,14 +20,14 @@ export function splitFirstChunk(text:string):string[] {
  return first&&rest?[first,rest]:[text]
 }
 
-interface Item { text:string;voice:string;audio?:Promise<ArrayBuffer>;runId?:string }
+interface Item { text:string;voice:string;language?:'en';audio?:Promise<ArrayBuffer>;runId?:string }
 
 export function createTtsSession(deps:TtsSessionDeps):TtsSession {
  const ahead=Math.max(1,deps.ahead??3)
  let items:Item[]=[];let generation=0;let delivering=false;let spoken=false
  const start=(item:Item,gen:number)=>{
   item.audio=(async()=>{
-   const run=await deps.client.create({version:1,text:item.text,voice:item.voice,format:'wav',engine:'auto',...(deps.ownerId?{ownerId:deps.ownerId}:{})})
+   const run=await deps.client.create({version:1,text:item.text,voice:item.voice,...(item.language?{language:item.language}:{}),format:'wav',engine:'auto',...(deps.ownerId?{ownerId:deps.ownerId}:{})})
    if(gen!==generation){void deps.client.cancel(run.runId).catch(()=>undefined);throw new Error('cancelled')}
    item.runId=run.runId
    // Browsers decode AAC like WAV; it is ~7× smaller on the way to the browser and through the speech proxy.
@@ -54,8 +55,16 @@ export function createTtsSession(deps:TtsSessionDeps):TtsSession {
  return {
   speak(text,voice){
    // Only the very first sentence of an utterance is cut: later ones play while being synthesized.
-   const parts=spoken?[text]:splitFirstChunk(text);spoken=true
-   for(const part of parts)items.push({text:part,voice})
+   const phrases=splitSpeechLanguages(prepareTtsText(text))
+   if(!phrases.length)return
+   for(const phrase of phrases){
+    const letters=phrase.replace(/[^A-Za-zА-Яа-яЁё]/g,'')
+    const shortEnglish=phrases.length>1 && /^[a-zA-Z]{1,2}$/.test(letters)
+    for(const part of spoken?[phrase]:splitFirstChunk(phrase)){
+     items.push({text:part,voice,...(shortEnglish?{language:'en' as const}:{})})
+    }
+    spoken=true
+   }
    fill(generation);void pump()
   },
   cancel,dispose:cancel
