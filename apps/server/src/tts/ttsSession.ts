@@ -29,7 +29,8 @@ export function createTtsSession(deps:TtsSessionDeps):TtsSession {
    const run=await deps.client.create({version:1,text:item.text,voice:item.voice,format:'wav',engine:'auto',...(deps.ownerId?{ownerId:deps.ownerId}:{})})
    if(gen!==generation){void deps.client.cancel(run.runId).catch(()=>undefined);throw new Error('cancelled')}
    item.runId=run.runId
-   return deps.client.audio(run.runId)
+   // Browsers decode AAC like WAV; it is ~7× smaller on the way to the browser and through the speech proxy.
+   return deps.client.audio(run.runId,{compressed:true})
   })()
   item.audio.catch(()=>undefined)
  }

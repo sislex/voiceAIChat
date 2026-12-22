@@ -30,6 +30,17 @@ it('bounds stalled HTTP and recovers on the next health probe', async () => {
  online = true
  await expect(client.health()).resolves.toEqual({ ok: true })
 })
+it('long-polls run status and asks for compressed audio when requested', async () => {
+ const urls: string[] = []
+ const run = { version: 1, runId: 'r', status: 'succeeded', engine: 'piper', voice: 'v', createdAt: '', startedAt: null, finishedAt: null, error: null, audioReady: true }
+ const client = new RemoteTtsClient({ baseUrl: 'http://runner', token: 't', fetch: async (url) => { urls.push(String(url)); return String(url).includes('/audio') ? new Response('AAC') : Response.json(run) } })
+ expect(Buffer.from(await client.audio('r', { compressed: true })).toString()).toBe('AAC')
+ expect(urls).toEqual(['http://runner/v1/runs/r?waitMs=1500', 'http://runner/v1/runs/r/audio?format=m4a'])
+ urls.length = 0
+ await client.audio('r')
+ expect(urls.at(-1)).toBe('http://runner/v1/runs/r/audio')
+})
+
 it('keeps missing voices distinct from outages', async () => {
  const client = new RemoteTtsClient({ baseUrl: 'http://runner', token: '', fetch: async () => Response.json({
   version: 1, runId: 'run', status: 'failed', engine: 'piper', voice: null, audioReady: false,
