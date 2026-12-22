@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: b1c99461f
+checked: 5ddbde17c
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1124,6 +1124,16 @@ different resumable request competes in the same scope. Otherwise the owner must
 phrases in `IMAGE_APPROVAL`. Redeeming a code synchronously marks every other pending action
 for the same user, project and conversation with that reply ID, so each remaining action needs
 a newer reply.
+
+Before issuing or recovering a Core UI `package_release` code, the operator binds the
+authorized build agent (explicit or from the journal) to the request. A 20-second
+shell probe checks only `-f` and `-x` on `~/.sislexa/bin/sislexa-release-train-launcher`.
+It never invokes the launcher or selects a replacement machine. Exit 127 means
+`launcher_missing`, 126 means `launcher_not_executable`. Probe failure returns no code.
+After approval, success requires exit zero and a final JSON line with kind `core-ui`
+and a valid job ID, returned as both `id` and `trainId`. Unexpected responses yield
+`launcher_invalid_response`. Only known errors and validated job fields reach the
+reply and operator journal. A successful `release_preflight` does not check this file.
 
 Before issuing or recovering a Storage confirmation, `image_build_push` resolves the
 authorized build machine and checks the executable launcher, Docker CLI, Docker API

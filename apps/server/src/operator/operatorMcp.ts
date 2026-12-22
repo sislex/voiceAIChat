@@ -161,6 +161,28 @@ export const RELEASE_TRAIN_LAUNCHER = '"$HOME/.sislexa/bin/sislexa-release-train
 const TRAIN_APP = /^[a-z][a-z0-9-]{1,30}$/
 const TRAIN_ID = /^\d{8}-\d{6}-\d{1,5}$/
 
+const packageProbe = `[ -f ${RELEASE_TRAIN_LAUNCHER} ] || exit 127
+[ -x ${RELEASE_TRAIN_LAUNCHER} ] || exit 126`
+
+function packageFailure(agentId: string, exitCode: number | null) {
+  if (exitCode === 127) return reply({ agentId, error: 'launcher_missing', hint: 'На машине сборки нет файла ~/.sislexa/bin/sislexa-release-train-launcher.' }, true)
+  if (exitCode === 126) return reply({ agentId, error: 'launcher_not_executable', hint: 'Проверь право на запуск ~/.sislexa/bin/sislexa-release-train-launcher.' }, true)
+  return reply({ agentId, error: 'launcher_unavailable' }, true)
+}
+
+async function checkPackageLauncher(machines: NonNullable<OperatorDeps['machines']>, agentId: string,
+  actor: { userId: string; conversationId: string | null }): Promise<Reply | null> {
+  try {
+    if (machines.isOnline && !machines.isOnline(agentId)) return reply({ agentId, error: 'machine_offline' }, true)
+    const result = await machines.exec(agentId, packageProbe, 20_000,
+      { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+    if (result.timedOut) return reply({ agentId, error: 'launcher_timeout' }, true)
+    return result.exitCode === 0 ? null : packageFailure(agentId, result.exitCode)
+  } catch {
+    return packageFailure(agentId, null)
+  }
+}
+
 const imageBuilderProbe = `[ -f ${RELEASE_TRAIN_LAUNCHER} ] && [ -x ${RELEASE_TRAIN_LAUNCHER} ] || exit 127
 command -v docker >/dev/null 2>&1 || exit 126
 docker info >/dev/null 2>&1 || exit 1
@@ -558,11 +580,25 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }
   const launcher = async (agentId: string, args: string[]) => {
     const result = await deps.machines!.exec(agentId, [RELEASE_TRAIN_LAUNCHER, ...args].join(' '), 60_000,
-      { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+      { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
+    if (!result) return reply({ agentId, error: 'launcher_unavailable' }, true)
+    if (result.timedOut) return reply({ agentId, error: 'launcher_timeout' }, true)
+    const packageRelease = args[0] === 'core-ui'
+    if (packageRelease && (result.exitCode === 126 || result.exitCode === 127))
+      return packageFailure(agentId, result.exitCode)
+    const invalid = () => reply({ agentId, error: 'launcher_invalid_response' }, true)
     let body: Record<string, unknown>
-    try { body = JSON.parse(result.output.trim().split('\n').pop() ?? '{}') as Record<string, unknown> }
-    catch { body = { error: 'launcher_unavailable' } }
-    if (result.timedOut) return reply({ error: 'launcher_timeout' }, true)
+    try { body = JSON.parse(result.output.trim().split('\n').pop() ?? '') }
+    catch { return invalid() }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid()
+    if (packageRelease) {
+      const allowed = ['launcher_busy', 'job_running', 'github_token_missing', 'invalid_summary', 'core_ui_release_script_missing', 'usage']
+      const id = typeof body.id === 'string' && TRAIN_ID.test(body.id) ? body.id : undefined
+      if (typeof body.error === 'string' && allowed.includes(body.error))
+        return reply({ agentId, error: body.error, ...(body.error === 'job_running' && id ? { id } : {}) }, true)
+      if (result.exitCode !== 0 || 'error' in body || body.kind !== 'core-ui' || !id) return invalid()
+      return reply({ agentId, id, trainId: id, kind: 'core-ui' })
+    }
     if (args[0] === 'status' && body.kind === 'resume') {
       const reasons = ['project_mismatch', 'not_resumable', 'incomplete_checkpoints', 'journal_changed', 'journal_locked',
         'journal_unavailable', 'dev_moved', 'branch_conflict', 'target_changed', 'resume_failed']
@@ -616,14 +652,30 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     } catch { return reply({ error: 'launcher_unavailable' }, true) }
   }))
 
-  server.registerTool('package_release', {
-    description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Требует подтверждения. Ход — release_train_status по trainId. После — поезд Core (release_train_start) и выкладка.',
-    inputSchema: { package: z.enum(['core-ui']), summary: z.string().min(3).max(500), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
-  }, guarded('package_release', args => `Выпустить ${String(args.package)} из dev: ${String(args.summary)}`, async (args) => {
+  const checkedBuild = (tool: 'package_release' | 'image_build_push', check: typeof checkImageBuilder,
+    run: (args: Record<string, unknown>) => Promise<Reply>) => async (args: { agentId?: string; confirmationCode?: string }) => {
     const agentId = await buildMachine(args.agentId)
     if (typeof agentId !== 'string') return agentId
-    return launcher(agentId, ['core-ui', Buffer.from(String(args.summary)).toString('base64')])
-  }))
+    // Bind the confirmation to the probed machine even when the caller uses the journal default.
+    const request = { ...args, agentId }
+    if (!args.confirmationCode) {
+      const failure = await check(deps.machines!, agentId, actor)
+      if (failure) {
+        await guard.after(tool, request, failure)
+        return failure
+      }
+    }
+    return run(request)
+  }
+
+  const releasePackage = guarded('package_release', args =>
+    `Выпустить ${String(args.package)} из dev на машине ${String(args.agentId)}: ${String(args.summary)}`,
+    async args => launcher(String(args.agentId), ['core-ui', Buffer.from(String(args.summary)).toString('base64')]))
+
+  server.registerTool('package_release', {
+    description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Перед подтверждением проверяет наличие и права запуска launcher на машине сборки. Ход — release_train_status по trainId. После — поезд Core (release_train_start) и выкладка.',
+    inputSchema: { package: z.enum(['core-ui']), summary: z.string().min(3).max(500), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, checkedBuild('package_release', checkPackageLauncher, releasePackage))
 
   const buildImage = guarded('image_build_push', args =>
     `Собрать и опубликовать ghcr.io/sislex/${String(args.image)}:${String(args.commit).slice(0, 12)}…-amd64`,
@@ -632,20 +684,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   server.registerTool('image_build_push', {
     description: 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Перед подтверждением проверяет launcher, Docker API и Buildx на машине сборки. Ход — release_train_status; переключение прода — prod_service_switch.',
     inputSchema: { image: z.enum(['storage']), commit: z.string().regex(/^[0-9a-f]{40}$/), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
-  }, async args => {
-    const agentId = await buildMachine(args.agentId)
-    if (typeof agentId !== 'string') return agentId
-    // Bind the confirmation to the probed machine even when the caller uses the journal default.
-    const request = { ...args, agentId }
-    if (!args.confirmationCode) {
-      const failure = await checkImageBuilder(deps.machines!, agentId, actor)
-      if (failure) {
-        await guard.after('image_build_push', request, failure)
-        return failure
-      }
-    }
-    return buildImage(request)
-  })
+  }, checkedBuild('image_build_push', checkImageBuilder, buildImage))
 
   server.registerTool('release_train_status', {
     description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',

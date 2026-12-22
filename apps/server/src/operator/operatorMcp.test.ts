@@ -608,8 +608,77 @@ describe('operator mode tools', () => {
     expect(journal.includes('mcp-release-')).toBe(false)
   })
 
+  it.each(['launcher_timeout', 'launcher_unavailable'] as const)('withholds the package code on %s', async error => {
+    const exec = vi.fn(async () => {
+      if (error === 'launcher_unavailable') throw new Error('private-output')
+      return { exitCode: 0, timedOut: true, output: 'private-output' }
+    })
+    await makeApp({ machines: { exec, canUse: async () => true } })
+    await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
+    const result = await call('package_release', { package: 'core-ui', agentId: 'm6', summary: 'UI fixes' })
+    expect(result).toMatchObject({ isError: true, json: { agentId: 'm6', error } })
+    expect(result.json).not.toHaveProperty('confirmationCode')
+    expect(JSON.stringify([result, await db.settings.listOperatorJournal(projectId, 10)])).not.toContain('private-output')
+    expect(exec).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks the selected launcher without running it before issuing or recovering a package code', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'operator-package-'))
+    try {
+      const bin = join(home, '.sislexa/bin')
+      mkdirSync(bin, { recursive: true })
+      const file = join(bin, 'sislexa-release-train-launcher')
+      const exec = vi.fn(async (_agent: string, command: string) => {
+        const run = spawnSync('/bin/sh', ['-c', command], { env: { HOME: home } })
+        return { exitCode: run.status, timedOut: false, output: 'private-output' }
+      })
+      await makeApp({ machines: { exec, canUse: async () => true } })
+      await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
+      const request = () => call('package_release', { package: 'core-ui', agentId: 'm6', summary: 'UI fixes' })
+      const missing = await request()
+      expect(missing).toMatchObject({ isError: true, json: { agentId: 'm6', error: 'launcher_missing' } })
+      expect(missing.json).not.toHaveProperty('confirmationCode')
+      writeFileSync(file, '#!/bin/sh\nexit 99', { mode: 0o755 })
+      expect((await request()).json.confirmationCode).toEqual(expect.any(String))
+      rmSync(file)
+      writeFileSync(file, 'exit 99', { mode: 0o644 })
+      const blocked = await request()
+      expect(blocked).toMatchObject({ isError: true, json: { agentId: 'm6', error: 'launcher_not_executable' } })
+      expect(blocked.json).not.toHaveProperty('confirmationCode')
+      expect(exec.mock.calls.map(([id]) => id)).toEqual(['m6', 'm6', 'm6'])
+      expect(exec.mock.calls.every(([, command]) => !command.includes('core-ui'))).toBe(true)
+      expect(JSON.stringify([missing, blocked, await db.settings.listOperatorJournal(projectId, 10)])).not.toContain('private-output')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    [0, 'private-output', 'launcher_invalid_response'],
+    [0, 'null', 'launcher_invalid_response'],
+    [0, '{"kind":"core-ui","extra":"private-output"}', 'launcher_invalid_response'],
+    [4, '{"error":"private-output"}', 'launcher_invalid_response'],
+    [4, '{"error":"core_ui_release_script_missing","detail":"private-output"}', 'core_ui_release_script_missing'],
+    [126, 'private-output', 'launcher_not_executable'],
+    [127, 'private-output', 'launcher_missing']
+  ] as const)('sanitizes package launcher responses (%i, %s)', async (exitCode, output, error) => {
+    const exec = vi.fn(async (_agent: string, command: string) =>
+      command.includes(' core-ui ') ? { exitCode, output, timedOut: false } : { exitCode: 0, output: '', timedOut: false })
+    await makeApp({ machines: { exec, canUse: async () => true } })
+    await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
+    const args = { package: 'core-ui', summary: 'UI fixes', agentId: 'm6' }
+    const { confirmationCode } = (await call('package_release', args)).json
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
+    const result = await call('package_release', { ...args, confirmationCode })
+    expect(result).toMatchObject({ isError: true, json: { agentId: 'm6', error } })
+    expect(JSON.stringify([result, await db.settings.listOperatorJournal(projectId, 10)])).not.toContain('private-output')
+  })
+
   it('recovers the original package request across turns and launches only once with its code', async () => {
-    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"kind":"core-ui"}' }))
+    const exec = vi.fn(async (_agent: string, command: string) => ({
+      exitCode: 0, timedOut: false, output: command.includes(' core-ui ') ? '{"kind":"core-ui","id":"20261216-010000-1","extra":"private-output"}' : ''
+    }))
+    const launches = () => exec.mock.calls.filter(([, command]) => command.includes(' core-ui '))
     await makeApp({ machines: { exec, canUse: async () => true } })
     const args = { package: 'core-ui', summary: 'UI fixes', agentId: 'm2' }
     await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
@@ -627,16 +696,17 @@ describe('operator mode tools', () => {
     const recovered = (await call('package_release', args)).json
     expect(recovered.confirmation_required).toBe(true)
     expect(recovered.confirmationCode === first).toBe(true)
-    expect(exec).not.toHaveBeenCalled()
+    expect(launches()).toHaveLength(0)
     expect((await submit(recovered.confirmationCode)).json.kind).toBe('core-ui')
     expect((await submit(first)).json.confirmation_required).toBe(true)
-    expect(exec).toHaveBeenCalledTimes(1)
+    expect(launches()).toHaveLength(1)
+    expect(JSON.stringify((await call('operator_journal')).json)).not.toContain('private-output')
     expect(JSON.stringify((await call('operator_journal')).json).includes(String(first))).toBe(false)
   })
 
   it('keeps package requests scoped to their chat and expires them at the original deadline', async () => {
     let now = 0
-    const exec = vi.fn()
+    const exec = vi.fn(async (_agent: string, _command: string) => ({ exitCode: 0, timedOut: false, output: '' }))
     await makeApp({ confirmations: new OperatorConfirmations(() => now), machines: { exec, canUse: async () => true } })
     const args = { package: 'core-ui', summary: 'UI fixes', agentId: 'm2' }
     await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
@@ -660,7 +730,7 @@ describe('operator mode tools', () => {
     const fresh = (await call('package_release', args)).json
     expect(fresh.confirmationCode === first).toBe(false)
     expect((await call('package_release', { ...args, confirmationCode: first })).json.confirmation_required).toBe(true)
-    expect(exec).not.toHaveBeenCalled()
+    expect(exec.mock.calls.every(([, command]) => command.startsWith('[ -f '))).toBe(true)
   })
 
   it.each([
@@ -767,17 +837,17 @@ esac`, { mode: 0o755 })
     await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
     const asked = await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2' })
     expect(asked.json).toMatchObject({ confirmation_required: true })
-    expect(exec).not.toHaveBeenCalled()
+    expect(exec.mock.calls[0]).toMatchObject(['m2', expect.stringContaining('[ -x '), 20_000, expect.anything()])
     await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
-    expect((await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2', confirmationCode: String(asked.json.confirmationCode) })).json).toMatchObject({ kind: 'core-ui' })
-    expect(exec.mock.calls[0]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" core-ui ${Buffer.from('Режим «Оператор»').toString('base64')}`)
+    expect((await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2', confirmationCode: String(asked.json.confirmationCode) })).json).toMatchObject({ kind: 'core-ui', trainId: '20261216-010000-1' })
+    expect(exec.mock.calls[1]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" core-ui ${Buffer.from('Режим «Оператор»').toString('base64')}`)
     const sha = 'f'.repeat(40)
     // The build machine of the previous job is the default.
     const image = await call('image_build_push', { image: 'storage', commit: sha })
     await db.chat.addMessage(U, conversationId, 'u1', 'Да, собери образ', '10:02')
     expect((await call('image_build_push', { image: 'storage', commit: sha, confirmationCode: String(image.json.confirmationCode) })).json).toMatchObject({ agentId: 'm2', kind: 'image' })
-    expect(exec.mock.calls[1]).toMatchObject(['m2', expect.stringContaining('docker info'), 20_000, expect.anything()])
-    expect(exec.mock.calls[2]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
+    expect(exec.mock.calls[2]).toMatchObject(['m2', expect.stringContaining('docker info'), 20_000, expect.anything()])
+    expect(exec.mock.calls[3]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
   })
 
   it('keeps operator notes per project and lists expiring component tokens', async () => {
