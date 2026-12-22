@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: 65bd367bc
+checked: 045ebbff
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -273,11 +273,15 @@ the failed child job ID. A repeat on its parent returns `already_resumed`
 and the child ID. Deployment requires separate approval.
 
 For `release_train_start`, pass `["core"]` for Core alone or list applications without
-`core` because the train already includes Core. The MCP adapter expands `voice` into
-`stt-runner` and `tts-runner`, then removes duplicates in first-seen order. The
-confirmation summary, code binding and launcher all use this ordered list. An explicit
-list in the same order can confirm a request made with `voice`.
+`core` because the train already includes Core. The MCP adapter expands every `voice`
+entry to `stt-runner` followed by `tts-runner`, then removes duplicates in first-seen
+order. This normalization happens before the Core-only validation and confirmation
+(`apps/server/src/operator/operatorMcp.ts`). The confirmation summary, arguments bound
+to the code and launcher all use this ordered list; therefore an explicit equivalent
+list in the same order can redeem a code issued for a request containing `voice`.
 Mixing `core` with applications returns `invalid_applications` before confirmation.
+Mixed-list and confirmation-binding coverage is in
+`apps/server/src/operator/operatorMcp.test.ts`.
 
 Поезд выпуска (этап 2): `release_train_start` (`confirm`; `applications`, необязательный `agentId`,
 по умолчанию машина последнего успешного `release_train_start` проекта из `operator_journal`; `agentId` записей выпуска — цель выкладки, не машина сборки) через агента запускает на машине сборки

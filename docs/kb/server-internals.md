@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: 59eaafb9c
+checked: 045ebbff
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1164,11 +1164,14 @@ releases do not advance it. Release `core-ui` with `package_release`, not the tr
 See [operator tools](features/kb-usage.md#режим-оператор).
 
 Before calling the confirmation guard, `release_train_start` expands each `voice`
-entry to `stt-runner` followed by `tts-runner`, then removes duplicate
-application IDs in first-seen order. Use `["core"]` for Core alone. Application
-releases already include Core, so mixing `core` with other IDs returns
-`invalid_applications` before the guard issues or redeems a code. The confirmation
-summary, arguments bound to the code and launcher all use the same ordered list.
+entry to `stt-runner` followed by `tts-runner`, then removes duplicate application
+IDs in first-seen order (`apps/server/src/operator/operatorMcp.ts`). Use `["core"]`
+for Core alone. Application releases already include Core, so mixing `core` with
+other IDs returns `invalid_applications` before the guard issues or redeems a code.
+The confirmation summary, arguments bound to the code and launcher all use the same
+ordered list. Consequently, the guard accepts the equivalent explicit normalized
+list in the same order when redeeming a code issued for input containing `voice`;
+`apps/server/src/operator/operatorMcp.test.ts` covers this binding and a mixed list.
 
 `POST /api/conversations/:id/context-configuration` (`REST.conversationContextConfiguration`) applies a
 mode or a preset in one request: body `{ assistantMode, disabled? }` or `{ requiredOnly: true }`. The
