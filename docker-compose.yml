@@ -175,6 +175,7 @@ services:
       # application keeps its own MCP tools, Core only relays the calls. Off unless set to true.
       VC_MODEL_API_TOOL_TRANSIT: ${VC_MODEL_API_TOOL_TRANSIT:-false}
       VC_SPEECH_API_PROXY: ${VC_SPEECH_API_PROXY:-false}
+      VC_SPEECH_CORS_ORIGINS: ${VC_SPEECH_CORS_ORIGINS:-}
       VC_MODEL_API_PROVIDER_PROXY: ${VC_MODEL_API_PROVIDER_PROXY:-false}
       VC_MODEL_API_PROVIDER_CONCURRENCY: ${VC_MODEL_API_PROVIDER_CONCURRENCY:-8}
       # Simultaneous model API turns per token; without this line the .env value never reached Core.
