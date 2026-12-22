@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-21 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 463b874a chore(ui): pin Core UI 1.5.126 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: de594eae chore(ui): pin Core UI 1.5.127 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 463b874a chore(ui): pin Core UI 1.5.126 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: de594eae chore(ui): pin Core UI 1.5.127 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-21 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-22 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e363a402 Pin release train fa080de9-fe06-4029-8863-df3ce04116fe |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ✓ |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 463b874a chore(ui): pin Core UI 1.5.126 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: de594eae chore(ui): pin Core UI 1.5.127 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e363a402 Pin release train fa080de9-fe06-4029-8863-df3ce04116fe |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,9 +65,10 @@
 
 ## Журнал сессий
 
-Всего записей: 1969. Последние:
+Всего записей: 1970. Последние:
 
 - [2026-12-22-192-168-1-5-release-train-8680b1dc-1ee2-46d3-999e-221299f01a30.md](log/2026-12-22-192-168-1-5-release-train-8680b1dc-1ee2-46d3-999e-221299f01a30.md) — release-train-8680b1dc-1ee2-46d3-999e-221299f01a30
+- [2026-12-22-192-168-1-5-release-train-7df01b88-48f7-446f-989c-79108c9e597d.md](log/2026-12-22-192-168-1-5-release-train-7df01b88-48f7-446f-989c-79108c9e597d.md) — release-train-7df01b88-48f7-446f-989c-79108c9e597d
 - [2026-12-22-192-168-1-5-release-train-328123fb-72a3-465d-b07c-2d1666dd31d2.md](log/2026-12-22-192-168-1-5-release-train-328123fb-72a3-465d-b07c-2d1666dd31d2.md) — release-train-328123fb-72a3-465d-b07c-2d1666dd31d2
 - [2026-12-21-alexeys-macbook-air-2-release-train-fdea913f-ab65-4b6b-8080-8eec961a4036.md](log/2026-12-21-alexeys-macbook-air-2-release-train-fdea913f-ab65-4b6b-8080-8eec961a4036.md) — release-train-fdea913f-ab65-4b6b-8080-8eec961a4036
 - [2026-12-21-alexeys-macbook-air-2-release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006.md](log/2026-12-21-alexeys-macbook-air-2-release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006.md) — release-train-5c54f8f0-65d9-47b1-888b-a2a7433eb006
@@ -76,7 +77,6 @@
 - [2026-12-21-192-168-1-5-windows-test-reporter.md](log/2026-12-21-192-168-1-5-windows-test-reporter.md) — windows-test-reporter
 - [2026-12-21-192-168-1-5-windows-test-reporter-kb.md](log/2026-12-21-192-168-1-5-windows-test-reporter-kb.md) — windows-test-reporter-kb
 - [2026-12-21-192-168-1-5-turn-start-timeout.md](log/2026-12-21-192-168-1-5-turn-start-timeout.md) — turn-start-timeout
-- [2026-12-21-192-168-1-5-thin-text-turns.md](log/2026-12-21-192-168-1-5-thin-text-turns.md) — thin-text-turns
 
 ## Исторические планы
 
