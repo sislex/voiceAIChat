@@ -23,7 +23,7 @@
 // start is kept, then <workspace>/sislexa-core-ui/apps/thin-client/server/.env is tried.
 // <workspace>/env/prod-caddy-root.crt, when present, is trusted as the Core's private certificate.
 //
-// Each mode has its own database (dev: SQLite files in .public/dev/data, Docker: its own Postgres
+// Each mode has its own database (dev: SQLite files in the private state directory, Docker: its own Postgres
 // volume), never production. Every start ensures the users admin/123 and user/123.
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
@@ -85,16 +85,19 @@ export function onDev(dir) {
 }
 const STAMP = join('node_modules', '.minimal-lock')
 /** Whether node_modules was installed by this script from the current package-lock.json. */
+export function dependencyFingerprint(dir, platform = process.platform, arch = process.arch, abi = process.versions.modules) {
+  return createHash('sha256').update(JSON.stringify({ lock: lockOf(dir), platform, arch, abi })).digest('hex')
+}
 export function installedFromLock(dir) {
   const stamp = join(dir, STAMP)
-  return existsSync(stamp) && readFileSync(stamp, 'utf8') === createHash('sha256').update(lockOf(dir)).digest('hex')
+  return existsSync(stamp) && readFileSync(stamp, 'utf8') === dependencyFingerprint(dir)
 }
 export function install(dir, run = sh) {
   if (installedFromLock(dir)) return
   // A missing stamp also covers node_modules left from another branch or an older lock file.
   console.log(`[minimal] installing dependencies in ${dir} (package-lock.json changed or not installed by minimal)`)
   if (!run('npm', ['ci', '--allow-remote=all', '--no-audit', '--no-fund'], dir)) { console.error(`minimal: npm ci failed in ${dir}`); process.exit(1) }
-  writeFileSync(join(dir, STAMP), createHash('sha256').update(lockOf(dir)).digest('hex'))
+  writeFileSync(join(dir, STAMP), dependencyFingerprint(dir))
 }
 /** Reads --workspace from the forwarded options (the same option public-build.mjs uses). */
 export function workspaceOf(args, home = homedir(), env = process.env) {
@@ -226,6 +229,22 @@ function build(command, args) {
   return result.status ?? 1
 }
 
+export function startDev(root, args, run = sh, start = build) {
+  const identity = join(root, 'identity')
+  if (!run('npm', ['run', 'build:ui'], identity)) {
+    console.error('minimal: Identity UI build failed')
+    return 1
+  }
+  for (const app of ['login', 'account']) {
+    const index = join(identity, 'apps', app, 'dist', 'index.html')
+    if (!existsSync(index)) {
+      console.error('minimal: missing Identity UI page ' + index)
+      return 1
+    }
+  }
+  return start('dev', args)
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const [mode, ...args] = argv
   if (!['dev', 'prod', 'stop', 'status'].includes(mode)) {
@@ -249,7 +268,7 @@ export async function main(argv = process.argv.slice(2)) {
   install(repository)
   if (mode === 'dev') {
     prepareWorkspace(workspaceOf(forwarded), toDev)
-    return build('dev', withTestUsers(withModelApi(forwarded, mode)))
+    return startDev(workspaceOf(forwarded), withTestUsers(withModelApi(forwarded, mode)))
   }
   if (mode === 'prod') {
     need('docker', ['info'], 'Docker is required and must be running (Docker Desktop on macOS/Windows)')
