@@ -1766,6 +1766,16 @@ foreign_keys=OFF`). Забыть про это — «CHECK constraint failed» �
 
 ## Provider-issued component tokens
 
+Component configuration accepts absolute POSIX, drive-qualified Windows and UNC
+paths. On POSIX, private storage still requires owner-only mode bits and the
+current UID. Native Windows validates the ACL instead of POSIX mode bits:
+the current user must have an effective allow entry, and allow entries/ownership
+may only name that user, LocalSystem or BUILTIN Administrators. Other-user and
+Everyone access is rejected. New installation roots receive a protected ACL for
+the current user, inherited by children. File type, hardlink and symlink checks
+remain in place. PowerShell receives the path via an environment variable, never
+via command interpolation; credential contents are never passed to PowerShell.
+
 `packages/shared/src/componentConfig.ts` owns validated release and installation
 schemas. The Node-only `@sislexa/component-runtime` package implements private
 provider/environment-bound SQLite registries, the issuance/revocation CLI,

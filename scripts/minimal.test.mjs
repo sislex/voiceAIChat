@@ -5,8 +5,8 @@ import { once } from 'node:events'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { createHash } from 'node:crypto'
-import { COMPONENTS, ensureCredentials, install, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
+
+import { COMPONENTS, dependencyFingerprint, startDev, ensureCredentials, install, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
 import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
 
@@ -190,8 +190,15 @@ test('node_modules from another branch or an older lock file is reinstalled', ()
     writeFileSync(join(dir, 'package-lock.json'), '{"v":2}')
     mkdirSync(join(dir, 'node_modules'))
     assert.equal(installedFromLock(dir), false, 'existing node_modules without a stamp is not trusted')
-    writeFileSync(join(dir, 'node_modules', '.minimal-lock'), createHash('sha256').update('{"v":2}').digest('hex'))
+    writeFileSync(join(dir, 'node_modules', '.minimal-lock'), dependencyFingerprint(dir))
     assert.equal(installedFromLock(dir), true)
+    for (const [platform, arch, abi] of [['win32', 'x64', '1'], ['linux', 'arm64', '2'], ['darwin', 'arm64', '3']]) {
+      const other = dependencyFingerprint(dir, platform, arch, abi)
+      assert.notEqual(other, dependencyFingerprint(dir))
+      writeFileSync(join(dir, 'node_modules', '.minimal-lock'), other)
+      assert.equal(installedFromLock(dir), false)
+    }
+    writeFileSync(join(dir, 'node_modules', '.minimal-lock'), dependencyFingerprint(dir))
     writeFileSync(join(dir, 'package-lock.json'), '{"v":3}')
     assert.equal(installedFromLock(dir), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
@@ -275,4 +282,46 @@ test('models default to the thin client token of the workspace unless model API 
   assert.deepEqual(modelApiDefaults([], root, {}, () => false), [])
   assert.deepEqual(modelApiDefaults(['--model-api-token-file', 'x'], root, {}, all), [])
   assert.deepEqual(modelApiDefaults([], root, { SISLEXA_MODEL_API_TOKEN: 't' }, all), [])
+})
+
+test('dev rebuilds both Identity pages before starting services on every invocation', () => {
+  const root = mkdtempSync(join(tmpdir(), 'minimal-identity-'))
+  const calls = []
+  const args = ['--workspace', root, '--detach']
+  try {
+    const run = (cmd, argv, cwd) => {
+      calls.push('build')
+      assert.equal(cmd, 'npm')
+      assert.deepEqual(argv, ['run', 'build:ui'])
+      assert.equal(cwd, join(root, 'identity'))
+      for (const app of ['login', 'account']) {
+        const dist = join(cwd, 'apps', app, 'dist')
+        mkdirSync(dist, { recursive: true })
+        writeFileSync(join(dist, 'index.html'), 'rebuilt')
+      }
+      return true
+    }
+    const start = (mode, forwarded) => {
+      calls.push('start')
+      assert.equal(mode, 'dev')
+      assert.deepEqual(forwarded, args)
+      return 7
+    }
+    assert.equal(startDev(root, args, run, start), 7)
+    assert.equal(startDev(root, args, run, start), 7)
+    assert.deepEqual(calls, ['build', 'start', 'build', 'start'])
+    assert.equal(startDev(root, args, () => false, () => assert.fail('must not start with a failed rebuild')), 1)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('dev refuses to start when the Identity build omits either page', () => {
+  for (const present of ['login', 'account']) {
+    const root = mkdtempSync(join(tmpdir(), 'minimal-identity-missing-'))
+    try {
+      const dist = join(root, 'identity', 'apps', present, 'dist')
+      mkdirSync(dist, { recursive: true })
+      writeFileSync(join(dist, 'index.html'), 'built')
+      assert.equal(startDev(root, [], () => true, () => assert.fail('must not start without both pages')), 1)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  }
 })
