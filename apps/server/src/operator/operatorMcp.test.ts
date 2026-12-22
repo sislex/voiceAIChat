@@ -416,7 +416,9 @@ describe('operator mode tools', () => {
 
   it.each([
     { applications: ['core'], expected: 'core' },
-    { applications: ['make', 'kanban', 'make'], expected: 'make,kanban' }
+    { applications: ['make', 'kanban', 'make'], expected: 'make,kanban' },
+    { applications: ['voice'], expected: 'stt-runner,tts-runner' },
+    { applications: ['make', 'tts-runner', 'voice', 'stt-runner', 'voice', 'kanban'], expected: 'make,tts-runner,stt-runner,kanban' }
   ])('confirms and launches the same release train for $expected and reads its status', async ({ applications, expected }) => {
     const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
       output: command.includes(' start ') ? JSON.stringify({ id: '20261215-221500-42', apps: expected }) : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "Release train x: completed"}' }))

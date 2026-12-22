@@ -625,10 +625,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return launcher(agentId, ['start', (args.applications as string[]).join(',')])
   })
   server.registerTool('release_train_start', {
-    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для одного Core (передай только core) или приложений без core (Core уже включён). Примеры приложений (make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, voice). Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
+    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для одного Core (передай только core) или приложений без core (Core уже включён). Примеры приложений (make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, stt-runner, tts-runner). Для обоих компонентов передай voice. Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
     inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, async args => {
-    const applications = [...new Set(args.applications)]
+    const applications = [...new Set(args.applications.flatMap(app =>
+      app === 'voice' ? ['stt-runner', 'tts-runner'] : [app]
+    ))]
     if (applications.includes('core') && applications.length > 1) {
       return reply({ error: 'invalid_applications', hint: 'Core уже включён в выпуск приложений. Убери core из списка. Для выпуска только Core передай ["core"].' }, true)
     }
@@ -870,7 +872,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
   'Если поезд остановился на branch, используй release_train_resume с исходным trainId после явного подтверждения владельца. Не запускай новый поезд. Следи за новым trainId через release_train_status.',
-  'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
+  'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Имя voice включает stt-runner и tts-runner. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
   'Стенды беседы Make: make_stands по id или ссылке беседы показывает все её стенды, их папки и состояние рабочих копий. Вопрос о незакоммиченных изменениях или готовности к слиянию проверяй по всем стендам, а не только по рабочим копиям проекта; для точного сравнения с dev сделай fetch в нужной копии. В ответе назови, какие стенды и машины проверены, а какие нет.',
   'После pr_merge в dev вызови stand_sync_dev по беседе Make, затем make_stands для проверки. Сообщи о пропущенных копиях, конфликтах и результате перезапуска.',
   'Готовность к слиянию проверяй только в рабочей копии стенда с правками. Машину и папку найди через make_stands. Если в этой копии нет node_modules, сообщи об этом и отметь проверки как незапущенные.',
