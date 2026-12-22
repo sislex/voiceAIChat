@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-22
+checked: b936633b4
 title: External agent access through API tokens
 areas:
   - packages/shared/src/protocol.ts
@@ -149,3 +149,18 @@ administrative session revocation. Identity owns token storage and lifecycle;
 Core tests its public REST/WS integration in
 `apps/server/src/routes/rest.apiTokens.test.ts` against the pinned Identity
 archive that provides `/api/session/api-tokens`.
+
+## Speech from a browser on another site (2026-12-22)
+
+A third-party page can call the speech proxy directly (demo integrations such as the Piara AI chat):
+
+- `VC_SPEECH_CORS_ORIGINS` (comma-separated) lists origins allowed **only** for `/api/speech-runner/v1/...`.
+  They get `Access-Control-Allow-Origin` without `Access-Control-Allow-Credentials`; every other API path keeps
+  answering `origin_denied`, so cookies of a signed-in Sislexa user are never usable from that page.
+- Browsers cannot set `Authorization` on a WebSocket. A speech socket may offer the models token as the
+  subprotocol `sislexa-bearer.<token>` after a plain protocol (`new WebSocket(url, ['sislexa-stt',
+  'sislexa-bearer.' + token])`); Core turns it into the `Bearer` header before the usual models-token checks
+  (`speechSocketBearer` in `apps/server/src/auth/modelTokens.ts`) and the server selects the first protocol,
+  so the token is not echoed. Tokens never travel in the URL, which proxies and access logs record.
+- The token is visible to whoever uses that page: issue a dedicated models token for the demo and revoke it after.
+

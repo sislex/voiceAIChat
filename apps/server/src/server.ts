@@ -51,7 +51,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { join, extname, dirname } from 'node:path'
 import Fastify, { type FastifyInstance } from 'fastify'
 import fastifyWebsocket from '@fastify/websocket'
-import { SlidingWindowLimiter, applicationRuntimeMetadata, ciToolOutputLimits, REST, imageBlock, parseImages, type MessageAttachment, type HealthResponse, type SttStatus, type WhisperModel } from '@voicechat/shared'
+import { SPEECH_RUNNER_API_PREFIX, SlidingWindowLimiter, applicationRuntimeMetadata, ciToolOutputLimits, REST, imageBlock, parseImages, type MessageAttachment, type HealthResponse, type SttStatus, type WhisperModel } from '@voicechat/shared'
 import { type ImageRetouchRequest, type ImageRetouchResult, type ArtifactPublishRequest, type ArtifactPublishResult } from '@voicechat/image-studio-contracts/imageRetouch'
 import type { ServerConfig } from './config.js'
 import { attachWs, type WsHandlers } from './ws.js'
@@ -457,7 +457,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       ...(opts.config.publicUrl ? [new URL(opts.config.publicUrl).origin] : []),
       req.protocol + '://' + req.host
     ])]
-    const allowed = origin && browserOriginAllowed(origin, corsOrigins, ownOrigins)
+    const fullyAllowed = origin && browserOriginAllowed(origin, corsOrigins, ownOrigins)
+    // Speech-only origins (a third-party demo page) reach just the speech proxy, which requires a models token.
+    const speechOnly = !fullyAllowed && !!origin && req.url.startsWith(SPEECH_RUNNER_API_PREFIX)
+      && (opts.config.speechCorsOrigins ?? []).includes(origin)
+    const allowed = fullyAllowed || speechOnly
     if (req.url.startsWith('/api/') || req.url.split('?')[0] === '/ws') {
       reply.header('vary', 'Origin')
       if (origin && !allowed) {
@@ -476,7 +480,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     if (allowed) {
       req.corsAllowed = !ownOrigins.includes(origin)
       reply.header('access-control-allow-origin', origin)
-      reply.header('access-control-allow-credentials', 'true')
+      if (!speechOnly) reply.header('access-control-allow-credentials', 'true')
       reply.header('access-control-expose-headers', REQUEST_ID_HEADER)
       reply.header('vary', 'Origin')
       if (req.method === 'OPTIONS') {

@@ -29,6 +29,8 @@ export interface ServerConfig {
   host: string
   /** Origins Electron/web dev-клиентов, которым разрешены credentialed CORS-запросы. */
   corsOrigins: string[]
+  /** VC_SPEECH_CORS_ORIGINS: browser origins allowed to call only the speech proxy with a models token (no cookies). */
+  speechCorsOrigins: string[]
   /** Каталог данных (БД, модели). */
   dataDir: string
   /** Регистрация с подтверждением email: SMTP (smtp://user:pass@host:587 | smtps://…:465), отправитель и публичный URL для ссылок. */
@@ -317,6 +319,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       'http://127.0.0.1:5173',
       ...(env.VC_CORS_ORIGINS ?? '').split(',').map((value) => value.trim()).filter(Boolean)
     ])],
+    speechCorsOrigins: (env.VC_SPEECH_CORS_ORIGINS ?? '').split(',').map((value) => value.trim()).filter(Boolean),
     smtpUrl: env.VC_SMTP_URL ?? null,
     chatModels: parseChatModelPolicy(env.VC_CHAT_MODELS || undefined),
     chatTextOnly: env.VC_CHAT_TEXT_ONLY === 'true',

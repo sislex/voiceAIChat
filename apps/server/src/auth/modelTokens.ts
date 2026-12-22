@@ -8,6 +8,15 @@ export interface ModelToken { access: string; sid: string; tenantId: string }
 type Verified = { access?: string; sid?: string; tenantId?: string }
 
 /** Only verified Identity metadata (or its verified legacy session row) grants authority. */
+export const SPEECH_SOCKET_BEARER_PREFIX = 'sislexa-bearer.'
+/** The models token offered as a WebSocket subprotocol, if any. */
+export function speechSocketBearer(header: string | string[] | undefined): string | undefined {
+  const value = Array.isArray(header) ? header.join(',') : header ?? ''
+  const entry = value.split(',').map(part => part.trim()).find(part => part.startsWith(SPEECH_SOCKET_BEARER_PREFIX))
+  const token = entry?.slice(SPEECH_SOCKET_BEARER_PREFIX.length)
+  return token && /^[A-Za-z0-9._~+/=-]+$/.test(token) ? token : undefined
+}
+
 export function modelTokenAuthority(
   authenticate: AuthenticateFn,
   legacy: (req: Parameters<AuthenticateFn>[0]) => Promise<Verified | undefined>,
@@ -24,6 +33,12 @@ export function modelTokenAuthority(
         !headers.authorization && typeof headers['x-api-key'] === 'string') {
       headers.authorization = 'Bearer ' + headers['x-api-key']
       req.headers.authorization = headers.authorization
+    }
+    // Browsers cannot set Authorization on a WebSocket: a speech socket may carry the models token as the
+    // subprotocol `sislexa-bearer.<token>` (offered after a plain protocol, which the server selects).
+    if (req.url.startsWith(SPEECH_RUNNER_API_PREFIX) && !headers.authorization) {
+      const bearer = speechSocketBearer(headers['sec-websocket-protocol'])
+      if (bearer) { headers.authorization = 'Bearer ' + bearer; req.headers.authorization = headers.authorization }
     }
     // Identity versions that predate speech recognize the models authority only by this prefix.
     // Speech uses that same authority; Core still validates scope, tenant and tariff separately.
