@@ -205,22 +205,22 @@
     },
     {
       "name": "@sislexa/core-ui",
-      "version": "1.5.128",
-      "filename": "sislexa-core-ui-1.5.128.tgz",
-      "asset": "sislexa-core-ui-1.5.128-7b5ee9f8f54f.tgz",
-      "sha256": "7b5ee9f8f54fc91fc44d15938eae41d33cd1d6998abcd6dd19c781011f23c34e",
-      "integrity": "sha512-dsGIUTHgS4ZF+SjNpoT64h5Zxq+M1bs3uULt6pEQFBX02xN5Cs4XCpGxOpffyul3kyG9gVwFZUPmRYc/Vjs7Fg==",
+      "version": "1.5.129",
+      "filename": "sislexa-core-ui-1.5.129.tgz",
+      "asset": "sislexa-core-ui-1.5.129-07683328989e.tgz",
+      "sha256": "07683328989e9d82d40e63d4caf29d55110cec3427b971b0d9c3fd0e23bb69ef",
+      "integrity": "sha512-S2jNroFYcFDjxemxTkGM2V8sXB9zMPqrdTxpLh+F6SUq7tzCG0iKVVygh1LyBE1SFOo2vd1I8bmV/iAcg/QoXQ==",
       "repository": "https://github.com/sislex/sislexa-core-ui",
-      "commit": "ee79b88567d97b0430b744edde3d793c35850c6c",
+      "commit": "5824a63bf34b34bbb1097691c3a645b8979dfceb",
       "provenance": {
         "repository": "https://github.com/sislex/sislexa-core-ui",
-        "version": "1.5.128",
-        "commit": "ee79b88567d97b0430b744edde3d793c35850c6c",
+        "version": "1.5.129",
+        "commit": "5824a63bf34b34bbb1097691c3a645b8979dfceb",
         "dirty": false,
         "requires": {
           "coreApi": "^1.0.0",
           "desktopHost": "^1.0.0",
-          "shared": "0.1.43"
+          "shared": "0.1.56"
         }
       }
     },
