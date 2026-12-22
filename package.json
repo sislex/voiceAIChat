@@ -143,7 +143,7 @@
     "@sislexa/agent": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-0.33.0-b3218e7f7a56.tgz",
     "electron": "33.4.11",
     "@sislexa/desktop": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-desktop-1.0.41-963bc96aef9e.tgz",
-    "@sislexa/core-ui": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-core-ui-1.5.127-eb71b57a6a5b.tgz",
+    "@sislexa/core-ui": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-core-ui-1.5.128-7b5ee9f8f54f.tgz",
     "@sislexa/analytics": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-analytics-1.3.0-058c5ebed59f.tgz",
     "tar-stream": "2.2.0",
     "@sislexa/chat-ui": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-chat-ui-0.2.0-29f9fbf79e29.tgz",
