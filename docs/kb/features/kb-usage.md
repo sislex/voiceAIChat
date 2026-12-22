@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: 0644fd825
+checked: 5ad223d6
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -211,13 +211,18 @@ authorized build machine selected by `agentId` or the project journal. The code
 is bound to that machine. A successful `release_preflight` does not cover this check.
 The 20-second probe tests `-f` and `-x` on
 `~/.sislexa/bin/sislexa-release-train-launcher` without starting a release or
-switching machines. Failure returns no code. Exit 127 means `launcher_missing`
-and 126 means `launcher_not_executable`.
+switching machines. Failure returns no code. An offline machine reports
+`machine_offline`, a 20-second timeout reports `launcher_timeout`, exit 127 means
+`launcher_missing`, exit 126 means `launcher_not_executable`, and an exec failure or
+other nonzero probe result reports `launcher_unavailable`.
 
 After approval, Core requires exit zero and a final JSON line with kind `core-ui`
-and a valid job ID. Use the returned `trainId` (also available as `id`) with
-`release_train_status`. An unexpected reply yields `launcher_invalid_response`.
-Core filters launcher fields and errors before replying or writing to the journal.
+and a job ID in release-train format. Use the returned `trainId` (also available as
+`id`) with `release_train_status`. Timeout and launcher file/permission failures keep
+their specific diagnostics. Malformed JSON, an unrecognized launcher error, an
+unexpected nonzero exit, the wrong kind or a missing/invalid ID yields
+`launcher_invalid_response`. Core returns only declared launcher errors and validated
+job fields; raw output and extra fields do not enter the reply or operator journal.
 
 When a machine stand is attached, `make_stands` describes its working copies
 for the current user, including in operator mode. It bypasses the production

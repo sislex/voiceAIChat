@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: 5ddbde17c
+checked: 5ad223d6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1128,12 +1128,20 @@ a newer reply.
 Before issuing or recovering a Core UI `package_release` code, the operator binds the
 authorized build agent (explicit or from the journal) to the request. A 20-second
 shell probe checks only `-f` and `-x` on `~/.sislexa/bin/sislexa-release-train-launcher`.
-It never invokes the launcher or selects a replacement machine. Exit 127 means
-`launcher_missing`, 126 means `launcher_not_executable`. Probe failure returns no code.
+It never invokes the launcher or selects a replacement machine. An offline agent
+returns `machine_offline`; a 20-second timeout returns `launcher_timeout`; exit 127
+means `launcher_missing`, exit 126 means `launcher_not_executable`, and an exec
+exception or other nonzero probe result means `launcher_unavailable`. Probe failure
+returns no code.
+
 After approval, success requires exit zero and a final JSON line with kind `core-ui`
-and a valid job ID, returned as both `id` and `trainId`. Unexpected responses yield
-`launcher_invalid_response`. Only known errors and validated job fields reach the
-reply and operator journal. A successful `release_preflight` does not check this file.
+and a job ID matching the release-train format, returned as both `id` and `trainId`.
+A launcher timeout remains `launcher_timeout`; exit 127 and 126 keep the missing and
+permission diagnostics. The operator passes through only the declared Core UI errors
+and a validated ID for `job_running`; malformed JSON, an unexpected error or field,
+a nonzero unexplained exit, the wrong kind or a missing/invalid ID yields
+`launcher_invalid_response`. Raw launcher output and extra fields never reach the
+reply or operator journal. A successful `release_preflight` does not check this file.
 
 Before issuing or recovering a Storage confirmation, `image_build_push` resolves the
 authorized build machine and checks the executable launcher, Docker CLI, Docker API
