@@ -147,6 +147,30 @@ export class SettingsRepo extends BaseRepo {
     }
   }
 
+  /**
+   * Read-modify-write of the account settings under a row lock. Two concurrent PUTs (a voice
+   * change and the onboarding state saved by every open tab in reaction to it) used to read the
+   * same record and the later write restored the field the earlier one had just changed.
+   */
+  async patchSettings(userId: string, apply: (current: Settings) => Settings): Promise<Settings> {
+    const run = () => this.sql.transaction(async () => {
+      const key = settingsKey(userId)
+      await this.sql.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, JSON.stringify(DEFAULT_SETTINGS)])
+      // INSERT/UPDATE takes the row lock on both SQL adapters before the read.
+      await this.sql.run('UPDATE settings SET value = value WHERE key = ?', [key])
+      const next = apply(await this.readSettings(userId))
+      await this.saveSettings(userId, next)
+      return next
+    })
+    for (let attempt = 0; ; attempt++) {
+      try { return await run() } catch (error) {
+        const code = (error as { code?: string }).code
+        if (attempt >= 3 || !['SQLITE_BUSY', 'SQLITE_BUSY_SNAPSHOT', '40001', '40P01'].includes(code ?? '')) throw error
+        await new Promise(resolve => setTimeout(resolve, 10 * (attempt + 1)))
+      }
+    }
+  }
+
   async saveSettings(userId: string, settings: Settings): Promise<void> {
     await this.sql.run(`INSERT INTO settings (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [settingsKey(userId), JSON.stringify(settings)])

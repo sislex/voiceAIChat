@@ -165,3 +165,17 @@ describe('canonical persisted chat settings', () => {
     expect(await open(file).settings.getChatSettings('alice', c.id)).toEqual(saved)
   }, 30_000)
 })
+
+describe('account settings patch', () => {
+  it('keeps both of two concurrent patches of different fields', async () => {
+    const db = open()
+    await db.settings.saveSettings('alice', { ...DEFAULT_SETTINGS, voice: 'old', theme: 'light' })
+    await Promise.all([
+      db.settings.patchSettings('alice', (current) => ({ ...current, voice: 'ru_RU-vosk-male_0' })),
+      db.settings.patchSettings('alice', (current) => ({ ...current, theme: 'dark' })),
+      db.settings.patchSettings('alice', (current) => ({ ...current, onboarded: true }))
+    ])
+    expect(await db.settings.readSettings('alice')).toMatchObject({ voice: 'ru_RU-vosk-male_0', theme: 'dark', onboarded: true })
+  })
+})
+

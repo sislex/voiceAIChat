@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-22
+checked: 7869f89d5
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -54,6 +54,13 @@ RPC authority remain unchanged. See [manifest sources](deploy.md#application-man
 without the journal list limit. It matches the parsed job ID exactly and
 returns a machine only when one distinct agent matches. Truncated JSON
 cannot establish the machine.
+
+`PUT /api/settings` writes through `SettingsRepo.patchSettings`: the account record is locked
+(`INSERT … ON CONFLICT DO NOTHING` + `UPDATE … SET value = value`) and read inside one transaction,
+and only the fields of the patch are applied. Before 2026-12-22 the route read and wrote the whole
+record without a lock; a voice change and the onboarding state that every open tab saves in reaction
+to it raced, and the later write restored the previous voice (the quick voice picker «jumped back»).
+Other `saveSettings` callers still write whole records and must not be used for user-facing patches.
 
 The settings repository owns `operator_journal`. `listOperatorJournal` filters by project, orders entries newest first and defaults to 20 results. It bounds the requested limit to 1–200.
 
