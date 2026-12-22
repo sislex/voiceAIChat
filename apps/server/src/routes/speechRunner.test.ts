@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STT_RUNNER } from '@voicechat/voice-contracts/stt'
 import { TTS_RUNNER, ttsRunPath, ttsRunAudioPath } from '@voicechat/voice-contracts/tts'
 import type { SessionUser } from '@voicechat/shared'
-import { modelTokenAuthority } from '../auth/modelTokens.js'
+import { modelTokenAuthority, speechSocketBearer } from '../auth/modelTokens.js'
 import { ModelDownloadManager } from '../stt/downloadManager.js'
 import { RemoteSttClient } from '../stt/remoteClient.js'
 import { RemoteTtsClient } from '../tts/client/remoteTtsClient.js'
@@ -107,6 +107,32 @@ describe('speech runner API', () => {
       }
       expect(calls.at(-1)?.auth).toBe('Bearer runner-secret')
     } finally { socket.close(); await once(socket, 'close') }
+  })
+  it('accepts the models token as a WebSocket subprotocol for browsers', async () => {
+    const { url, calls } = await fixture()
+    const target = url.replace('http:', 'ws:') + '/api/speech-runner/v1/stt/v1/transcribe'
+    const socket = new WebSocket(target, ['sislexa-stt', 'sislexa-bearer.model-secret'])
+    await once(socket, 'open')
+    try {
+      expect(socket.protocol).toBe('sislexa-stt')
+      const reply = once(socket, 'message')
+      socket.send('hello')
+      expect((await reply)[0].toString()).toBe('hello')
+      expect(calls.at(-1)?.auth).toBe('Bearer runner-secret')
+    } finally { socket.close(); await once(socket, 'close') }
+    const rejected = new WebSocket(target, ['sislexa-stt', 'sislexa-bearer.wrong-secret'])
+    rejected.on('error', () => {})
+    const [, response] = await once(rejected, 'unexpected-response') as [unknown, { statusCode: number }]
+    expect(response.statusCode).toBe(403)
+    rejected.terminate()
+  })
+  it('reads only a well-formed bearer subprotocol', () => {
+    expect(speechSocketBearer('sislexa-stt, sislexa-bearer.abc.DEF-1')).toBe('abc.DEF-1')
+    expect(speechSocketBearer(['sislexa-stt', 'sislexa-bearer.x'])).toBe('x')
+    expect(speechSocketBearer('sislexa-stt')).toBeUndefined()
+    expect(speechSocketBearer('sislexa-bearer.')).toBeUndefined()
+    expect(speechSocketBearer('sislexa-bearer.a b')).toBeUndefined()
+    expect(speechSocketBearer(undefined)).toBeUndefined()
   })
   it('supports the real clients through a prefixed runner address', async () => {
     const { url } = await fixture()
