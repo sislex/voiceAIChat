@@ -2183,7 +2183,11 @@ export async function registerRest(
       ['neutral', 'friendly', 'business', 'plain'].includes(raw.tone)
     if (preferredName && preferredName.length > 80) return reply.code(400).send({ error: 'preferredName is too long' })
     if (!validParts || !validDate || !validEnums) return reply.code(400).send({ error: 'invalid personalization' })
-    await db.settings.saveSettings(uid(req), { ...await db.settings.getSettings(uid(req)), ...patch, generatedFilesTtlDays, personalization: { ...raw, preferredName } })
+    // Only the fields of this patch are written over the locked current record; validated
+    // fallbacks read above must not overwrite a concurrent change of those fields.
+    await db.settings.patchSettings(uid(req), (current) => ({ ...current, ...patch,
+      ...(patch.generatedFilesTtlDays !== undefined ? { generatedFilesTtlDays } : {}),
+      ...(patch.personalization !== undefined ? { personalization: { ...raw, preferredName } } : {}) }))
     return settingsWithLiveAgents(uid(req))
   })
 }
