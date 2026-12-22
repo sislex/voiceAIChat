@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 931dd999 chore(ui): pin Core UI 1.5.132 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 5393c0c5 chore(ui): pin Core UI 1.5.133 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 93b3e14e feat(speech): let a browser on another site call the speech proxy |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 931dd999 chore(ui): pin Core UI 1.5.132 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 5393c0c5 chore(ui): pin Core UI 1.5.133 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e6176c52 fix(settings): apply settings PUTs atomically under a row lock |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-22 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 93b3e14e feat(speech): let a browser on another site call the speech proxy |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-22 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: a532218f fix(compose): pass VC_SPEECH_CORS_ORIGINS to the Core container (#1224) … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 93b3e14e feat(speech): let a browser on another site call the speech proxy … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 931dd999 chore(ui): pin Core UI 1.5.132 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 5393c0c5 chore(ui): pin Core UI 1.5.133 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: a532218f fix(compose): pass VC_SPEECH_CORS_ORIGINS to the Core container (#1224) … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 93b3e14e feat(speech): let a browser on another site call the speech proxy … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1991. Последние:
+Всего записей: 1992. Последние:
 
 - [2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md](log/2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md) — settings-atomic-patch
 - [2026-12-22-192-168-1-5-tts-wait-aac.md](log/2026-12-22-192-168-1-5-tts-wait-aac.md) — tts-wait-aac
