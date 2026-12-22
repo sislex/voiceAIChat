@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e6176c523 fix(settings): apply settings PUTs atomically under a row lock |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-21 | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ✓ |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-21 | ✓ |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e6176c523 fix(settings): apply settings PUTs atomically under a row lock |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ✓ |

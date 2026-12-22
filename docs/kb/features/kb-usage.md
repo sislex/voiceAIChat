@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-22
+checked: 0644fd825
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -205,8 +205,19 @@ Core от `release/<версия прода>`, приложения от зак�
 — как ошибку инструмента; `detail` содержит HTTP 422, `hint` предлагает проверить доступ
 или настройку GitHub App и сообщает об отсутствующем `VC_GITHUB_TOKEN`
 (`apps/server/src/operator/operatorMcp.ts`).
-The operator releases the `core-ui` row of `repo_changes` with `package_release`
-and excludes it from `release_train_start`.
+
+Before issuing or recovering a Core UI `package_release` code, Core checks the
+authorized build machine selected by `agentId` or the project journal. The code
+is bound to that machine. A successful `release_preflight` does not cover this check.
+The 20-second probe tests `-f` and `-x` on
+`~/.sislexa/bin/sislexa-release-train-launcher` without starting a release or
+switching machines. Failure returns no code. Exit 127 means `launcher_missing`
+and 126 means `launcher_not_executable`.
+
+After approval, Core requires exit zero and a final JSON line with kind `core-ui`
+and a valid job ID. Use the returned `trainId` (also available as `id`) with
+`release_train_status`. An unexpected reply yields `launcher_invalid_response`.
+Core filters launcher fields and errors before replying or writing to the journal.
 
 When a machine stand is attached, `make_stands` describes its working copies
 for the current user, including in operator mode. It bypasses the production

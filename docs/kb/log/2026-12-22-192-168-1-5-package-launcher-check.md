@@ -20,3 +20,4 @@ author: sislex
 ## Documentation
 
 - docs/kb/server-internals.md (Operator Make stands)
+- docs/kb/features/kb-usage.md (Operator confirmation and launcher diagnostics)
