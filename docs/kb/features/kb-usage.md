@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: f4b3bfe8b
+checked: d6751caf
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -173,7 +173,11 @@ Stateless MCP-эндпоинт `/mcp/kb`: доступ по секрету пр�
 
 Запись требует remote Kanban с обратной проверкой через /internal/whoami на том же экземпляре Core. Одноразовое подтверждение действует до 30 секунд для одного пути POST. При погашении Core заново проверяет права. Модель не получает секрет. Внешние токены releases:automate не нужны, их выдача через integration-tokens в текущем Core не поддерживается.
 
+<a id="режим-оператор-2"></a>
+
 ### Режим «Оператор»
+
+Этот явный якорь сохраняет адрес `core:features/kb-usage.md#режим-оператор-2`: в теме уже есть одноимённый обзор режима выше, а этот раздел описывает его серверные инструменты и операции.
 
 Режим ассистента `operator` (только admin; `PATCH /api/conversations/:id` и
 `context-configuration` отвечают 403 остальным) добавляет инструкцию `operator-mode` и, в беседе
@@ -314,10 +318,12 @@ launcher checks the current tracking SHA against Git's "is at" value and the
 target range when printed. It fetches dev once into FETCH_HEAD with an empty
 refmap and checks FETCH_HEAD, the tracking ref and live remote dev against
 that full SHA. A mismatch or another ref failure stops the job. A successful
-check returns to the interrupted script so it can pin the published package.
-Vendor upload requires a clean Core checkout and uses detached origin/dev.
-Run `node --test scripts/operator/release-train-launcher.test.mjs` for offline
-publisher and Git fixtures.
+check returns to the interrupted script so it can pin the already published package;
+the launcher never starts a second publisher process. Vendor upload requires a clean
+Core checkout and uses detached origin/dev without reset, force or a direct ref update.
+The implementation source is `scripts/operator/release-train-launcher.sh`. Run
+`node --test scripts/operator/release-train-launcher.test.mjs` for offline publisher
+and Git fixtures.
 
 Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex/*`, `head` уже запушена,
 `base` по умолчанию `dev`), `pr_status` (`read`; состояние, `mergeable`, check-runs последнего

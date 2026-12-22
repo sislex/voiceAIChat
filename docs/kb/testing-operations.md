@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: ab24c2f46
+checked: d6751caf
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -534,9 +534,10 @@ competing jobs during publication and cleanup, including partial failure.
 
 Check syntax with `zsh -fn scripts/operator/release-train-launcher.sh`.
 The launcher suite above runs the full `core_ui` function offline with temporary
-stand-ins for Git, gh, npm and `sislexa-core-ui-release-dev`. A matching dev
-lock race must invoke the publisher once, retry the fetch once, then pin and
-upload vendor archives in order. Conflicting tracking, fetched, advertised or
+stand-ins for Git, gh, npm and `sislexa-core-ui-release-dev`; none of the fixtures
+publishes a package or contacts a remote. A matching dev lock race must invoke the
+publisher once, retry the fetch once, then resume that publisher's pin and upload
+vendor archives in order. Conflicting tracking, fetched, advertised or
 remote SHAs, a second ref error, a failed retry or a network error must stop
 before pinning. A dirty Core checkout must stop before checkout and upload.
 The fixtures also reject reset, force and direct ref updates.
