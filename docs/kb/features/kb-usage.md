@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: 5ad223d6
+checked: f4b3bfe8b
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -305,6 +305,19 @@ In `scripts/operator/release-train-launcher.sh`, `core_ui` reads the Core UI ver
 Base64 response before parsing JSON. Single quotes keep `?` literal. Without them, zsh can
 report `no matches found` before invoking `gh`, leaving the JSON parser with empty input
 and causing `JSONDecodeError`.
+
+For Core UI, the launcher puts a temporary Git wrapper on the publisher's PATH
+and uses the same fetch guard before vendor upload. The machine-local
+`~/.local/bin/sislexa-core-ui-release-dev` runs once. Its Git calls must use
+PATH for the guard to apply. On a concurrent `origin/dev` lock failure, the
+launcher checks the current tracking SHA against Git's "is at" value and the
+target range when printed. It fetches dev once into FETCH_HEAD with an empty
+refmap and checks FETCH_HEAD, the tracking ref and live remote dev against
+that full SHA. A mismatch or another ref failure stops the job. A successful
+check returns to the interrupted script so it can pin the published package.
+Vendor upload requires a clean Core checkout and uses detached origin/dev.
+Run `node --test scripts/operator/release-train-launcher.test.mjs` for offline
+publisher and Git fixtures.
 
 Pull request (этап 3): `pr_create` (`act`; `repository` только `sislex/*`, `head` уже запушена,
 `base` по умолчанию `dev`), `pr_status` (`read`; состояние, `mergeable`, check-runs последнего

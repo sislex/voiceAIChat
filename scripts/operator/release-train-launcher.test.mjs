@@ -9,6 +9,81 @@ import { fileURLToPath } from 'node:url'
 const launcher = fileURLToPath(new URL('./release-train-launcher.sh', import.meta.url))
 const id = '20261216-191338-5837'
 
+function coreUiJob(t, scenario) {
+  const { home } = failedJob(t)
+  const bin = join(home, '.local/bin')
+  mkdirSync(bin, { recursive: true })
+  const executable = (name, body) => writeFileSync(join(bin, name), '#!/bin/sh\n' + body, { mode: 0o755 })
+  executable('gh', 'echo eyJ2ZXJzaW9uIjoiMS41LjEyOCJ9')
+  executable('sislexa-core-ui-release-dev', `
+    set -e
+    echo "publish $*" >> "$HOME/events"
+    git -C "$HOME" fetch origin
+    echo pin >> "$HOME/events"
+  `)
+  executable('npm', 'echo "$*" >> "$HOME/events"')
+  executable('git', `
+    if [ "$1" != -C ]; then
+      echo "$*" >> "$HOME/events"
+      if [ "$1" = status ] && [ "$CASE" = dirty ]; then echo " M local"; fi
+      exit 0
+    fi
+    shift 2
+    echo "$*" >> "$HOME/events"
+    sha=0940f7f5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    old=92206766bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    case "$*" in
+      'fetch origin')
+        if [ "$CASE" = network ]; then echo 'fatal: offline' >&2; exit 1; fi
+        echo "error: cannot lock ref 'refs/remotes/origin/dev': is at $sha but expected $old" >&2
+        target=0940f7f
+        if [ "$CASE" = moved ]; then target=bbbbbbb; fi
+        if [ "$CASE" = mixed ]; then echo ' ! [rejected] main -> origin/main' >&2; fi
+        echo " ! 9220676..$target  dev -> origin/dev  (unable to update local ref)" >&2
+        exit 1 ;;
+      'rev-parse --verify refs/remotes/origin/dev')
+        if [ "$CASE" = local ]; then echo "$old"; else echo "$sha"; fi ;;
+      'fetch --no-tags --refmap= origin refs/heads/dev') [ "$CASE" != retry-failure ] ;;
+      'rev-parse --verify FETCH_HEAD')
+        if [ "$CASE" = fetched ]; then echo "$old"; else echo "$sha"; fi ;;
+      'ls-remote --exit-code origin refs/heads/dev')
+        if [ "$CASE" = remote ]; then sha=$old; fi
+        printf '%s\\trefs/heads/dev\\n' "$sha" ;;
+      *) exit 99 ;;
+    esac
+  `)
+  // Invoke the same synchronous job body without the detached watcher.
+  const source = readFileSync(launcher, 'utf8').split('case "${1:-}" in')[0]
+  const result = spawnSync('zsh', ['-fc', source + '\ncore_ui summary'], {
+    env: { HOME: home, PATH: bin + ':' + process.env.PATH, GH_TOKEN: 'test', CORE_CHECKOUT: home, CASE: scenario },
+    encoding: 'utf8',
+  })
+  const events = readFileSync(join(home, 'events'), 'utf8').trim().split('\n')
+  assert.deepEqual(events.filter(e => e.startsWith('publish ')), ['publish 1.5.128 1.5.129 summary'])
+  assert.equal(events.filter(e => e === 'fetch origin').length, 1)
+  assert.ok(!events.some(e => /reset|--force|update-ref/.test(e)))
+  return { ...result, events }
+}
+
+test('Core UI continues the original pin after one verified dev fetch retry', t => {
+  const result = coreUiJob(t, 'match')
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.events.filter(e => e.startsWith('fetch --')).length, 1)
+  assert.deepEqual(result.events.slice(-6), ['pin', 'status --porcelain', 'fetch -q origin',
+    'checkout -q --detach --no-overwrite-ignore origin/dev', 'run -s vendor:fetch', 'run -s vendor:publish'])
+})
+
+for (const scenario of ['remote', 'local', 'fetched', 'retry-failure', 'network', 'dirty', 'mixed', 'moved']) {
+  test('Core UI stops safely on ' + scenario, t => {
+    const result = coreUiJob(t, scenario)
+    assert.equal(result.status, 8, result.stderr)
+    assert.equal(result.events.includes('pin'), scenario === 'dirty')
+    assert.equal(result.events.filter(e => e.startsWith('fetch --')).length, ['network', 'local', 'mixed', 'moved'].includes(scenario) ? 0 : 1)
+    assert.ok(!result.events.some(e => /vendor:|checkout/.test(e)))
+  })
+}
+
+
 function failedJob(t) {
   const home = mkdtempSync(join(tmpdir(), 'operator-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))

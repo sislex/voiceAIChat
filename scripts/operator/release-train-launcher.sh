@@ -87,6 +87,68 @@ resume_train() {
   ' -- "$project" run --resume "$journal"
 }
 
+# The installed publisher runs outside this repository. Intercept Git only in
+# its process tree so a failed fetch can return to the original pin step.
+publisher_git() {
+  local git=$CORE_UI_REAL_GIT
+  local -a prefix
+  while [[ ${1:-} == -C && $# -ge 2 ]]; do
+    prefix+=("$1" "$2")
+    shift 2
+  done
+  if [[ ${1:-} != fetch ]]; then
+    exec "$git" "${prefix[@]}" "$@"
+  fi
+
+  local errors rc line sha='' target='' other=0
+  local race="^error: cannot lock ref 'refs/remotes/origin/dev': is at ([0-9a-f]{40}) but expected [0-9a-f]{40}$"
+  # Preserve stdout and replay Git's diagnostic even on successful recovery.
+  { errors=$(LC_ALL=C "$git" "${prefix[@]}" "$@" 2>&1 >&3); } 3>&1
+  rc=$?
+  [[ -z $errors ]] || print -ru2 -- "$errors"
+  (( rc )) || return 0
+  for line in "${(@f)errors}"; do
+    if [[ -z $sha && $line =~ $race ]]; then
+      sha=$match[1]
+    elif [[ $line == *' ! '* ]]; then
+      # Compare the advertised target too when Git prints its range.
+      local update="^[[:space:]]*![[:space:]]+[0-9a-f]+\.\.([0-9a-f]+)[[:space:]]+dev[[:space:]]+->[[:space:]]+origin/dev[[:space:]]+\(unable to update local ref\)$"
+      if [[ $line =~ $update ]]; then target=$match[1]; else other=1; fi
+    elif [[ $line == error:* || $line == fatal:* ]]; then
+      other=1
+    fi
+  done
+  [[ -n $sha && $sha == "$target"* && $other == 0 ]] || return $rc
+
+  # Fetch only into FETCH_HEAD. Never force or delete the tracking ref.
+  local ref=refs/remotes/origin/dev remote
+  print -ru2 -- "Core UI: verifying concurrent origin/dev update at $sha"
+  [[ $("$git" "${prefix[@]}" rev-parse --verify "$ref") == "$sha" ]] || return $rc
+  "$git" "${prefix[@]}" fetch --no-tags --refmap= origin refs/heads/dev || return $rc
+  remote=$("$git" "${prefix[@]}" ls-remote --exit-code origin refs/heads/dev) || return $rc
+  if [[ $remote != "$sha	refs/heads/dev" ||
+        $("$git" "${prefix[@]}" rev-parse --verify FETCH_HEAD) != "$sha" ||
+        $("$git" "${prefix[@]}" rev-parse --verify "$ref") != "$sha" ]]; then
+    print -ru2 -- "Core UI: dev SHA mismatch, expected $sha, remote $remote"
+    return $rc
+  fi
+  print -ru2 -- "Core UI: confirmed origin/dev at $sha, continuing"
+}
+
+run_core_ui_publisher() {
+  local bin
+  bin=$(mktemp -d) || return 1
+  {
+    { print -r -- '#!/bin/zsh -f'; functions publisher_git; print -r -- 'publisher_git "$@"'; } > "$bin/git" || return 1
+    chmod 700 "$bin/git" || return 1
+    CORE_UI_REAL_GIT="${commands[git]}" PATH="$bin:$PATH" \
+      "$HOME/.local/bin/sislexa-core-ui-release-dev" "$@"
+  } always {
+    rm -f "$bin/git"
+    rmdir "$bin"
+  }
+}
+
 # Core UI: the machine's release script promotes dev, bumps the patch, publishes, pins it in Core dev;
 # then the vendor archives are uploaded so Core installs resolve the new pin.
 core_ui() {
@@ -94,8 +156,12 @@ core_ui() {
   old=$(gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content | base64 -d | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || return 7
   new=$(python3 -c 'import sys; a=sys.argv[1].split("."); a[-1]=str(int(a[-1])+1); print(".".join(a))' "$old")
   echo "Core UI $old -> $new"
-  "$HOME/.local/bin/sislexa-core-ui-release-dev" "$old" "$new" "$summary" || return 8
-  cd "${CORE_CHECKOUT:-$HOME/.sislexa/worktrees/core-pub}" && git fetch -q origin && git reset -q --hard origin/dev \
+  run_core_ui_publisher "$old" "$new" "$summary" || return 8
+  cd "${CORE_CHECKOUT:-$HOME/.sislexa/worktrees/core-pub}" || return 8
+  local changes
+  changes=$(git status --porcelain) && [[ -z $changes ]] || { echo "Core checkout dirty or unavailable"; return 8; }
+  CORE_UI_REAL_GIT="${commands[git]}" publisher_git fetch -q origin \
+    && git checkout -q --detach --no-overwrite-ignore origin/dev \
     && npm run -s vendor:fetch && GITHUB_TOKEN=${GH_TOKEN:-$GITHUB_TOKEN} npm run -s vendor:publish
 }
 
