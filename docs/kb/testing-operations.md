@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 06c98947
+updated: 2026-12-22
+checked: ab24c2f46
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -532,9 +532,16 @@ retention, running container protection, pruning and Colima trim with a fake
 command runner. A temporary home isolates the shared lock test, which covers
 competing jobs during publication and cleanup, including partial failure.
 
-For an offline check of `scripts/operator/release-train-launcher.sh`, run
-`zsh -fn scripts/operator/release-train-launcher.sh` and test only the start of
-`core_ui` through the version printout. Stop before `sislexa-core-ui-release-dev`.
+Check syntax with `zsh -fn scripts/operator/release-train-launcher.sh`.
+The launcher suite above runs the full `core_ui` function offline with temporary
+stand-ins for Git, gh, npm and `sislexa-core-ui-release-dev`. A matching dev
+lock race must invoke the publisher once, retry the fetch once, then pin and
+upload vendor archives in order. Conflicting tracking, fetched, advertised or
+remote SHAs, a second ref error, a failed retry or a network error must stop
+before pinning. A dirty Core checkout must stop before checkout and upload.
+The fixtures also reject reset, force and direct ref updates.
+
+For a separate manual version probe, stop before the machine publisher.
 With zsh `NOMATCH` enabled, have a stub for `gh` require four arguments
 (`api`, `repos/sislex/sislexa-core-ui/contents/package.json?ref=main`, `--jq`, `.content`).
 Return Base64-encoded `{"version":"1.2.39"}` and expect `Core UI 1.2.39 -> 1.2.40`.

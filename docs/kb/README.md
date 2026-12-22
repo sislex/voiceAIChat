@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e363a4026 Pin release train fa080de9-fe06-4029-8863-df3ce04116fe |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 41e772d8c Prepare minimal databases and build Identity UI before cross-platform startup … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 41e772d8c Prepare minimal databases and build Identity UI before cross-platform startup … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 402e62374 feat(tts): long-poll runner status and fetch AAC audio for speech … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: e6176c523 fix(settings): apply settings PUTs atomically under a row lock |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 1982. Последние:
+Всего записей: 1983. Последние:
 
 - [2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md](log/2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md) — settings-atomic-patch
 - [2026-12-22-192-168-1-5-tts-wait-aac.md](log/2026-12-22-192-168-1-5-tts-wait-aac.md) — tts-wait-aac
