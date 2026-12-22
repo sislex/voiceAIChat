@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-22
-checked: c6efe90c0
+checked: b1c99461f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -1310,7 +1310,7 @@ Observer-модули как код живут и на сервере, и в и�
 
 Сервер не запускает Whisper и не имеет доступа к STT-моделям. `RemoteSttClient` проксирует PCM и lifecycle в защищённый WS `stt-runner /v1/transcribe`. Недоступность runner меняет только `capabilities.stt`, не TTS или текстовый чат.
 
-Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Since 2026-12-22 the session synthesizes up to three sentences ahead (`ahead`) while the current one plays and still sends `tts.audio` strictly in request order; cancel stops every run in flight. Only the first sentence of an utterance longer than 110 characters is cut at the last clause break between 24 and 90 characters (`splitFirstChunk`) so the first sound comes sooner. Before, the next sentence was created on the runner only after the previous audio was delivered, so each sentence paid the full create/poll/transfer round trip through prod (first sound ≈3.5 s, gaps 2.5–3.4 s on stands). Core marks TTS unavailable when its URL/token is missing or its periodic health probe fails; STT and text chat remain independent. Both speech clients bound transport attempts to three seconds and expose retryable `runner_unavailable` errors. See [speech availability](stt-tts.md#доступность-функций) for recovery and diagnostics.
+Сервер использует только `TtsClient` (`RemoteTtsClient` в runtime, `FakeTtsClient` в тестах). `ttsSession` сохраняет браузерную FIFO-очередь и прежний кадр `tts.audio`, связывает активную фразу с `runId` и отменяет её при barge-in или закрытии WebSocket. Since 2026-12-22 the session synthesizes up to three sentences ahead (`ahead`) while the current one plays and still sends `tts.audio` strictly in request order; cancel stops every run in flight. Only the first sentence of an utterance longer than 110 characters is cut at the last clause break between 24 and 90 characters (`splitFirstChunk`) so the first sound comes sooner. The session asks the runner for AAC (`audio(runId, {compressed: true})` → `?format=m4a`, ~7× smaller, decoded by browsers like WAV) and `RemoteTtsClient.wait` long-polls with `?waitMs=1500` (below the 3 s transport cap); runners without these options answer with WAV and immediate status. Before, the next sentence was created on the runner only after the previous audio was delivered, so each sentence paid the full create/poll/transfer round trip through prod (first sound ≈3.5 s, gaps 2.5–3.4 s on stands). Core marks TTS unavailable when its URL/token is missing or its periodic health probe fails; STT and text chat remain independent. Both speech clients bound transport attempts to three seconds and expose retryable `runner_unavailable` errors. See [speech availability](stt-tts.md#доступность-функций) for recovery and diagnostics.
 
 Each `GET /api/system/capabilities` awaits both runner health checks before
 evaluating the configured Whisper model. A healthy STT runner without that
