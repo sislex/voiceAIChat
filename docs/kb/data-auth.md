@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-22
-checked: 7869f89d5
+updated: 2026-12-23
+checked: da53f4e0e
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1978,3 +1978,22 @@ Mapping collapses whitespace and returns null for empty text. Queued and branche
 messages do not override the visible conversation tail. This is derived data, so
 no schema migration or cache invalidation is required. Conversation ownership and
 tenant filtering remain on the enclosing conversation query.
+
+## Shared modes
+
+2026-12-23. Any active user creates a mode (`shared_modes`, one JSON document per mode with optimistic
+`version`) and shares it with users or with projects — every member of a shared project gets it
+(`packages/shared/src/sharedModes.ts`, routes `GET/POST /api/shared-modes`, `PUT/DELETE /api/shared-modes/:id`).
+The author or a system administrator edits a mode; a user it is shared with sees its summary, instructions and
+turned-off context. `POST /api/conversations/:id/context-configuration` takes `sharedModeId` with
+`sharedModeVersion` and stores it in `conversations.shared_mode_id`; the mode sets the assistant mode, the
+turned-off context and the model, and its `instructions` join every turn as the `shared-mode` item while the mode
+is still shared with the conversation owner (`activeSharedMode`).
+
+Operator power always comes from an administrator (`apps/server/src/sharedModes/access.ts`): only an
+administrator creates a mode with `assistantMode: 'operator'`, and a non-administrator runs an operator
+conversation only through such a mode shared with them, as a member of the conversation's project. The built-in
+mode `shared:sislexa-operator` («Sislexa: оператор») exists without a row, is listed for administrators and is
+shared by editing its grants. `options.confirmations` of the mode decides one-time confirmations; a conversation
+without a shared mode follows the deployment default. A new operator conversation without a machine starts on
+the production machine (`VC_OPERATOR_PROD_AGENT_ID`) when the user may use it.
