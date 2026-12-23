@@ -2742,3 +2742,11 @@ else and a statement with `;` or `\`, sends the text base64-encoded to `prod-ops
 `select * from (…) limit 200` inside a session with `default_transaction_read_only=on` and a 15 s statement timeout;
 the output is redacted like the logs. The script on the production host is installed by hand
 (`/usr/local/lib/voicechat/prod-ops.sh`), so a new subcommand needs that file updated there.
+
+2026-12-23, operator instruction after the first laboratory runs: a simple read question takes one tool
+and an answer (terra and sol called `operator_notes`, `prod_status`, `release_list`, `repo_changes` before
+every answer); the three status tools are for releases and general state only; `operator_notes` is read
+before changing actions. A new line describes machines: `operator_machines` flags, `operator_machine_exec`
+with `agentId` for any machine, `operator_machine_select` for the conversation machine. The ban on arbitrary
+commands on the production host is replaced by “`prod_*` first, `operator_machine_exec` when they are not
+enough”, as the owner gave the operator full access.
