@@ -816,6 +816,15 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     inputSchema: { query: z.enum(PROD_QUERIES) }
   }, guarded('prod_db_query', () => 'db query', async (args) => prodOps(['query', String(args.query)])))
 
+  server.registerTool('prod_db_select', {
+    description: 'Оператор: произвольный запрос SELECT (или WITH … SELECT) к базе прода только на чтение — одна команда без точки с запятой, до 4000 знаков; не больше 200 строк, тайм-аут 15 с, секреты вырезаны. Сначала узнай схему: select column_name, data_type from information_schema.columns where table_name = \'…\'.',
+    inputSchema: { sql: z.string().trim().min(8).max(4000) }
+  }, guarded('prod_db_select', () => 'db select', async (args) => {
+    const sql = String(args.sql).replace(/;\s*$/, '')
+    if (!/^\s*(select|with)\s/i.test(sql) || /[;\\]/.test(sql)) return reply({ error: 'invalid_select', hint: 'Одна команда SELECT или WITH без точки с запятой.' }, true)
+    return prodOps(['select', Buffer.from(sql, 'utf8').toString('base64')])
+  }))
+
   server.registerTool('prod_service_switch', {
     description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
     inputSchema: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() }
@@ -952,7 +961,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'В начале работы прочитай operator_notes: там решения и постоянные разрешения владельца. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
-  'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
+  'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу (последние 60 строк), kanban_run_log — журнал целиком или поиск строки в нём, если хвоста мало; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
   'Если после ответа владельца код package_release, image_build_push, release_train_start, release_deploy или prod_service_switch недоступен, повтори запрос без кода с теми же аргументами. Используй восстановленный код только при явном согласии именно на этот выпуск. Не показывай и не записывай коды подтверждения.',
   'Пакеты и образы: package_release (Core UI) и image_build_push (storage) идут на машине сборки и отслеживаются release_train_status; затем поезд Core или prod_service_switch. Строка core-ui в repo_changes выпускается только package_release, в release_train_start её не передавай.',
   'Обслуживание прода: prod_containers, prod_logs, prod_db_query — чтение; prod_service_switch — только с подтверждением. ssh и произвольные команды на хосте прода не используй.',

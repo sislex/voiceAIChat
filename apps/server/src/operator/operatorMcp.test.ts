@@ -477,6 +477,17 @@ describe('operator mode tools', () => {
     expect(merges).toEqual(['7', '8'])
   })
 
+  it('sends an arbitrary read-only SELECT to production encoded, and refuses anything else', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"rows": "id | name\\n1 | ann"}' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => true } })
+    const sql = "select id, name from users where name = 'ann'"
+    expect((await call('prod_db_select', { sql: `${sql};` })).json).toMatchObject({ rows: 'id | name\n1 | ann' })
+    expect(exec).toHaveBeenCalledWith('prod', `/usr/local/lib/voicechat/prod-ops.sh select ${Buffer.from(sql).toString('base64')}`, 60_000, expect.anything())
+    for (const bad of ['delete from users', 'select 1; drop table users', 'select 1 \\gexec'])
+      expect((await call('prod_db_select', { sql: bad })).json).toMatchObject({ error: 'invalid_select' })
+    expect(exec).toHaveBeenCalledTimes(1)
+  })
+
   it('runs production operations through the prod agent; switching an image needs confirmation', async () => {
     const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false,
       output: command.endsWith('containers') ? '{"containers": "storage\\tghcr.io/sislex/storage:1\\tUp"}'
