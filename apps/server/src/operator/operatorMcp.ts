@@ -707,14 +707,17 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, checkedBuild('image_build_push', checkImageBuilder, buildImage))
 
   server.registerTool('release_train_status', {
-    description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',
-    inputSchema: { trainId: z.string().regex(TRAIN_ID), agentId: z.string().max(128).optional() }
+    description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId (без него — последнее задание проекта) — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',
+    inputSchema: { trainId: z.string().regex(TRAIN_ID).optional(), agentId: z.string().max(128).optional() }
   }, guarded('release_train_status', () => 'train status', async (args) => {
-    const source = await deps.db.settings.trainMachine(actor.projectId, String(args.trainId))
+    const latest = typeof args.trainId === 'string' ? null : await deps.db.settings.latestTrain(actor.projectId)
+    const trainId = typeof args.trainId === 'string' ? args.trainId : latest?.id
+    if (!trainId) return reply({ trains: 'none', note: 'Через инструменты оператора задания сборки в этом проекте не запускались. Готовые выпуски смотри в release_list.' })
+    const source = latest?.agentId ?? await deps.db.settings.trainMachine(actor.projectId, trainId)
     const agentId = await buildMachine(args.agentId ?? source)
     if (typeof agentId !== 'string') return agentId
     if (source && source !== agentId) return reply({ error: 'machine_mismatch' }, true)
-    try { return await launcher(agentId, ['status', String(args.trainId)]) }
+    try { return await launcher(agentId, ['status', trainId]) }
     catch { return reply({ error: 'launcher_unavailable' }, true) }
   }))
 
@@ -972,7 +975,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Код и тесты dev смотри в актуальной копии репозитория: её машину и папку возьми из operator_notes. Перед чтением файла или запуском теста выполни там git log -1 и назови коммит. Если файла или папки нет, не останавливайся на «не найдено»: перечисли клоны этого репозитория на машине, выбери самый свежий и назови, из какого взят результат.',
   'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
-  'operator_notes — решения и постоянные разрешения владельца, машины и папки рабочих копий. Читай их перед действием, которое что-то меняет (выпуск, выкладка, слияние, перезапуск, карточка), и когда нужен путь или договорённость; для вопроса на чтение они не нужны. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
+  'operator_notes — решения и постоянные разрешения владельца, машины и папки рабочих копий. Читай их перед действием, которое что-то меняет (выпуск, выкладка, слияние, перезапуск, карточка), и когда нужен путь или договорённость. В заметках вида fact лежит справочник: машины и их роли, стенды и команды их обновления, раннер моделей, локальные модели, запасной путь выпуска. Если не знаешь, где что лежит или какой командой это проверить, сначала прочитай operator_notes, а не перебирай команды; для простого вопроса на чтение с готовым инструментом они не нужны. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
   'Машины: operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры проекта. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу (последние 60 строк), kanban_run_log — журнал целиком или поиск строки в нём, если хвоста мало; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
   'Если после ответа владельца код package_release, image_build_push, release_train_start, release_deploy или prod_service_switch недоступен, повтори запрос без кода с теми же аргументами. Используй восстановленный код только при явном согласии именно на этот выпуск. Не показывай и не записывай коды подтверждения.',

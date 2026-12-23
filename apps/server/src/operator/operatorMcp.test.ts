@@ -457,6 +457,8 @@ describe('operator mode tools', () => {
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'foreign' })).json).toMatchObject({ error: 'machine_forbidden' })
     // Without agentId the machine of the last started train is used.
     expect((await call('release_train_status', { trainId: '20261215-221500-42' })).json).toMatchObject({ agentId: 'm2', exit: '0' })
+    // Without an id the newest job of the project is reported.
+    expect((await call('release_train_status')).json).toMatchObject({ agentId: 'm2', exit: '0' })
   })
 
   it('creates and merges pull requests: dev directly, main only after confirmation', async () => {

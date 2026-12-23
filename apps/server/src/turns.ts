@@ -1406,6 +1406,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (kanbanToolsEnabled && workspaceMode && (externalKanban || (!req.delegation && kanbanTurn && deps.kanbanMcpBaseUrl))) {
       if (req.assistantContext) deps.widgetContexts?.remember(conversationId, turnId, req.assistantContext)
       kanbanMcpUrl = `${externalKanban ?? deps.kanbanMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}`
+      // A laboratory rehearsal: Kanban answers changing tools as accepted and changes nothing.
+      if (await deps.db.chat.labRehearsalConversation(conversationId).catch(() => false)) kanbanMcpUrl += '&rehearsal=1'
     }
     let remote: { mcpUrl: string; agentName: string; policySummary?: string } | undefined
     let remoteHint = ''

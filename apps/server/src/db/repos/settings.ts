@@ -271,6 +271,20 @@ export class SettingsRepo extends BaseRepo {
     return agents.size === 1 ? [...agents][0]! : null
   }
 
+  /** The newest build job the project started through the operator tools. */
+  async latestTrain(projectId: string): Promise<{ id: string; agentId: string | null } | null> {
+    const rows = await this.sql.all(`SELECT result FROM operator_journal
+      WHERE project_id = ? AND outcome = 'ok' AND tool IN ('release_train_start', 'release_train_resume', 'package_release', 'image_build_push')
+      ORDER BY created_at DESC LIMIT 20`, [projectId]) as Array<{ result: string }>
+    for (const row of rows) {
+      try {
+        const job = JSON.parse(row.result)
+        if (typeof job.id === 'string') return { id: job.id, agentId: typeof job.agentId === 'string' ? job.agentId : null }
+      } catch { /* Ignore truncated journal entries. */ }
+    }
+    return null
+  }
+
   async listOperatorJournal(projectId: string, limit = 20): Promise<OperatorJournalEntry[]> {
     const rows = await this.sql.all(`SELECT * FROM operator_journal WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`, [projectId, Math.max(1, Math.min(limit, 200))]) as Array<Record<string, unknown>>
     return rows.map(row => ({ id: String(row.id), userId: String(row.user_id), projectId: row.project_id == null ? null : String(row.project_id),
