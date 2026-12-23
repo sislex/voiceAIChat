@@ -33,6 +33,7 @@ interface ConversationRow {
   permission_mode: string | null
   kb_context_mode: string | null
   assistant_mode: string | null
+  shared_mode_id?: string | null
   disabled_context_json: string | null
   project_id: string | null
   preview_engine: 'proxy' | 'chromium'
@@ -1028,9 +1029,10 @@ export class ChatRepo extends BaseRepo {
     return await this.getConversation(userId, id)
   }
 
-  async setConversationAssistantMode(userId: string, id: string, mode: 'chat' | 'workspace' | 'make' | 'console' | 'operator'): Promise<Conversation | null> {
+  async setConversationAssistantMode(userId: string, id: string, mode: 'chat' | 'workspace' | 'make' | 'console' | 'operator', sharedModeId: string | null = null): Promise<Conversation | null> {
     // Смена режима обрывает сессию движка: иначе Chat продолжил бы помнить
     // проектный контекст и инструменты, полученные предыдущим Workspace-ходом.
+    await this.sql.run(`UPDATE conversations SET shared_mode_id = ? WHERE id = ? AND user_id = ?`, [sharedModeId, id, userId])
     await this.sql.run(`UPDATE conversations SET assistant_mode = ?, claude_session_id = CASE WHEN assistant_mode <> ? THEN NULL ELSE claude_session_id END, context_usage_json = CASE WHEN assistant_mode <> ? THEN NULL ELSE context_usage_json END WHERE id = ? AND user_id = ?`, [mode, mode, mode, id, userId])
     return await this.getConversation(userId, id)
   }
@@ -2614,6 +2616,7 @@ export class ChatRepo extends BaseRepo {
           : null,
       kbContextMode: row.kb_context_mode === 'manual' || row.kb_context_mode === 'off' ? row.kb_context_mode : 'auto',
       assistantMode: row.assistant_mode === 'chat' || row.assistant_mode === 'make' || row.assistant_mode === 'console' || row.assistant_mode === 'operator' ? row.assistant_mode : 'workspace',
+      sharedModeId: row.shared_mode_id ?? null,
       disabledContext: parseJsonValue<string[]>(row.disabled_context_json, []).filter((item): item is string => typeof item === 'string'),
       scope: row.scope === 'kanban' || row.scope === 'make' || row.scope === 'images' || row.scope === 'console' || row.scope === 'playwright-reader' || row.scope === 'web-reader' ? row.scope : 'chat',
       projectId: row.project_id ?? null,

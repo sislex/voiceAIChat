@@ -543,6 +543,9 @@ export class VoiceChatDb {
     if (!convCols.some((c) => c.name === 'assistant_mode')) {
       await this.sql.exec(`ALTER TABLE conversations ADD COLUMN assistant_mode TEXT NOT NULL DEFAULT 'workspace'`)
     }
+    if (!convCols.some((c) => c.name === 'shared_mode_id')) {
+      await this.sql.exec('ALTER TABLE conversations ADD COLUMN shared_mode_id TEXT')
+    }
     if (!convCols.some((c) => c.name === 'machine_stand_json')) {
       await this.sql.exec('ALTER TABLE conversations ADD COLUMN machine_stand_json TEXT')
     }

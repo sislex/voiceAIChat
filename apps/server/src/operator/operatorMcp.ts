@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { conversationOperatorAllowed, conversationSharedMode } from '../sharedModes/access.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { operatorToolLevel, type OperatorJournalEntry } from '@voicechat/shared'
@@ -210,15 +211,18 @@ async function checkImageBuilder(machines: NonNullable<OperatorDeps['machines']>
   return fail('builder_unavailable', 'Не удалось проверить сборщик Storage. Проверь подключение агента или выбери другую машину сборки.')
 }
 
-/** Operator tools are offered only in an operator conversation of an active admin who owns the project. */
-export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null } | null> {
+/** Operator tools are offered only in an operator conversation the user may run (see sharedModes/access.ts). */
+export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null; confirmations: boolean } | null> {
   if (!entry?.projectId || entry.coreReadOnly || !entry.conversationId) return null
   const conversation = await db.chat.getConversation(entry.userId, entry.conversationId)
   if (conversation?.assistantMode !== 'operator') return null
-  const user = await db.identity.getUser(entry.userId)
-  if (!user || user.blocked || user.mustChangePassword || user.role !== 'admin') return null
-  if (!await db.projects.isProjectOwner(entry.userId, entry.projectId)) return null
-  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId }
+  if (!await conversationOperatorAllowed(db, entry.userId, conversation)) return null
+  // The legacy personal operator mode keeps the original rules: an administrator who owns the
+  // project, with confirmations. Shared modes (Sislexa: оператор) decide confirmations themselves.
+  if (!conversation.sharedModeId && !await db.projects.isProjectOwner(entry.userId, entry.projectId)) return null
+  if (conversation.sharedModeId && !await db.projects.isProjectMember(entry.userId, entry.projectId)) return null
+  const mode = await conversationSharedMode(db, conversation)
+  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, confirmations: mode ? mode.options.confirmations : true }
 }
 
 /**
