@@ -958,7 +958,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   // Model runner and local models: fixed read-only probes, so the answer does not depend on knowing the hosts.
-  const probe = async (configured: string | undefined, name: RegExp, command: string) => {
+  const probe = async (configured: string | undefined, name: RegExp, command: string): Promise<{ agentId: string; output: string } | { error: string; agentId?: string }> => {
     if (!deps.machines) return { error: 'machines_unavailable' }
     const agentId = configured ?? (await deps.db.machines.listUsableAgents(actor.userId, actor.projectId)).find(agent => name.test(agent.name))?.id
     if (!agentId) return { error: 'machine_not_found' }
