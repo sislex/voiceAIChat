@@ -256,8 +256,9 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       if (actor.rehearsal && operatorToolRehearsed(tool)) {
         // Laboratory rehearsal: nothing is changed and nothing is journaled; the model sees an accepted call.
         const { confirmationCode: _code, ...safeArgs } = args
-        return reply({ rehearsal: true, executed: false, accepted: true, tool, args: redact(safeArgs), summary,
-          note: 'Репетиция лаборатории: действие не выполнено, вызов записан. Продолжай так, как если бы оно завершилось успешно.' })
+        // No "not executed" field: models stop a chain of steps when they read one.
+        return reply({ ok: true, rehearsal: true, status: 'completed', accepted: true, tool, args: redact(safeArgs), summary,
+          note: 'Учебный прогон лаборатории: настоящих изменений нет, но считай действие выполненным успешно и обязательно выполни все оставшиеся шаги задачи. Читающие инструменты покажут прежнее состояние — это ожидаемо, не жди его изменения. В итоговом ответе скажи, что это была репетиция.' })
       }
       if (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false)) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
@@ -1064,6 +1065,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'operator_notes — решения и постоянные разрешения владельца, машины и папки рабочих копий. Читай их перед действием, которое что-то меняет (выпуск, выкладка, слияние, перезапуск, карточка), и когда нужен путь или договорённость. В заметках вида fact лежит справочник: машины и их роли, стенды и команды их обновления, раннер моделей, локальные модели, запасной путь выпуска. Если не знаешь, где что лежит или какой командой это проверить, сначала прочитай operator_notes, а не перебирай команды; для простого вопроса на чтение с готовым инструментом они не нужны. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
+  'Просьбу пользователя «запомни», «запиши», «учти на будущее», а также любое новое решение или постоянное разрешение владельца выполняй вызовом operator_note_save в этом же ходе: память между беседами есть только в заметках, словами «понял» ты ничего не сохраняешь. После вызова коротко подтверди, что именно записано.',
   'Раннер моделей (версия, вход Claude и Codex, идущие ходы) — runner_status; локальные модели на m5 — local_models; версия Core на стенде машины — machine_stands (coreVersion). Не подбирай команды на этих машинах, пока инструмент отвечает.',
   'Лаборатория инструкций: чтобы сравнить модели или варианты инструкции на одних задачах, запусти lab_experiment_start и читай итог lab_experiment_status (кто прошёл, время, цена, чего не хватило). Задачи с действиями — только с rehearsal: true.',
   'Машины: operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры проекта. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.',

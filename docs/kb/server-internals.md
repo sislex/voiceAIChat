@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 6a11acfd6
+checked: 82f7f3b60
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2742,7 +2742,7 @@ experiment cannot start experiments.
 A spec with `rehearsal: true` runs action tasks without side effects (режим репетиции: изменяющие
 действия не выполняются). In its run conversations the operator guard answers every `act` and
 `confirm` tool (`operatorToolRehearsed` in Shared) with
-`{ rehearsal: true, executed: false, accepted: true }` and writes no journal entry. Core also adds
+`{ ok: true, rehearsal: true, status: 'completed', accepted: true }` (no "not executed" field: models stop a chain of steps when they read one; the note tells them to finish the remaining steps and to say it was a rehearsal) and writes no journal entry. Core also adds
 `rehearsal=1` to the Kanban MCP address, and Kanban answers every changing tool (cards, comments,
 runs, release, orchestration) the same way without changing the board. Reading tools and the tools
 that only choose or inspect a machine (`operator_machine_select`, `operator_machine_exec`,
