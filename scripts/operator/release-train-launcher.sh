@@ -42,8 +42,14 @@ launch() {
   mkdir "$LOGS/.launch" 2>/dev/null || { json error launcher_busy; exit 3; }
   trap 'rmdir "$LOGS/.launch"' EXIT
   for running in $LOGS/*.pid(N); do
+    # A finished job has its exit code recorded; its process id may since belong to another program.
+    [[ -f ${running:r}.exit ]] && continue
     if kill -0 "$(cat $running)" 2>/dev/null; then json error job_running id "${running:t:r}"; exit 3; fi
   done
+  # A build machine without the token in its shell profile keeps it in the configuration folder.
+  if [[ -z ${GH_TOKEN:-${GITHUB_TOKEN:-}} && -s $HOME/.sislexa/config/github.token ]]; then
+    export GH_TOKEN="$(<$HOME/.sislexa/config/github.token)"
+  fi
   [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] || { json error github_token_missing; exit 4; }
   if [[ $kind == resume && -f "$LOGS/$SOURCE.next" ]]; then
     json error already_resumed id "$(<"$LOGS/$SOURCE.next")"
@@ -218,7 +224,7 @@ if len(ids) == 1: print(ids.pop())
     ID=${2:-}
     [[ $ID =~ '^[0-9]{8}-[0-9]{6}-[0-9]{1,5}$' ]] || { json error invalid_id; exit 2; }
     [ -f "$LOGS/$ID.log" ] || { json error not_found; exit 2; }
-    RUNNING=false; [ -f "$LOGS/$ID.pid" ] && kill -0 "$(cat $LOGS/$ID.pid)" 2>/dev/null && RUNNING=true
+    RUNNING=false; [ ! -f "$LOGS/$ID.exit" ] && [ -f "$LOGS/$ID.pid" ] && kill -0 "$(cat $LOGS/$ID.pid)" 2>/dev/null && RUNNING=true
     EXIT=$(cat "$LOGS/$ID.exit" 2>/dev/null || echo)
     if [[ -f "$LOGS/$ID.resume" ]]; then
       REASON=""
