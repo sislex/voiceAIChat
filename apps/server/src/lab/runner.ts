@@ -135,6 +135,14 @@ export function createLab(deps: LabDeps): Lab {
         const service = await deps.db.chat.messageServiceData(userId, conversation.id, reply.id)
         const toolCalls: LabToolCall[] = (service?.activity ?? reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
           .map(entry => ({ tool: entry.tool || entry.summary.slice(0, 80), summary: entry.summary.slice(0, 300) }))
+        // The deployment answers with another model when the requested one is not allowed there; such a
+        // reply says nothing about the variant, so it is an error, not a result.
+        const fallback = /^⚠️ Модель «[^»]+» недоступна; выбрана «([^»]+)»/.exec(reply.text)
+        if (fallback) {
+          await finish(run, 'error', { durationMs: reply.meta?.durationMs ?? now() - startedAt, model: fallback[1],
+            error: `Модель ${variant.model} здесь недоступна; ответила ${fallback[1]}` })
+          break
+        }
         const checks = runLabChecks(task.checks, reply.text, toolCalls)
         const model = reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
