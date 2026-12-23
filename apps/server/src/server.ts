@@ -21,7 +21,7 @@ import { createVerifiedChatApplicationContext, CHAT_PERMISSIONS, APPLICATION_ASS
 import { createDelegationIntrospectionClient } from '@sislexa/identity/client/delegation'
 import type { DelegationIntrospectionClient } from '@sislexa/identity/contracts/index'
 import { ChatDelegation, DELEGATION_HEADER, DelegationDenied, registerChatDelegation, rejectsAttribution } from './auth/delegation.js'
-import type { ChatDelegationReference } from '@voicechat/shared'
+import type { ChatDelegationReference, LabExperimentSpec } from '@voicechat/shared'
 import { registerBrowserUi } from './browserUi/routes.js'
 import { registerAccountAccess, commandAccessError, CONVERSATION_GONE, TARIFF_DENIED, userHasCapability } from './accountAccess.js'
 import { registerHttpDiagnostics, requestIdOf, REQUEST_ID_HEADER } from './httpDiagnostics.js'
@@ -202,7 +202,7 @@ import { ReleaseBridge } from './kb/releaseMcp.js'
 import { OperatorConfirmations, type OperatorDeps } from './operator/operatorMcp.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
 import { registerStudioRuns } from './routes/studioRuns.js'
-import { registerLabRoutes } from './routes/lab.js'
+import { checkLabSpec, labExperimentView, registerLabRoutes } from './routes/lab.js'
 import { createLab } from './lab/runner.js'
 import { registerHistoryMcp, historyTurnBroker, HISTORY_MCP_PATH } from './mcp/historyMcp.js'
 import { PreviewActionRelay } from '@voicechat/web-reader-contracts'
@@ -1447,6 +1447,15 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         readToken: async (repository: string) => github.readToken(repository).catch(error => releaseToken(error)),
         pullRequestToken: async (repository: string) => github.pullRequestToken(repository).catch(error => releaseToken(error))
       },
+      lab: {
+        start: async (userId: string, body: unknown) => {
+          if (!labStart) return { error: { error: 'lab_unavailable' } }
+          const checked = await checkLabSpec(db, userId, body)
+          return 'error' in checked ? { error: checked.error } : await labStart(userId, checked.spec)
+        },
+        view: (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId),
+        latest: async (userId: string) => (await db.chat.listLabExperiments(userId))[0]?.id ?? null
+      },
       ...(fileStorage ? { storage: fileStorage as unknown as NonNullable<OperatorDeps['storage']> } : {}),
       ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}),
       ...(process.env.VC_OPERATOR_CONFIRMATIONS === '1' ? { requireConfirmations: true } : {}),
@@ -2108,6 +2117,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     requestsPerMinute: opts.config.modelApiRequestsPerMinute })
   // The laboratory is created after the turn manager it drives; it learns of failed turns through this hook.
   let labTurnFailed: ((conversationId: string, message: string) => void) | undefined
+  // The laboratory is created after the operator tools are wired; they reach it through this reference.
+  let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
   const turnManager: TurnManager = settledTurns = createTurnManager({
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,
@@ -2310,6 +2321,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const lab = createLab({ db, turns: turnManager, isOnline: agentId => agentRegistry.isOnline(agentId),
     ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
   labTurnFailed = (conversationId, message) => lab.turnFailed(conversationId, message)
+  labStart = (userId, spec) => lab.start(userId, spec)
   registerLabRoutes(app, db, lab, req => {
     const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)
     return token && req.user ? billingSessions.register(req.user, verifyToken(token, sessionSecret)?.sid ?? null, token) : undefined

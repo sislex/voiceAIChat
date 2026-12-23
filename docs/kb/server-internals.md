@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 14e1b820a
+checked: ff3d8fab4
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2717,6 +2717,15 @@ caller's experiments, `GET /api/lab/experiments/:id` returns runs and the rankin
 user who started it and spends that user's model budget. Operator variants need an administrator and a project and
 default to the production machine (`VC_OPERATOR_PROD_AGENT_ID`); other variants default to no machine. Tables
 `lab_experiments` and `lab_runs` belong to the chat domain.
+
+#### Laboratory tools of the operator
+
+The operator mode starts and reads experiments itself: `lab_experiment_start` (`act`, takes the same
+spec as `POST /api/lab/experiments` and passes the same checks through `checkLabSpec`) and
+`lab_experiment_status` (`read`; without `experimentId` it reports the newest experiment of the
+user: run counts, ranking, analysis and the runs that did not pass with the missed checks). Inside a
+rehearsal run `lab_experiment_start` is answered as accepted like every other `act` tool, so an
+experiment cannot start experiments.
 
 #### Laboratory rehearsal (репетиция, `rehearsal: true`)
 

@@ -37,6 +37,8 @@ export const OPERATOR_TOOL_POLICY = {
   /** pr_merge into a base other than dev. */
   pr_merge_protected: 'confirm',
   prod_smoke: 'act',
+  lab_experiment_start: 'act',
+  lab_experiment_status: 'read',
   release_create: 'confirm',
   release_deploy: 'confirm',
   deploy_prod: 'confirm',

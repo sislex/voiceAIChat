@@ -199,6 +199,29 @@ describe('operator mode tools', () => {
     expect((await call('operator_journal')).json).toEqual([])
   })
 
+  it('starts a laboratory experiment and reports its result', async () => {
+    const start = vi.fn(async (_userId: string, spec: unknown) => (spec as { name?: string }).name === 'bad'
+      ? { error: { error: 'invalid_experiment' } } : { id: 'e1' })
+    const view = vi.fn(async () => ({
+      experiment: { id: 'e1', status: 'done', spec: { name: 'Сравнение' } },
+      runs: [
+        { taskId: 't1', variantId: 'a', status: 'passed', result: { answer: 'ok', checks: [] } },
+        { taskId: 't1', variantId: 'b', status: 'failed', result: { answer: 'не знаю', checks: [{ kind: 'contains', passed: false, detail: '0.1.1' }] } }
+      ],
+      summary: [{ variantId: 'a', passed: 1 }], analysis: null
+    }))
+    await makeApp({ requireConfirmations: false, lab: { start, view, latest: async () => 'e1' } })
+    expect((await call('lab_experiment_start', { spec: { name: 'bad' } })).json).toMatchObject({ error: 'invalid_experiment' })
+    expect((await call('lab_experiment_start', { spec: { name: 'Сравнение' } })).json).toEqual({ experimentId: 'e1', status: 'running' })
+    expect(start).toHaveBeenLastCalledWith(U, { name: 'Сравнение' })
+    // Without an id the newest experiment of the user is reported.
+    expect((await call('lab_experiment_status')).json).toMatchObject({
+      experimentId: 'e1', status: 'done', runs: { total: 2, passed: 1, failed: 1 },
+      notPassed: [{ task: 't1', variant: 'b', missed: ['contains: 0.1.1'], answer: 'не знаю' }]
+    })
+    expect(view).toHaveBeenCalledWith(U, 'e1')
+  })
+
   it('round-trips a file through storage and removes the temporary space', async () => {
     const files = new Map<string, Uint8Array>()
     const deleted: string[] = []
