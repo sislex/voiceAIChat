@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { LabExperimentSpec } from '@voicechat/shared'
+import type { LabExperimentSpec, SharedMode } from '@voicechat/shared'
 import { VoiceChatDb } from '../db/database.js'
 import { createLab, type Lab } from './runner.js'
 
@@ -64,6 +64,27 @@ describe('instruction laboratory runner', () => {
     expect(passed.result.toolCalls?.map(call => call.tool)).toEqual(['remote:bash', 'mcp__kb__operator_machines'])
     expect((await db.chat.listMessages('ann', passed.conversationId!))[0]!.text).toBe('Сначала проверь\n\nСделай')
     expect((await db.chat.getLabExperiment('ann', experiment.id))!.status).toBe('finished')
+  })
+
+  it('runs a variant under a shared mode and refuses a mode the user may not use', async () => {
+    const mode = (id: string, createdBy: string): SharedMode => ({ id, name: 'Мод', description: '', assistantMode: 'workspace',
+      disabled: ['instruction-questions'], model: '', instructions: 'Отвечай кратко', options: {} as SharedMode['options'], grants: [], version: 1,
+      createdBy, createdAt: 1, updatedAt: 1 })
+    await db.identity.createUser('bob', '', 'developer')
+    await db.settings.saveSharedMode(mode('mine', 'ann'), null)
+    await db.settings.saveSharedMode(mode('foreign', 'bob'), null)
+    const experiment = await lab.start('ann', spec({ variants: [
+      { id: 'own', provider: 'claude', model: 'sonnet', assistantMode: 'workspace', sharedModeId: 'mine', disabledContext: ['instruction-git'] },
+      { id: 'other', provider: 'claude', model: 'sonnet', assistantMode: 'workspace', sharedModeId: 'foreign' }] }))
+    await lab.idle()
+    const runs = await db.chat.listLabRuns(experiment.id)
+    const own = runs.find(run => run.variantId === 'own')!
+    expect(own.status).toBe('passed')
+    const conversation = (await db.chat.getConversation('ann', own.conversationId!))!
+    // The turn reads the mode instructions through the conversation's shared mode.
+    expect(conversation).toMatchObject({ assistantMode: 'workspace', sharedModeId: 'mine' })
+    expect([...(conversation.disabledContext ?? [])].sort()).toEqual(['instruction-git', 'instruction-questions'])
+    expect(runs.find(run => run.variantId === 'other')).toMatchObject({ status: 'error', result: { error: 'Общий мод недоступен: foreign' } })
   })
 
   it('limits parallel runs per model family: three for Claude and Codex, one for Gemma', async () => {

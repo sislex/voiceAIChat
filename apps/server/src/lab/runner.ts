@@ -1,9 +1,10 @@
 import {
-  LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks,
+  LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks, sharedModeAvailable,
   type LabExperiment, type LabExperimentSpec, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant,
   type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
+import { sharedModeViewer } from '../sharedModes/access.js'
 import type { TurnManager } from '../turns.js'
 
 export interface LabDeps {
@@ -104,8 +105,12 @@ export function createLab(deps: LabDeps): Lab {
     const startedAt = now()
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
     await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, undefined, undefined, variant.provider, variant.model)
-    await deps.db.chat.setConversationAssistantMode(userId, conversation.id, variant.assistantMode)
-    const disabled = (variant.disabledContext ?? []).filter(isContextToggleable)
+    // The mode is read again: it may have been changed or withdrawn since the experiment was created.
+    const sharedMode = variant.sharedModeId ? await deps.db.settings.getSharedMode(variant.sharedModeId) : null
+    if (variant.sharedModeId && (!sharedMode || !sharedModeAvailable(sharedMode, await sharedModeViewer(deps.db, userId))))
+      return finish(run, 'error', { error: 'Общий мод недоступен: ' + variant.sharedModeId })
+    await deps.db.chat.setConversationAssistantMode(userId, conversation.id, variant.assistantMode, sharedMode?.id ?? null)
+    const disabled = [...new Set([...(sharedMode?.disabled ?? []), ...(variant.disabledContext ?? [])])].filter(isContextToggleable)
     if (disabled.length) await deps.db.chat.replaceConversationDisabledContext(userId, conversation.id, disabled, userId)
     const prompt = variant.extraInstructions ? `${variant.extraInstructions.trim()}\n\n${task.prompt}` : task.prompt
     // The turn reads its prompt from the stored message, as with a message typed in the chat.

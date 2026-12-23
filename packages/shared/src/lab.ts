@@ -36,6 +36,8 @@ export interface LabVariant {
   provider: LabProvider
   model: string
   assistantMode: ConversationAssistantMode
+  /** Shared mode to run under: its assistant mode, switched-off context and instructions apply. */
+  sharedModeId?: string
   /** Machine of the run: an agent id, `none` for no machine, omitted for the mode default. */
   execTarget?: string
   /** Context items (instructions, tools, sources) turned off for this variant. */
