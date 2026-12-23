@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 29bf8520c
+checked: 997f6963f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2802,3 +2802,11 @@ characters (a test guards it). The program finds stands under `~/.sislexa`; the 
 (`public:dev`, any `--workspace`, PC `F:\ChatAI`) is listed as `minimal` from the record its
 launcher leaves in `~/.sislexa/run/minimal-stand.json` (`recordDevStand` in
 `scripts/public-build.mjs`). It has no `run.sh`, so `stand_control` answers `stand_launcher_missing`.
+
+## Runner status summary (2026-12-24)
+
+`runner_status` answers with `summary` before the table of containers: versions per container,
+`loginMissing` (container and provider) and `conclusion` in words. A local model reading the bare
+table named the wrong containers as not logged in; asked about «OAuth session expired» it searched
+the knowledge base 23 times instead of calling the tool. The operator instructions now send such
+errors to `runner_status` first.

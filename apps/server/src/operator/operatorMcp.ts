@@ -410,6 +410,25 @@ function syncRepositories(output: string) {
 
 const SKIP_COMMIT = /^(Merge pull request|Merge branch|docs\(kb\)|docs: обновить индекс БЗ|Pin release train)/
 
+type RunnerService = { container: string; version: string | null; claude: { loggedIn: boolean } | null; codex: { loggedIn: boolean } | null }
+/**
+ * The conclusion in words. A smaller model reading the table of containers reported a missing login
+ * on the wrong container; the summary states which container lacks which login.
+ */
+export function runnerSummary(services: RunnerService[]) {
+  const missing = services.flatMap(service => (['claude', 'codex'] as const)
+    .filter(provider => service[provider]?.loggedIn === false).map(provider => `${service.container}: нет входа ${provider === 'claude' ? 'Claude' : 'Codex'}`))
+  const versions = [...new Set(services.map(service => service.version).filter(Boolean))]
+  return {
+    versions: services.map(service => `${service.container}: ${service.version ?? 'версия неизвестна'}`),
+    sameVersion: versions.length <= 1,
+    loginMissing: missing,
+    conclusion: missing.length
+      ? `Вход не выполнен: ${missing.join('; ')}. Ошибки вида «OAuth session expired» и «not logged in» у моделей — отсюда. Вход на раннере выполняет только владелец.`
+      : 'Вход Claude и Codex выполнен во всех контейнерах, где он есть.'
+  }
+}
+
 export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean }) {
   const guard = operatorGuard(deps, actor)
   const fetchImpl = deps.fetch ?? fetch
@@ -985,7 +1004,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       return { container, version: detail.application?.version ?? (version || null), commit: detail.application?.commit ?? null, status, health: healthy || null,
         activeRuns: typeof detail.activeRuns === 'number' ? detail.activeRuns : null, draining: detail.draining ?? null, claude: login('claude'), codex: login('codex') }
     })
-    return reply({ agentId: found.agentId, services })
+    return reply({ agentId: found.agentId, summary: runnerSummary(services), services })
   }))
   const MODELS_PROBE = `curl -s -m 10 http://127.0.0.1:11434/api/tags; printf '\\n'; curl -s -m 10 http://127.0.0.1:11434/api/ps`
   server.registerTool('local_models', {
@@ -1067,7 +1086,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'operator_notes — решения и постоянные разрешения владельца, машины и папки рабочих копий. Читай их перед действием, которое что-то меняет (выпуск, выкладка, слияние, перезапуск, карточка), и когда нужен путь или договорённость. В заметках вида fact лежит справочник: машины и их роли, стенды и команды их обновления, раннер моделей, локальные модели, запасной путь выпуска. Если не знаешь, где что лежит или какой командой это проверить, сначала прочитай operator_notes, а не перебирай команды; для простого вопроса на чтение с готовым инструментом они не нужны. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
-  'Раннер моделей (версия, вход Claude и Codex, идущие ходы) — runner_status; локальные модели на m5 — local_models; версия Core на стенде машины — machine_stands (coreVersion). Не подбирай команды на этих машинах, пока инструмент отвечает.',
+  'Раннер моделей (версия, вход Claude и Codex, идущие ходы) — runner_status; с него же начинай при ошибках моделей «OAuth session expired», «not logged in», «сессия истекла»: в ответе есть готовый вывод (summary.conclusion); локальные модели на m5 — local_models; версия Core на стенде машины — machine_stands (coreVersion). Не подбирай команды на этих машинах, пока инструмент отвечает.',
   'Лаборатория инструкций: чтобы сравнить модели или варианты инструкции на одних задачах, запусти lab_experiment_start и читай итог lab_experiment_status (кто прошёл, время, цена, чего не хватило). Задачи с действиями — только с rehearsal: true.',
   'Машины: operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры проекта. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу (последние 60 строк), kanban_run_log — журнал целиком или поиск строки в нём, если хвоста мало; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
