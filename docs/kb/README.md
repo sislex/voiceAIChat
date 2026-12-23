@@ -10,46 +10,46 @@
 | Файл | Тема | Сверено | Статус |
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
-| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 8b365dd6f Pin release train 660aa611-2223-498d-ac65-87109dcd1185 … |
-| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-22 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
+| [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
+| [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 8b365dd6 Pin release train 660aa611-2223-498d-ac65-87109dcd1185 … |
+| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-22 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-23 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ✓ |
-| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: f651c5ab4 feat(operator): instruction laboratory, operator tools over REST, machine tools (#1228) |
-| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
+| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 7 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
+| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
+| [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: f651c5ab feat(operator): instruction laboratory, operator tools over REST, machine tools (#1228) |
+| [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-21 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-21 | ⚠ 10 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-17 | ✓ |
-| [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
+| [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-23 | ✓ |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 93b7e743c test(context): local models of m5 cost nothing in the price comparison … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-23 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 93b7e743c test(context): local models of m5 cost nothing in the price comparison … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 78c56cc51 test(models): labels of the local direct models … |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 86adbf2d4 feat(tts): speak English inserts inside Russian sentences with the English voice (#1227) … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 5b119ef95 feat(operator): read-only SELECT on production (#1234) … |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 078032d01 feat(models): five local direct models of m5 and parallel local runs in the laboratory … |
+| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-23 | ⚠ 2 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
+| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 86adbf2d feat(tts): speak English inserts inside Russian sentences with the English voice (#1227) … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 5b119ef9 feat(operator): read-only SELECT on production (#1234) … |
+| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
+| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: e4e4f829 feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
 
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 2000. Последние:
+Всего записей: 2001. Последние:
 
 - [2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md](log/2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md) — operator-prod-db-select
 - [2026-12-23-alexeys-macbook-air-2-operator-lab-and-machine-tools.md](log/2026-12-23-alexeys-macbook-air-2-operator-lab-and-machine-tools.md) — operator-lab-and-machine-tools
 - [2026-12-23-alexeys-macbook-air-2-local-direct-models.md](log/2026-12-23-alexeys-macbook-air-2-local-direct-models.md) — local-direct-models
+- [2026-12-23-192-168-1-5-release-train-bb1ce928-a769-4c12-aadd-b187987f5b0f.md](log/2026-12-23-192-168-1-5-release-train-bb1ce928-a769-4c12-aadd-b187987f5b0f.md) — release-train-bb1ce928-a769-4c12-aadd-b187987f5b0f
 - [2026-12-23-192-168-1-5-release-train-660aa611-2223-498d-ac65-87109dcd1185.md](log/2026-12-23-192-168-1-5-release-train-660aa611-2223-498d-ac65-87109dcd1185.md) — release-train-660aa611-2223-498d-ac65-87109dcd1185
 - [2026-12-23-192-168-1-5-release-train-4224584f-bc8a-4b70-9e2e-513b85ff0517.md](log/2026-12-23-192-168-1-5-release-train-4224584f-bc8a-4b70-9e2e-513b85ff0517.md) — release-train-4224584f-bc8a-4b70-9e2e-513b85ff0517
 - [2026-12-23-192-168-1-5-release-train-3e19802d-dd5a-48b6-bb87-834eecd256dc.md](log/2026-12-23-192-168-1-5-release-train-3e19802d-dd5a-48b6-bb87-834eecd256dc.md) — release-train-3e19802d-dd5a-48b6-bb87-834eecd256dc
 - [2026-12-22-alexeys-macbook-air-2-tts-split-languages.md](log/2026-12-22-alexeys-macbook-air-2-tts-split-languages.md) — tts-split-languages
 - [2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md](log/2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md) — settings-atomic-patch
 - [2026-12-22-192-168-1-5-tts-wait-aac.md](log/2026-12-22-192-168-1-5-tts-wait-aac.md) — tts-wait-aac
-- [2026-12-22-192-168-1-5-tts-synth-ahead.md](log/2026-12-22-192-168-1-5-tts-synth-ahead.md) — tts-synth-ahead
 
 ## Исторические планы
 
