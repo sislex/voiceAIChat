@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-23
-checked: 4e5012f9f
+checked: 9a4163364
 title: Версионные release-ветки и публикация в production
 aliases:
   - auto-releases
@@ -179,7 +179,10 @@ checkout resets the local branch to FETCH_HEAD with `git branch -f` and pushes
 the resolved SHA with an empty expected remote ref lease. This protects even
 a concurrent ancestor branch from fast-forward. Transient push failures use
 the fetch retry policy (four attempts, 20 seconds between attempts). A later
-preparation can reuse the checkout after all push attempts fail. The separate
+preparation can reuse the checkout after all push attempts fail. If origin
+accepted the push before the connection dropped, retrying the same SHA succeeds.
+A conflicting ref created before the next preparation is detected by a fresh
+remote listing before checkout. The separate
 retry of a recorded failed preparation with an existing remote branch retains
 its own SHA and publication checks.
 
