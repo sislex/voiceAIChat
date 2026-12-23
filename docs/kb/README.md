@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-23 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 1fa0fa9c chore(ui): pin Core UI 1.5.136 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 21 коммит(ов) в areas после проверенного SHA: faea6f02 chore(ui): pin Core UI 1.5.138 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 1fa0fa9c chore(ui): pin Core UI 1.5.136 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 16 коммит(ов) в areas после проверенного SHA: faea6f02 chore(ui): pin Core UI 1.5.138 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-23 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-23 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 8b7c514c fix(lab): count cached tokens in the request size; operator instruction names both ways to another machine (#1240) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 13a726e3 Pin release train bb1ce928-a769-4c12-aadd-b187987f5b0f … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 86adbf2d feat(tts): speak English inserts inside Russian sentences with the English voice (#1227) … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 1fa0fa9c chore(ui): pin Core UI 1.5.136 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 12 коммит(ов) в areas после проверенного SHA: faea6f02 chore(ui): pin Core UI 1.5.138 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 13a726e3 Pin release train bb1ce928-a769-4c12-aadd-b187987f5b0f … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2011. Последние:
+Всего записей: 2012. Последние:
 
 - [2026-12-23-alexeys-macbook-air-2-shared-modes.md](log/2026-12-23-alexeys-macbook-air-2-shared-modes.md) — shared-modes
 - [2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md](log/2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md) — operator-prod-db-select
