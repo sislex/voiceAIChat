@@ -192,7 +192,8 @@ describe('operator mode tools', () => {
     const [run] = await db.chat.listLabRuns(experiment.id)
     await db.chat.updateLabRun(run!.id, { status: 'running', conversationId })
     const done = await call('deploy_prod')
-    expect(done.json).toMatchObject({ rehearsal: true, executed: false, accepted: true, tool: 'deploy_prod' })
+    expect(done.json).toMatchObject({ ok: true, rehearsal: true, status: 'completed', accepted: true, tool: 'deploy_prod' })
+    expect(done.json).not.toHaveProperty('executed')
     expect(deploy).not.toHaveBeenCalled()
     // Reading tools still run, and a rehearsal leaves no journal entries.
     expect((await call('prod_status')).json).toMatchObject({ health: { version: '0.1.676' } })
