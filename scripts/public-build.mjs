@@ -17,7 +17,7 @@
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
@@ -646,6 +646,19 @@ export function claimDevPid(state) {
     if (existsSync(file) && readFileSync(file, 'utf8') === String(process.pid)) rmSync(file, { force: true })
   }
 }
+/**
+ * Leaves a record of the running dev stand where the stand tools of an operator look for stands.
+ * The workspace may be anywhere (F:\\ChatAI on the PC), so discovery cannot find it by itself.
+ */
+export function recordDevStand(opts, home = homedir()) {
+  try {
+    const dir = join(home, '.sislexa', 'run')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'minimal-stand.json'), JSON.stringify({
+      workspace: resolve(opts.workspace ?? devWorkspace()), repository, corePort: DEV_PORTS.core, uiPort: DEV_PORTS.ui
+    }) + '\n')
+  } catch { /* the record is a convenience; the stand works without it */ }
+}
 /** Background dev mode: the supervisor runs in its own session, so closing the terminal does not stop it. */
 async function devDetached(opts) {
   const state = resolve(opts.state ?? defaultState('dev'))
@@ -684,6 +697,7 @@ async function dev(opts) {
   await assertDevAvailable(state)
   if (opts.detach) return devDetached(opts)
   const releasePid = claimDevPid(state)
+  recordDevStand(opts)
   const children = []
   const stop = () => { for (const child of children) killTree(child.pid); releasePid() }
   process.once('exit', stop)

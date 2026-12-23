@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 0a884a1b0
+checked: 29bf8520c
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2798,5 +2798,7 @@ line: the program deflated in base64 inside backticks, the request in base64 as 
 Windows agent hands commands to Git Bash through `cmd`, whose command line is limited to 8191
 characters; the earlier quoted 9 KB program arrived cut off (`unexpected EOF while looking for
 matching quote`) and `machine_stands` answered `stand_agent_failed`. Keep the command under 7000
-characters (a test guards it). The program finds stands under `~/.sislexa` only: a minimal stand
-started with `--workspace` elsewhere (PC `F:\ChatAI`) is not listed.
+characters (a test guards it). The program finds stands under `~/.sislexa`; the minimal dev stand
+(`public:dev`, any `--workspace`, PC `F:\ChatAI`) is listed as `minimal` from the record its
+launcher leaves in `~/.sislexa/run/minimal-stand.json` (`recordDevStand` in
+`scripts/public-build.mjs`). It has no `run.sh`, so `stand_control` answers `stand_launcher_missing`.
