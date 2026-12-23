@@ -106,4 +106,17 @@ describe('instruction laboratory runner', () => {
     failing.turnFailed('other', 'x')
   })
 
+
+  it('charges the runs to the sign-in session of the user who started the experiment', async () => {
+    const seen: unknown[] = []
+    const accounted = createLab({ db, pollMs: 5, turns: {
+      async start(req) { seen.push(req.billingSession); accounted.turnFailed(req.conversationId, 'stop') },
+      async cancel() {}
+    } })
+    const session = { sid: 's1', userId: 'u1', tenantId: 't1' }
+    await accounted.start('ann', spec(), session)
+    await accounted.idle()
+    expect(seen).toEqual([session])
+  })
+
 })

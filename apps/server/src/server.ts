@@ -2310,7 +2310,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const lab = createLab({ db, turns: turnManager, isOnline: agentId => agentRegistry.isOnline(agentId),
     ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
   labTurnFailed = (conversationId, message) => lab.turnFailed(conversationId, message)
-  registerLabRoutes(app, db, lab)
+  registerLabRoutes(app, db, lab, req => {
+    const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)
+    return token && req.user ? billingSessions.register(req.user, verifyToken(token, sessionSecret)?.sid ?? null, token) : undefined
+  })
   void lab.recover().catch(error => app.log.warn({ err: error }, 'lab recovery failed'))
   registerProjectStandPreviewRoutes(app, db, projectPreviews)
   registerApplicationTickets(app, { ...ticketOptions, manifest: deployment, tickets: ticketStore, authenticate, issuer: req => {
