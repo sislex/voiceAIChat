@@ -197,6 +197,8 @@ export interface TurnManagerDeps {
   now?: () => number
   /** Только подтверждённая auth-ошибка хода меняет единое auth-состояние. */
   onAuthError?: (userId: string, provider: LlmProvider, message: string) => void
+  /** A turn ended with a runner error; server-side callers that wait for its reply stop waiting. */
+  onTurnError?: (userId: string, conversationId: string, message: string) => void
 }
 
 export interface ProjectMainIdentity {
@@ -1926,6 +1928,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             }))
           }
           deps.onAuthError?.(userId, provider, message)
+          deps.onTurnError?.(userId, conversationId, message)
           finish()
           // The runner lost the Codex thread (for example a recreated runner volume): forget it so
           // the next turn starts a fresh thread, and retry this message instead of failing it.

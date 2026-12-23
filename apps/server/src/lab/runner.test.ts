@@ -92,4 +92,18 @@ describe('instruction laboratory runner', () => {
     expect((await db.chat.getLabExperiment('ann', experiment.id))!.status).toBe('cancelled')
     expect(await lab.cancel('eve', experiment.id)).toBe(false)
   })
+
+  it('reports a runner error at once instead of waiting for the deadline', async () => {
+    const failing: Lab = createLab({ db, pollMs: 5, turns: {
+      async start(req) { failing.turnFailed(req.conversationId, 'Нет доступа к модели') },
+      async cancel() {}
+    } })
+    const experiment = await failing.start('ann', spec())
+    await failing.idle()
+    const [run] = await db.chat.listLabRuns(experiment.id)
+    expect(run).toMatchObject({ status: 'error', result: { error: 'Модель не запустилась: Нет доступа к модели' } })
+    // Errors of conversations the laboratory does not run are ignored.
+    failing.turnFailed('other', 'x')
+  })
+
 })

@@ -18,6 +18,8 @@ export interface LabDeps {
 export interface Lab {
   start(userId: string, spec: LabExperimentSpec): Promise<LabExperiment>
   cancel(userId: string, experimentId: string): Promise<boolean>
+  /** A turn of a run ended with a runner error instead of a reply. */
+  turnFailed(conversationId: string, message: string): void
   /** Closes experiments a previous process left running. */
   recover(): Promise<void>
   /** Resolves when no run is active; for tests and shutdown. */
@@ -37,6 +39,9 @@ export function createLab(deps: LabDeps): Lab {
   const pollMs = deps.pollMs ?? 2000
   const busy: Record<LabLane, number> = { claude: 0, codex: 0, gemma: 0 }
   const writers = new Set<string>()
+  // Conversations of active runs, and the runner errors reported for them.
+  const watched = new Set<string>()
+  const failures = new Map<string, string>()
   const experiments = new Map<string, { experiment: LabExperiment; queue: LabRun[]; active: Map<string, string | null>; cancelled: boolean }>()
   let settled: Array<() => void> = []
 
@@ -103,6 +108,7 @@ export function createLab(deps: LabDeps): Lab {
     const clock = new Date(startedAt)
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt,
       `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`, undefined, undefined, machine)
+    watched.add(conversation.id)
     await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine })
 
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
@@ -111,6 +117,12 @@ export function createLab(deps: LabDeps): Lab {
       if (state.cancelled) {
         await deps.turns.cancel(conversation.id).catch(() => undefined)
         return finish(run, 'cancelled', { error: 'Опыт остановлен' })
+      }
+      // A turn the runner refused saves no reply: report its error instead of waiting for the deadline.
+      const failure = failures.get(conversation.id)
+      if (failure !== undefined) {
+        await finish(run, 'error', { durationMs: now() - startedAt, error: `Модель не запустилась: ${failure}`.slice(0, 500) })
+        break
       }
       const messages = await deps.db.chat.listMessages(userId, conversation.id)
       const reply = messages.at(-1)
@@ -142,6 +154,8 @@ export function createLab(deps: LabDeps): Lab {
         break
       }
     }
+    watched.delete(conversation.id)
+    failures.delete(conversation.id)
     if (spec.keepConversations === false) await deps.db.chat.deleteConversation(userId, conversation.id).catch(() => undefined)
     else await deps.db.chat.archiveLabConversation(userId, conversation.id).catch(() => undefined)
   }
@@ -172,6 +186,9 @@ export function createLab(deps: LabDeps): Lab {
           if (run.status === 'queued' && !active.has(run.id)) await deps.db.chat.updateLabRun(run.id, { status: 'cancelled', finishedAt: now(), result: { error: 'Опыт остановлен' } })
       }
       return true
+    },
+    turnFailed(conversationId, message) {
+      if (watched.has(conversationId)) failures.set(conversationId, message)
     },
     async recover() {
       for (const experiment of await deps.db.chat.listRunningLabExperiments()) {
