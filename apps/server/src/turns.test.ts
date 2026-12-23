@@ -144,6 +144,8 @@ it('a workspace prompt opens with the mark of the user message', async () => {
     // The statement must not read as one more rule of the instructions that follow it.
     const prompt = rec.last()?.prompt ?? ''
     expect(prompt.startsWith(USER_MESSAGE_MARK + '\n\n')).toBe(true)
+    // Claude CLI receives the prompt as an argument: a leading dash is parsed as an option.
+    expect(prompt.startsWith('-')).toBe(false)
     expect(prompt.indexOf('Запомни решение')).toBeGreaterThan(0)
     expect(prompt.indexOf('Запомни решение')).toBeLessThan(USER_MESSAGE_MARK.length + 200)
     expect(rec.last()?.systemPrompt).toBeUndefined()
