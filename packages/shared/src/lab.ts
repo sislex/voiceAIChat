@@ -204,7 +204,7 @@ export interface LabAblationFinding {
   /** `needed`: fewer runs passed without the items; `not_needed`: as many passed; `harmful`: more passed without them. */
   verdict: 'needed' | 'not_needed' | 'harmful'
   passedDelta: number
-  /** Average request size saved by turning the items off (negative when the request grew). */
+  /** Average request size (new and cached tokens) saved by turning the items off; negative when the request grew. */
   inputTokensSaved: number | null
   durationMsSaved: number | null
 }
@@ -255,6 +255,8 @@ export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: 
     const values = done(id).map(run => pick(run.result)).filter((value): value is number => typeof value === 'number')
     return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
   }
+  // Claude reports the cached part of a request separately; the request size is both parts together.
+  const requestTokens = (result: LabRunResult) => typeof result.inputTokens === 'number' ? result.inputTokens + (result.cacheReadTokens ?? 0) : undefined
   const saved = (baseline: number | null, own: number | null) => baseline === null || own === null ? null : Math.round(baseline - own)
   const family = (variant: LabVariant) => [variant.provider, variant.model, variant.assistantMode, variant.execTarget ?? ''].join('|')
   const plain = (variant: LabVariant) => !(variant.disabledContext?.length) && !variant.extraInstructions?.trim()
@@ -278,7 +280,7 @@ export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: 
       ablation.push({
         variantId: variant.id, baselineId: baseline.id, disabledContext: variant.disabledContext,
         verdict: delta < 0 ? 'needed' : delta > 0 ? 'harmful' : 'not_needed', passedDelta: delta,
-        inputTokensSaved: saved(average(baseline.id, result => result.inputTokens), average(variant.id, result => result.inputTokens)),
+        inputTokensSaved: saved(average(baseline.id, requestTokens), average(variant.id, requestTokens)),
         durationMsSaved: saved(average(baseline.id, result => result.durationMs), average(variant.id, result => result.durationMs))
       })
     }
