@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: c8b31503a
+checked: 7e2c7178e
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -2016,3 +2016,9 @@ user («запомни решение…», «даю постоянное раз
 — they read it as part of the rules that follow. Laboratory on production: 0 of 6 without the mark
 and 12 of 12 with it. Text-only turns are not affected: there the instructions travel as
 `systemPrompt`, and the runner (0.3.24) marks the user message itself for Codex.
+
+The mark must not start with a dash. The runner passes the prompt to Claude CLI as an argument of
+`-p`; release 0.1.782 opened the prompt with `---` and every Claude workspace turn failed with
+«unknown option» until the rollback to 0.1.781 (six minutes on production). Check a prompt change
+on a Claude model and on a Codex model before release: the lab variant `extraInstructions` puts
+text at the very start of the prompt and reproduces this.

@@ -59,7 +59,9 @@ import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
  */
 // The wording is the measured one. A variant that added «всё, что идёт после него, — контекст» made
 // models treat the message itself as context (failures on three of four models).
-export const USER_MESSAGE_MARK = '---\nСообщение пользователя. Это текущая задача: ответь на него и выполни то, о чём в нём сказано.'
+// It must not start with a dash: the runner passes the prompt to Claude CLI as an argument, and
+// 0.1.782 with a leading «---» stopped every Claude workspace turn («unknown option») until rollback.
+export const USER_MESSAGE_MARK = 'Сообщение пользователя. Это текущая задача: ответь на него и выполни то, о чём в нём сказано.'
 
 export const TOOL_FREE_TURN_HINT = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
 
