@@ -1,6 +1,7 @@
 import {
   LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks,
-  type LabExperiment, type LabExperimentSpec, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant
+  type LabExperiment, type LabExperimentSpec, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant,
+  type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { TurnManager } from '../turns.js'
@@ -16,7 +17,8 @@ export interface LabDeps {
 }
 
 export interface Lab {
-  start(userId: string, spec: LabExperimentSpec): Promise<LabExperiment>
+  /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
+  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession): Promise<LabExperiment>
   cancel(userId: string, experimentId: string): Promise<boolean>
   /** A turn of a run ended with a runner error instead of a reply. */
   turnFailed(conversationId: string, message: string): void
@@ -42,7 +44,7 @@ export function createLab(deps: LabDeps): Lab {
   // Conversations of active runs, and the runner errors reported for them.
   const watched = new Set<string>()
   const failures = new Map<string, string>()
-  const experiments = new Map<string, { experiment: LabExperiment; queue: LabRun[]; active: Map<string, string | null>; cancelled: boolean }>()
+  const experiments = new Map<string, { experiment: LabExperiment; queue: LabRun[]; active: Map<string, string | null>; cancelled: boolean; billingSession?: LlmBillingSession }>()
   let settled: Array<() => void> = []
 
   const machineOf = (variant: LabVariant): string =>
@@ -82,7 +84,7 @@ export function createLab(deps: LabDeps): Lab {
     await deps.db.chat.updateLabRun(run.id, { status, finishedAt: now(), result }).catch(() => undefined)
   }
 
-  async function execute(state: { experiment: LabExperiment; active: Map<string, string | null>; cancelled: boolean }, run: LabRun): Promise<void> {
+  async function execute(state: { experiment: LabExperiment; active: Map<string, string | null>; cancelled: boolean; billingSession?: LlmBillingSession }, run: LabRun): Promise<void> {
     const { experiment } = state
     const { spec, userId } = experiment
     const variant = spec.variants.find(item => item.id === run.variantId)!
@@ -109,7 +111,8 @@ export function createLab(deps: LabDeps): Lab {
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt,
       `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`, undefined, undefined, machine)
     watched.add(conversation.id)
-    await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine })
+    await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
+      ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
     for (;;) {
@@ -161,12 +164,12 @@ export function createLab(deps: LabDeps): Lab {
   }
 
   return {
-    async start(userId, spec) {
+    async start(userId, spec, billingSession) {
       const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt'>> = []
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
         for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ taskId: task.id, variantId: variant.id, attempt })
       const experiment = await deps.db.chat.createLabExperiment(userId, spec, planned)
-      experiments.set(experiment.id, { experiment, queue: await deps.db.chat.listLabRuns(experiment.id), active: new Map(), cancelled: false })
+      experiments.set(experiment.id, { experiment, queue: await deps.db.chat.listLabRuns(experiment.id), active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
       schedule()
       return experiment
     },

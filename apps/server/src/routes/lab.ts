@@ -1,7 +1,7 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { LAB_LIMITS, summarizeLabRuns, type LabExperimentSpec } from '@voicechat/shared'
+import { LAB_LIMITS, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { Lab } from '../lab/runner.js'
 
@@ -38,7 +38,8 @@ const specSchema = z.object({
  * Instruction laboratory API: start an experiment, watch its runs, read a run log, compare
  * variants. An experiment belongs to the user who started it and spends that user's model budget.
  */
-export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab): void {
+export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
+  billingSession?: (req: FastifyRequest) => LlmBillingSession | undefined): void {
   const view = async (userId: string, experimentId: string) => {
     const experiment = await db.chat.getLabExperiment(userId, experimentId)
     if (!experiment) return null
@@ -59,7 +60,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
       if ((await db.identity.getUser(userId))?.role !== 'admin') return reply.code(403).send({ error: 'operator_mode_admin_only' })
       if (!spec.projectId) return reply.code(400).send({ error: 'operator_mode_needs_project' })
     }
-    const experiment = await lab.start(userId, spec)
+    const experiment = await lab.start(userId, spec, billingSession?.(req))
     return reply.code(201).send(await view(userId, experiment.id))
   })
 
