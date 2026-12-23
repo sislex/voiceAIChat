@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: b4925cedf
+checked: b9c08d187
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2812,3 +2812,12 @@ Its health has `version: null` (no release); `coreVersion` and `coreCommit` then
 table named the wrong containers as not logged in; asked about «OAuth session expired» it searched
 the knowledge base 23 times instead of calling the tool. The operator instructions now send such
 errors to `runner_status` first.
+
+## Laboratory variant under a shared mode (2026-12-24)
+
+A variant may carry `sharedModeId`. The run then uses that mode: its assistant mode (the value of
+`assistantMode` in the spec is replaced at creation), its switched-off context together with the
+variant's own, and its instructions, which the turn reads through the conversation's shared mode.
+Creation answers `shared_mode_not_available` when the mode does not exist or is not granted to the
+user, and `shared_mode_not_supported` for a mode outside chat, workspace and operator; the runner
+checks the grant again when the run starts.
