@@ -58,7 +58,9 @@ export function createLab(deps: LabDeps): Lab {
         const task = state.experiment.spec.tasks.find(item => item.id === run.taskId)!
         const lane = labLane(variant)
         const machine = machineOf(variant)
-        if (busy[lane] >= LAB_PARALLEL[lane]) continue
+        // Local models share one machine; an experiment that measures parallel load raises their limit itself.
+        const limit = lane === 'gemma' ? state.experiment.spec.localParallel ?? LAB_PARALLEL.gemma : LAB_PARALLEL[lane]
+        if (busy[lane] >= limit) continue
         if (task.writes && writers.has(machine)) continue
         state.queue.splice(state.queue.indexOf(run), 1)
         busy[lane]++

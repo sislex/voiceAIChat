@@ -128,4 +128,16 @@ describe('instruction laboratory runner', () => {
     expect(run).toMatchObject({ status: 'error', result: { model: 'gpt-big', error: 'Модель gpt-mini здесь недоступна; ответила gpt-big' } })
   })
 
+
+  it('runs local models one at a time unless the experiment raises their limit', async () => {
+    const variants = ['a', 'b', 'c'].map(id => ({ id, provider: 'claude' as const, model: 'qwen-3.6-35b-a3b-direct', assistantMode: 'chat' as const }))
+    await lab.start('ann', spec({ variants }))
+    await lab.idle()
+    expect(peak['qwen-3.6-35b-a3b-direct']).toBe(1)
+    peak = {}
+    await lab.start('ann', spec({ variants, localParallel: 3 }))
+    await lab.idle()
+    expect(peak['qwen-3.6-35b-a3b-direct']).toBe(3)
+  })
+
 })

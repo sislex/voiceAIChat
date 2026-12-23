@@ -5,6 +5,7 @@ describe('instruction laboratory', () => {
   it('names tools without the server prefix of either CLI', () => {
     expect(['mcp__kb__operator_machines', 'remote:bash', 'Bash', 'mcp__remote-bash__read'].map(labToolName)).toEqual(['operator_machines', 'bash', 'Bash', 'read'])
     expect(labLane({ provider: 'codex', model: 'gemma-4-31b-direct' })).toBe('gemma')
+    expect(labLane({ provider: 'claude', model: 'qwen-3.6-35b-a3b-direct' })).toBe('gemma')
     expect(labLane({ provider: 'codex', model: 'gpt-5' })).toBe('codex')
   })
 

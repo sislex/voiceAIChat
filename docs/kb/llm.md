@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-23
+checked: 78c56cc51
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -637,6 +637,13 @@ The pure `chatModelMenu` projection treats a chat as new only when
 галочку, пока сервер сохраняет настройку. Оба каталога фильтруются персональным
 `llm:access`; допустимая legacy-модель сохраняется в полном каталоге. Выбор строки сохраняет provider/model
 разговора и сразу меняет заголовок контрола.
+
+2026-12-23: five more direct entries of the same kind for the comparison of local models —
+`gemma-4-26b-a4b-direct`, `gemma-4-12b-direct`, `gemma-4-31b-mlx-direct`, `qwen-3.6-35b-a3b-direct`,
+`gpt-oss-20b-direct` (zero price, context window 131 072). Each needs its alias in the runner's
+`VC_M5_DIRECT_MODELS` and its id in production `VC_CHAT_MODELS`; without them Core answers with another
+model. The laboratory puts every `*-direct` and Gemma model into the local lane (one run at a time) and an
+experiment may raise it with `localParallel` (1–16) to measure parallel load on m5.
 
 «Скорость работы» раскрывает список непосредственно под своей строкой меню;
 «Все модели» следует за раскрытым списком. Скорость — одиночный выбор
