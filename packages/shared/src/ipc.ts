@@ -223,7 +223,6 @@ export interface IpcInvokeMap {
   'make:comments': { arg: { conversationId: string }; result: { comments: MakeComment[] } }
   /** Heartbeat presence (каждые ~15 с и при смене файла/грязности); ответ — все живые вкладки. */
   'make:presence': { arg: { conversationId: string; clientId: string; path: string | null; editing: boolean; leave?: boolean }; result: { clients: MakePresenceClient[] } }
-  'make:commentAdd': { arg: { conversationId: string; selector: string; elementLabel: string; text: string }; result: { comments: MakeComment[] } }
   'make:commentUpdate': { arg: { conversationId: string; commentId: string; resolved?: boolean; text?: string; status?: 'pending' | 'approved' }; result: { comments: MakeComment[] } }
   'make:commentRemove': { arg: { conversationId: string; commentId: string }; result: { comments: MakeComment[] } }
   'make:cleanup': { arg: { conversationId: string } & MakeCleanupOptions; result: MakeCleanupResult }
@@ -1403,7 +1402,6 @@ export const IPC_CHANNELS: IpcChannel[] = [
   'make:sharedStories',
   'make:comments',
   'make:presence',
-  'make:commentAdd',
   'make:commentUpdate',
   'make:commentRemove',
   'make:check',
