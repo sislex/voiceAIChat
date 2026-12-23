@@ -876,15 +876,15 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       current: conversation?.execTarget === agent.id,
       production: agent.id === deps.prodAgentId,
       inProject: paths.has(agent.id), projectPath: paths.get(agent.id) ?? null,
-      // Kanban tasks of this project run on the project default machine.
-      workers: agent.id === projectDefault, releaseMachine: agent.id === release
+      // New Kanban tasks of this user start on their project default machine; live load is `machines_load`.
+      taskDefault: agent.id === projectDefault, releaseMachine: agent.id === release
     })) }
   }
   const usableMachine = async (agentId: string) =>
     deps.db.machines.canUseAgent(actor.userId, agentId, actor.projectId)
 
   server.registerTool('operator_machines', {
-    description: 'Оператор: машины, доступные пользователю в этом проекте — в сети ли, текущая машина беседы (current), машина прода (production), машина задач канбана, где работают воркеры (workers), машина выпуска (releaseMachine), путь проекта.',
+    description: 'Оператор: машины, доступные пользователю в этом проекте — в сети ли, текущая машина беседы (current), машина прода (production), машина, на которой стартуют новые задачи канбана этого пользователя (taskDefault; где воркеры заняты сейчас — machines_load), машина выпуска (releaseMachine), путь проекта.',
     inputSchema: {}
   }, guarded('operator_machines', () => 'machines', async () => {
     const { conversation, machines } = await machineView()
