@@ -3,7 +3,6 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
 import { operatorToolLevel } from '@voicechat/shared'
-import type { VoiceChatDb } from '../db/database.js'
 import { registerOperatorTools, type OperatorDeps } from './operatorMcp.js'
 
 type Reply = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }

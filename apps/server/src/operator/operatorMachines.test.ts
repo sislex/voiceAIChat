@@ -11,7 +11,7 @@ describe('operator machine tools over the REST transport', () => {
   let db: VoiceChatDb, app: FastifyInstance, secret: string, projectId: string, conversationId: string
   let own: string, prod: string, foreign: string
   const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: command === 'false' ? 1 : 0, output: 'out:' + command + ' ghp_' + 'a'.repeat(30), timedOut: false }))
-  const headers = (user: string, role = 'admin') => ({ authorization: 'Bearer ' + signToken({ name: user, role }, secret) })
+  const headers = (user: string, role: 'admin' | 'developer' = 'admin') => ({ authorization: 'Bearer ' + signToken({ name: user, role }, secret) })
   const call = async (name: string, args: Record<string, unknown> = {}, extra: Record<string, unknown> = {}, user = 'root') =>
     app.inject({ method: 'POST', url: `/api/projects/${projectId}/operator/tools/${name}`, headers: headers(user, user === 'root' ? 'admin' : 'developer'), payload: { arguments: args, ...extra } })
 
