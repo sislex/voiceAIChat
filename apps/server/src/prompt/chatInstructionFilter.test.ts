@@ -41,11 +41,11 @@ describe('instructionsForMakeTesting', () => {
   })
 
   it('adds the text of the shared mode applied to the conversation', () => {
-    const items = instructionsForMakeTesting([], { assistantKind: 'project', assistantMode: 'workspace', disabledContext: [] }, { name: 'Ревью', instructions: ' Проверяй тесты. ' })
+    const items = instructionsForMakeTesting([], { assistantKind: null, assistantMode: 'workspace', disabledContext: [] }, { name: 'Ревью', instructions: ' Проверяй тесты. ' })
     expect(items).toEqual([expect.objectContaining({ id: 'shared-mode', title: 'Мод «Ревью»', text: 'Проверяй тесты.', enabled: true })])
-    expect(instructionsForMakeTesting([], { assistantKind: 'project', assistantMode: 'workspace', disabledContext: [] }, { name: 'Пустой', instructions: ' ' })).toEqual([])
+    expect(instructionsForMakeTesting([], { assistantKind: null, assistantMode: 'workspace', disabledContext: [] }, { name: 'Пустой', instructions: ' ' })).toEqual([])
     // An operator conversation keeps the operator instruction next to the mode text.
-    expect(instructionsForMakeTesting([], { assistantKind: 'project', assistantMode: 'operator', disabledContext: [] }, { name: 'Sislexa: оператор', instructions: 'Сначала m6.' }).map(item => item.id))
+    expect(instructionsForMakeTesting([], { assistantKind: null, assistantMode: 'operator', disabledContext: [] }, { name: 'Sislexa: оператор', instructions: 'Сначала m6.' }).map(item => item.id))
       .toEqual(['shared-mode', 'operator-mode'])
   })
 
