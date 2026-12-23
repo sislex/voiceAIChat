@@ -37,7 +37,7 @@ describe('instruction laboratory', () => {
     const variant = (id: string, model: string, extra: Partial<LabVariant> = {}): LabVariant => ({ id, provider: 'claude', model, assistantMode: 'operator', ...extra })
     const run = (variantId: string, taskId: string, passed: boolean, tools: string[], inputTokens = 1000): LabRun => ({
       id: variantId + taskId, experimentId: 'e', taskId, variantId, attempt: 1, status: passed ? 'passed' : 'failed', conversationId: null, startedAt: 0, finishedAt: 1,
-      result: { inputTokens, durationMs: inputTokens, toolCalls: tools.map(tool => ({ tool, summary: '' })), checks: passed ? [] : [{ kind: 'tools_called', passed: false, detail: 'prod_disk' }] } })
+      result: { inputTokens: 10, cacheReadTokens: inputTokens - 10, durationMs: inputTokens, toolCalls: tools.map(tool => ({ tool, summary: '' })), checks: passed ? [] : [{ kind: 'tools_called', passed: false, detail: 'prod_disk' }] } })
     const variants = [
       variant('strong', 'opus'), variant('strong-lean', 'opus', { disabledContext: ['instruction:kb'] }), variant('strong-bare', 'opus', { disabledContext: ['instruction:operator'] }),
       variant('weak', 'local'), variant('weak-hint', 'local', { extraInstructions: 'Диск прода смотри prod_disk.' })
