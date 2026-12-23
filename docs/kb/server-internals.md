@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-22
-checked: c1a6a369b
+updated: 2026-12-23
+checked: 14a1a9af5
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2689,3 +2689,50 @@ prepends a remark and a conversation in plan mode wraps the reply in a questions
 the final reply to contain the entire normalized report (letters and digits, JSON escapes dropped).
 Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
+
+## Instruction laboratory (2026-12-23)
+
+`lab/runner.ts` runs experiments on the server: the same tasks on several variants, where a variant is a provider, a
+model, an assistant mode, an optional machine, context items turned off (`disabledContext`) and optional
+`extraInstructions` put before the task. Every run is an ordinary conversation turn in its own conversation
+(`Лаборатория · <experiment> · <task> · <variant>`), so the full log of a run is that conversation; a finished run
+conversation moves to the archive, or is deleted with `keepConversations: false`. The runner stores the task as a user
+message and passes its id to `turns.start` — a turn without a stored message has no prompt.
+
+Lanes limit concurrent runs per model family across all experiments (`LAB_PARALLEL`: Claude 3, Codex 3, Gemma 1; a
+Gemma model takes the Gemma lane whatever its provider). Runs of a task marked `writes` never overlap on one machine.
+A run ends when the reply is saved with its duration; at the task deadline (`timeoutSeconds`, default 300) the turn is
+cancelled and the run is an error. Experiments left running by a restart are closed by `recover()` at start.
+
+A run records the status (`passed`/`failed` by the task checks, `error`, `cancelled`), duration, cost (the provider's
+figure, otherwise an estimate from tokens marked `costEstimated`), tokens, the resolved model, the answer and the tool
+calls. Tool calls come from `messageServiceData`, not from the history row. Checks (`runLabChecks` in
+`packages/shared/src/lab.ts`) compare the answer (`contains`, `not_contains`, `regex`) and the tool calls
+(`tools_called`, `tools_ordered`, `tools_forbidden`, `max_tool_calls`); tool names are compared without the
+`mcp__server__` or `server:` prefix. `summarizeLabRuns` ranks variants by passed runs, then cost, then time.
+
+Routes (`routes/lab.ts`): `POST /api/lab/experiments` starts an experiment, `GET /api/lab/experiments` lists the
+caller's experiments, `GET /api/lab/experiments/:id` returns runs and the ranking, `POST …/:id/cancel` stops it, and
+`GET …/:id/runs/:runId/log` returns every message of the run with its tool activity. An experiment belongs to the
+user who started it and spends that user's model budget. Operator variants need an administrator and a project and
+default to the production machine (`VC_OPERATOR_PROD_AGENT_ID`); other variants default to no machine. Tables
+`lab_experiments` and `lab_runs` belong to the chat domain.
+
+## Operator tools over REST and machine tools (2026-12-23)
+
+`operator/operatorApi.ts` exposes the operator tools to API clients with the same registrations, guard and journal as
+the MCP tools: `GET /api/projects/:projectId/operator/tools` lists them with their level, and
+`POST /api/projects/:projectId/operator/tools/:name` with `{arguments, conversationId?}` runs one. The caller is an
+active administrator who owns the project; `conversationId` names an operator conversation of the caller in that
+project for tools that act on a conversation.
+
+The operator has full access by default: `confirm` level tools run at once and are journaled. One-time confirmation
+codes apply only with `VC_OPERATOR_CONFIRMATIONS=1` (`requireConfirmations`); REST calls never ask for a code.
+
+Machine tools: `operator_machines` lists the machines the user may use in the project — the user's own machines,
+shared to the project or not, and machines shared to the project — with `online`, `current` (the conversation
+machine), `production`, `workers` (the user's project default machine, where Kanban tasks run), `releaseMachine` and
+the project path. `operator_machine_select` sets the conversation machine; the running turn keeps its machine, so the
+change applies from the next turn. `operator_machine_exec` runs a shell command on a named machine, on the
+conversation machine, or on the production machine when the conversation has none; it needs write access to the
+machine, returns the last 20000 characters of output and hides values that look like credentials.
