@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-23
-checked: 13a726e34
+checked: a04721bcb
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2750,3 +2750,11 @@ before changing actions. A new line describes machines: `operator_machines` flag
 with `agentId` for any machine, `operator_machine_select` for the conversation machine. The ban on arbitrary
 commands on the production host is replaced by “`prod_*` first, `operator_machine_exec` when they are not
 enough”, as the owner gave the operator full access.
+
+Laboratory, second stage (2026-12-23): `GET /api/lab/experiments/:id` also returns `analysis`
+(`analyzeLabRuns` in `packages/shared/src/lab.ts`). Variants of one model (same provider, model, mode,
+machine) are compared with their baseline, the variant with nothing turned off and no extra text:
+`ablation` says whether the items of `disabledContext` were `needed`, `not_needed` or `harmful` and how
+many request tokens and milliseconds they cost; `transfer` says whether `extraInstructions` helped and on
+which tasks. Baselines of different models are compared with the best one (`referenceId`): `gaps` lists
+the tasks a weaker model failed with the tools it missed and the tools it called instead.

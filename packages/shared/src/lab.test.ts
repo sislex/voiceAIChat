@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { labLane, labToolName, runLabChecks, summarizeLabRuns, type LabRun } from './lab'
+import { analyzeLabRuns, labLane, labToolName, runLabChecks, summarizeLabRuns, type LabRun, type LabVariant } from './lab'
 
 describe('instruction laboratory', () => {
   it('names tools without the server prefix of either CLI', () => {
@@ -32,4 +32,30 @@ describe('instruction laboratory', () => {
     expect(summary.map(row => [row.variantId, row.rank, row.passed, row.totalCostUsd, row.avgDurationMs])).toEqual([
       ['a', 3, 1, 1, 2000], ['b', 2, 1, 0.1, 9000], ['c', 1, 1, 0.1, 2000]])
   })
+
+  it('tells needed instructions, gaps of a weak model and an instruction that carried over', () => {
+    const variant = (id: string, model: string, extra: Partial<LabVariant> = {}): LabVariant => ({ id, provider: 'claude', model, assistantMode: 'operator', ...extra })
+    const run = (variantId: string, taskId: string, passed: boolean, tools: string[], inputTokens = 1000): LabRun => ({
+      id: variantId + taskId, experimentId: 'e', taskId, variantId, attempt: 1, status: passed ? 'passed' : 'failed', conversationId: null, startedAt: 0, finishedAt: 1,
+      result: { inputTokens, durationMs: inputTokens, toolCalls: tools.map(tool => ({ tool, summary: '' })), checks: passed ? [] : [{ kind: 'tools_called', passed: false, detail: 'prod_disk' }] } })
+    const variants = [
+      variant('strong', 'opus'), variant('strong-lean', 'opus', { disabledContext: ['instruction:kb'] }), variant('strong-bare', 'opus', { disabledContext: ['instruction:operator'] }),
+      variant('weak', 'local'), variant('weak-hint', 'local', { extraInstructions: 'Диск прода смотри prod_disk.' })
+    ]
+    const analysis = analyzeLabRuns({ variants }, [
+      run('strong', 'disk', true, ['mcp__kb__prod_disk']), run('strong', 'ver', true, ['mcp__kb__prod_status']),
+      run('strong-lean', 'disk', true, ['mcp__kb__prod_disk'], 700), run('strong-lean', 'ver', true, ['mcp__kb__prod_status'], 700),
+      run('strong-bare', 'disk', false, ['remote:bash'], 400), run('strong-bare', 'ver', true, ['mcp__kb__prod_status'], 400),
+      run('weak', 'disk', false, ['remote:bash']), run('weak', 'ver', true, ['mcp__kb__prod_status']),
+      run('weak-hint', 'disk', true, ['mcp__kb__prod_disk']), run('weak-hint', 'ver', true, ['mcp__kb__prod_status'])
+    ])
+    expect(analysis.referenceId).toBe('strong')
+    expect(analysis.ablation).toEqual([
+      { variantId: 'strong-lean', baselineId: 'strong', disabledContext: ['instruction:kb'], verdict: 'not_needed', passedDelta: 0, inputTokensSaved: 300, durationMsSaved: 300 },
+      { variantId: 'strong-bare', baselineId: 'strong', disabledContext: ['instruction:operator'], verdict: 'needed', passedDelta: -1, inputTokensSaved: 600, durationMsSaved: 600 }
+    ])
+    expect(analysis.gaps).toEqual([{ variantId: 'weak', referenceId: 'strong', taskId: 'disk', missingTools: ['prod_disk'], extraTools: ['bash'], failedChecks: ['tools_called: prod_disk'] }])
+    expect(analysis.transfer).toEqual([{ variantId: 'weak-hint', baselineId: 'weak', extraInstructions: 'Диск прода смотри prod_disk.', verdict: 'helps', passedDelta: 1, gainedTasks: ['disk'], lostTasks: [] }])
+  })
+
 })

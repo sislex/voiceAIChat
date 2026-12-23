@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { LAB_LIMITS, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
+import { LAB_LIMITS, analyzeLabRuns, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { Lab } from '../lab/runner.js'
 
@@ -45,7 +45,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
     const experiment = await db.chat.getLabExperiment(userId, experimentId)
     if (!experiment) return null
     const runs = await db.chat.listLabRuns(experimentId)
-    return { experiment, runs, summary: summarizeLabRuns(experiment.spec.variants, runs) }
+    return { experiment, runs, summary: summarizeLabRuns(experiment.spec.variants, runs), analysis: analyzeLabRuns(experiment.spec, runs) }
   }
 
   app.post<{ Body: unknown }>('/api/lab/experiments', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {

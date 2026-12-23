@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ✓ |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: e4e4f829d feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 7 коммит(ов) в areas после проверенного SHA: e4e4f829d feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 8 коммит(ов) в areas после проверенного SHA: a04721bcb feat(operator): instruction without mandatory start calls and with machine guidance (#1237) … |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: b7a6e8586 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: e4e4f829d feat(models): local direct models of m5 and parallel local runs in the laboratory (#1236) … |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 2002. Последние:
+Всего записей: 2003. Последние:
 
 - [2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md](log/2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md) — operator-prod-db-select
 - [2026-12-23-alexeys-macbook-air-2-operator-lab-and-machine-tools.md](log/2026-12-23-alexeys-macbook-air-2-operator-lab-and-machine-tools.md) — operator-lab-and-machine-tools
 - [2026-12-23-alexeys-macbook-air-2-operator-instruction-lab.md](log/2026-12-23-alexeys-macbook-air-2-operator-instruction-lab.md) — operator-instruction-lab
 - [2026-12-23-alexeys-macbook-air-2-local-direct-models.md](log/2026-12-23-alexeys-macbook-air-2-local-direct-models.md) — local-direct-models
+- [2026-12-23-alexeys-macbook-air-2-lab-second-stage.md](log/2026-12-23-alexeys-macbook-air-2-lab-second-stage.md) — lab-second-stage
 - [2026-12-23-192-168-1-5-release-train-bb1ce928-a769-4c12-aadd-b187987f5b0f.md](log/2026-12-23-192-168-1-5-release-train-bb1ce928-a769-4c12-aadd-b187987f5b0f.md) — release-train-bb1ce928-a769-4c12-aadd-b187987f5b0f
 - [2026-12-23-192-168-1-5-release-train-660aa611-2223-498d-ac65-87109dcd1185.md](log/2026-12-23-192-168-1-5-release-train-660aa611-2223-498d-ac65-87109dcd1185.md) — release-train-660aa611-2223-498d-ac65-87109dcd1185
 - [2026-12-23-192-168-1-5-release-train-4224584f-bc8a-4b70-9e2e-513b85ff0517.md](log/2026-12-23-192-168-1-5-release-train-4224584f-bc8a-4b70-9e2e-513b85ff0517.md) — release-train-4224584f-bc8a-4b70-9e2e-513b85ff0517
 - [2026-12-23-192-168-1-5-release-train-3e19802d-dd5a-48b6-bb87-834eecd256dc.md](log/2026-12-23-192-168-1-5-release-train-3e19802d-dd5a-48b6-bb87-834eecd256dc.md) — release-train-3e19802d-dd5a-48b6-bb87-834eecd256dc
 - [2026-12-22-alexeys-macbook-air-2-tts-split-languages.md](log/2026-12-22-alexeys-macbook-air-2-tts-split-languages.md) — tts-split-languages
-- [2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md](log/2026-12-22-alexeys-macbook-air-2-settings-atomic-patch.md) — settings-atomic-patch
 
 ## Исторические планы
 

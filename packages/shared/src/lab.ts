@@ -195,3 +195,113 @@ export function summarizeLabRuns(variants: Array<Pick<LabVariant, 'id'>>, runs: 
   order.forEach((row, index) => { row.rank = index + 1 })
   return rows
 }
+
+/** What turning context items off did to one model, against the same model with its full context. */
+export interface LabAblationFinding {
+  variantId: string
+  baselineId: string
+  disabledContext: string[]
+  /** `needed`: fewer runs passed without the items; `not_needed`: as many passed; `harmful`: more passed without them. */
+  verdict: 'needed' | 'not_needed' | 'harmful'
+  passedDelta: number
+  /** Average request size saved by turning the items off (negative when the request grew). */
+  inputTokensSaved: number | null
+  durationMsSaved: number | null
+}
+
+/** A task a model failed although the reference model passed it. */
+export interface LabGapFinding {
+  variantId: string
+  referenceId: string
+  taskId: string
+  /** Tools the reference called and this variant did not. */
+  missingTools: string[]
+  /** Tools this variant called and the reference did not. */
+  extraTools: string[]
+  failedChecks: string[]
+}
+
+/** An extra instruction tried on one model, against the same model without it. */
+export interface LabTransferFinding {
+  variantId: string
+  baselineId: string
+  extraInstructions: string
+  /** `helps`: more runs passed with the text; `no_effect`: as many; `hurts`: fewer. */
+  verdict: 'helps' | 'no_effect' | 'hurts'
+  passedDelta: number
+  gainedTasks: string[]
+  lostTasks: string[]
+}
+
+export interface LabAnalysis {
+  /** The variant every other model is compared with: full context, most passed runs. */
+  referenceId: string | null
+  ablation: LabAblationFinding[]
+  gaps: LabGapFinding[]
+  transfer: LabTransferFinding[]
+}
+
+/**
+ * Second stage of the laboratory: which instructions a model needs, what weak models lacked and which
+ * extra instruction carried a strong model's behaviour over. Variants of one model (same provider,
+ * model, mode and machine) are compared with their baseline — the variant with nothing turned off and
+ * no extra text; baselines of different models are compared with the best of them.
+ */
+export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: LabRun[]): LabAnalysis {
+  const done = (id: string) => runs.filter(run => run.variantId === id && (run.status === 'passed' || run.status === 'failed'))
+  const passedTasks = (id: string) => new Set(done(id).filter(run => run.status === 'passed').map(run => run.taskId))
+  const passedCount = (id: string) => done(id).filter(run => run.status === 'passed').length
+  const average = (id: string, pick: (result: LabRunResult) => number | undefined): number | null => {
+    const values = done(id).map(run => pick(run.result)).filter((value): value is number => typeof value === 'number')
+    return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
+  }
+  const saved = (baseline: number | null, own: number | null) => baseline === null || own === null ? null : Math.round(baseline - own)
+  const family = (variant: LabVariant) => [variant.provider, variant.model, variant.assistantMode, variant.execTarget ?? ''].join('|')
+  const plain = (variant: LabVariant) => !(variant.disabledContext?.length) && !variant.extraInstructions?.trim()
+  const baselines = new Map<string, LabVariant>()
+  for (const variant of spec.variants) if (plain(variant) && !baselines.has(family(variant))) baselines.set(family(variant), variant)
+
+  const ablation: LabAblationFinding[] = []
+  const transfer: LabTransferFinding[] = []
+  for (const variant of spec.variants) {
+    const baseline = baselines.get(family(variant))
+    if (!baseline || baseline.id === variant.id || !done(variant.id).length || !done(baseline.id).length) continue
+    const delta = passedCount(variant.id) - passedCount(baseline.id)
+    if (variant.extraInstructions?.trim()) {
+      const before = passedTasks(baseline.id); const after = passedTasks(variant.id)
+      transfer.push({
+        variantId: variant.id, baselineId: baseline.id, extraInstructions: variant.extraInstructions.trim().slice(0, 2000),
+        verdict: delta > 0 ? 'helps' : delta < 0 ? 'hurts' : 'no_effect', passedDelta: delta,
+        gainedTasks: [...after].filter(task => !before.has(task)), lostTasks: [...before].filter(task => !after.has(task))
+      })
+    } else if (variant.disabledContext?.length) {
+      ablation.push({
+        variantId: variant.id, baselineId: baseline.id, disabledContext: variant.disabledContext,
+        verdict: delta < 0 ? 'needed' : delta > 0 ? 'harmful' : 'not_needed', passedDelta: delta,
+        inputTokensSaved: saved(average(baseline.id, result => result.inputTokens), average(variant.id, result => result.inputTokens)),
+        durationMsSaved: saved(average(baseline.id, result => result.durationMs), average(variant.id, result => result.durationMs))
+      })
+    }
+  }
+
+  const candidates = [...baselines.values()].filter(variant => done(variant.id).length)
+  const reference = [...candidates].sort((a, b) => passedCount(b.id) - passedCount(a.id))[0] ?? null
+  const gaps: LabGapFinding[] = []
+  if (reference) {
+    const tools = (run: LabRun) => [...new Set((run.result.toolCalls ?? []).map(call => labToolName(call.tool)))]
+    for (const variant of candidates) {
+      if (variant.id === reference.id) continue
+      for (const run of done(variant.id).filter(item => item.status === 'failed')) {
+        const model = done(reference.id).find(item => item.taskId === run.taskId && item.status === 'passed')
+        if (!model) continue
+        const own = tools(run); const good = tools(model)
+        gaps.push({
+          variantId: variant.id, referenceId: reference.id, taskId: run.taskId,
+          missingTools: good.filter(tool => !own.includes(tool)), extraTools: own.filter(tool => !good.includes(tool)),
+          failedChecks: (run.result.checks ?? []).filter(check => !check.passed).map(check => `${check.kind}: ${check.detail}`.slice(0, 200))
+        })
+      }
+    }
+  }
+  return { referenceId: reference?.id ?? null, ablation, gaps, transfer }
+}
