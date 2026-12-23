@@ -11,13 +11,13 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-23 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 8733f780 feat(operator): laboratory tools — start an experiment and read its result … |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 25 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 26 коммит(ов) в areas после проверенного SHA: 4e01db2e chore(ui): pin Core UI 1.5.139 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: 43b0e5b9 Pin release train 39a3d09a-08fd-4d9b-8bc1-0726b158f335 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 18 коммит(ов) в areas после проверенного SHA: 4e01db2e chore(ui): pin Core UI 1.5.139 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 351237a8 feat(lab): rehearsal runs answer changing operator tools without running them … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-23 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-23 | ✓ |
-| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
+| [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ⚠ 16 коммит(ов) в areas после проверенного SHA: 30882f87 Pin release train 50df7224-9bff-46eb-b463-fe9dee0d38d7 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-23 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-23 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 30882f87 Pin release train 50df7224-9bff-46eb-b463-fe9dee0d38d7 … |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-17 | ✓ |
@@ -45,10 +45,10 @@
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 8733f780 feat(operator): laboratory tools — start an experiment and read its result … |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-24 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
-| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
+| [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 14 коммит(ов) в areas после проверенного SHA: 30882f87 Pin release train 50df7224-9bff-46eb-b463-fe9dee0d38d7 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 86adbf2d feat(tts): speak English inserts inside Russian sentences with the English voice (#1227) … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 15 коммит(ов) в areas после проверенного SHA: ff3d8fab Pin release train 5ed07148-1377-407e-a17b-bc9b63d89550 … |
-| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 16 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 17 коммит(ов) в areas после проверенного SHA: 4e01db2e chore(ui): pin Core UI 1.5.139 … |
+| [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: 30882f87 Pin release train 50df7224-9bff-46eb-b463-fe9dee0d38d7 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-11-04 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2019. Последние:
+Всего записей: 2020. Последние:
 
 - [2026-12-24-alexeys-macbook-air-2-operator-status-probes.md](log/2026-12-24-alexeys-macbook-air-2-operator-status-probes.md) — operator-status-probes
 - [2026-12-24-alexeys-macbook-air-2-operator-note-save-instruction.md](log/2026-12-24-alexeys-macbook-air-2-operator-note-save-instruction.md) — operator-note-save-instruction
