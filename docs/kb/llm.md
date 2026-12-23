@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 14e1b820a
+checked: c8b31503a
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -2006,3 +2006,13 @@ Make then keeps the text file protocol (`makeTextFiles.ts`). Before this the tra
 protocol off while text-only switched the tools off, so Make had neither.
 
 After a background Stop of a public chat run (`chatTextOnly` with accounting) Core also forgets the conversation thread, as it does for model API runs: Codex reports thread-cumulative usage, and resuming the stopped thread charged the rest of the stopped answer to the next one.
+
+## User message mark in workspace prompts (2026-12-24)
+
+A workspace turn sends one prompt: the user's message first, then the instruction blocks and hints
+(tens of kilobytes). `USER_MESSAGE_MARK` (`apps/server/src/turns.ts`) opens that prompt and names
+the first part as the current task. Without it smaller models answered a short statement of the
+user («запомни решение…», «даю постоянное разрешение…») with «готов работать, что нужно сделать?»
+— they read it as part of the rules that follow. Laboratory on production: 0 of 6 without the mark
+and 12 of 12 with it. Text-only turns are not affected: there the instructions travel as
+`systemPrompt`, and the runner (0.3.24) marks the user message itself for Codex.

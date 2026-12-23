@@ -1,7 +1,7 @@
 import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT } from './turns.js'
+import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
 import { imageBlock, parseApplications } from '@voicechat/shared'
@@ -128,6 +128,25 @@ it('a text-only model API stand keeps the Make text protocol even when the provi
     expect(rec.last()).not.toHaveProperty('toolOnly', true)
     // The project files travel as text: without that the model has neither tools nor files.
     expect(makeToolFetch).toHaveBeenCalled()
+  } finally { await db.close() }
+})
+
+it('a workspace prompt opens with the mark of the user message', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Workspace')
+    await db.chat.setConversationAssistantMode(U, conv.id, 'workspace')
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client })
+    const message = await db.chat.addMessage(U, conv.id, 'u1', 'Запомни решение: тесты по расписанию не запускать', '10:00')
+    await turns.start({ userId: U, conversationId: conv.id, messageId: message.id, segments: [{ speakerId: 1, text: message.text }] })
+    await turns.idle()
+    // The statement must not read as one more rule of the instructions that follow it.
+    const prompt = rec.last()?.prompt ?? ''
+    expect(prompt.startsWith(USER_MESSAGE_MARK + '\n\n')).toBe(true)
+    expect(prompt.indexOf('Запомни решение')).toBeGreaterThan(0)
+    expect(prompt.indexOf('Запомни решение')).toBeLessThan(USER_MESSAGE_MARK.length + 200)
+    expect(rec.last()?.systemPrompt).toBeUndefined()
   } finally { await db.close() }
 })
 
