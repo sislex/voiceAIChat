@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-23
+checked: 4e5012f9f
 title: Версионные release-ветки и публикация в production
 aliases:
   - auto-releases
@@ -172,6 +172,16 @@ After verifying the healthy runtime and delivery authority, `deploy.sh` replaces
 the host's `prod-ops.sh` with the helper from the release checkout.
 
 ## Release-ветки
+
+Ordinary release branch creation lives in Kanban's
+`apps/server/src/releases/releaseManager.ts`. If origin has no release branch,
+checkout resets the local branch to FETCH_HEAD with `git branch -f` and pushes
+the resolved SHA with an empty expected remote ref lease. This protects even
+a concurrent ancestor branch from fast-forward. Transient push failures use
+the fetch retry policy (four attempts, 20 seconds between attempts). A later
+preparation can reuse the checkout after all push attempts fail. The separate
+retry of a recorded failed preparation with an existing remote branch retains
+its own SHA and publication checks.
 
 Legacy-вкладка центра релизов работает с удалёнными ветками строгого вида `release/x.y.z` без ведущих нулей. Общая валидация находится в `packages/shared/src/release.ts`. Создать ветку может только владелец. Машина подготовки больше не связана с default-машиной задач и чатов: Release Center загружает отдельный отфильтрованный сервером каталог через `GET /api/projects/:id/releases/machines` (`apps/server/src/releases/targets.ts`, `apps/server/src/routes/releases.ts`). Каталог строится из `listUsableAgents(userId, projectId)`, поэтому содержит только личные и предоставленные проекту машины, доступные текущему участнику, без клиентского объединения списков; для каждой записи сервер возвращает владение, уровень доступа, online, настроенные `path`/`reposRoot`, признак пригодности и точную причину отказа. Для сборки пригодна только online-машина с доступом `owner` или `full` и хотя бы одним из `project_machines.path` или `reposRoot`; read-only, offline и машина без обоих путей остаются видимыми, но недоступны для выбора.
 
