@@ -57,7 +57,9 @@ import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
  * решение…», «даю разрешение…») with «готов работать»: they read it as part of the rules.
  * Laboratory runs on production, 2026-12-24: 0 of 6 without the mark, 12 of 12 with it.
  */
-export const USER_MESSAGE_MARK = 'Сообщение пользователя идёт первым. Это текущая задача: ответь на него и выполни то, о чём в нём сказано. Всё, что идёт после него, — контекст и правила, а не новая задача.'
+// The wording is the measured one. A variant that added «всё, что идёт после него, — контекст» made
+// models treat the message itself as context (failures on three of four models).
+export const USER_MESSAGE_MARK = '---\nСообщение пользователя. Это текущая задача: ответь на него и выполни то, о чём в нём сказано.'
 
 export const TOOL_FREE_TURN_HINT = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
 
