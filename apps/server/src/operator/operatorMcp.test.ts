@@ -213,7 +213,12 @@ describe('operator mode tools', () => {
       { container: 'llm-runner-production-work-1', version: '0.3.23', commit: 'abc', health: 'healthy', activeRuns: 2,
         claude: { loggedIn: false, detail: 'OAuth session expired' }, codex: { loggedIn: true } },
       { container: 'llm-runner-production-callbacks-1', version: '0.3.15', claude: null }
-    ] })
+    ], summary: {
+      versions: ['llm-runner-production-work-1: 0.3.23', 'llm-runner-production-callbacks-1: 0.3.15'], sameVersion: false,
+      // Only the container that really lacks a login is named; the one without login data is not.
+      loginMissing: ['llm-runner-production-work-1: нет входа Claude'],
+      conclusion: expect.stringContaining('llm-runner-production-work-1: нет входа Claude')
+    } })
     expect((await call('local_models')).json).toEqual({ agentId: models.id, installed: [{ name: 'qwen3.6:35b-a3b', sizeGb: 23.9 }], loaded: [] })
   })
 
