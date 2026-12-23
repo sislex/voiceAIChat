@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 9 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 10 коммит(ов) в areas после проверенного SHA: 8b7c514c fix(lab): count cached tokens in the request size; operator instruction names both ways to another machine (#1240) … |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
@@ -31,7 +31,7 @@
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
-| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-21 | ⚠ 12 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
+| [features/releases.md](features/releases.md) | Версионные release-ветки и публикация в production | 2026-12-23 | ✓ |
 | [features/task-autopilot.md](features/task-autopilot.md) | Автопроход задачи по QA-конвейеру | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [features/task-preparation.md](features/task-preparation.md) | Интерактивная подготовка задачи и Development Brief | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-17 | ✓ |
@@ -43,8 +43,8 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-23 | ⚠ 1 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-23 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8b7c514c fix(lab): count cached tokens in the request size; operator instruction names both ways to another machine (#1240) … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 8b7c514c fix(lab): count cached tokens in the request size; operator instruction names both ways to another machine (#1240) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 13a726e3 Pin release train bb1ce928-a769-4c12-aadd-b187987f5b0f … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 86adbf2d feat(tts): speak English inserts inside Russian sentences with the English voice (#1227) … |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 13a726e3 Pin release train bb1ce928-a769-4c12-aadd-b187987f5b0f … |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2007. Последние:
+Всего записей: 2008. Последние:
 
 - [2026-12-23-alexeys-macbook-air-2-shared-modes.md](log/2026-12-23-alexeys-macbook-air-2-shared-modes.md) — shared-modes
 - [2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md](log/2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md) — operator-prod-db-select
