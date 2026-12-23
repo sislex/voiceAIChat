@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: ff3d8fab4
+checked: 6a11acfd6
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2717,6 +2717,16 @@ caller's experiments, `GET /api/lab/experiments/:id` returns runs and the rankin
 user who started it and spends that user's model budget. Operator variants need an administrator and a project and
 default to the production machine (`VC_OPERATOR_PROD_AGENT_ID`); other variants default to no machine. Tables
 `lab_experiments` and `lab_runs` belong to the chat domain.
+
+#### Status probes of the operator
+
+`runner_status` and `local_models` are read tools with a fixed command each: the first reads every
+`llm-runner-*` container of the runner machine (image version, health, `control.mjs health` with the
+Claude and Codex sign-in state and active runs), the second reads Ollama `/api/tags` and `/api/ps`
+on the machine of local models. The machine is `VC_OPERATOR_RUNNER_AGENT_ID` /
+`VC_OPERATOR_MODELS_AGENT_ID`, otherwise the usable machine named like `llm-runner` / `m5`.
+`machine_stands` reports `coreVersion` and `coreCommit` of each running stand. They exist because
+weaker models did not find these facts with shell commands (2026-12-24 laboratory runs).
 
 #### Laboratory tools of the operator
 

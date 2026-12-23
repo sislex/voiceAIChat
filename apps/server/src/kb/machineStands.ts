@@ -53,7 +53,7 @@ export async function registerMachineStands(server: McpServer, db: VoiceChatDb, 
       })
   }
   const machine = z.string().trim().min(1).max(200)
-  tool('machine_stands', 'Стенды на доступной машине по имени или id, порты, здоровье и копии.', { machine },
+  tool('machine_stands', 'Стенды на доступной машине по имени или id: порты, работает ли Core и его версия с коммитом (coreVersion, coreCommit), рабочие копии.', { machine },
     ({ machine }) => discover(machine))
   tool('stand_attach', 'Подключить стенд к этой беседе по имени, папке или порту UI.',
     { machine, stand: z.union([machine, z.number().int()]) }, async ({ machine, stand }) => {

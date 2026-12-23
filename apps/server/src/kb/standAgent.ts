@@ -77,9 +77,19 @@ async function alive(port, path) {
     return response.ok
   } catch { return false }
 }
+// Version and commit of the running Core, so "what runs on the stand" needs no second call.
+async function health(port) {
+  try {
+    const response = await fetch('http://127.0.0.1:' + port + '/api/health', { redirect: 'error', signal: AbortSignal.timeout(1800) })
+    if (!response.ok) { await response.body?.cancel(); return { alive: false } }
+    const body = await response.json().catch(() => ({}))
+    const text = value => typeof value === 'string' && /^[\w.+-]{1,64}$/.test(value) ? value : null
+    return { alive: true, version: text(body.version), commit: text(body.commit) }
+  } catch { return { alive: false } }
+}
 async function describe(stand) {
-  const [coreAlive, uiAlive] = await Promise.all([alive(stand.corePort, '/api/health'), alive(stand.uiPort, '/')])
-  return { ...stand, coreAlive, uiAlive, repositories: input.git === false ? [] : repositories(stand.folder) }
+  const [core, uiAlive] = await Promise.all([health(stand.corePort), alive(stand.uiPort, '/')])
+  return { ...stand, coreAlive: core.alive, coreVersion: core.version ?? null, coreCommit: core.commit ?? null, uiAlive, repositories: input.git === false ? [] : repositories(stand.folder) }
 }
 async function chat({ folder, corePort }) {
   const share = json(join(folder, 'mode.json')).share
