@@ -2106,6 +2106,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     claude, codex, chatModels: opts.config.chatModels,
     concurrency: opts.config.modelApiConcurrency,
     requestsPerMinute: opts.config.modelApiRequestsPerMinute })
+  // The laboratory is created after the turn manager it drives; it learns of failed turns through this hook.
+  let labTurnFailed: ((conversationId: string, message: string) => void) | undefined
   const turnManager: TurnManager = settledTurns = createTurnManager({
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,
@@ -2200,7 +2202,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     make: make.service,
     previewTurns: createPreviewTurnTokens(mcpSecret),
     remoteFileTool: remoteFileBroker,
-    onAuthError: (userId, provider, message) => { authStatus.reportRunError(userId, provider, message) }
+    onAuthError: (userId, provider, message) => { authStatus.reportRunError(userId, provider, message) },
+    onTurnError: (_userId, conversationId, message) => { labTurnFailed?.(conversationId, message) }
   })
 
   // Канбан — отдельный сервис `sislexa-kanban`; ядро отдаёт ему свои зависимости портом (docs/plans/kanban-service.md).
@@ -2306,6 +2309,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   registerIntegrationTokenRoutes(app, db)
   const lab = createLab({ db, turns: turnManager, isOnline: agentId => agentRegistry.isOnline(agentId),
     ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
+  labTurnFailed = (conversationId, message) => lab.turnFailed(conversationId, message)
   registerLabRoutes(app, db, lab)
   void lab.recover().catch(error => app.log.warn({ err: error }, 'lab recovery failed'))
   registerProjectStandPreviewRoutes(app, db, projectPreviews)
