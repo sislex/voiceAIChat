@@ -51,6 +51,14 @@ import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
  * Tool-free turns (Chat, Required, text-only deployments): without it a model asked for something
  * only a tool could do answers with made-up tool calls instead of text.
  */
+/**
+ * A workspace prompt starts with the user's message and continues with tens of kilobytes of
+ * instructions and hints. Without this line smaller models answered a short statement («запомни
+ * решение…», «даю разрешение…») with «готов работать»: they read it as part of the rules.
+ * Laboratory runs on production, 2026-12-24: 0 of 6 without the mark, 12 of 12 with it.
+ */
+export const USER_MESSAGE_MARK = 'Сообщение пользователя идёт первым. Это текущая задача: ответь на него и выполни то, о чём в нём сказано. Всё, что идёт после него, — контекст и правила, а не новая задача.'
+
 export const TOOL_FREE_TURN_HINT = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
 
 /** Встроенные инструменты Claude CLI, запрещённые в «только Make» (roadmap-3 п.2): у пользователя без машины не должно быть shell и файлов сервера. */
@@ -990,7 +998,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const webEnabled = !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
     let basePrompt = textOnlyTurn && webEnabled
       ? 'Используй только предоставленные инструменты. Shell и локальные файлы недоступны.'
-      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt
+      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt.trim() ? `${USER_MESSAGE_MARK}\n\n${conversationPrompt}` : conversationPrompt
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
     const effectiveSkills = workspaceMode ? enabledContextSkills(conv?.skillNames ?? [], disabledContext) : []
