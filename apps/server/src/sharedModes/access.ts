@@ -33,6 +33,13 @@ export async function conversationOperatorAllowed(db: VoiceChatDb, userId: strin
   return operatorModeAllowed(db, mode, viewer)
 }
 
+/** The shared mode of the conversation while it is still shared with the user; null once the share is gone. */
+export async function activeSharedMode(db: VoiceChatDb, userId: string, conversation: Pick<Conversation, 'sharedModeId'> | null | undefined): Promise<SharedMode | null> {
+  if (!conversation?.sharedModeId) return null
+  const mode = await db.settings.getSharedMode(conversation.sharedModeId)
+  return mode && sharedModeAvailable(mode, await sharedModeViewer(db, userId)) ? mode : null
+}
+
 /** Options of the shared mode applied to the conversation; defaults when none. */
 export async function conversationSharedMode(db: VoiceChatDb, conversation: Pick<Conversation, 'sharedModeId'> | null): Promise<SharedMode | null> {
   return conversation?.sharedModeId ? await db.settings.getSharedMode(conversation.sharedModeId) : null

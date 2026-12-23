@@ -30,7 +30,7 @@ import { InvalidChatSettings } from '../chatSettingsValidation.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
 import { registerChatSettingsRoutes } from './chatSettings.js'
 import { registerSharedModeRoutes } from './sharedModes.js'
-import { conversationOperatorAllowed, operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
+import { activeSharedMode, conversationOperatorAllowed, operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
 
 /**
  * Порог замечания о размере постоянной части промпта (в приблизительных
@@ -156,7 +156,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const disabled = new Set(conversation.disabledContext ?? [])
   const settings = await db.settings.getSettings(userId)
-  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation)
+  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, await activeSharedMode(db, userId, storedConversation))
   const requiredContext = new Set(settings.requiredContextItems ?? [])
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
   // Список deny должен совпадать с ходом: маркер Required разворачивается в

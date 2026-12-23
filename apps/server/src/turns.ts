@@ -1,5 +1,5 @@
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
-import { conversationOperatorAllowed } from './sharedModes/access.js'
+import { activeSharedMode, conversationOperatorAllowed } from './sharedModes/access.js'
 import { workspaceFor } from './routes/studioWorkspace.js'
 import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
@@ -1107,7 +1107,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv), disabledContext),
+      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, await activeSharedMode(deps.db, userId, conv)), disabledContext),
       conv,
       kanbanTurn
     )

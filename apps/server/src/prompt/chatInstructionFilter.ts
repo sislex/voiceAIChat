@@ -8,15 +8,23 @@
 // off the rule stays. Lives server-side so the turn (`turns.ts`) and the context
 // inspector (`routes/rest.ts`) share it without a Shared archive release.
 
-import type { ChatInstruction, Conversation } from '@voicechat/shared'
+import type { ChatInstruction, Conversation, SharedMode } from '@voicechat/shared'
 import { instructionsForAssistantKind } from '@voicechat/shared'
 import { OPERATOR_INSTRUCTIONS } from '../operator/operatorMcp.js'
 
 /** The same opt-in instruction is visible in the inspector and sent with each Make QA turn. */
 export function instructionsForMakeTesting(
   items: ChatInstruction[],
-  conversation?: Pick<Conversation, 'assistantKind' | 'assistantMode' | 'disabledContext'> | null
+  conversation?: Pick<Conversation, 'assistantKind' | 'assistantMode' | 'disabledContext'> | null,
+  sharedMode?: Pick<SharedMode, 'name' | 'instructions'> | null
 ): ChatInstruction[] {
+  // The text of a shared mode joins every turn of a conversation the mode is applied to.
+  if (sharedMode?.instructions.trim()) {
+    items = [...items, {
+      id: 'shared-mode', title: `Мод «${sharedMode.name}»`, enabled: true,
+      description: 'Инструкция общего мода, применённого к беседе.', text: sharedMode.instructions.trim()
+    }]
+  }
   // Operator mode carries its own instruction; the inspector shows the same item the turn sends.
   if (conversation?.assistantMode === 'operator') return [...items, {
     id: 'operator-mode', title: 'Режим «Оператор»', enabled: true,

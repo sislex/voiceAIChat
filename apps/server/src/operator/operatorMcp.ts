@@ -212,17 +212,17 @@ async function checkImageBuilder(machines: NonNullable<OperatorDeps['machines']>
 }
 
 /** Operator tools are offered only in an operator conversation the user may run (see sharedModes/access.ts). */
-export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null; confirmations: boolean } | null> {
+export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null; confirmations?: boolean } | null> {
   if (!entry?.projectId || entry.coreReadOnly || !entry.conversationId) return null
   const conversation = await db.chat.getConversation(entry.userId, entry.conversationId)
   if (conversation?.assistantMode !== 'operator') return null
   if (!await conversationOperatorAllowed(db, entry.userId, conversation)) return null
-  // The legacy personal operator mode keeps the original rules: an administrator who owns the
-  // project, with confirmations. Shared modes (Sislexa: оператор) decide confirmations themselves.
+  // The personal operator mode keeps the original rule: an administrator who owns the project.
+  // A shared mode decides confirmations itself; without one the deployment default applies.
   if (!conversation.sharedModeId && !await db.projects.isProjectOwner(entry.userId, entry.projectId)) return null
   if (conversation.sharedModeId && !await db.projects.isProjectMember(entry.userId, entry.projectId)) return null
   const mode = await conversationSharedMode(db, conversation)
-  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, confirmations: mode ? mode.options.confirmations : true }
+  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, ...(mode ? { confirmations: mode.options.confirmations } : {}) }
 }
 
 /**
