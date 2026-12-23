@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { LabExperimentSpec } from '@voicechat/shared'
+import { VoiceChatDb } from '../db/database.js'
+import { createLab, type Lab } from './runner.js'
+
+describe('instruction laboratory runner', () => {
+  let db: VoiceChatDb
+  let lab: Lab
+  let running = 0
+  let peak: Record<string, number>
+  let reply: (model: string, prompt: string) => { text: string; tools: string[]; hang?: boolean }
+
+  beforeEach(async () => {
+    let id = 0
+    db = new VoiceChatDb(':memory:', { newId: () => `id-${++id}` })
+    await db.identity.createUser('ann', '', 'developer')
+    peak = {}
+    reply = (model) => ({ text: `ответ ${model}: готово`, tools: [] })
+    const live: Record<string, number> = {}
+    lab = createLab({ db, pollMs: 5, turns: {
+      async start(req) {
+        const conversation = (await db.chat.getConversation(req.userId, req.conversationId))!
+        const model = conversation.llmModel!
+        const prompt = req.segments.map(segment => segment.text).join('\n')
+        expect(await db.chat.hasMessage(req.userId, req.conversationId, req.messageId!)).toBe(true)
+        const answer = reply(model, prompt)
+        if (answer.hang) return
+        running++
+        live[model] = (live[model] ?? 0) + 1
+        peak[model] = Math.max(peak[model] ?? 0, live[model])
+        peak.all = Math.max(peak.all ?? 0, running)
+        setTimeout(() => {
+          running--
+          live[model]!--
+          void db.chat.addMessage(req.userId, req.conversationId, 'ai', answer.text, '00:00', conversation.llmProvider ?? undefined, {
+            durationMs: 1200, costUsd: 0.01, inputTokens: 10, outputTokens: 5, model,
+            activity: answer.tools.map(tool => ({ kind: 'tool_use' as const, tool, summary: tool, raw: '' }))
+          })
+        }, 20)
+      },
+      async cancel() {}
+    } })
+  })
+  afterEach(() => db.close())
+
+  const spec = (patch: Partial<LabExperimentSpec> = {}): LabExperimentSpec => ({
+    name: 'Проба', projectId: null,
+    tasks: [{ id: 't1', title: 'Задание', prompt: 'Сделай', checks: [{ kind: 'contains', values: ['готово'] }] }],
+    variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }], ...patch
+  })
+
+  it('runs every task on every variant and records checks, cost and tool calls', async () => {
+    reply = (model) => model === 'gpt' ? { text: 'не вышло', tools: ['mcp__kb__operator_machines'] } : { text: 'Готово', tools: ['remote:bash', 'mcp__kb__operator_machines'] }
+    const experiment = await lab.start('ann', spec({
+      tasks: [{ id: 't1', title: 'Задание', prompt: 'Сделай', checks: [{ kind: 'contains', values: ['готово'] }, { kind: 'tools_ordered', values: ['bash', 'operator_machines'] }] }],
+      variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'chat', extraInstructions: 'Сначала проверь' },
+        { id: 'gpt', provider: 'codex', model: 'gpt', assistantMode: 'chat' }]
+    }))
+    await lab.idle()
+    const runs = await db.chat.listLabRuns(experiment.id)
+    expect(runs.map(run => [run.variantId, run.status])).toEqual([['gpt', 'failed'], ['sonnet', 'passed']])
+    const passed = runs.find(run => run.variantId === 'sonnet')!
+    expect(passed.result).toMatchObject({ durationMs: 1200, costUsd: 0.01, model: 'sonnet', answer: 'Готово' })
+    expect(passed.result.toolCalls?.map(call => call.tool)).toEqual(['remote:bash', 'mcp__kb__operator_machines'])
+    expect((await db.chat.listMessages('ann', passed.conversationId!))[0]!.text).toBe('Сначала проверь\n\nСделай')
+    expect((await db.chat.getLabExperiment('ann', experiment.id))!.status).toBe('finished')
+  })
+
+  it('limits parallel runs per model family: three for Claude and Codex, one for Gemma', async () => {
+    const tasks = Array.from({ length: 5 }, (_, index) => ({ id: 't' + index, title: 'T' + index, prompt: 'p', checks: [] }))
+    await lab.start('ann', spec({ tasks, variants: [
+      { id: 'c', provider: 'claude', model: 'sonnet', assistantMode: 'chat' },
+      { id: 'x', provider: 'codex', model: 'gpt', assistantMode: 'chat' },
+      { id: 'g', provider: 'codex', model: 'gemma-4-31b', assistantMode: 'chat' }
+    ] }))
+    await lab.idle()
+    expect(peak).toMatchObject({ sonnet: 3, gpt: 3, 'gemma-4-31b': 1, all: 7 })
+  })
+
+  it('stops a run at its deadline and cancels an experiment', async () => {
+    reply = () => ({ text: '', tools: [], hang: true })
+    let clock = 1_000
+    const slow = createLab({ db, pollMs: 5, now: () => (clock += 20_000), turns: { async start() {}, async cancel() {} } })
+    const timed = await slow.start('ann', spec({ tasks: [{ id: 't1', title: 'T', prompt: 'p', checks: [], timeoutSeconds: 30 }] }))
+    await slow.idle()
+    expect((await db.chat.listLabRuns(timed.id))[0]).toMatchObject({ status: 'error', result: { error: 'Истекло время ожидания модели' } })
+
+    const experiment = await lab.start('ann', spec({ tasks: [1, 2, 3, 4, 5].map(n => ({ id: 't' + n, title: 'T', prompt: 'p', checks: [] })) }))
+    expect(await lab.cancel('ann', experiment.id)).toBe(true)
+    await lab.idle()
+    expect((await db.chat.listLabRuns(experiment.id)).every(run => run.status === 'cancelled')).toBe(true)
+    expect((await db.chat.getLabExperiment('ann', experiment.id))!.status).toBe('cancelled')
+    expect(await lab.cancel('eve', experiment.id)).toBe(false)
+  })
+})

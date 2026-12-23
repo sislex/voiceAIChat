@@ -108,6 +108,8 @@ export interface OperatorDeps {
   localStandAttached?: boolean
   db: VoiceChatDb
   confirmations: OperatorConfirmations
+  /** Ask for a one-time code before `confirm` level tools. Off by default: the operator has full access. */
+  requireConfirmations?: boolean
   /** Core health, as `/api/health` answers it. */
   health: () => Promise<unknown>
   /** Applications with pinned and running releases, as `/api/system/applications` answers it. */
@@ -219,7 +221,12 @@ export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null
   return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId }
 }
 
-export function operatorGuard(deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null }): OperatorGuard {
+/**
+ * The operator has full access by default (owner decision of 2026-12-23): `confirm` level tools run
+ * at once and are journaled. One-time confirmations apply only when the deployment
+ * (`requireConfirmations`) or the caller (`actor.confirmations`) turns them on.
+ */
+export function operatorGuard(deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean }): OperatorGuard {
   const now = deps.now ?? Date.now
   const record = async (tool: string, args: Record<string, unknown>, outcome: OperatorJournalEntry['outcome'], result: string) => {
     const level = operatorToolLevel(tool)
@@ -232,7 +239,7 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
   }
   return {
     async before(tool, args, summary) {
-      if (operatorToolLevel(tool) !== 'confirm') return null
+      if (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false)) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
       let deployInstruction: string | undefined
@@ -382,7 +389,7 @@ function syncRepositories(output: string) {
 
 const SKIP_COMMIT = /^(Merge pull request|Merge branch|docs\(kb\)|docs: обновить индекс БЗ|Pin release train)/
 
-export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null }) {
+export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean }) {
   const guard = operatorGuard(deps, actor)
   const fetchImpl = deps.fetch ?? fetch
   const guarded = (tool: string, summary: (args: Record<string, unknown>) => string, handler: (args: Record<string, unknown>) => Promise<Reply>) =>
@@ -853,6 +860,71 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ deleted: args.id, count: next.length })
   }))
 
+  // Machines: the operator works on the production machine by default and switches the conversation
+  // to any machine of the project or any machine the user may use.
+  const machineView = async () => {
+    const conversation = actor.conversationId ? await deps.db.chat.getConversation(actor.userId, actor.conversationId) : null
+    const [usable, project, projectDefault, release] = await Promise.all([
+      deps.db.machines.listUsableAgents(actor.userId, actor.projectId),
+      deps.db.machines.listProjectMachines(actor.projectId),
+      deps.db.machines.getUserProjectDefaultMachine(actor.userId, actor.projectId),
+      deps.db.machines.getUserProjectReleaseMachine(actor.userId, actor.projectId)
+    ])
+    const paths = new Map(project.map(machine => [machine.agentId, machine.path]))
+    return { conversation, machines: usable.map(agent => ({
+      id: agent.id, name: agent.name, online: deps.machines?.isOnline?.(agent.id) ?? null,
+      current: conversation?.execTarget === agent.id,
+      production: agent.id === deps.prodAgentId,
+      inProject: paths.has(agent.id), projectPath: paths.get(agent.id) ?? null,
+      // Kanban tasks of this project run on the project default machine.
+      workers: agent.id === projectDefault, releaseMachine: agent.id === release
+    })) }
+  }
+  const usableMachine = async (agentId: string) =>
+    deps.db.machines.canUseAgent(actor.userId, agentId, actor.projectId)
+
+  server.registerTool('operator_machines', {
+    description: 'Оператор: машины, доступные пользователю в этом проекте — в сети ли, текущая машина беседы (current), машина прода (production), машина задач канбана, где работают воркеры (workers), машина выпуска (releaseMachine), путь проекта.',
+    inputSchema: {}
+  }, guarded('operator_machines', () => 'machines', async () => {
+    const { conversation, machines } = await machineView()
+    return reply({ conversationMachine: conversation?.execTarget ?? null, machines })
+  }))
+
+  server.registerTool('operator_machine_select', {
+    description: 'Оператор: переключить машину этой беседы на любую машину проекта или доступную пользователю машину (id из operator_machines). Команды Bash следующих ходов идут на неё; в этом ходе используй operator_machine_exec с agentId.',
+    inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\w-]+$/) }
+  }, guarded('operator_machine_select', args => `switch conversation machine to ${String(args.agentId)}`, async (args) => {
+    const agentId = String(args.agentId)
+    if (!actor.conversationId) return reply({ error: 'no_conversation' }, true)
+    if (!await usableMachine(agentId)) return reply({ error: 'machine_not_available', agentId }, true)
+    const conversation = await deps.db.chat.getConversation(actor.userId, actor.conversationId)
+    if (!conversation) return reply({ error: 'no_conversation' }, true)
+    await deps.db.chat.setConversationExecTarget(actor.userId, actor.conversationId, agentId)
+    return reply({ ok: true, previous: conversation.execTarget, current: agentId, online: deps.machines?.isOnline?.(agentId) ?? null })
+  }))
+
+  server.registerTool('operator_machine_exec', {
+    description: 'Оператор: выполнить команду оболочки на машине (по умолчанию — машина беседы, без неё — машина прода). Для сервисов, логов, git, стендов на машине. Вывод обрезается до последних 20000 символов, секреты скрываются.',
+    inputSchema: {
+      command: z.string().min(1).max(20_000),
+      agentId: z.string().min(1).max(128).regex(/^[\w-]+$/).optional(),
+      timeoutSeconds: z.number().int().min(1).max(600).optional()
+    }
+  }, guarded('operator_machine_exec', args => `exec on ${String(args.agentId ?? 'conversation machine')}: ${String(args.command).slice(0, 200)}`, async (args) => {
+    if (!deps.machines) return reply({ error: 'machines_unavailable' }, true)
+    const conversation = actor.conversationId ? await deps.db.chat.getConversation(actor.userId, actor.conversationId) : null
+    const current = conversation?.execTarget && conversation.execTarget !== 'none' ? conversation.execTarget : undefined
+    const agentId = typeof args.agentId === 'string' ? args.agentId : current ?? deps.prodAgentId
+    if (!agentId) return reply({ error: 'no_machine', hint: 'Выбери машину через operator_machine_select или передай agentId.' }, true)
+    if (!await deps.db.machines.canWriteAgent(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_not_available', agentId }, true)
+    if (deps.machines.isOnline && !deps.machines.isOnline(agentId)) return reply({ error: 'machine_offline', agentId }, true)
+    const timeoutMs = (typeof args.timeoutSeconds === 'number' ? args.timeoutSeconds : 120) * 1000
+    const result = await deps.machines.exec(agentId, String(args.command), timeoutMs, { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+    const output = result.output.length > 20_000 ? '…' + result.output.slice(-20_000) : result.output
+    return reply({ agentId, exitCode: result.exitCode, timedOut: result.timedOut, output }, result.exitCode !== 0)
+  }))
+
   server.registerTool('operator_journal', {
     description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
@@ -868,7 +940,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Начинай с фактов: prod_status, release_list, repo_changes. Не угадывай версии и причины — проверь инструментом и назови источник.',
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
-  'Действия уровня confirm (подготовка и выкладка выпуска, деплой) инструмент вернёт с confirmation_required: перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
+  'У оператора полный доступ: инструменты выполняются сразу, без кода. Только если инструмент вернул confirmation_required (в развёртывании включены подтверждения): перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
   'Если поезд остановился на branch, используй release_train_resume с исходным trainId после явного подтверждения владельца. Не запускай новый поезд. Следи за новым trainId через release_train_status.',

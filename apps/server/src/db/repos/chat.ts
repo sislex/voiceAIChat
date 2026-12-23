@@ -12,6 +12,7 @@ import { ensureUserInputForm, parseQuestions } from '@voicechat/shared/questions
 import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
 import type { ConversationHistory, MachineStandBinding } from '@voicechat/shared'
+import type { LabExperiment, LabExperimentSpec, LabExperimentStatus, LabRun, LabRunResult, LabRunStatus } from '@voicechat/shared'
 import type { ConversationContextUsage } from '@voicechat/shared'
 
 interface ConversationRow {
@@ -1151,6 +1152,66 @@ export class ChatRepo extends BaseRepo {
 
   async clearConversationExecTargetForAgent(userId: string, agentId: string): Promise<void> {
     await this.sql.run(`UPDATE conversations SET exec_target = NULL WHERE user_id = ? AND exec_target = ?`, [userId, agentId])
+  }
+
+  // Instruction laboratory: experiments and their runs. Run logs stay in the run conversations.
+  async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt'>>): Promise<LabExperiment> {
+    const experiment: LabExperiment = { id: this.newId(), userId, status: 'running', createdAt: this.now(), finishedAt: null, spec }
+    await this.sql.run(`INSERT INTO lab_experiments (id, user_id, status, spec_json, created_at, finished_at) VALUES (?, ?, ?, ?, ?, NULL)`,
+      [experiment.id, userId, experiment.status, JSON.stringify(spec), experiment.createdAt])
+    for (const run of runs) {
+      await this.sql.run(`INSERT INTO lab_runs (id, experiment_id, task_id, variant_id, attempt, status, result_json) VALUES (?, ?, ?, ?, ?, 'queued', '{}')`,
+        [this.newId(), experiment.id, run.taskId, run.variantId, run.attempt])
+    }
+    return experiment
+  }
+
+  private labExperimentOf(row: Record<string, unknown>): LabExperiment {
+    return { id: String(row.id), userId: String(row.user_id), status: row.status as LabExperimentStatus, createdAt: Number(row.created_at),
+      finishedAt: row.finished_at == null ? null : Number(row.finished_at), spec: parseJsonValue<LabExperimentSpec>(String(row.spec_json), { name: '', projectId: null, tasks: [], variants: [] }) }
+  }
+
+  async getLabExperiment(userId: string, id: string): Promise<LabExperiment | null> {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE id = ? AND user_id = ?`, [id, userId])
+    return row ? this.labExperimentOf(row) : null
+  }
+
+  async listLabExperiments(userId: string, limit = 50): Promise<LabExperiment[]> {
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`, [userId, Math.max(1, Math.min(limit, 200))])
+    return rows.map(row => this.labExperimentOf(row))
+  }
+
+  async listRunningLabExperiments(): Promise<LabExperiment[]> {
+    return (await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE status = 'running'`)).map(row => this.labExperimentOf(row))
+  }
+
+  async setLabExperimentStatus(id: string, status: LabExperimentStatus): Promise<void> {
+    await this.sql.run(`UPDATE lab_experiments SET status = ?, finished_at = ? WHERE id = ?`, [status, status === 'running' ? null : this.now(), id])
+  }
+
+  async listLabRuns(experimentId: string): Promise<LabRun[]> {
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_runs WHERE experiment_id = ? ORDER BY task_id, variant_id, attempt`, [experimentId])
+    return rows.map(row => ({ id: String(row.id), experimentId: String(row.experiment_id), taskId: String(row.task_id), variantId: String(row.variant_id),
+      attempt: Number(row.attempt), status: row.status as LabRunStatus, conversationId: row.conversation_id == null ? null : String(row.conversation_id),
+      startedAt: row.started_at == null ? null : Number(row.started_at), finishedAt: row.finished_at == null ? null : Number(row.finished_at),
+      result: parseJsonValue<LabRunResult>(String(row.result_json), {}) }))
+  }
+
+  async updateLabRun(id: string, patch: { status: LabRunStatus; conversationId?: string | null; startedAt?: number; finishedAt?: number; result?: LabRunResult }): Promise<void> {
+    await this.sql.run(`UPDATE lab_runs SET status = ?, conversation_id = COALESCE(?, conversation_id), started_at = COALESCE(?, started_at),
+      finished_at = COALESCE(?, finished_at), result_json = COALESCE(?, result_json) WHERE id = ?`,
+      [patch.status, patch.conversationId ?? null, patch.startedAt ?? null, patch.finishedAt ?? null, patch.result ? JSON.stringify(patch.result) : null, id])
+  }
+
+  /** A finished run conversation moves to the archive so experiments do not flood the chat list. */
+  async archiveLabConversation(userId: string, conversationId: string): Promise<void> {
+    await this.sql.run(`UPDATE conversations SET archived_at = ? WHERE id = ? AND user_id = ? AND archived_at IS NULL`, [this.now(), conversationId, userId])
+  }
+
+  /** Runs that never finished (cancelled experiment or a restart) are closed with the given status. */
+  async closeOpenLabRuns(experimentId: string, status: LabRunStatus, error: string): Promise<void> {
+    await this.sql.run(`UPDATE lab_runs SET status = ?, finished_at = ?, result_json = ? WHERE experiment_id = ? AND status IN ('queued', 'running')`,
+      [status, this.now(), JSON.stringify({ error }), experimentId])
   }
 
   async deleteConversation(userId: string, id: string): Promise<void> {
