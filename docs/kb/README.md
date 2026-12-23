@@ -9,7 +9,7 @@
 
 | Файл | Тема | Сверено | Статус |
 |---|---|---|---|
-| [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-10-07 | ✓ |
+| [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-23 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 3 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
 | [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 18 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b7a6e858 fix(lab): charge experiment runs to the starter's sign-in session (#1232) … |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2008. Последние:
+Всего записей: 2009. Последние:
 
 - [2026-12-23-alexeys-macbook-air-2-shared-modes.md](log/2026-12-23-alexeys-macbook-air-2-shared-modes.md) — shared-modes
 - [2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md](log/2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md) — operator-prod-db-select

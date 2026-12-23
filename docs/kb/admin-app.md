@@ -1,7 +1,10 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
-updated: 2026-10-07
-areas: []
+updated: 2026-12-23
+checked: 37e70e95
+areas:
+  - packages/shared/src/lab.ts
+  - apps/server/src/routes/lab.ts
 ---
 
 # Frontend-модуль Administration: граница, store и подключение
@@ -9,3 +12,63 @@ areas: []
 The Administration frontend module and its implementation knowledge are owned by Core UI.
 
 Knowledge: `core-ui:README.md`
+
+## Instruction laboratory / Лаборатория инструкций / lab experiments
+
+The Core contract for the instruction laboratory lives in
+[`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation
+and response assembly live in
+[`apps/server/src/routes/lab.ts`](../../apps/server/src/routes/lab.ts).
+For execution and persistence, see
+[Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
+The screen, navigation and DOM tests belong to `sislex/sislexa-core-ui`;
+`core-ui:README.md` is the entry point to its owner KB.
+
+### List, detail and run log
+
+`GET /api/lab/experiments` returns the caller's experiments as list projections:
+name, status, timestamps, task count and variant IDs. These rows are not complete
+specifications. `GET /api/lab/experiments/:id` returns `experiment`, `runs`,
+`summary` and `analysis`. The editable/repeatable specification is
+`experiment.spec`, not fields on the experiment itself. Per-run metrics, answer,
+ordered tool calls, check outcomes and error are nested in `runs[].result`.
+Experiment states are `running`, `finished` and `cancelled`; individual runs also
+have queued, passed, failed and error states. Cancelling via
+`POST /api/lab/experiments/:id/cancel` returns the refreshed detail response.
+
+`GET /api/lab/experiments/:id/runs/:runId/log` returns `{ run, messages }`.
+Each message carries text and `activity`; activity has kind, tool, summary and
+optional detail (limited to 4000 characters per entry). The run retains its
+structured `result`. Messages can be empty when no conversation remains, so the
+log response is not a flat answer/tool-call object. Access to detail, cancellation
+and logs is scoped to the experiment's owner.
+
+### Creation and comparison
+
+`POST /api/lab/experiments` accepts `LabExperimentSpec` directly and returns
+HTTP 201 with the detail response. Schema failures return HTTP 400
+`invalid_experiment` with up to five path-qualified strings in `detail[]`.
+Duplicate task/variant IDs and excessive run counts have separate error codes.
+A non-null project must be available to the caller. Operator-mode variants require
+both an administrator and a project; this is distinct from making every laboratory
+API route administrator-only. Validation limits and supported checks are defined
+in the linked sources rather than duplicated here.
+
+`summary` is computed by `summarizeLabRuns`: rank is by passed-run count, then
+lower total cost, then shorter average duration. Metrics use passed/failed runs;
+errors have a separate count. `analysis` is computed by `analyzeLabRuns`.
+`ablation` compares disabled context with a baseline of the same provider, model,
+mode and execution target and reports needed/not_needed/harmful with token/time
+savings. `gaps` compares failed tasks with a successful reference and reports
+missing/extra tools and failed checks. `transfer` compares an extra instruction
+with the baseline and reports helps/no_effect/hurts plus gained/lost tasks.
+These are observed comparisons, not proof that a missing tool caused failure.
+
+### Verification boundary
+
+The reviewed Core checkout exports lab types from its Shared source. That does
+not establish what the separately published Shared 0.1.56 archive contains.
+Core UI's pinned artifact is a compiled dependency, not the owner source tree;
+the laboratory screen, hash routes, polling lifecycle, form serialization and DOM
+acceptance tests require verification in the Core UI owner checkout. Do not infer
+those UI behaviors from the server API alone.
