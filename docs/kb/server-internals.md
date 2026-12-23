@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-23
-checked: 14a1a9af5
+checked: b7a6e8586
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2731,7 +2731,7 @@ codes apply only with `VC_OPERATOR_CONFIRMATIONS=1` (`requireConfirmations`); RE
 
 Machine tools: `operator_machines` lists the machines the user may use in the project — the user's own machines,
 shared to the project or not, and machines shared to the project — with `online`, `current` (the conversation
-machine), `production`, `workers` (the user's project default machine, where Kanban tasks run), `releaseMachine` and
+machine), `production`, `taskDefault` (the user's project default machine, where their new Kanban tasks start; live worker load comes from Kanban `machines_load`), `releaseMachine` and
 the project path. `operator_machine_select` sets the conversation machine; the running turn keeps its machine, so the
 change applies from the next turn. `operator_machine_exec` runs a shell command on a named machine, on the
 conversation machine, or on the production machine when the conversation has none; it needs write access to the
