@@ -1,5 +1,5 @@
 import {
-  LAB_PARALLEL, isContextToggleable, labLane, runLabChecks,
+  LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks,
   type LabExperiment, type LabExperimentSpec, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -121,10 +121,16 @@ export function createLab(deps: LabDeps): Lab {
         const toolCalls: LabToolCall[] = (service?.activity ?? reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
           .map(entry => ({ tool: entry.tool || entry.summary.slice(0, 80), summary: entry.summary.slice(0, 300) }))
         const checks = runLabChecks(task.checks, reply.text, toolCalls)
+        const model = reply.meta?.resolvedModel || reply.meta?.model
+        // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
+        const estimated = reply.meta?.costUsd == null ? estimateCostUsd(model, {
+          inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens,
+          cacheReadTokens: reply.meta?.cacheReadTokens, cacheCreationTokens: reply.meta?.cacheCreationTokens }) : undefined
         const result: LabRunResult = {
-          durationMs: reply.meta?.durationMs ?? now() - startedAt, costUsd: reply.meta?.costUsd,
+          durationMs: reply.meta?.durationMs ?? now() - startedAt, costUsd: reply.meta?.costUsd ?? estimated,
+          ...(estimated != null ? { costEstimated: true } : {}),
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens, cacheReadTokens: reply.meta?.cacheReadTokens,
-          model: reply.meta?.resolvedModel || reply.meta?.model, answer: reply.text.slice(0, ANSWER_LIMIT), toolCalls, checks: checks.results,
+          model, answer: reply.text.slice(0, ANSWER_LIMIT), toolCalls, checks: checks.results,
           ...(reply.meta?.interrupted || reply.meta?.stopped ? { error: 'Ход прерван' } : {})
         }
         await finish(run, result.error ? 'error' : checks.passed ? 'passed' : 'failed', result)
@@ -137,6 +143,7 @@ export function createLab(deps: LabDeps): Lab {
       }
     }
     if (spec.keepConversations === false) await deps.db.chat.deleteConversation(userId, conversation.id).catch(() => undefined)
+    else await deps.db.chat.archiveLabConversation(userId, conversation.id).catch(() => undefined)
   }
 
   return {

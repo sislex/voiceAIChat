@@ -10,6 +10,7 @@
 import { registerMachineStands } from './machineStands.js'
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
+import { registerOperatorApi } from '../operator/operatorApi.js'
 import { z } from 'zod'
 import type { FastifyInstance } from 'fastify'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -59,6 +60,7 @@ export interface RegisterKbMcpOptions {
 
 export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions): void {
   const { kb, secret, usage } = opts
+  if (opts.db && opts.operator) registerOperatorApi(app, { ...opts.operator, db: opts.db, releaseBridge: opts.releaseBridge })
   // Тело читает сам транспорт, поэтому маршрут живёт в своей области видимости с
   // парсером-пустышкой: Fastify отдаёт управление, не трогая поток. Если тело
   // вычитает Fastify, hono/node-server внутри MCP-SDK (слушатель 'end' он вешает

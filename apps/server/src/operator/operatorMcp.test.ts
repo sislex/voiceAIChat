@@ -38,6 +38,7 @@ describe('operator mode tools', () => {
     app = Fastify({ logger: false })
     registerKbMcp(app, { kb, releaseBridge, secret: SECRET, usage: createKbUsageTracker({ db }), db, deployTrigger: { trigger: deploy }, operator: {
       confirmations: new OperatorConfirmations(),
+      requireConfirmations: true,
       health: async () => ({ ok: true, version: '0.1.676', readOnly: false, reason: '' }),
       applications: async () => ({ coreId: 'core', applications: [{ id: 'storage', enabled: true, location: 'local', version: '0.1.4' }] }),
       ...operator

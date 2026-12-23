@@ -69,6 +69,8 @@ export interface LabToolCall {
 export interface LabRunResult {
   durationMs?: number
   costUsd?: number
+  /** The cost was computed from tokens and the price list, not reported by the provider. */
+  costEstimated?: boolean
   inputTokens?: number
   outputTokens?: number
   cacheReadTokens?: number

@@ -1203,6 +1203,11 @@ export class ChatRepo extends BaseRepo {
       [patch.status, patch.conversationId ?? null, patch.startedAt ?? null, patch.finishedAt ?? null, patch.result ? JSON.stringify(patch.result) : null, id])
   }
 
+  /** A finished run conversation moves to the archive so experiments do not flood the chat list. */
+  async archiveLabConversation(userId: string, conversationId: string): Promise<void> {
+    await this.sql.run(`UPDATE conversations SET archived_at = ? WHERE id = ? AND user_id = ? AND archived_at IS NULL`, [this.now(), conversationId, userId])
+  }
+
   /** Runs that never finished (cancelled experiment or a restart) are closed with the given status. */
   async closeOpenLabRuns(experimentId: string, status: LabRunStatus, error: string): Promise<void> {
     await this.sql.run(`UPDATE lab_runs SET status = ?, finished_at = ?, result_json = ? WHERE experiment_id = ? AND status IN ('queued', 'running')`,
