@@ -1,3 +1,4 @@
+import { deflateRawSync } from 'node:zlib'
 import { STAND_CHAT_PATH } from '@voicechat/shared'
 
 // Run on the agent with the Node runtime used by the stand. Never source env files
@@ -152,7 +153,13 @@ async function main() {
 main().then(result => console.log(JSON.stringify(result))).catch(() => console.log('{"error":"stand_request_failed"}'))
 `
 
+// The Windows agent hands the command to Git Bash through cmd, whose command line is limited to
+// 8191 characters: the quoted program (9 KB) arrived cut off and bash reported an unclosed quote.
+// The program therefore travels deflated in base64, inside backticks so no quoting is involved.
 export function standCommand(request: Record<string, unknown>) {
-  const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'"
-  return 'node -e ' + quote(program) + ' ' + quote(JSON.stringify({ ...request, path: STAND_CHAT_PATH })) + ' 2>/dev/null'
+  const packed = deflateRawSync(Buffer.from(program, 'utf8'), { level: 9 }).toString('base64')
+  const input = Buffer.from(JSON.stringify({ ...request, path: STAND_CHAT_PATH }), 'utf8').toString('base64')
+  return 'node -e \'process.argv[1]=Buffer.from(process.argv[1],`base64`).toString();'
+    + 'eval(require(`node:zlib`).inflateRawSync(Buffer.from(`' + packed + '`,`base64`)).toString())\' '
+    + input + ' 2>/dev/null'
 }
