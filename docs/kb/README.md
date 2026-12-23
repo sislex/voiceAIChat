@@ -27,7 +27,7 @@
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 71004f96a feat(operator): runner_status and local_models tools; Core version in machine_stands … |
 | [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-21 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 2d20c2689 fix(turns): the user message mark must not start with a dash … |
 | [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 351237a8a feat(lab): rehearsal runs answer changing operator tools without running them … |
-| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-21 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 71004f96a feat(operator): runner_status and local_models tools; Core version in machine_stands … |
+| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-21 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 9f04dbb21 fix(stands): send the stand command packed so it fits the Windows command line … |
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 71004f96a feat(operator): runner_status and local_models tools; Core version in machine_stands … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2025. Последние:
+Всего записей: 2026. Последние:
 
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md) — user-message-mark-no-dash
@@ -73,10 +73,10 @@
 - [2026-12-24-alexeys-macbook-air-2-operator-status-probes.md](log/2026-12-24-alexeys-macbook-air-2-operator-status-probes.md) — operator-status-probes
 - [2026-12-24-alexeys-macbook-air-2-operator-note-save-instruction.md](log/2026-12-24-alexeys-macbook-air-2-operator-note-save-instruction.md) — operator-note-save-instruction
 - [2026-12-24-alexeys-macbook-air-2-operator-lab-tools.md](log/2026-12-24-alexeys-macbook-air-2-operator-lab-tools.md) — operator-lab-tools
+- [2026-12-24-alexeys-macbook-air-2-minimal-stand-record.md](log/2026-12-24-alexeys-macbook-air-2-minimal-stand-record.md) — minimal-stand-record
 - [2026-12-24-alexeys-macbook-air-2-lab-rehearsal-kanban-regex.md](log/2026-12-24-alexeys-macbook-air-2-lab-rehearsal-kanban-regex.md) — lab-rehearsal-kanban-regex
 - [2026-12-23-alexeys-macbook-air-2-shared-modes.md](log/2026-12-23-alexeys-macbook-air-2-shared-modes.md) — shared-modes
 - [2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md](log/2026-12-23-alexeys-macbook-air-2-operator-prod-db-select.md) — operator-prod-db-select
-- [2026-12-23-alexeys-macbook-air-2-operator-lab-and-machine-tools.md](log/2026-12-23-alexeys-macbook-air-2-operator-lab-and-machine-tools.md) — operator-lab-and-machine-tools
 
 ## Исторические планы
 

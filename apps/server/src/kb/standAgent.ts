@@ -49,6 +49,13 @@ function resolveStand(key) {
     || listener(folder, 'core-ui') || (dev ? 25273 : 35273)
   return { name: key, folder, corePort, uiPort }
 }
+// The minimal dev stand (public:dev) lives in any workspace; its launcher leaves this record.
+function minimalStand() {
+  const record = json(join(home, 'run/minimal-stand.json'))
+  if (typeof record.workspace !== 'string' || !isAbsolute(record.workspace) || !fs.existsSync(record.workspace)) return null
+  const corePort = port(record.corePort), uiPort = port(record.uiPort)
+  return corePort && uiPort ? { name: 'minimal', folder: record.workspace, corePort, uiPort } : null
+}
 function repositories(folder) {
   const paths = new Set([folder])
   for (const dir of ['src', 'repos', '']) {
@@ -134,9 +141,10 @@ async function main() {
   const names = entries(join(home, 'stands')).filter(name => name !== 'dev' && /^[\w.-]+$/.test(name) &&
     fs.existsSync(join(home, 'stands', name, 'mode.json')))
   if (fs.existsSync(join(home, 'dev/run.sh')) || fs.existsSync(join(home, 'dev/env/core.env'))) names.unshift('dev')
-  if (input.op === 'list') return { stands: await Promise.all(names.map(name => describe(resolveStand(name)))) }
-  if (!names.includes(input.stand)) return { error: 'stand_not_found' }
-  const stand = resolveStand(input.stand)
+  const minimal = names.includes('minimal') ? null : minimalStand()
+  if (input.op === 'list') return { stands: await Promise.all([...names.map(resolveStand), ...(minimal ? [minimal] : [])].map(describe)) }
+  if (!names.includes(input.stand) && !(minimal && input.stand === 'minimal')) return { error: 'stand_not_found' }
+  const stand = names.includes(input.stand) ? resolveStand(input.stand) : minimal
   if (input.op === 'chat') return chat(stand)
   if (input.op === 'sync') return sync(stand)
   if (input.op === 'control') {
