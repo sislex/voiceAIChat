@@ -355,6 +355,28 @@ CREATE TABLE IF NOT EXISTS app_config (
   value TEXT NOT NULL
 );
 -- Operator mode actions: who called which operator tool, with arguments without secrets.
+CREATE TABLE IF NOT EXISTS lab_experiments (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_lab_experiments_user ON lab_experiments(user_id, created_at);
+CREATE TABLE IF NOT EXISTS lab_runs (
+  id TEXT PRIMARY KEY,
+  experiment_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  variant_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  conversation_id TEXT,
+  started_at INTEGER,
+  finished_at INTEGER,
+  result_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_lab_runs_experiment ON lab_runs(experiment_id);
 CREATE TABLE IF NOT EXISTS operator_journal (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

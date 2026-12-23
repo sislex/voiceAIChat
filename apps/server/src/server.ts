@@ -202,6 +202,8 @@ import { ReleaseBridge } from './kb/releaseMcp.js'
 import { OperatorConfirmations, type OperatorDeps } from './operator/operatorMcp.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
 import { registerStudioRuns } from './routes/studioRuns.js'
+import { registerLabRoutes } from './routes/lab.js'
+import { createLab } from './lab/runner.js'
 import { registerHistoryMcp, historyTurnBroker, HISTORY_MCP_PATH } from './mcp/historyMcp.js'
 import { PreviewActionRelay } from '@voicechat/web-reader-contracts'
 import { createPreviewTurnTokens } from '@voicechat/web-reader-contracts'
@@ -2301,6 +2303,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // Панель кода: git в рабочей копии задачи или сессии. Своего транспорта у неё нет —
   // всё через тот же exec/fs машины-агента, что у CI и проводника.
   registerIntegrationTokenRoutes(app, db)
+  const lab = createLab({ db, turns: turnManager, isOnline: agentId => agentRegistry.isOnline(agentId),
+    ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
+  registerLabRoutes(app, db, lab)
+  void lab.recover().catch(error => app.log.warn({ err: error }, 'lab recovery failed'))
   registerProjectStandPreviewRoutes(app, db, projectPreviews)
   registerApplicationTickets(app, { ...ticketOptions, manifest: deployment, tickets: ticketStore, authenticate, issuer: req => {
     const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)

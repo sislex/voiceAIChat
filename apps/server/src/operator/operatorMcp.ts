@@ -853,6 +853,71 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ deleted: args.id, count: next.length })
   }))
 
+  // Machines: the operator works on the production machine by default and switches the conversation
+  // to any machine of the project or any machine the user may use.
+  const machineView = async () => {
+    const conversation = actor.conversationId ? await deps.db.chat.getConversation(actor.userId, actor.conversationId) : null
+    const [usable, project, projectDefault, release] = await Promise.all([
+      deps.db.machines.listUsableAgents(actor.userId, actor.projectId),
+      deps.db.machines.listProjectMachines(actor.projectId),
+      deps.db.machines.getUserProjectDefaultMachine(actor.userId, actor.projectId),
+      deps.db.machines.getUserProjectReleaseMachine(actor.userId, actor.projectId)
+    ])
+    const paths = new Map(project.map(machine => [machine.agentId, machine.path]))
+    return { conversation, machines: usable.map(agent => ({
+      id: agent.id, name: agent.name, online: deps.machines?.isOnline?.(agent.id) ?? null,
+      current: conversation?.execTarget === agent.id,
+      production: agent.id === deps.prodAgentId,
+      inProject: paths.has(agent.id), projectPath: paths.get(agent.id) ?? null,
+      // Kanban tasks of this project run on the project default machine.
+      workers: agent.id === projectDefault, releaseMachine: agent.id === release
+    })) }
+  }
+  const usableMachine = async (agentId: string) =>
+    deps.db.machines.canUseAgent(actor.userId, agentId, actor.projectId)
+
+  server.registerTool('operator_machines', {
+    description: 'Оператор: машины, доступные пользователю в этом проекте — в сети ли, текущая машина беседы (current), машина прода (production), машина задач канбана, где работают воркеры (workers), машина выпуска (releaseMachine), путь проекта.',
+    inputSchema: {}
+  }, guarded('operator_machines', () => 'machines', async () => {
+    const { conversation, machines } = await machineView()
+    return reply({ conversationMachine: conversation?.execTarget ?? null, machines })
+  }))
+
+  server.registerTool('operator_machine_select', {
+    description: 'Оператор: переключить машину этой беседы на любую машину проекта или доступную пользователю машину (id из operator_machines). Команды Bash следующих ходов идут на неё; в этом ходе используй operator_machine_exec с agentId.',
+    inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\w-]+$/) }
+  }, guarded('operator_machine_select', args => `switch conversation machine to ${String(args.agentId)}`, async (args) => {
+    const agentId = String(args.agentId)
+    if (!actor.conversationId) return reply({ error: 'no_conversation' }, true)
+    if (!await usableMachine(agentId)) return reply({ error: 'machine_not_available', agentId }, true)
+    const conversation = await deps.db.chat.getConversation(actor.userId, actor.conversationId)
+    if (!conversation) return reply({ error: 'no_conversation' }, true)
+    await deps.db.chat.setConversationExecTarget(actor.userId, actor.conversationId, agentId)
+    return reply({ ok: true, previous: conversation.execTarget, current: agentId, online: deps.machines?.isOnline?.(agentId) ?? null })
+  }))
+
+  server.registerTool('operator_machine_exec', {
+    description: 'Оператор: выполнить команду оболочки на машине (по умолчанию — машина беседы, без неё — машина прода). Для сервисов, логов, git, стендов на машине. Вывод обрезается до последних 20000 символов, секреты скрываются.',
+    inputSchema: {
+      command: z.string().min(1).max(20_000),
+      agentId: z.string().min(1).max(128).regex(/^[\w-]+$/).optional(),
+      timeoutSeconds: z.number().int().min(1).max(600).optional()
+    }
+  }, guarded('operator_machine_exec', args => `exec on ${String(args.agentId ?? 'conversation machine')}: ${String(args.command).slice(0, 200)}`, async (args) => {
+    if (!deps.machines) return reply({ error: 'machines_unavailable' }, true)
+    const conversation = actor.conversationId ? await deps.db.chat.getConversation(actor.userId, actor.conversationId) : null
+    const current = conversation?.execTarget && conversation.execTarget !== 'none' ? conversation.execTarget : undefined
+    const agentId = typeof args.agentId === 'string' ? args.agentId : current ?? deps.prodAgentId
+    if (!agentId) return reply({ error: 'no_machine', hint: 'Выбери машину через operator_machine_select или передай agentId.' }, true)
+    if (!await usableMachine(agentId)) return reply({ error: 'machine_not_available', agentId }, true)
+    if (deps.machines.isOnline && !deps.machines.isOnline(agentId)) return reply({ error: 'machine_offline', agentId }, true)
+    const timeoutMs = (typeof args.timeoutSeconds === 'number' ? args.timeoutSeconds : 120) * 1000
+    const result = await deps.machines.exec(agentId, String(args.command), timeoutMs, { source: 'system', userId: actor.userId, conversationId: actor.conversationId })
+    const output = result.output.length > 20_000 ? '…' + result.output.slice(-20_000) : result.output
+    return reply({ agentId, exitCode: result.exitCode, timedOut: result.timedOut, output }, result.exitCode !== 0)
+  }))
+
   server.registerTool('operator_journal', {
     description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
