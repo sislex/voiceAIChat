@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 997f6963f
+checked: b4925cedf
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2802,6 +2802,8 @@ characters (a test guards it). The program finds stands under `~/.sislexa`; the 
 (`public:dev`, any `--workspace`, PC `F:\ChatAI`) is listed as `minimal` from the record its
 launcher leaves in `~/.sislexa/run/minimal-stand.json` (`recordDevStand` in
 `scripts/public-build.mjs`). It has no `run.sh`, so `stand_control` answers `stand_launcher_missing`.
+Its health has `version: null` (no release); `coreVersion` and `coreCommit` then come from the
+`application` block of `/api/health`.
 
 ## Runner status summary (2026-12-24)
 
