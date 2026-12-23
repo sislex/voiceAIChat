@@ -12,7 +12,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 import { join } from 'node:path'
 import { ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, compileContext, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import type { VoiceChatDb } from '../db/database.js'
@@ -29,6 +29,8 @@ import { MAKE_ONLY_DISALLOWED_TOOLS, makeBrowserSession } from '../turns.js'
 import { InvalidChatSettings } from '../chatSettingsValidation.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
 import { registerChatSettingsRoutes } from './chatSettings.js'
+import { registerSharedModeRoutes } from './sharedModes.js'
+import { activeSharedMode, conversationOperatorAllowed, operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
 
 /**
  * Порог замечания о размере постоянной части промпта (в приблизительных
@@ -154,7 +156,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const disabled = new Set(conversation.disabledContext ?? [])
   const settings = await db.settings.getSettings(userId)
-  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation)
+  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, await activeSharedMode(db, userId, storedConversation))
   const requiredContext = new Set(settings.requiredContextItems ?? [])
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
   // Список deny должен совпадать с ходом: маркер Required разворачивается в
@@ -1310,7 +1312,8 @@ export async function registerRest(
     if (accountAccess && opts.deployment) {
       accountAccess.capabilities = effectiveCapabilities(accountAccess.capabilities, opts.deployment)
     }
-    if (req.query.assistantMode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin')
+    if (req.query.assistantMode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin' &&
+        !(makeConv?.assistantMode === 'operator' && owner && await conversationOperatorAllowed(db, owner, makeConv)))
       return reply.code(403).send({ error: 'Operator mode is available to admins' })
     const previewMode: ConversationAssistantMode | null = req.query.assistantMode === 'workspace' || req.query.assistantMode === 'chat' || req.query.assistantMode === 'make' || req.query.assistantMode === 'console' || req.query.assistantMode === 'operator'
       ? req.query.assistantMode as ConversationAssistantMode
@@ -1377,7 +1380,7 @@ export async function registerRest(
    * interleave with the first. `requiredOnly` builds the Required list on the server (the marker
    * plus every configurable item outside the base mode), `disabled` is a preset's own list.
    */
-  app.post<{ Params: { id: string }; Body: { presetId?: string; presetVersion?: number; assistantMode?: string; requiredOnly?: boolean; disabled?: string[] } }>('/api/conversations/:id/context-configuration', async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { presetId?: string; presetVersion?: number; sharedModeId?: string; sharedModeVersion?: number; assistantMode?: string; requiredOnly?: boolean; disabled?: string[] } }>('/api/conversations/:id/context-configuration', async (req, reply) => {
     const owner = await contextOwnerFor(req, req.params.id)
     if (!owner) return reply.code(404).send({ error: 'not found' })
     const conversation = await db.chat.getConversation(owner, req.params.id)
@@ -1399,6 +1402,16 @@ export async function registerRest(
       } catch {
         return reply.code(422).send({error:'Проверьте зависимости мода'})
       }
+    }
+    let sharedMode: SharedMode | null = null
+    if (req.body?.sharedModeId !== undefined && req.body?.presetId === undefined && !requiredOnly) {
+      sharedMode = typeof req.body.sharedModeId === 'string' ? await db.settings.getSharedMode(req.body.sharedModeId) : null
+      if (!sharedMode || !sharedModeAvailable(sharedMode, await sharedModeViewer(db, owner))) return reply.code(404).send({ error: 'Мод недоступен' })
+      if (sharedMode.version !== req.body.sharedModeVersion) return reply.code(409).send({error:'Мод изменён. Откройте актуальную версию.'})
+      resolved = sharedMode.disabled.filter(isContextToggleable)
+      effectiveModel = sharedMode.model || undefined
+    }
+    {
       if (effectiveModel) {
         const [provider,...parts] = effectiveModel.split(':')
         const model = parts.join(':')
@@ -1410,16 +1423,20 @@ export async function registerRest(
         selected = {provider,model}
       }
     }
-    const mode = requiredOnly ? 'chat' : preset ? preset.assistantMode ?? 'workspace' : req.body?.assistantMode
+    const mode = requiredOnly ? 'chat' : preset ? preset.assistantMode ?? 'workspace' : sharedMode ? sharedMode.assistantMode : req.body?.assistantMode
     if (mode !== 'chat' && mode !== 'workspace' && mode !== 'make' && mode !== 'console' && mode !== 'operator') return reply.code(400).send({ error: 'Неизвестный режим ассистента' })
-    if (mode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin') return reply.code(403).send({ error: 'Operator mode is available to admins' })
+    if (mode === 'operator' && !await operatorModeAllowed(db, sharedMode, await sharedModeViewer(db, owner))) return reply.code(403).send({ error: 'Режим оператора выдаёт администратор' })
     if (mode === 'make' && conversation.assistantKind !== 'make') return reply.code(400).send({ error: 'Make mode belongs to a Make conversation' })
     if (mode === 'console' && conversation.assistantKind !== 'console-reader') return reply.code(400).send({ error: 'Console mode belongs to a Console Assistant conversation' })
     const requested = resolved ?? (Array.isArray(req.body?.disabled) ? req.body.disabled.filter((item): item is string => typeof item === 'string') : [])
     if (requested.some((item) => !isContextToggleable(item))) return reply.code(400).send({ error: 'Этот пункт нельзя выключить' })
     const snapshotOptions = { webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), viewer: uid(req) }
-    if (selected) await db.chat.setConversationExecTarget(owner,req.params.id,conversation.execTarget,undefined,undefined,selected.provider,selected.model)
-    await db.chat.setConversationAssistantMode(owner, req.params.id, mode)
+    // The operator works on the production machine until the user picks another one.
+    const prodAgentId = process.env.VC_OPERATOR_PROD_AGENT_ID?.trim()
+    const execTarget = mode === 'operator' && !conversation.execTarget && prodAgentId && await db.machines.canUseAgent(owner, prodAgentId, conversation.projectId ?? null)
+      ? prodAgentId : conversation.execTarget
+    if (selected || execTarget !== conversation.execTarget) await db.chat.setConversationExecTarget(owner,req.params.id,execTarget,undefined,undefined,selected?.provider,selected?.model)
+    await db.chat.setConversationAssistantMode(owner, req.params.id, mode, sharedMode?.id ?? null)
     let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && !required.has(item))
     if (requiredOnly) {
       // The list of the target mode with nothing disabled: the same items a client used to turn off one by one.
@@ -1628,11 +1645,13 @@ export async function registerRest(
       if (req.body.assistantMode === 'console' && current.assistantKind !== 'console-reader') {
         return reply.code(400).send({ error: 'Console mode belongs to a Console Assistant conversation' })
       }
-      if (req.body.assistantMode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin') {
+      // Re-sending the current mode keeps the applied shared mode; another mode drops it.
+      const keepShared = req.body.assistantMode === current.assistantMode && !!current.sharedModeId
+      if (req.body.assistantMode === 'operator' && !(keepShared ? await conversationOperatorAllowed(db, uid(req), current) : (await db.identity.getUser(uid(req)))?.role === 'admin')) {
         return reply.code(403).send({ error: 'Operator mode is available to admins' })
       }
       if (req.body.assistantMode === 'chat' || req.body.assistantMode === 'workspace' || req.body.assistantMode === 'make' || req.body.assistantMode === 'console' || req.body.assistantMode === 'operator') {
-        await db.chat.setConversationAssistantMode(uid(req), req.params.id, req.body.assistantMode)
+        await db.chat.setConversationAssistantMode(uid(req), req.params.id, req.body.assistantMode, keepShared ? current.sharedModeId ?? null : null)
       }
       if (req.body.execTarget !== undefined || req.body.llmEngineId !== undefined || req.body.llmProvider !== undefined || req.body.llmModel !== undefined || req.body.permissionMode !== undefined || req.body.reasoningEffort !== undefined || req.body.deepThinking !== undefined) {
         const role = (await db.identity.getUser(uid(req)))?.role ?? 'developer'
@@ -2086,6 +2105,7 @@ export async function registerRest(
       ...(provider === 'codex' ? { codexModel: model } : { model: normalizeClaudeModel(model) }) }
   }
   registerChatSettingsRoutes(app, db)
+  registerSharedModeRoutes(app, db)
   app.get(REST.settings, async (req) => settingsWithLiveAgents(uid(req)))
   const myLlmAccess = async (req: Parameters<typeof uid>[0]) => deploymentModelAccess(await db.identity.getUserLlmAccess(uid(req)), opts.chatModels)
   app.get(REST.llmAccess, myLlmAccess)

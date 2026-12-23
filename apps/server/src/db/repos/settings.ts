@@ -1,7 +1,7 @@
 // Домен «settings»: таблицы settings, app_config, schema_migrations.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
-import { DEFAULT_SETTINGS, normalizeChatInstructions, sanitizeSettingsPatch, applyChatSettingsPatch, createChatSettingsSnapshot, type ChatSettingsSnapshot, type ChatSettingsConflict, type Settings, type OperatorJournalEntry } from '@voicechat/shared'
+import { DEFAULT_SETTINGS, normalizeChatInstructions, sanitizeSettingsPatch, applyChatSettingsPatch, createChatSettingsSnapshot, type ChatSettingsSnapshot, type ChatSettingsConflict, type Settings, type OperatorJournalEntry, type SharedMode, builtinOperatorMode, SISLEXA_OPERATOR_MODE_ID } from '@voicechat/shared'
 import { BaseRepo } from './base.js'
 import { settingsKey } from './support.js'
 import { accountValues, conversationValues, settingsJson, type Values } from './chatSettings.js'
@@ -212,6 +212,43 @@ export class SettingsRepo extends BaseRepo {
 
   async setAppConfig(key: string, value: string): Promise<void> {
     await this.sql.run(`INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value])
+  }
+
+  /** Every shared mode; the built-in operator mode is listed even before anyone edited it. */
+  async listSharedModes(): Promise<SharedMode[]> {
+    const rows = await this.sql.all<{ mode_json: string }>(`SELECT mode_json FROM shared_modes ORDER BY updated_at DESC`)
+    const modes = rows.flatMap(row => { try { return [JSON.parse(row.mode_json) as SharedMode] } catch { return [] } })
+    return modes.some(mode => mode.id === SISLEXA_OPERATOR_MODE_ID) ? modes : [builtinOperatorMode(0), ...modes]
+  }
+
+  async getSharedMode(id: string): Promise<SharedMode | null> {
+    const row = await this.sql.get<{ mode_json: string }>(`SELECT mode_json FROM shared_modes WHERE id = ?`, [id])
+    if (row) { try { return JSON.parse(row.mode_json) as SharedMode } catch { return null } }
+    return id === SISLEXA_OPERATOR_MODE_ID ? builtinOperatorMode(0) : null
+  }
+
+  async countSharedModes(userId: string): Promise<number> {
+    return Number((await this.sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM shared_modes WHERE created_by = ?`, [userId]))?.n ?? 0)
+  }
+
+  /**
+   * Inserts a new mode (`expectedVersion` null) or replaces version `expectedVersion` with
+   * `mode.version`. False when another edit won the race.
+   */
+  async saveSharedMode(mode: SharedMode, expectedVersion: number | null): Promise<boolean> {
+    const json = JSON.stringify(mode)
+    if (expectedVersion === null || (mode.builtin && expectedVersion === 1 && !await this.sql.get(`SELECT 1 FROM shared_modes WHERE id = ?`, [mode.id]))) {
+      const result = await this.sql.run(`INSERT INTO shared_modes (id, created_by, mode_json, version, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+        [mode.id, mode.createdBy, json, mode.version, mode.updatedAt])
+      return result.changes === 1
+    }
+    const result = await this.sql.run(`UPDATE shared_modes SET mode_json = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?`,
+      [json, mode.version, mode.updatedAt, mode.id, expectedVersion])
+    return result.changes === 1
+  }
+
+  async deleteSharedMode(id: string): Promise<boolean> {
+    return (await this.sql.run(`DELETE FROM shared_modes WHERE id = ?`, [id])).changes === 1
   }
 
   async addOperatorJournal(entry: OperatorJournalEntry): Promise<void> {

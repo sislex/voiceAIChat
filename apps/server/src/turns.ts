@@ -1,4 +1,5 @@
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
+import { activeSharedMode, conversationOperatorAllowed } from './sharedModes/access.js'
 import { workspaceFor } from './routes/studioWorkspace.js'
 import { effectiveCapabilities } from './deploymentApplications.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './chatModelPolicy.js'
@@ -563,9 +564,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     let conv = await deps.db.chat.getConversation(userId, conversationId)
-    if (conv?.assistantMode === 'operator' && account.role !== 'admin') {
+    if (conv?.assistantMode === 'operator' && !await conversationOperatorAllowed(deps.db, userId, conv)) {
       await retainFailedQueuedTurn(req)
-      broadcast({ t: 'claude.error', conversationId, message: 'Режим «Оператор» доступен только администратору. Выберите другой мод.' }, userId)
+      broadcast({ t: 'claude.error', conversationId, message: 'Режим «Оператор» недоступен: его выдаёт администратор. Выберите другой мод.' }, userId)
       return
     }
     const accountedTurn = !!deps.accounting && !!conv
@@ -1106,7 +1107,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv), disabledContext),
+      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, await activeSharedMode(deps.db, userId, conv)), disabledContext),
       conv,
       kanbanTurn
     )

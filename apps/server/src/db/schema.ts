@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   deep_thinking     INTEGER NOT NULL DEFAULT 0,
   kb_context_mode   TEXT NOT NULL DEFAULT 'auto',
   assistant_mode    TEXT NOT NULL DEFAULT 'workspace',
+  shared_mode_id    TEXT,
   machine_stand_json TEXT,
   disabled_context_json TEXT NOT NULL DEFAULT '[]',
   project_id        TEXT,
@@ -382,6 +383,14 @@ CREATE TABLE IF NOT EXISTS lab_runs (
   result_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_lab_runs_experiment ON lab_runs(experiment_id);
+CREATE TABLE IF NOT EXISTS shared_modes (
+  id TEXT PRIMARY KEY,
+  created_by TEXT NOT NULL,
+  mode_json TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shared_modes_owner ON shared_modes(created_by);
 CREATE TABLE IF NOT EXISTS operator_journal (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

@@ -947,6 +947,8 @@ export interface Conversation {
   kbContextMode?: KbContextMode
   /** Chat — только сообщения; Workspace — рабочий контекст; Make/Console — специализированный рабочий контекст соответствующего разговора. */
   assistantMode?: ConversationAssistantMode
+  /** Shared mode applied to the conversation (`shared:*`); null for personal and built-in modes. */
+  sharedModeId?: string | null
   /** id пунктов контекста, выключенных пользователем в инспекторе: не попадают ассистенту. */
   disabledContext?: string[]
   /** Обязательная область происхождения и авторизации разговора. */

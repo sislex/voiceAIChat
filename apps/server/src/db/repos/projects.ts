@@ -166,6 +166,12 @@ export class ProjectsRepo extends BaseRepo {
     return (await this.sql.get<{ created_by: string }>('SELECT created_by FROM projects WHERE id = ?', [projectId]))?.created_by ?? null
   }
 
+  /** Projects the user belongs to, for shared mode visibility. */
+  async listMemberProjectIds(userId: string): Promise<string[]> {
+    const rows = await this.sql.all<{ project_id: string }>(`SELECT project_id FROM project_members WHERE username = ?`, [userId])
+    return rows.map(row => row.project_id)
+  }
+
   /** Единый серверный источник проектного права владельца. */
   async isProjectOwner(userId: string, projectId: string): Promise<boolean> {
     return (
