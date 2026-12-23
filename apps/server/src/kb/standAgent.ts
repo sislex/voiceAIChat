@@ -92,7 +92,8 @@ async function health(port) {
     if (!response.ok) { await response.body?.cancel(); return { alive: false } }
     const body = await response.json().catch(() => ({}))
     const text = value => typeof value === 'string' && /^[\w.+-]{1,64}$/.test(value) ? value : null
-    return { alive: true, version: text(body.version), commit: text(body.commit) }
+    // A stand started from working copies has no release: its version is in the application block.
+    return { alive: true, version: text(body.version) ?? text(body.application?.version), commit: text(body.commit) ?? text(body.application?.commit) }
   } catch { return { alive: false } }
 }
 async function describe(stand) {
