@@ -13,34 +13,34 @@
     },
     {
       "name": "@sislexa/make",
-      "version": "1.8.49",
-      "filename": "sislexa-make-1.8.49.tgz",
-      "asset": "sislexa-make-1.8.49-770580fdeb9b.tgz",
-      "sha256": "770580fdeb9b012e4b0698c4fc76ffd10aa7bcc4493b2c2a63ec9e903defbe13",
-      "integrity": "sha512-vy1aH9dsuSc4Oli4z2jBvxDj92ostfmIDos1ucRZuAdFRiCkuzhcysDVsyjVozDC6pbmS6KK+aMOZ0qUCStvOA==",
+      "version": "1.8.50",
+      "filename": "sislexa-make-1.8.50.tgz",
+      "asset": "sislexa-make-1.8.50-406aed4143ac.tgz",
+      "sha256": "406aed4143ac90855fe5d8c9eb2e22121e23828a443ba9dbe6c8156b94ab32c8",
+      "integrity": "sha512-ZZINEeBmFaiCFJnms7ww1YNvcHzLQn9h18v6IxQLKbnzUBdo7OJwJBpNliUOfpyFZPmiQDV57Ec6rODIaO+wrA==",
       "repository": "https://github.com/sislex/make",
-      "commit": "a9a60e5e00aa62c05d8a6b75b7effffcb7046152",
+      "commit": "d7a30a259b0a06f321625ba7544b251223a70a37",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "version": "1.8.49",
-        "commit": "a9a60e5e00aa62c05d8a6b75b7effffcb7046152"
+        "version": "1.8.50",
+        "commit": "d7a30a259b0a06f321625ba7544b251223a70a37"
       }
     },
     {
       "name": "@voicechat/make-contracts",
-      "version": "1.8.49",
-      "filename": "voicechat-make-contracts-1.8.49.tgz",
-      "asset": "voicechat-make-contracts-1.8.49-a81137c72f9c.tgz",
-      "sha256": "a81137c72f9ccc5c0e6c575b46b06fa2eeba8054b41d87701fef54bb95408a2d",
-      "integrity": "sha512-WeyakAeIVcDi/klsy8WmeUG9DRz02ECsEnLOmV0Q201x6ZapVcuMVCDpWT/B4PgXhYNTWlq1+SSR4TRYuNPOLQ==",
+      "version": "1.8.50",
+      "filename": "voicechat-make-contracts-1.8.50.tgz",
+      "asset": "voicechat-make-contracts-1.8.50-f0b50a9be4a9.tgz",
+      "sha256": "f0b50a9be4a94d339c6c7e8581ec32f53dc5398d3b6ffd15cf89e34402f4ba81",
+      "integrity": "sha512-bwPWrYfcdOFGnUvbiWiRQu8QYleV565ogTsTYhdgcE4ymo0p0Y1+TBwufoBX0TNAPbpoGLQfJJ+lflR1B+ry5A==",
       "repository": "https://github.com/sislex/make",
-      "commit": "a9a60e5e00aa62c05d8a6b75b7effffcb7046152",
+      "commit": "d7a30a259b0a06f321625ba7544b251223a70a37",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "version": "1.8.49",
-        "commit": "a9a60e5e00aa62c05d8a6b75b7effffcb7046152"
+        "version": "1.8.50",
+        "commit": "d7a30a259b0a06f321625ba7544b251223a70a37"
       }
     },
     {
