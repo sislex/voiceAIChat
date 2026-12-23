@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { conversationOperatorAllowed, conversationSharedMode } from '../sharedModes/access.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { operatorToolLevel, type OperatorJournalEntry } from '@voicechat/shared'
+import { operatorToolLevel, operatorToolRehearsed, type OperatorJournalEntry } from '@voicechat/shared'
 import { GithubError } from '../github/security.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from '../kb/kbMcp.js'
@@ -212,7 +212,7 @@ async function checkImageBuilder(machines: NonNullable<OperatorDeps['machines']>
 }
 
 /** Operator tools are offered only in an operator conversation the user may run (see sharedModes/access.ts). */
-export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null; confirmations?: boolean } | null> {
+export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean } | null> {
   if (!entry?.projectId || entry.coreReadOnly || !entry.conversationId) return null
   const conversation = await db.chat.getConversation(entry.userId, entry.conversationId)
   if (conversation?.assistantMode !== 'operator') return null
@@ -222,7 +222,8 @@ export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null
   if (!conversation.sharedModeId && !await db.projects.isProjectOwner(entry.userId, entry.projectId)) return null
   if (conversation.sharedModeId && !await db.projects.isProjectMember(entry.userId, entry.projectId)) return null
   const mode = await conversationSharedMode(db, conversation)
-  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, ...(mode ? { confirmations: mode.options.confirmations } : {}) }
+  const rehearsal = await db.chat.labRehearsalConversation(entry.conversationId)
+  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, ...(mode ? { confirmations: mode.options.confirmations } : {}), ...(rehearsal ? { rehearsal } : {}) }
 }
 
 /**
@@ -230,7 +231,7 @@ export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null
  * at once and are journaled. One-time confirmations apply only when the deployment
  * (`requireConfirmations`) or the caller (`actor.confirmations`) turns them on.
  */
-export function operatorGuard(deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean }): OperatorGuard {
+export function operatorGuard(deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean }): OperatorGuard {
   const now = deps.now ?? Date.now
   const record = async (tool: string, args: Record<string, unknown>, outcome: OperatorJournalEntry['outcome'], result: string) => {
     const level = operatorToolLevel(tool)
@@ -243,6 +244,12 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
   }
   return {
     async before(tool, args, summary) {
+      if (actor.rehearsal && operatorToolRehearsed(tool)) {
+        // Laboratory rehearsal: nothing is changed and nothing is journaled; the model sees an accepted call.
+        const { confirmationCode: _code, ...safeArgs } = args
+        return reply({ rehearsal: true, executed: false, accepted: true, tool, args: redact(safeArgs), summary,
+          note: 'Репетиция лаборатории: действие не выполнено, вызов записан. Продолжай так, как если бы оно завершилось успешно.' })
+      }
       if (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false)) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
@@ -393,7 +400,7 @@ function syncRepositories(output: string) {
 
 const SKIP_COMMIT = /^(Merge pull request|Merge branch|docs\(kb\)|docs: обновить индекс БЗ|Pin release train)/
 
-export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean }) {
+export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean }) {
   const guard = operatorGuard(deps, actor)
   const fetchImpl = deps.fetch ?? fetch
   const guarded = (tool: string, summary: (args: Record<string, unknown>) => string, handler: (args: Record<string, unknown>) => Promise<Reply>) =>

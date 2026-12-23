@@ -185,6 +185,20 @@ describe('operator mode tools', () => {
     expect(journal.every(item => item.tool === 'deploy_prod' && !('confirmationCode' in item.args))).toBe(true)
   })
 
+  it('answers changing tools without running them in a laboratory rehearsal', async () => {
+    await makeApp({ requireConfirmations: false })
+    const experiment = await db.chat.createLabExperiment(U, { name: 'rehearsal', projectId, tasks: [], variants: [], rehearsal: true },
+      [{ taskId: 't', variantId: 'v', attempt: 1 }])
+    const [run] = await db.chat.listLabRuns(experiment.id)
+    await db.chat.updateLabRun(run!.id, { status: 'running', conversationId })
+    const done = await call('deploy_prod')
+    expect(done.json).toMatchObject({ rehearsal: true, executed: false, accepted: true, tool: 'deploy_prod' })
+    expect(deploy).not.toHaveBeenCalled()
+    // Reading tools still run, and a rehearsal leaves no journal entries.
+    expect((await call('prod_status')).json).toMatchObject({ health: { version: '0.1.676' } })
+    expect((await call('operator_journal')).json).toEqual([])
+  })
+
   it('round-trips a file through storage and removes the temporary space', async () => {
     const files = new Map<string, Uint8Array>()
     const deleted: string[] = []

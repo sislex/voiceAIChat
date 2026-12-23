@@ -1169,7 +1169,7 @@ export const CONVERSATION_ASSISTANT_MODES: Array<{ id: ConversationAssistantMode
   { id: 'workspace', label: 'Workspace', description: 'Контекст проекта, БЗ, навыки, машины, MCP и инструменты доступны модели.' },
   { id: 'make', label: 'Make', description: 'Полный Workspace-контекст и специализированные инструкции, проект, превью и MCP-инструменты Make.' },
   { id: 'console', label: 'Console', description: 'Полный Workspace-контекст и специализированные инструкции для работы в видимой консоли через mcp__console__*.' },
-  { id: 'operator', label: 'Оператор', description: 'Полный Workspace-контекст и инструкции оператора: состояние прода, выпуски, карточки и журнал действий. Только для admin.' },
+  { id: 'operator', label: 'Sislexa: оператор', description: 'Полный Workspace-контекст и инструкции оператора: состояние прода, выпуски, карточки и журнал действий. Только для admin.' },
   { id: 'chat', label: 'Chat', description: 'Только история, текущее сообщение и инструкции — без инструментов и дополнительного контекста.' }
 ]
 
