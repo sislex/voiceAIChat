@@ -146,9 +146,13 @@ test('launcher maps a failed job to its journal, serializes launches and hides r
       console.error('dev_moved')
       process.exitCode = 1
     }`)
+  // A finished job whose process id now belongs to another program does not block a launch.
   writeFileSync(join(logs, id + '.pid'), String(process.pid))
+  assert.equal(run('status', id).running, 'false')
+  const other = join(logs, '20261216-191400-1')
+  writeFileSync(other + '.pid', String(process.pid))
   assert.equal(resume().error, 'job_running')
-  rmSync(join(logs, id + '.pid'))
+  rmSync(other + '.pid')
   const job = resume()
   assert.equal(job.kind, 'resume')
   assert.notEqual(job.id, id)
