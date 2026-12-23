@@ -22,7 +22,7 @@ describe('instruction laboratory runner', () => {
         const conversation = (await db.chat.getConversation(req.userId, req.conversationId))!
         const model = conversation.llmModel!
         const prompt = req.segments.map(segment => segment.text).join('\n')
-        await db.chat.addMessage(req.userId, req.conversationId, 'u0', prompt, '00:00')
+        expect(await db.chat.hasMessage(req.userId, req.conversationId, req.messageId!)).toBe(true)
         const answer = reply(model, prompt)
         if (answer.hang) return
         running++

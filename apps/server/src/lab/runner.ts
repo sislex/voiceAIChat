@@ -99,7 +99,11 @@ export function createLab(deps: LabDeps): Lab {
     const disabled = (variant.disabledContext ?? []).filter(isContextToggleable)
     if (disabled.length) await deps.db.chat.replaceConversationDisabledContext(userId, conversation.id, disabled, userId)
     const prompt = variant.extraInstructions ? `${variant.extraInstructions.trim()}\n\n${task.prompt}` : task.prompt
-    await deps.turns.start({ userId, conversationId: conversation.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine })
+    // The turn reads its prompt from the stored message, as with a message typed in the chat.
+    const clock = new Date(startedAt)
+    const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt,
+      `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`, undefined, undefined, machine)
+    await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine })
 
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
     for (;;) {
