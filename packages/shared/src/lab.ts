@@ -55,6 +55,11 @@ export interface LabExperimentSpec {
   keepConversations?: boolean
   /** Runs of local models (machine m5) allowed at once in this experiment; 1 by default. */
   localParallel?: number
+  /**
+   * Rehearsal: operator tools that change something (release, deploy, merge, notes) are not run;
+   * the call is recorded and answered as accepted, so action tasks are compared without side effects.
+   */
+  rehearsal?: boolean
 }
 
 export type LabRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error' | 'cancelled'

@@ -48,6 +48,15 @@ export function operatorToolLevel(name: string): OperatorToolLevel | undefined {
   return Object.hasOwn(OPERATOR_TOOL_POLICY, name) ? OPERATOR_TOOL_POLICY[name as OperatorToolName] : undefined
 }
 
+/** Changing tools a rehearsal still runs: they only choose or inspect a machine. */
+const REHEARSAL_PASSTHROUGH: readonly string[] = ['operator_machine_select', 'operator_machine_exec', 'prod_smoke']
+
+/** Whether a laboratory rehearsal answers the tool instead of running it. */
+export function operatorToolRehearsed(name: string): boolean {
+  const level = operatorToolLevel(name)
+  return (level === 'act' || level === 'confirm') && !REHEARSAL_PASSTHROUGH.includes(name)
+}
+
 export interface OperatorJournalEntry {
   id: string
   userId: string

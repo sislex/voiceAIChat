@@ -1205,6 +1205,13 @@ export class ChatRepo extends BaseRepo {
       [patch.status, patch.conversationId ?? null, patch.startedAt ?? null, patch.finishedAt ?? null, patch.result ? JSON.stringify(patch.result) : null, id])
   }
 
+  /** Whether the conversation is a run of a laboratory experiment started as a rehearsal. */
+  async labRehearsalConversation(conversationId: string): Promise<boolean> {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT e.spec_json FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+      WHERE r.conversation_id = ? LIMIT 1`, [conversationId])
+    return !!row && parseJsonValue<{ rehearsal?: boolean }>(String(row.spec_json), {}).rehearsal === true
+  }
+
   /** A finished run conversation moves to the archive so experiments do not flood the chat list. */
   async archiveLabConversation(userId: string, conversationId: string): Promise<void> {
     await this.sql.run(`UPDATE conversations SET archived_at = ? WHERE id = ? AND user_id = ? AND archived_at IS NULL`, [this.now(), conversationId, userId])
