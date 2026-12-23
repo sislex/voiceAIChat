@@ -86,11 +86,14 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
     const messages = run.conversationId ? await db.chat.listMessages(userId, run.conversationId) : []
     return {
       run,
-      messages: messages.map(message => ({
-        id: message.id, role: message.role, text: message.text, createdAt: message.createdAt,
-        activity: (message.meta?.activity ?? []).map(entry => ({
-          kind: entry.kind, tool: entry.tool ?? null, summary: entry.summary, detail: entry.detail ? entry.detail.slice(0, 4000) : undefined
-        }))
+      messages: await Promise.all(messages.map(async message => {
+        const service = message.role === 'ai' && run.conversationId ? await db.chat.messageServiceData(userId, run.conversationId, message.id) : null
+        return {
+          id: message.id, role: message.role, text: message.text, createdAt: message.createdAt,
+          activity: (service?.activity ?? []).map(entry => ({
+            kind: entry.kind, tool: entry.tool ?? null, summary: entry.summary, detail: entry.detail ? entry.detail.slice(0, 4000) : undefined
+          }))
+        }
       }))
     }
   })

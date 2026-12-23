@@ -112,7 +112,9 @@ export function createLab(deps: LabDeps): Lab {
       const reply = messages.at(-1)
       // The turn saves the reply with its duration once it has ended, however it ended.
       if (reply && reply.role === 'ai' && (reply.meta?.durationMs != null || reply.meta?.interrupted || reply.meta?.stopped)) {
-        const toolCalls: LabToolCall[] = (reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
+        // Tool activity is stored beside the message, not in its history row.
+        const service = await deps.db.chat.messageServiceData(userId, conversation.id, reply.id)
+        const toolCalls: LabToolCall[] = (service?.activity ?? reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
           .map(entry => ({ tool: entry.tool || entry.summary.slice(0, 80), summary: entry.summary.slice(0, 300) }))
         const checks = runLabChecks(task.checks, reply.text, toolCalls)
         const result: LabRunResult = {
