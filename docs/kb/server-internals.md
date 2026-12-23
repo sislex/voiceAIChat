@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-23
-checked: b7a6e8586
+checked: dce94b251
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2736,3 +2736,9 @@ the project path. `operator_machine_select` sets the conversation machine; the r
 change applies from the next turn. `operator_machine_exec` runs a shell command on a named machine, on the
 conversation machine, or on the production machine when the conversation has none; it needs write access to the
 machine, returns the last 20000 characters of output and hides values that look like credentials.
+
+`prod_db_select` runs one arbitrary `SELECT` (or `WITH … SELECT`) on the production database: Core rejects anything
+else and a statement with `;` or `\`, sends the text base64-encoded to `prod-ops.sh select`, and the script wraps it in
+`select * from (…) limit 200` inside a session with `default_transaction_read_only=on` and a 15 s statement timeout;
+the output is redacted like the logs. The script on the production host is installed by hand
+(`/usr/local/lib/voicechat/prod-ops.sh`), so a new subcommand needs that file updated there.

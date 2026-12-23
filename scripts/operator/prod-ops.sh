@@ -7,6 +7,7 @@
 #   prod-ops.sh containers                 # name, image, status of the compose project
 #   prod-ops.sh logs <service> <lines>     # last lines (≤ 300) of one service, without secrets
 #   prod-ops.sh query <name>               # one of the fixed read-only queries below
+#   prod-ops.sh select <base64 sql>        # one read-only SELECT or WITH statement, 200 rows at most
 #   prod-ops.sh switch <service> <image>   # pin a service image in the running Compose chain and recreate it
 #   prod-ops.sh tokens <days>              # component tokens expiring within <days> (dry run) and the last nightly renewal
 set -u
@@ -58,6 +59,18 @@ print(json.dumps({"freeBytes": usage.free, "usedBytes": usage.used, "dockerImage
     out=$(docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' "$(container postgres)" \
       sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -F " | " -P footer=off' <<<"$sql" 2>&1 | redact | head -60)
     json query "$2" result "$out" ;;
+  select)
+    # The statement arrives base64-encoded so that no shell quoting is involved. The transaction is
+    # read-only on the server side; the checks below only reject what is obviously not a single query.
+    sql=$(printf '%s' "${2:-}" | base64 -d 2>/dev/null | tr '\n' ' ') || sql=''
+    sql=${sql%"${sql##*[![:space:];]}"}
+    shopt -s nocasematch
+    [[ -n $sql && ${#sql} -le 4000 && $sql =~ ^[[:space:]]*(select|with)[[:space:]] && $sql != *';'* && $sql != *'\'* ]] \
+      || { json error invalid_select hint "one SELECT or WITH statement, no semicolons, 4000 characters at most"; exit 2; }
+    shopt -u nocasematch
+    out=$(docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' "$(container postgres)" \
+      sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -F " | " -P footer=off -v ON_ERROR_STOP=1' <<<"select * from ($sql) as operator_select limit 200" 2>&1 | redact | cut -c1-2000 | head -201)
+    json rows "$out" ;;
   switch)
     service=${2:-}; image=${3:-}
     [[ $service =~ $SERVICE && $image =~ $IMAGE ]] || { json error invalid_arguments; exit 2; }

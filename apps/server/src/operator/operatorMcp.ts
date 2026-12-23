@@ -816,6 +816,15 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     inputSchema: { query: z.enum(PROD_QUERIES) }
   }, guarded('prod_db_query', () => 'db query', async (args) => prodOps(['query', String(args.query)])))
 
+  server.registerTool('prod_db_select', {
+    description: 'Оператор: произвольный запрос SELECT (или WITH … SELECT) к базе прода только на чтение — одна команда без точки с запятой, до 4000 знаков; не больше 200 строк, тайм-аут 15 с, секреты вырезаны. Сначала узнай схему: select column_name, data_type from information_schema.columns where table_name = \'…\'.',
+    inputSchema: { sql: z.string().trim().min(8).max(4000) }
+  }, guarded('prod_db_select', () => 'db select', async (args) => {
+    const sql = String(args.sql).replace(/;\s*$/, '')
+    if (!/^\s*(select|with)\s/i.test(sql) || /[;\\]/.test(sql)) return reply({ error: 'invalid_select', hint: 'Одна команда SELECT или WITH без точки с запятой.' }, true)
+    return prodOps(['select', Buffer.from(sql, 'utf8').toString('base64')])
+  }))
+
   server.registerTool('prod_service_switch', {
     description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
     inputSchema: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() }
