@@ -43,29 +43,40 @@ export const labSpecSchema = z.object({
  * Instruction laboratory API: start an experiment, watch its runs, read a run log, compare
  * variants. An experiment belongs to the user who started it and spends that user's model budget.
  */
+/** An experiment with its runs, ranking and analysis; null when it is not the user's. */
+export async function labExperimentView(db: VoiceChatDb, userId: string, experimentId: string) {
+  const experiment = await db.chat.getLabExperiment(userId, experimentId)
+  if (!experiment) return null
+  const runs = await db.chat.listLabRuns(experimentId)
+  return { experiment, runs, summary: summarizeLabRuns(experiment.spec.variants, runs), analysis: analyzeLabRuns(experiment.spec, runs) }
+}
+
+/** Checks a spec the way the REST route does; the operator tool starts experiments through the same rules. */
+export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknown):
+  Promise<{ spec: LabExperimentSpec } | { status: number; error: Record<string, unknown> }> {
+  const parsed = labSpecSchema.safeParse(body)
+  if (!parsed.success) return { status: 400, error: { error: 'invalid_experiment', detail: parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join('.')}: ${issue.message}`) } }
+  const spec = parsed.data as LabExperimentSpec
+  const unique = (items: Array<{ id: string }>) => new Set(items.map(item => item.id)).size === items.length
+  if (!unique(spec.tasks) || !unique(spec.variants)) return { status: 400, error: { error: 'duplicate_id' } }
+  if (spec.tasks.length * spec.variants.length * (spec.repeats ?? 1) > LAB_LIMITS.runs) return { status: 400, error: { error: 'too_many_runs', limit: LAB_LIMITS.runs } }
+  if (spec.projectId && !await db.projects.isProjectMember(userId, spec.projectId)) return { status: 403, error: { error: 'project_not_available' } }
+  if (spec.variants.some(variant => variant.assistantMode === 'operator')) {
+    if ((await db.identity.getUser(userId))?.role !== 'admin') return { status: 403, error: { error: 'operator_mode_admin_only' } }
+    if (!spec.projectId) return { status: 400, error: { error: 'operator_mode_needs_project' } }
+  }
+  return { spec }
+}
+
 export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
   billingSession?: (req: FastifyRequest) => LlmBillingSession | undefined): void {
-  const view = async (userId: string, experimentId: string) => {
-    const experiment = await db.chat.getLabExperiment(userId, experimentId)
-    if (!experiment) return null
-    const runs = await db.chat.listLabRuns(experimentId)
-    return { experiment, runs, summary: summarizeLabRuns(experiment.spec.variants, runs), analysis: analyzeLabRuns(experiment.spec, runs) }
-  }
+  const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   app.post<{ Body: unknown }>('/api/lab/experiments', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
-    const parsed = labSpecSchema.safeParse(req.body)
-    if (!parsed.success) return reply.code(400).send({ error: 'invalid_experiment', detail: parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join('.')}: ${issue.message}`) })
-    const spec = parsed.data as LabExperimentSpec
-    const unique = (items: Array<{ id: string }>) => new Set(items.map(item => item.id)).size === items.length
-    if (!unique(spec.tasks) || !unique(spec.variants)) return reply.code(400).send({ error: 'duplicate_id' })
-    if (spec.tasks.length * spec.variants.length * (spec.repeats ?? 1) > LAB_LIMITS.runs) return reply.code(400).send({ error: 'too_many_runs', limit: LAB_LIMITS.runs })
     const userId = uid(req)
-    if (spec.projectId && !await db.projects.isProjectMember(userId, spec.projectId)) return reply.code(403).send({ error: 'project_not_available' })
-    if (spec.variants.some(variant => variant.assistantMode === 'operator')) {
-      if ((await db.identity.getUser(userId))?.role !== 'admin') return reply.code(403).send({ error: 'operator_mode_admin_only' })
-      if (!spec.projectId) return reply.code(400).send({ error: 'operator_mode_needs_project' })
-    }
-    const experiment = await lab.start(userId, spec, billingSession?.(req))
+    const checked = await checkLabSpec(db, userId, req.body)
+    if ('error' in checked) return reply.code(checked.status).send(checked.error)
+    const experiment = await lab.start(userId, checked.spec, billingSession?.(req))
     return reply.code(201).send(await view(userId, experiment.id))
   })
 

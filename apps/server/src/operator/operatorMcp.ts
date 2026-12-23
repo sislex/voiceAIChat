@@ -126,6 +126,12 @@ export interface OperatorDeps {
     readFile(userId: string, spaceId: string, path: string): Promise<{ bytes: Uint8Array }>
     deleteSpace(userId: string, spaceId: string): Promise<unknown>
   }
+  /** Instruction laboratory: the operator starts experiments and reads their results as the user. */
+  lab?: {
+    start(userId: string, spec: unknown): Promise<{ id: string } | { error: Record<string, unknown> }>
+    view(userId: string, experimentId: string): Promise<{ experiment: { id: string; status: string; spec: { name: string } }; runs: Array<{ taskId: string; variantId: string; status: string; result?: { answer?: string; error?: string; checks?: Array<{ kind: string; passed: boolean; detail: string }> } | null }>; summary: unknown; analysis: unknown } | null>
+    latest(userId: string): Promise<string | null>
+  }
   /** Build machines: the release train runs there through the installed launcher. */
   machines?: {
     exec(agentId: string, command: string, timeoutMs: number, meta: { source: 'system'; userId: string; conversationId: string | null }): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>
@@ -948,6 +954,37 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ agentId, exitCode: result.exitCode, timedOut: result.timedOut, output }, result.exitCode !== 0)
   }))
 
+  // Instruction laboratory: compare models and instructions on the same tasks.
+  if (deps.lab) {
+    const lab = deps.lab
+    server.registerTool('lab_experiment_start', {
+      description: 'Оператор: запустить эксперимент лаборатории инструкций — одни и те же задачи на разных моделях или вариантах инструкций. spec: { name, projectId, tasks: [{ id, title, prompt, checks: [{ kind: "contains"|"not_contains", values: [...] } | { kind: "regex", pattern } | { kind: "tools_called"|"tools_ordered"|"tools_forbidden", values: [...] } | { kind: "max_tool_calls", value }] }], variants: [{ id, provider: "claude"|"codex", model, assistantMode: "chat"|"workspace"|"operator", extraInstructions?, disabledContext? }], repeats?, rehearsal? }. Локальные модели m5 (*-direct) идут через provider "claude". Задачи с действиями запускай с rehearsal: true — изменяющие инструменты тогда не выполняются. Расход списывается с пользователя. Вернёт experimentId для lab_experiment_status.',
+      inputSchema: { spec: z.record(z.string(), z.unknown()) }
+    }, guarded('lab_experiment_start', args => `Запустить эксперимент лаборатории «${String((args.spec as { name?: unknown } | undefined)?.name ?? '').slice(0, 80)}»`, async (args) => {
+      const started = await lab.start(actor.userId, args.spec)
+      return 'error' in started ? reply(started.error, true) : reply({ experimentId: started.id, status: 'running' })
+    }))
+    server.registerTool('lab_experiment_status', {
+      description: 'Оператор: состояние и итоги эксперимента лаборатории по experimentId (без него — последний эксперимент пользователя): статус, рейтинг вариантов (пройдено, время, цена), анализ и непройденные прогоны с причиной.',
+      inputSchema: { experimentId: z.string().max(64).optional() }
+    }, guarded('lab_experiment_status', () => 'lab status', async (args) => {
+      const id = typeof args.experimentId === 'string' && args.experimentId ? args.experimentId : await lab.latest(actor.userId)
+      const found = id ? await lab.view(actor.userId, id) : null
+      if (!found) return reply({ error: 'experiment_not_found' }, true)
+      const count = (status: string) => found.runs.filter(run => run.status === status).length
+      return reply({
+        experimentId: found.experiment.id, name: found.experiment.spec.name, status: found.experiment.status,
+        runs: { total: found.runs.length, passed: count('passed'), failed: count('failed'), error: count('error'), running: count('running'), queued: count('queued') },
+        summary: found.summary, analysis: found.analysis,
+        notPassed: found.runs.filter(run => run.status === 'failed' || run.status === 'error').slice(0, 40).map(run => ({
+          task: run.taskId, variant: run.variantId, status: run.status,
+          missed: (run.result?.checks ?? []).filter(check => !check.passed).map(check => `${check.kind}: ${check.detail}`.slice(0, 160)),
+          answer: redact(String(run.result?.error ?? run.result?.answer ?? '')).slice(0, 300)
+        }))
+      })
+    }))
+  }
+
   server.registerTool('operator_journal', {
     description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
@@ -976,6 +1013,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'operator_notes — решения и постоянные разрешения владельца, машины и папки рабочих копий. Читай их перед действием, которое что-то меняет (выпуск, выкладка, слияние, перезапуск, карточка), и когда нужен путь или договорённость. В заметках вида fact лежит справочник: машины и их роли, стенды и команды их обновления, раннер моделей, локальные модели, запасной путь выпуска. Если не знаешь, где что лежит или какой командой это проверить, сначала прочитай operator_notes, а не перебирай команды; для простого вопроса на чтение с готовым инструментом они не нужны. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
+  'Лаборатория инструкций: чтобы сравнить модели или варианты инструкции на одних задачах, запусти lab_experiment_start и читай итог lab_experiment_status (кто прошёл, время, цена, чего не хватило). Задачи с действиями — только с rehearsal: true.',
   'Машины: operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры проекта. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу (последние 60 строк), kanban_run_log — журнал целиком или поиск строки в нём, если хвоста мало; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
   'Если после ответа владельца код package_release, image_build_push, release_train_start, release_deploy или prod_service_switch недоступен, повтори запрос без кода с теми же аргументами. Используй восстановленный код только при явном согласии именно на этот выпуск. Не показывай и не записывай коды подтверждения.',
