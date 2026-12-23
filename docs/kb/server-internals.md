@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-23
-checked: a04721bcb
+updated: 2026-12-24
+checked: 14e1b820a
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2717,6 +2717,19 @@ caller's experiments, `GET /api/lab/experiments/:id` returns runs and the rankin
 user who started it and spends that user's model budget. Operator variants need an administrator and a project and
 default to the production machine (`VC_OPERATOR_PROD_AGENT_ID`); other variants default to no machine. Tables
 `lab_experiments` and `lab_runs` belong to the chat domain.
+
+#### Laboratory rehearsal (репетиция, `rehearsal: true`)
+
+A spec with `rehearsal: true` runs action tasks without side effects (режим репетиции: изменяющие
+действия не выполняются). In its run conversations the operator guard answers every `act` and
+`confirm` tool (`operatorToolRehearsed` in Shared) with
+`{ rehearsal: true, executed: false, accepted: true }` and writes no journal entry. Core also adds
+`rehearsal=1` to the Kanban MCP address, and Kanban answers every changing tool (cards, comments,
+runs, release, orchestration) the same way without changing the board. Reading tools and the tools
+that only choose or inspect a machine (`operator_machine_select`, `operator_machine_exec`,
+`prod_smoke`) still run. Tool checks of the task see the rehearsed calls as usual. A `regex` check is a
+JavaScript pattern matched case-insensitively; a pattern that does not compile (for example with the
+inline flag `(?i)`) is rejected when the experiment is created.
 
 ## Operator tools over REST and machine tools (2026-12-23)
 

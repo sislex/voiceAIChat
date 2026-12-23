@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-23
-checked: 78c56cc51
+updated: 2026-12-24
+checked: 14e1b820a
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -644,12 +644,6 @@ The pure `chatModelMenu` projection treats a chat as new only when
 `VC_M5_DIRECT_MODELS` and its id in production `VC_CHAT_MODELS`; without them Core answers with another
 model. The laboratory puts every `*-direct` and Gemma model into the local lane (one run at a time) and an
 experiment may raise it with `localParallel` (1–16) to measure parallel load on m5.
-
-A spec with `rehearsal: true` runs action tasks without side effects: in its run conversations the
-operator guard answers every `act` and `confirm` tool (`operatorToolRehearsed` in Shared) with
-`{ rehearsal: true, executed: false, accepted: true }` and writes no journal entry. Reading tools and
-the tools that only choose or inspect a machine (`operator_machine_select`, `operator_machine_exec`,
-`prod_smoke`) still run. Tool checks of the task see the rehearsed calls as usual.
 
 «Скорость работы» раскрывает список непосредственно под своей строкой меню;
 «Все модели» следует за раскрытым списком. Скорость — одиночный выбор
