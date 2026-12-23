@@ -31,7 +31,8 @@ const specSchema = z.object({
     extraInstructions: z.string().max(20_000).optional()
   }).strict()).min(1).max(LAB_LIMITS.variants),
   repeats: z.number().int().min(1).max(LAB_LIMITS.repeats).optional(),
-  keepConversations: z.boolean().optional()
+  keepConversations: z.boolean().optional(),
+  localParallel: z.number().int().min(1).max(16).optional()
 }).strict()
 
 /**

@@ -53,6 +53,8 @@ export interface LabExperimentSpec {
   repeats?: number
   /** Keep run conversations after the experiment; they hold the full log. Default true. */
   keepConversations?: boolean
+  /** Runs of local models (machine m5) allowed at once in this experiment; 1 by default. */
+  localParallel?: number
 }
 
 export type LabRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error' | 'cancelled'
@@ -124,7 +126,8 @@ export type LabLane = keyof typeof LAB_PARALLEL
 
 /** Gemma is served through the Codex provider but has one slot of its own. */
 export function labLane(variant: Pick<LabVariant, 'provider' | 'model'>): LabLane {
-  return /gemma/i.test(variant.model) ? 'gemma' : variant.provider
+  // Every local model shares machine m5, whatever provider its entry is listed under.
+  return /gemma|-direct$/i.test(variant.model) ? 'gemma' : variant.provider
 }
 
 export const LAB_LIMITS = { tasks: 60, variants: 12, repeats: 5, runs: 600, promptChars: 20_000 } as const
