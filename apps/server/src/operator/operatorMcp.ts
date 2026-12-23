@@ -144,6 +144,9 @@ export interface OperatorDeps {
     Promise<{ restarted: boolean; status: unknown; url?: string; error?: string }>
   /** Machine agent on the production host (`VC_OPERATOR_PROD_AGENT_ID`); runs `scripts/operator/prod-ops.sh`. */
   prodAgentId?: string
+  /** Machine of the model runner and machine of the local models; found by name when not set. */
+  runnerAgentId?: string
+  modelsAgentId?: string
   fetch?: typeof fetch
   now?: () => number
 }
@@ -954,6 +957,54 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ agentId, exitCode: result.exitCode, timedOut: result.timedOut, output }, result.exitCode !== 0)
   }))
 
+  // Model runner and local models: fixed read-only probes, so the answer does not depend on knowing the hosts.
+  const probe = async (configured: string | undefined, name: RegExp, command: string): Promise<{ agentId: string; output: string } | { error: string; agentId?: string }> => {
+    if (!deps.machines) return { error: 'machines_unavailable' }
+    const agentId = configured ?? (await deps.db.machines.listUsableAgents(actor.userId, actor.projectId)).find(agent => name.test(agent.name))?.id
+    if (!agentId) return { error: 'machine_not_found' }
+    if (!await usableMachine(agentId)) return { error: 'machine_not_available', agentId }
+    if (deps.machines.isOnline && !deps.machines.isOnline(agentId)) return { error: 'machine_offline', agentId }
+    const result = await deps.machines.exec(agentId, command, 60_000, { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
+    if (!result || result.timedOut || result.exitCode !== 0) return { error: result?.timedOut ? 'timeout' : 'probe_failed', agentId }
+    return { agentId, output: result.output }
+  }
+  const RUNNER_PROBE = `for c in $(docker ps --format '{{.Names}}' | grep '^llm-runner-'); do printf 'C\\t%s\\t%s\\t%s\\n' "$c" "$(docker inspect "$c" --format '{{index .Config.Labels "org.opencontainers.image.version"}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}')" "$(docker exec "$c" node /app/scripts/control.mjs health 2>/dev/null | head -c 6000)"; done`
+  server.registerTool('runner_status', {
+    description: 'Оператор: состояние раннера моделей (сервис, который запускает Claude и Codex для прода) — версия каждого контейнера, здоровье, выполнен ли вход Claude и Codex, сколько ходов идёт. Один вызов вместо команд на машине раннера. Вход на раннере выполняет только владелец.',
+    inputSchema: {}
+  }, guarded('runner_status', () => 'runner status', async () => {
+    const found = await probe(deps.runnerAgentId, /llm-runner/i, RUNNER_PROBE)
+    if (!('output' in found)) return reply(found, true)
+    const services = found.output.split('\n').filter(line => line.startsWith('C\t')).map(line => {
+      const [, container = '', state = '', health = ''] = line.split('\t')
+      const [version = '', status = '', healthy = ''] = state.split('|')
+      let detail: Record<string, any> = {}
+      try { detail = JSON.parse(health) } catch { /* A container without the control script reports only its image. */ }
+      const login = (provider: string) => detail.login?.[provider] ? { loggedIn: detail.login[provider].loggedIn === true, detail: String(detail.login[provider].detail ?? '').slice(0, 200) } : null
+      return { container, version: detail.application?.version ?? (version || null), commit: detail.application?.commit ?? null, status, health: healthy || null,
+        activeRuns: typeof detail.activeRuns === 'number' ? detail.activeRuns : null, draining: detail.draining ?? null, claude: login('claude'), codex: login('codex') }
+    })
+    return reply({ agentId: found.agentId, services })
+  }))
+  const MODELS_PROBE = `curl -s -m 10 http://127.0.0.1:11434/api/tags; printf '\\n'; curl -s -m 10 http://127.0.0.1:11434/api/ps`
+  server.registerTool('local_models', {
+    description: 'Оператор: локальные модели на машине моделей (Ollama на m5) — какие установлены, их размер и какая сейчас загружена в память. Команды ollama на машине нет, используй этот инструмент.',
+    inputSchema: {}
+  }, guarded('local_models', () => 'local models', async () => {
+    const found = await probe(deps.modelsAgentId, /^m5$/i, MODELS_PROBE)
+    if (!('output' in found)) return reply(found, true)
+    const [tags = '', loaded = ''] = found.output.split('\n')
+    const names = (text: string) => {
+      try {
+        return ((JSON.parse(text) as { models?: Array<{ name?: unknown; size?: unknown }> }).models ?? []).map(model =>
+          ({ name: String(model.name), sizeGb: typeof model.size === 'number' ? Math.round(model.size / 1e8) / 10 : null }))
+      } catch { return null }
+    }
+    const installed = names(tags)
+    if (!installed) return reply({ agentId: found.agentId, error: 'ollama_unavailable' }, true)
+    return reply({ agentId: found.agentId, installed, loaded: names(loaded) ?? [] })
+  }))
+
   // Instruction laboratory: compare models and instructions on the same tasks.
   if (deps.lab) {
     const lab = deps.lab
@@ -1013,6 +1064,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
   'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
   'operator_notes — решения и постоянные разрешения владельца, машины и папки рабочих копий. Читай их перед действием, которое что-то меняет (выпуск, выкладка, слияние, перезапуск, карточка), и когда нужен путь или договорённость. В заметках вида fact лежит справочник: машины и их роли, стенды и команды их обновления, раннер моделей, локальные модели, запасной путь выпуска. Если не знаешь, где что лежит или какой командой это проверить, сначала прочитай operator_notes, а не перебирай команды; для простого вопроса на чтение с готовым инструментом они не нужны. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
+  'Раннер моделей (версия, вход Claude и Codex, идущие ходы) — runner_status; локальные модели на m5 — local_models; версия Core на стенде машины — machine_stands (coreVersion). Не подбирай команды на этих машинах, пока инструмент отвечает.',
   'Лаборатория инструкций: чтобы сравнить модели или варианты инструкции на одних задачах, запусти lab_experiment_start и читай итог lab_experiment_status (кто прошёл, время, цена, чего не хватило). Задачи с действиями — только с rehearsal: true.',
   'Машины: operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры проекта. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.',
   'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу (последние 60 строк), kanban_run_log — журнал целиком или поиск строки в нём, если хвоста мало; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',

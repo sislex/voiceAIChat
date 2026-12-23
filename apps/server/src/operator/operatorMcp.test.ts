@@ -199,6 +199,23 @@ describe('operator mode tools', () => {
     expect((await call('operator_journal')).json).toEqual([])
   })
 
+  it('reports the model runner and the local models through fixed probes', async () => {
+    const runner = await db.machines.createAgent(U, 'llm-runner 10.0.0.1')
+    const models = await db.machines.createAgent(U, 'm5')
+    const health = JSON.stringify({ application: { version: '0.3.23', commit: 'abc' }, activeRuns: 2, draining: false,
+      login: { claude: { loggedIn: false, detail: 'OAuth session expired' }, codex: { loggedIn: true, detail: 'вход через ChatGPT' } } })
+    const exec = vi.fn(async (agentId: string) => ({ exitCode: 0, timedOut: false, output: agentId === runner.id
+      ? `C\tllm-runner-production-work-1\t0.3.23|running|healthy\t${health}\nC\tllm-runner-production-callbacks-1\t0.3.15|running|healthy\t\n`
+      : `${JSON.stringify({ models: [{ name: 'qwen3.6:35b-a3b', size: 23_900_000_000 }] })}\n${JSON.stringify({ models: [] })}` }))
+    await makeApp({ machines: { exec, canUse: async () => true, isOnline: () => true } })
+    expect((await call('runner_status')).json).toMatchObject({ agentId: runner.id, services: [
+      { container: 'llm-runner-production-work-1', version: '0.3.23', commit: 'abc', health: 'healthy', activeRuns: 2,
+        claude: { loggedIn: false, detail: 'OAuth session expired' }, codex: { loggedIn: true } },
+      { container: 'llm-runner-production-callbacks-1', version: '0.3.15', claude: null }
+    ] })
+    expect((await call('local_models')).json).toEqual({ agentId: models.id, installed: [{ name: 'qwen3.6:35b-a3b', sizeGb: 23.9 }], loaded: [] })
+  })
+
   it('starts a laboratory experiment and reports its result', async () => {
     const start = vi.fn(async (_userId: string, spec: unknown) => (spec as { name?: string }).name === 'bad'
       ? { error: { error: 'invalid_experiment' } } : { id: 'e1' })

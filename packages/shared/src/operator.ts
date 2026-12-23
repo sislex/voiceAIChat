@@ -39,6 +39,8 @@ export const OPERATOR_TOOL_POLICY = {
   prod_smoke: 'act',
   lab_experiment_start: 'act',
   lab_experiment_status: 'read',
+  runner_status: 'read',
+  local_models: 'read',
   release_create: 'confirm',
   release_deploy: 'confirm',
   deploy_prod: 'confirm',
