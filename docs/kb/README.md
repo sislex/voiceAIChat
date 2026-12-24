@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 21 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: dfa8d30ff Pin release train ae6127d4-afa2-4a8a-909a-88f2a0429729 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 86ba19941 chore(ui): pin Core UI 1.5.147 |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: e6400265c fix(prod): the watchdog must not recreate services on a one-off container … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 20 коммит(ов) в areas после проверенного SHA: dfa8d30ff Pin release train ae6127d4-afa2-4a8a-909a-88f2a0429729 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
