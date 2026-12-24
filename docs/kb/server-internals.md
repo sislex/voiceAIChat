@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: e8f64007e
+checked: 446c069b0
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -232,6 +232,13 @@ verify rejected requests never reach the runner and consumer errors leave
 permitted operations usable.
 
 ## Model API registration
+
+The Model API uses the normalized Claude model for Web grants. Unknown
+IDs fall back to `default`, which enables native search. Only `gemma-*`
+grants expose a separate `web_search` through Haiku. The billing test in
+`routes/modelRunner.test.ts` temporarily registers `gemma-4-31b-direct`
+in `CLAUDE_MODELS` and removes it during cleanup. Its zero rate remains in
+`packages/shared/src/pricing.ts` even though the shipped catalog omits it.
 
 `buildServer` installs `modelTokenAuthority` before `registerAuthGuard` and
 passes its verified token metadata to `registerModelRunner` after accounting

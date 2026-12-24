@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: 446c069b0
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -35,12 +35,31 @@ areas:
 An admin can save `{ "assistantMode": "operator" }` with
 `PATCH /api/conversations/:id`. Reloading `GET /api/conversations` returns the
 stored mode. To apply a mode and its disabled items together, use
-`POST /api/conversations/:id/context-configuration`. Both writes check the
+`POST /api/conversations/:id/context-configuration`. Without a shared mode, both writes check the
 current Identity role for `operator` and return HTTP 403 after demotion, even
 with a previously issued admin token. The regression in
 `routes/rest.conversationSettings.test.ts` checks both denials and reads back
 the unchanged mode. This setting is independent of the project's
 `operatorAssistant` policy.
+
+`GET /api/shared-modes` lists modes available to the caller. POST creates a
+mode and PUT on `/api/shared-modes/:id` checks its version. To apply one,
+send `sharedModeId` and `sharedModeVersion` to context-configuration without
+a preset or Required mode. An unavailable mode returns 404 and a stale version
+returns 409. An active non-admin can use an available operator mode if it is
+built in or its author is still an unblocked administrator. PATCH preserves
+the shared mode when resending the same assistant mode.
+
+`PUT /api/settings` applies supplied fields to the locked current record.
+Omitting personalization or generated file retention preserves concurrent edits.
+
+## Laboratory experiments
+
+POST to `/api/lab/experiments` validates project access and shared modes,
+then starts a run under the caller's billing session and returns 201.
+GET lists the caller's experiments. Under `/api/lab/experiments/:id`, GET
+returns details, POST to `cancel` cancels the experiment and GET on
+`runs/:runId/log` returns the run log.
 
 `GET /api/conversations/:id/context-snapshot` accepts a preview mode without
 saving it. In Make, the `make-ui-test` marker in `disabledContext` includes
@@ -213,6 +232,10 @@ WebSocket frames. Model health advertises only healthy, tariff-allowed kinds in
 `capabilities.speechProxy`. Models/full Bearer authority, service-token
 replacement, limits and failure codes are described in
 [speech API](stt-tts.md#speech-api-proxy). Runner wire schemas remain Voice-owned.
+
+Origins listed only in `VC_SPEECH_CORS_ORIGINS` have CORS access to
+`/api/speech-runner/v1/` without credentials. Browser STT clients can send
+`sislexa-stt` and `sislexa-bearer.<token>` as WebSocket subprotocols.
 
 The speech proxy permits only HTTP GET health/model/voice lists, TTS run
 creation, status, audio and cancellation, and WebSocket STT transcription.
@@ -1652,7 +1675,7 @@ REST: `REST.makeState/makeFile/makeRename/makeSnapshots/makeRestore/makeReset/ma
 
 Make 1.3.1 enforces 256 MiB per project (`MAKE_LIMITS.maxProjectBytes`) and 2 GiB per user across all owned Make projects (`MAKE_LIMITS.maxUserBytes`). The project total includes files, `.snapshots`, and `.shots`; a single file is limited to 2 MiB, with at most 400 files, 50 retained snapshots, and eight directory levels. These values are defined in the Make owner repository and must be checked against the running Make version before answering a production quota question. Historical plans and logs describe earlier 64 MiB and 512 MiB limits; they are not current configuration. A chat message cannot change either server-enforced limit. `GET /api/make/:id/usage` reports the current project usage and limit to an authorized caller; the Make assistant's file tools do not expose the running build version or this endpoint directly. Exceeding a quota returns `MakeError('quota')` as HTTP 413; `POST /api/make/:id/cleanup` can remove selected snapshots, story PNGs, and unused assets while preserving a snapshot pinned by a publication. User usage sums `usage.totalBytes` across the owner's Make projects. `AdminMakeStats.userLimitBytes` exposes the user limit for the admin warning at 80%.
 
-**Комментарии к элементам превью (п.32).** `GET/POST /api/make/:id/comments`, `PATCH/DELETE /api/make/:id/comments/:commentId` → `{ comments: MakeComment[] }` (`id, selector, elementLabel, text, author = uid, createdAt, resolved`); хранятся в `.comments.json` проекта (переживает `reset`, как `.publish.json`), лимит 500. Любая мутация комментариев рассылает `make.changed` с `paths: ['.comments.json']` (`MAKE_COMMENTS_SYNC_PATH`) и текущим `rev` — панель в других вкладках перечитывает список, не перезагружая превью (roadmap-2 п.7). Мосты `make:comments` / `make:commentAdd` / `make:commentUpdate` / `make:commentRemove`. **Presence вкладок (roadmap-2 п.14).** `POST /api/make/:id/presence { clientId, path, editing, leave? }` — heartbeat вкладки (панель шлёт раз в 15 с и при смене файла/грязности, `leave: true` при размонтировании); `MakeHub.heartbeat` держит живые вкладки в памяти (TTL 45 с) и рассылает всем сокетам владельца WS-кадр `make.presence { conversationId, clients: MakePresenceClient[] }` (`clientId, user, path, editing, at`). Мост `make:presence`, событие — `window.make.onPresence` (необязательное у старых хостов). Инспектор превью понимает два новых сообщения родителя: `vc-make.pins { items: [{ selector, n, text, resolved }] }` — рисует нумерованные метки поверх элементов (fixed-слой, пересчёт на scroll/resize) и `vc-make.highlight { selector }` — прокрутка к элементу и красная обводка на 1,6 с.
+**Комментарии к элементам превью (п.32).** `GET/POST /api/make/:id/comments`, `PATCH/DELETE /api/make/:id/comments/:commentId` → `{ comments: MakeComment[] }` (`id, selector, elementLabel, text, author = uid, createdAt, resolved`); хранятся в `.comments.json` проекта (переживает `reset`, как `.publish.json`), лимит 500. Любая мутация комментариев рассылает `make.changed` с `paths: ['.comments.json']` (`MAKE_COMMENTS_SYNC_PATH`) и текущим `rev` — панель в других вкладках перечитывает список, не перезагружая превью (roadmap-2 п.7). Мосты `make:comments` / `make:commentUpdate` / `make:commentRemove`. **Presence вкладок (roadmap-2 п.14).** `POST /api/make/:id/presence { clientId, path, editing, leave? }` — heartbeat вкладки (панель шлёт раз в 15 с и при смене файла/грязности, `leave: true` при размонтировании); `MakeHub.heartbeat` держит живые вкладки в памяти (TTL 45 с) и рассылает всем сокетам владельца WS-кадр `make.presence { conversationId, clients: MakePresenceClient[] }` (`clientId, user, path, editing, at`). Мост `make:presence`, событие — `window.make.onPresence` (необязательное у старых хостов). Инспектор превью понимает два новых сообщения родителя: `vc-make.pins { items: [{ selector, n, text, resolved }] }` — рисует нумерованные метки поверх элементов (fixed-слой, пересчёт на scroll/resize) и `vc-make.highlight { selector }` — прокрутка к элементу и красная обводка на 1,6 с.
 
 **Rate-limit импорта (п.39).** `POST /api/make/:id/import` и `/import-url` ограничены на пользователя скользящим окном (`apps/server/src/make/rateLimit.ts`, `SlidingWindowLimiter`): 10 ZIP-импортов и 20 импортов по URL за 10 минут; сверх — 429 `{ error }` с заголовком `Retry-After` (секунды). Лимитеры подменяются через `MakeRoutesDeps.importLimiter/importUrlLimiter`; счётчик в памяти процесса — перезапуск сервера его сбрасывает.
 
