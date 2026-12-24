@@ -407,6 +407,24 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
       "models": []
     },
     {
+      "id": "model-errors",
+      "title": "Ошибка входа моделей",
+      "when": "модели отвечают ошибкой «OAuth session expired», «not logged in», «сессия истекла», либо спрашивают, почему модель не отвечает",
+      "inputs": [],
+      "steps": [
+        "Один вызов runner_status.",
+        "Ответь по summary.conclusion: у какого провайдера нет входа и до какого срока действует вход. Вход на раннере выполняет только владелец — так и скажи. Логи, код, базу и базу знаний для этого не читай."
+      ],
+      "done": "названо состояние входа Claude и Codex и сказано, что вход выполняет владелец",
+      "skills": [
+        "models"
+      ],
+      "tools": [
+        "runner_status"
+      ],
+      "models": []
+    },
+    {
       "id": "log-defect",
       "title": "Найти дефект по логам",
       "when": "просят посмотреть логи и завести карточку, если есть повторяющаяся ошибка",
@@ -425,7 +443,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
     }
   ],
   "dispatcher": {
-    "enabled": false,
+    "enabled": true,
     "model": ""
   }
 }
