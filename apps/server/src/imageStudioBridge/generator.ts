@@ -19,7 +19,7 @@ export function llmImageStudioGenerator(opts: {
 } | {
   readGenerated(path: string): Promise<{ dataBase64: string } | null>
 })): ImageStudioGenerator {
-  return async ({ prompt, source, sourceName, mask, targetSize, references, onCancel }) => {
+  return async ({ prompt, source, sourceName, mask, targetSize, references, onCancel, chatPreview }: Parameters<ImageStudioGenerator>[0] & { chatPreview?: LlmAttachment }) => {
     const sourcePath = `/studio/${sourceName ?? 'source.png'}`
     const maskPath = '/studio/mask.png'
     const referencePaths = (references ?? []).map((ref, index) => `/studio/reference-${index + 1}-${ref.name}`)
@@ -29,7 +29,18 @@ export function llmImageStudioGenerator(opts: {
       ...(references ?? []).map((ref, index) => ({ serverPath: referencePaths[index]!, runnerName: `reference-${index + 1}-${ref.name}`, dataBase64: ref.data.toString('base64') }))
     ]
     const size = 'chatSize' in opts ? opts.chatSize : undefined
-    const lines = size ? [
+    // Chat edit: the model run has no tools, so the picture travels as a visual input of the request
+    // (a reduced JPEG, see `chatInputImages`), and the original pixels are placed by Core, not by the model.
+    const chatSource = size && source ? source : undefined
+    if (chatSource) attachments.splice(0, attachments.length, ...(chatPreview ? [chatPreview] : []))
+    const lines = chatSource && size ? [
+      'The attached picture is the original. Change it as the user asks and return just a self-contained SVG, without markdown.',
+      `Use width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}".`,
+      `To keep the original pixels (photos, screenshots), put <image href="source" x="0" y="0" width="${size.width}" height="${size.height}"/> first and draw only the changes over it: Core substitutes the original file for "source".`,
+      'When the request changes what is already drawn (recolour a shape, remove an object from a simple drawing), redraw the whole picture with basic shapes instead and do not include the original.',
+      'Besides that one image element use only basic shapes, paths, groups and text. No other references, CSS, filters, scripts or external resources.',
+      prompt
+    ] : size ? [
       'Draw the requested illustration. Return just a self-contained SVG, without markdown.',
       `Use width="${size.width}" height="${size.height}" viewBox="0 0 ${size.width} ${size.height}".`,
       'Use only basic shapes, paths, groups and text. No references, CSS, filters, scripts or external resources.',
@@ -83,18 +94,30 @@ export function llmImageStudioGenerator(opts: {
     if ('chatSize' in opts) {
       // Chat has no CLI filesystem or execution privileges. Rasterize a bounded, static drawing.
       const drawing = (text: string): string | null => {
-        const svg = text.match(/<svg\b[\s\S]*?<\/svg>/)?.[0]
-        return !svg || svg.length > 200_000 || /<(?!\/?(?:svg|g|circle|ellipse|path|rect|line|polygon|polyline|text|tspan|title|desc)\b)|href|url\s*\(|style\s*=|&|\\/i.test(svg) ? null : svg
+        const raw = text.match(/<svg\b[\s\S]*?<\/svg>/)?.[0]
+        if (!raw || raw.length > 200_000) return null
+        // Only the exact placeholder element may reference anything; it is checked apart from the rest.
+        let placed = 0
+        const svg = chatSource ? raw.replace(/<image\s+href="source"((?:\s+(?:x|y|width|height|opacity|preserveAspectRatio)="[\w .%-]*")*)\s*\/>/g, (_all, attrs: string) => {
+          placed++
+          return `<desc data-source="1"${attrs.replace(/\s+(\w+)=/g, ' data-$1=')}/>`
+        }) : raw
+        if (placed > 1 || /<(?!\/?(?:svg|g|circle|ellipse|path|rect|line|polygon|polyline|text|tspan|title|desc)\b)|href|url\s*\(|style\s*=|&|\\/i.test(svg)) return null
+        if (!placed) return svg
+        const mime = chatSource![0] === 0xff ? 'image/jpeg' : chatSource![0] === 0x89 ? 'image/png' : chatSource!.subarray(8, 12).toString() === 'WEBP' ? 'image/webp' : 'image/gif'
+        const withLink = /xmlns:xlink=/.test(svg) ? svg : svg.replace(/<svg\b/, '<svg xmlns:xlink="http://www.w3.org/1999/xlink"')
+        return withLink.replace(/<desc data-source="1"([^>]*)\/>/, (_all, attrs: string) =>
+          `<image xlink:href="data:${mime};base64,${chatSource!.toString('base64')}"${attrs.replace(/ data-(\w+)=/g, ' $1=')}/>`)
       }
       let svg = drawing(fullText)
       if (!svg) {
         // The snippet is the only trace of what the model answered instead of a drawing.
         console.warn(`[chat-image] answer without a supported SVG: ${fullText.slice(0, 500)}`)
         // One more attempt: models often add gradients, styles or an explanation the first time.
-        svg = drawing(await ask([...lines, 'Your previous answer was rejected. Answer with the <svg>…</svg> element only: allowed tags are svg, g, circle, ellipse, path, rect, line, polygon, polyline, text, tspan, title, desc; no style attributes, gradients, entities or backslashes.'].join('\n')))
+        svg = drawing(await ask([...lines, 'Your previous answer was rejected. Answer with the <svg>…</svg> element only: allowed tags are svg, g, circle, ellipse, path, rect, line, polygon, polyline, text, tspan, title, desc' + (chatSource ? ' and the single <image href="source" …/> element' : '') + '; no style attributes, gradients, entities or backslashes.'].join('\n')))
       }
       if (!svg) throw Error('Модель не вернула поддерживаемый рисунок.')
-      return sharp(Buffer.from(svg), { limitInputPixels: 4096 ** 2 })
+      return sharp(Buffer.from(svg), { limitInputPixels: 4096 ** 2, unlimited: Boolean(chatSource) })
         .resize(opts.chatSize.width, opts.chatSize.height, { fit: 'contain' }).png().toBuffer()
     }
     const image = parseImages(fullText).images[0]

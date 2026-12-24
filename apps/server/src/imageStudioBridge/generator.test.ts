@@ -143,6 +143,35 @@ describe('drawingMode',()=>{
     expect(prompts).toHaveLength(2)
     expect(prompts[1]).toContain('previous answer was rejected')
   })
+  it('gives the model the picture as a visual input and keeps the original pixels',async()=>{
+    const sharp=(await import('sharp')).default
+    const source=await sharp({create:{width:40,height:20,channels:3,background:{r:255,g:0,b:0}}}).png().toBuffer()
+    const preview={serverPath:'storage:c/a.png',runnerName:'input-0.jpg',dataBase64:'/9j/AA==',preserveServerPath:true}
+    const generate=llmImageStudioGenerator({userId:'a', model:'gpt-6-luna',chatSize:{width:40,height:20},
+      client:fakeClient(request=>{
+        expect(request).toMatchObject({executionDisabled:true,textOnly:true,attachments:[preview]})
+        expect(request.prompt).toContain('<image href="source" x="0" y="0" width="40" height="20"/>')
+        return 'Here it is: <svg width="40" height="20" viewBox="0 0 40 20"><image href="source" x="0" y="0" width="40" height="20"/><rect x="0" y="0" width="10" height="10" fill="blue"/></svg>'
+      })})
+    const data=await (generate as (input:Record<string,unknown>)=>Promise<Buffer>)({prompt:'add a blue square',source,chatPreview:preview})
+    const {data:pixels,info}=await sharp(data).raw().toBuffer({resolveWithObject:true})
+    expect([info.width,info.height]).toEqual([40,20])
+    const at=(x:number,y:number)=>[...pixels.subarray((y*info.width+x)*info.channels,(y*info.width+x)*info.channels+3)]
+    expect(at(30,15)).toEqual([255,0,0])
+    expect(at(3,3)).toEqual([0,0,255])
+  })
+  it('rejects a drawing that references anything but the source placeholder',async()=>{
+    const sharp=(await import('sharp')).default
+    const source=await sharp({create:{width:8,height:8,channels:3,background:'white'}}).png().toBuffer()
+    for (const answer of [
+      '<svg width="8" height="8"><image href="https://example.com/a.png" width="8" height="8"/></svg>',
+      '<svg width="8" height="8"><image href="source" width="8" height="8"/><image href="source" width="8" height="8"/></svg>',
+      '<svg width="8" height="8"><image href="source" onload="x" width="8" height="8"/></svg>'
+    ]) {
+      const generate=llmImageStudioGenerator({userId:'a', model:'m',chatSize:{width:8,height:8},client:fakeClient(()=>answer)})
+      await expect((generate as (input:Record<string,unknown>)=>Promise<Buffer>)({prompt:'x',source})).rejects.toThrow('Модель не вернула поддерживаемый рисунок.')
+    }
+  })
   it('fails after the second unsupported answer',async()=>{
     const generate=llmImageStudioGenerator({userId:'a', model:'gpt-6-luna',chatSize:{width:64,height:64},client:fakeClient(()=> 'no drawing')})
     await expect(generate({prompt:'x'})).rejects.toThrow('Модель не вернула поддерживаемый рисунок.')

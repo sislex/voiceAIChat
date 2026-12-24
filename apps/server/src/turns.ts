@@ -1343,11 +1343,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let historyMcpUrl: string | undefined
     const chatOutput: ChatOutput = {
       files: [],
-      generate: async (prompt, chatSize) => {
+      generate: async (prompt, chatSize, source) => {
         if (chatOutput.cancel) throw Error('Дождитесь завершения генерации.')
         try {
           return await llmImageStudioGenerator({ client, userId, model, chatSize })({
-            prompt, onCancel: cancel => { chatOutput.cancel = cancel }
+            prompt, onCancel: cancel => { chatOutput.cancel = cancel },
+            ...(source ? { source: source.data, ...(source.preview ? { chatPreview: source.preview } : {}) } : {})
           })
         } finally { chatOutput.cancel = undefined }
       }
