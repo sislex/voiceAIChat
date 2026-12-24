@@ -13,14 +13,22 @@
 
 set -Eeuo pipefail
 
-if [[ -z ${VC_REPO_DIR:-} && -r /etc/voicechat/production.env ]]; then
-  source /etc/voicechat/production.env
+# The unit's EnvironmentFile keeps only plain `NAME=value` lines: systemd drops every
+# `export NAME=value` line, and those carry COMPOSE_FILE and COMPOSE_PROFILES. Without them
+# compose reads another set of files and recreates services the deployment never touched.
+ENV_FILE=${VC_PRODUCTION_ENV:-/etc/voicechat/production.env}
+if [[ -r $ENV_FILE ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
 fi
 : "${VC_REPO_DIR:?VC_REPO_DIR не задан; переустановите scripts/prod/install.sh}"
 REPO=$VC_REPO_DIR
 LOG=${VC_WATCHDOG_LOG:-/var/log/voicechat-watchdog.log}
 LOCK=${VC_DEPLOY_LOCK:-/var/lock/voicechat-deploy.lock}
 PROJECT=${VC_COMPOSE_PROJECT:-voiceaichat}
+RECHECK=${VC_WATCHDOG_RECHECK_SECONDS:-5}
 
 [[ -e "$REPO/.deploy-paused" ]] && exit 0
 
@@ -29,20 +37,33 @@ PROJECT=${VC_COMPOSE_PROJECT:-voiceaichat}
 exec 9>"$LOCK"
 flock -n 9 || exit 0
 
-state=$(docker ps -a \
-  --filter "label=com.docker.compose.project=$PROJECT" \
-  --filter 'label=com.docker.compose.service=voicechat' \
-  --format '{{.State}}' | head -1)
+# Only the service container counts. The Core image carries the compose project and service
+# labels, so every `docker run` from it (component token rotation starts one per component)
+# matches them too and is `created` for a moment; `oneoff=False` is set by compose on the
+# service container alone.
+core() {
+  docker ps -a \
+    --filter "label=com.docker.compose.project=$PROJECT" \
+    --filter 'label=com.docker.compose.service=voicechat' \
+    --filter 'label=com.docker.compose.oneoff=False' \
+    --format '{{.ID}} {{.State}}' | head -1
+}
 
-case "$state" in
+seen=$(core)
+case "${seen#* }" in
   running) exit 0 ;;
   created) reason='контейнер в created — деплой оборвался до старта' ;;
   '') reason='контейнера нет — деплой оборвался после удаления старого' ;;
   *) exit 0 ;; # exited/paused/dead — намеренная остановка, не трогаем
 esac
+# A state that does not survive a few seconds is a container on its way up or down.
+sleep "$RECHECK"
+[[ $(core) == "$seen" ]] || exit 0
 
-printf '[%s] %s → docker compose up -d\n' "$(date -Is)" "$reason" >>"$LOG"
+# Start what the deployment left behind and nothing else: no build, no recreation of running
+# services, no other services. A watchdog run must never stop a healthy container.
+printf '[%s] %s → docker compose up -d --no-build --no-recreate --no-deps voicechat\n' "$(date -Is)" "$reason" >>"$LOG"
 cd "$REPO"
-docker compose up -d >>"$LOG" 2>&1
+docker compose up -d --no-build --no-recreate --no-deps voicechat >>"$LOG" 2>&1 || printf '[%s] подъём не удался\n' "$(date -Is)" >>"$LOG"
 printf '[%s] после подъёма: %s\n' "$(date -Is)" \
   "$(curl -fsS -m 5 "${VC_HEALTH_URL:-http://127.0.0.1:8787/api/health}" 2>&1 || echo 'health недоступен')" >>"$LOG"
