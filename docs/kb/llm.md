@@ -2031,3 +2031,9 @@ on m5: 22 models on 14 operator tasks, twice each, then four parallel streams. T
 `qwen-3.6-35b-a3b-direct` (26 of 28, 5.2 s a task, 16.9 tasks a minute on four streams, 60 GB);
 `gemma4:26b-a4b` passed 17 of 28. Only the working model and `gemma4:31b-it-qat` (CLI entries) stay installed on m5. Price rows and seeds of the removed ids stay so old turns keep their
 cost; a conversation that still names a removed model falls back as for any unknown model.
+
+Local models name their engine in the label («… — Ollama на m5») and the exact Ollama tag in the hint
+(`qwen3.6:35b-a3b`, `gemma4:31b-it-qat`): they are not Claude models even though two of them are listed
+under the `claude` provider. One stream gives about 17 tasks a minute on m5 and 2–4 streams give the same
+total (15.5–16.9), so parallel streams only share the GPU; a Gemma turn evicts qwen from memory and a qwen
+turn started meanwhile fails with «не прислал первое событие модели за 90 с».

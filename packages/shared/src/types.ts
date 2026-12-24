@@ -1051,8 +1051,9 @@ export const CLAUDE_MODELS: ClaudeModelInfo[] = [
   { id: 'fable', label: 'Fable', hint: 'Fable 5.2' },
   { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.5' },
   { id: 'haiku', label: 'Haiku', hint: 'Haiku 5.5' },
-  { id: 'gemma-4-31b', label: 'Gemma 4 31B (m5, через Claude)', hint: 'Gemma 4 31B on our own machine m5 through Claude Code; no provider charge' },
-  { id: 'qwen-3.6-35b-a3b-direct', label: 'Qwen 3.6 35B A3B (m5, напрямую)', hint: 'Qwen 3.6 35B with about 3B active parameters on our own machine m5, called by the runner itself; no provider charge' },
+  // Local models name their engine: they are not Claude, they run in Ollama on our machine m5 (owner, 2026-12-24).
+  { id: 'gemma-4-31b', label: 'Gemma 4 31B — Ollama на m5 (через Claude Code)', hint: 'Not a Claude model: gemma4:31b-it-qat in Ollama on our own machine m5, driven by Claude Code; no provider charge' },
+  { id: 'qwen-3.6-35b-a3b-direct', label: 'Qwen 3.6 35B A3B — Ollama на m5', hint: 'Not a Claude model: qwen3.6:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
 ]
 
 /**
@@ -2101,7 +2102,7 @@ export const CODEX_MODELS: CodexModelInfo[] = [
   { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
   { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' },
   // Served by the runner's private-network provider (Ollama on machine m5) through Codex CLI.
-  { id: 'gemma-4-31b', label: 'gemma-4-31b — Gemma 4 31B on our own machine m5 through Codex; no provider charge.' }
+  { id: 'gemma-4-31b', label: 'gemma-4-31b — Gemma 4 31B, Ollama на m5 (через Codex CLI), без оплаты провайдеру' }
 ]
 
 /** Модель Codex по умолчанию — первый пункт меню. */
