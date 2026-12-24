@@ -9,7 +9,7 @@ const open = '<chat-title>'
 const close = '</chat-title>'
 
 // Buffer only a possible service prefix. Ordinary replies pass through immediately.
-export function splitChatTitle(raw: string, final = true) {
+export function splitChatTitle(raw: string, final = true): { body: string; title: string; pending: boolean } {
   const start = raw.trimStart()
   const plain = { body: raw, title: '', pending: false }
   const pending = { body: '', title: '', pending: true }

@@ -51,9 +51,9 @@ export function registerAccountAccess(app: FastifyInstance, db: VoiceChatDb): vo
       capability = capabilityForConversation({ assistantKind: body?.assistantKind, scope: body?.scope ?? 'chat' })
       projectCapability = body?.scope === 'kanban'
     } else if (url === '/api/conversations/draft' || /^\/api\/(cc|cx)\/.*resume/.test(url)) capability = 'chat.use'
-    // Connecting a machine belongs to the «Машины» module: without it neither a token nor an enrollment is issued,
-    // whatever the interface shows. The check lives here because in remote mode these paths are proxied.
-    else if (req.method === 'POST' && (url === REST.agents || url === REST.loginEnrollmentIssue)) capability = 'machines.use'
+    // Connecting a machine belongs to the «Машины» module. Identity's route policy already covers `/api/agents*`;
+    // the enrollment of the login application is a second way to create a machine and is checked here.
+    else if (req.method === 'POST' && url === REST.loginEnrollmentIssue) capability = 'machines.use'
     else {
       const match = resourceMatch
       if (match) {
