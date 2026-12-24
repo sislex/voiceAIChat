@@ -102,7 +102,14 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
       const release = summary.parse(record)
       if (release.branch !== 'release/' + release.version) return reply({ error: 'invalid_branch' }, true)
       if (action === 'status') return reply(release)
-      if (release.status !== 'ready' || !release.sha) return reply({ error: 'release_not_ready' }, true)
+      if (release.status !== 'ready' || !release.sha) {
+        // A version may have two records (the deployed one and a fresh ready one); name the one that can be deployed.
+        const ready = (await db.releases.listProjectReleases(actor.userId, actor.projectId, 20))
+          .find(item => item.status === 'ready' && item.version === release.version && item.id !== release.id)
+        return reply(ready
+          ? { error: 'release_not_ready', status: release.status, readyReleaseId: ready.id, next: 'Эта запись уже не ready. Повтори release_deploy с readyReleaseId — это готовая запись той же версии. Новый поезд не нужен.' }
+          : { error: 'release_not_ready', status: release.status, next: 'Выкладывается только запись со статусом ready из release_list. Готовой записи этой версии нет: сообщи это, новый поезд без просьбы владельца не запускай.' }, true)
+      }
       const target = { releaseId: release.id, version: release.version, sha: release.sha, agentId: record.agentId ?? undefined }
       return withGuard('release_deploy', { ...target, confirmationCode },
         `Выложить на прод выпуск ${target.version} (ID ${target.releaseId}, SHA ${target.sha})`,
