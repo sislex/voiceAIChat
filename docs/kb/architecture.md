@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 170f4a14
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github

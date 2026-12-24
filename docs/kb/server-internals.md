@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 5f13b3e22
+checked: 170f4a14
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2757,10 +2757,22 @@ runs, release, orchestration) the same way without changing the board. Reading t
 Remote mutations (including `write`, `edit` and file transfers) receive the same simulated success on
 every machine. Only an explicit non-production variant `execTarget` permits real `remote:bash` or
 `operator_machine_exec` commands. Both the selected machine and the requested machine must match it.
-The operator default and `VC_OPERATOR_PROD_AGENT_ID` never grant permission, even with a machine
-override. Blocked commands return «команда не выполнена: репетиция». The runner records their
-commands in `result.toolCalls[].summary` and marks simulated remote and operator actions with
-`rehearsed: true`. Tool checks of the task see the rehearsed calls as usual. A `regex` check is a
+An omitted target, `none`, an implicit operator default, or `VC_OPERATOR_PROD_AGENT_ID` therefore
+blocks dispatch before the agent sees the command, even when the call supplies a machine override.
+The model receives «команда не выполнена: репетиция» as a successful rehearsal result. Outside a
+rehearsal these wrappers are not installed and machine dispatch keeps its normal behavior.
+
+The restriction is derived from the run conversation rather than from the operator's default machine:
+`ChatRepo.labRehearsalConversation` joins the conversation's run to its experiment and returns only the
+matching variant's `execTarget`. Remote MCP keeps an explicit read-only allowlist; during a rehearsal,
+every registered remote tool outside that list (except separately checked `bash`) is replaced with
+`rehearsalResult`, so newly added mutation tools are simulated by default. The shared implementation is
+in [`apps/server/src/lab/rehearsal.ts`](../../apps/server/src/lab/rehearsal.ts).
+
+The runner starts a per-conversation call watcher before the turn. Dispatch points record simulated
+calls and whether shell was actually allowed; when the turn ends, `finishLabCalls` merges those decisions
+with model activity. Thus blocked command text is preserved in `result.toolCalls[].summary`, simulated
+remote and operator actions have `rehearsed: true`, and tool checks still count them. A `regex` check is a
 JavaScript pattern matched case-insensitively; a pattern that does not compile (for example with the
 inline flag `(?i)`) is rejected when the experiment is created.
 
