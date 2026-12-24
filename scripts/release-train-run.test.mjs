@@ -759,7 +759,10 @@ test('selected owners only need their own readiness', () => {
   const ok = { docker: { ok: true }, token: { ok: true }, worktrees: { ok: true } }
   const plan = { ready: false, prerequisites: ok, core: { count: 1 }, applications: [row, stale] }
   assert.equal(createJournal(plan, { apps: ['a'], deploy: false }, '.').owners.length, 1)
-  assert.throws(() => createJournal(plan, { apps: ['x'] }, '.'), /blocked/)
+  // The message names the application and the reason: a job log often shows only its last lines.
+  assert.throws(() => createJournal(plan, { apps: ['x'] }, '.'), {
+    message: 'Release plan blocked: x: Published tag does not match pinned commit; run plan --json for prerequisites'
+  })
   assert.throws(() => createJournal(plan, { apps: [] }, '.'), /blocked/)
   assert.throws(() => createJournal({ ...plan, prerequisites: { ...ok, worktrees: { ok: false } } }, { apps: ['a'] }, '.'), /blocked/)
   assert.throws(() => createJournal({ ...plan, core: null }, { apps: ['a'] }, '.'), /blocked/)
