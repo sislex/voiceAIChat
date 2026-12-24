@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: ad42628d3
+checked: e8f64007e
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2831,3 +2831,13 @@ conversation without a project, asked for the Core version and the model answere
 `operatorUnavailableReason` mirrors the check and names the reason; the turn and the context inspector
 then send `operatorUnavailableInstruction` instead of `OPERATOR_INSTRUCTIONS`: say that the tools are
 unavailable and why, do not answer about production from the KB, open the conversation in a project.
+
+## Minimal build scenario fixes (2026-12-24)
+
+- Machine creation needs the `machines.use` capability: Identity's route policy covers `/api/agents*`, and the Core
+  account-access hook checks `POST /api/login-application/enrollments`, the second way to create a machine.
+- `chat_image_generate` draws from `prompt` only (a text-only model call that returns an SVG, rasterised by Core); it never
+  sees conversation files. To change an attached image the chat model opens it with `chat_files_read` and passes a complete
+  description of the new picture; the tool description and `chatFilesPrompt` say so. A rejected drawing is logged
+  (`[chat-image] answer without a supported SVG`) and asked for once more.
+- `splitChatTitle` removes a `<chat-title>` line that follows an announcement of a tool call, not only a leading one.
