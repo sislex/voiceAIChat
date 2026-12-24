@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: b9c08d187
+checked: ad42628d3
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2821,3 +2821,13 @@ variant's own, and its instructions, which the turn reads through the conversati
 Creation answers `shared_mode_not_available` when the mode does not exist or is not granted to the
 user, and `shared_mode_not_supported` for a mode outside chat, workspace and operator; the runner
 checks the grant again when the run starts.
+
+## Operator conversation without operator tools (2026-12-24)
+
+Operator tools are offered only when the conversation has a project and the user may run the mode
+there (`operatorContext`). A conversation in operator mode that fails this check used to keep the full
+operator instruction with no tools behind it: on production a regular user with the shared mode, in a
+conversation without a project, asked for the Core version and the model answered from an old KB note.
+`operatorUnavailableReason` mirrors the check and names the reason; the turn and the context inspector
+then send `operatorUnavailableInstruction` instead of `OPERATOR_INSTRUCTIONS`: say that the tools are
+unavailable and why, do not answer about production from the KB, open the conversation in a project.

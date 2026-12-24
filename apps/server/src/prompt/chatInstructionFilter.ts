@@ -10,13 +10,15 @@
 
 import type { ChatInstruction, Conversation, SharedMode } from '@voicechat/shared'
 import { instructionsForAssistantKind } from '@voicechat/shared'
-import { OPERATOR_INSTRUCTIONS } from '../operator/operatorMcp.js'
+import { OPERATOR_INSTRUCTIONS, operatorUnavailableInstruction } from '../operator/operatorMcp.js'
 
 /** The same opt-in instruction is visible in the inspector and sent with each Make QA turn. */
 export function instructionsForMakeTesting(
   items: ChatInstruction[],
   conversation?: Pick<Conversation, 'assistantKind' | 'assistantMode' | 'disabledContext'> | null,
-  sharedMode?: Pick<SharedMode, 'name' | 'instructions'> | null
+  sharedMode?: Pick<SharedMode, 'name' | 'instructions'> | null,
+  /** Why operator tools are not offered in this conversation; the operator instruction then says so instead. */
+  operatorUnavailable?: string | null
 ): ChatInstruction[] {
   // The text of a shared mode joins every turn of a conversation the mode is applied to.
   if (sharedMode?.instructions.trim()) {
@@ -29,7 +31,7 @@ export function instructionsForMakeTesting(
   if (conversation?.assistantMode === 'operator') return [...items, {
     id: 'operator-mode', title: 'Режим «Оператор»', enabled: true,
     description: 'Выпуск и эксплуатация: состояние прода, выпуски, карточки, подтверждение действий на проде.',
-    text: OPERATOR_INSTRUCTIONS
+    text: operatorUnavailable ? operatorUnavailableInstruction(operatorUnavailable) : OPERATOR_INSTRUCTIONS
   }]
   if (conversation?.assistantKind !== 'make' || conversation.assistantMode !== 'make' ||
       !conversation.disabledContext?.includes('make-ui-test') || conversation.disabledContext.includes('required-only')) return items

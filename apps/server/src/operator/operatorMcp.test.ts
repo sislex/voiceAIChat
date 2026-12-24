@@ -13,7 +13,7 @@ import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
 import { ReleaseBridge } from '../kb/releaseMcp.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
-import { OperatorConfirmations, redact, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, type OperatorDeps } from './operatorMcp.js'
+import { OperatorConfirmations, redact, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, operatorUnavailableReason, type OperatorDeps } from './operatorMcp.js'
 import { instructionsForMakeTesting } from '../prompt/chatInstructionFilter.js'
 
 const SECRET = 'operator-secret'
@@ -1020,5 +1020,18 @@ esac`, { mode: 0o755 })
     const operator = instructionsForMakeTesting([], { assistantMode: 'operator', assistantKind: null, disabledContext: [] })
     expect(operator).toEqual([expect.objectContaining({ id: 'operator-mode', text: OPERATOR_INSTRUCTIONS })])
     expect(instructionsForMakeTesting([], { assistantMode: 'workspace', assistantKind: null, disabledContext: [] })).toEqual([])
+  })
+  it('tells the model that operator tools are missing instead of sending the operator instruction', async () => {
+    const db = {
+      settings: { getSharedMode: async () => null },
+      users: { getUser: async () => ({ role: 'admin', blocked: false }) },
+      projects: { listMemberProjectIds: async () => [], isProjectOwner: async () => false, isProjectMember: async () => false }
+    } as never
+    expect(await operatorUnavailableReason(db, 'user', { assistantMode: 'workspace', sharedModeId: null, projectId: null })).toBeNull()
+    const reason = await operatorUnavailableReason(db, 'user', { assistantMode: 'operator', sharedModeId: null, projectId: null })
+    expect(reason).toBe('беседа не привязана к проекту')
+    const [item] = instructionsForMakeTesting([], { assistantMode: 'operator', assistantKind: null, disabledContext: [] }, null, reason)
+    expect(item.text).toContain('инструменты оператора в этой беседе недоступны: беседа не привязана к проекту')
+    expect(item.text).not.toContain('prod_status')
   })
 })

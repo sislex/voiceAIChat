@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { conversationOperatorAllowed, conversationSharedMode } from '../sharedModes/access.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { operatorToolLevel, operatorToolRehearsed, type OperatorJournalEntry } from '@voicechat/shared'
+import { operatorToolLevel, operatorToolRehearsed, type Conversation, type OperatorJournalEntry } from '@voicechat/shared'
 import { GithubError } from '../github/security.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from '../kb/kbMcp.js'
@@ -233,6 +233,29 @@ export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null
   const mode = await conversationSharedMode(db, conversation)
   const rehearsal = await db.chat.labRehearsalConversation(entry.conversationId)
   return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, ...(mode ? { confirmations: mode.options.confirmations } : {}), ...(rehearsal ? { rehearsal } : {}) }
+}
+
+/**
+ * Why an operator conversation has no operator tools, in the words the model repeats to the user; null
+ * when the tools are offered. Mirrors `operatorContext`: without this the conversation kept the operator
+ * instruction with no tools behind it, and a model answered «версия прода» from an old KB note (2026-12-24).
+ */
+export async function operatorUnavailableReason(db: VoiceChatDb, userId: string, conversation: Pick<Conversation, 'assistantMode' | 'sharedModeId' | 'projectId'> | null | undefined): Promise<string | null> {
+  if (conversation?.assistantMode !== 'operator') return null
+  if (!conversation.projectId) return 'беседа не привязана к проекту'
+  if (!await conversationOperatorAllowed(db, userId, conversation)) return 'мод оператора этому пользователю не выдан или выдача снята'
+  if (!conversation.sharedModeId && !await db.projects.isProjectOwner(userId, conversation.projectId)) return 'личный режим оператора работает только у владельца проекта'
+  if (conversation.sharedModeId && !await db.projects.isProjectMember(userId, conversation.projectId)) return 'пользователь не участник проекта этой беседы'
+  return null
+}
+
+/** The instruction an operator conversation gets instead of the operator one while its tools are not offered. */
+export function operatorUnavailableInstruction(reason: string): string {
+  return [
+    `Режим «Оператор» выбран, но инструменты оператора в этой беседе недоступны: ${reason}.`,
+    'Не отвечай на вопросы о проде, выпусках, машинах, стендах и журналах по базе знаний или по памяти: там устаревшие сведения. Не называй версии и состояния, которые не проверил инструментом.',
+    'Скажи пользователю прямо, что инструменты оператора недоступны и почему, и что нужно сделать: открыть беседу в проекте, участником которого он является, и выбрать этот мод там. С остальными вопросами помогай как обычно.'
+  ].join('\n')
 }
 
 /**
