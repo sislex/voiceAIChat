@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: fbaf9cd2c
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -65,10 +65,6 @@ Core's default local RAM threshold no longer disables configured remote speech
 runners unless explicitly overridden with `VC_MIN_MEM_STT/TTS`. Runner health
 and model diagnostics remain authoritative; see [speech availability](stt-tts.md#доступность-функций).
 Rendering and retry controls remain owned by Core UI; this change publishes no UI artifact.
-
-The contracts packager in `scripts/core-contracts-release.mjs` accepts the
-reviewed Identity 1.6.3 lock while retaining its `>=1.4.2 <1.7.0` peer range.
-This updates the packaging compatibility baseline, not a renderer artifact.
 
 ## Codex catalog consumer contract
 
@@ -195,6 +191,10 @@ logout handling belong to the owner's `shell-and-routes` topic. This Core patch
 changes no logout route and does not establish those client behaviors.
 
 ## Core UI owner and consumer boundary
+
+`scripts/core-contracts-release.mjs` accepts Identity 1.6.4 in the committed
+lockfile and keeps the reviewed range `>=1.4.2 <1.7.0` in Shared provenance.
+This packaging change leaves Core UI at 1.5.146.
 
 Core exposes message branching through `REST.messageBranch` and the
 `messages:branch` IPC contract (`edit | retry | select`). The REST handler
