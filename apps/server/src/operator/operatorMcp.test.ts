@@ -652,6 +652,18 @@ describe('operator mode tools', () => {
     expect((await call('release_ship', { agentId: 'm2' })).json).toMatchObject({ stage: 'building' })
   })
 
+  it('names the ready record of the same version when a deployed record is asked to deploy again', async () => {
+    const row = readyRelease()
+    vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue({ ...row, status: 'released' })
+    const list = vi.spyOn(db.releases, 'listProjectReleases').mockResolvedValue([{ ...row, status: 'released' }, { ...row, id: 'r-ready' }])
+    await makeApp({ requireConfirmations: false }, new ReleaseBridge(db, 'http://kanban', vi.fn(async () => Response.json({}, { status: 202 }))))
+    expect((await call('release_deploy', { releaseId: row.id })).json).toMatchObject({ error: 'release_not_ready', status: 'released', readyReleaseId: 'r-ready' })
+    list.mockResolvedValue([{ ...row, status: 'released' }])
+    const alone = (await call('release_deploy', { releaseId: row.id })).json
+    expect(alone).toMatchObject({ error: 'release_not_ready', status: 'released' })
+    expect(alone.readyReleaseId).toBeUndefined()
+  })
+
   it('accepts the suggested deploy reply only in a new message for the verified release', async () => {
     const row = readyRelease()
     const lookup = vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue(row)
