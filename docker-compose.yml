@@ -477,7 +477,7 @@ services:
 
   stt-runner:
     profiles: ["voice-runner"]
-    image: ${SISLEXA_STT_RUNNER_IMAGE:-ghcr.io/sislex/voice-stt:d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f}
+    image: ${SISLEXA_STT_RUNNER_IMAGE:-ghcr.io/sislex/voice-stt:285aaca564d2bc94e24c8030377b6005ae4c889a}
     mem_limit: 6g
     cpus: 2
     environment:
@@ -593,7 +593,7 @@ services:
 
   tts-runner:
     profiles: ["voice-runner"]
-    image: ${SISLEXA_TTS_RUNNER_IMAGE:-ghcr.io/sislex/voice-tts:d721bf4dc4a5e00eba82aeaf35d52df7d93c6d6f}
+    image: ${SISLEXA_TTS_RUNNER_IMAGE:-ghcr.io/sislex/voice-tts:285aaca564d2bc94e24c8030377b6005ae4c889a}
     environment:
       HOST: 0.0.0.0
       PORT: "8791"

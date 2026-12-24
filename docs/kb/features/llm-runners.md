@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: f005e159
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -143,6 +143,18 @@ ordinary Workspace attachment transport still uses `LlmAttachment` and the
 authoritative `storage:<spaceId>/<path>` identity. For visual inputs without
 transit, `RemoteLlmClient.supportsInputImages` checks the provider list in
 health and returns false on probe failure. See [Chat attachments](../llm.md#storage-backed-chat-attachments).
+
+Since llm-runner 0.3.27, tool-free Claude requests accept preserved PNG, JPEG,
+GIF and WebP attachments as visual input. The runner's `prepareLlmAttachments`
+keeps only attachments with `preserveServerPath: true` and a supported picture
+extension. `claudeInvocation` writes their base64 values as `image` blocks,
+followed by the prompt's `text` block, in the first user message sent to Claude
+with `--input-format stream-json`. The embedded `ClaudeCli` and HTTP
+`RunManager` share this invocation path. Runner health advertises both `codex`
+and `claude` in `capabilities.inputImages`; unsupported attachments remain text
+context rather than visual inputs. The owner implementation and tests are in
+`sislex/llm-runner` under `src/cli/attachments.ts`, `src/cli/claudeCli.ts`,
+`src/run/rawRun.ts` and `src/server.test.ts`.
 
 ## Repository boundary
 

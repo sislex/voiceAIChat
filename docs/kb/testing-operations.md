@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: dc99f7055
+checked: f005e159
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -102,6 +102,10 @@ suites through `deploymentApplicationsHarness.ts`. Every test case still owns
 its isolated server, database and temporary resources, while Vitest can schedule
 the smaller files independently.
 
+`db/chatSettings.test.ts` checks that field of work, learning goal and
+expertise stay isolated by conversation and can be cleared. It also checks
+advanced account personalization and rejects invalid context modes.
+
 The multi-connection revision/restart case in
 `db/chatSettings.test.ts` was slow because both synchronous SQLite drivers share
 one event loop: the default busy wait prevented the lock holder from committing.
@@ -156,6 +160,12 @@ prove a live GitHub push or Pages deployment. Snapshot exclusions include
 `github_make_projects` in both the ownership registry and the production list.
 
 ## npm network retries
+
+The Make stand launcher sets `SISLEXA_MAKE_WATCH_CORE=1` and
+`SISLEXA_TEST_TARIFFS=1`. The public build starts Core with `tsx watch`
+and ignores `**/.stand/**` when watching is enabled. Test tariffs also
+require local spend tracking, a non-production environment and
+`HOST=127.0.0.1`.
 
 For Windows Make stands, set the launch folder to the Core `scripts` directory and run `node make-stand.mjs --workspace <workspace>`. Starting from the repository root can trigger automatic dependency installation under the agent runtime before the command runs. The launcher selects Node 22 with matching npm (optional `NODE22_HOME`), prepends its directory to PATH, installs missing dependencies and checks better-sqlite3 with an in-memory query before starting public:dev. Keep the repository root available as a separate files stand. Leave nodedir unset for automatic header resolution.
 
