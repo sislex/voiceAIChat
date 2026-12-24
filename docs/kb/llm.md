@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 7e2c7178e
+checked: da5bd3013
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -2022,3 +2022,11 @@ The mark must not start with a dash. The runner passes the prompt to Claude CLI 
 «unknown option» until the rollback to 0.1.781 (six minutes on production). Check a prompt change
 on a Claude model and on a Codex model before release: the lab variant `extraInstructions` puts
 text at the very start of the prompt and reproduces this.
+
+### Local direct models after the selection of 2026-12-24
+
+`gemma-4-31b-direct` and `gemma-4-26b-a4b-direct` left the catalog (`CLAUDE_MODELS`) after the selection
+on m5: 22 models on 14 operator tasks, twice each, then four parallel streams. The working model is
+`qwen-3.6-35b-a3b-direct` (26 of 28, 5.2 s a task, 16.9 tasks a minute on four streams, 60 GB);
+`gemma4:26b-a4b` passed 17 of 28. Price rows and seeds of the removed ids stay so old turns keep their
+cost; a conversation that still names a removed model falls back as for any unknown model.

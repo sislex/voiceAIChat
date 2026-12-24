@@ -1028,8 +1028,8 @@ export interface MessageSearchResult {
  * выбирает Claude Code. `opus[1m]` — суффикс окна 1M, который CLI понимает
  * наравне с голым алиасом.
  */
-export type ClaudeModel = 'default' | 'opus[1m]' | 'fable' | 'sonnet' | 'haiku' | 'gemma-4-31b' | 'gemma-4-31b-direct'
-  | 'gemma-4-26b-a4b-direct' | 'gemma-4-12b-direct' | 'gemma-4-31b-mlx-direct' | 'qwen-3.6-35b-a3b-direct' | 'gpt-oss-20b-direct'
+export type ClaudeModel = 'default' | 'opus[1m]' | 'fable' | 'sonnet' | 'haiku' | 'gemma-4-31b'
+  | 'gemma-4-12b-direct' | 'gemma-4-31b-mlx-direct' | 'qwen-3.6-35b-a3b-direct' | 'gpt-oss-20b-direct'
 
 /** Модель Claude для меню настроек. */
 export interface ClaudeModelInfo {
@@ -1052,8 +1052,6 @@ export const CLAUDE_MODELS: ClaudeModelInfo[] = [
   { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.5' },
   { id: 'haiku', label: 'Haiku', hint: 'Haiku 5.5' },
   { id: 'gemma-4-31b', label: 'Gemma 4 31B (m5, через Claude)', hint: 'Gemma 4 31B on our own machine m5 through Claude Code; no provider charge' },
-  { id: 'gemma-4-31b-direct', label: 'Gemma 4 31B (m5, напрямую)', hint: 'Gemma 4 31B on our own machine m5 called by the runner itself with Sislexa MCP tools; no provider charge' },
-  { id: 'gemma-4-26b-a4b-direct', label: 'Gemma 4 26B A4B (m5, напрямую)', hint: 'Gemma 4 26B with about 4B active parameters on our own machine m5, called by the runner itself; no provider charge' },
   { id: 'gemma-4-12b-direct', label: 'Gemma 4 12B (m5, напрямую)', hint: 'Gemma 4 12B on our own machine m5, called by the runner itself; no provider charge' },
   { id: 'gemma-4-31b-mlx-direct', label: 'Gemma 4 31B MLX (m5, напрямую)', hint: 'Gemma 4 31B on the MLX engine on our own machine m5, called by the runner itself; no provider charge' },
   { id: 'qwen-3.6-35b-a3b-direct', label: 'Qwen 3.6 35B A3B (m5, напрямую)', hint: 'Qwen 3.6 35B with about 3B active parameters on our own machine m5, called by the runner itself; no provider charge' },
