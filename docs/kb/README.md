@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-23 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b9c08d18 feat(lab): run a variant under a shared mode … |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 32 коммит(ов) в areas после проверенного SHA: 91ba8e7a chore(ui): pin Core UI 1.5.141 … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 33 коммит(ов) в areas после проверенного SHA: 75013cec chore(ui): pin Core UI 1.5.142 … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 91ba8e7a chore(ui): pin Core UI 1.5.141 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 21 коммит(ов) в areas после проверенного SHA: 75013cec chore(ui): pin Core UI 1.5.142 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 6207331c chore(models): local models name Ollama on m5 in their labels … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-23 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 6207331c chore(models): local models name Ollama on m5 in their labels … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-24 | ✓ |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 15 коммит(ов) в areas после проверенного SHA: 6207331c chore(models): local models name Ollama on m5 in their labels … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 14 коммит(ов) в areas после проверенного SHA: 30882f87 Pin release train 50df7224-9bff-46eb-b463-fe9dee0d38d7 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 226f82c1 feat(stands): list the minimal dev stand in machine_stands … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 91ba8e7a chore(ui): pin Core UI 1.5.141 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-22 | ⚠ 21 коммит(ов) в areas после проверенного SHA: 75013cec chore(ui): pin Core UI 1.5.142 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: 30882f87 Pin release train 50df7224-9bff-46eb-b463-fe9dee0d38d7 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 18 коммит(ов) в areas после проверенного SHA: 6207331c chore(models): local models name Ollama on m5 in their labels … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2036. Последние:
+Всего записей: 2037. Последние:
 
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md) — user-message-mark-no-dash
