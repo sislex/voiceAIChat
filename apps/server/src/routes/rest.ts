@@ -6,6 +6,7 @@ import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileSto
 import { conversationHistory } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
+import { turnMode } from '../prompt/capabilitySource.js'
 import { clientMessages, loadsServiceData } from '../serviceData.js'
 // REST-роуты поверх VoiceChatDb (Ф3): разговоры, сообщения, настройки.
 
@@ -157,7 +158,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const disabled = new Set(conversation.disabledContext ?? [])
   const settings = await db.settings.getSettings(userId)
-  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, await activeSharedMode(db, userId, storedConversation), await operatorUnavailableReason(db, userId, conversation))
+  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, turnMode({ id: storedConversation.id, assistantMode: conversation.assistantMode }, await activeSharedMode(db, userId, storedConversation)), await operatorUnavailableReason(db, userId, conversation))
   const requiredContext = new Set(settings.requiredContextItems ?? [])
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
   // Список deny должен совпадать с ходом: маркер Required разворачивается в

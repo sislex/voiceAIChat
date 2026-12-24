@@ -5,6 +5,7 @@ import {
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
+import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import type { TurnManager } from '../turns.js'
 
 export interface LabDeps {
@@ -83,7 +84,12 @@ export function createLab(deps: LabDeps): Lab {
     }
   }
 
+  /** Run id → conversation that holds a capabilities draft. */
+  const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
+    // The draft of the variant lived for this run only.
+    const drafted = drafts.get(run.id)
+    if (drafted) { setCapabilityDraft(drafted, null); drafts.delete(run.id) }
     await deps.db.chat.updateLabRun(run.id, { status, finishedAt: now(), result }).catch(() => undefined)
   }
 
@@ -112,6 +118,7 @@ export function createLab(deps: LabDeps): Lab {
     await deps.db.chat.setConversationAssistantMode(userId, conversation.id, variant.assistantMode, sharedMode?.id ?? null)
     const disabled = [...new Set([...(sharedMode?.disabled ?? []), ...(variant.disabledContext ?? [])])].filter(isContextToggleable)
     if (disabled.length) await deps.db.chat.replaceConversationDisabledContext(userId, conversation.id, disabled, userId)
+    if (variant.capabilities) { setCapabilityDraft(conversation.id, variant.capabilities); drafts.set(run.id, conversation.id) }
     const prompt = variant.extraInstructions ? `${variant.extraInstructions.trim()}\n\n${task.prompt}` : task.prompt
     // The turn reads its prompt from the stored message, as with a message typed in the chat.
     const clock = new Date(startedAt)
