@@ -67,6 +67,30 @@ it('checks authority, quota, paths and combined turn limits before publishing ou
   expect((await layout.list('owner', id)).entries.every(entry => entry.labels?.includes('generated'))).toBe(true)
 })
 
+it('gives the drawing tool a conversation picture as the source of a change', async () => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'Photo')
+  conversations.set(id, { title: 'Photo' })
+  const photo = await sharp({ create: { width: 3000, height: 1500, channels: 3, background: 'red' } }).jpeg().toBuffer()
+  const stored = await layout.write('owner', id, 'photo.jpg', photo, { mimeType: 'image/jpeg' }, 'attached')
+  const result = await sharp({ create: { width: 8, height: 8, channels: 3, background: 'blue' } }).png().toBuffer()
+  const generate = vi.fn(async () => result)
+  const output: ChatOutput = { files: [], generate }
+  const ports = { db, storage: layout.service }
+  const source = 'storage:' + stored.ref.spaceId + '/' + stored.ref.path
+  await writeChatFile(ports, { userId: 'owner', conversationId: id }, output, { prompt: 'add a frame', source }, () => true)
+  const [prompt, size, given] = generate.mock.calls[0] as unknown as [string, { width: number; height: number }, { data: Buffer; preview?: { dataBase64: string; preserveServerPath?: boolean } }]
+  // The result keeps the proportions of the picture; the copy for the model is a small JPEG.
+  expect([prompt, size]).toEqual(['add a frame', { width: 2048, height: 1024 }])
+  expect((await sharp(given.data).metadata())).toMatchObject({ format: 'png', width: 2048, height: 1024 })
+  expect(given.preview).toMatchObject({ preserveServerPath: true })
+  expect(given.preview!.dataBase64.startsWith('/9j/')).toBe(true)
+  expect(output.files).toHaveLength(1)
+  await expect(writeChatFile(ports, { userId: 'owner', conversationId: id }, output, { prompt: 'x', source: 'storage:conversation:other/attachments/photo.jpg' }, () => true))
+    .rejects.toThrow('forbidden')
+  expect(generate).toHaveBeenCalledTimes(1)
+})
+
 it('creates files on an empty minimal Chat turn and restores the answer from SQL', async () => {
   const userId = 'owner'
   await db.identity.createUser(userId, '', 'admin')
