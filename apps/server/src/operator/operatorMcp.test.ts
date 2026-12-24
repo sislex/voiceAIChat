@@ -195,6 +195,7 @@ describe('operator mode tools', () => {
     expect(done.json).toMatchObject({ ok: true, rehearsal: true, status: 'completed', accepted: true, tool: 'deploy_prod' })
     expect(done.json).not.toHaveProperty('executed')
     expect(deploy).not.toHaveBeenCalled()
+    expect((await call('release_ship_status')).json).toMatchObject({ stage: 'done', rehearsal: true })
     // Reading tools still run, and a rehearsal leaves no journal entries.
     expect((await call('prod_status')).json).toMatchObject({ health: { version: '0.1.676' } })
     expect((await call('operator_journal')).json).toEqual([])
