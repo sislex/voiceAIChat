@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-22
-checked: d6751caf
+updated: 2026-12-24
+checked: 89fa8c3b
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -13,6 +13,11 @@ areas:
   - apps/server/src/server.test.ts
   - apps/server/src/db/chatSettings.test.ts
   - apps/server/src/db/promiseAudit.test.ts
+  - apps/server/src/routes/modelRunner.ts
+  - apps/server/src/routes/modelRunner.test.ts
+  - apps/server/src/mcp/webMcp.ts
+  - packages/shared/src/types.ts
+  - packages/shared/src/pricing.ts
   - apps/server/src/mcp/runProcesses.ts
   - apps/server/src/mcp/runProcesses.test.ts
   - extra-tests.json
@@ -300,6 +305,17 @@ and quotas. `routes/rest.conversationSettings.test.ts` applies Required
 and toggles Web. `routes/modelRunner.test.ts` checks that the space token
 owns both the parent operation and search, and that search cost reaches
 the consumer. These tests use simulated services.
+
+The separate `web_search` intermediary is a Gemma-only path: the normalized
+model controls the Web grant, `gemma-*` disables native search on the parent
+request, and the MCP call runs a separately billed Haiku search. Commit
+`b107ffee5` removed `gemma-4-31b-direct` from `CLAUDE_MODELS`; an unregistered
+ID therefore normalized to `default`, leaving `nativeWebSearch: true` and
+bypassing that path. Commit `197801d1f` later removed the remaining shipped
+Gemma entry. The regression case now registers `gemma-4-31b-direct` only for
+the test and removes it in `afterEach`; its zero-rate pricing entry remains in
+`packages/shared/src/pricing.ts`. Keep this fixture registration when testing
+the separate search billing path while the production catalog has no Gemma.
 
 `npm run test:files -- apps/server/src/routes/modelRunner.test.ts` includes a
 two-Core WebSocket test with a local Billing transport that must never be called,
