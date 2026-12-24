@@ -174,7 +174,11 @@ export function createJournal(plan, options, repository) {
     ? !blockers.length && !plan.applications.some(row => selectedRepositories.has(row.repository) && row.error)
     : plan.ready
   if (!ready) {
-    const reason = coreOnly ? `: ${blockers.join(', ')}` : ''
+    // Name what blocks: the caller often sees only the last lines of the job log.
+    const failed = plan.applications.filter(row => selectedRepositories.has(row.repository) && row.error)
+      .map(row => `${row.application}: ${row.error}`)
+    const reason = coreOnly ? `: ${blockers.join(', ')}`
+      : blockers.length || failed.length ? `: ${[...blockers, ...failed].join('; ')}` : ''
     throw Error(`Release plan blocked${reason}; run plan --json for prerequisites`)
   }
   const owners = []
