@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: da5bd3013
+checked: e0a24768d
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -2037,3 +2037,7 @@ Local models name their engine in the label («… — Ollama на m5») and the
 under the `claude` provider. One stream gives about 17 tasks a minute on m5 and 2–4 streams give the same
 total (15.5–16.9), so parallel streams only share the GPU; a Gemma turn evicts qwen from memory and a qwen
 turn started meanwhile fails with «не прислал первое событие модели за 90 с».
+
+Both Gemma entries (`claude:gemma-4-31b`, `codex:gemma-4-31b`) left the catalogs the same day (owner):
+an answer took about 200 s and a Gemma turn evicted qwen from the memory of m5. The only local model is
+`qwen-3.6-35b-a3b-direct`; `VC_M5_MODELS` on the runner and the Gemma sections above are history.
