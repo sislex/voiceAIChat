@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 54b7b5fa
+checked: e6400265c
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -2301,6 +2301,20 @@ supplementary groups процесса, поэтому одной настрой�
   намеренного `docker compose stop`. Глушится файлом
   `$PROD/.deploy-paused`. Берёт тот же lock, что деплой, — во время
   деплоя не вмешивается. Лог: `/var/log/voicechat-watchdog.log`.
+  The watchdog looks only at the service container (`com.docker.compose.oneoff=False`): the Core
+  image carries the compose project and service labels, so a `docker run` from it — component
+  token rotation starts one per component — matches the service filter and is `created` for a
+  moment. A state must also survive `VC_WATCHDOG_RECHECK_SECONDS` (5). The script sources
+  `/etc/voicechat/production.env` itself, because systemd's `EnvironmentFile` drops the
+  `export NAME=value` lines that hold `COMPOSE_FILE` and `COMPOSE_PROFILES`, and runs
+  `docker compose up -d --no-build --no-recreate --no-deps voicechat`: it starts what a
+  deployment left behind and never recreates or stops a running service. Incident 2026-12-24
+  22:23–22:30 UTC: a one-off container tripped the old filter, the plain `docker compose up -d`
+  without the deployment environment tried to recreate services from another file set, left
+  `created` duplicates that re-triggered it every minute and finally stopped Core and Kanban.
+  Recovery: `docker start` the two containers and remove the never-started duplicates
+  (`<id>_voiceaichat-…`). The host copy is installed by `scripts/prod/install.sh`; a deployment
+  does not update it.
 
 Установка/переустановка (идемпотентна): `cd $PROD && bash scripts/prod/install.sh`.
 Установщик включает и перезапускает `voicechat-deploy-api.service`, чтобы новая
