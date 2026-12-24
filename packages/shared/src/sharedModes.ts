@@ -1,4 +1,5 @@
 import type { ConversationAssistantMode } from './types'
+import { parseModeCapabilities, type ModeCapabilities } from './capabilities'
 
 /**
  * Shared modes: any user creates a mode and shares it with other users or with projects (every
@@ -28,6 +29,8 @@ export interface SharedMode {
   model: string
   /** Text appended to the mode instructions of every turn. */
   instructions: string
+  /** Instructions, skills, scenarios and the dispatcher of the mode; absent in modes saved before 2026-12-25. */
+  capabilities?: ModeCapabilities
   options: SharedModeOptions
   grants: SharedModeGrant[]
   version: number
@@ -47,6 +50,7 @@ export interface SharedModeInput {
   disabled?: string[]
   model?: string
   instructions?: string
+  capabilities?: ModeCapabilities
   options?: Partial<SharedModeOptions>
   grants?: SharedModeGrant[]
   /** Required when updating: the version the editor started from. */
@@ -115,11 +119,14 @@ export function parseSharedModeInput(raw: unknown): { ok: true; value: SharedMod
     if (!seen.has(grantKey(grant))) { seen.add(grantKey(grant)); grants.push(grant) }
   }
   if (grants.length > SHARED_MODE_GRANT_LIMIT) return { ok: false, error: 'Слишком много записей выдачи' }
+  const capabilities = parseModeCapabilities(value.capabilities)
+  if (!capabilities.ok) return capabilities
   const options = value.options && typeof value.options === 'object' ? value.options as Record<string, unknown> : {}
   return { ok: true, value: {
     name, description: text(value.description, 240), assistantMode: value.assistantMode as ConversationAssistantMode,
     disabled: Array.isArray(value.disabled) ? [...new Set(value.disabled.filter((item): item is string => typeof item === 'string'))].slice(0, 500) : [],
     model, instructions: text(value.instructions, 20_000),
+    ...(value.capabilities !== undefined && value.capabilities !== null ? { capabilities: capabilities.value } : {}),
     options: {
       ...(typeof options.confirmations === 'boolean' ? { confirmations: options.confirmations } : {}),
       ...(typeof options.requireMachine === 'boolean' ? { requireMachine: options.requireMachine } : {})

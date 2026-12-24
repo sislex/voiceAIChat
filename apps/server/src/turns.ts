@@ -30,6 +30,8 @@ import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeTo
 import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
+import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL } from './prompt/dispatcher.js'
+import type { CapabilitySelection } from '@voicechat/shared'
 import { MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
@@ -851,6 +853,30 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return
       }
     }
+    // A shared mode with a dispatcher: one tool-free call picks the scenario, the skills, the optional
+    // instructions to leave out and the model of this turn. Any failure keeps the full set.
+    const turnSharedMode = req.delegation || !conv ? null : await prepare('мод беседы', activeSharedMode(deps.db, userId, conv))
+    let capabilitySelection: CapabilitySelection | null = null
+    const dispatchText = req.segments.map((segment) => segment.text).join(' ')
+    const dispatchCapabilitiesOf = turnSharedMode?.capabilities
+    if (conv && dispatcherApplies(dispatchCapabilitiesOf, dispatchText)) {
+      const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
+      const usable = (value: string) => {
+        const { pairProvider, pairModel } = pairOf(value)
+        return (pairProvider === 'claude' || (pairProvider === 'codex' && !!deps.codex)) && isProviderAllowed(access, pairProvider)
+          && deploymentModel(access, pairProvider, pairModel, deps.chatModels) === pairModel
+      }
+      const dispatcherPair = [dispatchCapabilitiesOf.dispatcher.model, DISPATCHER_DEFAULT_MODEL].find((value) => value && usable(value))
+      if (dispatcherPair) {
+        const { pairProvider, pairModel } = pairOf(dispatcherPair)
+        capabilitySelection = await prepare('диспетчер', dispatchCapabilities(pairProvider === 'codex' ? deps.codex! : deps.claude,
+          pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable))
+      }
+      if (capabilitySelection?.model) {
+        const { pairProvider, pairModel } = pairOf(capabilitySelection.model)
+        conv = { ...conv, llmProvider: pairProvider as 'claude' | 'codex', llmModel: pairModel }
+      }
+    }
     // Связанный с проектом чат всегда работает на паре проекта (или на
     // пользовательском дефолте проекта). Для непривязанного чата остаётся
     // обычное переопределение разговора → пользователь.
@@ -900,6 +926,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       resolvedEngine.substituted ? `⚠️ Исполнитель «${wantedEngineId}» недоступен; ход выполнен через «${resolvedEngine.engine?.name ?? `default ${provider}`}».` : '',
       reportProviderFallback && permittedProvider !== wantProvider ? `⚠️ Движок «${wantProvider}» недоступен; выбран «${provider}».` : '',
       reportModelFallback && permittedModel !== requestedModel ? `⚠️ Модель «${requestedModel}» недоступна; выбрана «${permittedModel}».` : ''
+      ,capabilitySelection && dispatchCapabilitiesOf ? dispatcherNotice(dispatchCapabilitiesOf, capabilitySelection) : ''
     ].filter(Boolean)
     const engineNotice = notices.join('\n')
     // Snapshot for the whole turn: a model API stand has tools only while the provider relays them.
@@ -1148,7 +1175,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, await activeSharedMode(deps.db, userId, conv), await operatorUnavailableReason(deps.db, userId, conv)), disabledContext),
+      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection), disabledContext),
       conv,
       kanbanTurn
     )

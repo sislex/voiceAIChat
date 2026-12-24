@@ -8,17 +8,19 @@
 // off the rule stays. Lives server-side so the turn (`turns.ts`) and the context
 // inspector (`routes/rest.ts`) share it without a Shared archive release.
 
-import type { ChatInstruction, Conversation, SharedMode } from '@voicechat/shared'
-import { instructionsForAssistantKind } from '@voicechat/shared'
+import type { CapabilitySelection, ChatInstruction, Conversation, SharedMode } from '@voicechat/shared'
+import { capabilityInstructions, instructionsForAssistantKind, modeHasCapabilities } from '@voicechat/shared'
 import { OPERATOR_INSTRUCTIONS, operatorUnavailableInstruction } from '../operator/operatorMcp.js'
 
 /** The same opt-in instruction is visible in the inspector and sent with each Make QA turn. */
 export function instructionsForMakeTesting(
   items: ChatInstruction[],
   conversation?: Pick<Conversation, 'assistantKind' | 'assistantMode' | 'disabledContext'> | null,
-  sharedMode?: Pick<SharedMode, 'name' | 'instructions'> | null,
+  sharedMode?: Pick<SharedMode, 'name' | 'instructions' | 'capabilities'> | null,
   /** Why operator tools are not offered in this conversation; the operator instruction then says so instead. */
-  operatorUnavailable?: string | null
+  operatorUnavailable?: string | null,
+  /** What the dispatcher chose for this turn; without it the mode sends every instruction and the whole catalog. */
+  selection?: CapabilitySelection | null
 ): ChatInstruction[] {
   // The text of a shared mode joins every turn of a conversation the mode is applied to.
   if (sharedMode?.instructions.trim()) {
@@ -26,6 +28,10 @@ export function instructionsForMakeTesting(
       id: 'shared-mode', title: `Мод «${sharedMode.name}»`, enabled: true,
       description: 'Инструкция общего мода, применённого к беседе.', text: sharedMode.instructions.trim()
     }]
+  }
+  // Instructions, the chosen scenario and skills, then one line for every other skill and scenario.
+  if (modeHasCapabilities(sharedMode?.capabilities)) {
+    items = [...items, ...capabilityInstructions(sharedMode.capabilities, sharedMode.name, selection)]
   }
   // Operator mode carries its own instruction; the inspector shows the same item the turn sends.
   if (conversation?.assistantMode === 'operator') return [...items, {
