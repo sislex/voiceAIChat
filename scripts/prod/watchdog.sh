@@ -16,13 +16,14 @@ set -Eeuo pipefail
 # The unit's EnvironmentFile keeps only plain `NAME=value` lines: systemd drops every
 # `export NAME=value` line, and those carry COMPOSE_FILE and COMPOSE_PROFILES. Without them
 # compose reads another set of files and recreates services the deployment never touched.
-ENV_FILE=${VC_PRODUCTION_ENV:-/etc/voicechat/production.env}
-if [[ -r $ENV_FILE ]]; then
-  set -a
+set -a
+if [[ -n ${VC_PRODUCTION_ENV:-} ]]; then
   # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
+  source "$VC_PRODUCTION_ENV" # tests point the script at their own file
+elif [[ -r /etc/voicechat/production.env ]]; then
+  source /etc/voicechat/production.env
 fi
+set +a
 : "${VC_REPO_DIR:?VC_REPO_DIR не задан; переустановите scripts/prod/install.sh}"
 REPO=$VC_REPO_DIR
 LOG=${VC_WATCHDOG_LOG:-/var/log/voicechat-watchdog.log}
