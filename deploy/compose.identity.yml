@@ -1,7 +1,7 @@
 # Append to the component deployment after preparing the private Identity grant.
 services:
   identity:
-    image: ${SISLEXA_IDENTITY_IMAGE:-ghcr.io/sislex/identity:e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d}
+    image: ${SISLEXA_IDENTITY_IMAGE:-ghcr.io/sislex/identity:a4d4f84c90e9f317500425b6b72ca3a69f54efba}
     restart: unless-stopped
     environment:
       HOST: 0.0.0.0

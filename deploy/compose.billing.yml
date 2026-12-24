@@ -1,7 +1,7 @@
 # Append after Identity; its provider grants must include this Billing installation.
 services:
   billing:
-    image: ${SISLEXA_BILLING_IMAGE:-ghcr.io/sislex/billing:810919d57c37886beade9f27a0179988d5edefa2}
+    image: ${SISLEXA_BILLING_IMAGE:-ghcr.io/sislex/billing:2d82401bb1c79a03a1f4df4843da22e5e71622ce}
     restart: unless-stopped
     environment:
       HOST: 0.0.0.0

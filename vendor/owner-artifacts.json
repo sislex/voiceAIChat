@@ -3,13 +3,13 @@
   "packages": [
     {
       "name": "@sislexa/identity",
-      "version": "1.6.3",
-      "filename": "sislexa-identity-1.6.3.tgz",
-      "integrity": "sha512-TQ1/INJybA9CUVX1rs94ydVXDwf7NW9i572hU6curU9LhsmUxT/zuWAZkzsF1fh12YzVJRap7mxL7GnVUX2QOA==",
-      "sha256": "85df5218e2e915f1982d3447fc72cedd34c3a8a46fdc9962e7bded6e7995fa48",
+      "version": "1.6.4",
+      "filename": "sislexa-identity-1.6.4.tgz",
+      "integrity": "sha512-5yZ1fJFl8UPYlpWLXUW+aVQDV8k1T/5A5ruaCrSI150oSnQd9KA52EugS64qnU/oRM5KCCGTv1stS6cwEzpb0w==",
+      "sha256": "2888c1bcacfc05ba46d1165097342f397a68a789612bfcf3699ad13d9ee7cc08",
       "repository": "https://github.com/sislex/identity",
-      "commit": "e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d",
-      "asset": "sislexa-identity-1.6.3-85df5218e2e9.tgz"
+      "commit": "a4d4f84c90e9f317500425b6b72ca3a69f54efba",
+      "asset": "sislexa-identity-1.6.4-2888c1bcacfc.tgz"
     },
     {
       "name": "@sislexa/make",
@@ -113,13 +113,13 @@
     },
     {
       "name": "@sislexa/billing",
-      "version": "1.2.6",
-      "filename": "sislexa-billing-1.2.6.tgz",
-      "integrity": "sha512-/wZX2X/nWbzp7zHJunC1Unvyui7FIH1Kv40DV14gAGKhUPbE4cmuCOnHNjkaySr5+coNG4Y0OBvklFEKMxMcBw==",
-      "sha256": "bc8d70d917eeaf69eb853afabec66fb50a47b2b6dc494afd19c3499bab6a6e73",
+      "version": "1.2.7",
+      "filename": "sislexa-billing-1.2.7.tgz",
+      "integrity": "sha512-e4R45kXdFJZi+F2D89FozBKxISHsi2a/NYleZfAz0dlwdPQcFwISI+D0xHoKLY025y3YKuVjIPe3mNIGeUP9mQ==",
+      "sha256": "f74e80a8bb9ede85179e68603a56245ab22a0be186de61548e2f649ed1806e45",
       "repository": "https://github.com/sislex/billing",
-      "commit": "810919d57c37886beade9f27a0179988d5edefa2",
-      "asset": "sislexa-billing-1.2.6-bc8d70d917ee.tgz"
+      "commit": "2d82401bb1c79a03a1f4df4843da22e5e71622ce",
+      "asset": "sislexa-billing-1.2.7-f74e80a8bb9e.tgz"
     },
     {
       "name": "@sislexa/sdk",

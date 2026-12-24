@@ -122,8 +122,8 @@
   },
   "devDependencies": {
     "@sislex/runner-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislex-runner-contracts-0.1.3-4227b78d356d.tgz",
-    "@sislexa/billing": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-billing-1.2.6-bc8d70d917ee.tgz",
-    "@sislexa/identity": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-identity-1.6.3-85df5218e2e9.tgz",
+    "@sislexa/billing": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-billing-1.2.7-f74e80a8bb9e.tgz",
+    "@sislexa/identity": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-identity-1.6.4-2888c1bcacfc.tgz",
     "@sislexa/image-studio": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-image-studio-1.1.2-c7a49a428d85.tgz",
     "@sislexa/make": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-make-1.8.51-39abef48e4e4.tgz",
     "@sislexa/playwright-reader": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-playwright-reader-1.2.8-39e57fc825af.tgz",

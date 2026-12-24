@@ -47,15 +47,15 @@
       "package": "@sislexa/identity",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/identity",
-      "version": "1.6.3",
-      "commit": "e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d"
+      "version": "1.6.4",
+      "commit": "a4d4f84c90e9f317500425b6b72ca3a69f54efba"
     },
     "billing": {
       "package": "@sislexa/billing",
       "workspace": ".",
       "repository": "https://github.com/sislex/billing",
-      "version": "1.2.6",
-      "commit": "810919d57c37886beade9f27a0179988d5edefa2"
+      "version": "1.2.7",
+      "commit": "2d82401bb1c79a03a1f4df4843da22e5e71622ce"
     },
     "llm-runner": {
       "package": "@sislex/llm-runner",

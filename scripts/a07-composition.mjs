@@ -7,8 +7,8 @@ import { archiveFiles, digest, root } from './shared-chat-artifacts.mjs'
 import { ensureVendorArchive, isVendorRef } from './vendor-store.mjs'
 
 export const requiredSources = Object.freeze({
-  '@sislexa/identity': ['sislex/identity', 'e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d'],
-  '@sislexa/billing': ['sislex/billing', '810919d57c37886beade9f27a0179988d5edefa2'],
+  '@sislexa/identity': ['sislex/identity', 'a4d4f84c90e9f317500425b6b72ca3a69f54efba'],
+  '@sislexa/billing': ['sislex/billing', '2d82401bb1c79a03a1f4df4843da22e5e71622ce'],
   '@sislex/llm-runner': ['sislex/llm-runner', 'a8460c129f57afba9936325e3d1f11ab16dc1499'],
   '@sislex/runner-contracts': ['sislex/llm-runner', 'a8460c129f57afba9936325e3d1f11ab16dc1499'],
   '@sislexa/sdk': ['sislex/sdk', 'f6313db5ff58cc35fa8dacc90b9844f9706dcfba'],
