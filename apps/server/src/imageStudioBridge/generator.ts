@@ -8,6 +8,9 @@ import { IMAGE_HINT, parseImages, type LlmAttachment } from '@voicechat/shared'
 
 import type { ImageStudioGenerator } from '@sislexa/image-studio/image-studio/index'
 
+/** Image Studio input plus the reduced visual copy a chat edit sends to a model without tools. */
+type ChatAwareGeneration = Parameters<ImageStudioGenerator>[0] & { chatPreview?: LlmAttachment }
+
 export function llmImageStudioGenerator(opts: {
   client: LlmClient
   userId: string
@@ -18,8 +21,8 @@ export function llmImageStudioGenerator(opts: {
   chatSize: { width: number; height: number }
 } | {
   readGenerated(path: string): Promise<{ dataBase64: string } | null>
-})): ImageStudioGenerator {
-  return async ({ prompt, source, sourceName, mask, targetSize, references, onCancel, chatPreview }: Parameters<ImageStudioGenerator>[0] & { chatPreview?: LlmAttachment }) => {
+})): (input: ChatAwareGeneration) => Promise<Buffer> {
+  return async ({ prompt, source, sourceName, mask, targetSize, references, onCancel, chatPreview }) => {
     const sourcePath = `/studio/${sourceName ?? 'source.png'}`
     const maskPath = '/studio/mask.png'
     const referencePaths = (references ?? []).map((ref, index) => `/studio/reference-${index + 1}-${ref.name}`)

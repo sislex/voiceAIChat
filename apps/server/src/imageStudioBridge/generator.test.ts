@@ -153,7 +153,7 @@ describe('drawingMode',()=>{
         expect(request.prompt).toContain('<image href="source" x="0" y="0" width="40" height="20"/>')
         return 'Here it is: <svg width="40" height="20" viewBox="0 0 40 20"><image href="source" x="0" y="0" width="40" height="20"/><rect x="0" y="0" width="10" height="10" fill="blue"/></svg>'
       })})
-    const data=await (generate as (input:Record<string,unknown>)=>Promise<Buffer>)({prompt:'add a blue square',source,chatPreview:preview})
+    const data=await generate({prompt:'add a blue square',source,chatPreview:preview})
     const {data:pixels,info}=await sharp(data).raw().toBuffer({resolveWithObject:true})
     expect([info.width,info.height]).toEqual([40,20])
     const at=(x:number,y:number)=>[...pixels.subarray((y*info.width+x)*info.channels,(y*info.width+x)*info.channels+3)]
@@ -169,7 +169,7 @@ describe('drawingMode',()=>{
       '<svg width="8" height="8"><image href="source" onload="x" width="8" height="8"/></svg>'
     ]) {
       const generate=llmImageStudioGenerator({userId:'a', model:'m',chatSize:{width:8,height:8},client:fakeClient(()=>answer)})
-      await expect((generate as (input:Record<string,unknown>)=>Promise<Buffer>)({prompt:'x',source})).rejects.toThrow('Модель не вернула поддерживаемый рисунок.')
+      await expect(generate({prompt:'x',source})).rejects.toThrow('Модель не вернула поддерживаемый рисунок.')
     }
   })
   it('fails after the second unsupported answer',async()=>{
