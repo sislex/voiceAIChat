@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: e22706299
+checked: 623017827
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2859,3 +2859,10 @@ validates the rest of the SVG as before, substitutes the PNG for the placeholder
 marks and crops keep the original pixels; a request to repaint what is inside a photo ends in a redrawn picture, because
 the model API returns text only. The run needs a runner that announces `capabilities.inputImages` (llm-runner 0.3.26
 passes pictures to `codex exec --image`); otherwise the tool answers `input_images_unsupported`.
+
+## Operator instruction: cards and Core UI release (2026-12-24)
+
+Laboratory rehearsal on the local model qwen-3.6 (three repeats per task): with the two added lines of
+`OPERATOR_INSTRUCTIONS` — create the card at once without studying code or KB, and release Core UI with a single
+`package_release` — 6 of 6 tasks passed in 28 s on average against 3 of 6 in 46 s without them.
+
