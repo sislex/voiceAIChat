@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-24
-checked: 91542d678
+updated: 2026-12-25
+checked: 1f01cfc11
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2878,3 +2878,32 @@ last `release_ship` journal entry and the release list: `done` when a release cr
 otherwise `interrupted` with the release to deploy by hand. Reason: in the laboratory the local model qwen-3.6 passed
 the five-tool chain 2 of 6 times, while sol and terra passed 6 of 6.
 
+
+## Mode capabilities: instructions, skills, scenarios, dispatcher (2026-12-25)
+
+A shared mode may carry `capabilities` (`packages/shared/src/capabilities.ts`), from small to large:
+
+- **instruction** — a rule sent with every turn; `required` ones are never turned off;
+- **skill** — knowledge for one kind of work: `when` (one line, always in the prompt) and `text` (loaded on demand);
+- **scenario** — a whole task: `when`, `inputs`, ordered `steps`, the `done` criterion, the `skills` it relies on, `tools` and
+  `models` (`provider:model` in the order of preference);
+- **dispatcher** — `{ enabled, model }`.
+
+Modes saved earlier have no `capabilities` and behave as before; `instructions` (free text) still joins every turn.
+
+Prompt assembly is one function for the turn and the context inspector — `instructionsForMakeTesting`
+(`prompt/chatInstructionFilter.ts`) calls `capabilityInstructions`: every instruction, then the chosen scenario and skills in
+full, then `mode-catalog` — one line per remaining skill and scenario. The model reads a full text with the tool
+`capability_load` (`mcp__kb__capability_load`, registered in `kb/kbMcp.ts` only when the conversation's mode has skills or
+scenarios); a scenario comes back together with its skills.
+
+The dispatcher (`prompt/dispatcher.ts`) is one tool-free call before the turn (`executionDisabled`, no session), made from
+`turns.ts` right before the provider is resolved. It sees descriptions only (`dispatcherPrompt`) and answers JSON
+`{scenario, skills, instructionsOff, reason}`. `parseDispatcherAnswer` drops unknown ids, never turns off a required
+instruction and takes the model from the scenario's `models` — the first one the user may run. A timeout (25 s), an error or
+an unreadable answer gives `null`: the turn runs with the full set. The dispatcher is skipped for requests shorter than 12
+characters and for delegated turns. Its model is `dispatcher.model`, else `claude:haiku`. The choice is shown as the first
+line of the reply («🧭 Диспетчер: …»). The model of the scenario replaces the conversation model for this turn only.
+
+Not done yet: a model per step of a scenario, and server-side restriction of tools to the scenario's list (the list is a
+hint for the model).
