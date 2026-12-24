@@ -78,9 +78,9 @@ describe('chat composer model and speed menu', () => {
 
 describe('меню моделей Claude', () => {
   it('повторяет список CLI по порядку и id', () => {
-    expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['default', 'opus[1m]', 'fable', 'sonnet', 'haiku', 'gemma-4-31b', 'qwen-3.6-35b-a3b-direct'])
+    expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['default', 'opus[1m]', 'fable', 'sonnet', 'haiku', 'qwen-3.6-35b-a3b-direct'])
     expect(CLAUDE_MODELS.map((m) => m.label)).toEqual([
-      'Default (Fable 5.2)', 'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku', 'Gemma 4 31B — Ollama на m5 (через Claude Code)', 'Qwen 3.6 35B A3B — Ollama на m5'
+      'Default (Fable 5.2)', 'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku', 'Qwen 3.6 35B A3B — Ollama на m5'
     ])
     // `default` silently means the most expensive model, so the menu names it.
     expect(CLAUDE_MODELS.find((m) => m.id === 'default')?.hint).toBe('Fable 5.2')
@@ -135,8 +135,7 @@ describe('меню моделей Codex', () => {
       { id: 'gpt-6-luna', label: 'gpt-6-luna — Fast and affordable model for easier tasks.' },
       { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Legacy model for coding and everyday work.' },
       { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
-      { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' },
-      { id: 'gemma-4-31b', label: 'gemma-4-31b — Gemma 4 31B, Ollama на m5 (через Codex CLI), без оплаты провайдеру' }
+      { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' }
     ])
     expect(new Set(CODEX_MODELS.map(({ id }) => id)).size).toBe(CODEX_MODELS.length)
     expect(DEFAULT_CODEX_MODEL).toBe(CODEX_MODELS[0]?.id)
