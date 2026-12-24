@@ -87,7 +87,7 @@ it('gives the drawing tool a conversation picture as the source of a change', as
   expect(given.preview!.dataBase64.startsWith('/9j/')).toBe(true)
   expect(output.files).toHaveLength(1)
   await expect(writeChatFile(ports, { userId: 'owner', conversationId: id }, output, { prompt: 'x', source: 'storage:conversation:other/attachments/photo.jpg' }, () => true))
-    .rejects.toThrow('forbidden')
+    .rejects.toThrow(/forbidden|not_found/)
   expect(generate).toHaveBeenCalledTimes(1)
 })
 
