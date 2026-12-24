@@ -22,7 +22,7 @@ import { billingOriginForConversation, capabilityForConversation, CONVERSATION_G
 // активных ходов с накопленным частичным текстом (claude.active).
 
 import { readFileSync } from 'node:fs'
-import { compileContext, taskContextBlock } from './prompt/contextBlocks.js'
+import { answerPreferences, compileContext, taskContextBlock } from './prompt/contextBlocks.js'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { MakeService } from '@voicechat/make-contracts'
@@ -92,6 +92,7 @@ export interface TurnManagerDeps {
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
   /** Disable workspace tools when using the upstream model API. */
+  checkChatLimits?: (login:string,session:LlmBillingSession | undefined)=>Promise<string | undefined>
   chatModelApi?: boolean
   webGrant?: WebGrantFactory
   modelApiWeb?: boolean
@@ -540,7 +541,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
   }
 
+  const checkingLimits = new Map<string,StartTurnRequest>()
   async function start(req: StartTurnRequest): Promise<void> {
+    try { await startChecked(req) }
+    finally { if (checkingLimits.get(req.userId)===req) checkingLimits.delete(req.userId) }
+  }
+  async function startChecked(req: StartTurnRequest): Promise<void> {
     const conversationId = req.conversationId
     const userId = req.userId
     if (req.delegation) {
@@ -697,6 +703,26 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     starting.add(conversationId)
+    if (deps.checkChatLimits) {
+      let message = ''
+      if (checkingLimits.has(userId) || [...turns.values()].some(active=>active.userId===userId)) {
+        message = ACCOUNTING_PENDING_MESSAGE
+      } else {
+        checkingLimits.set(userId,req)
+        try {
+          const reason=await deps.checkChatLimits(userId,req.billingSession)
+          if (reason) message = reason==='daily_user_budget_exhausted' ? 'Дневной лимит исчерпан.'
+            : reason==='weekly_user_budget_exhausted' ? 'Недельный лимит исчерпан.' : 'Месячный лимит исчерпан.'
+        } catch { message='Не удалось проверить лимиты. Повторите запрос позже.' }
+
+      }
+      if (message) {
+        starting.delete(conversationId)
+        await retainFailedQueuedTurn(req)
+        broadcast({t:'claude.error',conversationId,message},userId)
+        return
+      }
+    }
     try {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
       if (question && (req.answerQuestionId !== question.id || !req.messageId ||
@@ -734,8 +760,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Refresh after admission: a reset could finish while access checks were awaiting.
     conv = await prepare('чтение беседы', deps.db.chat.getConversation(userId, conversationId))
     if (!conv) { starting.delete(conversationId); return }
+    let chatPreferences: import('@voicechat/shared').ChatSettingsSnapshot['conversation'] | undefined
     try {
       const chatSettings = await prepare('настройки беседы', deps.db.settings.getChatSettings(userId, conversationId))
+      chatPreferences = chatSettings?.conversation
       if (chatSettings?.conversation.threadReset === 'auto' && conv.claudeSessionId) {
         const cost = await prepare('стоимость треда', conversationThreadCost(deps.db, userId, conv))
         if (cost.recommendation === 'reset') {
@@ -1162,7 +1190,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       : null
     let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
     const compiled = compileContext({
-      personalization: workspaceMode && !req.delegation && !disabledContext.has('personalization') ? settings.personalization : null,
+      personalization: !req.delegation && !disabledContext.has('personalization')
+        ? answerPreferences(settings.personalization, workspaceMode, chatPreferences) : null,
       instructions, project:includeProject ? projectContext : null,
       projectId:includeProject ? conv?.projectId ?? null : null,
       taskContext:taskBlock, makeContext:makeContextBlock, now:new Date()

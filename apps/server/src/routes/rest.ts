@@ -10,7 +10,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 // REST-роуты поверх VoiceChatDb (Ф3): разговоры, сообщения, настройки.
 
 import { join } from 'node:path'
-import { ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, compileContext, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
+import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, compileContext, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
@@ -152,7 +152,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     ? { ...storedConversation, assistantMode: preview.assistantMode, assistantKind: preview.assistantKind, disabledContext: preview.disabledContext }
     : storedConversation
   const workspaceMode = isWorkspaceAssistantMode(conversation.assistantMode)
-  const chatModeItemIds = new Set(['mcp-web', 'platform-instructions', 'application-instructions', 'assistant-mode', 'conversation-history', 'current-message'])
+  const chatModeItemIds = new Set(['personalization', 'mcp-web', 'platform-instructions', 'application-instructions', 'assistant-mode', 'conversation-history', 'current-message'])
   // Тумблеры: пункт можно выключить (кроме безопасности/информации); выключенный
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const disabled = new Set(conversation.disabledContext ?? [])
@@ -294,11 +294,15 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
 
   // Полная детализация для drill-in: те же данные и тот же текст, что реально
   // уходят в промпт (см. turns.ts) — чтобы «провалиться» и увидеть всё.
-  const p = settings.personalization
+  const chatPreferences = accountPreview || viewer !== userId ? undefined : (await db.settings.getChatSettings(userId, conversationId))?.conversation
+  const p = answerPreferences(settings.personalization, workspaceMode && !(options.chatTextOnly && options.webEnabled), chatPreferences)
   const now = new Date()
   const labels = personalizationLabels(p)
   const personalizationText = personalizationPromptBlock(p, now)
   const personalizationDetails: Record<string, string | number | boolean | string[] | null> = {
+    'Режим персонализации': settings.personalization.contextMode === 'advanced' ? 'Продвинутый'
+      : settings.personalization.contextMode === 'economy' ? 'Эконом'
+      : settings.personalization.contextMode === 'normal' ? 'Нормальный' : 'Не выбран',
     'Обращение': p.preferredName || '—',
     'Язык ответа': p.responseLanguage || '—',
     'Стиль': labels.style,
@@ -309,6 +313,9 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // Тот же билдер, что у хода модели: иначе панель показывает не то, что ушло.
   // Сводка персонализации для карточки: перечисляем заданное, а не поле подряд.
   const personalizationSummary = [
+    p.fieldOfWork ? 'сфера деятельности' : '',
+    p.expertise ? 'уровень знаний' : '',
+    p.learningGoal ? 'цель' : '',
     p.preferredName ? `обращение «${p.preferredName}»` : '',
     p.responseLanguage ? `язык ${p.responseLanguage}` : '',
     p.responseStyle !== 'normal' ? `стиль ${labels.style}` : '',
@@ -407,7 +414,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       contextItem({ id: 'application-instructions', type: 'Инструкция приложения', source: 'VoiceChat', scope: 'Текущий разговор', priority: '2 · приложение', title: 'Правила VoiceChat', description: 'Маршрутизация инструментов, машин и БЗ.', explanation: 'Сервер добавляет их к каждому ходу; публичный текст открыт для просмотра.', configured: true, available: true, includedInNextTurn: true, details: { 'Публичный текст правил': VOICECHAT_RULES_PUBLIC_TEXT } }),
       // Описание — человеческая сводка, а не сырое значение поля: раньше здесь
       // стояло `responseLanguage || responseStyle`, и в карточке было просто «normal».
-      contextItem({ id: 'personalization', type: 'Персонализация', source: 'Настройки пользователя', scope: 'Ответы пользователю', priority: '3 · пользователь', title: 'Предпочтения ответа', description: personalizationSummary, explanation: 'Учитываются при сборке прикладных инструкций.', configured: Object.values(settings.personalization).some(Boolean), available: true, includedInNextTurn: Object.values(settings.personalization).some(Boolean), details: personalizationDetails })
+      contextItem({ id: 'personalization', type: 'Персонализация', source: 'Настройки пользователя и чата', scope: 'Ответы пользователю', priority: '3 · пользователь', title: 'Предпочтения ответа', description: personalizationSummary, explanation: 'Учитываются при сборке прикладных инструкций.', configured: !!personalizationText, available: true, includedInNextTurn: !!personalizationText, details: personalizationDetails })
     ] },
     { id: 'chat-instructions', order: 2, title: 'Инструкции чата', description: accountPreview ? 'Инструкции аккаунта для выбранного мода.' : 'Подсказки из «Настройки → Инструкции»; здесь их можно выключить только для этого разговора.', items: chatInstructions.map((item) => contextItem({
       id: instructionContextId(item.id), type: item.id === 'operator-mode' || item.id === 'make-ui-qa' || item.kind ? 'Встроенная инструкция' : 'Своя инструкция', source: item.id === 'operator-mode' ? 'Мод «Оператор»' : item.id === 'make-ui-qa' ? 'Мод «Тестирование UI»' : 'Настройки пользователя', scope: 'Каждый ход', priority: '3 · инструкция чата',
@@ -670,7 +677,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // выключенный пункт исчезает и здесь. История и автоконтекст БЗ в него не
   // входят — им нужен текст ещё не отправленного сообщения.
   const {blocks:previewBlocks, text:previewText} = compileContext({
-    personalization: !workspaceMode || disabled.has('personalization') ? null : p,
+    personalization: disabled.has('personalization') || (requiredMode && !requiredContext.has('personalization')) ? null : p,
     // Фильтр по виду чата общий с ходом: в «Консоли с ассистентом» не уходит
     // подсказка про терминал, в Make — про терминал и заведение задачи, у
     // канбан-ассистента с «Автопилотом» — task-launch.
@@ -1009,7 +1016,7 @@ export async function registerRest(
     return await db.chat.createConversationGroup(uid(req), req.user!.account!.tenantId, req.body.name)
   })
 
-  app.patch<{ Params: { id: string }; Body: { name?: string; position?: unknown; conversationIds?: unknown } }>('/api/conversation-groups/:id', async (req, reply) => {
+  app.patch<{ Params: { id: string }; Body: { name?: string; position?: unknown; conversationIds?: unknown; move?: boolean } }>('/api/conversation-groups/:id', async (req, reply) => {
     if ((req.body?.name !== undefined && (typeof req.body.name !== 'string' || !req.body.name.trim()))
       || (req.body?.position !== undefined && (!Number.isInteger(req.body.position) || Number(req.body.position) < 0))
       || (req.body?.conversationIds !== undefined && (!Array.isArray(req.body.conversationIds) || req.body.conversationIds.some((id) => typeof id !== 'string')))) {
@@ -1019,7 +1026,7 @@ export async function registerRest(
       const group = await db.chat.updateConversationGroup(uid(req), req.user!.account!.tenantId, req.params.id, {
         ...(req.body?.name !== undefined ? { name: req.body.name } : {}),
         ...(req.body?.position !== undefined ? { position: Number(req.body.position) } : {}),
-        ...(Array.isArray(req.body?.conversationIds) ? { conversationIds: req.body.conversationIds as string[] } : {})
+        ...(Array.isArray(req.body?.conversationIds) ? { conversationIds: req.body.conversationIds as string[], move: req.body.move === true } : {})
       })
       return group ?? reply.code(404).send({ error: 'group not found' })
     } catch (error) {
@@ -2199,7 +2206,17 @@ export async function registerRest(
       (raw.birthMonth === null || (Number.isInteger(raw.birthMonth) && raw.birthMonth >= 1 && raw.birthMonth <= 12)) &&
       (raw.birthYear === null || (Number.isInteger(raw.birthYear) && raw.birthYear >= 1900 && raw.birthYear <= currentYear))
     const validDate = raw.birthDay === null || raw.birthMonth === null || raw.birthDay <= new Date(Date.UTC(raw.birthYear ?? 2000, raw.birthMonth, 0)).getUTCDate()
-    const validEnums = (raw.responseLanguage === null || /^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(raw.responseLanguage)) &&
+    for (const [value, limit] of [[raw.fieldOfWork, 80], [raw.learningGoal, 160]] as const) {
+      if (value !== undefined && (typeof value !== 'string' || value.length > limit)) {
+        return reply.code(400).send({ error: 'invalid personalization' })
+      }
+    }
+    const validAdvanced =
+      (raw.expertise === undefined || ['beginner','intermediate','expert'].includes(raw.expertise)) &&
+      (raw.examples === undefined || ['include','avoid'].includes(raw.examples)) &&
+      (raw.addressForm === undefined || ['informal','formal'].includes(raw.addressForm))
+    const validEnums = validAdvanced && (raw.contextMode === undefined || ['economy','normal','advanced'].includes(raw.contextMode)) &&
+      (raw.responseLanguage === null || /^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(raw.responseLanguage)) &&
       ['brief', 'normal', 'detailed', 'step-by-step'].includes(raw.responseStyle) &&
       ['neutral', 'friendly', 'business', 'plain'].includes(raw.tone)
     if (preferredName && preferredName.length > 80) return reply.code(400).send({ error: 'preferredName is too long' })

@@ -11,6 +11,12 @@ const common = {
   model: text, codexModel: text, llmProvider: provider, permissionMode: permission
 }
 const personalization = z.object({
+  contextMode: z.enum(['economy', 'normal', 'advanced']).optional(),
+  fieldOfWork: text.max(80).optional(),
+  learningGoal: text.max(160).optional(),
+  expertise: z.enum(['beginner', 'intermediate', 'expert']).optional(),
+  examples: z.enum(['include', 'avoid']).optional(),
+  addressForm: z.enum(['informal', 'formal']).optional(),
   preferredName: text.max(80).nullable(), birthDay: z.number().int().min(1).max(31).nullable(),
   birthMonth: z.number().int().min(1).max(12).nullable(),
   birthYear: z.number().int().min(1900).max(9999).nullable(),
@@ -51,6 +57,8 @@ const account = z.object({
   handsFree: z.boolean(), theme: z.enum(['light', 'dark', 'green', 'system']), showConsole: z.boolean()
 }).partial().strict()
 const conversation = z.object({
+  fieldOfWork: text.trim().max(80), learningGoal: text.trim().max(160),
+  expertise: z.enum(['', 'beginner', 'intermediate', 'expert']),
   ...common, model: nullableText, codexModel: nullableText, llmProvider: provider.nullable(),
   permissionMode: permission.nullable(), title: text, projectId: nullableText, skills: strings,
   contextPresetId: nullableText, kbMode: z.enum(['auto', 'manual', 'off']), disabledContext: strings,

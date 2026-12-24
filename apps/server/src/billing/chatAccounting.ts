@@ -1,3 +1,5 @@
+import { exhaustedPeriod } from './periodLimits.js'
+import type { BillingPublicTransport } from '../billingBridge.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { LlmBillingSession, LlmAccountingContext, LlmClient, LlmStreamHandlers } from '@voicechat/shared'
@@ -9,6 +11,7 @@ import { estimatePrices, receiptSettlement } from './usage.js'
 
 interface Transport { url: string; fetchImpl: typeof fetch }
 export interface ChatAccountingOptions {
+  periodBilling?: BillingPublicTransport | undefined
   store: AccountingStore
   sessions: BillingSessions
   billing: Transport
@@ -45,6 +48,8 @@ const messages: Record<string, string> = {
   request_limit_reached: 'Достигнут лимит запросов вашего тарифа.',
   concurrency_limit_reached: 'Достигнут лимит одновременно выполняемых запросов. Дождитесь завершения текущих.',
   budget_exhausted: 'Бюджет на этот месяц исчерпан.',
+  weekly_user_budget_exhausted: 'Недельный лимит исчерпан. Следующий период начнётся в понедельник.',
+  monthly_user_budget_exhausted: 'Месячный лимит исчерпан. Следующий период начнётся первого числа.',
   daily_user_budget_exhausted: 'Дневной лимит расходов исчерпан. Новые запросы будут доступны после начала следующих суток.',
   daily_user_operation_active: ACCOUNTING_PENDING_MESSAGE
 }
@@ -147,6 +152,11 @@ export class ChatAccounting {
           this.assertReservation(job, admitted)
           job.reservation = admitted; job.state = 'reserved'; this.opts.store.save(job)
           if (cancelled) return
+          if (!delegated && this.opts.periodBilling) {
+            const reason = await exhaustedPeriod(this.opts.periodBilling, authorization, principal.tenantId)
+            if (reason) throw new AdmissionError(402, reason)
+          }
+          if (cancelled) return
           job.state = 'claiming'; this.opts.store.save(job)
           await turn.authorize?.()
           const refreshed = await turn.delegatedAuthorization?.()
@@ -227,7 +237,12 @@ export class ChatAccounting {
       const admitted = await this.call<BillingReservation>('reservations', { ...job.input,
         application: job.application, originModuleId: job.originModuleId }, authorization)
       this.assertReservation(job, admitted)
-      job.reservation = admitted; job.state = 'claiming'; this.opts.store.save(job)
+      job.reservation = admitted; job.state = 'reserved'; this.opts.store.save(job)
+      if (this.opts.periodBilling) {
+        const reason = await exhaustedPeriod(this.opts.periodBilling, authorization, turn.session.tenantId)
+        if (reason) throw new AdmissionError(402, reason)
+      }
+      job.state = 'claiming'; this.opts.store.save(job)
       const started = await this.call<BillingReservation & { transitioned: boolean }>('reservations/' + admitted.id + '/start', {}, authorization)
       this.assertReservation(job, started)
       if (!started.transitioned || started.state !== 'running') throw Error('billing_claim_not_acquired')

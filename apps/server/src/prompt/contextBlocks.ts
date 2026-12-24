@@ -41,11 +41,42 @@ export function ageFromBirth(p: UserPersonalization, now: Date): number | null {
   return Math.max(0, now.getUTCFullYear() - p.birthYear - (beforeBirthday ? 1 : 0))
 }
 
+/** Legacy profiles only include name and age in Workspace. Other chats require explicit advanced mode. */
+type ChatPreferences = import('@voicechat/shared').ChatSettingsSnapshot['conversation']
+
+export function answerPreferences(p: UserPersonalization, workspace: boolean, chat?: ChatPreferences): UserPersonalization {
+  // Ignore legacy account values even in advanced mode.
+  const active = { ...p }
+  delete active.fieldOfWork
+  delete active.learningGoal
+  delete active.expertise
+  const fields: Partial<UserPersonalization> = {}
+  if (typeof chat?.fieldOfWork === 'string' && chat.fieldOfWork) fields.fieldOfWork = chat.fieldOfWork
+  if (typeof chat?.learningGoal === 'string' && chat.learningGoal) fields.learningGoal = chat.learningGoal
+  const level = chat?.expertise
+  if (level === 'beginner' || level === 'intermediate' || level === 'expert') fields.expertise = level
+  if (p.contextMode === 'advanced' || (!p.contextMode && workspace)) return { ...active, ...fields }
+  const economy = p.contextMode === 'economy'
+  return {
+    ...fields, responseLanguage: economy ? null : p.responseLanguage, responseStyle: p.responseStyle, tone: economy ? 'neutral' : p.tone,
+    preferredName: null, birthDay: null, birthMonth: null, birthYear: null, avatar: null
+  }
+}
+
 /** Строки блока персонализации — ровно те, что уходят модели. */
 export function personalizationLines(p: UserPersonalization, now: Date): string[] {
   const age = ageFromBirth(p, now)
+  const advanced = p.contextMode === 'advanced'
+  const field = p.fieldOfWork?.trim().replace(/\s+/g, ' ')
+  const goal = p.learningGoal?.trim().replace(/\s+/g, ' ')
+  const levels = { beginner: 'начальный', intermediate: 'средний', expert: 'экспертный' }
   return [
-    p.preferredName ? `Обращение к пользователю: ${p.preferredName}.` : '',
+    field ? `Сфера деятельности: ${field}.` : '',
+    goal ? `Цель пользователя: ${goal}.` : '',
+    p.expertise ? `Уровень знаний в своей сфере: ${levels[p.expertise]}.` : '',
+    advanced && p.examples ? (p.examples === 'include' ? 'Приводи практические примеры.' : 'Обходись без примеров.') : '',
+    advanced && p.addressForm ? (p.addressForm === 'informal' ? 'Обращайся на «ты».' : 'Обращайся на «вы».') : '',
+    p.preferredName ? `Обращение к пользователю: ${p.preferredName}. На вопрос об имени назови это имя или обращение из настроек, даже если его нет в переписке.` : '',
     p.responseLanguage ? `Обычный язык ответа: ${p.responseLanguage}; явная просьба в текущем сообщении имеет приоритет.` : '',
     p.responseStyle !== 'normal' ? `Стиль ответа: ${STYLE_LABEL[p.responseStyle] ?? p.responseStyle}.` : '',
     p.tone !== 'neutral' ? `Тон общения: ${TONE_LABEL[p.tone] ?? p.tone}.` : '',

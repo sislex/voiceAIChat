@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { DEFAULT_SETTINGS } from '@voicechat/shared'
 import type { ChatInstruction, UserPersonalization } from '@voicechat/shared'
 import { effectiveChatInstructions } from '@voicechat/shared'
-import { compareContextBlocks, promptBlock, compileContext, agentsChainDirs, ageFromBirth, buildContextBlocks, promptCostUsd, personalizationLines, personalizationPromptBlock, projectContextBlock, taskContextBlock } from './contextBlocks.js'
+import { answerPreferences, compareContextBlocks, promptBlock, compileContext, agentsChainDirs, ageFromBirth, buildContextBlocks, promptCostUsd, personalizationLines, personalizationPromptBlock, projectContextBlock, taskContextBlock } from './contextBlocks.js'
 
 const empty: UserPersonalization = DEFAULT_SETTINGS.personalization
 
@@ -26,7 +26,7 @@ describe('contextBlocks — блоки промпта общие у хода и 
   it('стиль и тон по умолчанию молчат, заданные — попадают в текст', () => {
     const p: UserPersonalization = { ...empty, preferredName: 'Алексей', responseStyle: 'brief', tone: 'business', responseLanguage: 'русский' }
     expect(personalizationLines(p, new Date())).toEqual([
-      'Обращение к пользователю: Алексей.',
+      'Обращение к пользователю: Алексей. На вопрос об имени назови это имя или обращение из настроек, даже если его нет в переписке.',
       'Обычный язык ответа: русский; явная просьба в текущем сообщении имеет приоритет.',
       'Стиль ответа: кратко.',
       'Тон общения: деловой.'
@@ -220,4 +220,32 @@ it('compares grouped sources, positions and content without exposing text', () =
   expect(compareContextBlocks(undefined,[a])).toBeNull()
   expect(compareContextBlocks([{...a,revision:undefined}],[])).toBeNull()
   expect(compareContextBlocks([],[])).toEqual([])
+})
+
+it('filters hidden preferences before building the prompt for each mode', () => {
+  const profile = { ...empty, preferredName:'Ира', birthYear:1990, responseLanguage:'en', tone:'friendly' as const }
+  const now = new Date('2026-03-01T00:00:00Z')
+  for (const workspace of [false,true]) {
+    const lines = (contextMode: NonNullable<UserPersonalization['contextMode']>) =>
+      personalizationLines(answerPreferences({...profile, contextMode}, workspace), now)
+    expect(lines('economy')).toEqual([])
+    expect(lines('normal')).toHaveLength(2)
+    expect(lines('advanced').join(' ')).toContain('Ира')
+    expect(lines('advanced').join(' ')).toContain('36 лет')
+    expect(lines('advanced').join(' ')).not.toContain('1990')
+  }
+  expect(answerPreferences(profile,false).preferredName).toBeNull()
+})
+
+it('uses additional fields only in advanced mode', () => {
+  const profile = {...empty,contextMode:'advanced',fieldOfWork:'Веб  дизайн',learningGoal:'Собрать портфолио',
+    expertise:'beginner',examples:'include',addressForm:'informal'} as const
+  const lines = personalizationLines(answerPreferences(profile, false), new Date())
+  expect(lines).toHaveLength(2)
+  const chat = { fieldOfWork: 'Веб  дизайн', learningGoal: 'Собрать портфолио', expertise: 'expert' }
+  const scoped = personalizationLines(answerPreferences({...profile,contextMode:'economy'}, false, chat), new Date())
+  expect(scoped).toEqual(['Сфера деятельности: Веб дизайн.', 'Цель пользователя: Собрать портфолио.', 'Уровень знаний в своей сфере: экспертный.'])
+  for (const contextMode of ['normal','economy'] as const) {
+    expect(personalizationLines(answerPreferences({...profile,contextMode},true),new Date())).toEqual([])
+  }
 })

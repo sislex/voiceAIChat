@@ -1136,6 +1136,79 @@ describe('turns: инструкции чата', () => {
 })
 
 describe('turns: персонализация', () => {
+  it('updates the saved name between Codex turns and drops it outside advanced mode', async () => {
+    const db = await freshDb()
+    try {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+      const settings = await db.settings.getSettings(U)
+      const codex = recorder()
+      const turns = createTurnManager({ db, claude: recorder().client, codex: codex.client, chatTextOnly: true, chatModelApi: true })
+      for (const [contextMode, preferredName] of [['advanced','Ира'], ['advanced','Оля'], ['normal','Оля']] as const) {
+        await db.settings.saveSettings(U, { ...settings, llmProvider: 'codex',
+          personalization: { ...settings.personalization, contextMode, preferredName, responseStyle: 'step-by-step' } })
+        await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Как меня зовут?' }] })
+        await turns.idle()
+        const system = codex.last()?.systemPrompt ?? ''
+        expect(system).toContain('Стиль ответа: пошагово')
+        expect(system.includes('Обращение к пользователю: Ира.')).toBe(preferredName === 'Ира')
+        expect(system.includes('Обращение к пользователю: Оля.')).toBe(contextMode === 'advanced' && preferredName === 'Оля')
+        expect(system.includes('На вопрос об имени')).toBe(contextMode === 'advanced')
+      }
+    } finally { await db.close() }
+  })
+
+  it.each([true, false])('Chat sends advanced profile in system instructions only when enabled: %s', async enabled => {
+    const db = await freshDb()
+    try {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+      const settings = await db.settings.getSettings(U)
+      await db.settings.saveSettings(U, { ...settings, personalization: {
+        ...settings.personalization, contextMode: 'advanced', preferredName: 'Николай',
+        addressForm: 'informal', examples: 'avoid', responseLanguage: 'ru', birthYear: 1997
+      } })
+      if (!enabled) await db.chat.setConversationContextEnabled(U, conv.id, 'personalization', false)
+      const rec = recorder()
+      const turns = createTurnManager({ db, claude: rec.client, chatTextOnly: true, chatModelApi: true })
+      const message = await db.chat.addMessage(U, conv.id, 'u1', 'Как меня зовут?', '10:00')
+      await turns.start({ userId: U, conversationId: conv.id, messageId: message.id, segments: [{ speakerId: 1, text: 'Как меня зовут?' }] })
+      await turns.idle()
+      const system = rec.last()?.systemPrompt ?? ''
+      expect(rec.last()?.prompt).toContain('Как меня зовут?')
+      for (const line of ['Николай', 'Обращайся на «ты»', 'Обходись без примеров', 'Возраст пользователя']) {
+        expect(system.includes(line)).toBe(enabled)
+      }
+      expect(system).not.toContain('1997')
+    } finally { db.close() }
+  })
+
+  it.each([true, false])('Chat учитывает настройки ответа без данных профиля, включено: %s', async enabled => {
+    const db = await freshDb()
+    try {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+      const settings = await db.settings.getSettings(U)
+      await db.settings.saveSettings(U, { ...settings, personalization: {
+        ...settings.personalization, responseStyle: 'step-by-step', tone: 'business',
+        responseLanguage: 'de', preferredName: 'Никита', birthYear: 1990
+      } })
+      if (!enabled) await db.chat.setConversationContextEnabled(U, conv.id, 'personalization', false)
+      const rec = recorder()
+      const turns = createTurnManager({ db, claude: rec.client, chatTextOnly: true, chatModelApi: true })
+      const message = await db.chat.addMessage(U, conv.id, 'u1', 'Привет', '10:00')
+      await turns.start({ userId: U, conversationId: conv.id, messageId: message.id, segments: [{ speakerId: 1, text: 'Привет' }] })
+      await turns.idle()
+      expect(rec.last()?.prompt).toContain('Привет')
+      const system = rec.last()?.systemPrompt ?? ''
+      for (const line of ['Стиль ответа: пошагово', 'Тон общения: деловой', 'Обычный язык ответа: de']) {
+        expect(system.includes(line)).toBe(enabled)
+      }
+      expect(system).not.toContain('Никита')
+      expect(system).not.toContain('Возраст пользователя')
+    } finally { db.close() }
+  })
+
   it('добавляет короткие предпочтения и возраст, но не полную дату рождения', async () => {
     const db = await freshDb()
     const conv = await db.chat.createConversation(U, 'Чат')
@@ -3767,4 +3840,22 @@ it.each([true,false])('gates Make reference images on executor support=%s',async
       expect(await sharp(Buffer.from(image.dataBase64,'base64')).metadata()).toMatchObject({width:768,format:'jpeg'})
     }
   } finally { transport.mockRestore(); await db.close() }
+})
+
+it.each(['daily','weekly','monthly'])('blocks %s quota before calling the shared Model API', async period => {
+  const db=await freshDb()
+  try {
+    const conv=await db.chat.createConversation(U,'Quota')
+    const rec=recorder()
+    let checked=false
+    const turns=createTurnManager({db,claude:rec.client,chatTextOnly:true,chatModelApi:true,
+      checkChatLimits:async login=>{
+        checked=login===U
+        return period+'_user_budget_exhausted'
+      }})
+    await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text:'test'}]})
+    await turns.idle()
+    expect(checked).toBe(true)
+    expect(rec.last()).toBeNull()
+  } finally { db.close() }
 })

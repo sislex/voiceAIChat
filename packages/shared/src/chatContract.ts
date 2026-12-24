@@ -215,7 +215,7 @@ export const CHAT_SETTING_OWNERS = immutable({
   conversation: [
     'title', 'projectId', 'execTarget', 'workdir', 'skills', 'llmEngineId', 'llmProvider',
     'model', 'codexModel', 'permissionMode', 'contextPresetId', 'kbMode', 'disabledContext',
-    'previewUrl', 'previewEngine', 'loadServiceData', 'threadReset'
+    'previewUrl', 'previewEngine', 'loadServiceData', 'threadReset', 'fieldOfWork', 'learningGoal', 'expertise'
   ],
   device: ['micDeviceId', 'outputDeviceId', 'compactView', 'panelWidth', 'mobileTab']
 } as const)
@@ -226,6 +226,8 @@ function validateSettingValues(owner: ChatSettingOwner, values: Readonly<Record<
   const allowed = CHAT_SETTING_OWNERS[owner] as readonly string[]
   for (const [key, value] of Object.entries(values)) {
     if (!allowed.includes(key)) throw Error(`Setting ${key} does not belong to ${owner}`)
+    if ((key === 'fieldOfWork' || key === 'learningGoal') && (typeof value !== 'string' || value.length > (key === 'fieldOfWork' ? 80 : 160))) throw Error('Invalid chat preference')
+    if (key === 'expertise' && (typeof value !== 'string' || !['', 'beginner', 'intermediate', 'expert'].includes(value))) throw Error('Invalid expertise')
     if (key === 'threadReset' && (typeof value !== 'string' || !['off', 'hint', 'auto'].includes(value))) throw Error('Invalid threadReset mode')
     if (key === 'loadServiceData' && typeof value !== 'boolean') throw Error('Setting loadServiceData must be boolean')
     if (!validSettingValue(value)) throw Error(`Invalid setting ${key}`)
