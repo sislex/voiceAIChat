@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 16 коммит(ов) в areas после проверенного SHA: d26c5683 feat(chat): change a conversation picture by giving it to the drawing model … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 28 коммит(ов) в areas после проверенного SHA: 0496b091 feat(operator): release and deploy in one call (release_ship) … |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 29 коммит(ов) в areas после проверенного SHA: 57898967 fix(operator): rehearsed release chain reports a consistent status; call release_ship at once … |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-21 | ⚠ 15 коммит(ов) в areas после проверенного SHA: d26c5683 feat(chat): change a conversation picture by giving it to the drawing model … |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 71004f96 feat(operator): runner_status and local_models tools; Core version in machine_stands … |
@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: d26c5683 feat(chat): change a conversation picture by giving it to the drawing model … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-24 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-24 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 57898967 fix(operator): rehearsed release chain reports a consistent status; call release_ship at once |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: 0496b091 feat(operator): release and deploy in one call (release_ship) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 15 коммит(ов) в areas после проверенного SHA: d6f65702 Pin release train ab85079e-22e0-4400-8e42-0247c7b13e00 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 226f82c1 feat(stands): list the minimal dev stand in machine_stands … |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2051. Последние:
+Всего записей: 2052. Последние:
 
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md) — user-message-mark-no-dash
