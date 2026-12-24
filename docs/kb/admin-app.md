@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
-updated: 2026-12-24
-checked: 5a4c2c1b
+updated: 2026-12-25
+checked: cab8405eb
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -45,6 +45,9 @@ and response assembly live in
 [`apps/server/src/routes/lab.ts`](../../apps/server/src/routes/lab.ts).
 For execution and persistence, see
 [Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
+
+In run results, `toolCalls[].rehearsed: true` identifies simulated actions. A simulated
+shell call includes the command in `summary` and does not indicate execution on the agent.
 The screen, navigation and DOM tests belong to `sislex/sislexa-core-ui`;
 `core-ui:README.md` is the entry point to its owner KB. In that repository the
 results implementation is

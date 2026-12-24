@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-24
-checked: e0a24768d
+updated: 2026-12-25
+checked: cab8405eb
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1365,6 +1365,11 @@ tools, thinking, prompt caching, SSE и beta-заголовки. Backend — л�
 всё равно не выставляют — фильтр по сети не заменяет авторизацию.
 
 ## Проброс Bash на машину пользователя
+
+In a laboratory rehearsal, Core resolves `machine` before dispatch. The selected and
+requested agent must both match the variant’s explicit `execTarget`, and production is
+excluded. Otherwise `bash` returns «команда не выполнена: репетиция» before the agent
+receives the command. See [Laboratory rehearsal](server-internals.md#laboratory-rehearsal-репетиция-rehearsal-true).
 
 For a project with accessible machines, the `machines` tool includes the
 number of accepted reconnects in the last ten minutes and any duplicate

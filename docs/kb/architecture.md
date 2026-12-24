@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-24
-checked: 53a418eae
+updated: 2026-12-25
+checked: cab8405eb
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -99,6 +99,9 @@ Core passes account and conversation preferences to `answerPreferences` unless
 the turn is delegated or personalization is disabled. The instruction laboratory
 uses the same turn manager and receives runner failures through `onTurnError`.
 Lab rehearsals add `rehearsal=1` to the Kanban MCP URL.
+
+Remote MCP and the operator use the conversation ID to look up the run variant.
+Only its explicit non-production `execTarget` can authorize shell execution in a rehearsal.
 
 Tool-free turns separate Core instructions into `LlmRequest.systemPrompt` while
 conversation history stays in `prompt`. The HTTP client falls back to the combined

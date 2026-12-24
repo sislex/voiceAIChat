@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-23
-checked: f171c6fd
+updated: 2026-12-25
+checked: cab8405eb
 title: Версионные release-ветки и публикация в production
 aliases:
   - auto-releases

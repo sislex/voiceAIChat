@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-22
-checked: 045ebbff
+updated: 2026-12-25
+checked: cab8405eb
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -176,6 +176,10 @@ Stateless MCP-эндпоинт `/mcp/kb`: доступ по секрету пр�
 <a id="режим-оператор-2"></a>
 
 ### Режим «Оператор»
+
+In laboratory rehearsals, `operator_machine_exec` checks both the conversation machine
+and the requested agent against the explicit variant target. Production and implicit
+fallbacks are blocked. The simulated command is recorded in the run’s tool calls.
 
 Этот явный якорь сохраняет адрес `core:features/kb-usage.md#режим-оператор-2`: в теме уже есть одноимённый обзор режима выше, а этот раздел описывает его серверные инструменты и операции.
 

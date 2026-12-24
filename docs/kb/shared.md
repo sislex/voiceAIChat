@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-25
+checked: cab8405eb
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,9 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+`LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
+call in `LabRunResult.toolCalls`. Tool checks still count the call.
 
 ## Deployment application release metadata
 
