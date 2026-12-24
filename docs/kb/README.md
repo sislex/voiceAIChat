@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-24 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 6 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-24 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bdd1351e chore(ui): pin Core UI 1.5.146 |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-24 | ✓ |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bdd1351e chore(ui): pin Core UI 1.5.146 |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 153529c7 Version conversation profile settings in the chat contract and verify its digest … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-24 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: f95e975c fix(release-train): name the applications and reasons that block the plan |
@@ -47,7 +47,7 @@
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 153529c7 Version conversation profile settings in the chat contract and verify its digest … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: dfa8d30f Pin release train ae6127d4-afa2-4a8a-909a-88f2a0429729 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: bdd1351e chore(ui): pin Core UI 1.5.146 |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 20 коммит(ов) в areas после проверенного SHA: dfa8d30f Pin release train ae6127d4-afa2-4a8a-909a-88f2a0429729 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 21 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2058. Последние:
+Всего записей: 2060. Последние:
 
 - [2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md](log/2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md) — account-period-limits-personalization
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark

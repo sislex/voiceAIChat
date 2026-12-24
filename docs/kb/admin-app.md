@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-24
-checked: 6200a8ab
+checked: 5a4c2c1b
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -12,6 +12,30 @@ areas:
 The Administration frontend module and its implementation knowledge are owned by Core UI.
 
 Knowledge: `core-ui:README.md`
+
+## Min administration dialogs
+
+The Min administration implementation is in the owner repository
+`sislex/sislexa-core-ui`, under `packages/admin-app/src`. `UsersAdmin.tsx` wraps
+the complete administration screen in the UI Kit `ConfirmProvider`; removal of
+a monthly limit, invitation revocation, account unblocking, cancellation of a
+dirty user-creation form, and navigation away from a dirty draft request
+confirmation through `useConfirm` instead of `window.confirm` or
+`globalThis.confirm`.
+
+Account blocking uses the UI Kit `Dialog` in `users/UsersPage.tsx` because it
+also collects an optional reason; submitting the form with Enter applies the
+block. `useAdminDraft` in `AdminWorkspace.tsx` intercepts hash links and history
+navigation, restores the draft URL while confirmation is pending, and resumes
+only an approved destination. Its native `beforeunload` guard remains for a
+document close or reload, where the browser owns the warning.
+
+The shared dialogs close on Escape without applying the action; nested Escape
+handling dismisses only the top dialog. Confirm actions can be reached and
+activated from the keyboard. These flows are covered in
+`packages/admin-app/src/UsersAdmin.dom.test.tsx` in the Core UI owner checkout,
+including Enter/Escape behavior, dirty navigation, limit removal and invitation
+revocation.
 
 ## Instruction laboratory / Лаборатория инструкций / lab experiments
 
