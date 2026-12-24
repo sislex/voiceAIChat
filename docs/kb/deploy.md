@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 6de9af06
+checked: 25e3a13b
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -904,7 +904,13 @@ After a fast release, main catches up through a normal dev → main PR only
 on the owner's instruction; the train does not perform that promotion.
 For `--apps core`, `createJournal` stops before publication and lists every failed
 prerequisite by name plus `missing core` if Core data is absent. The error omits
-check details and application errors.
+check details and application errors. To verify Core-only readiness without starting
+a release, call `planReleaseTrain` from `scripts/release-train.mjs`, then pass the
+returned plan to `createJournal` from `scripts/release-train-run.mjs` with
+`apps: ['core']`; do not pass the resulting journal to `executeJournal`. The
+journal must contain Core data and an empty `owners` array. Failed application rows
+for unrelated owners are ignored, while failed environment prerequisites still
+block this dry check.
 
 With `--apps`, only the environment prerequisites, Core refs and the selected owners must be ready; blockers of owners that are not released (for example a stale pin) are reported by `plan` but do not stop the train. Without `--apps` the whole plan must be ready. Application names are tools-lock keys. Selecting one alias selects its entire
 owner repository (including both voice services). An unchanged owner with a
