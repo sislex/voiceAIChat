@@ -9,6 +9,7 @@
 
 import { registerMachineStands } from './machineStands.js'
 import { activeSharedMode } from '../sharedModes/access.js'
+import { turnMode } from '../prompt/capabilitySource.js'
 import { CAPABILITY_LOAD_TOOL, capabilityText, modeHasCapabilities, type ModeCapabilities } from '@voicechat/shared'
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
@@ -31,8 +32,8 @@ export const KB_MCP_PATH = '/mcp/kb'
 /** Capabilities of the shared mode applied to the conversation while the mode is still shared with its owner. */
 export async function conversationCapabilities(db: VoiceChatDb, userId: string, conversationId: string): Promise<ModeCapabilities | null> {
   const conversation = await db.chat.getConversation(userId, conversationId)
-  const mode = await activeSharedMode(db, userId, conversation)
-  return modeHasCapabilities(mode?.capabilities) && mode.capabilities.skills.length + mode.capabilities.scenarios.length > 0 ? mode.capabilities : null
+  const capabilities = turnMode(conversation, await activeSharedMode(db, userId, conversation))?.capabilities
+  return modeHasCapabilities(capabilities) && capabilities.skills.length + capabilities.scenarios.length > 0 ? capabilities : null
 }
 
 // Системный хинт CLI теперь общий с исполнителем (packages/shared) — реэкспорт

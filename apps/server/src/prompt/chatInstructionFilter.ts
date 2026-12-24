@@ -16,7 +16,7 @@ import { OPERATOR_INSTRUCTIONS, operatorUnavailableInstruction } from '../operat
 export function instructionsForMakeTesting(
   items: ChatInstruction[],
   conversation?: Pick<Conversation, 'assistantKind' | 'assistantMode' | 'disabledContext'> | null,
-  sharedMode?: Pick<SharedMode, 'name' | 'instructions' | 'capabilities'> | null,
+  sharedMode?: (Pick<SharedMode, 'name' | 'instructions' | 'capabilities'> & { replacesOperatorText?: boolean }) | null,
   /** Why operator tools are not offered in this conversation; the operator instruction then says so instead. */
   operatorUnavailable?: string | null,
   /** What the dispatcher chose for this turn; without it the mode sends every instruction and the whole catalog. */
@@ -34,6 +34,8 @@ export function instructionsForMakeTesting(
     items = [...items, ...capabilityInstructions(sharedMode.capabilities, sharedMode.name, selection)]
   }
   // Operator mode carries its own instruction; the inspector shows the same item the turn sends.
+  // The capabilities of the turn already hold the operator rules; only «tools are not offered» is still said.
+  if (conversation?.assistantMode === 'operator' && sharedMode?.replacesOperatorText && !operatorUnavailable) return items
   if (conversation?.assistantMode === 'operator') return [...items, {
     id: 'operator-mode', title: 'Режим «Оператор»', enabled: true,
     description: 'Выпуск и эксплуатация: состояние прода, выпуски, карточки, подтверждение действий на проде.',

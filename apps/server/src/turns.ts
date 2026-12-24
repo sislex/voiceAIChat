@@ -30,6 +30,7 @@ import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeTo
 import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
+import { turnMode } from './prompt/capabilitySource.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
 import { MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
@@ -855,7 +856,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // A shared mode with a dispatcher: one tool-free call picks the scenario, the skills, the optional
     // instructions to leave out and the model of this turn. Any failure keeps the full set.
-    const turnSharedMode = req.delegation || !conv ? null : await prepare('мод беседы', activeSharedMode(deps.db, userId, conv))
+    const turnSharedMode = req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)))
     let capabilitySelection: CapabilitySelection | null = null
     const dispatchText = req.segments.map((segment) => segment.text).join(' ')
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities

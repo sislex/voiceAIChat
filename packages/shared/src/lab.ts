@@ -1,4 +1,5 @@
 import type { ConversationAssistantMode } from './types'
+import type { ModeCapabilities } from './capabilities'
 
 /**
  * Instruction laboratory. An experiment runs the same tasks on several variants (a model plus an
@@ -44,6 +45,11 @@ export interface LabVariant {
   disabledContext?: string[]
   /** Text put before the task as an extra instruction, to try wording before it becomes one. */
   extraInstructions?: string
+  /**
+   * Draft capabilities (instructions, skills, scenarios, dispatcher) used instead of the mode's own:
+   * tune a skill or a scenario and compare it with the saved one before the mode is changed.
+   */
+  capabilities?: ModeCapabilities
 }
 
 export interface LabExperimentSpec {

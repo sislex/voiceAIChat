@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { LAB_LIMITS, analyzeLabRuns, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
+import { LAB_LIMITS, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { Lab } from '../lab/runner.js'
@@ -33,7 +33,8 @@ export const labSpecSchema = z.object({
     sharedModeId: z.string().min(1).max(128).regex(/^[\w:.-]+$/).optional(),
     execTarget: z.string().min(1).max(128).regex(/^[\w-]+$/).optional(),
     disabledContext: z.array(z.string().min(1).max(200)).max(300).optional(),
-    extraInstructions: z.string().max(20_000).optional()
+    extraInstructions: z.string().max(20_000).optional(),
+    capabilities: z.unknown().optional()
   }).strict()).min(1).max(LAB_LIMITS.variants),
   repeats: z.number().int().min(1).max(LAB_LIMITS.repeats).optional(),
   keepConversations: z.boolean().optional(),
@@ -63,6 +64,13 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
   if (!unique(spec.tasks) || !unique(spec.variants)) return { status: 400, error: { error: 'duplicate_id' } }
   if (spec.tasks.length * spec.variants.length * (spec.repeats ?? 1) > LAB_LIMITS.runs) return { status: 400, error: { error: 'too_many_runs', limit: LAB_LIMITS.runs } }
   if (spec.projectId && !await db.projects.isProjectMember(userId, spec.projectId)) return { status: 403, error: { error: 'project_not_available' } }
+  // A draft of capabilities is checked like the mode editor checks it and stored clean.
+  for (const variant of spec.variants) {
+    if (variant.capabilities === undefined) continue
+    const draft = parseModeCapabilities(variant.capabilities)
+    if (!draft.ok) return { status: 400, error: { error: 'invalid_capabilities', variantId: variant.id, detail: draft.error } }
+    variant.capabilities = draft.value
+  }
   // A variant under a shared mode runs in the assistant mode of that mode, whatever the form sent.
   const viewer = spec.variants.some(variant => variant.sharedModeId) ? await sharedModeViewer(db, userId) : null
   for (const variant of spec.variants) {
