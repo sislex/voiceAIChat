@@ -1018,7 +1018,7 @@ export interface MessageSearchResult {
  * выбирает Claude Code. `opus[1m]` — суффикс окна 1M, который CLI понимает
  * наравне с голым алиасом.
  */
-export type ClaudeModel = 'default' | 'opus[1m]' | 'fable' | 'sonnet' | 'haiku' | 'gemma-4-31b' | 'gemma-4-31b-direct'
+export type ClaudeModel = 'default' | 'opus[1m]' | 'fable' | 'sonnet' | 'haiku' | 'qwen-3.6-35b-a3b-direct'
 
 /** Модель Claude для меню настроек. */
 export interface ClaudeModelInfo {
@@ -1040,8 +1040,8 @@ export const CLAUDE_MODELS: ClaudeModelInfo[] = [
   { id: 'fable', label: 'Fable', hint: 'Fable 5.2' },
   { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.5' },
   { id: 'haiku', label: 'Haiku', hint: 'Haiku 5.5' },
-  { id: 'gemma-4-31b', label: 'Gemma 4 31B (m5, через Claude)', hint: 'Gemma 4 31B on our own machine m5 through Claude Code; no provider charge' },
-  { id: 'gemma-4-31b-direct', label: 'Gemma 4 31B (m5, напрямую)', hint: 'Gemma 4 31B on our own machine m5 called by the runner itself with Sislexa MCP tools; no provider charge' }
+  // The only local model: not a Claude model, it runs in Ollama on our machine m5 (owner, 2026-12-24).
+  { id: 'qwen-3.6-35b-a3b-direct', label: 'Qwen 3.6 35B A3B — Ollama на m5', hint: 'Not a Claude model: qwen3.6:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' }
 ]
 
 /**
@@ -2061,7 +2061,6 @@ export const CODEX_MODELS: CodexModelInfo[] = [
   { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
   { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' },
   // Served by the runner's private-network provider (Ollama on machine m5) through Codex CLI.
-  { id: 'gemma-4-31b', label: 'gemma-4-31b — Gemma 4 31B on our own machine m5 through Codex; no provider charge.' }
 ]
 
 /** Модель Codex по умолчанию — первый пункт меню. */

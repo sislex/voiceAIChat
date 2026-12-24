@@ -78,7 +78,7 @@ describe('chat composer model and speed menu', () => {
 
 describe('меню моделей Claude', () => {
   it('повторяет список CLI по порядку и id', () => {
-    expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['default', 'opus[1m]', 'fable', 'sonnet', 'haiku', 'gemma-4-31b', 'gemma-4-31b-direct'])
+    expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['default', 'opus[1m]', 'fable', 'sonnet', 'haiku', 'qwen-3.6-35b-a3b-direct'])
     expect(CLAUDE_MODELS.map((m) => m.label)).toEqual([
       'Default (Fable 5.2)', 'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku'
     ])
