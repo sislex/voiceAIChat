@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 623017827
+checked: 91542d678
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2865,4 +2865,16 @@ passes pictures to `codex exec --image`); otherwise the tool answers `input_imag
 Laboratory rehearsal on the local model qwen-3.6 (three repeats per task): with the two added lines of
 `OPERATOR_INSTRUCTIONS` — create the card at once without studying code or KB, and release Core UI with a single
 `package_release` — 6 of 6 tasks passed in 28 s on average against 3 of 6 in 46 s without them.
+
+## Operator: release and deploy in one call (2026-12-24)
+
+`release_ship` (level `confirm`) starts a chain that Core runs itself: optional Core UI release (`coreUi: true`,
+`summary`) → release train from dev (`applications`, `["core"]` by default) → deploy of the ready release created after
+the start → wait until Core health reports that version. Each step is journaled under its own tool name
+(`package_release`, `release_train_start`, `release_deploy`), so `release_train_status` and the build machine default
+keep working. `release_ship_status` (read) reports `stage`: `core-ui`, `building`, `deploying`, `done`, `failed`.
+The chain state is in memory, one per project. The deploy restarts Core, so afterwards the status is derived from the
+last `release_ship` journal entry and the release list: `done` when a release created after it is the live version,
+otherwise `interrupted` with the release to deploy by hand. Reason: in the laboratory the local model qwen-3.6 passed
+the five-tool chain 2 of 6 times, while sol and terra passed 6 of 6.
 

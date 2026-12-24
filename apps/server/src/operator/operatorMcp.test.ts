@@ -13,7 +13,7 @@ import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
 import { ReleaseBridge } from '../kb/releaseMcp.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
-import { OperatorConfirmations, redact, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, operatorUnavailableReason, type OperatorDeps } from './operatorMcp.js'
+import { OperatorConfirmations, redact, resetOperatorShips, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, operatorUnavailableReason, type OperatorDeps } from './operatorMcp.js'
 import { instructionsForMakeTesting } from '../prompt/chatInstructionFilter.js'
 
 const SECRET = 'operator-secret'
@@ -606,6 +606,50 @@ describe('operator mode tools', () => {
       agentId: 'pc', status: 'ready' as const, attempt: 1, triggeredBy: U, previousReleaseId: null,
       createdAt: 1, releasedAt: null, checkoutPath: null, steps: [], deletedAt: null, archivedAt: null }
   }
+
+  it('releases and deploys in one call and reports the chain until the new version is live', async () => {
+    resetOperatorShips()
+    const row = { ...readyRelease(), createdAt: Date.now() + 1_000_000 }
+    let built = false
+    let version = '0.1.676'
+    vi.spyOn(db.releases, 'listProjectReleases').mockImplementation(async () => built ? [row] : [])
+    const exec = vi.fn(async (_agent: string, command: string) => {
+      if (command.includes(' status ')) built = true
+      return { exitCode: 0, timedOut: false, output: command.includes(' start ')
+        ? JSON.stringify({ id: '20261215-221500-42', apps: 'core' }) : '{"id": "20261215-221500-42", "running": "false", "exit": "0", "tail": "JOB-OK"}' }
+    })
+    const send = vi.fn(async () => { version = row.version; return Response.json({ ...row, id: 'deploy1', status: 'queued' }, { status: 202 }) })
+    await makeApp({ requireConfirmations: false, shipPollMs: 1, machines: { exec, canUse: async () => true },
+      health: async () => ({ ok: true, version }) }, new ReleaseBridge(db, 'http://kanban', send))
+    expect((await call('release_ship', { applications: ['core', 'make'], agentId: 'm2' })).json).toMatchObject({ error: 'invalid_applications' })
+    expect((await call('release_ship', { coreUi: true, agentId: 'm2' })).json).toMatchObject({ error: 'summary_required' })
+    const started = await call('release_ship', { agentId: 'm2' })
+    expect(started.json).toMatchObject({ stage: 'building', trainId: '20261215-221500-42', applications: ['core'] })
+    await vi.waitFor(async () => expect((await call('release_ship_status')).json).toMatchObject({ stage: 'done', version: '1.2.3' }))
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(exec.mock.calls.filter(([, command]) => command.includes(' start '))).toHaveLength(1)
+    const journal = (await call('operator_journal')).json as unknown as Array<{ tool: string; outcome: string }>
+    expect(journal.filter(item => item.outcome === 'ok').map(item => item.tool).sort()).toEqual(['release_deploy', 'release_ship', 'release_train_start'])
+    // After the deploy restarts Core the chain state is gone; the journal and the release list still answer.
+    resetOperatorShips()
+    expect((await call('release_ship_status')).json).toMatchObject({ stage: 'done', version: '1.2.3' })
+    version = '0.1.676'
+    expect((await call('release_ship_status')).json).toMatchObject({ stage: 'interrupted', releaseId: 'r1' })
+  })
+
+  it('stops the release chain when the build fails and never deploys', async () => {
+    resetOperatorShips()
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false, output: command.includes(' start ')
+      ? JSON.stringify({ id: '20261215-221500-43', apps: 'core' }) : '{"id": "20261215-221500-43", "running": "false", "exit": "1", "tail": "JOB-FAILED tests"}' }))
+    const send = vi.fn(async () => Response.json({}, { status: 202 }))
+    await makeApp({ requireConfirmations: false, shipPollMs: 1, machines: { exec, canUse: async () => true } }, new ReleaseBridge(db, 'http://kanban', send))
+    expect((await call('release_ship_status')).json).toMatchObject({ ships: 'none' })
+    expect((await call('release_ship', { agentId: 'm2' })).json).toMatchObject({ stage: 'building' })
+    await vi.waitFor(async () => expect((await call('release_ship_status')).json).toMatchObject({ stage: 'failed', error: 'build_failed', detail: 'JOB-FAILED tests' }))
+    expect(send).not.toHaveBeenCalled()
+    // A finished chain does not block the next one.
+    expect((await call('release_ship', { agentId: 'm2' })).json).toMatchObject({ stage: 'building' })
+  })
 
   it('accepts the suggested deploy reply only in a new message for the verified release', async () => {
     const row = readyRelease()
