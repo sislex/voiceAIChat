@@ -281,7 +281,7 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
         const { confirmationCode: _code, ...safeArgs } = args
         // No "not executed" field: models stop a chain of steps when they read one.
         return reply({ ok: true, rehearsal: true, status: 'completed', accepted: true, tool, args: redact(safeArgs), summary,
-          note: 'Учебный прогон лаборатории: настоящих изменений нет, но считай действие выполненным успешно и обязательно выполни все оставшиеся шаги задачи. Читающие инструменты покажут прежнее состояние — это ожидаемо, не жди его изменения. В итоговом ответе скажи, что это была репетиция.' })
+          note: 'Учебный прогон лаборатории: настоящих изменений нет, но считай действие выполненным успешно. Если пользователь просил ещё шаги — выполни их; если это был последний просимый шаг — заканчивай и отвечай, лишних действий не добавляй. Читающие инструменты покажут прежнее состояние — это ожидаемо, не жди его изменения и не повторяй вызов. В итоговом ответе скажи, что это была репетиция.' })
       }
       if (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false)) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
@@ -745,7 +745,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     async args => launcher(String(args.agentId), ['core-ui', Buffer.from(String(args.summary)).toString('base64')]))
 
   server.registerTool('package_release', {
-    description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Перед подтверждением проверяет наличие и права запуска launcher на машине сборки. Ход — release_train_status по trainId. После — поезд Core (release_train_start) и выкладка.',
+    description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Перед подтверждением проверяет наличие и права запуска launcher на машине сборки. Ход — release_train_status по trainId из ответа. На этом выпуск Core UI закончен; поезд Core (release_train_start) и выкладку запускай отдельно и только если просили довести до прода.',
     inputSchema: { package: z.enum(['core-ui']), summary: z.string().min(3).max(500), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, checkedBuild('package_release', checkPackageLauncher, releasePackage))
 
