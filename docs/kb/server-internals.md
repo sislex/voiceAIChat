@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 446c069b0
+checked: e22706299
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2848,3 +2848,14 @@ unavailable and why, do not answer about production from the KB, open the conver
   description of the new picture; the tool description and `chatFilesPrompt` say so. A rejected drawing is logged
   (`[chat-image] answer without a supported SVG`) and asked for once more.
 - `splitChatTitle` removes a `<chat-title>` line that follows an announcement of a tool call, not only a leading one.
+
+## Changing a conversation picture (2026-12-24)
+
+`chat_image_generate` accepts `source`, the `storage:` path of a conversation picture. `writeChatFile` reads it with the
+rights of the turn, re-encodes it to PNG (at most 2048 px; the result takes this size unless `size` is given) and makes
+a reduced JPEG with `chatInputImages`. `llmImageStudioGenerator` sends that JPEG as a visual input of the tool-free
+drawing run and asks for an SVG in which the original is placed by the single element `<image href="source" …/>`; Core
+validates the rest of the SVG as before, substitutes the PNG for the placeholder and rasterises. So frames, captions,
+marks and crops keep the original pixels; a request to repaint what is inside a photo ends in a redrawn picture, because
+the model API returns text only. The run needs a runner that announces `capabilities.inputImages` (llm-runner 0.3.26
+passes pictures to `codex exec --image`); otherwise the tool answers `input_images_unsupported`.
