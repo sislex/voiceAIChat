@@ -11,10 +11,10 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-23 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b9c08d187 feat(lab): run a variant under a shared mode … |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 6 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-21 | ⚠ 37 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-24 | ✓ |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-21 | ⚠ 23 коммит(ов) в areas после проверенного SHA: 779e0fe52 chore(ui): pin Core UI 1.5.144 … |
-| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-24 | ✓ |
+| [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-21 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 153529c73 Version conversation profile settings in the chat contract and verify its digest … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-24 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-21 | ⚠ 18 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
@@ -44,10 +44,10 @@
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 18 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-24 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 18 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 153529c73 Version conversation profile settings in the chat contract and verify its digest … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 16 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 1 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 19 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-21 | ⚠ 21 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -55,17 +55,17 @@
 
 ## Инструкции по пакетам
 
-- [apps\automation-runner](../../apps/automation-runner/AGENTS.md)
-- [apps\server](../../apps/server/AGENTS.md)
-- [packages\component-runtime](../../packages/component-runtime/AGENTS.md)
-- [packages\file-storage](../../packages/file-storage/AGENTS.md)
-- [packages\kb-tools](../../packages/kb-tools/AGENTS.md)
-- [packages\knowledge](../../packages/knowledge/AGENTS.md)
-- [packages\shared](../../packages/shared/AGENTS.md)
+- [apps/automation-runner](../../apps/automation-runner/AGENTS.md)
+- [apps/server](../../apps/server/AGENTS.md)
+- [packages/component-runtime](../../packages/component-runtime/AGENTS.md)
+- [packages/file-storage](../../packages/file-storage/AGENTS.md)
+- [packages/kb-tools](../../packages/kb-tools/AGENTS.md)
+- [packages/knowledge](../../packages/knowledge/AGENTS.md)
+- [packages/shared](../../packages/shared/AGENTS.md)
 
 ## Журнал сессий
 
-Всего записей: 2053. Последние:
+Всего записей: 2054. Последние:
 
 - [2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md](log/2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md) — account-period-limits-personalization
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark

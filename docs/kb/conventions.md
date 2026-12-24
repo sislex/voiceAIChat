@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: dc99f7055
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -20,6 +20,13 @@ A Kanban task branch is created from the project's remote base branch
 branches start from `origin/dev`. The merge run merges the task branch into
 that same base branch (`dev`). Moving changes from `dev` to `main` is a separate
 step through promotion or a pull request.
+
+The task gate computes the merge base with the specified base revision.
+For an empty diff or changes confined to `docs/` and root Markdown files,
+`scripts/task-gate.mjs` schedules only `npm run kb:check`. The workflow can
+still fail its separate strict KB check after a successful task gate.
+Check the topic's tracked paths against the target branch as well as the
+task diff when diagnosing a stale topic.
 
 ## Перенёс правки на свежий main — прогони гейт заново
 
