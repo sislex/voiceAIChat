@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: dc99f7055
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -180,6 +180,18 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 [stand setup](deploy.md#стенд-за-3-шага) for configuration and lifecycle commands.
 
 ## Turn context and Make browser composition
+
+Core creates the laboratory after the turn manager. Operator tools validate
+the experiment specification before starting it. The turn manager reports
+failed turns to the laboratory by conversation ID. For rehearsal conversations,
+it appends `rehearsal=1` to the Kanban MCP URL. Core registers the laboratory
+routes and starts recovery during server initialization.
+
+With managed billing, text-only chat and the model API enabled together,
+Core meters local usage per user. Before starting a turn it checks daily,
+weekly and monthly limits and prevents concurrent starts while accounting
+is pending. Non-delegated turns can use conversation preferences through
+`answerPreferences` when personalization is enabled.
 
 Core tracks [chat startup](llm.md#исполнитель-по-http-remotellmclient) in
 `TurnManager`. The chat start notification and HTTP response headers can both

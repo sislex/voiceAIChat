@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: dc99f7055
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -34,6 +34,11 @@ step through promotion or a pull request.
 вместе дали семантический конфликт, которого не видит ни один PR-гейт.
 
 ## Код
+
+The root manifest pins Core UI and Agent as separate vendor archives.
+Make and Make Contracts use matching release versions. A dependency-only
+change to `package.json` falls within this topic's review scope even when
+the gate scripts and TypeScript configurations are unchanged.
 
 - **Write new comments and documentation in English.** Explain decisions and
   pitfalls rather than restating the code. Keep file introductions brief and
