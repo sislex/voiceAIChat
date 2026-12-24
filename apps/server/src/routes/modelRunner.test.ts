@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { BillingStore, BillingError, buildBillingServer } from '@sislexa/billing'
 import { signToken, verifyToken } from '@sislexa/identity/server/users/accounts'
-import type { LlmExecutionReceipt, LlmRunBody } from '@voicechat/shared'
+import { CLAUDE_MODELS, type ClaudeModel, type LlmExecutionReceipt, type LlmRunBody } from '@voicechat/shared'
 import { buildServer } from '../server.js'
 import { loadConfig } from '../config.js'
 import { VoiceChatDb } from '../db/database.js'
@@ -136,6 +136,10 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
 }
 
 it('binds Web to the space token and bills a separate search under the same account', async () => {
+  // Only Gemma uses a separately billed search, but it is no longer in the shipped catalog.
+  const model = 'gemma-4-31b-direct' as ClaudeModel
+  CLAUDE_MODELS.push({ id: model, label: 'Test Gemma' })
+  cleanup.push(() => CLAUDE_MODELS.pop())
   const f = await fixture({ VC_WEB_URL: 'https://web.invalid', VC_WEB_TURN_SECRET: 'test-secret' })
   let toolResult = ''
   f.onRun(async body => {
@@ -147,7 +151,7 @@ it('binds Web to the space token and bills a separate search under the same acco
   })
   const caller = new RemoteLlmClient({ kind: 'claude', baseUrl: f.url + '/api/model-runner', token: f.token })
   const result = await new Promise(resolve => caller.send({
-    prompt: 'weather', model: 'gemma-4-31b-direct', sessionId: null, userId: 'victim',
+    prompt: 'weather', model, sessionId: null, userId: 'victim',
     webConversationId: 'chat', webMcpUrl: 'http://caller.invalid/web', nativeWebSearch: true
   }, { onDelta() {}, onSession() {}, onDone: (_, meta) => resolve(meta?.costUsd), onError: error => resolve(error) }))
   expect(f.bodies[0]).toMatchObject({ userId: 'admin', toolOnly: true, nativeWebSearch: false, webMcpUrl: expect.stringContaining('/mcp/web?turn=') })
