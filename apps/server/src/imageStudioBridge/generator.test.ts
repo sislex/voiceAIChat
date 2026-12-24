@@ -131,4 +131,20 @@ describe('drawingMode',()=>{
     expect(data.subarray(1,4).toString()).toBe('PNG')
     expect(data.readUInt32BE(16)).toBe(64)
   })
+  it('asks once more when the first answer is not a supported drawing',async()=>{
+    const prompts:string[]=[]
+    const generate=llmImageStudioGenerator({userId:'a', model:'gpt-6-luna',chatSize:{width:64,height:64},
+      client:fakeClient(request=>{
+        prompts.push(request.prompt)
+        return prompts.length===1 ? 'I cannot see the attached image.' : '<svg width="64" height="64"><rect width="64" height="64" fill="blue"/></svg>'
+      })})
+    const data=await generate({prompt:'blue square'})
+    expect(data.subarray(1,4).toString()).toBe('PNG')
+    expect(prompts).toHaveLength(2)
+    expect(prompts[1]).toContain('previous answer was rejected')
+  })
+  it('fails after the second unsupported answer',async()=>{
+    const generate=llmImageStudioGenerator({userId:'a', model:'gpt-6-luna',chatSize:{width:64,height:64},client:fakeClient(()=> 'no drawing')})
+    await expect(generate({prompt:'x'})).rejects.toThrow('Модель не вернула поддерживаемый рисунок.')
+  })
 })

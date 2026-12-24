@@ -111,11 +111,19 @@ it('enforces live tariff and tenant context across the real Identity RPC boundar
   let executions = 0
   core.post('/api/conversations', req => ({user: req.user, executions: ++executions}))
   core.post('/api/make/workspaces', () => ({executions: ++executions}))
+  let machines = 0
+  core.post('/api/agents', () => ({machines: ++machines}))
+  core.post('/api/login-application/enrollments', () => ({machines: ++machines}))
   const token = signToken({name: 'alice', role: 'developer'}, 'integration-secret')
   const headers = {authorization: 'Bearer ' + token}
   expect((await core.inject({method: 'POST', url: '/api/conversations', headers, payload: {assistantKind: 'make'}})).statusCode).toBe(200)
+  expect((await core.inject({method: 'POST', url: '/api/agents', headers, payload: {name: 'laptop'}})).statusCode).toBe(200)
   await db.identity.saveTariffPlan({id: 'chat', name: 'Chat', capabilities: ['chat.use']})
   await db.identity.assignUserTariff('alice', 'chat')
+  // A tariff without the machines module can neither create a machine nor issue an enrollment through the API.
+  expect((await core.inject({method: 'POST', url: '/api/agents', headers, payload: {name: 'laptop'}})).statusCode).toBe(403)
+  expect((await core.inject({method: 'POST', url: '/api/login-application/enrollments', headers, payload: {}})).json()).toMatchObject({error: 'capability_unavailable', capability: 'machines.use'})
+  expect(machines).toBe(1)
   expect((await core.inject({method: 'POST', url: '/api/conversations', headers, payload: {assistantKind: 'make'}})).statusCode).toBe(403)
   expect((await core.inject({method: 'POST', url: '/api/make/workspaces', headers, payload: {}})).statusCode).toBe(403)
   expect((await core.inject({method: 'POST', url: '/api/conversations', headers, payload: {}})).json()).toMatchObject({user: {role: 'developer', account: {tariffId: 'chat', capabilities: ['chat.use']}}})

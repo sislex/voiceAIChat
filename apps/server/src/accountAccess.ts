@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { hasProductCapability, type ProductCapability } from '@sislexa/identity/contracts/accountAccess'
-import { type ClientMessage, type Conversation, type ServerMessage, type SessionUser } from '@voicechat/shared'
+import { REST, type ClientMessage, type Conversation, type ServerMessage, type SessionUser } from '@voicechat/shared'
 import { conversationCapability } from '@sislexa/identity/server/users/productPolicy'
 import type { VoiceChatDb } from './db/database.js'
 
@@ -51,6 +51,9 @@ export function registerAccountAccess(app: FastifyInstance, db: VoiceChatDb): vo
       capability = capabilityForConversation({ assistantKind: body?.assistantKind, scope: body?.scope ?? 'chat' })
       projectCapability = body?.scope === 'kanban'
     } else if (url === '/api/conversations/draft' || /^\/api\/(cc|cx)\/.*resume/.test(url)) capability = 'chat.use'
+    // Connecting a machine belongs to the «Машины» module. Identity's route policy already covers `/api/agents*`;
+    // the enrollment of the login application is a second way to create a machine and is checked here.
+    else if (req.method === 'POST' && url === REST.loginEnrollmentIssue) capability = 'machines.use'
     else {
       const match = resourceMatch
       if (match) {

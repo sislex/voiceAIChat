@@ -104,7 +104,7 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
               text: z.string().optional(), base64: z.string().optional() }
           }, save)
           server.registerTool('chat_image_generate', {
-            description: 'Generate and attach a PNG from a description. Optional size WIDTHxHEIGHT up to 2048x2048.',
+            description: 'Draw and attach a PNG from a description. Optional size WIDTHxHEIGHT up to 2048x2048. The generator sees only prompt, never conversation files: to change an existing image, open it with chat_files_read first and describe the complete new image in prompt (everything that stays and what changes).',
             inputSchema: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional() }
           }, save)
         }
