@@ -132,6 +132,8 @@ export interface OperatorDeps {
     view(userId: string, experimentId: string): Promise<{ experiment: { id: string; status: string; spec: { name: string } }; runs: Array<{ taskId: string; variantId: string; status: string; result?: { answer?: string; error?: string; checks?: Array<{ kind: string; passed: boolean; detail: string }> } | null }>; summary: unknown; analysis: unknown } | null>
     latest(userId: string): Promise<string | null>
   }
+  /** Pause between checks of a `release_ship` chain; tests shorten it. */
+  shipPollMs?: number
   /** Build machines: the release train runs there through the installed launcher. */
   machines?: {
     exec(agentId: string, command: string, timeoutMs: number, meta: { source: 'system'; userId: string; conversationId: string | null }): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>
@@ -452,6 +454,17 @@ export function runnerSummary(services: RunnerService[]) {
   }
 }
 
+/** One «release and deploy» chain of a project. Lives in memory: after the deploy restarts Core the status is read from the journal and the release list. */
+interface ShipState {
+  shipId: string; projectId: string; startedAt: number; applications: string[]; coreUi: boolean
+  stage: 'core-ui' | 'building' | 'deploying' | 'done' | 'failed'
+  trainId?: string; agentId?: string; version?: string; releaseId?: string; error?: string; detail?: string; updatedAt: number
+}
+const ships = new Map<string, ShipState>()
+const SHIP_ACTIVE: ReadonlyArray<ShipState['stage']> = ['core-ui', 'building', 'deploying']
+/** Test hook: forget chains between cases. */
+export const resetOperatorShips = () => ships.clear()
+
 export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean }) {
   const guard = operatorGuard(deps, actor)
   const fetchImpl = deps.fetch ?? fetch
@@ -771,6 +784,115 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     if (source && source !== agentId) return reply({ error: 'machine_mismatch' }, true)
     try { return await launcher(agentId, ['status', trainId]) }
     catch { return reply({ error: 'launcher_unavailable' }, true) }
+  }))
+
+  // «Release and deploy» as one call: small models lose a chain of five tools, so Core runs the chain itself.
+  const pause = () => new Promise<void>(resolve => { const timer = setTimeout(resolve, deps.shipPollMs ?? 20_000); timer.unref?.() })
+  const jobOf = (result: Reply): Record<string, unknown> => { try { return JSON.parse(result.content[0]?.text ?? '{}') as Record<string, unknown> } catch { return {} } }
+  const shipFail = (state: ShipState, error: string, detail?: unknown) => {
+    Object.assign(state, { stage: 'failed', error, ...(detail ? { detail: String(detail).slice(-600) } : {}), updatedAt: Date.now() })
+  }
+  /** Starts one build job and journals it under its own tool name, so `release_train_status` finds the machine. */
+  const shipJob = async (state: ShipState, tool: 'package_release' | 'release_train_start', args: Record<string, unknown>, command: string[]) => {
+    const result = redact(await launcher(state.agentId!, command))
+    await guard.after(tool, { ...args, agentId: state.agentId }, result)
+    const job = jobOf(result)
+    if (result.isError || typeof job.id !== 'string') { shipFail(state, typeof job.error === 'string' ? job.error : 'launcher_unavailable'); return false }
+    Object.assign(state, { trainId: job.id, updatedAt: Date.now() })
+    return true
+  }
+  const shipWaitJob = async (state: ShipState) => {
+    for (let attempt = 0; attempt < 180; attempt++) {
+      await pause()
+      const job = jobOf(await launcher(state.agentId!, ['status', state.trainId!]).catch(() => reply({})))
+      state.updatedAt = Date.now()
+      if (job.exit === '0') return true
+      if (job.exit === '1' || (job.running === 'false' && job.exit !== '')) { shipFail(state, 'build_failed', job.tail ?? job.reason); return false }
+    }
+    shipFail(state, 'build_timeout')
+    return false
+  }
+  const shipRun = async (state: ShipState, summary: string) => {
+    try {
+      if (state.stage === 'core-ui') {
+        if (!await shipWaitJob(state)) return
+        state.stage = 'building'
+        if (!await shipJob(state, 'release_train_start', { applications: state.applications }, ['start', state.applications.join(',')])) return
+      }
+      if (!await shipWaitJob(state)) return
+      let release: { id: string; version: string; branch: string; sha?: string | null; agentId?: string | null } | undefined
+      for (let attempt = 0; attempt < 12 && !release; attempt++) {
+        release = (await deps.db.releases.listProjectReleases(actor.userId, actor.projectId, 10))
+          .find(item => item.status === 'ready' && item.createdAt >= state.startedAt && item.branch === 'release/' + item.version)
+        if (!release) await pause()
+      }
+      if (!release || !deps.releaseBridge) return shipFail(state, release ? 'kanban_unavailable' : 'release_not_ready', 'Поезд завершён, но готового выпуска в Release Center нет.')
+      Object.assign(state, { version: release.version, releaseId: release.id, updatedAt: Date.now() })
+      const target = { releaseId: release.id, version: release.version, sha: release.sha ?? undefined }
+      const deployed = await deps.releaseBridge.submit({ userId: actor.userId, projectId: actor.projectId }, 'deploy', release.branch, release.agentId ?? undefined)
+        .catch(() => ({ error: 'release_result_unknown' }))
+      await guard.after('release_deploy', target, redact(reply(deployed, 'error' in deployed)))
+      if ('error' in deployed) return shipFail(state, String(deployed.error))
+      Object.assign(state, { stage: 'deploying', updatedAt: Date.now() })
+      for (let attempt = 0; attempt < 90; attempt++) {
+        await pause()
+        const health = await deps.health().catch(() => null) as { version?: string | null } | null
+        if (health?.version === release.version) { Object.assign(state, { stage: 'done', updatedAt: Date.now() }); return }
+      }
+      shipFail(state, 'deploy_timeout', summary)
+    } catch (error) {
+      shipFail(state, 'ship_failed', error instanceof Error ? error.message : error)
+    }
+  }
+  const shipView = (state: ShipState) => ({
+    shipId: state.shipId, stage: state.stage, applications: state.applications, coreUi: state.coreUi,
+    ...(state.trainId ? { trainId: state.trainId } : {}), ...(state.version ? { version: state.version } : {}),
+    ...(state.error ? { error: state.error, ...(state.detail ? { detail: state.detail } : {}) } : {}),
+    next: state.stage === 'done' ? 'Выпуск на проде. Проверь prod_smoke и сообщи версию.'
+      : state.stage === 'failed' ? 'Цепочка остановилась. Причина — в error и detail; журнал сборки — release_train_status.'
+      : 'Цепочка идёт сама. Ничего больше не запускай; спроси release_ship_status через минуту.'
+  })
+  server.registerTool('release_ship', {
+    description: 'Оператор: выпустить и выложить на прод ОДНИМ вызовом. Core сам ведёт цепочку: (coreUi: true — сначала выпуск Core UI с описанием summary) → поезд из dev (applications, по умолчанию ["core"]) → выкладка готового выпуска → ожидание новой версии на проде. Вызови один раз, дальше только release_ship_status, пока stage не станет "done" или "failed". release_train_start, package_release и release_deploy при этом не вызывай.',
+    inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12).optional(), coreUi: z.boolean().optional(), summary: z.string().min(3).max(500).optional(),
+      agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, guarded('release_ship', args => `Выпустить из dev и выложить на прод: ${(Array.isArray(args.applications) && args.applications.length ? args.applications as string[] : ['core']).join(', ')}${args.coreUi ? ' с выпуском Core UI' : ''}`, async (args) => {
+    const applications = [...new Set((Array.isArray(args.applications) && args.applications.length ? args.applications as string[] : ['core'])
+      .flatMap(app => app === 'voice' ? ['stt-runner', 'tts-runner'] : [app]))]
+    if (applications.includes('core') && applications.length > 1) return reply({ error: 'invalid_applications', hint: 'Core уже включён в выпуск приложений. Убери core из списка. Для выпуска только Core передай ["core"].' }, true)
+    if (args.coreUi && typeof args.summary !== 'string') return reply({ error: 'summary_required', hint: 'Для выпуска Core UI передай summary — одно предложение о том, что меняется.' }, true)
+    const running = ships.get(actor.projectId)
+    if (running && SHIP_ACTIVE.includes(running.stage) && Date.now() - running.updatedAt < 10 * 60_000) return reply({ error: 'ship_running', ...shipView(running) }, true)
+    const agentId = await buildMachine(args.agentId)
+    if (typeof agentId !== 'string') return agentId
+    const state: ShipState = { shipId: randomUUID(), projectId: actor.projectId, startedAt: Date.now(), applications, coreUi: args.coreUi === true,
+      stage: args.coreUi ? 'core-ui' : 'building', agentId, updatedAt: Date.now() }
+    const summary = typeof args.summary === 'string' ? args.summary : ''
+    const started = state.coreUi
+      ? await shipJob(state, 'package_release', { package: 'core-ui', summary }, ['core-ui', Buffer.from(summary).toString('base64')])
+      : await shipJob(state, 'release_train_start', { applications }, ['start', applications.join(',')])
+    if (!started) return reply(shipView(state), true)
+    ships.set(actor.projectId, state)
+    void shipRun(state, summary)
+    return reply({ ...shipView(state), agentId, startedAt: state.startedAt })
+  }))
+  server.registerTool('release_ship_status', {
+    description: 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), deploying (выкладка), done (версия на проде), failed (error и detail). Только чтение.',
+    inputSchema: {}
+  }, guarded('release_ship_status', () => 'ship status', async () => {
+    const state = ships.get(actor.projectId)
+    if (state) return reply(shipView(state))
+    // The deploy restarted Core: the chain state is gone, the journal and the release list still tell the outcome.
+    const last = (await deps.db.settings.listOperatorJournal(actor.projectId, 200)).find(entry => entry.tool === 'release_ship' && entry.outcome === 'ok')
+    if (!last) return reply({ ships: 'none', note: 'release_ship в этом проекте не запускали.' })
+    const releases = (await deps.db.releases.listProjectReleases(actor.userId, actor.projectId, 10)).filter(item => item.createdAt >= last.createdAt)
+    const health = await deps.health().catch(() => null) as { version?: string | null } | null
+    const live = releases.find(item => item.version === health?.version)
+    if (live) return reply({ stage: 'done', version: live.version, startedAt: last.createdAt, next: 'Выпуск на проде. Проверь prod_smoke и сообщи версию.' })
+    const ready = releases.find(item => item.status === 'ready')
+    return reply(ready
+      ? { stage: 'interrupted', version: ready.version, releaseId: ready.id, startedAt: last.createdAt, next: 'Core перезапускался, цепочка прервана до выкладки. Готовый выпуск выложи release_deploy с этим releaseId.' }
+      : { stage: 'interrupted', startedAt: last.createdAt, next: 'Core перезапускался, цепочка прервана во время сборки. Смотри release_train_status; после завершения поезда выложи выпуск через release_deploy.' })
   }))
 
   // Pull requests in the sislex repositories. Merging into dev is routine; any other base needs confirmation.
@@ -1098,7 +1220,8 @@ export const OPERATOR_INSTRUCTIONS = [
   'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Просят завести карточку — сразу вызови kanban_task_create с тем, что дано в просьбе (название, описание, критерий приёмки), один раз: ответ без ошибки значит, что карточка создана. Не изучай перед этим код и базу знаний: это работа исполнителя карточки.',
-  'Просят выпустить Core UI — один вызов package_release с package "core-ui" и summary, затем release_train_status. Поезд Core (release_train_start с applications ["core"]) и выкладку запускай, только если просили довести до прода.',
+  'Просят выпустить Core UI без выкладки — один вызов package_release с package "core-ui" и summary, затем release_train_status.',
+  'Просят выпустить и выложить на прод (довести dev до прода) — один вызов release_ship (для Core UI добавь coreUi: true и summary), затем только release_ship_status, пока stage не станет done или failed. release_train_start, package_release и release_deploy для этого не вызывай.',
   'У оператора полный доступ: инструменты выполняются сразу, без кода. Только если инструмент вернул confirmation_required (в развёртывании включены подтверждения): перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
