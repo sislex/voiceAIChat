@@ -80,8 +80,7 @@ describe('меню моделей Claude', () => {
   it('повторяет список CLI по порядку и id', () => {
     expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['default', 'opus[1m]', 'fable', 'sonnet', 'haiku', 'gemma-4-31b', 'qwen-3.6-35b-a3b-direct'])
     expect(CLAUDE_MODELS.map((m) => m.label)).toEqual([
-      'Default (Fable 5.2)', 'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku', 'Gemma 4 31B (m5, через Claude)', 'Gemma 4 31B (m5, напрямую)',
-      'Gemma 4 26B A4B (m5, напрямую)', 'Gemma 4 12B (m5, напрямую)', 'Gemma 4 31B MLX (m5, напрямую)', 'Qwen 3.6 35B A3B (m5, напрямую)', 'GPT-OSS 20B (m5, напрямую)'
+      'Default (Fable 5.2)', 'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku', 'Gemma 4 31B (m5, через Claude)', 'Qwen 3.6 35B A3B (m5, напрямую)'
     ])
     // `default` silently means the most expensive model, so the menu names it.
     expect(CLAUDE_MODELS.find((m) => m.id === 'default')?.hint).toBe('Fable 5.2')
