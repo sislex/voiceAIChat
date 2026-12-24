@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: dc99f7055
+checked: f005e159
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -25,8 +25,14 @@ The task gate computes the merge base with the specified base revision.
 For an empty diff or changes confined to `docs/` and root Markdown files,
 `scripts/task-gate.mjs` schedules only `npm run kb:check`. The workflow can
 still fail its separate strict KB check after a successful task gate.
-Check the topic's tracked paths against the target branch as well as the
-task diff when diagnosing a stale topic.
+
+The scoped strict check treats a stale topic as pre-existing only while none of
+its `areas` differ from the target branch. Therefore an empty task diff does
+not waive reconciliation when the target moved a tracked path. For example,
+the Core UI pin in `origin/dev` changed `package.json` and `package-lock.json`;
+topics tracking those files required a separate review even though the task
+diff itself was empty. Diagnose this case by comparing each stale topic's
+`areas` with the target branch, not only with the task branch.
 
 ## Перенёс правки на свежий main — прогони гейт заново
 
