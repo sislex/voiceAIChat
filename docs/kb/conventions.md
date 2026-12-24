@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: dc99f7055
 title: Конвенции: код, тесты, гейты, коммиты
 areas:
   - package.json
@@ -34,6 +34,11 @@ step through promotion or a pull request.
 вместе дали семантический конфликт, которого не видит ни один PR-гейт.
 
 ## Код
+
+- Core consumes Core UI, Agent, Make and Make contracts through versioned
+  vendor archives in `package.json`. A pin update can affect KB freshness even
+  when the gate scripts and TypeScript configurations are unchanged. Compare
+  the manifest with the topic's checked revision when reviewing such a change.
 
 - **Write new comments and documentation in English.** Explain decisions and
   pitfalls rather than restating the code. Keep file introductions brief and

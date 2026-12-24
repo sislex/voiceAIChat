@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 89fa8c3b
+checked: dc99f7055
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -195,6 +195,14 @@ and recovery after a failed recreation. Rejected ambiguous inputs must leave the
 intact without a pull, backup or service restart.
 
 ## Local stand checks
+
+The Make stand sets `SISLEXA_TEST_TARIFFS=1` and `SISLEXA_MAKE_WATCH_CORE=1`.
+The latter makes `scripts/public-build.mjs` start Core with `tsx watch` and
+ignore `**/.stand/**`. Without that flag the launcher uses `tsx src/index.ts`.
+
+`apps/server/src/db/chatSettings.test.ts` checks that conversation-specific
+field of work, learning goal and expertise are isolated and can be cleared.
+It also checks advanced account profile persistence and invalid context modes.
 
 Run `npm run test:files -- apps/server/src/operator/operatorMcp.test.ts`
 for discovery, access checks, cross-turn attachment, loopback conversation

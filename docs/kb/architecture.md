@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-24
+checked: dc99f7055
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -87,6 +87,18 @@ These checks identify an installation; they are not a cryptographic
 signature against processes running as the same OS user.
 
 ## Model API stand boundary
+
+For text-only Model API chat with managed billing, Core measures spend per
+login from the usage report. The turn manager checks daily, weekly and monthly
+budgets before starting a turn and guards against overlapping checks for the
+same login. A failed limit check keeps a queued request available for retry.
+Test tariff overrides additionally require `SISLEXA_TEST_TARIFFS=1`, a
+non-production environment and `HOST=127.0.0.1`.
+
+Core passes account and conversation preferences to `answerPreferences` unless
+the turn is delegated or personalization is disabled. The instruction laboratory
+uses the same turn manager and receives runner failures through `onTurnError`.
+Lab rehearsals add `rehearsal=1` to the Kanban MCP URL.
 
 Tool-free turns separate Core instructions into `LlmRequest.systemPrompt` while
 conversation history stays in `prompt`. The HTTP client falls back to the combined
