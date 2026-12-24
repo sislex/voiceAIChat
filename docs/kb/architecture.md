@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: dc99f7055
+checked: f005e159
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -193,10 +193,33 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 
 ## Turn context and Make browser composition
 
+Core creates the laboratory after the turn manager. Operator tools validate
+the experiment specification before starting it. The turn manager reports
+failed turns to the laboratory by conversation ID. For rehearsal conversations,
+it appends `rehearsal=1` to the Kanban MCP URL. Core registers the laboratory
+routes and starts recovery during server initialization.
+
+With managed billing, text-only chat and the model API enabled together,
+Core meters local usage per user. Before starting a turn it checks daily,
+weekly and monthly limits and prevents concurrent starts while accounting
+is pending. Non-delegated turns can use conversation preferences through
+`answerPreferences` when personalization is enabled.
+
 Core tracks [chat startup](llm.md#исполнитель-по-http-remotellmclient) in
 `TurnManager`. The chat start notification and HTTP response headers can both
 precede the first model event. A timeout ends the affected turn and identifies
 the conversation and stage in the Core log.
+
+When a text-only chat uses the model API with managed billing, Core measures
+each user's local spend because the upstream API bills the workspace token.
+The turn manager checks daily, weekly and monthly limits before dispatch.
+It rejects overlapping turns for the same user while a check or turn is active.
+
+For non-delegated turns with personalization enabled, `answerPreferences`
+receives the account profile, workspace flag and conversation preferences.
+Operator mode checks the user's access to the conversation's mode.
+For chat image edits, the turn manager passes the original source bytes and
+any available visual preview to the image generator.
 
 `turns.ts` applies required-only context selection to personalization,
 knowledge mode, MCP surfaces and custom instructions. Disabled browser, console,
