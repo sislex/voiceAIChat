@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: f005e159
+checked: 53a418eae
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -825,9 +825,12 @@ Keep only vendor archives referenced by repository package manifests/lockfiles, 
 For S4 browser consumers, `scripts/core-contracts-release.mjs` packages the
 committed Shared contract at the explicitly supplied release version with bounded
 Identity `>=1.4.2 <1.7.0` and SDK `>=1.2.0 <1.4.0` reviewed ranges in provenance; published peers are optional and non-binding (`*`). The committed Core
-lockfile must contain an explicitly reviewed baseline: Identity 1.5.1, 1.5.2, 1.6.1, 1.6.2 or 1.6.3,
-and SDK 1.2.0; other peer versions remain exact in provenance.
-The pinned Identity 1.6.3 archive (`e652af2d3ca0dcc1fb4e148553a553e8ff57ea2d`)
+lockfile must contain a reviewed Identity version (1.5.1, 1.5.2, 1.6.1, 1.6.2, 1.6.3 or 1.6.4)
+and SDK 1.2.0. Other peer versions remain exact in provenance.
+The packaging regression reads the lockfile at HEAD. Run
+`node --test scripts/core-contracts-release.test.mjs` after committing an Identity
+pin so the test exercises the new baseline.
+The pinned Identity 1.6.4 archive (`a4d4f84c90e9f317500425b6b72ca3a69f54efba`)
 requires Shared `>=0.1.45 <0.2.0`. Its lock metadata must retain that minimum.
 Core's linked Shared workspace and existing legacy chat consumer overrides use
 0.1.45, aligned with the published Shared archive from ancestor
