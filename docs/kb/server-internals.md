@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 1f01cfc11
+checked: 5f13b3e22
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2751,9 +2751,16 @@ A spec with `rehearsal: true` runs action tasks without side effects (режим
 `confirm` tool (`operatorToolRehearsed` in Shared) with
 `{ ok: true, rehearsal: true, status: 'completed', accepted: true }` (no "not executed" field: models stop a chain of steps when they read one; the note tells them to finish the remaining steps and to say it was a rehearsal) and writes no journal entry. Core also adds
 `rehearsal=1` to the Kanban MCP address, and Kanban answers every changing tool (cards, comments,
-runs, release, orchestration) the same way without changing the board. Reading tools and the tools
-that only choose or inspect a machine (`operator_machine_select`, `operator_machine_exec`,
-`prod_smoke`) still run. Tool checks of the task see the rehearsed calls as usual. A `regex` check is a
+runs, release, orchestration) the same way without changing the board. Reading tools,
+`operator_machine_select` and `prod_smoke` still run.
+
+Remote mutations (including `write`, `edit` and file transfers) receive the same simulated success on
+every machine. Only an explicit non-production variant `execTarget` permits real `remote:bash` or
+`operator_machine_exec` commands. Both the selected machine and the requested machine must match it.
+The operator default and `VC_OPERATOR_PROD_AGENT_ID` never grant permission, even with a machine
+override. Blocked commands return «команда не выполнена: репетиция». The runner records their
+commands in `result.toolCalls[].summary` and marks simulated remote and operator actions with
+`rehearsed: true`. Tool checks of the task see the rehearsed calls as usual. A `regex` check is a
 JavaScript pattern matched case-insensitively; a pattern that does not compile (for example with the
 inline flag `(?i)`) is rejected when the experiment is created.
 

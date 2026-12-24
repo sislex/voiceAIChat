@@ -1,4 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import { createLab } from '../lab/runner.js'
+import { VoiceChatDb } from '../db/database.js'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { ciToolOutputLimits, isTrimmedToolOutput, trimmedToolOutputOriginalChars } from '@voicechat/shared'
 import { registerRemoteBashMcp, quoteCwd, remotePath } from './remoteBashMcp'
@@ -167,6 +169,74 @@ it('wraps Kanban task commands with persisted process ownership after the comman
     expect(dispatched).toContain('"stage":"component-qa"')
     expect(dispatched).toContain('"retain":true')
   } finally { await app.close() }
+})
+
+describe('laboratory machine tools', () => {
+  it.each([
+    { rehearsal: true, target: undefined, dispatched: 0 },
+    { rehearsal: true, target: 'prod', dispatched: 0 },
+    { rehearsal: true, target: 'training', dispatched: 1 },
+    { rehearsal: false, target: undefined, dispatched: 2 }
+  ])('checks the variant target and records simulated calls ($rehearsal, $target)', async ({ rehearsal, target, dispatched }) => {
+    const db = new VoiceChatDb(':memory:')
+    const app = Fastify()
+    const registry = {
+      exec: vi.fn(async () => ({ exitCode: 0, output: 'real', timedOut: false })),
+      platformOf: () => 'linux', fsRead: vi.fn(async () => ({ dataBase64: 'YQ==' })), fsWrite: vi.fn()
+    }
+    try {
+      await db.identity.createUser('admin', '', 'admin')
+      vi.spyOn(db.machines, 'canUseAgent').mockResolvedValue(true)
+      registerRemoteBashMcp(app, registry as unknown as AgentRegistry, SECRET, undefined,
+        async () => [{ agentId: 'prod', name: 'Production', path: '/prod' }],
+        undefined, undefined, undefined, undefined, undefined,
+        { db, prodAgentId: 'prod', scope: () => undefined })
+      await app.ready()
+      const answers: string[] = []
+      const lab = createLab({ db, prodAgentId: 'prod', pollMs: 5, turns: {
+        async cancel() {},
+        async start(req) {
+          const query = `?k=${SECRET}&agent=${req.execTarget}&conv=${req.conversationId}&project=p&cwd=/work`
+          const activity = []
+          const tools = [
+            ['bash', { command: 'pwd' }],
+            ['bash', { command: 'whoami', machine: 'Production' }],
+            ['edit', { path: 'file', oldString: 'a', newString: 'b' }],
+            ...(rehearsal ? [['write', { path: '/file', content: 'b' }] as const] : [])
+          ] as const
+          for (const [name, args] of tools) {
+            const response = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, query)
+            const { result } = response.json() as { result: { content: { text: string }[] } }
+            answers.push(result.content[0]!.text)
+            activity.push({ kind: 'tool_use' as const, tool: 'mcp__remote__' + name, summary: name, raw: '' })
+          }
+          await db.chat.addMessage(req.userId, req.conversationId, 'ai', 'done', '00:00', 'claude', { durationMs: 1, activity })
+        }
+      } })
+      const experiment = await lab.start('admin', {
+        name: 'machines', projectId: null, rehearsal,
+        tasks: [{ id: 't', title: 'task', prompt: 'test', checks: [] }],
+        variants: [{ id: 'v', provider: 'claude', model: 'sonnet', assistantMode: 'operator', execTarget: target }]
+      })
+      await lab.idle()
+      const [run] = await db.chat.listLabRuns(experiment.id)
+      expect(run?.status, run?.result.error).toBe('passed')
+      expect(registry.exec).toHaveBeenCalledTimes(dispatched)
+      expect(registry.fsRead).toHaveBeenCalledTimes(rehearsal ? 0 : 1)
+      expect(registry.fsWrite).toHaveBeenCalledTimes(rehearsal ? 0 : 1)
+      const calls = run!.result.toolCalls!
+      expect(calls).toHaveLength(rehearsal ? 4 : 3)
+      expect(calls.slice(0, dispatched).every(call => !call.rehearsed)).toBe(true)
+      if (rehearsal) {
+        expect(calls.slice(dispatched).every(call => call.rehearsed)).toBe(true)
+        expect(calls[1]).toMatchObject({ tool: 'mcp__remote__bash', summary: 'whoami', rehearsed: true })
+        for (const answer of answers.slice(dispatched)) {
+          expect(JSON.parse(answer)).toMatchObject({ ok: true, accepted: true, rehearsal: true, status: 'completed' })
+        }
+        expect(answers[1]).toContain('команда не выполнена: репетиция')
+      } else expect(calls.every(call => !call.rehearsed)).toBe(true)
+    } finally { await app.close(); await db.close() }
+  })
 })
 
 describe('remotePath', () => {

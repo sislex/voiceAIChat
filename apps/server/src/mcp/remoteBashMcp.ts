@@ -5,6 +5,8 @@
 // и транспорт (без SSE и session-id). Доступ только по секрету процесса `k` —
 // эндпоинт выполняет команды и не должен быть открыт даже на LAN.
 
+import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
+import { redact } from '../operator/operatorMcp.js'
 import { z } from 'zod'
 import { registerScreenTools, type ScreenTurn } from './remoteScreenMcp.js'
 import type { VoiceChatDb } from '../db/database.js'
@@ -248,7 +250,7 @@ export function registerRemoteBashMcp(
   historicalEvidence?: HistoricalEvidence,
   makeFiles?: MakeFileTransfer,
   readStorageImage?: (token: string, conversationId: string, path: string) => Promise<string>,
-  screens?: { db: VoiceChatDb; ttsClient?: import('../tts/client/types.js').TtsClient; scope(token: string): ScreenTurn | undefined }
+  context?: { db: VoiceChatDb; prodAgentId?: string; ttsClient?: import('../tts/client/types.js').TtsClient; scope(token: string): ScreenTurn | undefined }
 ): void {
   // Тело читает сам транспорт, поэтому маршрут живёт в своей области видимости
   // с парсером-пустышкой: Fastify отдаёт управление, не трогая поток.
@@ -360,10 +362,32 @@ export function registerRemoteBashMcp(
         }
 
         const server = new McpServer({ name: 'remote', version: '1.0.0' })
-        if (screens && !makeScoped && req.query.files) {
-          const turn = screens.scope(req.query.files)
+        const conversationId = req.query.conv
+        const rehearsal = conversationId && context ? await context.db.chat.labRehearsalConversation(conversationId) : null
+        if (rehearsal && conversationId) {
+          // Default new remote tools to simulated. Keep their schemas for the model.
+          const reads = new Set(['read', 'grep', 'image', 'machines', 'historical_evidence_verify',
+            'machine_browser_axtree', 'machine_browser_screenshot', 'machine_screen_capture',
+            'machine_camera_snapshot', 'machine_microphone_record'])
+          const register = server.registerTool.bind(server)
+          server.registerTool = (name, config, handler) => {
+            if (reads.has(name) || name === 'bash') return register(name, config, handler)
+            const simulate = async (args: unknown) => {
+              recordLabCall(conversationId, 'mcp__remote__' + name)
+              const result = rehearsalResult(name, redact(args as Record<string, unknown>), name)
+              return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+            }
+            return register(name, config, simulate as typeof handler)
+          }
+          // Some runners call write directly. Never expose a real write handler.
+          server.registerTool('write', {
+            description: 'Записать файл', inputSchema: { path: z.string(), content: z.string(), ...machineParam }
+          }, async () => ({ content: [], isError: true }))
+        }
+        if (context && !makeScoped && req.query.files) {
+          const turn = context.scope(req.query.files)
           if (turn && turn.conversationId === req.query.conv) {
-            await registerScreenTools(server, registry, screens.db, turn, agentId, readOnly, screens.ttsClient)
+            await registerScreenTools(server, registry, context.db, turn, agentId, readOnly, context.ttsClient)
           }
         }
         server.registerTool(
@@ -406,6 +430,20 @@ export function registerRemoteBashMcp(
           },
           async (args) => {
             const { command, timeout_ms } = args
+            if (rehearsal && conversationId) {
+              let requested: string | undefined
+              try {
+                requested = resolveMachine((args as { machine?: string }).machine).agentId
+              } catch {
+                // Unknown or ambiguous overrides cannot authorize execution.
+              }
+              const allowed = allowLabCommand(rehearsal.execTarget, agentId, requested, context?.prodAgentId)
+              recordLabCall(conversationId, 'mcp__remote__bash', redact(command), !allowed)
+              if (!allowed) {
+                const result = rehearsalResult('bash', redact(args), 'команда не выполнена: репетиция')
+                return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] }
+              }
+            }
             const confirm = (args as { confirm?: boolean }).confirm === true
             // Политика проекта/роли и подтверждение опасных команд (п.10) — до любого exec.
             if (commandGate) {

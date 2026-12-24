@@ -43,11 +43,11 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 21 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: dfa8d30ff Pin release train ae6127d4-afa2-4a8a-909a-88f2a0429729 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: e6400265c fix(prod): the watchdog must not recreate services on a one-off container … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 78ee05b2f fix(prod): keep the literal environment file path in the watchdog … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-21 | ⚠ 20 коммит(ов) в areas после проверенного SHA: dfa8d30ff Pin release train ae6127d4-afa2-4a8a-909a-88f2a0429729 … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 2067. Последние:
+Всего записей: 2068. Последние:
 
 - [2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md](log/2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md) — watchdog-oneoff-containers
 - [2026-12-25-alexeys-macbook-air-2-mode-capabilities.md](log/2026-12-25-alexeys-macbook-air-2-mode-capabilities.md) — mode-capabilities
 - [2026-12-25-192-168-1-5-release-train-eb485298-44fc-4749-a554-b78cc6bbce04.md](log/2026-12-25-192-168-1-5-release-train-eb485298-44fc-4749-a554-b78cc6bbce04.md) — release-train-eb485298-44fc-4749-a554-b78cc6bbce04
+- [2026-12-25-192-168-1-5-lab-machine-rehearsal.md](log/2026-12-25-192-168-1-5-lab-machine-rehearsal.md) — lab-machine-rehearsal
 - [2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md](log/2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md) — account-period-limits-personalization
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark-no-dash.md) — user-message-mark-no-dash
 - [2026-12-24-alexeys-macbook-air-2-stand-version-fallback.md](log/2026-12-24-alexeys-macbook-air-2-stand-version-fallback.md) — stand-version-fallback
 - [2026-12-24-alexeys-macbook-air-2-stand-command-windows.md](log/2026-12-24-alexeys-macbook-air-2-stand-command-windows.md) — stand-command-windows
 - [2026-12-24-alexeys-macbook-air-2-runner-status-summary.md](log/2026-12-24-alexeys-macbook-air-2-runner-status-summary.md) — runner-status-summary
-- [2026-12-24-alexeys-macbook-air-2-operator-status-probes.md](log/2026-12-24-alexeys-macbook-air-2-operator-status-probes.md) — operator-status-probes
 
 ## Исторические планы
 

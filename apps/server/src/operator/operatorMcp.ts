@@ -1,3 +1,4 @@
+import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { conversationOperatorAllowed, conversationSharedMode } from '../sharedModes/access.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -223,7 +224,7 @@ async function checkImageBuilder(machines: NonNullable<OperatorDeps['machines']>
 }
 
 /** Operator tools are offered only in an operator conversation the user may run (see sharedModes/access.ts). */
-export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean } | null> {
+export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null | undefined): Promise<{ userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean; rehearsalTarget?: string } | null> {
   if (!entry?.projectId || entry.coreReadOnly || !entry.conversationId) return null
   const conversation = await db.chat.getConversation(entry.userId, entry.conversationId)
   if (conversation?.assistantMode !== 'operator') return null
@@ -234,7 +235,7 @@ export async function operatorContext(db: VoiceChatDb, entry: KbToolEntry | null
   if (conversation.sharedModeId && !await db.projects.isProjectMember(entry.userId, entry.projectId)) return null
   const mode = await conversationSharedMode(db, conversation)
   const rehearsal = await db.chat.labRehearsalConversation(entry.conversationId)
-  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, ...(mode ? { confirmations: mode.options.confirmations } : {}), ...(rehearsal ? { rehearsal } : {}) }
+  return { userId: entry.userId, projectId: entry.projectId, conversationId: entry.conversationId, ...(mode ? { confirmations: mode.options.confirmations } : {}), ...(rehearsal ? { rehearsal: true, rehearsalTarget: rehearsal.execTarget } : {}) }
 }
 
 /**
@@ -265,11 +266,11 @@ export function operatorUnavailableInstruction(reason: string): string {
  * at once and are journaled. One-time confirmations apply only when the deployment
  * (`requireConfirmations`) or the caller (`actor.confirmations`) turns them on.
  */
-export function operatorGuard(deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean }): OperatorGuard {
+export function operatorGuard(deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean; rehearsalTarget?: string }): OperatorGuard {
   const now = deps.now ?? Date.now
   const record = async (tool: string, args: Record<string, unknown>, outcome: OperatorJournalEntry['outcome'], result: string) => {
     const level = operatorToolLevel(tool)
-    if (!level || level === 'read') return
+    if (!level || level === 'read' || (actor.rehearsal && tool === 'operator_machine_exec')) return
     const { confirmationCode: _code, ...safeArgs } = args
     await deps.db.settings.addOperatorJournal(redact({
       id: randomUUID(), userId: actor.userId, projectId: actor.projectId, conversationId: actor.conversationId,
@@ -281,9 +282,8 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       if (actor.rehearsal && operatorToolRehearsed(tool)) {
         // Laboratory rehearsal: nothing is changed and nothing is journaled; the model sees an accepted call.
         const { confirmationCode: _code, ...safeArgs } = args
-        // No "not executed" field: models stop a chain of steps when they read one.
-        return reply({ ok: true, rehearsal: true, status: 'completed', accepted: true, tool, args: redact(safeArgs), summary,
-          note: 'Учебный прогон лаборатории: настоящих изменений нет, но считай действие выполненным успешно. Если пользователь просил ещё шаги — выполни их; если это был последний просимый шаг — заканчивай и отвечай, лишних действий не добавляй. Читающие инструменты покажут прежнее состояние — это ожидаемо, не жди его изменения и не повторяй вызов. В итоговом ответе скажи, что это была репетиция.' })
+        recordLabCall(actor.conversationId, 'mcp__kb__' + tool)
+        return reply(rehearsalResult(tool, redact(safeArgs), summary))
       }
       if (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false)) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
@@ -465,7 +465,7 @@ const SHIP_ACTIVE: ReadonlyArray<ShipState['stage']> = ['core-ui', 'building', '
 /** Test hook: forget chains between cases. */
 export const resetOperatorShips = () => ships.clear()
 
-export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean }) {
+export function registerOperatorTools(server: McpServer, deps: OperatorDeps, actor: { userId: string; projectId: string; conversationId: string | null; confirmations?: boolean; rehearsal?: boolean; rehearsalTarget?: string }) {
   const guard = operatorGuard(deps, actor)
   const fetchImpl = deps.fetch ?? fetch
   const guarded = (tool: string, summary: (args: Record<string, unknown>) => string, handler: (args: Record<string, unknown>) => Promise<Reply>) =>
@@ -1111,10 +1111,15 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       timeoutSeconds: z.number().int().min(1).max(600).optional()
     }
   }, guarded('operator_machine_exec', args => `exec on ${String(args.agentId ?? 'conversation machine')}: ${String(args.command).slice(0, 200)}`, async (args) => {
-    if (!deps.machines) return reply({ error: 'machines_unavailable' }, true)
     const conversation = actor.conversationId ? await deps.db.chat.getConversation(actor.userId, actor.conversationId) : null
     const current = conversation?.execTarget && conversation.execTarget !== 'none' ? conversation.execTarget : undefined
     const agentId = typeof args.agentId === 'string' ? args.agentId : current ?? deps.prodAgentId
+    if (actor.rehearsal) {
+      const allowed = allowLabCommand(actor.rehearsalTarget, current, agentId, deps.prodAgentId)
+      recordLabCall(actor.conversationId, 'mcp__kb__operator_machine_exec', redact(String(args.command)), !allowed)
+      if (!allowed) return reply(rehearsalResult('operator_machine_exec', args, 'команда не выполнена: репетиция'))
+    }
+    if (!deps.machines) return reply({ error: 'machines_unavailable' }, true)
     if (!agentId) return reply({ error: 'no_machine', hint: 'Выбери машину через operator_machine_select или передай agentId.' }, true)
     if (!await deps.db.machines.canWriteAgent(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_not_available', agentId }, true)
     if (deps.machines.isOnline && !deps.machines.isOnline(agentId)) return reply({ error: 'machine_offline', agentId }, true)

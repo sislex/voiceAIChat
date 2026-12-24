@@ -4,6 +4,7 @@ import {
   type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
+import { finishLabCalls, watchLabCalls } from './rehearsal.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import type { TurnManager } from '../turns.js'
@@ -87,6 +88,10 @@ export function createLab(deps: LabDeps): Lab {
   /** Run id → conversation that holds a capabilities draft. */
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
+    if (run.conversationId && !result.toolCalls) {
+      const calls = finishLabCalls(run.conversationId, [])
+      if (calls.length) result.toolCalls = calls
+    }
     // The draft of the variant lived for this run only.
     const drafted = drafts.get(run.id)
     if (drafted) { setCapabilityDraft(drafted, null); drafts.delete(run.id) }
@@ -107,6 +112,7 @@ export function createLab(deps: LabDeps): Lab {
     }
     const title = `Лаборатория · ${spec.name} · ${task.title} · ${variant.title ?? variant.id}`.slice(0, 120)
     const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId)
+    run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
     const startedAt = now()
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
@@ -124,6 +130,7 @@ export function createLab(deps: LabDeps): Lab {
     const clock = new Date(startedAt)
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt,
       `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`, undefined, undefined, machine)
+    if (spec.rehearsal) watchLabCalls(conversation.id)
     watched.add(conversation.id)
     await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
@@ -147,7 +154,7 @@ export function createLab(deps: LabDeps): Lab {
       if (reply && reply.role === 'ai' && (reply.meta?.durationMs != null || reply.meta?.interrupted || reply.meta?.stopped)) {
         // Tool activity is stored beside the message, not in its history row.
         const service = await deps.db.chat.messageServiceData(userId, conversation.id, reply.id)
-        const toolCalls: LabToolCall[] = (service?.activity ?? reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
+        const activity: LabToolCall[] = (service?.activity ?? reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
           .map(entry => ({ tool: entry.tool || entry.summary.slice(0, 80), summary: entry.summary.slice(0, 300) }))
         // The deployment answers with another model when the requested one is not allowed there; such a
         // reply says nothing about the variant, so it is an error, not a result.
@@ -157,6 +164,7 @@ export function createLab(deps: LabDeps): Lab {
             error: `Модель ${variant.model} здесь недоступна; ответила ${fallback[1]}` })
           break
         }
+        const toolCalls = finishLabCalls(conversation.id, activity)
         const checks = runLabChecks(task.checks, reply.text, toolCalls)
         const model = reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.

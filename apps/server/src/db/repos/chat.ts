@@ -1212,11 +1212,15 @@ export class ChatRepo extends BaseRepo {
       [patch.status, patch.conversationId ?? null, patch.startedAt ?? null, patch.finishedAt ?? null, patch.result ? JSON.stringify(patch.result) : null, id])
   }
 
-  /** Whether the conversation is a run of a laboratory experiment started as a rehearsal. */
-  async labRehearsalConversation(conversationId: string): Promise<boolean> {
-    const row = await this.sql.get<Record<string, unknown>>(`SELECT e.spec_json FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+  /** Only the explicit variant target can authorize a shell, never the operator default. */
+  async labRehearsalConversation(conversationId: string): Promise<{ execTarget?: string } | null> {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT e.spec_json, r.variant_id FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
       WHERE r.conversation_id = ? LIMIT 1`, [conversationId])
-    return !!row && parseJsonValue<{ rehearsal?: boolean }>(String(row.spec_json), {}).rehearsal === true
+    if (!row) return null
+    const spec = parseJsonValue<Partial<LabExperimentSpec>>(String(row.spec_json), {})
+    if (!spec.rehearsal) return null
+    const variant = spec.variants?.find(item => item.id === row.variant_id)
+    return variant?.execTarget ? { execTarget: variant.execTarget } : {}
   }
 
   /** A finished run conversation moves to the archive so experiments do not flood the chat list. */

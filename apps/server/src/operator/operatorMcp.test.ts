@@ -186,7 +186,8 @@ describe('operator mode tools', () => {
   })
 
   it('answers changing tools without running them in a laboratory rehearsal', async () => {
-    await makeApp({ requireConfirmations: false })
+    const exec = vi.fn()
+    await makeApp({ requireConfirmations: false, prodAgentId: 'prod', machines: { exec, canUse: async () => true } })
     const experiment = await db.chat.createLabExperiment(U, { name: 'rehearsal', projectId, tasks: [], variants: [], rehearsal: true },
       [{ taskId: 't', variantId: 'v', attempt: 1 }])
     const [run] = await db.chat.listLabRuns(experiment.id)
@@ -194,6 +195,12 @@ describe('operator mode tools', () => {
     const done = await call('deploy_prod')
     expect(done.json).toMatchObject({ ok: true, rehearsal: true, status: 'completed', accepted: true, tool: 'deploy_prod' })
     expect(done.json).not.toHaveProperty('executed')
+    for (const args of [{ command: 'pwd' }, { command: 'pwd', agentId: 'prod' }]) {
+      expect((await call('operator_machine_exec', args)).json).toMatchObject({
+        rehearsal: true, accepted: true, summary: 'команда не выполнена: репетиция'
+      })
+    }
+    expect(exec).not.toHaveBeenCalled()
     expect(deploy).not.toHaveBeenCalled()
     expect((await call('release_ship_status')).json).toMatchObject({ stage: 'done', rehearsal: true })
     // Reading tools still run, and a rehearsal leaves no journal entries.

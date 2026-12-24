@@ -74,6 +74,7 @@ export type LabRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error' 
 export type LabExperimentStatus = 'running' | 'finished' | 'cancelled'
 
 export interface LabToolCall {
+  rehearsed?: boolean
   tool: string
   summary: string
   /** Milliseconds from the start of the turn, when known. */
