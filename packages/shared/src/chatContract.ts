@@ -312,7 +312,7 @@ export function resolveChatReconnect(input: {
 const artifactPayload = {
   artifactVersion: 1,
   contract: 'sislexa.core.chat',
-  contractVersion: '1.2.0',
+  contractVersion: '1.3.0',
   rest: {
     context: '/api/chat/context',
     settings: '/api/chat/settings',
@@ -338,7 +338,7 @@ const artifactPayload = {
 
 /** Canonical, deeply frozen handoff artifact. Its canonical JSON has the exported SHA-256. */
 export const CHAT_CONTRACT_ARTIFACT = immutable(artifactPayload)
-export const CHAT_CONTRACT_ARTIFACT_SHA256 = 'c1090b38cdb4f60af4e0692b6d0de20fb58bda92391aa3707d4e1ed844022f99'
+export const CHAT_CONTRACT_ARTIFACT_SHA256 = 'ca6cd11227984e71bf8ac30c2ad685274ecdbc433924a5d6c25f1762e2890a56'
 
 export function canonicalChatContractArtifact(): string {
   return JSON.stringify(CHAT_CONTRACT_ARTIFACT)

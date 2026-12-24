@@ -75,6 +75,18 @@ describe('chat reconnect contract', () => {
 })
 
 describe('chat settings adapter', () => {
+  it('accepts conversation profile fields and rejects invalid values', () => {
+    const current = createChatSettingsSnapshot({ version: 1, revision: 0, account: {}, conversation: {}, device: {} })
+    const patch = (values: Record<string, string>) => applyChatSettingsPatch(current, {
+      version: 1, expectedRevision: 0, owner: 'conversation', values
+    })
+    const fields = { fieldOfWork: 'Design', learningGoal: 'Typography', expertise: 'beginner' }
+    expect(patch(fields)).toMatchObject({ conversation: fields })
+    expect(() => patch({ expertise: 'unknown' })).toThrow('Invalid expertise')
+    expect(() => patch({ fieldOfWork: 'x'.repeat(81) })).toThrow()
+    expect(() => patch({ learningGoal: 'x'.repeat(161) })).toThrow()
+  })
+
   it('defaults loadServiceData to false and accepts only a boolean conversation value', () => {
     const parsed = createChatSettingsSnapshot({ version: 1, revision: 0, account: {}, conversation: {}, device: {} })
     expect(parsed.conversation.loadServiceData).toBe(false)
@@ -116,7 +128,7 @@ describe('chat settings adapter', () => {
 describe('immutable chat contract artifact', () => {
   // @testCase TC-REG-08
   it('publishes group routes and permissions with a stable digest', () => {
-    expect(CHAT_CONTRACT_ARTIFACT.contractVersion).toBe('1.2.0')
+    expect(CHAT_CONTRACT_ARTIFACT.contractVersion).toBe('1.3.0')
     expect(CHAT_CONTRACT_ARTIFACT.rest).toMatchObject({
       conversationThreadCost: '/api/conversations/:conversationId/thread-cost',
       conversationThreadReset: '/api/conversations/:conversationId/thread-reset'

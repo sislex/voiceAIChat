@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-24
-checked: 446c069b0
+checked: ab1724ac9
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -963,6 +963,8 @@ for executor requests and receipts. Core derives it from the verified delegation
 never from a client-supplied body. Existing runs without this field remain
 unattributed. The runner accepts application snapshots only from its authenticated
 Core service owner; Core compares returned receipt attribution before settlement.
+
+Chat contract `1.3.0` adds three conversation settings. `fieldOfWork` accepts up to 80 characters and `learningGoal` up to 160. `expertise` accepts an empty string, `beginner`, `intermediate` or `expert`. The settings write envelope remains at version 1.
 
 `CHAT_CONTRACT_ARTIFACT` is the canonical deeply frozen consumer manifest and
 `CHAT_CONTRACT_ARTIFACT_SHA256` pins its canonical JSON. The Core contracts
