@@ -9,7 +9,7 @@
 
 | Файл | Тема | Сверено | Статус |
 |---|---|---|---|
-| [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-23 | ⚠ 4 коммит(ов) в areas после проверенного SHA: b9c08d18 feat(lab): run a variant under a shared mode … |
+| [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-24 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-22 | ⚠ 6 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
 | [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-24 | ✓ |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-21 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2056. Последние:
+Всего записей: 2058. Последние:
 
 - [2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md](log/2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md) — account-period-limits-personalization
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark

@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
-updated: 2026-12-23
-checked: 37e70e95
+updated: 2026-12-24
+checked: 6200a8ab
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -22,7 +22,22 @@ and response assembly live in
 For execution and persistence, see
 [Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
 The screen, navigation and DOM tests belong to `sislex/sislexa-core-ui`;
-`core-ui:README.md` is the entry point to its owner KB.
+`core-ui:README.md` is the entry point to its owner KB. In that repository the
+results implementation is
+`packages/ui/src/modules/admin/components/lab/LabResults.tsx`, with DOM coverage
+in the adjacent `LabPage.dom.test.tsx`.
+
+### Variant labels in results
+
+`LabResults` resolves a visible variant label from the trimmed explicit title,
+then the selected shared mode name, then the model catalog label (falling back
+to the model value), and finally the provider. The model name and provider form
+a subtitle when they do not duplicate the resolved label. The variant ID is not
+visible table text: it is retained in the `title` attribute of desktop column
+headers and responsive `ctx-label` elements. The same resolved names are reused
+by result cells, run accessibility labels and analysis findings; an ID missing
+from the experiment specification is rendered as an unknown variant instead of
+leaking the identifier.
 
 ### List, detail and run log
 
