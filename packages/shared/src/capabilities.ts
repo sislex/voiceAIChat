@@ -1,0 +1,267 @@
+import type { ChatInstruction } from './types'
+
+/**
+ * Capabilities of a shared mode, from small to large:
+ * - an instruction is a rule sent with every turn;
+ * - a skill is knowledge for one kind of work: the turn carries one line («when to use»), the full
+ *   text is loaded on demand (`capability_load`) or placed by the dispatcher;
+ * - a scenario is a whole task: inputs, steps, the «done» criterion, the skills it relies on and
+ *   the models that fit it.
+ * The dispatcher is one tool-free model call before the turn that picks the scenario, the skills,
+ * the optional instructions to leave out and the model.
+ */
+export interface ModeInstruction {
+  id: string
+  title: string
+  text: string
+  /** A required instruction is never turned off by the dispatcher. */
+  required: boolean
+}
+
+export interface ModeSkill {
+  id: string
+  title: string
+  /** When to use: the only part of a skill that every turn carries. */
+  when: string
+  text: string
+  /** Tools the skill relies on; a hint for the model, shown with the loaded text. */
+  tools: string[]
+}
+
+export interface ModeScenarioInput {
+  name: string
+  description: string
+  required: boolean
+}
+
+export interface ModeScenario {
+  id: string
+  title: string
+  when: string
+  inputs: ModeScenarioInput[]
+  steps: string[]
+  /** How the model knows the task is finished. */
+  done: string
+  /** Skill ids loaded together with the scenario. */
+  skills: string[]
+  tools: string[]
+  /** `provider:model` in the order of preference; empty keeps the conversation model. */
+  models: string[]
+}
+
+export interface ModeDispatcher {
+  enabled: boolean
+  /** `provider:model` of the dispatcher call; empty uses the deployment default. */
+  model: string
+}
+
+export interface ModeCapabilities {
+  instructions: ModeInstruction[]
+  skills: ModeSkill[]
+  scenarios: ModeScenario[]
+  dispatcher: ModeDispatcher
+}
+
+/** What the dispatcher (or nothing) chose for one turn. */
+export interface CapabilitySelection {
+  scenarioId?: string
+  skillIds: string[]
+  /** Optional instructions left out of this turn. */
+  instructionsOff: string[]
+  /** `provider:model` chosen for the turn, already checked against the scenario list. */
+  model?: string
+  /** Why this was chosen, one line for the turn journal. */
+  reason?: string
+}
+
+export const CAPABILITY_LIMITS = { instructions: 60, skills: 60, scenarios: 60, text: 8000, line: 400, list: 30 } as const
+export const CAPABILITY_LOAD_TOOL = 'capability_load'
+export const EMPTY_CAPABILITIES: ModeCapabilities = { instructions: [], skills: [], scenarios: [], dispatcher: { enabled: false, model: '' } }
+
+const MODEL = /^(claude|codex):\S+$/
+const ID = /^[a-z0-9][a-z0-9-]{0,47}$/
+
+function line(value: unknown, max: number = CAPABILITY_LIMITS.line): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : ''
+}
+
+function lines(value: unknown, max: number = CAPABILITY_LIMITS.line): string[] {
+  return Array.isArray(value) ? value.map(item => line(item, max)).filter(Boolean).slice(0, CAPABILITY_LIMITS.list) : []
+}
+
+export function modeHasCapabilities(capabilities: ModeCapabilities | null | undefined): capabilities is ModeCapabilities {
+  return !!capabilities && capabilities.instructions.length + capabilities.skills.length + capabilities.scenarios.length > 0
+}
+
+/** Validates editor input. Returns a message for the editor, or the clean value. */
+export function parseModeCapabilities(raw: unknown): { ok: true; value: ModeCapabilities } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: EMPTY_CAPABILITIES }
+  if (typeof raw !== 'object') return { ok: false, error: 'Возможности мода должны быть объектом' }
+  const value = raw as Record<string, unknown>
+  const seen = new Set<string>()
+  const rows = (key: string, limit: number): Record<string, unknown>[] | string => {
+    const list = value[key]
+    if (list === undefined) return []
+    if (!Array.isArray(list) || list.length > limit) return `Список «${key}» неверен или длиннее ${limit}`
+    for (const item of list) {
+      if (!item || typeof item !== 'object') return `Неверная запись в «${key}»`
+      const id = (item as Record<string, unknown>).id
+      if (typeof id !== 'string' || !ID.test(id)) return `Идентификатор в «${key}»: латинские строчные буквы, цифры и дефис, до 48 знаков`
+      if (seen.has(id)) return `Идентификатор «${id}» повторяется`
+      seen.add(id)
+      if (!line((item as Record<string, unknown>).title, 120)) return `У «${id}» нет названия`
+    }
+    return list as Record<string, unknown>[]
+  }
+  const instructions = rows('instructions', CAPABILITY_LIMITS.instructions)
+  if (typeof instructions === 'string') return { ok: false, error: instructions }
+  const skills = rows('skills', CAPABILITY_LIMITS.skills)
+  if (typeof skills === 'string') return { ok: false, error: skills }
+  const scenarios = rows('scenarios', CAPABILITY_LIMITS.scenarios)
+  if (typeof scenarios === 'string') return { ok: false, error: scenarios }
+  const skillIds = new Set(skills.map(item => item.id as string))
+  const out: ModeCapabilities = { instructions: [], skills: [], scenarios: [], dispatcher: { enabled: false, model: '' } }
+  for (const item of instructions) {
+    const text = line(item.text, CAPABILITY_LIMITS.text)
+    if (!text) return { ok: false, error: `У инструкции «${item.id}» нет текста` }
+    out.instructions.push({ id: item.id as string, title: line(item.title, 120), text, required: item.required === true })
+  }
+  for (const item of skills) {
+    const when = line(item.when), text = line(item.text, CAPABILITY_LIMITS.text)
+    if (!when || !text) return { ok: false, error: `Навыку «${item.id}» нужны «когда применять» и текст` }
+    out.skills.push({ id: item.id as string, title: line(item.title, 120), when, text, tools: lines(item.tools, 120) })
+  }
+  for (const item of scenarios) {
+    const when = line(item.when), steps = lines(item.steps, 1000), done = line(item.done, 1000)
+    if (!when || !steps.length || !done) return { ok: false, error: `Сценарию «${item.id}» нужны «когда применять», шаги и критерий готовности` }
+    const uses = lines(item.skills, 48)
+    const missing = uses.find(id => !skillIds.has(id))
+    if (missing) return { ok: false, error: `Сценарий «${item.id}» ссылается на неизвестный навык «${missing}»` }
+    const models = lines(item.models, 120)
+    if (models.some(model => !MODEL.test(model))) return { ok: false, error: `Модели сценария «${item.id}» указываются как provider:model` }
+    const inputs = (Array.isArray(item.inputs) ? item.inputs : []).slice(0, CAPABILITY_LIMITS.list).flatMap((input): ModeScenarioInput[] => {
+      const row = input && typeof input === 'object' ? input as Record<string, unknown> : {}
+      const name = line(row.name, 60)
+      return name ? [{ name, description: line(row.description), required: row.required === true }] : []
+    })
+    out.scenarios.push({ id: item.id as string, title: line(item.title, 120), when, inputs, steps, done, skills: uses, tools: lines(item.tools, 120), models })
+  }
+  const dispatcher = value.dispatcher && typeof value.dispatcher === 'object' ? value.dispatcher as Record<string, unknown> : {}
+  const model = line(dispatcher.model, 120)
+  if (model && !MODEL.test(model)) return { ok: false, error: 'Модель диспетчера указывается как provider:model' }
+  out.dispatcher = { enabled: dispatcher.enabled === true, model }
+  return { ok: true, value: out }
+}
+
+function skillText(skill: ModeSkill): string {
+  return [`Навык «${skill.title}» (${skill.id}). Когда применять: ${skill.when}`, skill.text,
+    ...(skill.tools.length ? [`Инструменты: ${skill.tools.join(', ')}.`] : [])].join('\n')
+}
+
+function scenarioText(scenario: ModeScenario, capabilities: ModeCapabilities, withSkills: boolean): string {
+  const inputs = scenario.inputs.map(input => `- ${input.name}${input.required ? ' (обязательно)' : ''}: ${input.description}`)
+  const skills = withSkills ? capabilities.skills.filter(skill => scenario.skills.includes(skill.id)).map(skillText) : []
+  return [
+    `Сценарий «${scenario.title}» (${scenario.id}). Когда применять: ${scenario.when}`,
+    ...(inputs.length ? ['Входы (возьми из просьбы; обязательного не хватает — спроси один раз):', ...inputs] : []),
+    'Шаги по порядку:', ...scenario.steps.map((step, index) => `${index + 1}. ${step}`),
+    `Готово, когда: ${scenario.done}`,
+    ...(scenario.tools.length ? [`Инструменты: ${scenario.tools.join(', ')}.`] : []),
+    ...skills
+  ].join('\n')
+}
+
+/** Full text of a skill or a scenario (with the skills it relies on); null for an unknown id. */
+export function capabilityText(capabilities: ModeCapabilities, id: string): string | null {
+  const skill = capabilities.skills.find(item => item.id === id)
+  if (skill) return skillText(skill)
+  const scenario = capabilities.scenarios.find(item => item.id === id)
+  return scenario ? scenarioText(scenario, capabilities, true) : null
+}
+
+/** One line per skill and scenario: what every turn carries instead of the full texts. */
+export function capabilityCatalogText(capabilities: ModeCapabilities, loaded: ReadonlySet<string> = new Set()): string {
+  const rows = [
+    ...capabilities.scenarios.filter(item => !loaded.has(item.id)).map(item => `- сценарий ${item.id} — ${item.title}: ${item.when}`),
+    ...capabilities.skills.filter(item => !loaded.has(item.id)).map(item => `- навык ${item.id} — ${item.title}: ${item.when}`)
+  ]
+  if (!rows.length) return ''
+  return [
+    `Сценарии и навыки этого мода. Здесь только описания. Если просьба подходит под строку ниже, сначала вызови ${CAPABILITY_LOAD_TOOL} с её id, прочитай полный текст и действуй по нему; сценарий важнее навыка. Не подходит ни одна — отвечай без загрузки.`,
+    ...rows
+  ].join('\n')
+}
+
+/**
+ * Prompt entries of the mode for one turn: instructions, the texts the dispatcher chose and the
+ * catalog of everything else. Without a selection every instruction stays and nothing is preloaded.
+ */
+export function capabilityInstructions(capabilities: ModeCapabilities, modeName: string, selection?: CapabilitySelection | null): ChatInstruction[] {
+  const off = new Set(selection?.instructionsOff ?? [])
+  const out: ChatInstruction[] = capabilities.instructions
+    .filter(item => item.required || !off.has(item.id))
+    .map(item => ({ id: `mode-instruction-${item.id}`, title: item.title, enabled: true,
+      description: `Инструкция мода «${modeName}»${item.required ? ', обязательная' : ''}.`, text: item.text }))
+  const loaded = new Set<string>()
+  const scenario = selection?.scenarioId ? capabilities.scenarios.find(item => item.id === selection.scenarioId) : undefined
+  if (scenario) {
+    loaded.add(scenario.id)
+    for (const id of scenario.skills) loaded.add(id)
+    out.push({ id: `mode-scenario-${scenario.id}`, title: `Сценарий «${scenario.title}»`, enabled: true,
+      description: `Сценарий мода «${modeName}», выбран для этого хода.`, text: scenarioText(scenario, capabilities, true) })
+  }
+  for (const id of selection?.skillIds ?? []) {
+    const skill = capabilities.skills.find(item => item.id === id)
+    if (!skill || loaded.has(id)) continue
+    loaded.add(id)
+    out.push({ id: `mode-skill-${id}`, title: `Навык «${skill.title}»`, enabled: true,
+      description: `Навык мода «${modeName}», выбран для этого хода.`, text: skillText(skill) })
+  }
+  const catalog = capabilityCatalogText(capabilities, loaded)
+  if (catalog) out.push({ id: 'mode-catalog', title: 'Сценарии и навыки мода', enabled: true,
+    description: `Каталог мода «${modeName}»: описания, полный текст подгружается по необходимости.`, text: catalog })
+  return out
+}
+
+/** The text sent to the dispatcher model. It sees descriptions only, never full texts. */
+export function dispatcherPrompt(capabilities: ModeCapabilities, request: string): string {
+  const optional = capabilities.instructions.filter(item => !item.required)
+  return [
+    'Ты диспетчер. Не отвечай на просьбу и не выполняй её. Выбери, что понадобится ассистенту для этой просьбы.',
+    'Сценарии (id — когда применять):',
+    ...(capabilities.scenarios.length ? capabilities.scenarios.map(item => `- ${item.id} — ${item.title}: ${item.when}`) : ['- нет']),
+    'Навыки (id — когда применять):',
+    ...(capabilities.skills.length ? capabilities.skills.map(item => `- ${item.id} — ${item.title}: ${item.when}`) : ['- нет']),
+    'Необязательные инструкции (id — название):',
+    ...(optional.length ? optional.map(item => `- ${item.id} — ${item.title}`) : ['- нет']),
+    'Правила: scenario — не больше одного id, только если просьба точно про него, иначе null. skills — id навыков, нужных сверх сценария. instructionsOff — id необязательных инструкций, которые к просьбе явно не относятся; при сомнении не отключай.',
+    'Верни только JSON без пояснений: {"scenario":"id или null","skills":["id"],"instructionsOff":["id"],"reason":"одна короткая фраза"}',
+    `Просьба пользователя:\n${request.trim().slice(0, 4000)}`
+  ].join('\n')
+}
+
+/**
+ * Reads the dispatcher answer. Unknown ids are dropped, required instructions are never turned off,
+ * the model comes from the scenario list through `allowed`. Null when the answer is not usable:
+ * the turn then runs with the full set.
+ */
+export function parseDispatcherAnswer(capabilities: ModeCapabilities, answer: string,
+  allowed: (model: string) => boolean = () => true): CapabilitySelection | null {
+  const start = answer.indexOf('{'), end = answer.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  let value: Record<string, unknown>
+  try { value = JSON.parse(answer.slice(start, end + 1)) as Record<string, unknown> } catch { return null }
+  if (!value || typeof value !== 'object') return null
+  const ids = (list: unknown) => Array.isArray(list) ? [...new Set(list.filter((item): item is string => typeof item === 'string'))] : []
+  const scenario = typeof value.scenario === 'string' ? capabilities.scenarios.find(item => item.id === value.scenario) : undefined
+  const skills = new Set(capabilities.skills.map(item => item.id))
+  const optional = new Set(capabilities.instructions.filter(item => !item.required).map(item => item.id))
+  const model = scenario?.models.find(allowed)
+  return {
+    ...(scenario ? { scenarioId: scenario.id } : {}),
+    skillIds: ids(value.skills).filter(id => skills.has(id) && !scenario?.skills.includes(id)),
+    instructionsOff: ids(value.instructionsOff).filter(id => optional.has(id)),
+    ...(model ? { model } : {}),
+    ...(line(value.reason, 200) ? { reason: line(value.reason, 200) } : {})
+  }
+}

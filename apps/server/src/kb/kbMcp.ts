@@ -8,6 +8,8 @@
 // писать, а Bearer-токена у CLI нет.
 
 import { registerMachineStands } from './machineStands.js'
+import { activeSharedMode } from '../sharedModes/access.js'
+import { CAPABILITY_LOAD_TOOL, capabilityText, modeHasCapabilities, type ModeCapabilities } from '@voicechat/shared'
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
 import { registerOperatorApi } from '../operator/operatorApi.js'
@@ -25,6 +27,13 @@ import { registerKbTools, kbToolBroker, type KbToolEntry } from '../../../../pac
 export { kbToolBroker, kbRunDirective, sectionOf, KB_DOCUMENT_CHAR_CAP, type KbToolEntry, type KbSectionSlice } from '../../../../packages/knowledge/src/mcp.js'
 
 export const KB_MCP_PATH = '/mcp/kb'
+
+/** Capabilities of the shared mode applied to the conversation while the mode is still shared with its owner. */
+export async function conversationCapabilities(db: VoiceChatDb, userId: string, conversationId: string): Promise<ModeCapabilities | null> {
+  const conversation = await db.chat.getConversation(userId, conversationId)
+  const mode = await activeSharedMode(db, userId, conversation)
+  return modeHasCapabilities(mode?.capabilities) && mode.capabilities.skills.length + mode.capabilities.scenarios.length > 0 ? mode.capabilities : null
+}
 
 // Системный хинт CLI теперь общий с исполнителем (packages/shared) — реэкспорт
 // оставлен, чтобы прежние импорты `kbToolHint` из этого модуля продолжали работать.
@@ -158,6 +167,20 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         }))
         return { content: [{ type: 'text', text: JSON.stringify(machines, null, 2) }] }
       })
+      // A shared mode with skills or scenarios: the turn carries their one-line descriptions, this tool returns the full text.
+      const modeCapabilities = entry?.conversationId && opts.db ? await conversationCapabilities(opts.db, entry.userId, entry.conversationId).catch(() => null) : null
+      if (modeCapabilities) {
+        server.registerTool(CAPABILITY_LOAD_TOOL, {
+          description: 'Полный текст сценария или навыка мода этой беседы по id из каталога «Сценарии и навыки мода». Вызывай перед выполнением подходящей просьбы; сценарий возвращается вместе со своими навыками.',
+          inputSchema: { id: z.string().trim().min(1).max(48) },
+          annotations: { readOnlyHint: true }
+        }, async ({ id }) => {
+          const text = capabilityText(modeCapabilities, id)
+          return text
+            ? { content: [{ type: 'text' as const, text }] }
+            : { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'capability_not_found', available: [...modeCapabilities.scenarios, ...modeCapabilities.skills].map(item => item.id) }) }], isError: true }
+        })
+      }
       // Operator mode: extra tools and a confirmation guard for release actions in an operator conversation.
       const operatorActor = opts.db && opts.operator ? await operatorContext(opts.db, entry).catch(() => null) : null
       const attached = entry?.conversationId && opts.db && opts.operator?.machines

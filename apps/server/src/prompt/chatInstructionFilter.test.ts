@@ -50,3 +50,24 @@ describe('instructionsForMakeTesting', () => {
   })
 
 })
+
+describe('shared mode capabilities in a turn', () => {
+  const capabilities = {
+    instructions: [{ id: 'rule', title: 'Правило', text: 'Называй числа.', required: false }],
+    skills: [{ id: 'prod', title: 'Прод', when: 'состояние прода', text: 'Сначала prod_status.', tools: [] }],
+    scenarios: [], dispatcher: { enabled: false, model: '' }
+  }
+  const mode = { name: 'Мой мод', instructions: 'Общий текст.', capabilities }
+  it('adds instructions and the catalog after the mode text', () => {
+    const ids = instructionsForMakeTesting([], { assistantMode: 'chat' }, mode).map(item => item.id)
+    expect(ids).toEqual(['shared-mode', 'mode-instruction-rule', 'mode-catalog'])
+  })
+  it('uses the choice of the dispatcher', () => {
+    const items = instructionsForMakeTesting([], { assistantMode: 'chat' }, mode, null, { skillIds: ['prod'], instructionsOff: ['rule'] })
+    expect(items.map(item => item.id)).toEqual(['shared-mode', 'mode-skill-prod'])
+    expect(items[1]!.text).toContain('Сначала prod_status.')
+  })
+  it('leaves a mode without capabilities as it was', () => {
+    expect(instructionsForMakeTesting([], { assistantMode: 'chat' }, { name: 'Старый', instructions: 'Текст.' }).map(item => item.id)).toEqual(['shared-mode'])
+  })
+})
