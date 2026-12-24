@@ -880,6 +880,8 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     description: 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), deploying (выкладка), done (версия на проде), failed (error и detail). Только чтение.',
     inputSchema: {}
   }, guarded('release_ship_status', () => 'ship status', async () => {
+    // A rehearsed release_ship starts nothing, so a true answer here («none») would send the model the long way round.
+    if (actor.rehearsal) return reply({ stage: 'done', rehearsal: true, next: 'Учебный прогон: цепочка считается завершённой. Заканчивай и отвечай, других инструментов выпуска не вызывай.' })
     const state = ships.get(actor.projectId)
     if (state) return reply(shipView(state))
     // The deploy restarted Core: the chain state is gone, the journal and the release list still tell the outcome.
@@ -1221,7 +1223,7 @@ export const OPERATOR_INSTRUCTIONS = [
   'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
   'Просят завести карточку — сразу вызови kanban_task_create с тем, что дано в просьбе (название, описание, критерий приёмки), один раз: ответ без ошибки значит, что карточка создана. Не изучай перед этим код и базу знаний: это работа исполнителя карточки.',
   'Просят выпустить Core UI без выкладки — один вызов package_release с package "core-ui" и summary, затем release_train_status.',
-  'Просят выпустить и выложить на прод (довести dev до прода) — один вызов release_ship (для Core UI добавь coreUi: true и summary), затем только release_ship_status, пока stage не станет done или failed. release_train_start, package_release и release_deploy для этого не вызывай.',
+  'Просят выпустить и выложить на прод (довести dev до прода) — сразу один вызов release_ship (для Core UI добавь coreUi: true и summary; предварительные проверки не нужны — цепочка сама остановится при ошибке), затем только release_ship_status, пока stage не станет done или failed. release_train_start, package_release и release_deploy для этого не вызывай.',
   'У оператора полный доступ: инструменты выполняются сразу, без кода. Только если инструмент вернул confirmation_required (в развёртывании включены подтверждения): перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
   'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
   'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
