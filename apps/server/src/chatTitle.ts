@@ -13,7 +13,15 @@ export function splitChatTitle(raw: string, final = true) {
   const start = raw.trimStart()
   const plain = { body: raw, title: '', pending: false }
   const pending = { body: '', title: '', pending: true }
-  if (!start.startsWith(open)) return !final && open.startsWith(start) ? pending : plain
+  if (!start.startsWith(open)) {
+    if (!final) return open.startsWith(start) ? pending : plain
+    // A model that announces a tool call first («Открою изображение.») writes the service line
+    // after that sentence; the saved reply must not show the tag.
+    const late = /<chat-title>([^<\n]{0,200})<\/chat-title>[ \t]*\n?/.exec(raw)
+    if (!late) return plain
+    const inner = splitChatTitle(late[0])
+    return { body: raw.slice(0, late.index) + (late.index && !/\s$/.test(raw.slice(0, late.index)) ? ' ' : '') + raw.slice(late.index + late[0].length), title: inner.title, pending: false }
+  }
   const end = start.indexOf(close, open.length)
   if (end < 0) {
     const line = start.indexOf('\n')

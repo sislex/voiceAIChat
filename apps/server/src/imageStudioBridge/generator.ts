@@ -59,7 +59,7 @@ export function llmImageStudioGenerator(opts: {
           `Промпт пользователя: ${prompt}`,
           IMAGE_HINT
         ]
-    const fullText = await new Promise<string>((resolve, reject) => {
+    const ask = (text: string) => new Promise<string>((resolve, reject) => {
       let handle: { cancel(): void } | undefined
       let cancelled = false
       // Регистрируем отмену до асинхронного соединения с исполнителем.
@@ -67,7 +67,7 @@ export function llmImageStudioGenerator(opts: {
       if (cancelled) return
       void Promise.resolve().then(() => opts.client.send({
         userId: opts.userId,
-        prompt: lines.join('\n'),
+        prompt: text,
         sessionId: null,
         model: opts.model,
         // Рисование требует инструментов; пишем только в workspace (cwd).
@@ -79,12 +79,21 @@ export function llmImageStudioGenerator(opts: {
         if (cancelled) handle.cancel()
       }, reject)
     })
+    const fullText = await ask(lines.join('\n'))
     if ('chatSize' in opts) {
       // Chat has no CLI filesystem or execution privileges. Rasterize a bounded, static drawing.
-      const svg = fullText.match(/<svg\b[\s\S]*?<\/svg>/)?.[0]
-      if (!svg || svg.length > 200_000 || /<(?!\/?(?:svg|g|circle|ellipse|path|rect|line|polygon|polyline|text|tspan|title|desc)\b)|href|url\s*\(|style\s*=|&|\\/i.test(svg)) {
-        throw Error('Модель не вернула поддерживаемый рисунок.')
+      const drawing = (text: string): string | null => {
+        const svg = text.match(/<svg\b[\s\S]*?<\/svg>/)?.[0]
+        return !svg || svg.length > 200_000 || /<(?!\/?(?:svg|g|circle|ellipse|path|rect|line|polygon|polyline|text|tspan|title|desc)\b)|href|url\s*\(|style\s*=|&|\\/i.test(svg) ? null : svg
       }
+      let svg = drawing(fullText)
+      if (!svg) {
+        // The snippet is the only trace of what the model answered instead of a drawing.
+        console.warn(`[chat-image] answer without a supported SVG: ${fullText.slice(0, 500)}`)
+        // One more attempt: models often add gradients, styles or an explanation the first time.
+        svg = drawing(await ask([...lines, 'Your previous answer was rejected. Answer with the <svg>…</svg> element only: allowed tags are svg, g, circle, ellipse, path, rect, line, polygon, polyline, text, tspan, title, desc; no style attributes, gradients, entities or backslashes.'].join('\n')))
+      }
+      if (!svg) throw Error('Модель не вернула поддерживаемый рисунок.')
       return sharp(Buffer.from(svg), { limitInputPixels: 4096 ** 2 })
         .resize(opts.chatSize.width, opts.chatSize.height, { fit: 'contain' }).png().toBuffer()
     }
