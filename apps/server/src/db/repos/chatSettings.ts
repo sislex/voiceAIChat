@@ -12,6 +12,8 @@ export function accountValues(settings: object): Values {
 /** Adapt legacy names at the persistence boundary, never in individual hosts. */
 export function conversationValues(c: Conversation, previous: Values = {}): Values {
   return {
+    ...Object.fromEntries(['fieldOfWork', 'learningGoal', 'expertise']
+      .filter(key => previous[key]).map(key => [key, previous[key]!])),
     loadServiceData: previous.loadServiceData === true,
     threadReset: previous.threadReset ?? 'hint',
     title: c.title, projectId: c.projectId ?? null, execTarget: c.execTarget, workdir: c.workdir,

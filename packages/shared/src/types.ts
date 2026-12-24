@@ -1547,6 +1547,12 @@ export type PersonalizationTone = 'neutral' | 'friendly' | 'business' | 'plain'
 
 /** Персональные предпочтения общения, применяемые только к пользовательским LLM-ходам. */
 export interface UserPersonalization {
+  contextMode?: 'economy' | 'normal' | 'advanced'
+  fieldOfWork?: string
+  learningGoal?: string
+  expertise?: 'beginner' | 'intermediate' | 'expert'
+  examples?: 'include' | 'avoid'
+  addressForm?: 'informal' | 'formal'
   /** null — без обращения; пустая строка в форме нормализуется в null. */
   preferredName: string | null
   birthDay: number | null

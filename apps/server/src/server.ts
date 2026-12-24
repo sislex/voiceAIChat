@@ -26,6 +26,8 @@ import { registerBrowserUi } from './browserUi/routes.js'
 import { registerAccountAccess, commandAccessError, CONVERSATION_GONE, TARIFF_DENIED, userHasCapability } from './accountAccess.js'
 import { registerHttpDiagnostics, requestIdOf, REQUEST_ID_HEADER } from './httpDiagnostics.js'
 import { sameAccountContext, accountContext } from '@sislexa/identity/server/users/productPolicy'
+import { exhaustedPeriod, type LocalSpend } from './billing/periodLimits.js'
+import { registerTestTariffs } from './billing/testTariffs.js'
 import { registerBillingProxy } from './billingBridge.js'
 import { registerAnalyticsProxy } from './analyticsBridge.js'
 import { AccountingStore } from './billing/accountingStore.js'
@@ -742,7 +744,15 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     return browserSessions.issue(req, cookieToken(req.headers.cookie), grant === undefined ? undefined : id, authorityExpiresAt)
   })
   registerAccountAccess(app, db)
-  registerBillingProxy(app, managedBilling)
+  // Model API settles the workspace token upstream, so meter individual chat users here.
+  const localSpend: LocalSpend | undefined = opts.config.chatModelApi && opts.config.chatTextOnly && managedBilling
+    ? async (login,from,to) => {
+        const {totals}=await db.chat.usageReport(login,'day',from,to)
+        return Math.round(Math.max(totals.costUsd,totals.costFromPrices ?? 0)*1_000_000)
+      } : undefined
+  const testLimit = registerTestTariffs(app, db, !!localSpend && process.env.SISLEXA_TEST_TARIFFS === '1' &&
+    process.env.NODE_ENV !== 'production' && process.env.HOST === '127.0.0.1')
+  registerBillingProxy(app, managedBilling, localSpend, testLimit)
   registerAnalyticsProxy(app, managedAnalytics)
   app.get(REST.adminOperationsStatus, { preHandler: requireAdmin }, async (_req, reply) => {
     reply.header('cache-control', 'no-store')
@@ -2061,6 +2071,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     accountingStore = new AccountingStore(join(opts.config.dataDir, 'chat-accounting.sqlite'))
     accounting = new ChatAccounting({ store: accountingStore, sessions: billingSessions,
       billing: billingTransport, environmentId: billingTransport.environmentId,
+      periodBilling: opts.billingTransport ? undefined : managedBilling,
       finishStoppedChatInBackground: opts.config.chatTextOnly,
       logAdmissionFailure: entry => app.log.warn({ event: 'chat_accounting_admission_failed', ...entry }, 'Chat accounting admission failed'),
       // Assigned below; a settlement needs network round trips, so it never fires before that.
@@ -2124,6 +2135,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const turnManager: TurnManager = settledTurns = createTurnManager({
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,
+    ...(localSpend && managedBilling ? {
+      checkChatLimits: async (login:string,session:import('@voicechat/shared').LlmBillingSession | undefined) => {
+        const authorization=billingSessions.authorization(login,session)
+        if (!authorization || !session) throw Error('user_session_required')
+        return exhaustedPeriod(managedBilling,authorization,session.tenantId,{login,spend:localSpend,limit:await testLimit?.(login,session.tenantId)})
+      }
+    } : {}),
     webGrant, modelApiWeb: opts.config.modelApiWeb,
     ...(toolTransitClient ? { modelApiTools: () => toolTransitClient.available() } : {}),
     chatModels: opts.config.chatModels,

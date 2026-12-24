@@ -215,7 +215,7 @@ export const CHAT_SETTING_OWNERS = immutable({
   conversation: [
     'title', 'projectId', 'execTarget', 'workdir', 'skills', 'llmEngineId', 'llmProvider',
     'model', 'codexModel', 'permissionMode', 'contextPresetId', 'kbMode', 'disabledContext',
-    'previewUrl', 'previewEngine', 'loadServiceData', 'threadReset'
+    'previewUrl', 'previewEngine', 'loadServiceData', 'threadReset', 'fieldOfWork', 'learningGoal', 'expertise'
   ],
   device: ['micDeviceId', 'outputDeviceId', 'compactView', 'panelWidth', 'mobileTab']
 } as const)
@@ -226,6 +226,8 @@ function validateSettingValues(owner: ChatSettingOwner, values: Readonly<Record<
   const allowed = CHAT_SETTING_OWNERS[owner] as readonly string[]
   for (const [key, value] of Object.entries(values)) {
     if (!allowed.includes(key)) throw Error(`Setting ${key} does not belong to ${owner}`)
+    if ((key === 'fieldOfWork' || key === 'learningGoal') && (typeof value !== 'string' || value.length > (key === 'fieldOfWork' ? 80 : 160))) throw Error('Invalid chat preference')
+    if (key === 'expertise' && (typeof value !== 'string' || !['', 'beginner', 'intermediate', 'expert'].includes(value))) throw Error('Invalid expertise')
     if (key === 'threadReset' && (typeof value !== 'string' || !['off', 'hint', 'auto'].includes(value))) throw Error('Invalid threadReset mode')
     if (key === 'loadServiceData' && typeof value !== 'boolean') throw Error('Setting loadServiceData must be boolean')
     if (!validSettingValue(value)) throw Error(`Invalid setting ${key}`)
@@ -310,7 +312,7 @@ export function resolveChatReconnect(input: {
 const artifactPayload = {
   artifactVersion: 1,
   contract: 'sislexa.core.chat',
-  contractVersion: '1.2.0',
+  contractVersion: '1.3.0',
   rest: {
     context: '/api/chat/context',
     settings: '/api/chat/settings',
@@ -336,7 +338,7 @@ const artifactPayload = {
 
 /** Canonical, deeply frozen handoff artifact. Its canonical JSON has the exported SHA-256. */
 export const CHAT_CONTRACT_ARTIFACT = immutable(artifactPayload)
-export const CHAT_CONTRACT_ARTIFACT_SHA256 = 'c1090b38cdb4f60af4e0692b6d0de20fb58bda92391aa3707d4e1ed844022f99'
+export const CHAT_CONTRACT_ARTIFACT_SHA256 = 'ca6cd11227984e71bf8ac30c2ad685274ecdbc433924a5d6c25f1762e2890a56'
 
 export function canonicalChatContractArtifact(): string {
   return JSON.stringify(CHAT_CONTRACT_ARTIFACT)

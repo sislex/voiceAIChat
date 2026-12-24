@@ -52,5 +52,7 @@ if (args[0] === '--check-storage') {
     const { checkMakePorts } = await import('./make-ports.mjs')
     await checkMakePorts(root, args[workspace + 1])
   }
+  env.SISLEXA_TEST_TARIFFS = '1'
+  env.SISLEXA_MAKE_WATCH_CORE = '1'
   run([npm, 'run', 'public:dev', '--', ...args])
 }

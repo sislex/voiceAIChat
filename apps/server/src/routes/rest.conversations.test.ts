@@ -213,6 +213,12 @@ describe('REST: conversations/messages/settings', () => {
     const searched = await inj({ method: 'GET', url: `/api/conversations/search?q=%D0%9F%D0%B5%D1%80%D0%B2%D0%B0%D1%8F&groupId=${two.id}` })
     expect(searched.statusCode).toBe(200)
     expect(searched.json().map((item: { id: string }) => item.id)).toEqual([first.id])
+    const moved = await inj({ method: 'PATCH', url: '/api/conversation-groups/' + two.id,
+      payload: { conversationIds: [first.id], move: true } })
+    expect(moved.statusCode).toBe(200)
+    expect(await ids(one.id)).toEqual([])
+    expect(await ids(two.id)).toEqual([first.id])
+    expect(await ids('all')).toContain(first.id)
   })
 
   // @testCase TC-INT-03

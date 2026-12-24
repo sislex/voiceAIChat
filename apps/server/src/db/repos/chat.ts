@@ -655,7 +655,7 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
-  async updateConversationGroup(userId: string, tenantId: string, groupId: string, input: { name?: string; position?: number; conversationIds?: string[] }): Promise<ConversationGroup | null> {
+  async updateConversationGroup(userId: string, tenantId: string, groupId: string, input: { name?: string; position?: number; conversationIds?: string[]; move?: boolean }): Promise<ConversationGroup | null> {
     if (input.name !== undefined && !input.name.trim()) throw new Error('group name is required')
     const conversationIds = input.conversationIds === undefined ? undefined : [...new Set(input.conversationIds)].sort()
     return await this.sql.transaction(async () => {
@@ -669,6 +669,13 @@ export class ChatRepo extends BaseRepo {
           const conversation = await this.sql.get<{ archived_at: number | null }>(`SELECT archived_at FROM conversations WHERE id = ? AND user_id = ? AND tenant_id = ?`, [conversationId, userId, tenantId])
           if (!conversation) throw new Error('conversation not found')
           if (conversation.archived_at !== null) throw new Error('archived conversation cannot join a group')
+        }
+        if (input.move) {
+          for (const id of conversationIds) {
+            await this.sql.run(`DELETE FROM conversation_group_memberships WHERE conversation_id = ?
+              AND group_id IN (SELECT id FROM conversation_groups WHERE user_id = ? AND tenant_id = ? AND id <> ?)`,
+              [id, userId, tenantId, groupId])
+          }
         }
         await this.sql.run(`DELETE FROM conversation_group_memberships WHERE group_id = ?`, [groupId])
         for (const conversationId of conversationIds) await this.sql.run(`INSERT INTO conversation_group_memberships (group_id, conversation_id) VALUES (?, ?)`, [groupId, conversationId])

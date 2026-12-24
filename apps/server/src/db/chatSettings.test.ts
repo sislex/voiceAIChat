@@ -16,6 +16,35 @@ afterEach(async () => {
 const patch = (revision: number, owner: 'account' | 'conversation', values: object) => ({ version: 1, expectedRevision: revision, owner, values })
 
 describe('canonical persisted chat settings', () => {
+  it('isolates and clears the three conversation preferences', async () => {
+    const db = open()
+    const a = await db.chat.createConversation('alice', 'A')
+    const b = await db.chat.createConversation('alice', 'B')
+    const read = async (id: string) => (await db.settings.getChatSettings('alice', id))!
+    const fields = { fieldOfWork: 'Дизайн', learningGoal: 'Портфолио', expertise: 'expert' }
+    await db.settings.patchChatSettings('alice', patch((await read(a.id)).revision, 'conversation', fields), a.id)
+    expect((await read(a.id)).conversation).toMatchObject(fields)
+    expect((await read(b.id)).conversation.learningGoal).toBeUndefined()
+    const rev = (await read(a.id)).revision
+    await expect(db.settings.patchChatSettings('alice', patch(rev, 'conversation', { expertise: 'unknown' }), a.id)).rejects.toThrow()
+    await db.settings.patchChatSettings('alice', patch(rev, 'conversation', { fieldOfWork: '', learningGoal: '', expertise: '' }), a.id)
+    expect((await read(a.id)).conversation.learningGoal).toBeUndefined()
+  })
+
+  it('round-trips an advanced profile and rejects unknown modes', async () => {
+    const db = open()
+    const before = (await db.settings.getChatSettings('alice'))!
+    const personalization = { ...DEFAULT_SETTINGS.personalization, contextMode: 'advanced',
+      preferredName: 'Николай', addressForm: 'informal', examples: 'avoid',
+      fieldOfWork: 'Дизайн', learningGoal: 'Портфолио', expertise: 'beginner' }
+    await db.settings.patchChatSettings('alice', patch(before.revision, 'account', { personalization }))
+    expect((await db.settings.getSettings('alice')).personalization).toEqual(personalization)
+    const saved = (await db.settings.getChatSettings('alice'))!
+    expect(saved.account.personalization).toEqual(personalization)
+    await expect(db.settings.patchChatSettings('alice', patch(saved.revision, 'account',
+      { personalization: { ...personalization, contextMode: 'unknown' } }))).rejects.toThrow('Invalid chat settings patch')
+  })
+
   it('migrates partial legacy settings and instruction flags once, and reconciles old account writes', async () => {
     const db = open()
     await db.settings.saveSettings('alice', { theme: 'dark', chatInstructions: { console: false } } as unknown as Settings)
