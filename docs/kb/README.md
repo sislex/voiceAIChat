@@ -21,13 +21,13 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 30 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-22 | ⚠ 31 коммит(ов) в areas после проверенного SHA: 09eff355 fix(operator): local model follows release, image build and redeploy scenarios … |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-24 | ✓ |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-21 | ⚠ 16 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
 | [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-21 | ⚠ 15 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
 | [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-21 | ⚠ 11 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
-| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-21 | ⚠ 5 коммит(ов) в areas после проверенного SHA: b4925ced fix(stands): read the version of a working-copy stand from the application block … |
+| [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-21 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 09eff355 fix(operator): local model follows release, image build and redeploy scenarios … |
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
 | [features/release-gate-plan.md](features/release-gate-plan.md) | Проверки по замене закреплённых архивов | 2026-12-17 | ✓ |
@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 18 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-24 | ✓ |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-24 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 09eff355 fix(operator): local model follows release, image build and redeploy scenarios … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-21 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 153529c7 Version conversation profile settings in the chat contract and verify its digest … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-21 | ⚠ 17 коммит(ов) в areas после проверенного SHA: dfa8d30f Pin release train ae6127d4-afa2-4a8a-909a-88f2a0429729 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2063. Последние:
+Всего записей: 2064. Последние:
 
 - [2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md](log/2026-12-24-desktop-qg5vao1-account-period-limits-personalization.md) — account-period-limits-personalization
 - [2026-12-24-alexeys-macbook-air-2-user-message-mark.md](log/2026-12-24-alexeys-macbook-air-2-user-message-mark.md) — user-message-mark
