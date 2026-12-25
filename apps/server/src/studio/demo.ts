@@ -1,0 +1,163 @@
+/** Native minimal stand fixtures. No listener, live model calls or production entry point. */
+import { randomUUID } from 'node:crypto'
+import Fastify from 'fastify'
+import { accountContext } from '@sislexa/identity/server/users/productPolicy'
+import { builtinOperatorMode, EMPTY_CAPABILITIES, type SharedMode, type TurnStage } from '@voicechat/shared'
+import type { VoiceChatDb } from '../db/database.js'
+import { checkActionClaims } from '../actionClaims.js'
+import { createLab } from '../lab/runner.js'
+import { registerLabRoutes } from '../routes/lab.js'
+import { registerStudioItems } from '../routes/studioItems.js'
+import { buildStageSnapshot } from '../turnStageSnapshots.js'
+import { snapshotItems } from '../turnSnapshots.js'
+import { StudioFreshnessService } from './freshness.js'
+import { itemId } from './items.js'
+
+const owner = 'admin'
+const reviewers = ['demo-review-1', 'demo-review-2', 'demo-review-3', 'demo-review-4']
+const teamName = '[Demo] Studio'
+const modeId = 'shared:demo-review'
+const dependencyId = 'shared:demo-source'
+export const trustUrl = '/api/studio/items/' + encodeURIComponent(itemId('skill', 'mode', modeId, 'review')) + '/trust'
+
+async function team(db: VoiceChatDb) {
+  const identity = db.identity
+  const existing = (await identity.listTenantMemberships(owner)).find(m =>
+    m.role === 'owner' && m.tenant.kind === 'team' && m.tenant.name === teamName)
+  const { tenant } = existing ?? await identity.createTeamTenant(owner, teamName)
+  for (const user of reviewers) {
+    if (await identity.getUser(user)) {
+      if ((await identity.listTenantMemberships(user)).some(m => m.tenant.id === tenant.id)) continue
+      throw Error('Demo reviewer name already in use: ' + user)
+    }
+    await identity.createUser(user, randomUUID(), 'developer')
+    const token = randomUUID()
+    await identity.inviteTeamTenantMember(owner, tenant.id, user, 'member', token, 60000)
+    await identity.acceptTeamTenantInvitation(user, token)
+  }
+  return tenant.id
+}
+
+async function mode(db: VoiceChatDb, id: string, name: string) {
+  const saved = await db.settings.getSharedMode(id)
+  if (saved) {
+    if (saved.createdBy !== owner || saved.name !== name) throw Error('Demo mode ID conflict')
+    return saved
+  }
+  const value: SharedMode = { ...builtinOperatorMode(Date.now()), builtin: false, id, name,
+    description: '[Demo] Studio acceptance', createdBy: owner, assistantMode: 'workspace',
+    options: { confirmations: true, requireMachine: false },
+    grants: reviewers.map(userId => ({ kind: 'user', userId })),
+    capabilities: { ...EMPTY_CAPABILITIES, skills: id === modeId ? [{
+      id: 'review', title: '[Demo] Review', text: 'Read the source file.', when: 'On request', tools: []
+    }] : [] } }
+  if (!await db.settings.saveSharedMode(value, null)) throw Error('Cannot create ' + id)
+  return value
+}
+
+async function turn(db: VoiceChatDb, tenant: string, user: string, title: string, mode?: SharedMode) {
+  const prompt = (mode ? 'Run the source check for ' : 'Read the demo source for ') + user
+  const answer = mode ? 'Ran the source check' : 'Access denied'
+  const { conversation, messages, created } = await db.chat.createConversationDraft(user,
+    tenant + ':' + title, title, null, { role: 'u1', text: prompt, time: '12:00' }, tenant)
+  const conversationId = conversation.id, turnId = messages[0]!.id
+  const model: TurnStage = { conversationId, turnId, stageId: 'model', ordinal: 1, attempt: 1,
+    kind: 'model', startedAt: Date.now(), durationMs: 20, model: 'sonnet', provider: 'claude',
+    status: 'completed', errorReason: null, inputTokens: 10, outputTokens: 3,
+    inputBytes: prompt.length, outputBytes: 4, toolName: null }
+  const tool: TurnStage = { ...model, kind: 'tool', stageId: mode ? 'check' : 'read',
+    toolName: mode ? 'bash' : 'read', ordinal: 2 }
+  if (mode) {
+    const skill = [...snapshotItems([], mode.capabilities).values()][0]!
+    Object.assign(model, checkActionClaims(answer, [tool]))
+    await db.chat.beginTurnSnapshot(conversationId, turnId, 1, { before: {
+      provider: 'claude', model: 'sonnet', parameters: { sharedModeId: mode.id, sharedModeVersion: mode.version },
+      coreVersion: 'demo', items: [skill], attachedItemIds: [skill.id], tools: [], orderRevision: '1',
+      blocks: [{ itemIds: [skill.id], field: 'prompt', title, offset: 0, bytes: prompt.length }],
+      files: [], history: { count: 0, lastMessageId: null, hash: '' }, redacted: false, truncated: false
+    }, request: { prompt, system: '', composite: false } })
+    await db.chat.finishTurnSnapshot(conversationId, turnId, 1, { response: answer, changes: [],
+      workspaceComplete: true, calls: [], metrics: {}, resolvedModel: 'sonnet', reportedTools: [],
+      status: 'completed', reason: null, redacted: false, truncated: false, events: [model, tool] })
+  } else {
+    tool.status = 'error'
+    tool.errorReason = 'tool_failed'
+    tool.errorMessage = 'EACCES'
+  }
+  if (created) {
+    for (const stage of [model, tool]) await db.chat.recordTurnStage(stage, model.startedAt)
+    await db.chat.recordStageSnapshot(buildStageSnapshot(model, {
+      system: 'Demo', input: prompt, output: answer, tools: [], blocks: []
+    })!, 1024 * 1024)
+    await db.chat.addMessage(user, conversationId, 'ai', answer, '12:01', 'claude')
+  }
+  return { conversationId, turnId }
+}
+
+async function experiment(db: VoiceChatDb, tenant: string) {
+  const name = '[Demo] Dependent stages'
+  const key = 'studio.demo.experiment.' + tenant
+  const saved = await db.settings.getAppConfig(key)
+  if (saved) return saved
+  const { conversationId } = await turn(db, tenant, owner, name)
+  const baseline = await db.chat.createLabExperiment(owner, { name, projectId: null, rehearsal: true,
+    tasks: [{ id: 'read', title: name, prompt: 'Read the demo source for admin',
+      checks: [{ kind: 'contains', values: ['Read'] }] }],
+    variants: [{ id: 'base', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }]
+  }, [{ taskId: 'read', variantId: 'base', attempt: 1 }])
+  const [run] = await db.chat.listLabRuns(baseline.id)
+  await db.chat.updateLabRun(run!.id, { conversationId, status: 'failed', finishedAt: Date.now(),
+    result: { answer: 'Access denied', durationMs: 20, checks: [{ kind: 'contains', passed: false, detail: name }] } })
+  await db.chat.setLabExperimentStatus(baseline.id, 'finished')
+  await db.settings.setAppConfig(key, baseline.id)
+  return baseline.id
+}
+
+export async function seedStudioDemo(db: VoiceChatDb, change: boolean) {
+  const tenant = await team(db)
+  const source = await mode(db, dependencyId, '[Demo] Source')
+  const target = await mode(db, modeId, '[Demo] Review mode')
+  const service = new StudioFreshnessService(db)
+  if (!(await db.freshness.versions(target.id)).length) {
+    await service.confirm({ itemId: target.id, revision: String(target.version),
+      dependencies: [{ kind: 'item', id: source.id, hash: String(source.version) }] }, 0)
+  }
+  // Exercise the same consent and baseline validation as the browser.
+  const app = Fastify()
+  app.addHook('onRequest', async req => {
+    const name = String(req.headers.user)
+    const access = await db.identity.getAccountAccess(name, tenant)
+    if (!access) throw Error('Missing demo membership')
+    req.user = { name, role: access.systemRole, account: accountContext(access) }
+  })
+  registerStudioItems(app, db)
+  registerLabRoutes(app, db, createLab({ db, turns: {
+    async start() { throw Error('Demo cannot execute turns') }, async cancel() {}
+  } }))
+  try {
+    for (const user of [...reviewers, owner]) {
+      await turn(db, tenant, user, '[Demo] Review', target)
+      if (user === owner) continue
+      const result = await app.inject({ method: 'PUT', url: trustUrl, headers: { user },
+        payload: { version: String(target.version), enabled: true } })
+      if (result.statusCode !== 200) throw Error(result.body)
+    }
+    const diagnosis = await turn(db, tenant, owner, '[Demo] Access denied')
+    const baselineId = await experiment(db, tenant)
+    const url = '/api/studio/experiments'
+    const headers = { user: owner }
+    const existing = await app.inject({ method: 'GET', url: url + '/' + baselineId, headers })
+    if (existing.statusCode === 404) {
+      const frozen = await app.inject({ method: 'POST', url, headers,
+        payload: { baselineId, goal: 'durationMs', minQuality: 1, maxAttempts: 3, budgetUsd: 1 } })
+      if (frozen.statusCode !== 201) throw Error(frozen.body)
+    } else if (existing.statusCode !== 200) throw Error(existing.body)
+    if (change && source.version === 1 && !await db.settings.saveSharedMode({
+      ...source, instructions: 'Read the updated demo file.', version: 2, updatedAt: Date.now()
+    }, 1)) throw Error('Demo dependency conflict')
+    const freshness = await service.status(target.id)
+    const trust = await app.inject({ method: 'GET', url: trustUrl, headers })
+    if (trust.statusCode !== 200) throw Error(trust.body)
+    return { tenant, baselineId, diagnosis, freshness, community: trust.json().community }
+  } finally { await app.close() }
+}

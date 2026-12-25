@@ -734,6 +734,11 @@ async function dev(opts) {
 
 // Only the native dev supervisor calls this helper. Never persist these overrides to .env.
 export function studioDevEnvironment(opts, core, publicUrl) {
+  if ('studio-demo' in opts) {
+    if (opts['studio-dev'] !== 'true' || opts['test-users'] !== 'true' || process.env.NODE_ENV === 'production')
+      throw Error('--studio-demo requires native --studio-dev and --test-users outside production')
+    if (!['base', 'change'].includes(opts['studio-demo'])) throw Error('Use --studio-demo=base or change')
+  }
   if (opts['studio-dev'] !== 'true') return {}
   if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(publicUrl).hostname))
     throw Error('--studio-dev requires a loopback PUBLIC_URL')
@@ -872,6 +877,22 @@ async function startDev(opts, config, children, stop) {
     env: { ...process.env, PUBLIC_TEST_USERS_PASSWORD: testUsersPassword(opts),
       PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'), IDENTITY_DATABASE_URL: '' }
   }), 'Identity database preparation')
+  if (opts['studio-demo']) {
+    requireSuccess(spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      import { openIdentityStore } from ${JSON.stringify(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)}
+      import { VoiceChatDb } from './apps/server/src/db/database.ts'
+      import { seedStudioDemo } from './apps/server/src/studio/demo.ts'
+      const identity = await openIdentityStore({ filename: process.env.PUBLIC_TEST_USERS_DB, cleanup: {} })
+      try {
+        const db = new VoiceChatDb(process.env.PUBLIC_CORE_DB, { ports: { identity: () => identity.store } })
+        try { console.log('[studio-demo]', await seedStudioDemo(db, ${opts['studio-demo'] === 'change'})) }
+        finally { await db.close() }
+      } finally { await identity.close() }
+    `], { cwd: repository, stdio: 'inherit', windowsHide: true,
+      env: { ...process.env, PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'),
+        PUBLIC_CORE_DB: join(data, 'core', 'voicechat.db'), IDENTITY_DATABASE_URL: '', VC_DB_URL: '' }
+    }), 'Studio demo preparation')
+  }
   for (const service of services) {
     const log = join(logs, service.name + '.log')
     const child = spawnLoggedService(service, log, message => {

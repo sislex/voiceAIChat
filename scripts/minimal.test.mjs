@@ -165,6 +165,7 @@ test('dev clones every component the public dev build runs from', () => {
 })
 
 test('unknown modes print usage instead of running anything', async () => {
+  await assert.rejects(main(['prod', '--studio-demo=base']), /native dev/)
   assert.equal(await main(['deploy']), 2)
   assert.equal(await main([]), 2)
 })

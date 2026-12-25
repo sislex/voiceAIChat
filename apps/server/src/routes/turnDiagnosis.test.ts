@@ -4,6 +4,25 @@ import { setupRestHarness } from './restHarness.js'
 
 const harness = setupRestHarness()
 
+it.each([
+  ['tool_failed', 'Недостаточно прав', 'permission_denied', 'access'],
+  ['unknown', 'Недостаточно прав', 'permission_denied', 'access'],
+  ['tool_failed', 'ENOENT', 'file_missing', 'path'],
+  ['tool_failed', 'Tool unavailable', 'tool_unavailable', 'tool'],
+  ['limit_reached', '', 'limit_reached', 'limit'],
+  ['timeout', '', 'connection_failure', 'timeout']
+] as const)('returns safe advice for %s %s', async (errorReason, message, code, action) => {
+  const { db, U, inj } = harness
+  const { id } = await db.chat.createConversation(U, 'Diagnosis')
+  await db.chat.recordTurnStage({ conversationId: id, turnId: 'failed', stageId: 'read', ordinal: 1,
+    attempt: 1, kind: 'tool', startedAt: 100, durationMs: 42, provider: 'claude', model: 'test',
+    status: 'error', errorReason, errorMessage: message + ' private-path', inputTokens: null,
+    outputTokens: null, inputBytes: 39, outputBytes: 10, toolName: 'read' }, 100)
+  const response = await inj({ method: 'GET', url: '/api/conversations/' + id + '/turns/failed/diagnosis' })
+  expect(response.json()).toMatchObject([{ code, stageId: 'read', recommendation: expect.stringContaining(action) }])
+  expect(response.body).not.toContain('private-path')
+})
+
 it('links failed checks to the lab turn and accepts a later control only for the same task', async () => {
   const { db, U, inj } = harness
   const { id } = await db.chat.createConversation(U, 'Lab')

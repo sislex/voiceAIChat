@@ -1,12 +1,13 @@
 export const TURN_DIAGNOSIS_CODES = [
   'instruction_skipped', 'instruction_conflict', 'wrong_tool', 'bad_arguments',
-  'permission_denied', 'connection_failure', 'knowledge_gap', 'context_overload', 'check_failed'
+  'permission_denied', 'file_missing', 'tool_unavailable', 'limit_reached', 'connection_failure', 'knowledge_gap', 'context_overload', 'check_failed'
 ] as const
 
 export type TurnDiagnosisCode = typeof TURN_DIAGNOSIS_CODES[number]
 
 export interface TurnDiagnosis {
   code: TurnDiagnosisCode
+  recommendation: string
   stageId: string
   attempt: number
   itemId?: string

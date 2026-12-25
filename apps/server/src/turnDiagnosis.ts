@@ -2,8 +2,26 @@ import { labToolName, modelWindowTokens, type LabRunResult, type TurnDiagnosis,
   type TurnDiagnosisCode, type TurnSnapshot, type TurnStage } from '@voicechat/shared'
 import { matchesTool } from './actionClaims.js'
 
+const recommendations: Record<TurnDiagnosisCode, string> = {
+  instruction_skipped: 'Attach the missing instruction and retry.',
+  instruction_conflict: 'Resolve conflicting instructions before retrying.',
+  wrong_tool: 'Select a tool that supports the requested action.',
+  bad_arguments: 'Check the arguments against the tool schema.',
+  permission_denied: 'Check access to the resource and request the required permission.',
+  file_missing: 'Check the file path and working directory or attach the missing file.',
+  tool_unavailable: 'Enable the required tool or select an available alternative.',
+  limit_reached: 'Reduce the request size or wait for the limit to reset.',
+  connection_failure: 'Check the runner connection and retry.',
+  knowledge_gap: 'Provide the missing source or refine the search.',
+  context_overload: 'Shorten the history or remove unused context.',
+  check_failed: 'Review the failed check and correct the output.'
+}
+
 const failures: Array<[TurnDiagnosisCode, RegExp]> = [
-  ['permission_denied', /permission[ _-]denied|access denied|EACCES|EPERM|forbidden|отказано в доступе/i],
+  ['permission_denied', /permission[ _-]denied|access denied|EACCES|EPERM|forbidden|отказано в доступе|недостаточно прав|нет прав/i],
+  ['file_missing', /ENOENT|no such file|file[ _-]not[ _-]found|файл не найден|нет такого файла|файл отсутствует/i],
+  ['tool_unavailable', /tool[ _-](?:unavailable|not[ _-](?:found|available))|unknown tool|инструмент недоступен|недоступен инструмент/i],
+  ['limit_reached', /(?:rate[ _-])?limit[ _-](?:reached|exceeded)|quota exceeded|превышен лимит|лимит (?:исчерпан|превышен)/i],
   ['bad_arguments', /invalid[ _-](?:params|arguments|input)|bad_arguments|schema[ _-](?:error|validation)|validation error|-32602/i],
   ['connection_failure', /ECONNREFUSED|ECONNRESET|ENOTFOUND|connection[ _-](?:lost|closed|refused|failed)|(?:mcp|runner)[ _-]unavailable/i]
 ]
@@ -31,14 +49,19 @@ export function diagnoseTurn(stages: readonly TurnStage[], snapshot?: TurnSnapsh
       }
       return
     }
-    diagnoses.push({ code, stageId: stage.stageId, attempt: model?.attempt ?? stage.attempt,
+    const recommendation = signal === 'timeout'
+      ? 'Split the operation into smaller steps or increase the timeout.'
+      : recommendations[code]
+    diagnoses.push({ code, recommendation, stageId: stage.stageId, attempt: model?.attempt ?? stage.attempt,
       confidence: confirmed ? 'confirmed' : 'hypothesis', evidence: { signal, ...fields },
       ...(itemId ? { itemId } : {}) })
   }
 
   for (const stage of stages) {
     const reason = stage.errorReason
-    if (reason === 'runner_unavailable' || reason === 'connection_lost') {
+    if (reason === 'limit_reached' || reason === 'budget_exhausted') {
+      add(stage, 'limit_reached', reason, true)
+    } else if (reason === 'runner_unavailable' || reason === 'connection_lost') {
       add(stage, 'connection_failure', reason, true)
     } else if (reason === 'timeout' && (stage.kind === 'model' || stage.kind === 'tool')) {
       add(stage, 'connection_failure', 'timeout')
@@ -46,12 +69,14 @@ export function diagnoseTurn(stages: readonly TurnStage[], snapshot?: TurnSnapsh
     const message = stage.errorMessage ?? after?.events.find(e => e.stageId === stage.stageId)?.errorMessage ?? ''
     if (stage.kind === 'model' && stage.status === 'error' && /context_length_exceeded|context window exceeded|prompt is too long/i.test(message))
       add(stage, 'context_overload', 'context_length_exceeded', true)
-    if (stage.kind !== 'tool') continue
     const result = calls.get(stage.stageId)?.result ?? ''
-    if (stage.status === 'error' && reason === 'tool_failed') {
+    if (stage.status === 'error' && (reason === 'tool_failed' || reason === 'unknown' || !reason)) {
       const match = failures.find(([, re]) => re.test(message) || re.test(result))
-      if (match) add(stage, match[0], 'tool_error', true)
+      if (match) add(stage, match[0], stage.kind === 'tool' ? 'tool_error' : 'stage_error', true)
+      else if (/timed? out|timeout|тайм-?аут/i.test(message + ' ' + result))
+        add(stage, 'connection_failure', 'timeout')
     }
+    if (stage.kind !== 'tool') continue
     if (knowledgeTool.test(stage.toolName ?? '') && emptySearch.test(result.trim()) && gap.test(after?.response ?? ''))
       add(stage, 'knowledge_gap', 'empty_search_and_missing_data')
   }
