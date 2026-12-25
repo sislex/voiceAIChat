@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 379bb776d
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -74,6 +74,13 @@ conversation selections to the first allowed catalog model before dispatch.
 The renderer consumes the separately published Shared artifact; this Core
 change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
+
+## AI Studio skill consumer contract
+
+Use the [skill preview](protocol.md#skill-proposals-and-moderation) to show
+the generated method and audience before manual submission. Pass the exact
+text back with the owner's decisions. Use the submission ID for moderation
+and the private proposal ID for source history.
 
 ## AI Studio scenario consumer contract
 

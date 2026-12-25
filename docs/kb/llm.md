@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 379bb776d
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -59,6 +59,10 @@ uses the latest observation for window fill when only a stage total survives.
 deltas against the final counters. Make flow children have separate observations.
 The cold-start message count excludes the current message. A byte estimate for
 the rendered history can also include a summary.
+
+The [skill recommendations endpoint](protocol.md#skill-proposals-and-moderation)
+uses published methods with aggregate permission. It ranks by applicability,
+quality, coverage and mean cost. Ordinary turn dispatch does not call it.
 
 ## Studio context in workspace turns
 

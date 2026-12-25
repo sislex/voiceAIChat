@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 379bb776d
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -89,6 +89,9 @@ The optional Studio defaults in `turns.ts` use `db.kb.studioKnowledge`
 after automatic KB lookup. They contribute to the attempt's knowledge
 revision without creating a KB usage query. Studio experience counts use
 the turn stage journal independently of article hits and injected tokens.
+
+Studio skill comparisons and moderation use `studio_skills` and recorded
+Lab evidence. They do not add KB usage queries, article hits or token counts.
 
 ## Режим «Оператор»
 

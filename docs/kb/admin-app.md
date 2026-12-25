@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 059295cb3
+checked: 379bb776d
 title: Frontend-модуль Administration: граница, store и подключение
 areas:
   - packages/shared/src/lab.ts
@@ -36,6 +36,14 @@ activated from the keyboard. These flows are covered in
 `packages/admin-app/src/UsersAdmin.dom.test.tsx` in the Core UI owner checkout,
 including Enter/Escape behavior, dirty navigation, limit removal and invitation
 revocation.
+
+## Studio skill moderation
+
+The [moderation queue](protocol.md#skill-proposals-and-moderation) requires
+an admin in an enabled tenant. A different user from the submitter must
+verify the generated method with their own finished Lab experiment. Use at
+least two new prompts and both weak and non-weak models. Publishing requires
+a separate action. A common-method suggestion never grants publication rights.
 
 ## Instruction laboratory / Лаборатория инструкций / lab experiments
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 4aaf6fa0b
+checked: 379bb776d
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -55,6 +55,23 @@ GET `/api/studio/experience/:conversationId` returns counts, examples and
 analysis candidates. POST `/api/studio/experience/corrections` takes
 `conversationId`, `turnId`, `attempt` and `messageId`. Duplicate links are
 idempotent. See [server internals](server-internals.md) for evidence rules.
+
+### Skill proposals and moderation
+
+Under `/api/studio/skills`, POST `/preview` takes a `StudioSkillMethod` and
+returns the generated text, audience and policy flag. POST at the root takes
+`StudioSkillProposal` with a personal knowledge ID and version. An optional
+Lab experiment supplies evidence. GET `/mine` lists proposals and submission
+states. GET `/:id/history` returns the owner's revisions and source references.
+
+POST `/:id/submit` requires the exact text, `audience: "everyone"`, the current
+`expectedVersion`, consent, material rights and a separate aggregates choice.
+Missing permissions return 403, inaccessible records return 404 and stale
+versions return 409. The submission has its own ID. Admins use GET `/admin`,
+GET `/admin/:id/history` and POST `/admin/:id` with a version, reason and
+one of `verify`, `publish`, `reject`, `dependency` or `rollback`. GET `/library`
+projects published methods. POST `/recommendations` accepts a
+`StudioSkillRoutingQuery` and returns ranked eligible methods.
 
 ## AI Studio scenario REST
 

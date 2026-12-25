@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 379bb776d
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -73,6 +73,13 @@ and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+The skill contracts in `studioLearning.ts` use `studioSkillTerms` for the
+goal, input, output, steps, tools and conditions of a `StudioSkillMethod`.
+`StudioSkillRevision` carries a decision, state, reason, confirmations,
+dependency revision, matches and metrics. `StudioLibrarySkill` exposes
+only ID, version, method, generated text and dependency. The routing query
+omits the algorithm. See [skill endpoints](protocol.md#skill-proposals-and-moderation).
 
 ## Turn inspection contracts
 

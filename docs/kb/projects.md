@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 379bb776d
 title: Проекты и канбан-доска
 
 
@@ -25,6 +25,10 @@ areas:
 ---
 
 # Проекты и канбан-доска
+
+[Skill submissions](protocol.md#skill-proposals-and-moderation) require a
+personal source owned by the caller. Project membership cannot authorize
+submission. Project-bound Lab experiments cannot supply verification evidence.
 
 ## Studio project rules
 
