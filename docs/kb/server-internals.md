@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 9a3e6564f
+checked: 229987a2d
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2933,7 +2933,7 @@ hint for the model).
 instructions sent every turn (role, notes, minimal tools, cause before retry, cards, secrets,
 report, the tool map), skills loaded on demand (confirmations, prod maintenance, machines, board,
 stands, code, notes, models, laboratory) and scenarios (ship, release, Core UI release, redeploy,
-image build, train resume, card, pull request, stand sync, prod check, model login errors, defect
+image build, train resume, card, pull request, Make stand sync, development stands on a machine, prod check, model login errors, defect
 from logs). `OPERATOR_CAPABILITIES` points to the set, so operator conversations get it merged
 with their shared mode by `turnMode`, the legacy `OPERATOR_INSTRUCTIONS` text is not sent, and the
 dispatcher (default model `claude:haiku`) picks the scenario and skills before the turn. Setting

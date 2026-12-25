@@ -360,8 +360,8 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
     },
     {
       "id": "stand-sync",
-      "title": "Обновить стенды беседы из dev",
-      "when": "просят обновить из dev стенды беседы Make",
+      "title": "Обновить стенды беседы Make из dev",
+      "when": "просят обновить из dev стенды беседы Make и в просьбе есть id или ссылка беседы Make (…/#/make/<id>); просьба «обнови стенды на m2», «на ПК» или стенд по адресу 127.0.0.1:порт — это сценарий machine-stands",
       "inputs": [
         {
           "name": "conversationId",
@@ -380,6 +380,40 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
       "tools": [
         "stand_sync_dev",
         "make_stands"
+      ],
+      "models": []
+    },
+    {
+      "id": "machine-stands",
+      "title": "Обновить стенды разработки на машине",
+      "when": "просят обновить стенды на машине (m2, ПК), стенд по адресу http://127.0.0.1:<порт> или стенд по номеру; id или ссылки беседы Make в просьбе нет",
+      "inputs": [
+        {
+          "name": "machine",
+          "description": "имя машины",
+          "required": true
+        },
+        {
+          "name": "stand",
+          "description": "адрес или номер стенда; без него — все",
+          "required": false
+        }
+      ],
+      "steps": [
+        "operator_notes: найди заметку о стендах этой машины — в ней команда обновления и порты. Беседы Make не перебирай и у пользователя не спрашивай, какой беседе принадлежит адрес: стенды разработки с беседами Make не связаны.",
+        "operator_machines: возьми agentId машины по её имени. Машина не в сети — скажи это и остановись.",
+        "operator_machine_exec с этим agentId и командой обновления из заметки, timeoutSeconds 400. Просили все стенды — обновляй все; назвали адрес или номер — только этот стенд.",
+        "Прочитай вывод команды: версии Core, ответ интерфейса, строки SKIP (копия с незакоммиченными правками пропущена)."
+      ],
+      "done": "названы версия Core и ответ интерфейса каждого обновлённого стенда и пропущенные копии, либо названо, что машина не в сети",
+      "skills": [
+        "machines",
+        "notes"
+      ],
+      "tools": [
+        "operator_notes",
+        "operator_machines",
+        "operator_machine_exec"
       ],
       "models": []
     },
