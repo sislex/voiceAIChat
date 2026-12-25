@@ -18,6 +18,7 @@ author: unknown
 ## Documentation
 
 - docs/kb/shared.md (AI Studio item editability)
+- docs/kb/server-internals.md (Studio item catalog permissions)
 
 ## Open questions
 
