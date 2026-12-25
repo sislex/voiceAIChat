@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 62c362f8e
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1995,6 +1995,15 @@ no schema migration or cache invalidation is required. Conversation ownership an
 tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
+
+**Studio experiment ownership.** The Studio journal uses an `app_config`
+key under `studio.experiments.v1.` with a hash of the user and tenant plus
+the Lab baseline ID. Each Lab experiment lookup checks the caller's user ID
+before loading runs. The journal pins the original turn IDs. It holds the policy
+and trial references while Lab retains the task and result data.
+`ChatRepo.createStudioTrial` inserts the Lab experiment and its runs in the
+same transaction as the conditional journal update. A concurrent change
+rolls back the insert. See [Studio experiments](protocol.md#laboratory-experiments).
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard

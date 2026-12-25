@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 62c362f8e
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,16 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+`studioExperiments.ts` exports the Studio policy, trial requests and results,
+diagnoses and experiment view. `StudioTrialRequest` reuses `LabVariant` and
+`StageReplaySource`. `STUDIO_GOALS` lists quality, stability, costUsd,
+durationMs, tokens, turns and tools. Missing measurements and deltas are null.
+See the [HTTP contract](protocol.md#laboratory-experiments).
+
+`studioItemCard.ts` defines item composition, dependency status, conflicts,
+block previews, version history, drafts and version diffs. The package entry
+point exports both Studio contracts.
 
 `labAcceptance.ts` exports `LabAcceptance`, `LabAcceptanceHistory` and two pure
 functions taking `{ tasks }`. Each task carries a `taskId` and its attempts.

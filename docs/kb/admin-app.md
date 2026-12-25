@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: 059295cb3
+checked: 62c362f8e
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -38,6 +38,12 @@ including Enter/Escape behavior, dirty navigation, limit removal and invitation
 revocation.
 
 ## Instruction laboratory / Лаборатория инструкций / lab experiments
+
+Core registers [Studio experiments](protocol.md#laboratory-experiments) alongside
+the Lab routes. A client can use the ID of a finished single-variant Lab
+experiment to freeze its tasks and checks. Studio trials have separate Lab IDs
+for inspecting runs and logs. These endpoints do not establish which controls
+are available in the published administration client.
 
 The Core contract for the instruction laboratory lives in
 [`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 62c362f8e
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -54,6 +54,25 @@ the shared mode when resending the same assistant mode.
 Omitting personalization or generated file retention preserves concurrent edits.
 
 ## Laboratory experiments
+
+**Studio experiments.** POST `/api/studio/experiments` accepts
+`{ baselineId, goal, minQuality, maxAttempts, budgetUsd }` and returns the
+policy with HTTP 201. The baseline must be a finished personal chat experiment
+with one variant, checks on every task and no project, live shared mode or
+stage replay. Replacing a frozen policy returns 409. GET on the collection
+returns `{ baselineIds }`. GET `/:id` returns the policy, baseline, diagnoses,
+trials and remaining limits. The ID is the baseline Lab ID. An inaccessible
+experiment returns 404.
+
+POST `/:id/trials` requires `phase` and `confirmedBudgetUsd`. Send a Lab
+`variant` for `manual`. For `stage`, also send the diagnosis's `runId` and
+`source` and change just one model or capability field. For `dependents`
+and `full`, send the preceding trial's `experimentId` as `previousId`.
+HTTP 201 returns a trial reference. Read the experiment again for results.
+The server rejects overlapping trials, exhausted limits and unmet verification
+requirements with HTTP 409. See [execution and accounting](server-internals.md#instruction-laboratory-2026-12-23).
+
+**Lab task inputs.**
 
 Each task accepts an optional `history` array of up to 30 messages in chronological
 order. Each object has exactly two fields, `role` (`user` or `ai`) and `text`
