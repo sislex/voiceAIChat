@@ -7,6 +7,7 @@ import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileSto
 import { conversationHistory } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
+import { activeSchemas, digest, diffAttempt, snapshotItems } from '../turnSnapshots.js'
 import { turnMode } from '../prompt/capabilitySource.js'
 import { clientMessages, loadsServiceData } from '../serviceData.js'
 // REST-роуты поверх VoiceChatDb (Ф3): разговоры, сообщения, настройки.
@@ -946,6 +947,7 @@ export async function registerRest(
     /** Uploads of abandoned drafts (see draftUploads.ts); null while the upload registry is not ready. */
     /** A conversation was deleted for good: drop its upload records and the files stored for them. */
     conversationDeleted?: (userId: string, conversationId: string) => Promise<void>
+    snapshotFile?: (owner: string, conversationId: string, id: string) => Promise<import('@voicechat/shared').SnapshotFile | null>
     draftUploads?: (options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<import('../draftUploads.js').DraftUploadReport | null>
     /** Conversation kind a ticket-delegated application may create (`x-sislexa-delegation`), or undefined to refuse. */
     delegatedAssistantKind?: (grant: string) => string | undefined
@@ -1330,10 +1332,63 @@ export async function registerRest(
     return { original, recalculated: recheckDispatch(original, options) } satisfies import('@voicechat/shared').DispatchRecheckResponse
   })
 
+  for (const diff of [false, true]) {
+    app.get<{ Params: { id: string; turnId: string }; Querystring: { attempt?: string } }>(
+      '/api/conversations/:id/turns/:turnId/snapshot' + (diff ? '/diff' : ''), async (req, reply) => {
+        const { id, turnId } = req.params
+        const owner = uid(req)
+        if (!await db.chat.ownsConversation(owner, id)) return reply.code(404).send({ error: 'Not found' })
+        const raw = req.query.attempt
+        if (raw !== undefined && (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))))
+          return reply.code(400).send({ error: 'Invalid attempt' })
+        const saved = await db.chat.turnSnapshot(owner, id, turnId, raw === undefined ? undefined : Number(raw))
+        if (!saved) return reply.code(404).send({ error: 'snapshot_not_recorded' })
+        reply.header('Cache-Control', 'private, no-store')
+        if (!diff) return saved
+        const conv = await db.chat.getConversation(owner, id)
+        if (!conv) return reply.code(404).send({ error: 'Not found' })
+        const mode = turnMode(conv, await activeSharedMode(db, owner, conv))
+        const settings = await db.settings.getSettings(owner)
+        const instructions = instructionsForMakeTesting(settings.chatInstructions, conv, mode,
+          await operatorUnavailableReason(db, owner, conv))
+        const current = await contextSnapshot(db, owner, id, { webEnabled: opts.webEnabled,
+          chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline,
+          makeContext: conv.assistantKind === 'make' ? await opts.makeContext?.(id).catch(() => '') : null })
+        if (!current) return reply.code(404).send({ error: 'Not found' })
+        const items = snapshotItems(instructions, mode?.capabilities)
+        for (const block of current.promptPreview.blocks) {
+          for (const key of block.itemIds) if (!items.has(key) && block.revision)
+            items.set(key, { id: key, source: 'block', revision: block.revision, hash: digest(block.text), text: block.text })
+        }
+        const skills = current.groups.find(group => group.id === 'skills')
+        for (const skill of skills?.items ?? []) {
+          const key = skill.id
+          const text = JSON.stringify([skill.title, skill.details?.['Команда навыка'] ?? '',
+            skill.description === 'Инструкция навыка' ? '' : skill.description])
+          items.set(key, { id: key, source: 'skill', text, revision: digest(text), hash: digest(text) })
+        }
+        const files = new Map<string, import('@voicechat/shared').SnapshotFile | null>()
+        for (const file of saved.before.files) {
+          if (!opts.snapshotFile) continue
+          try { files.set(file.id, await opts.snapshotFile(owner, id, file.id)) }
+          catch { /* Leave unavailable files distinct from deletions. */ }
+        }
+        const live = await activeSchemas(owner, id).catch(() => undefined)
+        const latest = live ?? await db.chat.latestSnapshotSchemas(owner, id)
+        const result = diffAttempt(saved.attempt, saved.before, { items, files,
+          provider: current.summary.provider, model: current.summary.model,
+          tools: saved.before.parameters.catalogComplete === false ? undefined : latest,
+          orderRevision: mode?.orderRevision ?? 'legacy', blockOrder: mode?.blockOrder })
+        const disabled = new Set(conv.disabledContext ?? [])
+        if (saved.before.attachedItemIds.some(key => toolNameForContextId(key) && disabled.has(key))) result.toolsChanged = true
+        return { ...result, toolsBasis: live ? 'live' : latest ? 'last_observed' : 'unavailable' }
+      })
+  }
+
   app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/stages', async (req, reply) => {
     const { id, turnId } = req.params
     const result = await db.chat.turnStages(uid(req), id, turnId === 'latest' ? undefined : turnId)
-    if (!result || (turnId !== 'latest' && !result.stages.length)) return reply.code(404).send({ error: 'Not found' })
+    if (!result || (turnId !== 'latest' && !result.stages.length && !result.attempts?.length)) return reply.code(404).send({ error: 'Not found' })
     return result
   })
 

@@ -21,4 +21,9 @@ public_client_refresh
 review_runs
 session_revocations
 sessions
+snapshot_blobs
+snapshot_refs
+stage_snapshot_refs
 studio_series_budget
+turn_snapshots
+turn_stage_snapshots

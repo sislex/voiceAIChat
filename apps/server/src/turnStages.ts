@@ -32,7 +32,8 @@ export class TurnStages {
     private readonly now: () => number = Date.now,
     private readonly providerOf: (client: LlmClient) => string | null = () => null,
     private readonly checkpoint?: (usage?: TurnMeta) => Promise<void>,
-    readonly budget?: TurnBudget
+    readonly budget?: TurnBudget,
+    private readonly onClosed?: (usage?: TurnMeta) => Promise<void>
   ) {
     this.startedAt = budget?.startedAt ?? now()
   }
@@ -207,6 +208,11 @@ export class TurnStages {
         contextTier, costUsd, model, resolvedModel, durationMs }
     }
     this.closed = true
+    if (this.onClosed) {
+      const write = this.onClosed(this.finalUsage).catch(() => {})
+      this.writes.add(write)
+      this.track(write)
+    }
     this.capture()
   }
 }

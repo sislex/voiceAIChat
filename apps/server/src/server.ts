@@ -58,6 +58,8 @@ import { type ImageRetouchRequest, type ImageRetouchResult, type ArtifactPublish
 import type { ServerConfig } from './config.js'
 import { attachWs, type WsHandlers } from './ws.js'
 import { VoiceChatDb } from './db/database.js'
+import { readFile as readSnapshotFile } from 'node:fs/promises'
+import { fileInfo } from './turnSnapshots.js'
 import { registerRest } from './routes/rest.js'
 import { createConversationSummaryService, type ConversationSummaryService } from './conversationSummary.js'
 import { registerAdminRoutes } from './routes/admin.js'
@@ -948,6 +950,27 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
   await registerRest(app, db, opts.config.dataDir, {
     webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
+    snapshotFile: async (owner, conversationId, id) => {
+      const upload = uploads.get(id)
+      if (!upload) return null
+      if (upload.ownerId !== owner || (upload.conversationId && upload.conversationId !== conversationId))
+        return fileInfo(id, null)
+      try {
+        if (upload.storage) {
+          if (!fileStorage) return fileInfo(id, null)
+          const target = await chatFileTarget(fileStorage, { userId: owner, conversationId }, upload.storage.spaceId, upload.storage.path)
+          if (!target) return fileInfo(id, null)
+          const file = await target.storage.readFile(owner, target.spaceId, target.path)
+          return fileInfo(id, Buffer.from(file.bytes))
+        }
+        if (!upload.agentId) return fileInfo(id, await readSnapshotFile(upload.path))
+        const file = await agentRegistry.fsRead(upload.agentId, upload.path)
+        return fileInfo(id, file.dataBase64 == null ? null : Buffer.from(file.dataBase64, 'base64'))
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+        return fileInfo(id, null)
+      }
+    },
     draftUploads: options => draftUploadSweep ? draftUploadSweep(options) : Promise.resolve(null),
     conversationDeleted: async (userId, conversationId) => { await conversationUploadsRemoved?.(userId, conversationId) },
     modelTokenUsage: (login, from, to) => accountingStore?.modelUsage(login, from, to) ?? [],
