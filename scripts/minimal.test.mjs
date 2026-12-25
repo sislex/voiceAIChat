@@ -32,6 +32,37 @@ function recoveryFixture(t, modules = false) {
   return { root, state, run }
 }
 
+test('status and stop select only the requested supervisor', { timeout: 15000 }, async t => {
+  const { root } = recoveryFixture(t)
+  const run = (mode, ...args) => execFileSync(process.execPath, ['scripts/minimal.mjs', mode, ...args], {
+    cwd: root, env: { ...process.env, MINIMAL_INSTANCE: '', PATH: '' }, encoding: 'utf8'
+  })
+  function supervisor(name) {
+    const dir = join(root, '.public', name)
+    mkdirSync(dir, { recursive: true })
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill() })
+    writeFileSync(join(dir, 'dev.pid'), String(child.pid))
+    return { pid: child.pid, exited: once(child, 'exit') }
+  }
+  const main = supervisor('dev')
+  const accept = supervisor('dev-accept')
+  const named = ['--instance', 'accept']
+  const status = execFileSync(process.execPath, ['scripts/minimal.mjs', 'status'], {
+    cwd: root, env: { ...process.env, MINIMAL_INSTANCE: 'accept', PATH: '' }, encoding: 'utf8'
+  })
+  assert.ok(status.includes(`PID ${accept.pid}`))
+  assert.ok(run('status', ...named).includes(`PID ${accept.pid}`))
+  run('stop', ...named)
+  await accept.exited
+  assert.ok(run('status').includes(`PID ${main.pid}`))
+  assert.match(run('status', ...named), /not running/)
+  const restarted = supervisor('dev-accept')
+  run('stop')
+  await main.exited
+  assert.ok(run('status', ...named).includes(`PID ${restarted.pid}`))
+})
+
 test('status prints once through both a direct path and a directory junction or symlink', t => {
   const { root, run } = recoveryFixture(t)
   symlinkSync(join(root, 'scripts'), join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')

@@ -111,6 +111,27 @@ To update dev, start it again (it pulls `origin/dev` itself); to update Docker, 
   are `SISLEXA_MODEL_API_TOKEN(_FILE)`, `SISLEXA_MODEL_API_URL` and `SISLEXA_MODEL_API_CA`; without a
   token minimal refuses to start. Direct `public:dev`/`public:docker` still support ordinary runners.
 
+## Второй стенд на той же машине
+
+Use a separate workspace for the dev clones. Replace the placeholder with its path.
+
+```sh
+node scripts/minimal.mjs dev --instance accept --workspace <папка с клонами dev>
+node scripts/minimal.mjs status --instance accept
+node scripts/minimal.mjs stop --instance accept
+```
+
+The acceptance UI runs at http://localhost:30273. All six native ports shift by
+1000. Use `--port-offset 2000` for another range. Each name gets its own
+`.public/dev-<name>` directory with databases, secrets, logs and `dev.pid`.
+The same test logins (`admin` and `user`) belong to separate Identity databases.
+Use separate browser profiles for simultaneous sessions because localhost cookies
+are shared across ports.
+
+`MINIMAL_INSTANCE=accept` also selects the instance. The CLI flag takes precedence.
+With neither set, dev keeps `.public/dev` and the original ports. Named stop and
+status skip Docker. The default stop leaves named instances running.
+
 ## Speech (optional)
 
 When models use Core's API (`PUBLIC_CHAT_MODEL_API=true`), startup discovers

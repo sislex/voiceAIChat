@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-24
-checked: 25e3a13b
+updated: 2026-12-25
+checked: 0980986a8
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -428,6 +428,16 @@ discover -s scripts/prod -p 'test_owner_image_switches.py'` and the same command
 with `test_release_manager_profiles.py`. They use fixtures, not production Docker.
 
 ## Minimal stand regression checks
+
+Native minimal dev resolves `--instance NAME` before `MINIMAL_INSTANCE`.
+The default state is `.public/dev`, with Core/UI/Identity/Billing/Storage/node
+ports 29787/29273/29798/29800/29899/29895. Named stands use `.public/dev-NAME`
+and add 1000 to each port unless `--port-offset N` is supplied. The supervisor
+keeps PID, logs, SQLite databases and seeded Identity accounts under that state.
+Named status and stop skip Docker. Changing the offset updates generated component
+dependency URLs and the saved public and Storage URLs while retaining credentials.
+Run `node --test scripts/minimal.test.mjs scripts/public-build.test.mjs` to check
+supervisor isolation, port conflicts, generated configuration and service settings.
 
 `scripts/minimal.test.mjs` covers workspace selection, dev-branch synchronization
 without discarding local changes, lockfile installation stamps and thin-client

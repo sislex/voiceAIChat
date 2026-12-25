@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
-import { studioDevEnvironment, applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, externalStorage, speechEnvironment, testUsersScript } from './public-build.mjs'
+import { devConfig, devServices, install, options, recordDevStand, syncDevPorts, studioDevEnvironment, applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, externalStorage, speechEnvironment, testUsersScript } from './public-build.mjs'
 
 test('speech is discovered from Core and explicit settings survive', async () => {
   const state = mkdtempSync(join(tmpdir(), 'speech-api-'))
@@ -148,13 +148,79 @@ test('API state survives a missing source token and missing credentials fail clo
   assert.equal(readFileSync(file, 'utf8'), saved)
 })
 
+test('dev defaults and named overrides resolve all ports and state together', () => {
+  const root = tmpdir()
+  const main = devConfig({}, root, {})
+  assert.equal(main.state, join(root, '.public', 'dev'))
+  assert.deepEqual(main.ports, { core: 29787, ui: 29273, identity: 29798, billing: 29800, storage: 29899, node: 29895 })
+  const named = devConfig(options(['--instance', 'accept']), root, { MINIMAL_INSTANCE: 'other' })
+  assert.equal(named.state, join(root, '.public', 'dev-accept'))
+  assert.deepEqual(named.ports, { core: 30787, ui: 30273, identity: 30798, billing: 30800, storage: 30899, node: 30895 })
+  assert.deepEqual(devConfig({}, root, { MINIMAL_INSTANCE: 'accept' }), named)
+  assert.equal(devConfig(options(['--port-offset', '2000']), root, {}).ports.ui, 31273)
+  assert.throws(() => devConfig({ instance: '../escape' }), /instance/)
+  assert.throws(() => options(['--instance']), /requires/)
+  for (const offset of ['1.5', '40000', '-30000']) assert.throws(() => devConfig({ 'port-offset': offset }), /port-offset/)
+})
+
+test('named dev installation and service environments agree across offset changes', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'public-instance-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const config = devConfig({ instance: 'accept' }, root)
+  const { state } = config
+  const opts = { mode: 'dev', state, instance: 'accept' }
+  const { register } = await import('tsx/esm/api')
+  const unregister = register()
+  try { await install(opts) } finally { await unregister() }
+  const read = file => readFileSync(join(state, file), 'utf8')
+  const secret = read('identity-session.secret')
+  const checkPeers = ports => {
+    for (const id of ['core', 'identity', 'billing']) {
+      const peers = JSON.parse(read(`components/${id}/config.json`)).dependencies
+      for (const peer of peers) assert.equal(peer.url, `http://127.0.0.1:${ports[peer.applicationId]}`)
+    }
+  }
+  checkPeers(config.ports)
+  const env = parseEnv(read('.env'))
+  assert.equal(env.PUBLIC_URL, 'http://localhost:30273')
+  assert.equal(env.PUBLIC_STORAGE_URL, 'http://127.0.0.1:30899')
+  writeFileSync(join(state, 'model-api-ca.crt'), '')
+  const { services } = devServices(opts, config, { storage: root }, env)
+  const service = name => services.find(item => item.name === name).env
+  assert.deepEqual(service('core-ui'), { VC_API_PORT: '30787', VC_WEB_PORT: '30273' })
+  for (const [key, port] of Object.entries(config.ports)) {
+    if (key !== 'ui') assert.equal(service(key === 'node' ? 'storage-node' : key).PORT, String(port))
+  }
+  assert.equal(service('core').VC_DATA_DIR, join(state, 'data', 'core'))
+  assert.equal(service('identity').IDENTITY_DATA_DIR, join(state, 'data', 'identity'))
+  assert.equal(service('billing').BILLING_DATA_DIR, join(state, 'data', 'billing'))
+  assert.equal(service('storage').STORAGE_DB_URL, 'sqlite:' + join(state, 'data', 'storage.sqlite'))
+  assert.equal(service('storage').STORAGE_CORE_URL, 'http://127.0.0.1:30787')
+  assert.equal(service('storage').STORAGE_IDENTITY_URL, 'http://127.0.0.1:30798')
+  assert.equal(service('core').VC_FILE_STORAGE_URL, env.PUBLIC_STORAGE_URL)
+  assert.equal(JSON.parse(service('storage').STORAGE_NODES)[0].url, 'http://127.0.0.1:30895')
+  recordDevStand(opts, root)
+  const record = JSON.parse(readFileSync(join(root, '.sislexa/run/minimal-stand-accept.json'), 'utf8'))
+  assert.equal(record.corePort, 30787)
+  assert.equal(record.uiPort, 30273)
+  const next = devConfig({ ...opts, 'port-offset': '2000' })
+  syncDevPorts(next)
+  checkPeers(next.ports)
+  assert.equal(parseEnv(read('.env')).PUBLIC_URL, 'http://localhost:31273')
+  assert.equal(read('identity-session.secret'), secret)
+})
+
 test('occupied ports and a live supervisor refuse start before state changes', async t => {
   const state = mkdtempSync(join(tmpdir(), 'public-ports-'))
   t.after(() => rmSync(state, { recursive: true, force: true }))
   const server = createServer().listen(0, '127.0.0.1')
   await once(server, 'listening')
   const port = server.address().port
-  try { await assert.rejects(assertDevAvailable(state, { core: port }), new RegExp(`port ${port}.*core.*EADDRINUSE`)) }
+  try {
+    await assert.rejects(assertDevAvailable(state, { core: port }), new RegExp(`port ${port}.*core.*EADDRINUSE`))
+    const { instance } = devConfig(options(['--instance', 'accept']))
+    await assert.rejects(assertDevAvailable(state, { core: port }, instance), new RegExp(`accept.*port ${port}.*core.*EADDRINUSE`))
+  }
   finally { await new Promise(resolve => server.close(resolve)) }
   await assertDevAvailable(state, { core: port })
   writeFileSync(join(state, 'dev.pid'), String(process.pid))

@@ -31,7 +31,7 @@ import { createInterface } from 'node:readline'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { devWorkspace } from './sislexa-paths.mjs'
-import { assertDevAvailable, DEFAULT_MODEL_API_URL, parseEnv } from './public-build.mjs'
+import { assertDevAvailable, DEFAULT_MODEL_API_URL, devConfig, options, parseEnv } from './public-build.mjs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -171,7 +171,7 @@ export async function ensureCredentials(args, mode, {
   if (modelApi && explicitModelApi(args, environment)) return
   const file = join(project, '.env')
   const current = readEnvFile(file)
-  const saved = modelApi ? readEnvFile(join(stateOf(args, mode, project), '.env')) : {}
+  const saved = modelApi ? readEnvFile(join(stateOf(args, mode, project, environment), '.env')) : {}
   const savedToken = saved.PUBLIC_CHAT_MODEL_API === 'true' && Boolean(saved.PUBLIC_RUNNER_TOKEN?.trim())
   let core = coreOf(current)
   let token = modelApi ? tokenOf(current) : (current.SISLEXA_TOKEN || '').trim()
@@ -204,7 +204,7 @@ export async function ensureCredentials(args, mode, {
 
 export function withModelApi(args, mode, environment = process.env, project = repository, exists = existsSync) {
   const root = workspaceOf(args, homedir(), environment)
-  const saved = readEnvFile(join(stateOf(args, mode, project), '.env'))
+  const saved = readEnvFile(join(stateOf(args, mode, project, environment), '.env'))
   const projectFile = join(project, '.env')
   const projectEnv = readEnvFile(projectFile)
   const savedToken = saved.PUBLIC_CHAT_MODEL_API === 'true' && Boolean(saved.PUBLIC_RUNNER_TOKEN?.trim())
@@ -219,9 +219,9 @@ export function withModelApi(args, mode, environment = process.env, project = re
   const web = environment.SISLEXA_WEB ?? projectEnv.SISLEXA_WEB
   return [...args, '--workspace', root, ...extra, ...(web ? ['--web', web] : []), '--require-model-api']
 }
-function stateOf(args, mode, project = repository) {
-  const index = args.indexOf('--state')
-  return resolve(index >= 0 ? args[index + 1] : join(project, '.public', mode === 'prod' ? 'docker' : 'dev'))
+function stateOf(args, mode, project, environment) {
+  const opts = options(args)
+  return mode === 'prod' ? resolve(opts.state ?? join(project, '.public', 'docker')) : devConfig(opts, project, environment).state
 }
 function build(command, args) {
   const loader = ['dev', 'docker'].includes(command) ? ['--import', 'tsx'] : []
@@ -252,13 +252,15 @@ export async function main(argv = process.argv.slice(2)) {
     return 2
   }
   // Recovery and inspection must work even when node_modules is missing or damaged.
+  const config = mode === 'prod' ? null : devConfig(options(args))
   if (mode === 'stop' || mode === 'status') {
     const dev = build(mode === 'stop' ? 'dev-stop' : 'dev-status', args)
+    if (config.instance) return dev
     const docker = sh('docker', ['info'], repository, { quiet: true })
       ? build(mode === 'stop' ? 'docker-stop' : 'docker-status', args) : 0
     return dev || docker
   }
-  if (mode === 'dev') await assertDevAvailable(stateOf(args, mode))
+  if (mode === 'dev') await assertDevAvailable(config.state, config.ports, config.instance)
   need('git', ['--version'], 'Git is required (https://git-scm.com)')
   const toDev = mode === 'dev' && !args.includes('--keep-branches')
   const forwarded = args.filter(arg => arg !== '--keep-branches')

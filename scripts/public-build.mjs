@@ -72,15 +72,35 @@ export function renderEnv(values) {
   return Object.entries(values).map(([key, value]) => `${key}=${quote(String(value))}`).join('\n') + '\n'
 }
 
-function options(args) {
+export function options(args) {
   const result = {}
   for (let i = 0; i < args.length; i++) {
     if (!args[i].startsWith('--')) throw Error(`Unexpected argument ${args[i]}`)
-    result[args[i].slice(2)] = args[i + 1] && !args[i + 1].startsWith('--') ? args[++i] : 'true'
+    const [key, ...inline] = args[i].slice(2).split('=')
+    if (inline.length) result[key] = inline.join('=')
+    else if (args[i + 1] && !args[i + 1].startsWith('--')) result[key] = args[++i]
+    else if (['instance', 'port-offset'].includes(key)) throw Error(`--${key} requires a value`)
+    else result[key] = 'true'
   }
   return result
 }
 const defaultState = mode => join(repository, '.public', mode)
+
+export function devConfig(opts = {}, project = repository, environment = process.env) {
+  const instance = opts.instance ?? (environment.MINIMAL_INSTANCE || undefined)
+  if (instance !== undefined && !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(instance))
+    throw Error('Invalid --instance name: use letters, digits, hyphens or underscores')
+  const offset = opts['port-offset'] ?? (instance ? 1000 : 0)
+  const ports = Object.fromEntries(Object.entries(DEV_PORTS).map(([key, port]) => [key, port + Number(offset)]))
+  if (!/^-?\d+$/.test(offset) || Object.values(ports).some(port => port < 1 || port > 65535))
+    throw Error('--port-offset must be an integer keeping all ports within 1..65535')
+  const state = resolve(opts.state ?? join(project, '.public', instance ? `dev-${instance}` : 'dev'))
+  return { instance, state, ports, offset: Number(offset) }
+}
+
+function devOrigins(ports) {
+  return Object.fromEntries(['core', 'identity', 'billing'].map(key => [key, `http://127.0.0.1:${ports[key]}`]))
+}
 // Windows runs npm/npx as .cmd shims (they need a shell) and has no POSIX process groups.
 export const WINDOWS = process.platform === 'win32'
 const shellFor = cmd => WINDOWS && ['npm', 'npx'].includes(cmd)
@@ -101,7 +121,8 @@ const gitCommit = dir => spawnSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { en
 export async function install(opts = {}) {
   const mode = opts.mode ?? 'docker'
   if (!['docker', 'dev'].includes(mode)) throw Error('Mode is docker or dev')
-  const state = resolve(opts.state ?? defaultState(mode))
+  const config = mode === 'dev' ? devConfig(opts) : null
+  const state = config?.state ?? resolve(opts.state ?? defaultState(mode))
   if (existsSync(join(state, '.env'))) throw Error(`State already exists: ${state}`)
   if (existsSync(state) && readdirSync(state).some(name => mode !== 'dev' || !['dev.pid', 'dev-supervisor.log'].includes(name))) throw Error('State directory must be empty for installation: ' + state)
   const domain = opts.domain ?? 'localhost'
@@ -113,8 +134,8 @@ export async function install(opts = {}) {
   const httpsPort = opts['https-port'] ?? (local ? '29443' : '443')
   const httpPort = opts['http-port'] ?? (local ? '29080' : '80')
   const portSuffix = (port, standard) => port === standard ? '' : ':' + port
-  const url = opts.url ?? (mode === 'dev' ? `http://localhost:${DEV_PORTS.ui}` : local ? `http://localhost${portSuffix(httpPort, '80')}` : `https://${domain}${portSuffix(httpsPort, '443')}`)
-  const storageUrl = mode === 'dev' ? `http://127.0.0.1:${DEV_PORTS.storage}` : local ? `http://127.0.0.1${portSuffix(httpPort, '80')}` : `https://files.${domain}${portSuffix(httpsPort, '443')}`
+  const url = opts.url ?? (mode === 'dev' ? `http://localhost:${config.ports.ui}` : local ? `http://localhost${portSuffix(httpPort, '80')}` : `https://${domain}${portSuffix(httpsPort, '443')}`)
+  const storageUrl = mode === 'dev' ? `http://127.0.0.1:${config.ports.storage}` : local ? `http://127.0.0.1${portSuffix(httpPort, '80')}` : `https://files.${domain}${portSuffix(httpsPort, '443')}`
   const tls = opts.tls ?? (local ? '' : `admin@${domain}`)
   const runnerToken = opts['runner-token-file'] ? readFileSync(opts['runner-token-file'], 'utf8').trim() : (opts['runner-token'] ?? '')
   mkdirSync(state, { recursive: true, mode: 0o700 })
@@ -124,7 +145,7 @@ export async function install(opts = {}) {
   const { initializeComponents } = await import(pathToFileURL(join(repository, 'scripts/component-installation.mjs')).href)
   const origins = mode === 'docker'
     ? { core: 'http://voicechat:8787', identity: 'http://identity:8798', billing: 'http://billing:8800' }
-    : { core: `http://127.0.0.1:${DEV_PORTS.core}`, identity: `http://127.0.0.1:${DEV_PORTS.identity}`, billing: `http://127.0.0.1:${DEV_PORTS.billing}` }
+    : devOrigins(config.ports)
   await initializeComponents({ directory: join(state, 'components'), environmentId: 'public', origins, container: mode === 'docker', applications: ['core', 'identity', 'billing'] })
   for (const id of ['core', 'identity', 'billing']) mkdirSync(join(state, 'components', id, 'provider'), { recursive: true, mode: 0o700 })
   const storage = join(state, 'storage')
@@ -139,6 +160,7 @@ export async function install(opts = {}) {
   writePrivate(join(state, 'identity-session.secret'), randomBytes(32).toString('hex'))
   const values = {
     PUBLIC_MODE: mode,
+    ...(config?.offset ? { PUBLIC_DEV_PORT_OFFSET: config.offset } : {}),
     PUBLIC_DOMAIN: domain,
     PUBLIC_URL: url,
     PUBLIC_STORAGE_URL: storageUrl,
@@ -557,7 +579,7 @@ export function dailyLimitPolicyScript(limitMicroUsd, timeZone) {
 }
 function limit(opts) {
   const mode = opts.mode ?? 'docker'
-  const state = resolve(opts.state ?? defaultState(mode))
+  const state = mode === 'dev' ? devConfig(opts).state : resolve(opts.state ?? defaultState(mode))
   const usd = Number(opts.usd)
   if (!Number.isFinite(usd) || usd < 0) throw Error('Daily limit: --usd <dollars>, for example --usd 0.25')
   const env = load(state)
@@ -616,10 +638,12 @@ export function externalStorage(env, read = file => readFileSync(file, 'utf8')) 
   return { url: url.replace(/\/+$/, ''), nodes: JSON.stringify(list), serviceTokenFile, appToken }
 }
 /** Fail before changing state or starting services, even when another checkout owns the ports. */
-export async function assertDevAvailable(state, ports = DEV_PORTS) {
+export async function assertDevAvailable(state, ports = DEV_PORTS, instance) {
+  const label = instance ? `Instance "${instance}": ` : ''
+  const stop = instance ? `npm run minimal:stop -- --instance ${instance}` : 'npm run minimal:stop'
   const pidFile = devPidFile(state)
   if (existsSync(pidFile) && alive(Number(readFileSync(pidFile, 'utf8')))) {
-    throw Error('Dev build is already running; use npm run minimal:stop (with the same --state)')
+    throw Error(`${label}Dev build is already running; use ${stop} (with the same --state)`)
   }
   for (const [service, port] of Object.entries(ports)) {
     // Vite may resolve localhost to IPv6 while the backend services bind IPv4.
@@ -627,7 +651,7 @@ export async function assertDevAvailable(state, ports = DEV_PORTS) {
       const probe = createServer()
       probe.once('error', error => {
         if (host === '::1' && ['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)) return resolve()
-        reject(Error(`Dev port ${port} (${service}, ${host}) is unavailable: ${error.code}. Stop the existing stand with npm run minimal:stop or free this port.`))
+        reject(Error(`${label}Dev port ${port} (${service}, ${host}) is unavailable: ${error.code}. Stop the existing stand with ${stop} or free this port.`))
       })
       probe.listen({ port, host, exclusive: true }, () => probe.close(resolve))
     })
@@ -651,17 +675,17 @@ export function claimDevPid(state) {
  * The workspace may be anywhere (F:\\ChatAI on the PC), so discovery cannot find it by itself.
  */
 export function recordDevStand(opts, home = homedir()) {
+  const { instance, ports } = devConfig(opts)
   try {
     const dir = join(home, '.sislexa', 'run')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'minimal-stand.json'), JSON.stringify({
-      workspace: resolve(opts.workspace ?? devWorkspace()), repository, corePort: DEV_PORTS.core, uiPort: DEV_PORTS.ui
+    writeFileSync(join(dir, instance ? `minimal-stand-${instance}.json` : 'minimal-stand.json'), JSON.stringify({
+      workspace: resolve(opts.workspace ?? devWorkspace()), repository, corePort: ports.core, uiPort: ports.ui
     }) + '\n')
   } catch { /* the record is a convenience; the stand works without it */ }
 }
 /** Background dev mode: the supervisor runs in its own session, so closing the terminal does not stop it. */
-async function devDetached(opts) {
-  const state = resolve(opts.state ?? defaultState('dev'))
+async function devDetached(opts, { state, ports, instance, offset }) {
   mkdirSync(state, { recursive: true })
   const pidFile = devPidFile(state)
   if (existsSync(pidFile) && alive(Number(readFileSync(pidFile, 'utf8')))) throw Error('Dev build is already running; npm run public:dev:stop stops it')
@@ -671,21 +695,22 @@ async function devDetached(opts) {
   child.unref()
   // The child claims dev.pid itself, identically to a terminal launch.
   const env = existsSync(join(state, '.env')) ? load(state) : null
-  const url = env?.PUBLIC_URL ?? `http://localhost:${DEV_PORTS.ui}`
+  const savedUrl = Number(env?.PUBLIC_DEV_PORT_OFFSET ?? 0) === offset ? env?.PUBLIC_URL : undefined
+  const url = opts.url ?? savedUrl ?? `http://localhost:${ports.ui}`
   for (let i = 0; i < 180 && alive(child.pid); i++) {
     if (await fetch(url, { signal: AbortSignal.timeout(2000) }).then(r => r.ok).catch(() => false)) break
     await new Promise(r => setTimeout(r, 1000))
   }
   if (!alive(child.pid)) throw Error('Dev build stopped while starting; see ' + join(state, 'dev-supervisor.log'))
-  console.log(`Public build (dev) runs in the background: ${url}; stop with npm run public:dev:stop`)
+  console.log(`Public build (dev) runs in the background: ${url}; stop with npm run public:dev:stop${instance ? ` -- --instance ${instance}` : ''}`)
 }
 function devStatus(opts) {
-  const file = devPidFile(resolve(opts.state ?? defaultState('dev')))
+  const file = devPidFile(devConfig(opts).state)
   const pid = existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0
   console.log(alive(pid) ? `Dev build is running (PID ${pid})` : 'Dev build is not running')
 }
 function devStop(opts) {
-  const state = resolve(opts.state ?? defaultState('dev'))
+  const state = devConfig(opts).state
   const pidFile = devPidFile(state)
   const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
   if (pid && alive(pid)) { if (WINDOWS) killTree(pid); else process.kill(pid, 'SIGTERM'); console.log('Dev build stopped') } else console.log('Dev build is not running')
@@ -693,9 +718,10 @@ function devStop(opts) {
 }
 
 async function dev(opts) {
-  const state = resolve(opts.state ?? defaultState('dev'))
-  await assertDevAvailable(state)
-  if (opts.detach) return devDetached(opts)
+  const config = devConfig(opts)
+  const { state, ports, instance } = config
+  await assertDevAvailable(state, ports, instance)
+  if (opts.detach) return devDetached(opts, config)
   const releasePid = claimDevPid(state)
   recordDevStand(opts)
   const children = []
@@ -703,7 +729,7 @@ async function dev(opts) {
   process.once('exit', stop)
   process.once('SIGINT', () => process.exit(0))
   process.once('SIGTERM', () => process.exit(0))
-  try { await startDev(opts, state, children, stop) } catch (error) { stop(); throw error }
+  try { await startDev(opts, config, children, stop) } catch (error) { stop(); throw error }
 }
 
 // Only the native dev supervisor calls this helper. Never persist these overrides to .env.
@@ -718,26 +744,27 @@ export function studioDevEnvironment(opts, core, publicUrl) {
   }
 }
 
-async function startDev(opts, state, children, stop) {
-  if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
-  const { corePreparationScript, requireSuccess, spawnLoggedService } = await import('./public-dev-bootstrap.mjs')
-  applyModelApi(state, opts)
-  await applySpeechApi(state)
+// Update generated endpoints on an offset change without rotating credentials or replacing databases.
+export function syncDevPorts({ state, ports, offset }, url) {
   const env = load(state)
-  const root = resolve(opts.workspace ?? devWorkspace())
-  const dirs = {
-    identity: opts['identity-dir'] ?? join(root, 'identity'),
-    billing: opts['billing-dir'] ?? join(root, 'billing'),
-    storage: opts['storage-dir'] ?? join(root, 'storage'),
-    ui: opts['core-ui-dir'] ?? join(root, 'sislexa-core-ui')
+  if (Number(env.PUBLIC_DEV_PORT_OFFSET ?? 0) === offset) return
+  const origins = devOrigins(ports)
+  for (const id of Object.keys(origins)) {
+    const file = join(state, 'components', id, 'config.json')
+    const config = JSON.parse(readFileSync(file, 'utf8'))
+    for (const peer of config.dependencies) {
+      if (Object.hasOwn(origins, peer.applicationId)) peer.url = origins[peer.applicationId]
+    }
+    writeFileSync(file, JSON.stringify(config, null, 2) + '\n')
   }
-  for (const [name, dir] of Object.entries(dirs)) if (!existsSync(join(dir, 'package.json'))) throw Error(`Working copy for ${name} not found: ${dir}`)
-  const data = join(state, 'data'), logs = join(state, 'logs')
-  mkdirSync(data, { recursive: true }); mkdirSync(logs, { recursive: true })
-  mkdirSync(join(data, 'core'), { recursive: true })
-  copyFileSync(join(state, 'identity-session.secret'), join(data, 'core', 'session.secret'))
-  chmodSync(join(data, 'core', 'session.secret'), 0o600)
-  const components = join(state, 'components'), storage = join(state, 'storage'), p = DEV_PORTS
+  env.PUBLIC_DEV_PORT_OFFSET = offset
+  env.PUBLIC_URL = url ?? `http://localhost:${ports.ui}`
+  env.PUBLIC_STORAGE_URL = `http://127.0.0.1:${ports.storage}`
+  writeFileSync(join(state, '.env'), renderEnv(env))
+}
+
+export function devServices(opts, { state, ports: p }, dirs, env) {
+  const data = join(state, 'data'), components = join(state, 'components'), storage = join(state, 'storage')
   const nodes = JSON.stringify([{ id: 'node-1', url: `http://127.0.0.1:${p.node}`, tokenFile: join(storage, 'node.token') }])
   const external = externalStorage(env)
   let services = [
@@ -792,6 +819,31 @@ async function startDev(opts, state, children, stop) {
   }
   const devCore = services.find(service => service.name === 'core').env
   Object.assign(devCore, studioDevEnvironment(opts, devCore, env.PUBLIC_URL))
+  return { services, storage, external }
+}
+
+async function startDev(opts, config, children, stop) {
+  const { state, ports: p } = config
+  if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
+  else syncDevPorts(config, opts.url)
+  const { corePreparationScript, requireSuccess, spawnLoggedService } = await import('./public-dev-bootstrap.mjs')
+  applyModelApi(state, opts)
+  await applySpeechApi(state)
+  const env = load(state)
+  const root = resolve(opts.workspace ?? devWorkspace())
+  const dirs = {
+    identity: opts['identity-dir'] ?? join(root, 'identity'),
+    billing: opts['billing-dir'] ?? join(root, 'billing'),
+    storage: opts['storage-dir'] ?? join(root, 'storage'),
+    ui: opts['core-ui-dir'] ?? join(root, 'sislexa-core-ui')
+  }
+  for (const [name, dir] of Object.entries(dirs)) if (!existsSync(join(dir, 'package.json'))) throw Error(`Working copy for ${name} not found: ${dir}`)
+  const data = join(state, 'data'), logs = join(state, 'logs')
+  mkdirSync(data, { recursive: true }); mkdirSync(logs, { recursive: true })
+  mkdirSync(join(data, 'core'), { recursive: true })
+  copyFileSync(join(state, 'identity-session.secret'), join(data, 'core', 'session.secret'))
+  chmodSync(join(data, 'core', 'session.secret'), 0o600)
+  const { services, storage, external } = devServices(opts, config, dirs, env)
   // Component peers verify each other's release metadata, as the stand's run.sh exports it.
   const meta = (dir, apiVersion) => {
     const commit = gitCommit(dir)
