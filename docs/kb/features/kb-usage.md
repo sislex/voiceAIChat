@@ -171,6 +171,8 @@ telemetry record. Required context inheritance is resolved before this filtering
 
 ## Инструменты модели (`kb/kbMcp.ts`)
 
+`registerKbTools` accepts a description resolver for the search, document and topic tools. Core binds the request's built-in revision set to the MCP server. The usage tracker remains a separate argument.
+
 Effective assistant configuration also gates individual KB calls.
 `turns.ts` supplies `disabledTools` for search/document/topics after Required
 inheritance; `packages/knowledge/src/mcp.ts` rejects a disabled call before

@@ -59,6 +59,8 @@ are optional for existing records. `StudioModeEvidence` carries both mode pins,
 requested and resolved models, run IDs, comparison and dependency hashes, restrictions
 and the selection rule. The policy revision is independent of the mode version.
 
+Shared exports `studioItemCard.ts` for item dependencies, composition, drafts and version comparisons. `studioCart.ts` exports `STUDIO_CART_PATH`, structured context evidence, ordered stage item IDs and the clarification, planning and verification outcomes.
+
 Shared exports `capabilities.ts` for mode and laboratory variant drafts.
 `ModeDispatcher.fastRouting` is an optional boolean. Local routing requires
 both this flag and `enabled`. In `dispatchDecision.ts`, `StudioRoutingRequest`

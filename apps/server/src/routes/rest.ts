@@ -5,6 +5,7 @@ import { registerStudioModePreview } from './studioModePreview.js'
 import { registerStudioRouting } from './studioRouting.js'
 import { registerStudioItems } from './studioItems.js'
 import { registerStudioLearning } from './studioLearning.js'
+import { registerStudioCart } from './studioCart.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
 import { recheckDispatch, validDispatchRequest } from '../prompt/dispatchRanking.js'
@@ -933,6 +934,7 @@ export async function registerRest(
   dataDir: string,
   opts: {
     studioRechecks?: import('../studio/freshness.js').RecheckOptions
+    studioCart?: import('../studio/cartExecution.js').CartProvider
     modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
     chatModels?: ChatModelPolicy
     webEnabled?: boolean
@@ -991,6 +993,7 @@ export async function registerRest(
   registerStudioKnowledge(app, db)
   registerStudioExperience(app, db)
   registerStudioRouting(app, db)
+  registerStudioCart(app, db, opts)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять

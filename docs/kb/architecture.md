@@ -205,6 +205,8 @@ recording the request snapshot. The [memory rules](server-internals.md#user-memo
 exclude delegation, replay, isolated laboratory runs and turns with
 personalization disabled.
 
+`session.ts` forwards a validated optional dispatch recheck from the turn request. Studio cart planning uses its own REST handler and does not add a dispatcher call to a chat turn.
+
 Core creates the laboratory after the turn manager. Operator tools validate
 the experiment specification before starting it. The turn manager reports
 failed turns to the laboratory by conversation ID. For rehearsal conversations,

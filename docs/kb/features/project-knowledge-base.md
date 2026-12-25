@@ -106,6 +106,8 @@ descriptions. Machine stand tools resolve their descriptions through
 `make_stands`. The Markdown index is independent of
 [user memory](../server-internals.md#user-memory).
 
+If a deployment ID is ineligible, `release_deploy` checks the latest 20 project releases for another ready record of the same version. It can return `readyReleaseId` with `release_not_ready`. It does not deploy that alternative automatically.
+
 On turns with a conversation ID, database and machine service, the KB MCP
 registers [machine stand tools](../server-internals.md#machine-stands-in-chat)
 outside the operator check. The `machine_stands` tool accepts a machine name or ID. The tools use the turn owner's identity and are

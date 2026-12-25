@@ -987,6 +987,8 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 
 ## Ход модели (`turns.ts`)
 
+`prompt/builtinItems.ts` pins the selected built-in tool descriptions for the attempt. MCP registration resolves `builtinSet` against that in-memory set. Missing sets and revision zero use the original tool description.
+
 **Запись этапов хода.** Контракт — `packages/shared/src/turnStages.ts`.
 В `apps/server/src/turns.ts` сборщик `TurnStages` наблюдает за существующим ходом.
 The dispatcher stage is `skipped` when neither selection path runs.

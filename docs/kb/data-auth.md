@@ -1286,6 +1286,8 @@ Task preview settings reuse the CI browser-settings JSON record; no schema migra
 
 ## Схема
 
+`ChatRepo.labAcceptanceExperiments` scopes both ID lookup and paged reads to the user unless the caller has admin access. Pages contain up to 50 experiments ordered by creation time and ID.
+
 The chat repository owns `turn_stages`, `builtin_revisions`, `studio_usage_turns`
 and `studio_usage_daily`. The sensitive snapshot list and production snapshot
 exclusions cover `turn_snapshots`, `turn_stage_snapshots`, `snapshot_blobs`,

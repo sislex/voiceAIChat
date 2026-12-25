@@ -223,6 +223,8 @@ Compose по умолчанию направляет Claude и Codex в `runner-
 
 ## Контракт живёт в shared
 
+The Core Claude sink copies a supplied `costUsd` into `claudeSessionCostUsd` before delivering completion metadata. The last call's input token count is reported separately as `contextInputTokens`.
+
 `LlmRequest`, `LlmClient`, `LlmStreamHandlers` переехали из
 `apps/server/src/claude/types.ts` в `packages/shared/src/llm.ts`: у контракта два
 берега — промпт собирает сервер, argv по нему собирает исполнитель.

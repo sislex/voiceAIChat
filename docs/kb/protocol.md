@@ -71,6 +71,8 @@ ID and marker or a sequence of cart observations. See the
 
 ## Conversation assistant mode
 
+`POST /api/studio/stages/add-to-cart` accepts `StudioCartRequest` and returns `StudioCartDecision`. Without `operationId` it plans only. Ambiguity returns `clarify` with an empty stage list. A UUID requests execution, which requires a configured provider. Inaccessible modes and projects return 404. See [server behavior](server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).
+
 An admin can save `{ "assistantMode": "operator" }` with
 `PATCH /api/conversations/:id`. Reloading `GET /api/conversations` returns the
 stored mode. To apply a mode and its disabled items together, use
