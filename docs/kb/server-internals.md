@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 2f0231e91
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -3134,6 +3134,18 @@ the five-tool chain 2 of 6 times, while sol and terra passed 6 of 6.
 
 
 ## Mode capabilities: instructions, skills, scenarios, dispatcher (2026-12-25)
+
+**Studio cart stages.** POST `/api/studio/stages/add-to-cart` accepts structured evidence
+(`packages/shared/src/studioCart.ts`). The endpoint itself identifies the action. Supply the
+explicit goal, current task, recent dialogue, page, mode and product selection separately.
+Make alone never requests an edit. Conflicting evidence returns a question and no stages.
+The plan uses authorized catalog IDs, mode block order and dispatcher rechecks per stage.
+A plan does not establish that the product exists. Execution requires a UUID operationId
+and an injected BuildOptions.studioCart provider (disabled by default). Providers must
+authorize account and surface, bind retries to the same operation and report unknown
+products as null. Project edits require explicit intent, project ownership and Make access.
+Only the sandbox is exercised after an edit. The executor checks a one-unit delta and has
+no checkout operation. This route does not participate in chat prompt assembly.
 
 A shared mode may carry `capabilities` (`packages/shared/src/capabilities.ts`), from small to large:
 

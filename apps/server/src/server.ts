@@ -244,6 +244,7 @@ import { registerFileStorageRoutes, storageError } from './fileStorage/routes.js
 import type { StorageNodeClient } from '../../../packages/file-storage/src/client.js'
 
 export interface BuildOptions {
+  studioCart?: import('./studio/cartExecution.js').CartProvider
   makeDesktop?: MakeDesktopOptions
   storageNodes?: StorageNodeClient[]
   /** Trusted existing-run authority and commissioned journal source; absent means fail closed. */
@@ -949,6 +950,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
   await registerRest(app, db, opts.config.dataDir, {
+    studioCart: opts.studioCart,
     webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
     snapshotFile: async (owner, conversationId, id) => {
       const upload = uploads.get(id)

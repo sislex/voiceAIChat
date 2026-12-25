@@ -1,4 +1,5 @@
 import { registerStudioItems } from './studioItems.js'
+import { registerStudioCart } from './studioCart.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
 import { recheckDispatch, validDispatchRequest } from '../prompt/dispatchRanking.js'
@@ -918,6 +919,7 @@ export async function registerRest(
   db: VoiceChatDb,
   dataDir: string,
   opts: {
+    studioCart?: import('../studio/cartExecution.js').CartProvider
     modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
     chatModels?: ChatModelPolicy
     webEnabled?: boolean
@@ -971,6 +973,7 @@ export async function registerRest(
 ): Promise<void> {
   registerBuiltinItems(app, db)
   registerStudioItems(app, db, opts)
+  registerStudioCart(app, db, opts)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять
