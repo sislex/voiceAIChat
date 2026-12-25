@@ -286,6 +286,21 @@ export class ChatRepo extends BaseRepo {
   }
 
   // A turn has exactly one owner, start instant and usage scope, even across retries.
+  async settleTurnLimits(conversationId: string, turnId: string, costUsd: number | null) {
+    const rows = await this.sql.all<{ stageId: string; attempt: number; limitsJson: string }>(
+      `SELECT stage_id AS "stageId", attempt, limits_json AS "limitsJson" FROM turn_stages
+       WHERE conversation_id = ? AND turn_id = ? AND status = 'cancelled' AND limits_json IS NOT NULL`,
+      [conversationId, turnId])
+    for (const row of rows) {
+      const limits = parseJsonValue<TurnLimits | null>(row.limitsJson, null)
+      if (!limits) continue
+      limits.used.costUsd = costUsd
+      await this.sql.run(`UPDATE turn_stages SET limits_json = ?
+        WHERE conversation_id = ? AND turn_id = ? AND stage_id = ? AND attempt = ?`,
+        [JSON.stringify(limits), conversationId, turnId, row.stageId, row.attempt])
+    }
+  }
+
   async captureStudioUsage(userId: string, turnId: string, now = Date.now(), usage?: TurnMeta): Promise<void> {
     await this.captureUsageBatch(userId, [turnId], now, usage)
   }
@@ -334,6 +349,8 @@ export class ChatRepo extends BaseRepo {
             const cacheChanged = cacheReadTokens !== (prior.cacheReadTokens ?? null) ||
               cacheCreationTokens !== (prior.cacheCreationTokens ?? null)
             measured.stats = { ...prior, cacheReadTokens, cacheCreationTokens, estimatedFromBytes: false,
+              inputCostEstimateUsd: cacheChanged ? measured.stats.inputCostEstimateUsd :
+                prior.inputCostEstimateUsd ?? measured.stats.inputCostEstimateUsd,
               estimatedCostUsd: cacheChanged ? measured.stats.estimatedCostUsd : prior.estimatedCostUsd,
               costUsd: measured.stats.costUsd }
           }
@@ -382,8 +399,8 @@ export class ChatRepo extends BaseRepo {
       WHERE c.user_id IS NOT NULL ${owner !== undefined ? 'AND c.user_id = ?' : ''}
         AND NOT EXISTS (SELECT 1 FROM studio_usage_turns u
           WHERE u.user_id = c.user_id AND u.turn_id = t.turn_id
-            AND ${this.sql.engine === 'postgres' ? "(u.summary_json::jsonb->'stats'->'cacheReadTokens') IS NOT NULL" :
-              "json_type(u.summary_json, '$.stats.cacheReadTokens') IS NOT NULL"})
+            AND ${this.sql.engine === 'postgres' ? "(u.summary_json::jsonb->'stats'->'inputCostEstimateUsd') IS NOT NULL" :
+              "json_type(u.summary_json, '$.stats.inputCostEstimateUsd') IS NOT NULL"})
       GROUP BY c.user_id, t.turn_id ORDER BY c.user_id, MIN(t.turn_started_at)`, owner !== undefined ? [owner] : [])
     for (let i = 0; i < rows.length;) {
       const userId = rows[i]!.owner
@@ -2281,6 +2298,17 @@ export class ChatRepo extends BaseRepo {
     const row = await this.sql.get<{ chars: number }>(`SELECT LENGTH(text) AS chars FROM messages
       WHERE conversation_id = ? AND role != 'ai' AND state = 'published' ORDER BY history_position DESC, id DESC LIMIT 1`, [conversationId])
     return Number(row?.chars ?? 0)
+  }
+
+  async lastClaudeSessionCost(conversationId: string, sessionId: string): Promise<number | null> {
+    const meta = "CASE WHEN " + this.j.valid('meta') + " THEN meta ELSE '{}' END"
+    // A missing counter on the latest reply is a gap. Do not skip back over it.
+    const row = await this.sql.get<{ amount: number | string | null }>(
+      `SELECT ${this.j.num(meta, 'claudeSessionCostUsd')} AS amount FROM messages
+       WHERE conversation_id = ? AND role = 'ai' AND engine = 'claude'
+         AND ${this.j.text(meta, 'sessionId')} = ?
+       ORDER BY created_at DESC, history_position DESC, id DESC LIMIT 1`, [conversationId, sessionId])
+    return row?.amount != null && Number.isFinite(Number(row.amount)) ? Number(row.amount) : null
   }
 
   async lastCodexThreadUsage(conversationId: string): Promise<CodexThreadUsage | null> {

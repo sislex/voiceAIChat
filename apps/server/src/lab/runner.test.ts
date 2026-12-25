@@ -10,7 +10,7 @@ describe('instruction laboratory runner', () => {
   let lab: Lab
   let running = 0
   let peak: Record<string, number>
-  let reply: (model: string, prompt: string) => { text: string; tools: string[]; hang?: boolean }
+  let reply: (model: string, prompt: string) => { text: string; tools: string[]; hang?: boolean; verdict?: TurnStage['claimCheck'] }
 
   beforeEach(async () => {
     let id = 0
@@ -26,6 +26,7 @@ describe('instruction laboratory runner', () => {
         const prompt = req.segments.map(segment => segment.text).join('\n')
         expect(await db.chat.hasMessage(req.userId, req.conversationId, req.messageId!)).toBe(true)
         const answer = reply(model, prompt)
+        req.onClaimCheck?.(answer.verdict ?? 'none')
         if (answer.hang) return
         running++
         live[model] = (live[model] ?? 0) + 1
@@ -92,14 +93,30 @@ describe('instruction laboratory runner', () => {
     expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'passed', result: { answer: 'Буква В' } }])
   })
 
-  it('shares the same model lanes across ordinary experiments and stage replays', async () => {
+  async function replaySource() {
     const { id } = await db.chat.createConversation('ann', 'Source')
     const stage: TurnStage = { conversationId: id, turnId: 'original', stageId: 'model', attempt: 1, ordinal: 1,
       kind: 'model', startedAt: Date.now(), durationMs: 1, provider: 'claude', model: 'sonnet', status: 'completed',
       errorReason: null, inputTokens: 1, outputTokens: 1, inputBytes: 1, outputBytes: 1, toolName: null }
     await db.chat.recordTurnStage(stage, stage.startedAt)
     await db.chat.recordStageSnapshot(buildStageSnapshot(stage, { input: 'a', output: 'b' })!, 100000)
-    const source = { conversationId: id, turnId: stage.turnId, stageId: stage.stageId, attempt: 1 }
+    return { conversationId: id, turnId: stage.turnId, stageId: stage.stageId, attempt: 1 }
+  }
+
+  it('persists failed replay checks even when the task has no checks', async () => {
+    const source = await replaySource()
+    for (const verdict of ['unconfirmed', 'failed'] as const) {
+      reply = () => ({ text: 'Added cart.ts', tools: [], verdict })
+      const experiment = await lab.start('ann', spec({ rehearsal: true,
+        tasks: [{ id: 't1', title: 'Replay', prompt: 'Run', checks: [] }] }), undefined, source)
+      await lab.idle()
+      expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'failed',
+        result: { claimCheck: verdict, checks: [{ kind: 'claims', passed: false, detail: expect.stringMatching(/action/i) }] } }])
+    }
+  })
+
+  it('shares the same model lanes across ordinary experiments and stage replays', async () => {
+    const source = await replaySource()
     await lab.start('ann', spec())
     const experiments = await Promise.all(Array.from({ length: LAB_PARALLEL.claude + 1 },
       () => lab.start('ann', spec({ rehearsal: true }), undefined, source)))

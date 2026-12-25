@@ -57,14 +57,14 @@ it('distinguishes idle and unused deliveries and respects all threshold boundari
 it('orders every mode and restricts savings to candidates', () => {
   function row(itemId: string, patch: Partial<UsageItem>, costUsd: number, share: number): StudioUsageRow {
     const item = { ...base, itemId, ...patch }
-    return { ...item, ...metrics({ ...item, stats: { ...stats, costUsd, share,
+    return { ...item, ...metrics({ ...item, stats: { ...stats, costUsd, share, itemCostEstimateUsd: share / 1000,
       successes: Number(itemId === 'good') } }, 20, 0), avgPerDay: 0, previous: null, change: null }
   }
   const rows = [row('good', { invoked: 10, uniqueTurns: 8 }, 1, 100),
     row('bad', { invoked: 3, failed: 2, uniqueTurns: 3 }, 5, 90),
     row('idle', {}, 0, 0), row('sent', { sent: 1, uniqueTurns: 2 }, 2, 20)]
   expect(USAGE_SORTS.map(sort => sortUsage([...rows], sort)[0]?.itemId))
-    .toEqual(['good', 'good', 'bad', 'bad', 'idle', 'idle', 'sent'])
+    .toEqual(['good', 'good', 'good', 'bad', 'idle', 'idle', 'sent'])
 })
 
 it('allocates the entire cached request without inflating uncached totals', () => {
@@ -91,4 +91,19 @@ it('uses bytes only for unknown cache usage and carries the flag through mixed d
   const report = usageReport(window, [mergeUsage(0, turns)])
   expect(report.items[0]).toMatchObject({ sentTokensEstimate: 1025, estimatedFromBytes: true })
   expect(report.totals).toMatchObject({ inputTokens: 4, cacheReadTokens: 0, cacheCreationTokens: 0 })
+})
+
+it('prices the cached input share before rollup and excludes output from item cost', () => {
+  const data = turnStats([stage], 0, { model: 'sonnet', resolvedModel: 'sonnet',
+    inputTokens: 50, cacheReadTokens: 50, outputTokens: 100, costUsd: 1 })
+  const rows = assignStats(items, data.stats, 40, 1)
+  const bucket = { ...data, at: 0, total: 1, covered: 1, configured: 1, items: rows }
+  const report = usageReport(usageWindow({ ...query, sort: 'cost' }, 0, 100), [mergeUsage(0, [bucket, bucket])])
+  expect(report.items[0]?.itemId).toBe('skill-b')
+  expect(report.items[0]?.turnsCostUsd).toBe(2)
+  expect(report.items[0]?.turnsEstimatedCostUsd).toBeCloseTo(2 * 1105e-6, 10)
+  expect(report.items[0]?.itemCostEstimateUsd).toBeCloseTo(2 * 105e-6 * 0.6, 10)
+  expect(report.items[0]).not.toHaveProperty('costUsd')
+  expect(report.items[0]).not.toHaveProperty('estimatedCostUsd')
+  expect(report.totals.costUsd).toBe(2)
 })

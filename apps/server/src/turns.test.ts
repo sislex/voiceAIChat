@@ -2537,6 +2537,34 @@ describe('turns: управляемая персистентная очеред�
     } finally { vi.useRealTimers(); vi.unstubAllEnvs(); await db.close() }
   })
 
+  it('uses the same Claude session delta for budget, message and pinned totals', async () => {
+    const db = await freshDb()
+    vi.stubEnv('TURN_MAX_COST_USD', '0.06')
+    try {
+      const { id } = await db.chat.createConversation(U, 'Session')
+      await db.chat.setConversationAssistantMode(U, id, 'workspace')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const sid = randomUUID()
+      for (const [index, amount] of [0.037, 0.086].entries()) {
+        const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+        if (index) expect(llm.requests[index]?.sessionId).toBe(sid)
+        await llm.handlers[index]!.onSession(sid)
+        await llm.handlers[index]!.onDone('Answer', { costUsd: amount, claudeSessionCostUsd: amount })
+        await turns.idle()
+        expect(await db.chat.lastClaudeSessionCost(id, sid)).toBe(amount)
+      }
+      expect(await db.chat.lastClaudeSessionCost(id, randomUUID())).toBeNull()
+      expect((await db.chat.turnStages(U, id))?.limits?.used.costUsd).toBe(0.049)
+      expect((await db.chat.listMessages(U, id)).at(-1)?.meta?.costUsd).toBe(0.049)
+      const report = await db.chat.studioUsageReport(U, { scope: 'work', period: 'all' }, Date.now() + 100)
+      expect(report.totals.costUsd).toBeCloseTo(0.086, 10)
+      await db.chat.addMessage(U, id, 'ai', 'Legacy reply', '10:01', 'claude', { sessionId: sid, costUsd: 0.045 })
+      expect(await db.chat.lastClaudeSessionCost(id, sid)).toBeNull()
+    } finally { vi.unstubAllEnvs(); await db.close() }
+  })
+
   it('carries spend to the next attempt and stops on a cumulative budget boundary', async () => {
     const db = await freshDb()
     vi.stubEnv('TURN_MAX_COST_USD', '1')
@@ -3333,6 +3361,10 @@ describe('turns: управляемая персистентная очеред�
 
     await vi.waitFor(() => expect(updates).toEqual([expect.objectContaining({ id: stopped.id, meta: expect.objectContaining({ costPending: false, costUsd: 0.0123, stopped: true }) })]))
     expect((await db.chat.listMessages(U, conversation.id)).find((m) => m.id === stopped.id)?.meta).toMatchObject({ costPending: false, costUsd: 0.0123 })
+    await turns.idle()
+    expect((await db.chat.turnStages(U, conversation.id))?.limits?.used.costUsd).toBe(0.0123)
+    const settled = await db.chat.studioUsageReport(U, { scope: 'work', period: 'all' }, Date.now() + 100)
+    expect(settled.totals.costUsd).toBe(0.0123)
     expect(statuses).toEqual([])
     await turns.idle()
     db.close()

@@ -171,7 +171,7 @@ export function createLab(deps: LabDeps): Lab {
         // reply says nothing about the variant, so it is an error, not a result.
         const fallback = /^⚠️ Модель «[^»]+» недоступна; выбрана «([^»]+)»/.exec(reply.text)
         const toolCalls = finishLabCalls(conversation.id, activity)
-        const checks = runLabChecks(task.checks, reply.text, toolCalls, claimCheck)
+        const checks = runLabChecks(task.checks, reply.text, toolCalls, claimCheck, !!run.source)
         const model = fallback?.[1] || reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null ? estimateCostUsd(model, {

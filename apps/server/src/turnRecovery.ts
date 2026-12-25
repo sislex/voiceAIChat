@@ -18,7 +18,7 @@ export function errorReason(message: string): TurnErrorReason {
 
 type Exhaustion = 'budget_exhausted' | 'limit_reached'
 export function exhausted({ configured: c, used: u }: TurnLimits): Exhaustion | null {
-  if (u.costUsd >= c.maxCostUsd) return 'budget_exhausted'
+  if (u.costUsd !== null && u.costUsd >= c.maxCostUsd) return 'budget_exhausted'
   if (u.durationMs >= c.maxDurationMs || u.toolCalls >= c.maxToolCalls) return 'limit_reached'
   return null
 }
@@ -38,13 +38,30 @@ export interface ResumeTurn {
   limits: TurnLimits
 }
 
+/** Only Claude stream results carry a session counter. Settlements are already per run. */
+export function claudeTurnCost(meta: TurnMeta, resumed: string | null, actual: string | null,
+  previous: number | null): TurnMeta {
+  const total = meta.claudeSessionCostUsd
+  if (total == null) return meta
+  const base = !resumed || (actual && actual !== resumed) ? 0 : previous
+  const result = { ...meta }
+  if (base === null || base < 0 || !Number.isFinite(total) || total < base) {
+    delete result.costUsd
+  } else {
+    // Additional web charges are already per run.
+    result.costUsd = Number(((meta.costUsd ?? total) - base).toFixed(12))
+  }
+  return result
+}
+
 /** Only tool-free attempts can be resumed, so their accumulated tool count is zero. */
 export class TurnBudget {
   readonly startedAt: number
   readonly attempt: number
   private readonly configured: TurnLimits['configured']
-  private readonly prior: number
+  private readonly prior: number | null
   private readonly costs = new Map<string, number>()
+  private readonly unknown = new Set<string>()
   private tools = 0
   private sawToolResult = false
   private attempts: number
@@ -54,7 +71,7 @@ export class TurnBudget {
   constructor(resume?: ResumeTurn) {
     this.startedAt = resume?.startedAt ?? Date.now()
     this.configured = resume?.limits.configured ?? turnLimits()
-    this.prior = resume?.limits.used.costUsd ?? 0
+    this.prior = resume ? resume.limits.used.costUsd : 0
     this.attempts = resume?.limits.used.attempts ?? 0
     this.attempt = this.attempts + 1
     this.tools = resume?.limits.used.toolCalls ?? 0
@@ -65,21 +82,38 @@ export class TurnBudget {
   snapshot(): TurnLimits {
     return { configured: this.configured, used: {
       durationMs: Math.max(0, Date.now() - this.startedAt), attempts: this.attempts,
-      toolCalls: this.tools, costUsd: [...this.costs.values()].reduce((a, b) => a + b, this.prior)
+      toolCalls: this.tools, costUsd: this.unknown.size || this.prior === null ? null : this.knownCost()
     } }
+  }
+
+  private knownCost() {
+    return [...this.costs.values()].reduce((a, b) => a + b, this.prior ?? 0)
+  }
+
+  unknownCost(key: string) {
+    this.costs.delete(key)
+    this.unknown.add(key)
   }
 
   record(key: string, usage?: TurnMeta, model?: string | null) {
     if (!usage) return
+    if (usage.claudeSessionCostUsd != null && usage.costUsd == null) {
+      this.unknownCost(key)
+      return
+    }
     if (usage.costUsd == null && usage.inputTokens == null && usage.outputTokens == null &&
         usage.cacheReadTokens == null && usage.cacheCreationTokens == null) return
     const cost = usage.costUsd ?? estimateCostUsd(usage.resolvedModel || model || usage.model, usage)
-    if (cost != null && Number.isFinite(cost) && cost >= 0) this.costs.set(key, cost)
+    if (cost != null && Number.isFinite(cost) && cost >= 0) {
+      this.unknown.delete(key)
+      this.costs.set(key, cost)
+    }
   }
 
   beginModel() { this.attempts = this.attempt }
   tool() { this.tools++ }
   result() { this.sawToolResult = true }
   get hasTools() { return this.sawToolResult || this.tools > 0 }
-  limit(): Exhaustion | null { return this.attempt > this.configured.maxAttempts ? 'limit_reached' : exhausted(this.snapshot()) }
+  limit(): Exhaustion | null { return this.knownCost() >= this.configured.maxCostUsd ? 'budget_exhausted' :
+    this.attempt > this.configured.maxAttempts ? 'limit_reached' : exhausted(this.snapshot()) }
 }

@@ -1321,7 +1321,9 @@ export interface TurnMeta extends TurnUsage {
   durationMs?: number
   /** Число ходов агента (num_turns). */
   numTurns?: number
-  /** Стоимость хода в USD (total_cost_usd), если доступна. */
+  /** Raw Claude result counter before web charges and turn normalization. */
+  claudeSessionCostUsd?: number
+  /** Cost of this turn, when known. */
   costUsd?: number
   /** Модель, которой отправлен ход (алиас claude / id codex). */
   model?: string

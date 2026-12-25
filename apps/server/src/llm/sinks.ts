@@ -126,7 +126,10 @@ export function createClaudeSink(handlers: LlmStreamHandlers): LlmStreamSink {
         case 'result':
           if (ev.sessionId) await handlers.onSession(ev.sessionId)
           if (ev.isError) core.fail(ev.text || 'Claude вернул ошибку')
-          else core.done(ev.text, lastCallInput !== undefined ? { ...ev.meta, contextInputTokens: lastCallInput } : ev.meta)
+          else {
+            if (ev.meta.costUsd != null) ev.meta.claudeSessionCostUsd = ev.meta.costUsd
+            core.done(ev.text, lastCallInput !== undefined ? { ...ev.meta, contextInputTokens: lastCallInput } : ev.meta)
+          }
           break
         default:
           break

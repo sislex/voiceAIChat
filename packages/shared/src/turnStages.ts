@@ -56,5 +56,5 @@ export type RecoveryDecision = 'retry' | 'switch_model' | 'stop'
 export interface TurnLimits {
   stopReason?: 'limit_reached' | 'budget_exhausted'
   configured: { maxAttempts: number; maxDurationMs: number; maxToolCalls: number; maxCostUsd: number }
-  used: { attempts: number; durationMs: number; toolCalls: number; costUsd: number }
+  used: { attempts: number; durationMs: number; toolCalls: number; costUsd: number | null }
 }
