@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 2bf7d67de
+checked: 4728b187b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2948,3 +2948,11 @@ constant in `operatorCapabilities.ts` is only the seed for an empty mode and the
 operator modes. An instruction, a skill or a scenario is therefore changed in the Studio editor of
 the mode, or by `PUT /api/shared-modes/shared:sislexa-operator`, and applies to the next turn —
 no release. Check a change in the laboratory first with the `capabilities` draft of a variant.
+
+**The current message closes a cold-start prompt (2026-12-25).** A stateless engine (a direct local model) and
+any turn without a session get the whole history first and the rules after it, so the message to answer sat in
+the middle of the prompt. In a long operator conversation on production the local model then answered an
+earlier request or described a release and a file edit it never made (`numTurns: 1`, no tool calls). When the
+history has more than one message, `turns.ts` appends `currentMessageTail`: the mark `CURRENT_MESSAGE_TAIL`,
+the text of the message (up to 4,000 characters) and, when the dispatcher chose a scenario, one line telling
+the model to follow its steps from the first one.

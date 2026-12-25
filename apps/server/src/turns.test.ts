@@ -1,7 +1,7 @@
 import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK } from './turns.js'
+import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
 import { imageBlock, parseApplications } from '@voicechat/shared'
@@ -128,6 +128,31 @@ it('a text-only model API stand keeps the Make text protocol even when the provi
     expect(rec.last()).not.toHaveProperty('toolOnly', true)
     // The project files travel as text: without that the model has neither tools nor files.
     expect(makeToolFetch).toHaveBeenCalled()
+  } finally { await db.close() }
+})
+
+it('a cold-start prompt with history ends with the current message', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Workspace')
+    await db.chat.setConversationAssistantMode(U, conv.id, 'workspace')
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client })
+    // One message: nothing to tell apart, the prompt is not repeated.
+    const first = await db.chat.addMessage(U, conv.id, 'u1', 'Выпусти Core', '10:00')
+    await turns.start({ userId: U, conversationId: conv.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+    await turns.idle()
+    expect(rec.last()?.prompt).not.toContain(CURRENT_MESSAGE_TAIL)
+    // A stateless engine gets the history again: the rules follow it, the current message closes the prompt.
+    await db.chat.setClaudeSession(U, conv.id, null)
+    const second = await db.chat.addMessage(U, conv.id, 'u1', 'Обнови стенды на m2', '10:05')
+    await turns.start({ userId: U, conversationId: conv.id, messageId: second.id, segments: [{ speakerId: 1, text: second.text }] })
+    await turns.idle()
+    const prompt = rec.last()?.prompt ?? ''
+    expect(prompt).toContain('Пользователь: Выпусти Core')
+    expect(prompt.endsWith(`${CURRENT_MESSAGE_TAIL}\nОбнови стенды на m2`)).toBe(true)
+    expect(currentMessageTail('Обнови', 'Стенды')).toContain('выбран сценарий «Стенды»')
+    expect(currentMessageTail('x'.repeat(5000))).toBe('')
   } finally { await db.close() }
 })
 
