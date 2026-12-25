@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 170f4a14
+checked: b54e00d7f
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -20,6 +20,10 @@ areas:
 ---
 
 # Архитектура: кто с кем разговаривает
+
+Turn diagnostics belong to Core. The owner-only context quality route reads
+model stages and retained snapshots through the chat repository. It does not
+contact the runner or start another turn. See [server internals](server-internals.md).
 
 ## Make Desktop distribution boundary
 

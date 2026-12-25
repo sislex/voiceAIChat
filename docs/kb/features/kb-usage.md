@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: b54e00d7f
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -74,6 +74,12 @@ related:
 ---
 
 # Использование базы знаний (телеметрия и панель)
+
+KB tool descriptions can come from the built-in revision pinned for the
+attempt. The knowledge service receives a description resolver for search,
+document and topics. The existing usage tracker still records the calls.
+The [context report](../protocol.md#turn-context-quality) uses Studio invocation
+counters for its unused-block rule.
 
 ## Назначение
 

@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-25
+checked: b54e00d7f
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -21,7 +21,15 @@ Module details: `voice:README.md`
 
 Браузер по-прежнему отдаёт Int16 PCM бинарными кадрами публичного `/ws`; его контракт не менялся. `apps/server/src/stt/sttSession.ts` через `RemoteSttClient` открывает защищённый внутренний WS `STT Runner /v1/transcribe`, передаёт управляющий JSON и исходные PCM-чанки. Разрыв браузерной сессии вызывает cancel связанного remote run. The internal schemaVersion=1 wire contract belongs to `@voicechat/voice-contracts/stt`; Core preserves the public `stt.partial` / `stt.final` frames.
 
-Озвучка также вынесена из сервера: `apps/server/src/tts/ttsSession.ts` создаёт ресурсный запуск через `TtsClient`, получает готовый WAV отдельным запросом и сохраняет публичный WS-кадр `tts.audio`. Текст чистится через `packages/shared/src/textPrep.ts`, режется на фразы `sentences.ts`.
+Core prepares speech text, splits language runs and can split a long first
+sentence at a clause boundary. The session starts up to three queued items
+by default and delivers them in order through `tts.audio`. The client long-polls
+status with `waitMs` and requests compressed audio with `format=m4a`. Runners
+without compression can return WAV. Cancellation clears the queue and cancels
+known run IDs.
+
+On the speech runner API, a browser WebSocket may offer the models token
+as a `sislexa-bearer.<token>` subprotocol when Authorization is absent.
 
 ## Где лежат бинари и модели
 

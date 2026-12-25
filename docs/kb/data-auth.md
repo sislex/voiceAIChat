@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: b54e00d7f
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -38,6 +38,16 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## Turn diagnostics and ownership
+
+The chat repository checks conversation ownership before reading `turn_stages`.
+Stage snapshots use `turn_stage_snapshots` and `stage_snapshot_refs`. Attempt
+snapshots use `turn_snapshots` and `snapshot_refs`. Both reference content in
+`snapshot_blobs`. All five snapshot tables are excluded by
+`scripts/prod/snapshot-exclude.txt`. The context report reads retained evidence
+and the owner's Studio counters in the work or lab scope. Studio summaries in
+`studio_usage_turns` and `studio_usage_daily` are independent of snapshot expiry.
 
 ## Application manifest metadata boundary
 

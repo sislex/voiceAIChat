@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: f08c46c1
+checked: b54e00d7f
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -38,6 +38,12 @@ including Enter/Escape behavior, dirty navigation, limit removal and invitation
 revocation.
 
 ## Instruction laboratory / Лаборатория инструкций / lab experiments
+
+Validate a proposed experiment with POST `/api/lab/experiments/validate`.
+For paid runs, pass `confirmedBudgetUsd` covering the estimate's `maxCostUsd`
+when starting the experiment. Insufficient confirmation returns HTTP 409
+with `budget_not_confirmed` and the estimate. The queue is available at
+GET `/api/lab/queue`.
 
 The Core contract for the instruction laboratory lives in
 [`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation

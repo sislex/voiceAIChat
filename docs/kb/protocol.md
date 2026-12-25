@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: b54e00d7f
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -53,6 +53,25 @@ the shared mode when resending the same assistant mode.
 `PUT /api/settings` applies supplied fields to the locked current record.
 Omitting personalization or generated file retention preserves concurrent edits.
 
+## Turn context quality
+
+GET `/api/conversations/:id/turns/:turnId/context-quality` returns
+`ContextQualityResponse` to the conversation owner. A missing turn, wrong
+conversation or different owner returns 404.
+
+- `perCall` reports uncached input, cache reads and writes, output, window
+  occupancy and reserve. The basis is `stream`, `child` or `stage`. A stage
+  fallback represents aggregate usage when the provider breakdown is missing.
+- Blocks are sorted by byte size. History is separate. Shares use fractions,
+  with the remaining fraction in `unattributed`. Byte estimates round up at
+  four bytes per token. The response omits prompts, block titles and hashes.
+- `task` sums reported usage across attempts. Its composition counts matching
+  content once in `uniqueEstimatedTokens` and every appearance in
+  `repeatedEstimatedTokens`. Unknown `costUsd` is null with `costReason`
+  set to `missing_baseline` or `provider_not_reported`.
+- Suggestions identify the call and item and provide estimated savings.
+  See [server internals](server-internals.md) for thresholds and retention.
+
 ## Laboratory experiments
 
 Each task accepts an optional `history` array of up to 30 messages in chronological
@@ -65,8 +84,10 @@ A variant may supply a `capabilities` draft. Core validates and normalizes it
 with Shared's `parseModeCapabilities`. Invalid drafts return HTTP 400
 `invalid_capabilities` with `variantId` and `detail`.
 
-POST to `/api/lab/experiments` validates project access and shared modes,
-then starts a run under the caller's billing session and returns 201.
+POST to `/api/lab/experiments/validate` returns the estimate. POST to
+`/api/lab/experiments` checks project access and shared modes. For paid runs,
+`confirmedBudgetUsd` must cover `estimate.maxCostUsd` or the server returns
+409 with `budget_not_confirmed` and the estimate. Successful starts return 201.
 GET lists the caller's experiments. Under `/api/lab/experiments/:id`, GET
 returns details, POST to `cancel` cancels the experiment and GET on
 `runs/:runId/log` returns the run log.

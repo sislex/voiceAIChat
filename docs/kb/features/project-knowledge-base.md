@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 27191f2c
+updated: 2026-12-25
+checked: b54e00d7f
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -52,6 +52,12 @@ related:
 ---
 
 # База знаний проекта
+
+The stand agent recognizes the minimal stand recorded in
+`run/minimal-stand.json` when its absolute workspace exists and both ports
+are valid. It queries Core health for the running version and commit.
+For release deployment, `release_not_ready` can include `readyReleaseId`
+when a recent ready record exists for the same version.
 
 ## Source ownership and freshness
 

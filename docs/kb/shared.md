@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: b54e00d7f
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,13 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+The barrel exports `ContextQualityResponse` from `contextQuality.ts`.
+`ContextCall.basis` distinguishes stream deltas, Make child calls and a stage
+fallback. Input excludes cache reads and writes. `task.composition` separates
+unique source size from repeated estimates, while `task.totalTokens` includes
+output. `TurnSnapshotAfter.context` is optional so earlier snapshots remain
+readable. See the [REST contract](protocol.md#turn-context-quality).
 
 `LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
 messages in chronological order. The current request stays in `prompt`.
