@@ -113,6 +113,14 @@ it('preserves both request strings by default and adds context only on opt-in', 
   expect(original.prompt).toBe('hello\n')
 })
 
+it('shows disabled memory without overwriting the user preferences', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '0')
+  expect((await app.inject('/api/memory/settings')).json()).toMatchObject({ useMemory: false, recordMemory: false })
+  expect((await patch({ recordMemory: true })).json().recordMemory).toBe(false)
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  expect((await app.inject('/api/memory/settings')).json()).toMatchObject({ useMemory: true, recordMemory: true })
+})
+
 const patch = (payload: object) => app.inject({ method: 'PATCH', url: '/api/memory/settings', payload })
 
 it('skips all fact repository access for two paused turns and preserves exclusions on resume', async () => {

@@ -1,9 +1,33 @@
 import { buildStageSnapshot } from '../turnStageSnapshots.js'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { signToken } from '@sislexa/identity/server/users/accounts'
 import { setupRestHarness } from './restHarness.js'
 
 const harness = setupRestHarness()
+
+it('shows only still visible memory in the inspector and keeps replay input separate', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  try {
+    const { db, U, inj } = harness
+    const { id } = await db.chat.createConversation(U)
+    const row = {
+      conversationId: id, turnId: 't1', stageId: 'model', kind: 'model',
+      ordinal: 1, attempt: 1, startedAt: 100, durationMs: 0, status: 'completed',
+      model: 'test', provider: 'claude', toolName: null, errorReason: null,
+      inputTokens: null, outputTokens: null, inputBytes: null, outputBytes: null
+    } as const
+    await db.chat.recordTurnStage(row, 100)
+    await db.chat.recordStageSnapshot(buildStageSnapshot(row, { input: 'request', output: 'ok' })!, 10000)
+    await db.memory.create(U, { scope: 'user', category: 'format', text: 'brief' })
+    await db.memory.selectMemory({ userId: U, conversationId: id, turnId: 't1' })
+    const url = `/api/conversations/${id}/turns/t1/stages/model/snapshot`
+    const prompt = async () => (await inj({ method: 'GET', url })).json().snapshot.prompt.value
+    expect(await prompt()).toContain('brief')
+    expect(JSON.stringify(await db.chat.stageSnapshot(U, id, 't1', 'model'))).not.toContain('brief')
+    await db.settings.patchMemorySettings(U, { useMemory: false })
+    expect(await prompt()).toBe('request')
+  } finally { vi.unstubAllEnvs() }
+})
 
 it('scopes snapshots to the owner and the requested conversation', async () => {
   const { db, U, SECRET, inj, app } = harness

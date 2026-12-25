@@ -34,7 +34,7 @@ import { billingOriginForConversation, capabilityForConversation, CONVERSATION_G
 // активных ходов с накопленным частичным текстом (claude.active).
 
 import { readFileSync } from 'node:fs'
-import { withUserMemory } from './userMemory.js'
+import { rememberPreferences, withUserMemory } from './userMemory.js'
 import { answerPreferences, taskContextBlock } from './prompt/contextBlocks.js'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
@@ -2240,6 +2240,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               undefined,
               conversationContextUsage(provider, resolvedModel, merged, now())
             )
+            if (direct && !disabledContext.has('personalization')) {
+              await rememberPreferences(deps.db, userId, conversationId, req.messageId,
+                req.segments.map(segment => segment.text).join('\n'))
+                .catch(() => console.warn('[memory] Could not record preferences'))
+            }
             if (requestTitle && parsedTitle?.title) {
               try {
                 const conversation = await deps.db.chat.setInitialChatTitle(userId, conversationId, initialTitle, parsedTitle.title)

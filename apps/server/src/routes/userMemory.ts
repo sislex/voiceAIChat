@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireAdmin, uid } from '@sislexa/identity/server/users/auth'
 import { MEMORY_CONSENTS_PATH, MEMORY_SETTINGS_PATH, MEMORY_RETENTION_PATH, MEMORY_FACTS_PATH, MEMORY_SCOPES } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
+import { userMemoryEnabled } from '../userMemory.js'
 
 const id = z.string().trim().min(1).max(256)
 const text = z.string().trim().min(1).max(4096)
@@ -39,11 +40,13 @@ const invalid = (reply: FastifyReply) => reply.code(400).send({ error: 'Invalid 
 const missing = (reply: FastifyReply) => reply.code(404).send({ error: 'Memory fact not found' })
 
 export function registerUserMemoryRoutes(app: FastifyInstance, db: VoiceChatDb): void {
-  app.get(MEMORY_SETTINGS_PATH, async req => await db.settings.memorySettings(uid(req)))
+  const effective = (value: import('@voicechat/shared').MemorySettings) =>
+    userMemoryEnabled() ? value : { ...value, useMemory: false, recordMemory: false }
+  app.get(MEMORY_SETTINGS_PATH, async req => effective(await db.settings.memorySettings(uid(req))))
   app.patch(MEMORY_SETTINGS_PATH, async (req, reply) => {
     const body = settings.safeParse(req.body)
     if (!body.success) return invalid(reply)
-    return await db.settings.patchMemorySettings(uid(req), body.data)
+    return effective(await db.settings.patchMemorySettings(uid(req), body.data))
   })
   const admin = { preHandler: requireAdmin }
   app.get(MEMORY_RETENTION_PATH, admin, async () => await db.settings.memoryRetention())

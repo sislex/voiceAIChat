@@ -27,6 +27,46 @@ const fixtureCredential1 = randomUUID()
 
 const U = 'admin'
 
+it('remembers preferences across chats and sends only current revisions', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  const db = await freshDb()
+  try {
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client, chatModelApi: true })
+    const chat = async (text: string) => {
+      const { id } = await db.chat.createConversation(U)
+      await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text }] })
+      await turns.idle()
+      return id
+    }
+    const first = await chat('Мой любимый магазин — Лента, отвечай кратко, любимый цвет — синий.')
+    const facts = await db.memory.list(U)
+    expect(facts.map(f => f.category).sort()).toEqual(['color', 'format', 'store'])
+    expect(facts.every(f => f.scope === 'user' && f.source.conversationId === first)).toBe(true)
+    await chat('Какие у меня предпочтения?')
+    for (const fact of facts) expect(rec.last()?.prompt).toContain(fact.text)
+    const store = facts.find(f => f.category === 'store')!
+    await db.memory.correct(U, store.id, { expectedRevision: store.revision, text: 'Любимый магазин — Азбука' })
+    await db.memory.forget(U, facts.find(f => f.category === 'color')!.id)
+    const last = await chat('Что ты помнишь?')
+    expect(rec.last()?.prompt).toContain('Азбука')
+    expect(rec.last()?.prompt).not.toMatch(/Лента|синий/)
+    const turn = (await db.chat.turnStages(U, last))!.turnId!
+    const used = await db.memory.forTurn(U, last, turn)
+    expect(used.map(f => f.text)).toContain('Любимый магазин — Азбука')
+    expect(used).toHaveLength(2)
+    await db.settings.patchMemorySettings(U, { excludedCategories: ['format', 'color'] })
+    await chat('Мой любимый цвет — красный.')
+    expect(rec.last()?.prompt).not.toContain('кратко')
+    await db.settings.patchMemorySettings(U, { excludedCategories: [], recordMemory: false })
+    await chat('Мой любимый цвет — зелёный.')
+    expect(await db.memory.list(U)).toHaveLength(2)
+  } finally {
+    vi.unstubAllEnvs()
+    await db.close()
+  }
+})
+
 it.each(['required', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])('Web tools in %s mode', async mode => {
   const db = await freshDb()
   try {
