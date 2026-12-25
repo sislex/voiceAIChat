@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 97cfd5698
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -38,6 +38,19 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## Studio learning records
+
+The KB repository owns `studio_knowledge`, keyed by ID and version. Deleting
+the owning user or linked project cascades to its records. Personal reads
+match the authenticated owner. Project reads require active membership and
+writes require project ownership. Only admins write system records.
+The chat repository owns `studio_corrections`, keyed by turn, attempt and
+message ID. Deleting the message removes its links. Both tables are in
+`SNAPSHOT_SENSITIVE_TABLES.studioLearning` and the production snapshot
+exclusion list. Experience reads require conversation ownership even for
+admins. The separate Lab acceptance query allows admins to inspect other
+owners' experiments.
 
 ## Application manifest metadata boundary
 

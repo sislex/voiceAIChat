@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 27191f2c
+updated: 2026-12-25
+checked: 97cfd5698
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -52,6 +52,15 @@ related:
 ---
 
 # База знаний проекта
+
+## Studio and shared mode boundaries
+
+`kb/kbMcp.ts` can expose `capability_load` when the resolved conversation
+mode offers skills or scenarios. It resolves IDs against that mode's
+capabilities. Studio knowledge has its own versioned storage and access
+checks outside the document index. Project rules require an explicit
+project context and active membership on each lookup. Publishing a personal
+revision creates a new entry without copying private history.
 
 ## Source ownership and freshness
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 97cfd5698
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -29,6 +29,22 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## Studio knowledge and experience
+
+POST `/api/studio/knowledge/search` accepts optional `projectId`, `q`, `task`
+and `explicitKeys`. Omit `task` to browse current revisions, including
+disabled entries. GET `/api/studio/knowledge/:id` returns the revision list.
+Include the project ID in the query for project entries. POST
+`/api/studio/knowledge` uses `expectedVersion: 0` for creation and the ID
+plus current version for edits. POST `/api/studio/knowledge/:id/transfer`
+publishes a personal revision to a project or system scope. Conflicts return
+409 and inaccessible entries return 404.
+
+GET `/api/studio/experience/:conversationId` returns counts, examples and
+analysis candidates. POST `/api/studio/experience/corrections` takes
+`conversationId`, `turnId`, `attempt` and `messageId`. Duplicate links are
+idempotent. See [server internals](server-internals.md) for evidence rules.
 
 ## Conversation assistant mode
 

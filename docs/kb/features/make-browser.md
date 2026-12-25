@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 97cfd5698
 
 title: "Make: браузер ассистента"
 aliases:

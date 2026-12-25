@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 97cfd5698
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -30,6 +30,16 @@ and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+## Studio contracts
+
+The package entry point exports `studioItemCard.ts` for item dependencies,
+composition, previews, drafts and version comparisons. `studioLearning.ts`
+defines the personal, project and system knowledge scopes, revision metadata,
+publication and search requests, correction links and attempt reports.
+`StudioExperienceReport.analysis` contains turn and attempt references.
+The corresponding examples distinguish journal evidence, independent checks
+and missing verification.
 
 ## Deployment application release metadata
 

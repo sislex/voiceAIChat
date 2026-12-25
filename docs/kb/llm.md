@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 9a504bf68
+checked: 97cfd5698
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -45,6 +45,18 @@ areas:
 ---
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
+
+## Studio context in workspace turns
+
+`VC_STUDIO_KNOWLEDGE=1` enables optional defaults when the effective KB
+mode is automatic. Replay, Lab isolation, delegation and assistant context
+skip this lookup. Disabling project binding removes the project from the
+lookup. Selection matches the goal and all condition phrases in the request,
+then keeps up to five defaults, preferring personal over project over system
+for a given key. Explicit key assignments suppress the corresponding default.
+`turns.ts` folds the selected content into the snapshot knowledge revision.
+Tool observations inherit the active model attempt so retry evidence stays
+with the correct attempt.
 
 ## Local CLI authentication: subscription or Sislexa Core
 
