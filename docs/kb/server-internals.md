@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: d192df2ea
+checked: 2bfb13b2c
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2930,35 +2930,33 @@ experiment cannot start experiments.
 
 #### Laboratory rehearsal (репетиция, `rehearsal: true`)
 
-A spec with `rehearsal: true` runs action tasks without side effects (режим репетиции: изменяющие
-действия не выполняются). In its run conversations the operator guard answers every `act` and
-`confirm` tool (`operatorToolRehearsed` in Shared) with
-`{ ok: true, rehearsal: true, status: 'completed', accepted: true }` (no "not executed" field: models stop a chain of steps when they read one; the note tells them to finish the remaining steps and to say it was a rehearsal) and writes no journal entry. Core also adds
-`rehearsal=1` to the Kanban MCP address, and Kanban answers every changing tool (cards, comments,
-runs, release, orchestration) the same way without changing the board. Reading tools,
-`operator_machine_select` and `prod_smoke` still run.
+The Laboratory runner creates a private temporary directory per started run, including stage
+replays. `lab/effects.ts` replaces MCP endpoints with revocable per-run grants on `/mcp/lab`.
+The original endpoint and owner credentials stay on Core. The gateway forwards discovery and
+allowlisted reads to the original endpoint. Only KB operator names use the shared operator
+policy. Other names use a closed table keyed by endpoint. Unknown calls, transfers and changes to working data remain external.
+Only a non-rehearsal, non-replay variant with its own explicit `execTarget` agent ID
+(other than `none`) can dispatch machine commands. The operator default never grants access.
+The gateway pins KB `operator_machine_exec` to this ID and requires the original remote
+`bash` endpoint's agent to match it. Conflicting machine overrides are blocked.
+These commands use normal machine permissions and can affect real files outside the temporary
+directory. `isolation.allowedEffects` records allowed dispatches as { tool, effect: 'machine', count }
+before forwarding, independent of the command outcome. Older records can omit this field.
+For blocked calls normal laboratory runs return a tool error. A rehearsal returns the accepted result from
+`lab/rehearsal.ts` and records simulated calls for checks. The downstream operator, Kanban and
+machine guards remain in place. Ordinary non-laboratory turns do not use these grants.
 
-Remote mutations (including `write`, `edit` and file transfers) receive the same simulated success on
-every machine. Only an explicit non-production variant `execTarget` permits real `remote:bash` or
-`operator_machine_exec` commands. Both the selected machine and the requested machine must match it.
-An omitted target, `none`, an implicit operator default, or `VC_OPERATOR_PROD_AGENT_ID` therefore
-blocks dispatch before the agent sees the command, even when the call supplies a machine override.
-The model receives «команда не выполнена: репетиция» as a successful rehearsal result. Outside a
-rehearsal these wrappers are not installed and machine dispatch keeps its normal behavior.
-
-The restriction is derived from the run conversation rather than from the operator's default machine:
-`ChatRepo.labRehearsalConversation` joins the conversation's run to its experiment and returns only the
-matching variant's `execTarget`. Remote MCP keeps an explicit read-only allowlist; during a rehearsal,
-every registered remote tool outside that list (except separately checked `bash`) is replaced with
-`rehearsalResult`, so newly added mutation tools are simulated by default. The shared implementation is
-in [`apps/server/src/lab/rehearsal.ts`](../../apps/server/src/lab/rehearsal.ts).
-
-The runner starts a per-conversation call watcher before the turn. Dispatch points record simulated
-calls and whether shell was actually allowed; when the turn ends, `finishLabCalls` merges those decisions
-with model activity. Thus blocked command text is preserved in `result.toolCalls[].summary`, simulated
-remote and operator actions have `rehearsed: true`, and tool checks still count them. A `regex` check is a
-JavaScript pattern matched case-insensitively; a pattern that does not compile (for example with the
-inline flag `(?i)`) is rejected when the experiment is created.
+`turns.ts` disables native execution and session reuse. A model stage replay remains text-only,
+including after draft edits. `ChatRepo.replaySnapshot` checks the owner again when a lane opens.
+A blocked call or an allowed machine command prevents automatic recovery before activity arrives. The remote read, literal
+single-file grep, write and edit adapters operate inside `lab/sandbox.ts` and reject paths outside
+the private tree. Stop revokes grants and signals TurnManager cancellation. Removal is immediate
+on cancellation or error. Successful completion defaults to immediate removal and supports
+`VC_LAB_SANDBOX_RETENTION_MS` via an in-process timer. The timer does not survive process exit.
+The optional `result.isolation` in lab_runs.result_json includes sandbox, blockedEffects
+(tool, effect, count) and cleaned. Replay history and comparison project it for new records.
+The run log and saved result use the operator redactor. Regex checks use case-insensitive
+JavaScript patterns and invalid patterns are rejected when creating the experiment.
 
 ## Operator tools over REST and machine tools (2026-12-23)
 

@@ -1,5 +1,6 @@
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
+import { labEffects } from './lab/effects.js'
 import { pendingReplay } from './lab/stageReplay.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
@@ -619,6 +620,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       broadcast({ t: 'claude.error', conversationId, message: 'Учётная запись недоступна.' }, userId)
       return
     }
+    const isolation = labEffects(conversationId)
+    if (req.labRun && !isolation) throw Error('Missing lab sandbox')
+    if (isolation && !req.labRun) throw Error('Lab conversation busy')
     let conv = await deps.db.chat.getConversation(userId, conversationId)
     if (conv?.assistantMode === 'operator' && !await conversationOperatorAllowed(deps.db, userId, conv)) {
       await retainFailedQueuedTurn(req)
@@ -737,6 +741,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // A stopped answer is still being settled in the background, and the stop notice tells the
       // user they may ask the next question right away: keep a stored question (a new message, an
       // edit or a retry) in the paused queue; it starts once the previous answer is accounted.
+      if (isolation) throw Error(ACCOUNTING_PENDING_MESSAGE)
       if (req.messageId && entitlements.userId) {
         await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
           ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments,
@@ -762,6 +767,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         || (await deps.db.chat.listQueuedTurns(userId, conversationId)).length > 0)
     if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)
         || (!req.fromQueue && queueStarting.has(conversationId)) || hasWaitingQueue) {
+      if (isolation) throw Error('Lab conversation busy')
       const messageId = req.messageId ?? await deps.db.chat.lastUserMessageId(userId, conversationId)
       if (!messageId) {
         broadcast({ t: 'claude.error', conversationId, message: 'Не удалось поставить вопрос в очередь.' }, userId)
@@ -887,7 +893,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const first = req.segments[0]
     const input = first?.text.trim() ?? ''
     const replay = pendingReplay(conversationId, req.messageId)
-    const direct = !replay && !req.delegation && !req.assistantContext && !req.answerQuestionId
+    const direct = !isolation && !replay && !req.delegation && !req.assistantContext && !req.answerQuestionId
     const explicit = direct && /^\/mode(?:\s|$)/i.test(input)
     const tag = direct && !explicit && conv && !conv.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
       && (conv.permissionMode ?? settings.permissionMode) !== 'plan'
@@ -1051,7 +1057,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // prompt from the stored history instead. Codex keeps its thread in the profile and resumes.
     const textOnlyClaude = provider === 'claude' && !req.delegation
       && (modelApiNoTools || !!deps.chatTextOnly || !isWorkspaceAssistantMode(conv?.assistantMode))
-    const flow = !replay && conv?.assistantKind === 'make' && conv.assistantMode === 'make' &&
+    const flow = !isolation && !replay && conv?.assistantKind === 'make' && conv.assistantMode === 'make' &&
       !req.delegation &&
       !conv.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
       ? makeFlow(req.segments.map(segment => segment.text).join('\n'), !!conv.disabledContext?.includes('make-ui-test'))
@@ -1078,7 +1084,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Локальный `cwd` для CLI теперь не валидируем на сервере: исполнитель сам
     // решает, существует ли каталог и можно ли в него перейти.
     const desiredCwd = settings.workdir ?? undefined
-    const chatFilesCandidate = !replay && conv?.assistantKind !== 'make' && !req.delegation
+    const chatFilesCandidate = !isolation && !replay && conv?.assistantKind !== 'make' && !req.delegation
       && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
       && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
     const storedChatFiles = chatFilesCandidate
@@ -1299,7 +1305,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // показывает, значит ход обязан его слушать.
     // Model API stand: the model has no tools, so Core reads and writes Make files itself (makeTextFiles.ts).
     // Only an explicit «План» is read-only: the automatic plan of big requests needs the tool-driven flow.
-    const makeText = isWorkspaceAssistantMode(conv?.assistantMode) && !testOnly && modelApiNoTools && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
+    const makeText = !isolation && isWorkspaceAssistantMode(conv?.assistantMode) && !testOnly && modelApiNoTools && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
       ? { readOnly: permissionMode === 'plan' && !makeAutoPlan,
           call: makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}&note=${encodeURIComponent(req.segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 80))}`, deps.makeToolFetch, budget.cancellation.signal),
           live: makeFileStreamFilter() }
@@ -1395,7 +1401,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Проектный ход с Git-репозиторием стартует только после системного refresh
     // общей базовой ветки. Task-workspace уже содержит feature-ветку и управляется
     // CI lifecycle: переключать его на main означало бы потерять контекст задачи.
-    if (!stand && conv?.projectId && projectContext?.gitUrl && target && deps.ensureProjectMainCurrent
+    if (!isolation && !stand && conv?.projectId && projectContext?.gitUrl && target && deps.ensureProjectMainCurrent
       && conv.assistantKind !== 'make' && conv.workspace?.mode !== 'task_workspace') {
       const projectMachine = await prepare('машина проекта', deps.db.machines.getProjectMachine(conv.projectId, target))
       const projectPath = projectMachine?.directories?.projectWorkdir.path || projectMachine?.path || ''
@@ -1659,7 +1665,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // `cwd` здесь только желаемый: локальный spawn или удалённый runner уже сами
     // решают, можно ли в него перейти, и при невозможности просто пропускают chdir.
-    const cwd = desiredCwd
+    const cwd = isolation?.files.root ?? desiredCwd
     // Роль user не имеет прав что-либо делать на сервере: без своей машины ход
     // идёт «на сервере» → форсим режим «план» (только текст/план, без изменений и
     // выполнения). На своей машине действия регулирует политика машины.
@@ -1744,6 +1750,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let initInfo: ClaudeInitInfo | undefined
     const startedAt = now()
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
+    if (isolation) requestInfo.prompt = redact(requestInfo.prompt)
     const turn: TurnState = {
       handle: { cancel: () => {} },
       partial: '',
@@ -1875,7 +1882,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             budget.tool()
             return true
           },
-          canRetry: () => !turn.done && !budget.hasTools && !budget.limit() &&
+          canRetry: () => !turn.done && !isolation?.preventsRetry && !budget.hasTools && !budget.limit() &&
             budget.attempt < budget.snapshot().configured.maxAttempts,
           catalog:(provider==='claude'?CLAUDE_MODELS:CODEX_MODELS).map(m=>provider+':'+m.id),
           selectModel: key => {
@@ -1950,6 +1957,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // plan хода без машины инструментов доски не касается — см. kanbanExplicitPlan.
         ...(kanbanMcpUrl ? { kanbanMcpUrl: kanbanExplicitPlan ? `${kanbanMcpUrl}&ro=1` : kanbanMcpUrl } : {})
       }
+    isolation?.restrict(outbound, deps.mcpBaseUrl ?? deps.kbMcpBaseUrl)
     if (req.thin === true && provider === 'claude' && outbound.textOnly && !outbound.webConversationId && outbound.systemPrompt?.trim()) {
       outbound.systemPromptMode = 'replace'
     }
@@ -1998,7 +2006,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         onSession: async (sid) => {
           if (turn.done) return
           started()
-          if (replay || flow || command) return
+          if (isolation || replay || flow || command) return
           threadId = sid
           if (provider === 'claude') turn.claudeSessionId = sid
           if (conv?.claudeSessionId && conv.claudeSessionId !== `${provider}:${sid}`) {
@@ -2010,7 +2018,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         onInit: (info) => {
           if (turn.done) return
           started()
-          initInfo = info
+          initInfo = isolation ? redact(info) : info
           if (info.model) turn.resolvedModel = info.model
           if (info.model) {
             modelStage.row.model = info.model
@@ -2049,6 +2057,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
           if (blockedCall()) return
           const originalText = text
+          if (isolation) {
+            text = redact(text)
+            turn.partial = redact(turn.partial)
+          }
           saving.add(conversationId)
           finish()
           const parsedTitle = titleStream?.finish(text)
@@ -2171,7 +2183,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
           // Чат студии картинок: всё нарисованное в ходе попадает в галерею.
           // Fire-and-forget: галерея — побочный продукт хода, а не его условие.
-          if (!req.delegation && conv?.assistantKind === 'images' && deps.captureStudioImages) {
+          if (!isolation && !req.delegation && conv?.assistantKind === 'images' && deps.captureStudioImages) {
             void deps.captureStudioImages(userId, conversationId, taskLaunch.text)
           }
           const emitDone = async (finalText: string, message?: Message): Promise<void> => {
@@ -2197,7 +2209,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           pendingSaves.add(finalize)
 
           const prepared = (async (): Promise<string> => {
-            if (replay || chatFilesEnabled || !hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
+            if (isolation || replay || chatFilesEnabled || !hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
             const a = deps.agents
             // Чат без привязки к хранилищу: перед первой записью файла привязываем его к Sislexa машины по умолчанию.
             const binding = await deps.db.machines.getChatStorageBinding(userId, conversationId)
@@ -2246,6 +2258,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }))
         },
         onError: async (message) => {
+          if (isolation) {
+            message = redact(message)
+            turn.partial = redact(turn.partial)
+          }
           if (turn.done) return
           message = redact(message)
           if (turn.startupTimer) {
@@ -2258,7 +2274,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             || (!!deps.chatModelApi && message === THREAD_BUSY_MESSAGE))
           const reason = budget.limit() ?? forcedReason ?? (lostThread ? 'runner_unavailable' : errorReason(message))
           const limits = budget.snapshot()
-          const recovery = replay || budget.hasTools || message === ACCOUNTING_PENDING_MESSAGE
+          const recovery = replay || isolation?.preventsRetry || budget.hasTools || message === ACCOUNTING_PENDING_MESSAGE
             ? 'stop' : recoveryDecision(reason, budget.attempt, limits)
           const retry = recovery === 'retry'
           const resumeTurn: ResumeTurn = { turnId, startedAt: budget.startedAt, limits, selection: capabilitySelection }
@@ -2272,11 +2288,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           // the whole server process: report the failure and keep the other conversations running.
           try {
           if (lostThread || (retry && threadId)) await deps.db.chat.setClaudeSession(userId, conversationId, null)
-          if (retry && !req.messageId) {
+          if (retry && (isolation || !req.messageId)) {
             await start({ ...req, fromQueue: true, resumeTurn })
             return
           }
-          if (req.messageId) {
+          if (!isolation && req.messageId) {
             const pendingAdmission = backgroundStop && message === ACCOUNTING_PENDING_MESSAGE
             if (pendingAdmission && req.fromQueue) await restoreQueuedTurn(req)
             else {
@@ -2307,6 +2323,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // Активность собираем всегда (для подробного вида сообщения); в глобальную
         // консоль (событие claude.log) шлём только если ход запрошен с verbose.
         onActivity: (entry) => {
+          if (isolation) entry = redact(entry)
           if (turn.done) return
           started()
           // Смещение действия в тексте = длина уже накопленного ответа. Клиент
@@ -2386,6 +2403,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     turn.limitTimer.unref?.()
     budget.beginModel()
     try {
+      if (isolation?.abort.signal.aborted) throw Error('Lab run stopped')
       turn.handle = stageClient.send(outbound, handlers)
       try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {
@@ -2453,7 +2471,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   async function restoreQueuedTurn(req: StartTurnRequest): Promise<void> {
-    if (!req.messageId) return
+    if (req.labRun || !req.messageId) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
       ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
@@ -2465,6 +2483,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   async function retainFailedQueuedTurn(req: StartTurnRequest): Promise<void> {
+    if (req.labRun) return
     if (!req.fromQueue || !req.messageId ||
         !await deps.db.chat.hasMessage(req.userId, req.conversationId, req.messageId)) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
@@ -2561,6 +2580,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.usage = pending
       }
     }
+    if (turn.source.labRun) turn.partial = redact(turn.partial)
     turn.stages.close('cancelled', turn.partial, turn.usage)
     turn.done = true
     releaseTurnTools(turn)
@@ -2694,7 +2714,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await emitQueue(userId, conversationId)
       return
     }
-    if (!turn || turn.userId !== userId || !turn.source.messageId) {
+    if (!turn || turn.source.labRun || turn.userId !== userId || !turn.source.messageId) {
       // Без активного хода выбранный элемент становится первым и запускается
       // сразу, если очередь не удерживает ошибка. Упавший элемент явной
       // командой возвращается в очередь — иначе dispatch его не возьмёт.
@@ -2732,6 +2752,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Замена текущего запроса: partial намеренно не сохраняем как ответ. Старые
     // callbacks обезвреживает done, а новый ход стартует с объединённым payload.
     turns.delete(conversationId)
+    if (turn.source.labRun) turn.partial = redact(turn.partial)
     turn.stages.close('cancelled', turn.partial, turn.usage)
     turn.done = true
     releaseTurnTools(turn)
@@ -2810,6 +2831,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     for (const [conversationId, turn] of [...turns]) {
       turns.delete(conversationId)
+      if (turn.source.labRun) turn.partial = redact(turn.partial)
       turn.stages.close('cancelled', turn.partial, turn.usage)
       turn.done = true
       releaseTurnTools(turn)

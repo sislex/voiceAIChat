@@ -267,7 +267,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
     const run = found?.runs.find(item => item.id === req.params.runId)
     if (!found || !run) return reply.code(404).send({ error: 'not found' })
     const messages = run.conversationId ? await db.chat.listMessages(userId, run.conversationId) : []
-    return {
+    return redact({
       run,
       messages: await Promise.all(messages.map(async message => {
         const service = message.role === 'ai' && run.conversationId ? await db.chat.messageServiceData(userId, run.conversationId, message.id) : null
@@ -278,6 +278,6 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
           }))
         }
       }))
-    }
+    })
   })
 }

@@ -1,0 +1,177 @@
+import { randomUUID } from 'node:crypto'
+import { Readable } from 'node:stream'
+import type { FastifyInstance } from 'fastify'
+import { CAPABILITY_LOAD_TOOL, operatorToolLevel, type LabIsolation, type LabToolEffect, type LlmRequest } from '@voicechat/shared'
+import { redact } from '../operator/operatorMcp.js'
+import { recordLabCall, rehearsalResult } from './rehearsal.js'
+import { LabSandbox, UnsafeLabPath } from './sandbox.js'
+
+const slots = ['kbMcpUrl', 'historyMcpUrl', 'webMcpUrl', 'previewMcpUrl', 'consoleMcpUrl',
+  'makeMcpUrl', 'imageStudioMcpUrl', 'kanbanMcpUrl'] as const
+type Slot = typeof slots[number] | 'remote'
+const reads: Partial<Record<Slot, string[]>> = {
+  kbMcpUrl: ['search', 'document', 'topics', 'usage', 'machines', 'projects', 'runtime_context', 'user_settings', CAPABILITY_LOAD_TOOL],
+  historyMcpUrl: ['history_search', 'history_get', 'attachments_list', 'attachment_read'],
+  kanbanMcpUrl: ['board', 'cards', 'card', 'list_cards', 'get_card', 'list_projects', 'list_columns'],
+  makeMcpUrl: ['make_list_files', 'make_read_file', 'make_current_context', 'make_attachments_list'],
+  webMcpUrl: ['search', 'web_search'],
+  remote: ['machines', 'historical_evidence_verify', 'read', 'grep']
+}
+
+export function labEffect(slot: Slot, name: string): LabToolEffect {
+  if (slot === 'kbMcpUrl' && operatorToolLevel(name) === 'read') return 'read'
+  if (slot === 'remote' && (name === 'write' || name === 'edit')) return 'sandbox'
+  return reads[slot]?.includes(name) ? 'read' : 'external'
+}
+
+const grants = new Map<string, { run: LabEffects; slot: Slot; url: string }>()
+const active = new Map<string, LabEffects>()
+export const labEffects = (id: string) => active.get(id)
+
+export class LabEffects {
+  readonly isolation: LabIsolation = { sandbox: true, blockedEffects: [], cleaned: false }
+  readonly abort = new AbortController()
+  get blocked() { return this.isolation.blockedEffects.length > 0 }
+  get preventsRetry() { return this.blocked || !!this.isolation.allowedEffects?.length }
+  private pending = new Set<Promise<unknown>>()
+  private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string) {}
+
+  static async create(id: string, rehearsal: boolean, replay: boolean, execTarget?: string) {
+    // An implicit operator default must never grant command access.
+    const machine = !replay && !rehearsal && execTarget?.trim() && execTarget !== 'none' && execTarget === execTarget.trim()
+      ? execTarget : undefined
+    const run = new LabEffects(id, await LabSandbox.create(), rehearsal, replay, machine)
+    active.set(id, run)
+    return run
+  }
+
+  /** Replace the original grants, including those for independently hosted MCP services. */
+  restrict(request: LlmRequest, base?: string) {
+    if (this.abort.signal.aborted) throw Error('Lab run stopped')
+    request.cwd = this.files.root
+    request.sessionId = null
+    request.executionDisabled = true
+    delete request.webConversationId
+    delete request.nativeWebSearch
+    delete request.makeSources
+    const wrap = (slot: Slot, url: string) => {
+      if (!base) throw Error('Lab MCP unavailable')
+      const key = randomUUID()
+      const endpoint = new URL(base)
+      endpoint.pathname = endpoint.pathname.replace(/\/[^/]+$/, '/lab')
+      endpoint.search = '?grant=' + key
+      grants.set(key, { run: this, slot, url })
+      return endpoint.href
+    }
+    if (this.replay) {
+      delete request.attachments
+      delete request.toolOnly
+      request.textOnly = true
+      delete request.remote
+      for (const slot of slots) delete request[slot]
+      return
+    }
+    if (!request.textOnly) request.toolOnly = true
+    if (request.remote) {
+      request.remote = { ...request.remote, mcpUrl: wrap('remote', request.remote.mcpUrl) }
+      delete request.remote.ciMcpUrl
+    }
+    for (const slot of slots) {
+      const url = request[slot]
+      if (url) request[slot] = wrap(slot, url)
+    }
+  }
+
+  async call(slot: Slot, name: string, args: Record<string, unknown>, dispatch: (pinned?: Record<string, unknown>) => Promise<unknown>, remoteAgent?: string) {
+    if (this.abort.signal.aborted) throw Error('Lab run stopped')
+    // This decision precedes dispatch, even if the runner has not emitted tool activity yet.
+    const machine = this.machine
+    const remote = slot === 'remote' && name === 'bash' && remoteAgent === machine
+    const operator = slot === 'kbMcpUrl' && name === 'operator_machine_exec'
+    if (machine && (remote || operator) &&
+        (args.machine === undefined || args.machine === machine) &&
+        (args.agentId === undefined || args.agentId === machine)) {
+      // Count before forwarding: a lost response must not trigger another command.
+      this.isolation.allowedEffects ??= []
+      const allowed = this.isolation.allowedEffects
+      const previous = allowed.find(entry => entry.tool === name)
+      if (previous) previous.count++
+      else allowed.push({ tool: name, effect: 'machine', count: 1 })
+      const pinned = { ...args }
+      if (operator) pinned.agentId = machine
+      else delete pinned.machine
+      return dispatch(pinned)
+    }
+    let effect = labEffect(slot, name)
+    const file = slot === 'remote' && ['read', 'grep', 'write', 'edit'].includes(name)
+    if (!this.replay && file) {
+      const task = this.files.call(name, args)
+      this.pending.add(task)
+      try { return { value: await task } }
+      catch (error) {
+        if (error instanceof UnsafeLabPath) effect = 'external'
+        else return { error: true, value: 'File unavailable or invalid edit in the lab sandbox' }
+      }
+      finally { this.pending.delete(task) }
+    } else if (!this.replay && effect === 'read') return dispatch()
+
+    const tool = redact(name)
+    const blocked = this.isolation.blockedEffects
+    const previous = blocked.find(entry => entry.tool === tool && entry.effect === effect)
+    if (previous) previous.count++
+    else blocked.push({ tool, effect, count: 1 })
+    const summary = typeof args.command === 'string' ? redact(args.command) : tool
+    if (this.rehearsal && !this.replay && name !== 'read' && name !== 'grep') {
+      recordLabCall(this.id, tool, summary)
+      return { value: rehearsalResult(tool, redact(args), summary) }
+    }
+    return { error: true, value: 'Blocked by laboratory isolation: ' + tool }
+  }
+
+  stop() {
+    this.abort.abort()
+    for (const [key, grant] of grants) if (grant.run === this) grants.delete(key)
+  }
+
+  async close(retention: number, onClean: () => Promise<void>) {
+    this.stop()
+    active.delete(this.id)
+    await Promise.allSettled(this.pending)
+    const clean = async () => { this.isolation.cleaned = await this.files.remove() }
+    if (retention > 0) {
+      setTimeout(() => { void clean().then(onClean).catch(() => undefined) }, Math.min(retention, 2147483647)).unref()
+    } else await clean()
+    return this.isolation
+  }
+}
+
+/** Stateless streamable HTTP. Never relay arbitrary JSON-RPC batches, headers or destinations. */
+export function registerLabMcp(app: FastifyInstance) {
+  app.post<{ Querystring: { grant?: string } }>('/mcp/lab', async (req, reply) => {
+    const grant = grants.get(req.query.grant ?? '')
+    if (!grant) return reply.code(403).send()
+    const { run, url, slot } = grant
+    const body = req.body as { method?: string; id?: unknown; params?: { name?: string; arguments?: Record<string, unknown> } }
+    if (!body || Array.isArray(body) || typeof body.method !== 'string') return reply.code(400).send()
+    const relay = async (pinned?: Record<string, unknown>) => {
+      const response = await fetch(url, {
+        method: 'POST', redirect: 'error', signal: run.abort.signal,
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify(pinned ? { ...body, params: { ...body.params, arguments: pinned } } : body)
+      })
+      reply.code(response.status).type(response.headers.get('content-type') ?? 'application/json')
+      return response.body ? Readable.from(response.body as unknown as AsyncIterable<Uint8Array>) : null
+    }
+    try {
+      if (['initialize', 'notifications/initialized', 'ping', 'tools/list'].includes(body.method)) return await relay()
+      const name = body.params?.name
+      if (body.method !== 'tools/call' || typeof name !== 'string') return reply.code(400).send()
+      const remoteAgent = slot === 'remote' ? new URL(url).searchParams.get('agent') ?? undefined : undefined
+      const out = await run.call(slot, name, body.params?.arguments ?? {}, relay, remoteAgent)
+      if (out === null || out instanceof Readable) return out
+      const result = out as { value: unknown; error?: boolean }
+      return { jsonrpc: '2.0', id: body.id, result: { isError: !!result.error,
+        content: [{ type: 'text', text: typeof result.value === 'string' ? result.value : JSON.stringify(result.value) }] } }
+    } catch { return reply.code(502).send({ error: 'Lab tool unavailable' }) }
+  })
+}

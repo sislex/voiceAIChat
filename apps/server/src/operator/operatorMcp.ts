@@ -1,3 +1,4 @@
+import { labEffects } from '../lab/effects.js'
 import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { conversationOperatorAllowed, conversationSharedMode } from '../sharedModes/access.js'
@@ -1143,7 +1144,11 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, guarded('operator_machine_exec', args => `exec on ${String(args.agentId ?? 'conversation machine')}: ${String(args.command).slice(0, 200)}`, async (args) => {
     const conversation = actor.conversationId ? await deps.db.chat.getConversation(actor.userId, actor.conversationId) : null
     const current = conversation?.execTarget && conversation.execTarget !== 'none' ? conversation.execTarget : undefined
-    const agentId = typeof args.agentId === 'string' ? await machineId(args.agentId) : current ?? deps.prodAgentId
+    const lab = actor.conversationId ? labEffects(actor.conversationId) : undefined
+    // A pinned agent ID must never resolve to a different machine by display name.
+    if (lab && !actor.rehearsal && (!lab.machine || lab.machine !== current || args.agentId !== lab.machine))
+      return reply({ error: 'lab_machine_not_allowed' }, true)
+    const agentId = lab?.machine ?? (typeof args.agentId === 'string' ? await machineId(args.agentId) : current ?? deps.prodAgentId)
     if (actor.rehearsal) {
       const allowed = allowLabCommand(actor.rehearsalTarget, current, agentId, deps.prodAgentId)
       recordLabCall(actor.conversationId, 'mcp__kb__operator_machine_exec', redact(String(args.command)), !allowed)

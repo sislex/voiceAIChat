@@ -1533,7 +1533,7 @@ export class ChatRepo extends BaseRepo {
     for (const run of runs) {
       await this.sql.run(`INSERT INTO lab_runs (id, experiment_id, task_id, variant_id, attempt, status, result_json,
         source_conversation_id, source_turn_id, source_stage_id, source_attempt)
-        VALUES (?, ?, ?, ?, ?, 'queued', '{}', ?, ?, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, 'queued', '{"isolation":{"sandbox":true,"blockedEffects":[],"cleaned":false}}', ?, ?, ?, ?)`,
         [this.newId(), experiment.id, run.taskId, run.variantId, run.attempt, run.source?.conversationId ?? null,
           run.source?.turnId ?? null, run.source?.stageId ?? null, run.source?.attempt ?? null])
     }
@@ -1596,7 +1596,7 @@ export class ChatRepo extends BaseRepo {
       const { id, experimentId, source, status, startedAt, finishedAt, result } = run
       const { durationMs, inputTokens, outputTokens, cacheReadTokens, answer, error } = result
       return { id, experimentId, source: source!, status, startedAt, finishedAt, durationMs, inputTokens, outputTokens,
-        cacheReadTokens, answer, error, provider: variant.provider, model: result.model ?? variant.model,
+        cacheReadTokens, answer, error, ...(result.isolation ? { isolation: result.isolation } : {}), provider: variant.provider, model: result.model ?? variant.model,
         logUrl: `/api/lab/experiments/${experimentId}/runs/${id}/log` }
     })
   }
