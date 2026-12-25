@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: 24ad403b
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,15 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+`labAcceptance.ts` exports `LabAcceptance`, `LabAcceptanceHistory` and two pure
+functions taking `{ tasks }`. Each task carries a `taskId` and its attempts.
+`localShare` divides distinct IDs with a non-escalated Gemma-lane pass by all
+distinct IDs, including tasks without runs. The value is null for an empty set.
+`costPerSolvedTask` sums every attempt, including errors, skips and retries,
+and divides by distinct IDs with any pass. A missing price makes the total
+and value null. The reason is `no_successes` if no task passed, otherwise
+`incomplete_cost` for an unknown total. An explicit zero price is valid.
 
 `LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
 messages in chronological order. The current request stays in `prompt`.

@@ -1754,6 +1754,17 @@ export class ChatRepo extends BaseRepo {
     return rows.map(row => this.labExperimentOf(row))
   }
 
+  /** Read one experiment or a chronological page, including other owners only for admins. */
+  async labAcceptanceExperiments(userId: string, admin: boolean, query: { id: string } | { offset: number }): Promise<LabExperiment[]> {
+    const where = admin ? 'WHERE 1 = 1' : 'WHERE user_id = ?'
+    const params = admin ? [] : [userId]
+    const rows = 'id' in query
+      ? await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments ${where} AND id = ?`, [...params, query.id])
+      : await this.sql.all<Record<string, unknown>>(
+        `SELECT * FROM lab_experiments ${where} ORDER BY created_at, id LIMIT 50 OFFSET ?`, [...params, query.offset])
+    return rows.map(row => this.labExperimentOf(row))
+  }
+
   async listRunningLabExperiments(): Promise<LabExperiment[]> {
     return (await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE status = 'running'`)).map(row => this.labExperimentOf(row))
   }
