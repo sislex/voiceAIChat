@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: e681f8e12
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -41,6 +41,13 @@ with a previously issued admin token. The regression in
 `routes/rest.conversationSettings.test.ts` checks both denials and reads back
 the unchanged mode. This setting is independent of the project's
 `operatorAssistant` policy.
+
+An active mode owner can preview local rules with `POST /api/shared-modes/:id/routing`
+and a JSON body `{ "text": "..." }`. The response is a `DispatchDecision` with
+`routing` even when live fast routing is off. A missing mode, missing capabilities
+or a different owner returns 404. Blank, non-string or over-32000-character
+input returns 422. Live decisions appear in the dispatcher stage of
+`GET /api/conversations/:id/turns/:turnId/stages`.
 
 `GET /api/shared-modes` lists modes available to the caller. POST creates a
 mode and PUT on `/api/shared-modes/:id` checks its version. To apply one,

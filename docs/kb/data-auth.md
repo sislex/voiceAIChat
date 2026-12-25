@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: e681f8e12
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1995,6 +1995,12 @@ no schema migration or cache invalidation is required. Conversation ownership an
 tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
+
+Local routing preview checks the active caller and mode ownership before
+loading any usage counters. Shared access alone does not grant preview.
+For tied scenarios, `ChatRepo.routingUsage` filters daily work counters by
+the caller's user ID, scenario item keys and UTC day. Matching item IDs
+are aggregated across that user's projects. Lab counters are excluded.
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard

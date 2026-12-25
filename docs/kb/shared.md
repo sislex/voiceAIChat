@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: e681f8e12
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -24,6 +24,11 @@ messages in chronological order. The current request stays in `prompt`.
 bound the history independently of the prompt.
 
 Shared exports `capabilities.ts` for mode and laboratory variant drafts.
+`ModeDispatcher.fastRouting` is an optional boolean. Local routing requires
+both this flag and `enabled`. In `dispatchDecision.ts`, `StudioRoutingRequest`
+carries preview text and optional `DispatchDecision.routing` carries the mode,
+scenario, skills, tools, complexity, missing inputs, next action and reason.
+Older decisions can omit this field.
 Its `dispatcherPrompt` asks the dispatcher to select a scenario only for a
 request to perform the whole task, leave simple questions without a scenario
 and keep instructions about presentation, style and response format enabled.

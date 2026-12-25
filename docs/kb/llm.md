@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 9a504bf68
+checked: e681f8e12
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -963,7 +963,14 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 
 **Запись этапов хода.** Контракт — `packages/shared/src/turnStages.ts`.
 В `apps/server/src/turns.ts` сборщик `TurnStages` наблюдает за существующим ходом.
-Диспетчер получает `skipped`, если вызова не было. Сборка измеряет размер
+The dispatcher stage is `skipped` when neither selection path runs.
+With `dispatcher.enabled` and `dispatcher.fastRouting` both true, local rules
+complete the stage with `method: keyword` and no dispatcher model call.
+`decision.routing.next` distinguishes a direct answer, scenario execution,
+clarification and planning. Clarification and planning add instructions to
+the answer prompt. The model dispatcher remains the default for eligible requests.
+
+Сборка измеряет размер
 текста запроса и системной инструкции в байтах UTF-8. Инструменты учитываются
 по событиям `onActivity`, пары связываются по `toolUseId`. Если сопоставить
 результат нельзя и нет события завершения, при обычном завершении хода этап получает
