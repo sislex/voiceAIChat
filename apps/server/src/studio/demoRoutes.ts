@@ -21,7 +21,8 @@ export async function registerDemoRoutes(app: FastifyInstance, db: VoiceChatDb):
       .map(({ id, name }) => ({ id, name }))
   })
   app.register(async routes => {
-    routes.addHook('onRequest', async (req, reply) => {
+    // Identity fills req.user in a preHandler, so the team check must not run earlier.
+    routes.addHook('preHandler', async (req, reply) => {
       if (!team(req) || uid(req) !== 'admin') return reply.code(404).send()
       reply.header('Cache-Control', 'private, no-store')
     })
