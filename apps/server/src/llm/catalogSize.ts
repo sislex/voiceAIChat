@@ -45,13 +45,22 @@ async function list(url: string, signal: AbortSignal, transport: typeof fetch) {
   }
   const schemas = result.tools.map((tool: { name: string; inputSchema: unknown; outputSchema?: unknown }) =>
     ({ name: tool.name, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema }))
-  return { schemas, methods: methods.sort(), outputs: outputs.sort(), chars, count: result.tools.length as number, complete: !result.nextCursor }
+  return { definitions: result.tools as Array<{ name: string; inputSchema: unknown; description?: unknown }>, schemas, methods: methods.sort(), outputs: outputs.sort(), chars, count: result.tools.length as number, complete: !result.nextCursor }
 }
 
 export async function catalogSize(urls: string[], transport: typeof fetch = fetch,
-  observe?: (schemas: import('@voicechat/shared').SnapshotToolSchema[]) => void) {
+  observe?: (schemas: import('@voicechat/shared').SnapshotToolSchema[]) => void,
+  inspect?: (index: number, definitions?: Array<{ name: string; inputSchema: unknown; description?: unknown }>) => void) {
   const signal = AbortSignal.timeout(2500)
   const pages = await Promise.allSettled([...new Set(urls)].map(url => list(url, signal, transport)))
+  if (inspect) {
+    const unique = [...new Set(urls)]
+    for (const [index, page] of pages.entries()) {
+      if (page.status === 'fulfilled' && !page.value.complete) continue
+      try { inspect(urls.indexOf(unique[index]!), page.status === 'fulfilled' ? page.value.definitions : undefined) }
+      catch { /* Optional metadata must never interrupt a turn. */ }
+    }
+  }
   let chars = 0, count = 0, complete = true, received = false
   for (const page of pages) {
     if (page.status === 'rejected') { complete = false; continue }
