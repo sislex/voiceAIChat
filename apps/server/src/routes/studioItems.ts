@@ -1,3 +1,4 @@
+import { itemCardRoute } from '../studio/itemCardRoutes.js'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
@@ -34,7 +35,12 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
   })
 
   // Composite IDs can exceed the router's default parameter length.
+  app.route<{ Params: { '*': string } }>({
+    method: ['PUT', 'POST'], url: root + '/*', preHandler,
+    handler: async (req, reply) => itemCardRoute(db, opts, req, reply, req.params['*'])
+  })
   app.get<{ Params: { '*': string } }>(root + '/*', { preHandler }, async (req, reply) => {
+    if (req.params['*'].includes('/')) return itemCardRoute(db, opts, req, reply, req.params['*'])
     const query = detailQuery.safeParse(req.query)
     if (!query.success) return reply.code(400).send({ error: 'invalid_filters' })
     const userId = uid(req)

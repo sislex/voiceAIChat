@@ -1,3 +1,4 @@
+import type { SharedMode, ModeCapabilities } from '@voicechat/shared'
 import type { StudioItem, StudioItemDetail, StudioItemLink, StudioItemsPage, StudioItemsQuery, UsageCounters } from '@voicechat/shared'
 import { sourceRevision } from '../llm/catalogSize.js'
 
@@ -14,6 +15,12 @@ function link({ id, type, name }: StudioItem, mode?: string): StudioItemLink {
 // Each request owns a graph built exclusively from authorized sources.
 export class Catalog {
   constructor(private readonly mode?: string) {}
+  builtinText?: (id: string) => string
+  readonly modeSources = new Map<string, { mode: SharedMode; set?: ModeCapabilities }>()
+  item(id: string) { return this.rows.get(id) }
+  body(id: string) { return this.bodies.get(id) }
+  links(id: string) { return [...(this.edges.get(id) ?? [])] }
+
   private rows = new Map<string, StudioItem>()
   private bodies = new Map<string, { text: string | null; versionCount: number; usageId?: string }>()
   private counts = new Map<string, number>()
