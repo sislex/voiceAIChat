@@ -63,5 +63,9 @@ describe('operator machine tools over the REST transport', () => {
     expect(exec.mock.calls.map(args => [args[0], args[1]])).toEqual([[prod, 'uptime'], [own, 'git status'], [prod, 'false']])
     const journal = await db.settings.listOperatorJournal(projectId)
     expect(journal.map(entry => entry.tool).sort()).toEqual(['operator_machine_exec', 'operator_machine_exec', 'operator_machine_exec', 'operator_machine_exec', 'operator_machine_select', 'operator_machine_select'])
+    // The name a model sees in the list works as well as the id; a foreign name does not resolve.
+    expect((await call('operator_machine_exec', { command: 'uptime', agentId: 'M6' })).json()).toMatchObject({ ok: true, result: { agentId: own } })
+    expect(exec.mock.calls.at(-1)!.slice(0, 2)).toEqual([own, 'uptime'])
+    expect((await call('operator_machine_exec', { command: 'id', agentId: 'bob-mac' })).json().result).toMatchObject({ error: 'machine_not_available' })
   })
 })

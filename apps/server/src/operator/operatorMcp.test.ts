@@ -1001,6 +1001,14 @@ esac`, { mode: 0o755 })
     expect(notes).toHaveLength(2)
     expect(notes[1]).toMatchObject({ kind: 'permission' })
     expect(notes[0]!.text).not.toContain('ghp_')
+    // A query returns only the matching notes, the best match first; word endings do not matter.
+    await call('operator_note_save', { text: 'Стенд 25273 на m2: список моделей чата — stand-models-sync' })
+    const found = (await call('operator_notes', { query: 'стенды m2 модели' })).json as unknown as { notes: Array<{ text: string }>; matched: number; total: number }
+    expect(found).toMatchObject({ matched: 1, total: 3 })
+    expect(found.notes[0]!.text).toContain('stand-models-sync')
+    expect((await call('operator_notes', { query: 'несуществующее' })).json).toMatchObject({ matched: 0, notes: [] })
+    const stand = (await call('operator_notes', { query: '25273' })).json as unknown as { notes: Array<{ id: string }> }
+    await call('operator_note_delete', { id: stand.notes[0]!.id })
     expect((await call('operator_note_delete', { id: String(saved.json.saved) })).json).toMatchObject({ count: 1 })
     expect((await call('operator_note_delete', { id: 'missing' })).json).toMatchObject({ error: 'note_not_found' })
     expect((await call('component_tokens')).json).toMatchObject({ expiring: 'would_renew core->image-studio' })
