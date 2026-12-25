@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: a40908f90
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2866,6 +2866,35 @@ Deltas are trial minus baseline over the corresponding scope. Quality is the fra
 of passing runs, stability the fraction of repeated tasks passing every repeat.
 Unknown metrics remain null. See `packages/shared/src/studioExperiments.ts` and
 `apps/server/src/routes/studioExperiments.ts`.
+
+**AI Studio transfer and comparison (10.3–10.4).** Under the same
+`/api/studio/experiments/:id`, GET `/transfer/:run` derives a draft from a passing
+baseline run with verified checks and retained tool activity. The calls must have
+structured arguments and match the run. Simulated calls are ineligible. The draft
+includes one call per step, observed parameter types, named prohibitions, mistakes,
+recovery instructions, small/local prompts and a proposed operation for repeated
+sequences. The proposal does not execute code.
+
+POST `/comparisons` with `action: start`, `confirmedBudgetUsd` and a plan freezes
+new examples, independent examples, targets and personal dependent chat mode
+versions. Supply a source run ID or custom instructions for every target. Lab
+runs each model with and without the instructions in one parallel batch, subject
+to lane and machine limits. Each explicit `advance` runs the next batch
+(independent examples, one batch per dependent mode, then the original suite).
+Each launch requires its own budget confirmation. Before advancing, `recover`
+with `confirmStrong: true` can run the source model once per failed task in the
+latest non-suite batch with a verified source. Recovery and retries contribute
+to costs. Recovery cannot erase a failed check. Use `cancel` for the active batch
+and GET the experiment for progress and scores.
+
+Candidate deltas compare against the matching unassisted model. Suite deltas use
+the original baseline. A winner requires complete results, known costs, threshold
+quality in every batch and no lost passing example or repetition against the paired
+control or original suite. The lowest total cost wins. `publish` takes the
+comparison ID and winner variant ID and rechecks dependent revisions. It changes
+the experiment's saved edition only. `rollback` restores the previous edition.
+Neither action modifies ordinary turns. See `studioExperiments.ts` in Shared
+and `routes/studioComparison.ts` in Server.
 
 ### AI Studio modes and compatibility
 

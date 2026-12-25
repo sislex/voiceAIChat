@@ -12,6 +12,8 @@ import { estimateLab } from '../lab/estimate.js'
 import { replayInput } from '../lab/stageReplay.js'
 import { differences, measure } from '../studio/experiments.js'
 import { diagnose, singleChange, stageMetrics, verifyDependents } from '../studio/stageOptimization.js'
+import { comparison } from '../studio/comparison.js'
+import { registerStudioComparison } from './studioComparison.js'
 import { registerStudioTrials } from './studioOptimization.js'
 import type { checkLabSpec } from './lab.js'
 
@@ -25,6 +27,8 @@ const policy = z.object({
 interface Journal {
   policy: StudioExperimentPolicy
   trials: StudioTrial[]
+  published?: StudioExperimentView['published']
+  previousEditions?: StudioExperimentView['previousEditions']
   turns: Record<string, string>
 }
 
@@ -85,8 +89,13 @@ async function load(db: VoiceChatDb, req: FastifyRequest, id: string) {
   }
   const view: StudioExperimentView = { ...journal.policy, baseline, trials, diagnoses,
     remainingAttempts: maxAttempts - trials.length, remainingUsd: Math.max(0, budgetUsd - spent) }
+  view.comparisons = trials.filter(t => t.comparison?.plan).map(t => comparison(view, t.experimentId))
+  view.published = journal.published ?? { experimentId: id, variant: baseline.experiment.spec.variants[0]! }
+  view.previousEditions = journal.previousEditions ?? []
   return { view, journal, raw, key }
 }
+
+export type StudioLoader = typeof load
 
 export function registerStudioExperiments(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
   billing: ((req: FastifyRequest) => LlmBillingSession | undefined) | undefined, check: typeof checkLabSpec) {
@@ -124,6 +133,7 @@ export function registerStudioExperiments(app: FastifyInstance, db: VoiceChatDb,
     return reply.code(201).send(parsed.data)
   })
 
+  registerStudioComparison(app, root, db, lab, billing, check, load)
   registerStudioTrials(app, root, async (req, reply, id, input) => {
     const state = await load(db, req, id)
     if (!state) return missing(reply)
