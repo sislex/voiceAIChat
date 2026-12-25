@@ -37,6 +37,15 @@ The Core Claude sink preserves the result's session cost in
 schemas to the attempt recorder. These are Core observations and require no
 extra runner request.
 
+## Core observation contracts
+
+`llm/catalogSize.ts` optionally reports complete input/output tool schemas to
+the attempt snapshot recorder. Incomplete catalogs do not invoke that observer.
+`llm/sinks.ts` preserves Claude's raw result cost as claudeSessionCostUsd before
+turn normalization; costUsd remains the known cost of the current turn.
+The new Studio limits in config and snapshot hooks in server registration do not
+move runner ownership back into Core.
+
 ## Make Claude context budget (SISL-10814)
 
 Core `turns.ts` already sends `toolOnly: true` for effective workspace Make

@@ -33,6 +33,49 @@ against the versioned plan, including totals in cents and persistence after
 reload. These are client observations, not authenticated browser telemetry.
 No model call or background job is started by these routes.
 
+## Built-in text runtime
+
+`prompt/builtinRegistry.ts` and `builtinTools.ts` define source defaults,
+protected entries, required markers and tool-description IDs.
+`prompt/builtinItems.ts` loads validated latest overrides once for an attempt.
+The context inspector uses the same text resolver as prompt assembly.
+`pinBuiltinTools` adds an opaque builtinSet handle only to Core MCP URLs;
+`bindBuiltinTools` and `descriptionFor` resolve that set for tool listings.
+The handle grants no authority, is released with the turn and changes descriptions
+without changing input schemas or handlers. Subsequent attempts load new revisions.
+
+Applied entries are recorded as snapshot items with source builtin, exact text,
+revision and hash. Tool catalog observation retains input/output schemas only
+when the catalog is complete. Builtin usage rows distinguish instructions,
+skills, scenarios and tools; their parent prompt blocks own sent bytes to avoid
+counting the same bytes twice. Only attached builtin tool IDs receive invocation
+counters.
+
+Operator overrides modify the fallback capability set before stored entries
+are merged; the stored system operator mode's capabilities and laboratory drafts
+still take precedence. Shared mode editing remains separate from editing source
+fallback text. Core safety prefixes and tool permissions remain code-owned.
+See [API](protocol.md#studio-http-contracts), [storage](data-auth.md#studio-persistence)
+and [existing built-in text details](llm.md).
+
+## Attempt snapshots and usage lifecycle
+
+`turnSnapshots.ts` packs item text and request pieces into hashed blobs.
+The before snapshot records source revisions, settings, history digest, file
+hashes, schemas and order. The after snapshot records the response, bounded
+redacted tool-call excerpts, stage events, usage and workspace changes.
+Workspace inventory compares size/mtime, not file contents; incomplete inventory
+sets workspaceComplete false. Replay requires suitable retained request content,
+and executes with tools disabled, no inherited session, files or working directory.
+
+`server.ts` supplies an ownership-checked snapshot-file reader and prunes
+expired snapshots at startup and hourly. `db/repos/chat.ts` checkpoints usage
+per turn and rebuilds affected UTC day buckets, preserving coverage after
+snapshot expiry. Backfill repairs missing checkpoints; non-UTC periods use turn
+buckets. Laboratory cost estimates use up to 20 recent positive measured
+passed/failed runs per provider/model/mode/shared-mode tuple; a missing paid
+variant falls back to the conservative formula and labels the estimate formula.
+
 ## Codex catalog and startup compatibility
 
 `chatModelPolicy.ts` skips unavailable model IDs in `VC_CHAT_MODELS` with a

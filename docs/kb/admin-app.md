@@ -9,6 +9,28 @@ areas:
 
 # Frontend-модуль Administration: граница, store и подключение
 
+## Laboratory budgets, replay and comparison
+
+`routes/lab.ts` accepts a `claims` check, `budgetUsd` and `localFirst`
+(default true). Validate with `POST /api/lab/experiments/validate`; starting
+paid variants requires `confirmedBudgetUsd >= estimate.maxCostUsd`, otherwise
+409 `budget_not_confirmed` includes the estimate. `GET /api/lab/queue`
+returns the caller's lane/experiment state. The estimate uses measured recent
+costs for every paid variant to report `basis: history`; otherwise it reports
+`formula`, including mixed history/formula estimates.
+
+`POST /api/lab/tasks/from-conversation` imports a published user message from
+an owned conversation, redacts content, retains bounded earlier history and
+sets `truncated` when content was dropped. Model stage replay, comparison and
+replay lists are under `/api/conversations/:id/turns/:turnId/stages/:stageId`.
+Missing, expired, redacted, truncated or non-model sources are distinguished.
+See [Studio HTTP contracts](protocol.md#studio-http-contracts).
+
+Shared's comparison helpers identify model, capabilities, both or no change.
+Changing both makes the pair incomparable; a block-order change counts as a
+capabilities change. The claims check accepts only `none` or `confirmed`.
+Replay checks require a claim verdict even when the task omitted that check.
+
 The Administration frontend module and its implementation knowledge are owned by Core UI.
 
 Knowledge: `core-ui:README.md`

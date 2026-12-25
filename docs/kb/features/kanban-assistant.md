@@ -30,6 +30,15 @@ appends the serialized assistant context. When `labRehearsalConversation` confir
 a rehearsal, Core adds `rehearsal=1` to the Kanban MCP URL. Explicit plan mode
 also passes `ro=1`.
 
+## Versioned Core mode text
+
+The tool-backed board prompt in `turns.ts` resolves `builtin.mode.kanban`
+from the attempt's builtin set. The starting UI snapshot is still appended
+separately, and the proposal-only fallback remains code-owned. Dispatch
+diagnostic options flow through the public message and queue contracts;
+they do not authorize board actions. See
+[built-in runtime](../server-internals.md#built-in-text-runtime).
+
 ## Assistant tool configuration
 
 Core loads the Kanban assistant prompt from `builtin.mode.kanban`.

@@ -56,6 +56,23 @@ compares the preview with a captured model request and its saved manifest.
 It checks merged instruction IDs, ordered revisions, unchanged legacy prompt
 text after a read-only preview, and rejection of invalid or inaccessible inputs.
 
+## Core snapshot and watchdog checks
+
+`apps/server/src/db/ownership.test.ts` checks that all schema tables have an
+owner and that snapshot exclusions agree with SNAPSHOT_SENSITIVE_TABLES.
+Builtin revision history is Chat-owned persistent configuration and is retained;
+turn/stage snapshot payloads and shared blobs remain excluded. See
+[Studio persistence](data-auth.md#studio-persistence).
+
+`scripts/prod/watchdog.sh` sources the production environment (including
+export assignments), selects only the Compose voicechat container with
+oneoff=False, and rechecks the same ID/state after the configured delay.
+Recovery uses no-build, no-recreate and no-deps for voicechat alone.
+`scripts/prod/watchdog.test.mjs` covers this selection and recovery boundary.
+The Core UI package/lockfile now pin 1.5.149; owner UI behavior is checked in its
+source repository, not inferred from that pin.
+
+
 ## Development gate: `npm run gate:fast`
 
 The root command runs `scripts/application-gate.mjs --worktree`: it compares tracked

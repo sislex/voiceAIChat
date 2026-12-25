@@ -22,6 +22,13 @@ including grants to separately hosted preview services. No preview operation
 is on its read allowlist. Calls are blocked or simulated during rehearsal.
 Stage replay removes the preview grant entirely.
 
+## Studio and Shared review
+
+The Core changes in the broad database/REST areas add shared-mode and Studio
+snapshot endpoints. Shared IPC removes make:commentAdd; Reader's window-target
+bridge is unchanged. The retained model/context metadata fields are additive
+and do not change Reader session ownership or browser liveness recovery.
+
 ## Make window recovery target
 
 `playwrightReaderBridge/localCore.ts` adds optional `window: { url }` to an

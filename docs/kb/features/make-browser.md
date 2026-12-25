@@ -19,6 +19,15 @@ For Make flows, Core observes usage on each child transport in `turns.ts`.
 The [context report](../protocol.md#turn-context-quality) marks these calls
 with `basis: child`. Browser actions and tool results are not separate model calls.
 
+## Studio prompt source boundary
+
+Make browser context in `turns.ts` receives the attempt's builtin resolver;
+QA and mode instructions can therefore use versioned source text. Browser
+availability, tool admission and read-only handling remain code checks.
+Laboratory isolation suppresses ordinary Make text-file side effects, and
+stage replay sends a tool-free request. This does not change ownership of the
+Make preview bridge. See [runtime](../server-internals.md#built-in-text-runtime).
+
 The [machine screen and media tools](../machines.md#remote-screen-and-browser) are
 excluded from Make-scoped remote MCP requests. Make retains its own browser
 routing described below.

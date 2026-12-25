@@ -25,6 +25,15 @@ Turn diagnostics belong to Core. The owner-only context quality route reads
 model stages and retained snapshots through the chat repository. It does not
 contact the runner or start another turn. See [server internals](server-internals.md).
 
+## Studio runtime ownership
+
+Core owns built-in text registry, revision persistence and administrator REST
+mutations. Shared owns the wire types; Core UI owns the Library/editor screen.
+The turn manager loads one effective text set per attempt, pins Core MCP
+descriptions to it and records source revisions in snapshots. Source text does
+not replace tool admission or parameter schemas. See
+[runtime and snapshots](server-internals.md#built-in-text-runtime).
+
 ## Make Desktop distribution boundary
 
 Core owns the authenticated release adapter and Shared wire contract for
