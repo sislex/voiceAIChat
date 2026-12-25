@@ -2345,7 +2345,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // Панель кода: git в рабочей копии задачи или сессии. Своего транспорта у неё нет —
   // всё через тот же exec/fs машины-агента, что у CI и проводника.
   registerIntegrationTokenRoutes(app, db)
-  const lab = createLab({ db, turns: turnManager, isOnline: agentId => agentRegistry.isOnline(agentId),
+  const lab = createLab({ db, turns: turnManager, cooldownMs: opts.config.labCooldownMs, isOnline: agentId => agentRegistry.isOnline(agentId),
     ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
   labTurnFailed = (conversationId, message) => lab.turnFailed(conversationId, message)
   labStart = (userId, spec) => lab.start(userId, spec)

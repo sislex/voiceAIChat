@@ -11,6 +11,7 @@ import { coreOAuthConfig, type CoreOAuthConfig } from "./auth/oauth.js"
 import { fileStorageConfig, type FileStorageConfig } from './fileStorage/config.js'
 
 export interface ServerConfig {
+  labCooldownMs?: number
   oauth?: CoreOAuthConfig
   fileStorage?: FileStorageConfig
   chatModels?: ChatModelPolicy
@@ -414,6 +415,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     browserWindowRunnerArchiveUrl: env.VC_BROWSER_WINDOW_RUNNER_ARCHIVE_URL,
     browserRunnerUrl: env.VC_BROWSER_RUNNER_URL,
     browserRunnerToken: env.VC_BROWSER_RUNNER_TOKEN,
+    labCooldownMs: parsePositiveInt(env.VC_LAB_COOLDOWN_MS) ?? 900_000,
     llmRunnerConnectTimeoutMs: parsePositiveInt(env.VC_LLM_RUNNER_TIMEOUT_MS),
     ttsRunnerUrl: env.VC_TTS_RUNNER_URL,
     ttsRunnerToken: env.VC_TTS_RUNNER_TOKEN,

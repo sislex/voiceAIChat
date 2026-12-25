@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 26dffcf6f
+checked: 565858f2a
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,32 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+**Experiment budgets and queue (9.7).** POST `/api/lab/experiments/validate` accepts the
+experiment spec and returns `estimate` with run counts by lane, paidRuns, minCostUsd, costUsd
+and maxCostUsd. The three scenarios in `lab/estimate.ts` add system/context and output
+allowances to the task, history and extra instructions. Unknown paid aliases use the
+opus-4 rate. This range is a forecast. POST `/api/lab/experiments` and the operator start
+tool recompute it and require a top-level confirmedBudgetUsd >= maxCostUsd for paid series.
+The HTTP response on refusal is 409 budget_not_confirmed with estimate. No experiment
+is created. Confirmation is removed before persistence. Local series need no confirmation.
+Single-stage replay retains its separate request contract.
+
+Client experiments default to localFirst=true. All local attempts of the same task finish
+before its paid variants. Client parallelism is capped at Claude 3, Codex 3 and local 1.
+Direct internal starts preserve explicit localParallel overrides and legacy ordering when
+localFirst is absent. Each completed paid run adds the turn cost (already adjusted for
+session counters by TurnManager), or the token estimate when available. At budgetUsd,
+remaining paid runs become skipped with result.reason budget_exhausted. Active runs
+may finish above budget. Without budgetUsd there is no spending cutoff.
+
+GET `/api/lab/queue` exposes global busy, limit and cooldownUntil (epoch ms or null)
+per lane, with queued runs and active experiment budgets restricted to the caller.
+lane_busy includes a blocked machine writer. local_first and account_limit identify
+the other waits. Confirmation refusal and budget skips are terminal, outside the queue.
+The in-memory scheduler in `lab/runner.ts` suspends a lane across all starts including
+replays on limit_reached or provider quota errors (VC_LAB_COOLDOWN_MS, default 900000).
+A timer resumes queued work without retrying the failed run. Other lanes continue.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum

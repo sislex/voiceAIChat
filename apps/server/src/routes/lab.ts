@@ -7,6 +7,7 @@ import { LAB_LIMITS, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable,
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
+import { estimateLab } from '../lab/estimate.js'
 import type { Lab } from '../lab/runner.js'
 
 const id = z.string().trim().min(1).max(60).regex(/^[\w.:-]+$/)
@@ -47,6 +48,8 @@ export const labSpecSchema = z.object({
   repeats: z.number().int().min(1).max(LAB_LIMITS.repeats).optional(),
   keepConversations: z.boolean().optional(),
   localParallel: z.number().int().min(1).max(16).optional(),
+  budgetUsd: z.number().finite().nonnegative().optional(),
+  localFirst: z.boolean().default(true),
   rehearsal: z.boolean().optional()
 }).strict()
 
@@ -63,11 +66,12 @@ export async function labExperimentView(db: VoiceChatDb, userId: string, experim
 }
 
 /** Checks a spec the way the REST route does; the operator tool starts experiments through the same rules. */
-export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknown):
-  Promise<{ spec: LabExperimentSpec } | { status: number; error: Record<string, unknown> }> {
-  const parsed = labSpecSchema.safeParse(body)
+export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknown, purpose: 'start' | 'validate' | 'replay' = 'start'):
+  Promise<{ spec: LabExperimentSpec; estimate: ReturnType<typeof estimateLab> } | { status: number; error: Record<string, unknown> }> {
+  const parsed = labSpecSchema.extend({ confirmedBudgetUsd: z.number().finite().nonnegative().optional() }).safeParse(body)
   if (!parsed.success) return { status: 400, error: { error: 'invalid_experiment', detail: parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join('.')}: ${issue.message}`) } }
-  const spec = parsed.data as LabExperimentSpec
+  const { confirmedBudgetUsd, ...data } = parsed.data
+  const spec = data as LabExperimentSpec
   const unique = (items: Array<{ id: string }>) => new Set(items.map(item => item.id)).size === items.length
   if (!unique(spec.tasks) || !unique(spec.variants)) return { status: 400, error: { error: 'duplicate_id' } }
   if (spec.tasks.length * spec.variants.length * (spec.repeats ?? 1) > LAB_LIMITS.runs) return { status: 400, error: { error: 'too_many_runs', limit: LAB_LIMITS.runs } }
@@ -93,7 +97,10 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
     if ((await db.identity.getUser(userId))?.role !== 'admin') return { status: 403, error: { error: 'operator_mode_admin_only' } }
     if (!spec.projectId) return { status: 400, error: { error: 'operator_mode_needs_project' } }
   }
-  return { spec }
+  const estimate = estimateLab(spec)
+  if (purpose === 'start' && estimate.paidRuns && (confirmedBudgetUsd == null || confirmedBudgetUsd < estimate.maxCostUsd))
+    return { status: 409, error: { error: 'budget_not_confirmed', estimate } }
+  return { spec, estimate }
 }
 
 export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
@@ -135,7 +142,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
         tasks: [{ id: 'replay', title: 'Model', prompt: 'Stage replay', checks: [] }],
         variants: [{ id: 'replay', provider: provider ?? stage.provider, model: model ?? stage.model,
           assistantMode: 'chat', capabilities: draft }]
-      })
+      }, 'replay')
       if ('error' in checked) return reply.code(checked.status).send(checked.error)
       // A draft that leaves both rendered fields intact is the original configuration.
       const variant = checked.spec.variants[0]!
@@ -208,6 +215,17 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
     }
     return { id: randomUUID(), title: prompt.trim().slice(0, 120), prompt,
       history: history.reverse(), truncated, checks: [] } satisfies LabTask
+  })
+
+  app.get('/api/lab/queue', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    return lab.queue(uid(req))
+  })
+
+  app.post<{ Body: unknown }>('/api/lab/experiments/validate', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
+    const checked = await checkLabSpec(db, uid(req), req.body, 'validate')
+    if ('error' in checked) return reply.code(checked.status).send(checked.error)
+    return { estimate: checked.estimate }
   })
 
   app.post<{ Body: unknown }>('/api/lab/experiments', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {

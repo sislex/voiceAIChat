@@ -1,6 +1,6 @@
 import {
   LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks, sharedModeAvailable,
-  type LabExperiment, type LabExperimentSpec, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant,
+  type LabExperiment, type LabExperimentSpec, type LabQueue, type LabWaitReason, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant,
   type StageReplaySource, type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -8,6 +8,7 @@ import { finishLabCalls, watchLabCalls } from './rehearsal.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import { bindReplay, clearReplay, replayInput } from './stageReplay.js'
+import { errorReason } from '../turnRecovery.js'
 import type { TurnManager } from '../turns.js'
 
 export interface LabDeps {
@@ -16,6 +17,7 @@ export interface LabDeps {
   /** Machine of operator variants that name none (`VC_OPERATOR_PROD_AGENT_ID`). */
   prodAgentId?: string
   isOnline?: (agentId: string) => boolean
+  cooldownMs?: number
   pollMs?: number
   now?: () => number
 }
@@ -23,6 +25,7 @@ export interface LabDeps {
 export interface Lab {
   /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
   start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource): Promise<LabExperiment>
+  queue(userId: string): LabQueue
   cancel(userId: string, experimentId: string): Promise<boolean>
   /** A turn of a run ended with a runner error instead of a reply. */
   turnFailed(conversationId: string, message: string): void
@@ -30,6 +33,11 @@ export interface Lab {
   recover(): Promise<void>
   /** Resolves when no run is active; for tests and shutdown. */
   idle(): Promise<void>
+}
+
+function accountLimit(message: string): boolean {
+  return errorReason(message) === 'limit_reached' ||
+    /\b429\b|insufficient[_ ]quota|quota.*(?:exceeded|exhausted)|(?:hit|reached|exceeded).*limit|out of credits|исчерпан.*лимит/i.test(message)
 }
 
 const DEFAULT_TIMEOUT_SECONDS = 300
@@ -46,49 +54,164 @@ export function createLab(deps: LabDeps): Lab {
   const busy: Record<LabLane, number> = { claude: 0, codex: 0, gemma: 0 }
   const writers = new Set<string>()
   // Conversations of active runs, and the runner errors reported for them.
-  const watched = new Set<string>()
+  const watched = new Map<string, () => void>()
   const failures = new Map<string, string>()
-  const experiments = new Map<string, { experiment: LabExperiment; queue: LabRun[]; active: Map<string, string | null>; cancelled: boolean; billingSession?: LlmBillingSession }>()
+  type State = {
+    experiment: LabExperiment
+    queue: LabRun[]
+    active: Map<string, string | null>
+    localPending: Map<string, number>
+    spentUsd: number
+    cancelled: boolean
+    billingSession?: LlmBillingSession
+  }
+  const experiments = new Map<string, State>()
+  const cooldown = { claude: 0, codex: 0, gemma: 0 }
+  const timers = new Map<LabLane, ReturnType<typeof setTimeout>>()
   let settled: Array<() => void> = []
 
   const machineOf = (variant: LabVariant): string =>
     variant.execTarget ?? (variant.assistantMode === 'operator' && deps.prodAgentId ? deps.prodAgentId : 'none')
+  const laneOf = (spec: LabExperimentSpec, run: LabRun) => labLane(spec.variants.find(v => v.id === run.variantId)!)
+
+  function pause(lane: LabLane): void {
+    const ms = deps.cooldownMs ?? 900_000
+    cooldown[lane] = now() + ms
+    clearTimeout(timers.get(lane))
+    const arm = (delay: number) => {
+      const timer = setTimeout(wake, Math.min(delay, 2_147_483_647))
+      timer.unref()
+      timers.set(lane, timer)
+    }
+    function wake() {
+      const remaining = cooldown[lane] - now()
+      if (remaining > 0) {
+        arm(remaining)
+        return
+      }
+      timers.delete(lane)
+      schedule()
+    }
+    arm(ms)
+  }
+
+  function blocked(state: State, run: LabRun, lane: LabLane): LabWaitReason | undefined {
+    const spec = state.experiment.spec
+    if (lane !== 'gemma' && spec.budgetUsd != null && state.spentUsd >= spec.budgetUsd) return 'budget_exhausted'
+    if (cooldown[lane] > now()) return 'account_limit'
+    if (lane !== 'gemma' && spec.localFirst && state.localPending.has(run.taskId)) return 'local_first'
+    const limit = lane === 'gemma' ? spec.localParallel ?? LAB_PARALLEL.gemma : LAB_PARALLEL[lane]
+    if (busy[lane] >= limit) return 'lane_busy'
+    if (spec.tasks.find(t => t.id === run.taskId)?.writes &&
+        writers.has(machineOf(spec.variants.find(v => v.id === run.variantId)!))) return 'lane_busy'
+    return undefined
+  }
+
+  function queue(userId: string): LabQueue {
+    const info = (lane: LabLane): LabQueue['lanes'][LabLane] => ({
+      busy: busy[lane], limit: LAB_PARALLEL[lane], queued: [],
+      cooldownUntil: cooldown[lane] > now() ? cooldown[lane] : null
+    })
+    const snapshot: LabQueue = { lanes: { claude: info('claude'), codex: info('codex'), gemma: info('gemma') }, experiments: [] }
+    for (const state of experiments.values()) {
+      if (state.experiment.userId !== userId || state.cancelled) continue
+      const { spec, id } = state.experiment
+      snapshot.experiments.push({ experimentId: id, spentUsd: state.spentUsd,
+        remainingUsd: spec.budgetUsd == null ? null : Math.max(0, spec.budgetUsd - state.spentUsd) })
+      for (const run of state.queue) {
+        const lane = laneOf(spec, run)
+        snapshot.lanes[lane].queued.push({ experimentId: id, runId: run.id, taskId: run.taskId,
+          variantId: run.variantId, reason: blocked(state, run, lane) ?? 'lane_busy' })
+      }
+    }
+    return snapshot
+  }
+
+  function notifyIdle(): void {
+    if (!experiments.size) { const waiting = settled; settled = []; waiting.forEach(resolve => resolve()) }
+  }
 
   function schedule(): void {
     for (const state of experiments.values()) {
       if (state.cancelled) continue
       for (const run of [...state.queue]) {
-        const variant = state.experiment.spec.variants.find(item => item.id === run.variantId)!
-        const task = state.experiment.spec.tasks.find(item => item.id === run.taskId)!
-        const lane = labLane(variant)
-        const machine = machineOf(variant)
-        // Local models share one machine; an experiment that measures parallel load raises their limit itself.
-        const limit = lane === 'gemma' ? state.experiment.spec.localParallel ?? LAB_PARALLEL.gemma : LAB_PARALLEL[lane]
-        if (busy[lane] >= limit) continue
-        if (task.writes && writers.has(machine)) continue
+        const { spec } = state.experiment
+        const lane = laneOf(spec, run)
+        const reason = blocked(state, run, lane)
+        const skip = reason === 'budget_exhausted'
+        if (reason && !skip) continue
+        const task = spec.tasks.find(item => item.id === run.taskId)!
+        const machine = machineOf(spec.variants.find(item => item.id === run.variantId)!)
         state.queue.splice(state.queue.indexOf(run), 1)
-        busy[lane]++
-        if (task.writes) writers.add(machine)
+        if (!skip) {
+          busy[lane]++
+          if (task.writes) writers.add(machine)
+        }
         state.active.set(run.id, null)
-        void execute(state, run).catch(error => finish(run, 'error', { error: error instanceof Error ? error.message : String(error) }))
-          .finally(async () => {
+        const work = skip
+          ? finish(run, 'skipped', { reason: 'budget_exhausted', error: 'budget_exhausted' })
+          : execute(state, run).catch(error => {
+              const message = error instanceof Error ? error.message : String(error)
+              const details = error as { code?: string; status?: number; reason?: string } | null
+              if (accountLimit([message, details?.code, details?.status, details?.reason].join(' '))) markLimit(run, lane)
+              return finish(run, 'error', { error: message })
+            })
+        void work.finally(async () => {
+          if (!skip) {
             busy[lane]--
             if (task.writes) writers.delete(machine)
-            state.active.delete(run.id)
-            if (!state.queue.length && !state.active.size) {
-              experiments.delete(state.experiment.id)
-              if (!state.cancelled) await deps.db.chat.setLabExperimentStatus(state.experiment.id, 'finished').catch(() => undefined)
-            }
-            schedule()
-            if (!experiments.size) { const waiting = settled; settled = []; waiting.forEach(resolve => resolve()) }
-          })
+          }
+          if (lane === 'gemma') {
+            const left = state.localPending.get(run.taskId)! - 1
+            if (left) state.localPending.set(run.taskId, left)
+            else state.localPending.delete(run.taskId)
+          }
+          if (run.conversationId) {
+            watched.delete(run.conversationId)
+            failures.delete(run.conversationId)
+          }
+          state.active.delete(run.id)
+          if (!state.queue.length && !state.active.size) {
+            if (!state.cancelled) await deps.db.chat.setLabExperimentStatus(state.experiment.id, 'finished').catch(() => undefined)
+            experiments.delete(state.experiment.id)
+          }
+          schedule()
+          notifyIdle()
+        })
       }
     }
+  }
+
+  function markLimit(run: LabRun, lane: LabLane): void {
+    if (run.result.reason === 'limit_reached') return
+    run.result.reason = 'limit_reached'
+    pause(lane)
   }
 
   /** Run id → conversation that holds a capabilities draft. */
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
+    const state = experiments.get(run.experimentId)
+    if (state && run.conversationId && (status === 'error' || status === 'cancelled')) {
+      // A refused or interrupted turn may have usage but no completed reply.
+      const history = await deps.db.chat.turnStages(state.experiment.userId, run.conversationId).catch(() => null)
+      if (history?.limits?.stopReason === 'limit_reached' ||
+          history?.stages.some(stage => stage.errorReason === 'limit_reached')) {
+        markLimit(run, laneOf(state.experiment.spec, run))
+      }
+      const spend = history?.limits?.used.costUsd
+      if (result.costUsd == null && spend != null && spend > 0) result.costUsd = spend
+    }
+    if (run.result.reason === 'limit_reached') {
+      result.reason = 'limit_reached'
+      result.error ??= 'limit_reached'
+      if (status !== 'cancelled') status = 'error'
+    }
+    // TurnManager has already converted cumulative Claude usage to a per-turn delta.
+    if (state && result.costUsd != null && Number.isFinite(result.costUsd) && result.costUsd > 0 &&
+        laneOf(state.experiment.spec, run) !== 'gemma') {
+      state.spentUsd = Math.round((state.spentUsd + result.costUsd) * 1e12) / 1e12
+    }
     if (run.result.historyMessages !== undefined) {
       result.historyMessages = run.result.historyMessages
       result.historyTruncated = run.result.historyTruncated
@@ -151,9 +274,10 @@ export function createLab(deps: LabDeps): Lab {
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
     if (replay) bindReplay(conversation.id, message.id, replay)
     if (spec.rehearsal) watchLabCalls(conversation.id)
-    watched.add(conversation.id)
+    const onLimitReached = () => markLimit(run, labLane(variant))
+    watched.set(conversation.id, onLimitReached)
     let claimCheck: LabRunResult['claimCheck']
-    await deps.turns.start({ onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
+    await deps.turns.start({ onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
@@ -184,7 +308,9 @@ export function createLab(deps: LabDeps): Lab {
         const checks = runLabChecks(task.checks, reply.text, toolCalls, claimCheck, !!run.source)
         const model = fallback?.[1] || reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
-        const estimated = reply.meta?.costUsd == null ? estimateCostUsd(model, {
+        const estimated = reply.meta?.costUsd == null && reply.meta?.claudeSessionCostUsd == null &&
+          (reply.meta?.inputTokens != null || reply.meta?.outputTokens != null || reply.meta?.cacheReadTokens != null ||
+            reply.meta?.cacheCreationTokens != null) ? estimateCostUsd(model ?? variant.model, {
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens,
           cacheReadTokens: reply.meta?.cacheReadTokens, cacheCreationTokens: reply.meta?.cacheCreationTokens }) : undefined
         const result: LabRunResult = {
@@ -211,6 +337,7 @@ export function createLab(deps: LabDeps): Lab {
   }
 
   return {
+    queue,
     async start(userId, spec, billingSession, source) {
       if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
         v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
@@ -218,7 +345,12 @@ export function createLab(deps: LabDeps): Lab {
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
         for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt })
       const experiment = await deps.db.chat.createLabExperiment(userId, spec, planned)
-      experiments.set(experiment.id, { experiment, queue: await deps.db.chat.listLabRuns(experiment.id), active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
+      const pending = await deps.db.chat.listLabRuns(experiment.id)
+      const localPending = new Map<string, number>()
+      for (const run of pending) {
+        if (laneOf(spec, run) === 'gemma') localPending.set(run.taskId, (localPending.get(run.taskId) ?? 0) + 1)
+      }
+      experiments.set(experiment.id, { experiment, queue: pending, localPending, spentUsd: 0, active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
       schedule()
       return experiment
     },
@@ -231,6 +363,7 @@ export function createLab(deps: LabDeps): Lab {
       if (!state?.active.size) {
         experiments.delete(experimentId)
         await deps.db.chat.closeOpenLabRuns(experimentId, 'cancelled', 'Опыт остановлен')
+        notifyIdle()
       } else {
         // Active runs notice the flag on their next poll; queued ones are closed here.
         const active = new Set(state.active.keys())
@@ -240,7 +373,10 @@ export function createLab(deps: LabDeps): Lab {
       return true
     },
     turnFailed(conversationId, message) {
-      if (watched.has(conversationId)) failures.set(conversationId, message)
+      const onLimit = watched.get(conversationId)
+      if (!onLimit) return
+      if (accountLimit(message)) onLimit()
+      failures.set(conversationId, message)
     },
     async recover() {
       for (const experiment of await deps.db.chat.listRunningLabExperiments()) {
