@@ -737,7 +737,7 @@ export function studioDevEnvironment(opts, core, publicUrl) {
   if ('studio-demo' in opts) {
     if (opts['studio-dev'] !== 'true' || opts['test-users'] !== 'true' || process.env.NODE_ENV === 'production')
       throw Error('--studio-demo requires native --studio-dev and --test-users outside production')
-    if (!['base', 'change'].includes(opts['studio-demo'])) throw Error('Use --studio-demo=base or change')
+    if (!['base', 'knowledge', 'change', 'restore'].includes(opts['studio-demo'])) throw Error('Use --studio-demo=base, knowledge, change or restore')
   }
   if (opts['studio-dev'] !== 'true') return {}
   if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(publicUrl).hostname))
@@ -825,10 +825,18 @@ export function devServices(opts, { state, ports: p }, dirs, env) {
   }
   const devCore = services.find(service => service.name === 'core').env
   Object.assign(devCore, studioDevEnvironment(opts, devCore, env.PUBLIC_URL))
+  if (opts['studio-demo']) services.find(service => service.name === 'core').cmd.push('--native-studio-demo')
+  if (opts['studio-dev'] === 'true') {
+    if (process.env.NODE_ENV === 'production' || existsSync('/.dockerenv') || existsSync('/run/.containerenv'))
+      throw Error('--studio-dev requires native development')
+    services.find(service => service.name === 'core').cmd.push('--studio-dev-shop')
+  }
   return { services, storage, external }
 }
 
 async function startDev(opts, config, children, stop) {
+  if (opts['studio-demo'] && (existsSync('/.dockerenv') || existsSync('/run/.containerenv')))
+    throw Error('--studio-demo is only available in native dev')
   const { state, ports: p } = config
   if (!existsSync(join(state, '.env'))) await install({ ...opts, mode: 'dev', state })
   else syncDevPorts(config, opts.url)
@@ -872,7 +880,8 @@ async function startDev(opts, config, children, stop) {
   }), 'Core database preparation')
   requireSuccess(spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
     testUsersScript(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href,
-      { capabilities: devCapabilities(env, opts['studio-dev'] === 'true'), seed: Boolean(opts['test-users']) })], {
+      { capabilities: [...devCapabilities(env, opts['studio-dev'] === 'true'), ...(opts['studio-demo'] ? ['projects.use'] : [])],
+        seed: Boolean(opts['test-users']) })], {
     cwd: dirs.identity, stdio: 'inherit', windowsHide: true,
     env: { ...process.env, PUBLIC_TEST_USERS_PASSWORD: testUsersPassword(opts),
       PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'), IDENTITY_DATABASE_URL: '' }
@@ -881,15 +890,23 @@ async function startDev(opts, config, children, stop) {
     requireSuccess(spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
       import { openIdentityStore } from ${JSON.stringify(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)}
       import { VoiceChatDb } from './apps/server/src/db/database.ts'
-      import { seedStudioDemo } from './apps/server/src/studio/demo.ts'
+      import { prepareDemoOwners, seedStudioDemo } from './apps/server/src/studio/demo.ts'
+      const core = new VoiceChatDb(process.env.PUBLIC_CORE_DB)
+      try { await prepareDemoOwners(core) } finally { await core.close() }
       const identity = await openIdentityStore({ filename: process.env.PUBLIC_TEST_USERS_DB, cleanup: {} })
       try {
         const db = new VoiceChatDb(process.env.PUBLIC_CORE_DB, { ports: { identity: () => identity.store } })
-        try { console.log('[studio-demo]', await seedStudioDemo(db, ${opts['studio-demo'] === 'change'})) }
+        try {
+          const demo = await seedStudioDemo(db, ${opts['studio-demo'] === 'change'}, process.env.PUBLIC_TEST_USERS_PASSWORD)
+          const { demoBackup } = await import('./apps/server/src/studio/demoBackup.ts')
+          const backup = await demoBackup(process.env.PUBLIC_CORE_DB, ${opts['studio-demo'] === 'restore'})
+          await db.settings.setAppConfig('studio.demo.backup', JSON.stringify(backup))
+          console.log('[studio-demo]', { ...demo, backup })
+        }
         finally { await db.close() }
       } finally { await identity.close() }
     `], { cwd: repository, stdio: 'inherit', windowsHide: true,
-      env: { ...process.env, PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'),
+      env: { ...process.env, PUBLIC_TEST_USERS_PASSWORD: testUsersPassword(opts), PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'),
         PUBLIC_CORE_DB: join(data, 'core', 'voicechat.db'), IDENTITY_DATABASE_URL: '', VC_DB_URL: '' }
     }), 'Studio demo preparation')
   }
@@ -930,6 +947,7 @@ async function startDev(opts, config, children, stop) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [command, ...rest] = process.argv.slice(2)
   const opts = options(rest)
+  if ('studio-demo' in opts && command !== 'dev') throw Error('--studio-demo is only available in native dev')
   const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), 'dev-status': () => devStatus(opts), 'docker-status': () => dockerStatus(opts), limit: () => limit(opts) }[command]
   if (!run) { console.error('Usage: node scripts/public-build.mjs install|docker|update|docker-down|docker-stop|dev|dev-stop|limit [options]'); process.exit(2) }
   Promise.resolve(run()).catch(error => { console.error(`public-build: ${error.message}`); process.exitCode = 1 })

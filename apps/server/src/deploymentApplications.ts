@@ -106,6 +106,7 @@ const prefixes: Partial<Record<ApplicationId, readonly string[]>> = {
   'image-studio': ['/api/image-studio', '/mcp/image-studio', '/g', '/image-studio'],
 }
 export interface ApplicationVersionSources {
+  demoProjectList?: boolean
   /** Origin of a remote Storage service; its `/healthz` reports the running release. */
   storageUrl?: string
   /** Persists installation dates; without it every update date stays unknown. */
@@ -149,6 +150,7 @@ export function registerDeploymentApplications(app: FastifyInstance, manifest: D
     if (frontend && !browserEntry && manifest.applications.some(a => a.id === frontend[1]) && !localApplication(manifest, frontend[1] as ApplicationId)) {
       return reply.code(404).send({ error: 'application_disabled' })
     }
+    if (sources.demoProjectList && req.method === 'GET' && path === '/api/projects') return
     const route = routes.find(({ prefix }) => path === prefix || path.startsWith(prefix + '/'))
     if (route && !localApplication(manifest, route.id)) return reply.code(404).send({ error: 'application_disabled' })
   })

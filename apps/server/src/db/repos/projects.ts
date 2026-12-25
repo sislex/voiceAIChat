@@ -451,6 +451,18 @@ export class ProjectsRepo extends BaseRepo {
     return (await this.getProject(userId, id)) as ProjectDetail
   }
 
+  async addStudioDemoMember(owner: string, project: string, username: string) {
+    if (!await this.isProjectOwner(owner, project) || !await this.repos.identity.getUser(username))
+      throw Error('Invalid demo membership')
+    await this.sql.transaction(async () => {
+      const now = this.now()
+      const result = await this.sql.run(
+        "INSERT OR IGNORE INTO project_members (project_id, username, role, added_at) VALUES (?, ?, 'member', ?)",
+        [project, username, now])
+      if (result.changes) await this.auditProjectMemberRole(project, owner, username, null, 'member', 'add', now)
+    })
+  }
+
   async listProjects(userId: string, tenantId?: string, tenantKind?: 'personal' | 'team'): Promise<ProjectSummary[]> {
     const rows = (await this.sql.all(`SELECT p.*, m.role AS my_role FROM projects p
          JOIN project_members m ON m.project_id = p.id

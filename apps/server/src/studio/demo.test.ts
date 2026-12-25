@@ -8,6 +8,7 @@ import { createLab } from '../lab/runner.js'
 import { registerLabRoutes } from '../routes/lab.js'
 import { registerTurnDiagnosis } from '../routes/turnDiagnosis.js'
 import { registerStudioItems } from '../routes/studioItems.js'
+import { studioDispatch } from './routing.js'
 import { seedStudioDemo, trustUrl } from './demo.js'
 
 it('crosses verified by consent and queues one dependency change across restarts', async () => {
@@ -19,6 +20,13 @@ it('crosses verified by consent and queues one dependency change across restarts
     const demo = await seedStudioDemo(db, false)
     expect(demo.community).toMatchObject({ level: 'project', confirmedUsers: 4, applications: 4 })
     expect(demo.freshness.state).toBe('fresh')
+    const cart = await db.settings.getSharedMode('shared:demo-cart')
+    expect(cart?.capabilities?.dispatcher.fastRouting).toBe(true)
+    const route = (text: string) => studioDispatch(db, 'admin', { id: cart!.id, name: cart!.name }, cart!.capabilities!, text)
+    expect((await route('Add to preview cart')).routing).toMatchObject({ next: 'clarify', missingInputs: ['product'] })
+    expect((await route('Add to preview cart product=book')).routing).toMatchObject({
+      next: 'scenario', scenario: { id: 'demo-add' }, missingInputs: []
+    })
     const access = await db.identity.getAccountAccess('admin', demo.tenant)
     app.addHook('onRequest', async req => {
       req.user = { name: 'admin', role: 'admin', account: accountContext(access!) }

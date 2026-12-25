@@ -246,6 +246,7 @@ import type { StorageNodeClient } from '../../../packages/file-storage/src/clien
 
 export interface BuildOptions {
   studioRechecks?: import('./studio/freshness.js').RecheckOptions
+  studioDevShop?: boolean
   studioCart?: import('./studio/cartExecution.js').CartProvider
   makeDesktop?: MakeDesktopOptions
   storageNodes?: StorageNodeClient[]
@@ -411,7 +412,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   })
   const ticketOptions = opts.applicationTickets ?? applicationTicketOptions(process.env, opts.config.publicUrl)
   const deployment = opts.config.deployment ?? ticketOptions.manifest
+  const nativeDemo = process.argv.includes('--native-studio-demo') && process.env.NODE_ENV !== 'production'
+    && !existsSync('/.dockerenv') && !existsSync('/run/.containerenv')
+    && opts.config.host === '127.0.0.1' && !localApplication(deployment, 'projects')
   const applicationVersions = registerDeploymentApplications(app, deployment, undefined, {
+    demoProjectList: nativeDemo,
     storageUrl: opts.config.fileStorage?.mode === 'remote' ? opts.config.fileStorage.url : undefined,
     // `db` is created further down; the tracker reads it on the first request.
     installations: { getAppConfig: key => db.settings.getAppConfig(key), setAppConfig: (key, value) => db.settings.setAppConfig(key, value) },
@@ -951,9 +956,15 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // The upload registry is created further down; the admin route reaches the sweep through this holder.
   let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
+  const demoChecks = nativeDemo ? await (await import('./studio/demoRoutes.js')).registerDemoRoutes(app, db) : undefined
+  let studioCart = opts.studioCart
+  if (!studioCart && opts.studioDevShop) {
+    const { registerDemoShop } = await import('./studio/demoShop.js')
+    studioCart = registerDemoShop(app, db, opts.config)
+  }
   await registerRest(app, db, opts.config.dataDir, {
-    studioRechecks: opts.studioRechecks,
-    studioCart: opts.studioCart,
+    studioRechecks: demoChecks ?? opts.studioRechecks,
+    studioCart,
     webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
     snapshotFile: async (owner, conversationId, id) => {
       const upload = uploads.get(id)

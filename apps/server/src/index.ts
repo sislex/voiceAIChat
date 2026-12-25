@@ -15,7 +15,7 @@ if (mcpBaseMisconfigured(config)) {
   )
 }
 
-const app = await buildServer({ config })
+const app = await buildServer({ config, studioDevShop: process.argv.includes('--studio-dev-shop') })
 const stopMemoryLogger = startProcessMemoryLogger()
 app.addHook('onClose', async () => stopMemoryLogger())
 

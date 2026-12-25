@@ -46,3 +46,240 @@ Trust falls to `experimental` with `dependency_changed`. Refresh and repeat
 the change command after stopping. The pending check, baseline and demo
 conversations remain unique. The fixture never resets a changed dependency
 or the admin's sharing choice. Use a new instance for a clean run.
+
+## Knowledge, memory and protection
+
+Use a separate fresh instance. The native fixture extends base. The knowledge
+alias starts the same data. Run the sections in order, before changing the
+source version. Each restart below requires stopping the previous process.
+
+```sh
+npm run minimal:dev -- --keep-branches --instance knowledgeqa --port-offset 200 --studio-dev=true --studio-demo=knowledge
+```
+
+Open the printed URL. The accounts admin, user, demo-outsider and
+demo-moderator use the stand password (default 123, or pass the same
+`--test-users-password` on each start). The last account is a system admin.
+Use separate browser profiles and select **[Demo] Studio** in each.
+Keep the stand private. The four original trust reviewers still have random
+passwords. The skill controls are simulated and use no real model.
+
+In DevTools Network, copy a successful Studio request as fetch and reuse
+its authentication and tenant headers for the calls below on the same origin.
+For JSON writes use Content-Type application/json. Unless stated otherwise,
+expect HTTP 200. GET `/api/studio/demo` as admin returns the IDs below.
+The startup log also prints the published and pending review IDs. Other
+accounts get 404 on the demo diagnostics and actions.
+
+### 11.1 Project access
+
+1. Open project selection and inspect GET `/api/projects`. Admin and user
+   see **[Demo] Alpha** (projectId) and **[Demo] Beta** (second).
+   demo-outsider sees an empty list. Project writes remain disabled.
+2. In Studio knowledge select Alpha, or POST `/api/studio/knowledge/search`
+   with `{"projectId":"<projectId>"}`. Admin and user see **[Demo] Alpha**
+   with **[Demo] Check totals**. Repeat with Beta and that entry disappears.
+   A direct Alpha search as demo-outsider returns 404.
+3. Admin owns both projects. To test member restrictions, POST
+   `/api/studio/knowledge` as user with
+   `{"projectId":"<projectId>","scope":"project","key":"demo","goal":"Invoice","text":"[Demo] Test","source":"manual","evidence":[],"enabled":true,"conditions":[],"expectedVersion":0}`.
+   Expect 404. Admin can publish this entry and user can find it in Alpha.
+
+### 14.1 Scope and 14.4 consent
+
+1. As admin open memory. GET `/api/studio/demo` shows a non-null doneAt
+   for **[Demo] Invoice**. The alpha and beta arrays are live memory
+   selections using the completed task ID. Both contain preference
+   (**[Demo] Prefer short tables**). Neither contains taskFact
+   (**[Demo] Invoice number 42**).
+2. Grant consent for revision 1 of the preference to Alpha. POST
+   `/api/memory/consents` with
+   `{"factId":"<preference>","revision":1,"recipientProjectId":"<projectId>","fields":["text"],"expiresAt":<future Unix milliseconds>}`.
+   Use Date.now() + 3600000 for the timestamp. Expect 201 and pending.
+3. Publish via POST `/api/memory/consents/<id>/publish` with an empty
+   object. Expect published and a new publishedFactId. Refresh the demo
+   diagnostics. Only alpha contains this new ID. The original preference
+   stays in both. The member gets project context, not a personal copy.
+4. DELETE `/api/memory/consents/<id>`. Expect review_required and the
+   published ID to disappear from alpha on the next read.
+
+### 15.4 Restore an archived fact
+
+1. GET `/api/studio/memory` as admin. Find **[Demo] Display totals in EUR**
+   (archived). POST `/api/studio/memory/<archived>` with
+   `{"action":"restore","expectedRevision":1}`. Expect 409, reason failed,
+   a failed report and the fact still archived.
+2. Edit **[Demo] Unit: unknown** using PUT `/api/memory/facts/<parent>`
+   with `{"expectedRevision":1,"text":"[Demo] Unit: EUR"}`.
+   Expect revision 2.
+3. Repeat step 1's POST. Expect active and report.result passed at zero
+   cost. The archive no longer lists this fact. The fixture checks the
+   linked parent's actual value and revision.
+
+### 17.3 Duplicate confirmations
+
+1. As admin inspect Review's GET /trust as in the base walkthrough.
+   With admin sharing off, community shows four applications and four
+   confirmed users.
+2. POST `/api/studio/demo/repeat` with an empty object. Expect sent 100.
+   Refresh /trust. The same reviewer and turn now have 100 extra attempts.
+   community.excluded.repeats is 100. Applications, confirmed users and
+   successes remain four. Repeating the command reuses attempts 2–101.
+
+### 17.4 Quarantine
+
+1. As admin GET `/api/studio/freshness?itemId=shared%3Ademo-middle` and
+   repeat for shared:demo-output. Both have pending.trigger schedule.
+   The chain is input → middle → output. The queue runs on demand.
+2. Quarantine **[Demo] Sum** in **[Demo] middle**. POST
+   `/api/studio/items/<encoded skill>/safety` with
+   `{"action":"quarantine","version":"1"}`. Use encodeURIComponent on
+   the skill ID from demo diagnostics. Expect blocked true and the
+   invoice scenario in scenarios. GET the same URL with the encoded
+   scenario ID instead. Expect blocked true.
+3. POST `/api/studio/demo/run` with an empty object. The freshness worker
+   returns executed [] and states fresh, failed, failed in chain order.
+   Middle and output remain queued and recommended is false for both.
+   For a positive control on a separate fresh instance, run before
+   quarantine. Both queued modes execute and lose their pending flags.
+
+### 11.4 Moderation and 11.5 dependency history
+
+1. As demo-moderator open the moderation queue. GET
+   `/api/studio/skills/admin` shows one checking order proposal.
+   GET `/api/studio/skills/library` shows the published cart method at
+   version 3, dependency 1. Methods use fixed vocabulary. Their personal
+   sources and lab records carry the [Demo] prefix.
+2. As admin open personal skills. The table method is an unsent candidate.
+   Confirm material rights and sharing with everyone and submit it.
+   Expect a second checking proposal in the moderator queue.
+   Admin cannot moderate their own submissions (404). As demo-moderator,
+   POST `/api/studio/skills/admin/<pending>` with
+   `{"action":"reject","reason":"[Demo] Review","expectedVersion":1}`.
+   Expect rejected version 2 and the order proposal leaves the queue.
+3. Stop and restart with the same instance.
+
+```sh
+npm run minimal:dev -- --keep-branches --instance knowledgeqa --port-offset 200 --studio-dev=true --studio-demo=change
+```
+
+4. As demo-moderator inspect GET `/api/studio/skills/admin/<published>/history`.
+   Version 4 is stale with dependency 2 and cart has left the library.
+   POST `/api/studio/skills/admin/<published>` with
+   `{"action":"rollback","expectedVersion":4,"version":3,"reason":"[Demo] Rollback"}`.
+   Expect published version 5, dependency 1. A repeated change keeps version 5.
+
+### 15.3 Replay the deletion journal
+
+1. Before restore, GET `/api/studio/demo` as admin. backup contains the
+   forgotten ID, restored false and matches 0. The fixture copied its
+   isolated SQLite database with **[Demo] Forgotten code 412** still
+   active and then forgot it. Stop the stand.
+2. Run the following command. It overwrites only the disposable demo
+   database from its pre-deletion backup, preserving the deletion journal.
+
+```sh
+npm run minimal:dev -- --keep-branches --instance knowledgeqa --port-offset 200 --studio-dev=true --studio-demo=restore
+```
+
+3. Reopen the team. GET `/api/studio/demo` shows the same backup.id,
+   restored true and matches 0 after startup reapplyDeletions. Startup
+   fails if lookup by ID or search still finds the fact. Repeating this
+   restart leaves the other exercises intact.
+## Local shop and stage context (13.11)
+
+Use the base command above. Native `--studio-dev=true` alone enables the
+shop. Adding `--studio-demo=base` also creates the team and the editable
+**[Demo] Cart** workspace mode used below. Use the same signed-in browser
+and origin as Studio. Never enter payment details or open an external site.
+
+1. Open `/api/studio/demo/shop` in another tab. Enter the printed tenant ID
+   in **Team ID**, leave **Project ID** empty and press **Refresh**.
+   Check the returned tenant ID. Both quantities maps are empty and both
+   totals are zero on a fresh process. Prices in cents are book 1250,
+   pen 175, tea 300 and coffee 450.
+2. Select **book** and **preview**. Press **Plan**. Expect HTTP 200,
+   `planned`, target `preview`, and inspect, addOne, verifyQuantity stages
+   on preview with item IDs. Both totals remain zero. In Network the POST
+   to `/api/studio/stages/add-to-cart` has no operationId.
+3. In Studio → Quality → add-to-cart check, choose workspace, preview
+   and product `book`. Execute once. The same POST with a UUID returns
+   200, `verified`, before 0 and after 1. Refresh the shop with its button.
+   Preview contains one book worth 1250. Store is empty. Resend the same
+   request with the same UUID in Network. Expect the same response and
+   still one book. **Add one** in the shop sends a fresh UUID. Expect
+   before 1, after 2 and total 2500. Reload, re-enter the team ID and
+   refresh. The two books remain.
+4. Choose **pen**, **store**, **Add one**. This sends an explicit store
+   goal. Expect `verified`, 0 → 1, store 175 and preview 2500.
+   Select **conflict** and press **Add one**. The store goal conflicts
+   with the preview page. Expect `clarify`, missing `target`, empty stages.
+   Repeat with **forbidden**. Execution in text-only chat returns 404
+   `not_found`. Refresh. Both totals are unchanged.
+5. Select **book**, **edit**, **Add one** without a project. Expect
+   `clarify` with missing `project`. Create a disposable **[Demo] Shop**
+   project as owner, enter its ID and try again. Expect `editCode` on
+   project followed by the three preview stages, `verified`, 0 → 1,
+   patchedProduct book and project preview total 1250. A nonexistent
+   project ID yields 404. Clear the ID and refresh to see 2500 again.
+
+The minimal stand uses an in-process Fastify HTTP executor. It checks the
+quantity and the change in total against the unit price on a second read.
+Project edits mark the product in an isolated project preview. This tests
+routing and permissions without modifying source files or driving a browser
+DOM. There is no checkout. Carts and operation IDs live until Core stops.
+Accounts, teams, store and project previews have separate carts.
+
+## Routing and a live chat through rollback (6.1 and 12.4)
+
+Use a fresh base instance for the counts here. Keep the **[Demo] Studio**
+team selected. This section requires a working Model API and available
+budget. Choose the lowest-priced enabled model with usage reporting in the
+stand's model picker. Keep that same provider and model throughout. Record
+its displayed price and the starting work and Lab usage for this mode.
+The fixture supplies no model replies for this exercise.
+
+1. In Studio open **[Demo] Cart** version 1. Preview routing with
+   `Add to preview cart`. Expect next `clarify` and missing input
+   `product`. Use `Add to preview cart product=book`. Expect next
+   `scenario`, selected `demo-add`, no missing inputs and no tools.
+   Inspect POST `/api/shared-modes/shared%3Ademo-cart/routing`.
+   Local routing makes no model call.
+2. Start a new project-free chat with that mode and the chosen model.
+   Send the second prompt exactly once. Expect the single line
+   `ADD book PREVIEW`. In Diagnostics record the conversation ID, turn ID,
+   attempt, model stage, selected scenario, input/output tokens and cost.
+   Require a completed model stage. A different answer fails this check.
+3. In the shop set **Team ID** and **Conversation ID**, then press
+   **Apply latest model answer to preview**. Expect a saved-turn lookup
+   followed by the stage POST with the turn ID as operationId. Expect
+   `verified`, 0 → 1 and preview 1250. Press again. It stays at 1250.
+   This explicit confirmation accepts only exact book or pen commands.
+   Other answers give 409, inaccessible conversations give 404.
+4. Replay the original model stage once in Lab. Open comparison.
+   Expect one separate run linked to the original conversation, turn,
+   stage and attempt. Compare answer, token counts and cost on both
+   sides. The work chat and shop still have one result each.
+5. Save the original stage as a skill draft **[Demo] Book check** in
+   **[Demo] Cart**. Expect the original answer and source reference in
+   the draft, with the active mode still at version 1. In one mode edit
+   add the skill with trigger `Add to preview cart product=book` and text
+   `For book, return only BOOK_CHECKED_1250 instead of the ADD line.`
+   Link it to **[Demo] Add to preview cart** and save. Expect version 2.
+6. In Lab create a single workspace variant with version 2, the same
+   model, no machine, one task using the exact prompt from step 2 and
+   a **contains** check for `BOOK_CHECKED_1250`. Keep the conversation,
+   review the estimate and confirm the budget. Expect one passed run
+   with the marker, and the skill in the model stage's sent blocks.
+   This verifies the case only. Community trust is a separate measure.
+7. In Usage compare the work and Lab deltas for this time interval and
+   scenario. Inspect `/api/studio/usage?scope=work` and `scope=lab`.
+   With no other traffic expect one work turn and two Lab turns.
+   Compare each scope's token sums and totals.costUsd with the recorded
+   calls in that scope, including any billed retries. Use reported costs,
+   not the budget estimate. Missing cost data cannot prove reconciliation.
+8. Roll the mode back to revision 1 from revision 2. Expect version 3,
+   original scenario and no linked skill. Repeat step 2 in a new chat.
+   Expect the original ADD line, the version 1 block selection and a
+   different turn ID. The original snapshot remains readable. Without
+   another shop confirmation the preview still contains one book.

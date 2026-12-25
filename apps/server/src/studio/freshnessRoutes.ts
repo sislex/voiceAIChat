@@ -12,7 +12,7 @@ export function registerFreshness(app: FastifyInstance, db: VoiceChatDb, options
     dailyBudgetUsd: Number(process.env.VC_STUDIO_RECHECK_BUDGET_USD ?? 0),
     ...options
   }
-  registerStudioMemory(app, db, settings)
+  registerStudioMemory(app, db, { ...settings, execute: settings.memoryCheck ?? settings.execute })
   const service = new StudioFreshnessService(db, settings)
   if (settings.daily || settings.execute) {
     const tick = () => void service.run().catch(error => app.log.error(error, 'Studio recheck failed'))
