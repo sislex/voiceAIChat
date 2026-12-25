@@ -158,7 +158,7 @@ resolved by the report calendar. `studioRuns.ts` registers this route.
 
 ## Conversation assistant mode
 
-`POST /api/studio/stages/add-to-cart` accepts `StudioCartRequest` and returns `StudioCartDecision`. Without `operationId` it plans only. Ambiguity returns `clarify` with an empty stage list. A UUID requests execution, which requires a configured provider. Inaccessible modes and projects return 404. See [server behavior](server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).
+`POST /api/studio/stages/add-to-cart` accepts `StudioCartRequest` and returns `StudioCartDecision`. Without `operationId` it plans only. Ambiguity returns `clarify` with an empty stage list. A UUID requests execution, which requires a configured provider. Unavailable modes and projects return HTTP 403 with an `error` code (`cart_mode_unavailable` or `cart_project_unavailable`). Missing project or edit grants return `cart_projects_disabled` or `cart_edit_disabled`. Only owners may edit (`cart_edit_requires_owner`). Text-only execution returns 403 `cart_text_only`. A provider declining the operation yields 403 `cart_context_unavailable`. A missing provider yields 503 `cart_execution_disabled`. An explicit store plan ignores the project selection. See [server behavior](server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).
 
 An admin can save `{ "assistantMode": "operator" }` with
 `PATCH /api/conversations/:id`. Reloading `GET /api/conversations` returns the
