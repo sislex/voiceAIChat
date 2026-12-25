@@ -386,7 +386,7 @@ function readOnly(url?: string) {
   return /[?&]ro=1(?:&|$)/.test(url) ? url : url + (url.includes('?') ? '&' : '?') + 'ro=1'
 }
 
-export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, plan: boolean, hints: { beforeTool?: () => boolean; canRetry?: () => boolean; onDispatch?: (stage: NonNullable<import('@voicechat/shared').TurnRequestInfo['contextStages']>[number]) => void; comparisonImageError?:string; comparisonImage?:NonNullable<LlmRequest['attachments']>[number]; conversationId?:string; browser?: string; remote?: string; idleMs?: number; retryMs?: number; deadlineMs?: number; runId?: string; catalog?:string[]; selectModel?:(id:string)=>string|undefined; fileCall?:MakeToolCall; browserCall?:MakeToolCall; reviews?:ReviewRuns; policy?:string; required?: ReadonlySet<string>; sources?: import("@voicechat/shared").ContextPromptBlock[] } = {}): LlmClient {
+export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, plan: boolean, hints: { builtin?: (id: string) => string; beforeTool?: () => boolean; canRetry?: () => boolean; onDispatch?: (stage: NonNullable<import('@voicechat/shared').TurnRequestInfo['contextStages']>[number]) => void; comparisonImageError?:string; comparisonImage?:NonNullable<LlmRequest['attachments']>[number]; conversationId?:string; browser?: string; remote?: string; idleMs?: number; retryMs?: number; deadlineMs?: number; runId?: string; catalog?:string[]; selectModel?:(id:string)=>string|undefined; fileCall?:MakeToolCall; browserCall?:MakeToolCall; reviews?:ReviewRuns; policy?:string; required?: ReadonlySet<string>; sources?: import("@voicechat/shared").ContextPromptBlock[] } = {}): LlmClient {
   return {
     send(base, output) {
       const running = new Set<LlmHandle>()
@@ -557,8 +557,8 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
           (ui || flow.kind === 'make') && base.previewMcpUrl && hints.browser,
           !read && base.remote && hints.remote,
           '## Текущий этап — ' + title,
-          ui ? qa : stage === 'review' ? 'Проведи только ревью исходников. Укажи дефекты и места в коде.' :
-            flow.kind === 'sequence' ? 'Выполни разработку. Браузерную проверку выполнит следующий этап.' : 'Выполни задачу Make.',
+          ui ? qa : stage === 'review' ? (hints.builtin?.('builtin.mode.parallel') ?? 'Проведи только ревью исходников. Укажи дефекты и места в коде.') :
+            flow.kind === 'sequence' ? (hints.builtin?.('builtin.mode.sequence') ?? 'Выполни разработку. Браузерную проверку выполнит следующий этап.') : (hints.builtin?.('builtin.mode.make') ?? 'Выполни задачу Make.'),
           read ? 'Только проверка. Не меняй файлы, настройки, стенды и реальные данные.' : '',
           stage === 'make' && !read ? 'Изменяй проект только инструментами Make.' : '',
           'Выполни только свою часть запроса: ' + task,

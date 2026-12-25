@@ -1,3 +1,4 @@
+import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 // MCP-эндпоинт для спавнутого claude: команды и файловые инструменты remote
 // на выбранной машине-агенте; ход с проектом (query `project`) дополнительно
 // видит машины проекта (инструмент `machines`) и может адресовать операцию
@@ -363,6 +364,7 @@ export function registerRemoteBashMcp(
         }
 
         const server = new McpServer({ name: 'remote', version: '1.0.0' })
+        bindBuiltinTools(server, req.query)
         const conversationId = req.query.conv
         const rehearsal = conversationId && context ? await context.db.chat.labRehearsalConversation(conversationId) : null
         if (rehearsal && conversationId) {
@@ -384,7 +386,7 @@ export function registerRemoteBashMcp(
         if (conversationId && (rehearsal || labEffects(conversationId))) {
           // Advertise the schema only. The lab gateway owns the private file handler.
           server.registerTool('write', {
-            description: 'Записать файл', inputSchema: { path: z.string(), content: z.string(), ...machineParam }
+            description: descriptionFor(server, 'builtin.tool.remote.write', 'Записать файл'), inputSchema: { path: z.string(), content: z.string(), ...machineParam }
           }, async () => ({ content: [], isError: true }))
         }
         if (context && !makeScoped && req.query.files) {
@@ -396,7 +398,7 @@ export function registerRemoteBashMcp(
         server.registerTool(
           'historical_evidence_verify',
           {
-            description: 'Сверяет SHA256 исходного исторического журнала, явно разрешённого текущему рану. Возвращает только хеш и размер, без содержимого и приватных путей. Требует подключённого источника и действующих полномочий рана.',
+            description: descriptionFor(server, 'builtin.tool.remote.historical_evidence_verify', 'Сверяет SHA256 исходного исторического журнала, явно разрешённого текущему рану. Возвращает только хеш и размер, без содержимого и приватных путей. Требует подключённого источника и действующих полномочий рана.'),
             inputSchema: { commandId: z.string().uuid().describe('ID команды из разрешённого набора доказательств рана') }
           },
           async ({ commandId }) => {
@@ -416,8 +418,8 @@ export function registerRemoteBashMcp(
           'bash',
           {
             description:
-              `Shell-команда на машине пользователя; stdout, stderr и код выхода. Для файлов используй read/edit: ` +
-              `cat/sed/head/tail и heredoc отклоняются. Вывод ограничен ${toolLimits.bashChars} символами; сужай его фильтром.`,
+              descriptionFor(server, 'builtin.tool.remote.bash', `Shell-команда на машине пользователя; stdout, stderr и код выхода. Для файлов используй read/edit: ` +
+              `cat/sed/head/tail и heredoc отклоняются. Вывод ограничен ${toolLimits.bashChars} символами; сужай его фильтром.`, { bashChars: toolLimits.bashChars }),
             inputSchema: {
               command: z.string().describe('Команда для /bin/bash'),
               timeout_ms: z
@@ -524,7 +526,7 @@ export function registerRemoteBashMcp(
           'read',
           {
             description:
-              `Окно строк файла в рабочей директории (не весь файл): до ${toolLimits.readLines} строк и ${toolLimits.readChars} символов.`,
+              descriptionFor(server, 'builtin.tool.remote.read', `Окно строк файла в рабочей директории (не весь файл): до ${toolLimits.readLines} строк и ${toolLimits.readChars} символов.`, { readLines: toolLimits.readLines, readChars: toolLimits.readChars }),
             inputSchema: {
               path: z.string().describe('Путь относительно cwd рана или абсолютный внутри него; вложение текущего хода — по его пути или имени'),
               offset: z.number().int().min(1).optional().describe('Первая строка (с 1)'),
@@ -568,8 +570,8 @@ export function registerRemoteBashMcp(
           'image',
           {
             description:
-              'Читает JPEG/PNG/WebP/GIF как типизированное изображение для визуального просмотра и прямой передачи image-инструментам. ' +
-              'Пути разрешаются в порядке: вложения текущего чата, cwd хода/чата, папка проекта, явно указанный абсолютный путь.',
+              descriptionFor(server, 'builtin.tool.remote.image', 'Читает JPEG/PNG/WebP/GIF как типизированное изображение для визуального просмотра и прямой передачи image-инструментам. ' +
+              'Пути разрешаются в порядке: вложения текущего чата, cwd хода/чата, папка проекта, явно указанный абсолютный путь.'),
             inputSchema: {
               path: z.string().min(1).describe('Имя вложения, относительный или абсолютный путь изображения'),
               ...machineParam
@@ -648,7 +650,7 @@ export function registerRemoteBashMcp(
           'grep',
           {
             description:
-              `Поиск grep в рабочей директории; до (${toolLimits.grepMatches}) совпадений и ${toolLimits.grepChars} символов. При обрезке сузь шаблон или путь.`,
+              descriptionFor(server, 'builtin.tool.remote.grep', `Поиск grep в рабочей директории; до (${toolLimits.grepMatches}) совпадений и ${toolLimits.grepChars} символов. При обрезке сузь шаблон или путь.`, { grepMatches: toolLimits.grepMatches, grepChars: toolLimits.grepChars }),
             inputSchema: {
               pattern: z.string().min(1).describe('Шаблон grep'),
               path: z.string().optional().describe('Файл или каталог относительно cwd или абсолютный внутри него (по умолчанию cwd)'),
@@ -708,7 +710,7 @@ export function registerRemoteBashMcp(
         if (machineTools) server.registerTool(
           'edit',
           {
-            description: 'Точно заменяет строку в текстовом файле внутри рабочей директории рана.',
+            description: descriptionFor(server, 'builtin.tool.remote.edit', 'Точно заменяет строку в текстовом файле внутри рабочей директории рана.'),
             inputSchema: {
               path: z.string().describe('Путь относительно cwd рана или абсолютный внутри него'),
               oldString: z.string().min(1).describe('Точный старый текст'),
@@ -748,8 +750,8 @@ export function registerRemoteBashMcp(
             'machines',
             {
               description:
-                'Машины проекта: имя, онлайн-статус, переподключения за 10 минут, дубли агентов и папка проекта. Без параметра machine операции ' +
-                'выполняются на выбранной машине; другой машине их адресует параметр machine у bash/read/image/grep/edit.',
+                descriptionFor(server, 'builtin.tool.remote.machines', 'Машины проекта: имя, онлайн-статус, переподключения за 10 минут, дубли агентов и папка проекта. Без параметра machine операции ' +
+                'выполняются на выбранной машине; другой машине их адресует параметр machine у bash/read/image/grep/edit.'),
               inputSchema: {}
             },
             async () => {
@@ -783,7 +785,7 @@ export function registerRemoteBashMcp(
           const writeAllowed = () => { if (readOnly) throw new Error('Read-only plan: file transfers are forbidden') }
           const success = () => ({ content: [{ type: 'text' as const, text: 'File transferred' }] })
           server.registerTool('attachment_to_make', {
-            description: 'Copy a chat attachment into the open Make project without exposing bytes.',
+            description: descriptionFor(server, 'builtin.tool.remote.attachment_to_make', 'Copy a chat attachment into the open Make project without exposing bytes.'),
             inputSchema: { uploadId: z.string(), path: z.string() }
           }, async ({ uploadId, path }) => {
             try {
@@ -796,7 +798,7 @@ export function registerRemoteBashMcp(
           })
           if (machineTools) {
             server.registerTool('machine_to_make', {
-              description: 'Copy a file from the configured machine folder into the Make project.',
+              description: descriptionFor(server, 'builtin.tool.remote.machine_to_make', 'Copy a file from the configured machine folder into the Make project.'),
               inputSchema: { machinePath: z.string(), path: z.string() }
             }, async ({ machinePath, path }) => {
               try {
@@ -808,7 +810,7 @@ export function registerRemoteBashMcp(
               } catch (err) { return toolError(err) }
             })
             server.registerTool('make_to_machine', {
-              description: 'Copy a Make project file into the configured machine folder.',
+              description: descriptionFor(server, 'builtin.tool.remote.make_to_machine', 'Copy a Make project file into the configured machine folder.'),
               inputSchema: { path: z.string(), machinePath: z.string() }
             }, async ({ path, machinePath }) => {
               try {

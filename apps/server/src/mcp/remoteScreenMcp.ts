@@ -1,3 +1,4 @@
+import { descriptionFor } from '../prompt/builtinItems.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { registerMediaTools } from './remoteMediaMcp.js'
 import { allowsRemoteScreen } from '@voicechat/shared'
@@ -34,7 +35,7 @@ export async function registerScreenTools(server: McpServer, registry: MachinesS
     if (!allowsRemoteScreen(mode, method)) continue
     if (readOnly && !['browser.axtree', 'browser.screenshot', 'screen.capture'].includes(method)) continue
     server.registerTool('machine_' + method.replace('.', '_'), {
-      description: descriptions[method], inputSchema: screenInputs[method]
+      description: descriptionFor(server, 'builtin.tool.remote.machine_' + method.replace('.', '_'), descriptions[method]), inputSchema: screenInputs[method]
     }, async (args: unknown) => {
       const result = await executeScreen(db, registry, actor, agentId, method, args)
       if ('mimeType' in result) {

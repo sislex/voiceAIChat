@@ -1,3 +1,4 @@
+import { descriptionFor } from '../prompt/builtinItems.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { DEFAULT_SETTINGS } from '@voicechat/shared'
 import { z } from 'zod'
@@ -11,7 +12,7 @@ export async function registerMediaTools(server: McpServer, registry: MachinesSe
   actor: ScreenActor, id: string, readOnly: boolean, tts?: TtsClient) {
   const policy = await mediaPolicy(db, actor, id)
   if (policy?.camera) server.registerTool('machine_camera_snapshot', {
-    description: 'Take a JPEG photo on the selected machine.',
+    description: descriptionFor(server, 'builtin.tool.remote.machine_camera_snapshot', 'Take a JPEG photo on the selected machine.'),
     inputSchema: mediaInputs['media.snapshot']
   }, async args => {
     const result = await executeMedia(db, registry, actor, id, 'media.snapshot', args)
@@ -19,7 +20,7 @@ export async function registerMediaTools(server: McpServer, registry: MachinesSe
     return { content: [{ type: 'image', data: result.data, mimeType: result.mimeType }] }
   })
   if (policy?.microphone) server.registerTool('machine_microphone_record', {
-    description: 'Record 1 to 30 seconds from the selected machine microphone.',
+    description: descriptionFor(server, 'builtin.tool.remote.machine_microphone_record', 'Record 1 to 30 seconds from the selected machine microphone.'),
     inputSchema: mediaInputs['media.record']
   }, async args => {
     const result = await executeMedia(db, registry, actor, id, 'media.record', args)
@@ -29,7 +30,7 @@ export async function registerMediaTools(server: McpServer, registry: MachinesSe
   if (!policy?.speaker || readOnly) return
   const play = mediaInputs['media.play']
   server.registerTool('machine_speaker_say', {
-    description: 'Play base64 audio (data and mimeType, up to 5 MiB) or synthesize text with an optional voice.',
+    description: descriptionFor(server, 'builtin.tool.remote.machine_speaker_say', 'Play base64 audio (data and mimeType, up to 5 MiB) or synthesize text with an optional voice.'),
     inputSchema: {
       speakerId: play.speakerId, data: play.data.optional(), mimeType: play.mimeType.optional(),
       text: z.string().trim().min(1).max(4096).optional(), voice: z.string().min(1).max(256).optional()

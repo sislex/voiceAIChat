@@ -1,3 +1,4 @@
+import { descriptionFor } from '../prompt/builtinItems.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { MACHINE_STAND_POLICY, STAND_ACTIONS, type MachineStand } from '@voicechat/shared'
@@ -42,7 +43,8 @@ export async function registerMachineStands(server: McpServer, db: VoiceChatDb, 
   }
   function tool<S extends z.ZodRawShape>(name: keyof typeof MACHINE_STAND_POLICY, description: string,
     inputSchema: S, handle: (args: z.infer<z.ZodObject<S>>) => Promise<Result>) {
-    server.registerTool(name, { description, inputSchema: inputSchema as z.ZodRawShape, annotations: { readOnlyHint: MACHINE_STAND_POLICY[name] === 'read' } },
+    const variant = name === 'stand_sync_dev' || name === 'make_stands' ? '.attached' : ''
+    server.registerTool(name, { description: descriptionFor(server, 'builtin.tool.kb.' + name + variant, description), inputSchema: inputSchema as z.ZodRawShape, annotations: { readOnlyHint: MACHINE_STAND_POLICY[name] === 'read' } },
       async (args) => {
         let data: Result
         try {

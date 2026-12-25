@@ -1,3 +1,4 @@
+import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 // MCP-эндпоинт «Консоль с ассистентом»: инструменты ассистента пишут и читают ТУ ЖЕ
 // живую PTY-сессию разговора, что видит пользователь (ptyId = `console:<conv>`).
 // В отличие от remote-bash (одноразовый registry.exec) здесь общий терминал:
@@ -61,9 +62,10 @@ export function registerConsoleMcp(app: FastifyInstance, registry: MachinesServi
           text('Отклонено: режим «План» — ввод в терминал запрещён. Исследуй только чтением (console_read/console_context); ввод начнётся после одобрения плана.', true)
 
         const server = new McpServer({ name: 'console', version: '1.0.0' })
+        bindBuiltinTools(server, req.query)
 
         server.registerTool('console_read', {
-          description: 'Прочитать текущий экран консоли пользователя (последние строки вывода, без ANSI). Так ты видишь результат своих и пользовательских действий.',
+          description: descriptionFor(server, 'builtin.tool.console.console_read', 'Прочитать текущий экран консоли пользователя (последние строки вывода, без ANSI). Так ты видишь результат своих и пользовательских действий.'),
           inputSchema: {}
         }, async () => {
           const live = requireLive()
@@ -74,7 +76,7 @@ export function registerConsoleMcp(app: FastifyInstance, registry: MachinesServi
         })
 
         server.registerTool('console_context', {
-          description: 'Текущий контекст терминала: рабочий каталог (cwd), процесс в фокусе (shell/nano/vim/ssh) и активен ли полноэкранный TUI (altScreen). По нему решай: слать команду в shell или клавиши в программу.',
+          description: descriptionFor(server, 'builtin.tool.console.console_context', 'Текущий контекст терминала: рабочий каталог (cwd), процесс в фокусе (shell/nano/vim/ssh) и активен ли полноэкранный TUI (altScreen). По нему решай: слать команду в shell или клавиши в программу.'),
           inputSchema: {}
         }, async () => {
           const live = requireLive()
@@ -90,7 +92,7 @@ export function registerConsoleMcp(app: FastifyInstance, registry: MachinesServi
         })
 
         server.registerTool('console_run', {
-          description: 'Выполнить shell-команду в живой консоли пользователя и вернуть её вывод и код выхода. Только для обычного shell (не когда открыт nano/vim/ssh-TUI — тогда console_keys). Необратимые команды (rm -rf, git push, sudo…) требуют confirm=true и предварительного согласия пользователя в чате.',
+          description: descriptionFor(server, 'builtin.tool.console.console_run', 'Выполнить shell-команду в живой консоли пользователя и вернуть её вывод и код выхода. Только для обычного shell (не когда открыт nano/vim/ssh-TUI — тогда console_keys). Необратимые команды (rm -rf, git push, sudo…) требуют confirm=true и предварительного согласия пользователя в чате.'),
           inputSchema: {
             command: z.string().describe('Команда для shell пользователя'),
             confirm: z.boolean().optional().describe('true — пользователь подтвердил необратимую команду')
@@ -130,7 +132,7 @@ export function registerConsoleMcp(app: FastifyInstance, registry: MachinesServi
         })
 
         server.registerTool('console_input', {
-          description: 'Ввести произвольный текст в консоль КАК ЕСТЬ, без Enter (например, набрать текст в nano). Для нажатия клавиш используй console_keys.',
+          description: descriptionFor(server, 'builtin.tool.console.console_input', 'Ввести произвольный текст в консоль КАК ЕСТЬ, без Enter (например, набрать текст в nano). Для нажатия клавиш используй console_keys.'),
           inputSchema: { data: z.string().describe('Текст для ввода в терминал') }
         }, async (args) => {
           if (readOnly) return planBlocked()
@@ -141,7 +143,7 @@ export function registerConsoleMcp(app: FastifyInstance, registry: MachinesServi
         })
 
         server.registerTool('console_keys', {
-          description: `Нажать спец-клавиши в консоли (для TUI: nano/vim/less/top). Доступно: ${Object.keys(KEY_MAP).join(', ')}. Пример выхода из nano с сохранением: ["ctrl+o","enter","ctrl+x"].`,
+          description: descriptionFor(server, 'builtin.tool.console.console_keys', `Нажать спец-клавиши в консоли (для TUI: nano/vim/less/top). Доступно: ${Object.keys(KEY_MAP).join(', ')}. Пример выхода из nano с сохранением: ["ctrl+o","enter","ctrl+x"].`, { keys: Object.keys(KEY_MAP).join(', ') }),
           inputSchema: { keys: z.array(z.string()).describe('Последовательность клавиш из списка') }
         }, async (args) => {
           if (readOnly) return planBlocked()

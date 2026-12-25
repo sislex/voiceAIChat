@@ -1,3 +1,4 @@
+import { descriptionFor } from '../prompt/builtinItems.js'
 import { randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -128,15 +129,15 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
     return result
   }
   server.registerTool('release_create', {
-    description: 'Подготовить release/x.y.z из main текущего проекта через Release Center. Вернёт ID подготовки.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_create', 'Подготовить release/x.y.z из main текущего проекта через Release Center. Вернёт ID подготовки.'),
     inputSchema: { version, agentId: id.optional(), confirmationCode: confirmCode }
   }, (args) => withGuard('release_create', args, `Подготовить release/${args.version} из main`, () => run('branches', args.version, args)))
   server.registerTool('release_status', {
-    description: 'Проверить состояние подготовки или деплоя по ID в текущем проекте.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_status', 'Проверить состояние подготовки или деплоя по ID в текущем проекте.'),
     inputSchema: { releaseId: id }
   }, ({ releaseId }) => run('status', releaseId))
   server.registerTool('release_deploy', {
-    description: 'После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Вернёт ID деплоя.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_deploy', 'После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Вернёт ID деплоя.'),
     inputSchema: { releaseId: id, confirmationCode: confirmCode }
   }, ({ releaseId, confirmationCode }) => run('deploy', releaseId, { confirmationCode }))
 }

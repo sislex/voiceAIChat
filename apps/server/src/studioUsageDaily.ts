@@ -115,7 +115,7 @@ export function usageReport(window: ReturnType<typeof usageWindow>, buckets: Usa
         }
       }
       const { stats: _stats, ...item } = row
-      return { ...item, ...metrics(row, result.total, window.now, activity.get(row.itemId)), avgPerDay: row.invoked / days, previous: counters,
+      return { ...item, ...(row.itemId.startsWith('builtin.') ? { source: 'builtin' as const } : {}), ...metrics(row, result.total, window.now, activity.get(row.itemId)), avgPerDay: row.invoked / days, previous: counters,
         change: counters ? { invoked: delta(row.invoked, counters.invoked), sent: delta(row.sent, counters.sent) } : null }
     })
   const response: StudioUsageResponse = { ...query, sort: query.sort ?? 'demand',

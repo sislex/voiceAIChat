@@ -25,6 +25,10 @@ function parse<T>(json: string | null, fallback: T): T {
 }
 
 export function kindOf(id: string): UsageKind {
+  if (id.startsWith('builtin.tool.')) return 'tool'
+  if (id.startsWith('builtin.skill.')) return 'skill'
+  if (id.startsWith('builtin.scenario.')) return 'scenario'
+  if (id.startsWith('builtin.')) return 'instruction'
   if (/^(skill-|instruction-mode-skill-)/.test(id)) return 'skill'
   if (id.startsWith('instruction-mode-scenario-')) return 'scenario'
   if (id.startsWith('instruction-')) return 'instruction'
@@ -85,6 +89,7 @@ export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage
     function touch(id: string, time: number) {
       const row = rows.get(id) ?? { itemId: id, kind: kindOf(id), attached: 0, sent: 0,
         invoked: 0, completed: 0, failed: 0, uniqueTurns: 0, lastUsedAt: time, sentBytes: 0 }
+      if (id.startsWith('builtin.')) Object.assign(row, { source: 'builtin' })
       rows.set(id, row)
       row.lastUsedAt = Math.max(row.lastUsedAt ?? time, time)
       if (!used.has(id)) row.uniqueTurns++
@@ -112,6 +117,8 @@ export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage
           sent.add(id)
           row.sentBytes += bytes
         }
+        // Builtins are recorded only when applied. The parent block owns the bytes.
+        for (const id of attached) if (id.startsWith('builtin.')) send(id, 0)
         for (const block of parse<SnapshotBlock[]>(stage.blocksJson, [])) {
           const ids = [...new Set(block.itemIds)]
           if (!ids.length) send('_unattributed', block.bytes)
@@ -133,6 +140,17 @@ export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage
       }
       if (stage.kind === 'tool' && stage.toolName && stage.status !== 'skipped') {
         const id = calledItem(live ? stage : { ...stage, skillJson: null }, attached)
+        const match = /^mcp__([^_]+)__(.+)$/.exec(stage.toolName)
+        if (match) {
+          const key = 'builtin.tool.' + match[1] + '.' + match[2]
+          for (const candidate of [key, key + '.attached']) {
+            if (!attached.has(candidate)) continue
+            const builtin = touch(candidate, stage.startedAt)
+            builtin.invoked++
+            if (stage.status === 'completed') builtin.completed++
+            if (stage.status === 'error') builtin.failed++
+          }
+        }
         const row = touch(id, stage.startedAt)
         row.invoked++
         if (stage.status === 'completed') row.completed++
