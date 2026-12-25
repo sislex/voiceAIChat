@@ -16,7 +16,7 @@ import { initializePersonalTenants } from '@sislexa/identity/server/store/tenant
 /** Ключ advisory-замка установки схемы Postgres: произвольная константа, одна на все процессы стенда. */
 const PG_SCHEMA_LOCK_KEY = 7_260_119
 import { randomUUID } from 'node:crypto'
-import { SCHEMA_SQL, STUDIO_KNOWLEDGE_SCHEMA } from './schema.js'
+import { SCHEMA_SQL, STUDIO_KNOWLEDGE_SCHEMA, STUDIO_SKILLS_SCHEMA } from './schema.js'
 import { IdentityRepo } from "@sislexa/identity/server/store/identity"
 import { SettingsRepo } from './repos/settings.js'
 import { LlmRepo } from './repos/llm.js'
@@ -251,7 +251,7 @@ export class VoiceChatDb {
       // эту колонку. Поднять совместимую форму таблицы нужно до выполнения схемы.
       await this.migrateModelPriceTiers()
       await this.sql.exec(SCHEMA_SQL)
-      await this.migrateStudioKnowledgeOwner()
+      await this.migrateStudioOwners()
       for (const [table, columns] of Object.entries({
         user_memory_facts: { disposition: 'TEXT', parent_revision: 'INTEGER', archive_token: 'TEXT' },
         lab_runs: { source_conversation_id: 'TEXT', source_turn_id: 'TEXT', source_stage_id: 'TEXT', source_attempt: 'INTEGER' },
@@ -344,24 +344,29 @@ export class VoiceChatDb {
     await this.ctx.repos.settings.setAppConfig(key, '1')
   }
 
-  private async migrateStudioKnowledgeOwner(): Promise<void> {
+  private async migrateStudioOwners(): Promise<void> {
     await this.sql.transaction(async () => {
-      const keys = await this.sql.all<{ from: string }>('PRAGMA foreign_key_list(studio_knowledge)')
-      if (keys.some(key => key.from === 'owner')) {
-        // SQLite cannot drop a foreign key in place. Keep all revisions and the project cascade.
+      for (const [table, schema] of Object.entries({
+        studio_knowledge: STUDIO_KNOWLEDGE_SCHEMA,
+        studio_skills: STUDIO_SKILLS_SCHEMA
+      })) {
+        const keys = await this.sql.all<{ from: string }>(`PRAGMA foreign_key_list(${table})`)
+        if (keys.some(key => key.from === 'owner')) {
+          // SQLite cannot drop a foreign key in place. Preserve revisions and other constraints.
+          await this.sql.exec(`
+            ALTER TABLE ${table} RENAME TO ${table}_legacy;
+            DROP INDEX IF EXISTS ${table}_scope;
+            ${schema}
+            INSERT INTO ${table} SELECT * FROM ${table}_legacy;
+            DROP TABLE ${table}_legacy;
+          `)
+        }
         await this.sql.exec(`
-          ALTER TABLE studio_knowledge RENAME TO studio_knowledge_legacy;
-          DROP INDEX studio_knowledge_scope;
-          ${STUDIO_KNOWLEDGE_SCHEMA}
-          INSERT INTO studio_knowledge SELECT * FROM studio_knowledge_legacy;
-          DROP TABLE studio_knowledge_legacy;
+          CREATE TRIGGER IF NOT EXISTS trg_${table}_owner AFTER DELETE ON users BEGIN
+            DELETE FROM ${table} WHERE owner = OLD.name;
+          END;
         `)
       }
-      await this.sql.exec(`
-        CREATE TRIGGER IF NOT EXISTS trg_studio_knowledge_owner AFTER DELETE ON users BEGIN
-          DELETE FROM studio_knowledge WHERE owner = OLD.name;
-        END;
-      `)
     })
   }
 

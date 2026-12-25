@@ -60,12 +60,15 @@ function downstream(stages: TurnStage[], target: TurnStage) {
   return later.filter(s => (!next || s.ordinal < next.ordinal) && (s.kind === 'tool' || s.kind === 'summary'))
 }
 
+// The same remote tool can be logged by its MCP name or its short name.
+const toolName = (name: string | null) => name?.replace(/^(mcp__remote__|remote:)/, '')
+
 export function verifyDependents(original: TurnStage[], target: TurnStage, repeated: TurnStage[]) {
   const start = repeated.find(s => s.kind === 'model')
   const later = repeated.filter(s => start && s.ordinal > start.ordinal)
   let cursor = 0
   return downstream(original, target).map(expected => {
-    const match = later.findIndex((s, i) => i >= cursor && s.kind === expected.kind && s.toolName === expected.toolName)
+    const match = later.findIndex((s, i) => i >= cursor && s.kind === expected.kind && toolName(s.toolName) === toolName(expected.toolName))
     if (match >= 0) cursor = match + 1
     return { stageId: expected.stageId, status: later[match]?.status ?? 'missing' as const }
   })

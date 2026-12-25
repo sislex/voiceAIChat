@@ -8,6 +8,7 @@ import {
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { Lab } from '../lab/runner.js'
+import { demoExperimentKey } from '../lab/demoSource.js'
 import { estimateLab } from '../lab/estimate.js'
 import { replayInput } from '../lab/stageReplay.js'
 import { differences, measure } from '../studio/experiments.js'
@@ -195,6 +196,8 @@ export function registerStudioExperiments(app: FastifyInstance, db: VoiceChatDb,
     try {
       const experiment = await lab.start(user, checked.spec, billing?.(req), replay, {
         key, previous: raw,
+        demoSource: !!spec.rehearsal && !replay && view.baseline.experiment.id ===
+          await db.settings.getAppConfig(demoExperimentKey(req.user?.account?.tenantId ?? '')),
         next: trialId => JSON.stringify({ ...journal, trials: [...journal.trials, trial(trialId)] })
       })
       return reply.code(201).send(trial(experiment.id))

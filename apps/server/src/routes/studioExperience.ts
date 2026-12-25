@@ -1,3 +1,4 @@
+import { studioConstraint } from './studioConstraint.js'
 import type { FastifyInstance } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
 import { z } from 'zod'
@@ -19,7 +20,11 @@ export function registerStudioExperience(app: FastifyInstance, db: VoiceChatDb) 
   app.post(root + '/corrections', async (req, reply) => {
     const input = correction.safeParse(req.body)
     if (!input.success) return reply.code(400).send({ error: 'invalid_request' })
-    if (!await db.chat.linkStudioCorrection(uid(req), input.data)) return reply.code(404).send({ error: 'not_found' })
+    try {
+      if (!await db.chat.linkStudioCorrection(uid(req), input.data)) return reply.code(404).send({ error: 'not_found' })
+    } catch (error) {
+      return studioConstraint(reply, error, 'correction')
+    }
     return { ok: true }
   })
 }

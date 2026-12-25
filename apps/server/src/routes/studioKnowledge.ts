@@ -1,3 +1,4 @@
+import { studioConstraint } from './studioConstraint.js'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -28,14 +29,7 @@ export function registerStudioKnowledge(app: FastifyInstance, db: VoiceChatDb) {
     try {
       if (!await db.kb.appendStudioKnowledge(row)) return reply.code(409).send(conflict)
     } catch (error) {
-      const code = error instanceof Error && 'code' in error ? String(error.code) : ''
-      if (code === '23503' || code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
-        return reply.code(409).send({ error: 'knowledge_reference_conflict', message: 'The referenced project is no longer available. Refresh and try again.' })
-      }
-      if (code.startsWith('SQLITE_CONSTRAINT') || /^23[A-Z0-9]{3}$/.test(code)) {
-        return reply.code(409).send({ error: 'knowledge_constraint_conflict', message: 'The knowledge revision conflicts with stored data. Refresh and check your changes.' })
-      }
-      throw error
+      return studioConstraint(reply, error, 'knowledge')
     }
     return describeKnowledge(view, row)
   }

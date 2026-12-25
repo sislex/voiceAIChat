@@ -1,3 +1,4 @@
+import { studioConstraint } from './studioConstraint.js'
 import { createHash, randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
@@ -52,7 +53,11 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
   const library = () =>
     db.kb.studioSkills('library', organizations(), null)
   async function save(row: Skill, reply: FastifyReply) {
-    if (!await db.kb.appendStudioSkill(row)) return conflict(reply)
+    try {
+      if (!await db.kb.appendStudioSkill(row)) return conflict(reply)
+    } catch (error) {
+      return studioConstraint(reply, error, 'skill')
+    }
     return revision(row)
   }
 

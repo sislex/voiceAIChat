@@ -1,3 +1,4 @@
+import { demoSource } from './demoSource.js'
 import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
@@ -24,7 +25,7 @@ export function labEffect(slot: Slot, name: string): LabToolEffect {
   return reads[slot]?.includes(name) ? 'read' : 'external'
 }
 
-const grants = new Map<string, { run: LabEffects; slot: Slot; url: string }>()
+const grants = new Map<string, { run: LabEffects; slot: Slot; url: string | null }>()
 const active = new Map<string, LabEffects>()
 export const labEffects = (id: string) => active.get(id)
 
@@ -34,13 +35,13 @@ export class LabEffects {
   get blocked() { return this.isolation.blockedEffects.length > 0 }
   get preventsRetry() { return this.blocked || !!this.isolation.allowedEffects?.length }
   private pending = new Set<Promise<unknown>>()
-  private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string) {}
+  private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string, readonly demo = false) {}
 
-  static async create(id: string, rehearsal: boolean, replay: boolean, execTarget?: string) {
+  static async create(id: string, rehearsal: boolean, replay: boolean, execTarget?: string, demo = false) {
     // An implicit operator default must never grant command access.
     const machine = !replay && !rehearsal && execTarget?.trim() && execTarget !== 'none' && execTarget === execTarget.trim()
       ? execTarget : undefined
-    const run = new LabEffects(id, await LabSandbox.create(), rehearsal, replay, machine)
+    const run = new LabEffects(id, await LabSandbox.create(), rehearsal, replay, machine, demo)
     active.set(id, run)
     return run
   }
@@ -54,7 +55,7 @@ export class LabEffects {
     delete request.webConversationId
     delete request.nativeWebSearch
     delete request.makeSources
-    const wrap = (slot: Slot, url: string) => {
+    const wrap = (slot: Slot, url: string | null) => {
       if (!base) throw Error('Lab MCP unavailable')
       const key = randomUUID()
       const endpoint = new URL(base)
@@ -69,6 +70,14 @@ export class LabEffects {
       request.textOnly = true
       delete request.remote
       for (const slot of slots) delete request[slot]
+      return
+    }
+    if (this.demo) {
+      for (const slot of slots) delete request[slot]
+      delete request.textOnly
+      request.toolOnly = true
+      request.systemPrompt = 'Use only the supplied read tool for the isolated demo file.'
+      request.remote = { agentName: 'studio-demo', mcpUrl: wrap('remote', null) }
       return
     }
     if (!request.textOnly) request.toolOnly = true
@@ -153,6 +162,7 @@ export function registerLabMcp(app: FastifyInstance) {
     const { run, url, slot } = grant
     const body = req.body as { method?: string; id?: unknown; params?: { name?: string; arguments?: Record<string, unknown> } }
     if (!body || Array.isArray(body) || typeof body.method !== 'string') return reply.code(400).send()
+    if (url === null) return demoSource(body, reply)
     const relay = async (pinned?: Record<string, unknown>) => {
       const response = await fetch(url, {
         method: 'POST', redirect: 'error', signal: run.abort.signal,

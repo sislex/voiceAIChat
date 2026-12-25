@@ -34,11 +34,14 @@ it.skipIf(ON_POSTGRES)('upgrades the legacy Studio owner foreign key without los
       raw.exec(SCHEMA_SQL.replace(
         'owner TEXT NOT NULL,\n  author TEXT NOT NULL,',
         'owner TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,\n  author TEXT NOT NULL,'
-      ))
+      ).replace('owner TEXT NOT NULL,\n  state TEXT NOT NULL,',
+        'owner TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,\n  state TEXT NOT NULL,'))
       raw.exec(`
         INSERT INTO users (name, password_hash, role, blocked, created_at) VALUES ('legacy', 'x', 'admin', 0, 1);
+        INSERT INTO studio_skills VALUES ('skill', 1, 'private', '', 'legacy', 'candidate', '{"version":1}');
         INSERT INTO studio_knowledge VALUES ('entry', 1, 'personal', NULL, 'legacy', 'legacy', 1, '{}');
       `)
+      expect(raw.pragma('foreign_key_list(studio_skills)')).toContainEqual(expect.objectContaining({ from: 'owner' }))
       expect(raw.pragma('foreign_key_list(studio_knowledge)')).toContainEqual(expect.objectContaining({ from: 'owner' }))
     } finally {
       raw.close()
@@ -52,6 +55,10 @@ it.skipIf(ON_POSTGRES)('upgrades the legacy Studio owner foreign key without los
     }
     const upgraded = new Database(path)
     try {
+      expect(upgraded.pragma('foreign_key_list(studio_skills)')).toEqual([])
+      expect(upgraded.prepare('SELECT version FROM studio_skills').get()).toEqual({ version: 1 })
+      upgraded.exec("DELETE FROM users WHERE name = 'legacy'")
+      expect(upgraded.prepare('SELECT version FROM studio_skills').get()).toBeUndefined()
       expect(upgraded.pragma('foreign_key_list(studio_knowledge)')).toEqual([expect.objectContaining({ from: 'project_id' })])
     } finally {
       upgraded.close()

@@ -39,6 +39,7 @@ export interface TrialReservation {
   key: string
   previous: string
   next: (id: string) => string
+  demoSource?: boolean
 }
 
 export interface Lab {
@@ -83,6 +84,7 @@ export function createLab(deps: LabDeps): Lab {
     localPending: Map<string, number>
     budget: LabBudget
     cancelled: boolean
+    demoSource?: boolean
     billingSession?: LlmBillingSession
   }
   const experiments = new Map<string, State>()
@@ -279,7 +281,7 @@ export function createLab(deps: LabDeps): Lab {
     await deps.db.chat.updateLabRun(run.id, { status, finishedAt: now(), result: redact(result) }).catch(() => undefined)
   }
 
-  async function execute(state: { experiment: LabExperiment; active: Map<string, string | null>; cancelled: boolean; billingSession?: LlmBillingSession }, run: LabRun): Promise<void> {
+  async function execute(state: State, run: LabRun): Promise<void> {
     const { experiment } = state
     const { spec, userId } = experiment
     const variant = spec.variants.find(item => item.id === run.variantId)!
@@ -305,7 +307,7 @@ export function createLab(deps: LabDeps): Lab {
     const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId)
     run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
-    const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget)
+    const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget, state.demoSource)
     if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
@@ -432,7 +434,8 @@ export function createLab(deps: LabDeps): Lab {
       for (const run of pending) {
         if (laneOf(spec, run) === 'gemma') localPending.set(run.taskId, (localPending.get(run.taskId) ?? 0) + 1)
       }
-      experiments.set(experiment.id, { experiment, queue: pending, localPending, budget, active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
+      experiments.set(experiment.id, { experiment, demoSource: reservation?.demoSource,
+        queue: pending, localPending, budget, active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
       schedule()
       return experiment
     },

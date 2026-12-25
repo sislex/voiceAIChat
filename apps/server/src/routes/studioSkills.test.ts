@@ -1,3 +1,6 @@
+import Fastify from 'fastify'
+import { registerStudioSkills } from './studioSkills.js'
+import { registerStudioKnowledge } from './studioKnowledge.js'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { signToken } from '@sislexa/identity/server/users/accounts'
 import { runLabChecks, type LabTask } from '@voicechat/shared'
@@ -40,6 +43,44 @@ async function lab(user: string, prompts: string[], models = ['large'], answer =
   await h.db.chat.setLabExperimentStatus(experiment.id, 'finished')
   return experiment.id
 }
+
+it('merges three personal sources without a local user, team or project', async () => {
+  const app = Fastify()
+  const name = 'external-admin'
+  app.addHook('preHandler', async req => { req.user = { name, role: 'admin' } as NonNullable<typeof req.user> })
+  registerStudioKnowledge(app, h.db)
+  registerStudioSkills(app, h.db)
+  try {
+    let id: string | undefined
+    for (const [index, prompt] of ['cart A', 'cart A', 'cart B'].entries()) {
+      const source = await app.inject({ method: 'POST', url: '/api/studio/knowledge', payload: {
+        scope: 'personal', key: 'source-' + index, goal: 'verify', text: 'Example', source: 'manual',
+        evidence: [], enabled: true, conditions: [], expectedVersion: 0
+      } })
+      expect(source.statusCode, source.body).toBe(200)
+      const payload = { method, knowledgeId: source.json().id, version: 1, experimentId: await lab(name, [prompt]) }
+      const result = await app.inject({ method: 'POST', url: root, payload })
+      expect(result.statusCode, result.body).toBe(200)
+      id ??= result.json().id
+      expect(result.json()).toMatchObject({ id, version: index + 1, decision: ['new', 'statistics', 'test'][index],
+        metrics: { coverage: index === 2 ? 2 : 1 } })
+      if (index === 2) {
+        const spy = vi.spyOn(h.db.kb, 'appendStudioSkill')
+        try {
+          for (const code of ['23503', 'SQLITE_CONSTRAINT_FOREIGNKEY', '23514']) {
+            spy.mockRejectedValueOnce(Object.assign(Error('internal details'), { code }))
+            const failure = await app.inject({ method: 'POST', url: root, payload })
+            expect(failure.statusCode).toBe(409)
+            expect(failure.json()).toMatchObject({ error: code === '23514' ? 'skill_constraint_conflict' : 'skill_reference_conflict',
+              message: expect.stringContaining('Refresh') })
+            expect(failure.body).not.toContain('internal details')
+          }
+        } finally { spy.mockRestore() }
+      }
+    }
+    expect((await call('/mine')).json().items).toEqual([])
+  } finally { await app.close() }
+})
 
 async function propose(key: string, prompt: string, user = 'alice', answer = '42') {
   const source = await h.inj({ method: 'POST', url: '/api/studio/knowledge',

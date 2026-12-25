@@ -11,10 +11,13 @@ DO $studio$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_studio_knowledge_owner' AND conrelid = 'studio_knowledge'::regclass) THEN
     ALTER TABLE studio_knowledge DROP CONSTRAINT fk_studio_knowledge_owner;
   END IF;
+  ALTER TABLE studio_skills DROP CONSTRAINT IF EXISTS fk_studio_skills_owner;
+  ALTER TABLE studio_skills DROP CONSTRAINT IF EXISTS studio_skills_owner_fkey;
 END $studio$;
 CREATE OR REPLACE FUNCTION delete_studio_knowledge_owner() RETURNS trigger AS $studio$
 BEGIN
   DELETE FROM studio_knowledge WHERE owner = OLD.name;
+  DELETE FROM studio_skills WHERE owner = OLD.name;
   RETURN OLD;
 END $studio$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_studio_knowledge_owner ON users;

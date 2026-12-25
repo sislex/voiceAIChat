@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
 import Fastify from 'fastify'
+import { registerLabMcp } from '../lab/effects.js'
+import { createTurnManager } from '../turns.js'
 import { accountContext } from '@sislexa/identity/server/users/productPolicy'
 import { VoiceChatDb } from '../db/database.js'
 import { createLab } from '../lab/runner.js'
@@ -40,5 +42,73 @@ it('crosses verified by consent and queues one dependency change across restarts
     expect(await seedStudioDemo(db, true)).toEqual(changed)
     expect(await db.chat.listLabExperiments('admin')).toHaveLength(1)
     expect(await db.freshness.reports('shared:demo-review', '1')).toHaveLength(1)
+  } finally { await app.close(); await db.close(); await identity.close() }
+}, 20000)
+
+it('runs the seeded stage, its isolated read and the full task with Haiku', async () => {
+  const identity = new VoiceChatDb(':memory:')
+  const db = new VoiceChatDb(':memory:', { ports: { identity: () => identity.identity } })
+  const app = Fastify()
+  try {
+    await db.identity.ensureAdmin('test')
+    const demo = await seedStudioDemo(db, false)
+    const access = await db.identity.getAccountAccess('admin', demo.tenant)
+    app.addHook('onRequest', async req => {
+      req.user = { name: 'admin', role: 'admin', account: accountContext(access!) }
+    })
+    registerLabMcp(app)
+    const grants: string[] = []
+    const turns = createTurnManager({ db, mcpBaseUrl: 'http://localhost/mcp/remote-bash',
+      onTurnError: (_, id, message) => lab.turnFailed(id, message),
+      claude: { send(request, handlers) {
+        void (async () => {
+          if (request.textOnly) {
+            expect(request.remote).toBeUndefined()
+            expect(request.prompt).toContain('single word Read')
+            return handlers.onDone('Read')
+          }
+          expect(request).toMatchObject({ toolOnly: true, executionDisabled: true })
+          expect(request.prompt).toContain('demo.txt')
+          const url = request.remote!.mcpUrl
+          grants.push(url)
+          const rpc = async (method: string, params = {}) => (await app.inject({ method: 'POST', url,
+            payload: { jsonrpc: '2.0', id: 1, method, params } })).json().result
+          expect((await rpc('initialize')).capabilities).toEqual({ tools: {} })
+          expect((await rpc('tools/list')).tools.map((t: { name: string }) => t.name)).toEqual(['read'])
+          expect((await rpc('tools/call', { name: 'read', arguments: { path: '../other' } })).isError).toBe(true)
+          const args = { path: 'demo.txt' }
+          handlers.onActivity?.({ kind: 'tool_use', tool: 'mcp__remote__read', toolUseId: 'r',
+            raw: JSON.stringify(args), summary: 'read' })
+          const result = await rpc('tools/call', { name: 'read', arguments: args })
+          const detail = result.content[0].text
+          handlers.onActivity?.({ kind: 'tool_result', toolUseId: 'r', raw: JSON.stringify(result), summary: '', detail })
+          return handlers.onDone(detail)
+        })().catch(error => handlers.onError(String(error)))
+        return { cancel() {} }
+      } }
+    })
+    const lab = createLab({ db, turns, pollMs: 5 })
+    registerLabRoutes(app, db, lab)
+    const url = '/api/studio/experiments/' + demo.baselineId
+    const view = async () => (await app.inject(url)).json()
+    const { runId, source } = (await view()).diagnoses[0]
+    const trial = async (input: object) => {
+      const response = await app.inject({ method: 'POST', url: url + '/trials',
+        payload: { confirmedBudgetUsd: 1, ...input } })
+      expect(response.statusCode, response.body).toBe(201)
+      await lab.idle()
+      await turns.idle()
+      const current = (await view()).trials.at(-1)
+      expect(current.meetsQuality, JSON.stringify(current)).toBe(true)
+      return current
+    }
+    const stage = await trial({ phase: 'stage', runId, source,
+      variant: { id: 'cheap', model: 'haiku', provider: 'claude', assistantMode: 'chat' } })
+    const dependent = await trial({ phase: 'dependents', previousId: stage.experimentId })
+    expect(dependent.dependencies).toEqual([{ stageId: 'read', status: 'completed' }])
+    const full = await trial({ phase: 'full', previousId: dependent.experimentId })
+    expect(full.runs[0].result.answer).toBe('Read sample 742')
+    expect(new Set(grants).size).toBe(2)
+    for (const grant of grants) expect((await app.inject({ method: 'POST', url: grant })).statusCode).toBe(403)
   } finally { await app.close(); await db.close(); await identity.close() }
 }, 20000)

@@ -21,14 +21,14 @@ const spec: LabExperimentSpec = {
 }
 const variant = { ...spec.variants[0], id: 'candidate', model: 'haiku' }
 let db: VoiceChatDb, app: ReturnType<typeof Fastify>, lab: Lab, baselineId: string
-let replayed: string[], failDependency: boolean
+let replayed: string[], dependency: 'completed' | 'error' | 'missing'
 
 beforeEach(async () => {
   db = new VoiceChatDb(':memory:')
   await db.identity.createUser('ann', '', 'developer')
   await db.identity.createUser('bob', '', 'developer')
   replayed = []
-  failDependency = false
+  dependency = 'completed'
   let calls = 0
   lab = createLab({ db, pollMs: 5, turns: {
     async cancel() {},
@@ -47,8 +47,8 @@ beforeEach(async () => {
       await db.chat.recordStageSnapshot(buildStageSnapshot(stage, {
         system: 'system', input: 'saved prompt', output: answer, tools: [], blocks: []
       })!, 1024 * 1024)
-      await db.chat.recordTurnStage({ ...stage, ordinal: 2, kind: 'tool', stageId: 'tool-2',
-        toolName: 'lookup', status: failDependency ? 'error' : 'completed' }, stage.startedAt)
+      if (dependency !== 'missing') await db.chat.recordTurnStage({ ...stage, ordinal: 2, kind: 'tool', stageId: 'tool-2',
+        toolName: 'lookup', status: dependency }, stage.startedAt)
       await db.chat.addMessage(userId, conversationId, 'ai', answer, '00:00', 'claude',
         { durationMs: model === 'sonnet' ? 20 : 10, costUsd: 0.1, inputTokens: 8, outputTokens: 3, model })
     }
@@ -103,7 +103,8 @@ it('rejects foreign baselines and trials and enforces the search budget before l
   expect((await view()).trials).toEqual([])
 })
 
-it.each([true, false])('replays one edit then verifies downstream stages before the suite (failure=%s)', async fail => {
+it.each(['completed', 'error', 'missing'] as const)('verifies downstream stages before the suite (%s)', async status => {
+  const fail = status !== 'completed'
   await freeze()
   const diagnosis = (await view()).diagnoses.find(d => d.hypothesis.includes('contains'))!
   expect(diagnosis.passingRunId).toBeTruthy()
@@ -116,13 +117,14 @@ it.each([true, false])('replays one edit then verifies downstream stages before 
   expect(replayed).toEqual(['saved prompt'])
   expect(stage.delta.tokens).toBe(-3)
   expect((await trial({ phase: 'full', previousId: stage.experimentId })).statusCode).toBe(409)
-  failDependency = fail
+  dependency = status
   expect((await trial({ phase: 'dependents', previousId: stage.experimentId })).statusCode).toBe(201)
   const dependent = (await view()).trials[1]!
   expect(dependent.runs).toHaveLength(1)
   expect(dependent.runs[0]?.status, JSON.stringify(dependent.runs)).toBe('passed')
-  expect(dependent.dependencies).toEqual([{ stageId: 'tool-2', status: fail ? 'error' : 'completed' }])
+  expect(dependent.dependencies).toEqual([{ stageId: 'tool-2', status }])
   const full = await trial({ phase: 'full', previousId: dependent.experimentId })
   expect(full.statusCode).toBe(fail ? 409 : 201)
+  if (fail) expect(full.json()).toEqual({ error: 'verification_required' })
   if (!fail) expect((await view()).trials[2]?.runs).toHaveLength(4)
 })

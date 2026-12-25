@@ -5,6 +5,7 @@ import { accountContext } from '@sislexa/identity/server/users/productPolicy'
 import { builtinOperatorMode, EMPTY_CAPABILITIES, type SharedMode, type TurnStage } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { checkActionClaims } from '../actionClaims.js'
+import { demoExperiment, demoExperimentKey, demoReadStage, demoReadTask } from '../lab/demoSource.js'
 import { createLab } from '../lab/runner.js'
 import { registerLabRoutes } from '../routes/lab.js'
 import { registerStudioItems } from '../routes/studioItems.js'
@@ -56,10 +57,11 @@ async function mode(db: VoiceChatDb, id: string, name: string) {
 }
 
 async function turn(db: VoiceChatDb, tenant: string, user: string, title: string, mode?: SharedMode) {
-  const prompt = (mode ? 'Run the source check for ' : 'Read the demo source for ') + user
+  const prompt = title === demoExperiment ? demoReadStage
+    : (mode ? 'Run the source check for ' : 'Read the demo source for ') + user
   const answer = mode ? 'Ran the source check' : 'Access denied'
   const { conversation, messages, created } = await db.chat.createConversationDraft(user,
-    tenant + ':' + title, title, null, { role: 'u1', text: prompt, time: '12:00' }, tenant)
+    tenant + ':' + title + (title === demoExperiment ? ':v2' : ''), title, null, { role: 'u1', text: prompt, time: '12:00' }, tenant)
   const conversationId = conversation.id, turnId = messages[0]!.id
   const model: TurnStage = { conversationId, turnId, stageId: 'model', ordinal: 1, attempt: 1,
     kind: 'model', startedAt: Date.now(), durationMs: 20, model: 'sonnet', provider: 'claude',
@@ -95,14 +97,13 @@ async function turn(db: VoiceChatDb, tenant: string, user: string, title: string
 }
 
 async function experiment(db: VoiceChatDb, tenant: string) {
-  const name = '[Demo] Dependent stages'
-  const key = 'studio.demo.experiment.' + tenant
+  const name = demoExperiment
+  const key = demoExperimentKey(tenant)
   const saved = await db.settings.getAppConfig(key)
   if (saved) return saved
   const { conversationId } = await turn(db, tenant, owner, name)
   const baseline = await db.chat.createLabExperiment(owner, { name, projectId: null, rehearsal: true,
-    tasks: [{ id: 'read', title: name, prompt: 'Read the demo source for admin',
-      checks: [{ kind: 'contains', values: ['Read'] }] }],
+    tasks: [demoReadTask],
     variants: [{ id: 'base', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }]
   }, [{ taskId: 'read', variantId: 'base', attempt: 1 }])
   const [run] = await db.chat.listLabRuns(baseline.id)
