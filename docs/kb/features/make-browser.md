@@ -15,6 +15,10 @@ areas:
 
 # Make: браузер ассистента
 
+For Make flows, Core observes usage on each child transport in `turns.ts`.
+The [context report](../protocol.md#turn-context-quality) marks these calls
+with `basis: child`. Browser actions and tool results are not separate model calls.
+
 The [machine screen and media tools](../machines.md#remote-screen-and-browser) are
 excluded from Make-scoped remote MCP requests. Make retains its own browser
 routing described below.

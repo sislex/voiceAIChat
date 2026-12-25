@@ -29,6 +29,11 @@ areas:
 
 # Машины: компаньон-агент, политика, PTY, проводник
 
+Remote MCP registrations resolve tool descriptions through the attempt's
+`builtinSet` when present. The tool schemas and handlers stay in Core. A lab
+conversation with isolated effects advertises the write schema while the lab
+gateway handles the private file operation.
+
 ## GitHub access and git.run
 
 Core's GitHub service accepts an owned Make conversation ID or a legacy Core

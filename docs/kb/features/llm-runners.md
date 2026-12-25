@@ -31,6 +31,12 @@ aliases:
 
 # Исполнители LLM: контейнеры с claude/codex CLI
 
+The Core Claude sink preserves the result's session cost in
+`claudeSessionCostUsd` and reports the last call's input separately as
+`contextInputTokens` when available. `catalogSize` can pass observed tool
+schemas to the attempt recorder. These are Core observations and require no
+extra runner request.
+
 ## Make Claude context budget (SISL-10814)
 
 Core `turns.ts` already sends `toolOnly: true` for effective workspace Make

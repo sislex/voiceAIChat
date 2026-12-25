@@ -42,6 +42,7 @@ revocation.
 For a start with paid runs, Core compares `confirmedBudgetUsd` with the
 estimate's `maxCostUsd`. A missing or insufficient confirmation returns
 HTTP 409 with `budget_not_confirmed` and the estimate.
+The queue is available at GET `/api/lab/queue`.
 
 The Core contract for the instruction laboratory lives in
 [`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation

@@ -34,6 +34,8 @@ It synthesizes ahead (default 3) and delivers audio in order. The remote client
 long-polls run status with `waitMs`. The session requests compressed audio
 (`?format=m4a`) for the public `tts.audio` frame even though the synthesis
 request specifies WAV.
+Runners without compression can return WAV. Cancellation clears the queue
+and cancels known run IDs.
 
 ## Где лежат бинари и модели
 

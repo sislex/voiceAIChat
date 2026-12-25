@@ -21,6 +21,10 @@ areas:
 
 # Архитектура: кто с кем разговаривает
 
+Turn diagnostics belong to Core. The owner-only context quality route reads
+model stages and retained snapshots through the chat repository. It does not
+contact the runner or start another turn. See [server internals](server-internals.md).
+
 ## Make Desktop distribution boundary
 
 Core owns the authenticated release adapter and Shared wire contract for

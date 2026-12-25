@@ -46,6 +46,20 @@ areas:
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
 
+## Call context and turn spend
+
+Core preserves Claude's cumulative result in `claudeSessionCostUsd`. On resume,
+`claudeTurnCost` subtracts the previous value for that session. An unusable
+baseline leaves the turn cost unknown. Codex input is already net of cache
+reads after `codexTurnUsage`. The latest `contextInputTokens` can be smaller
+than cumulative input. The [context report](protocol.md#turn-context-quality)
+uses the latest observation for window fill when only a stage total survives.
+
+`ContextCalls` groups output updates with the current input and checks cumulative
+deltas against the final counters. Make flow children have separate observations.
+The cold-start message count excludes the current message. A byte estimate for
+the rendered history can also include a summary.
+
 ## Local CLI authentication: subscription or Sislexa Core
 
 `scripts/model-login.mjs` is a standalone Node 22+ script (no npm dependencies).

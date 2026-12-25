@@ -18,6 +18,13 @@ and divides by distinct IDs with any pass. A missing price makes the total
 and value null. The reason is `no_successes` if no task passed, otherwise
 `incomplete_cost` for an unknown total. An explicit zero price is valid.
 
+The barrel exports `ContextQualityResponse` from `contextQuality.ts`.
+`ContextCall.basis` distinguishes stream deltas, Make child calls and a stage
+fallback. Input excludes cache reads and writes. `task.composition` separates
+unique source size from repeated estimates, while `task.totalTokens` includes
+output. `TurnSnapshotAfter.context` is optional so earlier snapshots remain
+readable. See the [REST contract](protocol.md#turn-context-quality).
+
 `LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
 messages in chronological order. The current request stays in `prompt`.
 `LAB_LIMITS.historyMessages` (30) and `LAB_LIMITS.historyMessageChars` (4000)

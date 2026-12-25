@@ -439,6 +439,12 @@ export class ChatRepo extends BaseRepo {
     }
   }
 
+  async contextUsageScope(userId: string, conversationId: string): Promise<UsageScope> {
+    const lab = await this.sql.get(`SELECT 1 FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+      WHERE r.conversation_id = ? AND e.user_id = ? LIMIT 1`, [conversationId, userId])
+    return lab ? 'lab' : 'work'
+  }
+
   async studioUsageReport(userId: string, filters: Parameters<typeof usageWindow>[0], now: number) {
     // Recover uncheckpointed turns after interrupted writes.
     await this.backfillStudioUsage(userId, now)

@@ -75,6 +75,12 @@ related:
 
 # Использование базы знаний (телеметрия и панель)
 
+KB tool descriptions can come from the built-in revision pinned for the
+attempt. The knowledge service receives a description resolver for search,
+document and topics. The existing usage tracker still records the calls.
+The [context report](../protocol.md#turn-context-quality) uses Studio invocation
+counters for its unused-block rule.
+
 ## Назначение
 
 Панель использования БЗ открывается из вкладки «Общее» настроек активного разговора и сохраняет историческую статистику: какие разделы базы знаний получила модель, сколько раз, сколько это дало символов и токенов (оценка), а также агрегат по всем чатам проекта. Считается только то, что видела модель: авто-инъекция контекста сервером и вызовы инструментов `mcp__kb__*`. Ручной поиск человека на странице «База знаний» в телеметрию не попадает — иначе метрика «сколько раз модель обращалась» врала бы.

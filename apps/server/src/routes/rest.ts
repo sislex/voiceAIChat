@@ -11,6 +11,7 @@ import { conversationHistory } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
 import { requestDiff } from '../requestDiff.js'
+import { readContextQuality } from '../contextQuality.js'
 import { activeSchemas, digest, diffAttempt, snapshotItems } from '../turnSnapshots.js'
 import { turnMode } from '../prompt/capabilitySource.js'
 import { clientMessages, loadsServiceData } from '../serviceData.js'
@@ -1410,6 +1411,12 @@ export async function registerRest(
         return { ...result, toolsBasis: live ? 'live' : latest ? 'last_observed' : 'unavailable' }
       })
   }
+
+  app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/context-quality', async (req, reply) => {
+    const { id, turnId } = req.params
+    const result = await readContextQuality(db.chat, uid(req), id, turnId)
+    return result ?? reply.code(404).send({ error: 'Not found' })
+  })
 
   app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/stages', async (req, reply) => {
     const { id, turnId } = req.params

@@ -53,6 +53,12 @@ related:
 
 # База знаний проекта
 
+The stand agent recognizes the minimal stand recorded in
+`run/minimal-stand.json` when its absolute workspace exists and both ports
+are valid. It queries Core health for the running version and commit.
+For release deployment, `release_not_ready` can include `readyReleaseId`
+when a recent ready record exists for the same version.
+
 ## Source ownership and freshness
 
 The indexing/search implementation lives in `packages/knowledge/src`; Core's

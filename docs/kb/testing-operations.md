@@ -33,6 +33,12 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+The production watchdog sources the production environment to preserve exported
+Compose settings. It filters service containers by the Compose one-off label
+and rechecks before recovery. `scripts/prod/watchdog.test.mjs` covers the
+selection. The production snapshot exclusions also cover turn and stage
+snapshot payloads, references and blobs.
+
 
 ## Development gate: `npm run gate:fast`
 

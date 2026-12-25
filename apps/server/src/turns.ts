@@ -7,6 +7,7 @@ import { pendingReplay } from './lab/stageReplay.js'
 import { registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileInfo, inventory, prepareAttempt, snapshotItems, workspaceChanges } from './turnSnapshots.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
+import { ContextCalls } from './contextCalls.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed } from './sharedModes/access.js'
@@ -674,6 +675,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const budget = new TurnBudget(resume)
     const turnId = resume?.turnId ?? randomUUID()
     const attemptEvents = new AttemptEvents()
+    const contextCalls = new ContextCalls()
     let historyCapture: ReturnType<typeof deps.db.chat.snapshotHistory> | undefined
     const historyAtStart = async () => {
       historyCapture ??= deps.db.chat.snapshotHistory(userId, conversationId)
@@ -734,7 +736,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           })
         } else await recording
         await deps.db.chat.finishTurnSnapshot(conversationId, turnId, budget.attempt,
-          attemptEvents.finish(usage, workspaceChanges(baseline, await end)))
+          { ...attemptEvents.finish(usage, workspaceChanges(baseline, await end)), context: contextCalls.finish(usage) })
       })
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
@@ -1899,6 +1901,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       send(request, output) {
         if (blockedCall()) throw Error('Turn stopped')
         const key = 'flow-' + ++childId
+        const observeChild = contextCalls.child(request.model)
         const handle = client.send(request, {
           ...output,
           onActivity(entry) {
@@ -1907,10 +1910,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             if (!blockedCall()) output.onActivity?.(entry)
           },
           onUsage(usage) {
+            observeChild(usage)
             budget.record(key, usage, request.model)
             if (!blockedCall()) output.onUsage?.(usage)
           },
           onDone(text, meta) {
+            observeChild(meta)
             budget.record(key, meta, request.model)
             if (!blockedCall()) output.onDone(text, meta)
           }
@@ -2108,6 +2113,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           started()
           const usage = asTurnSpend(rawUsage)
           turn.usage = usage
+          contextCalls.observe(usage, provider === 'claude' && !staged)
           modelStage.usage(usage)
           recordModelSpend(usage)
           if (blockedCall()) return
@@ -2119,6 +2125,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (!staged && meta) {
             turn.usage = { ...turn.usage, ...meta }
             recordModelSpend(meta)
+            contextCalls.observe(meta, provider === 'claude', true)
             modelStage.usage(meta)
           }
           if (blockedCall()) return
@@ -2509,6 +2516,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             .filter(item => item.required).map(item => instructionContextId('mode-instruction-' + item.id)),
           permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
           textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
+          historyMessages: replay ? undefined : Math.max(0, (coldHistory?.retained ?? 0) - 1),
           workspaceExpected: Boolean(root || isolation || (cwd && !outbound.executionDisabled)) },
         coreVersion: version, history, files, tools: schemas, knowledgeRevision,
         attachedItemIds: [...attached], blocks: modelStage.snapshot.blocks ?? [],

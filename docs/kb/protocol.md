@@ -82,6 +82,25 @@ laboratory replay, and GET `comparison` and `replays` expose the comparison
 and replay list. POST `dispatch/recheck` at turn scope rechecks the dispatcher
 decision.
 
+## Turn context quality
+
+GET `/api/conversations/:id/turns/:turnId/context-quality` returns
+`ContextQualityResponse` to the conversation owner. A missing turn, wrong
+conversation or different owner returns 404.
+
+- `perCall` reports uncached input, cache reads and writes, output, window
+  occupancy and reserve. The basis is `stream`, `child` or `stage`. A stage
+  fallback represents aggregate usage when the provider breakdown is missing.
+- Blocks are sorted by byte size. History is separate. Shares use fractions,
+  with the remaining fraction in `unattributed`. Byte estimates round up at
+  four bytes per token. The response omits prompts, block titles and hashes.
+- `task` sums reported usage across attempts. Its composition counts matching
+  content once in `uniqueEstimatedTokens` and every appearance in
+  `repeatedEstimatedTokens`. Unknown `costUsd` is null with `costReason`
+  set to `missing_baseline` or `provider_not_reported`.
+- Suggestions identify the call and item and provide estimated savings.
+  See [server internals](server-internals.md) for thresholds and retention.
+
 ## Laboratory experiments
 
 GET `/api/conversations/:id/turns/:turnId/diagnosis` returns an array of
