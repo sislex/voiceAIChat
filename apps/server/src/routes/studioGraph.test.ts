@@ -50,6 +50,41 @@ it('rejects unknown programs, cycles and inaccessible pins before any model call
   expect(send).not.toHaveBeenCalled()
 })
 
+it.each(['claude-haiku-5-5', 'haiku'])('dispatches %s as the pinned catalog ID', async name => {
+  const request = structuredClone(plan)
+  request.nodes[0]!.executor = { ...model, model: name }
+  const response = await run(request)
+  expect(response.statusCode).toBe(200)
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'claude-haiku-5-5' }), expect.anything())
+  expect(response.json().steps[3].output).toEqual({ ok: true })
+})
+
+it.each([
+  ['claude', 'haiku-invalid', 'unknown_model'],
+  ['codex', 'gpt-6', 'ambiguous_model']
+] as const)('rejects %s name %s before starting either branch', async (provider, name, error) => {
+  send.mockClear()
+  const request = structuredClone(plan)
+  request.nodes[0]!.executor = model
+  request.nodes[1]!.executor = { kind: 'model', provider, model: name }
+  const response = await run(request)
+  expect(response.statusCode).toBe(422)
+  expect(response.json()).toMatchObject({ error, nodeId: 'basket', model: name, choices: expect.any(Array) })
+  expect(send).not.toHaveBeenCalled()
+})
+
+it.each([['haiku', 'claude-haiku-5-5'], ['claude-haiku-5-5', 'haiku']])(
+  'enforces a denial of %s when requesting %s', async (modelId, name) => {
+    send.mockClear()
+    vi.spyOn(harness.db.identity, 'getUserLlmAccess').mockResolvedValueOnce([{ provider: 'claude', modelId }])
+    const request = structuredClone(plan)
+    request.nodes[0]!.executor = { ...model, model: name }
+    const response = await run(request)
+    expect(response.statusCode).toBe(403)
+    expect(response.json()).toEqual({ error: 'model_unavailable' })
+    expect(send).not.toHaveBeenCalled()
+  })
+
 it('blocks descendants on malformed results, missing input, denied writes and exhausted budgets', async () => {
   const request = structuredClone(plan)
   const first = request.nodes[0]!

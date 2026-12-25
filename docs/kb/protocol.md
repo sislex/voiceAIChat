@@ -156,6 +156,16 @@ invalid filters/intervals return 400. Explicit from/to are epoch milliseconds.
 The route validates a maximum 31-day explicit interval; named periods are
 resolved by the report calendar. `studioRuns.ts` registers this route.
 
+## Studio stage graph model validation
+
+For model executors, `POST /api/studio/graphs/run` accepts either a provider-specific
+catalog ID or a unique alias in `nodes[].executor.model` and normalizes it before any
+branch starts. An unknown name returns 422 `unknown_model` with `nodeId`, the submitted
+`model`, the provider catalog in `choices`, and `detail`; a non-unique alias returns
+422 `ambiguous_model` with the same fields and only the matching IDs in `choices`.
+A known model blocked by user or deployment policy returns 403 `model_unavailable`.
+See [server admission](server-internals.md#studio-stage-graph-model-admission).
+
 ## Studio shared-mode release API
 
 Under `/api/studio/releases/:modeId`, the system-administrator who owns a shared mode can create and read a release plan. `POST /jobs` assigns an accessible user to a version; `POST /actions` records a result or isolation breach and performs expansion, rollback, or resume. Plan and action validation errors are 400, forbidden management is 403, and conflicts such as duplicate jobs, insufficient samples, stopped releases, or incompatible revisions are 409. Management authorization runs in the route `preHandler`; job assignment uses the mode's normal access rules. The complete request and response types are defined in [`packages/shared/src/studioReleases.ts`](../../packages/shared/src/studioReleases.ts).

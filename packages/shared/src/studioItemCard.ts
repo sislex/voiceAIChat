@@ -100,6 +100,8 @@ export interface StudioItemUsage {
   modes: Array<{ id: string; name: string; revision: string }>
   scenarios: Array<{ id: string; name: string; revision: string }>
   templates: string[]
+  /** Up to ten most recent work stages that sent or invoked the item. */
+  recentCalls: Array<Pick<import('./turnStages').TurnStage, 'conversationId' | 'turnId' | 'stageId' | 'attempt' | 'startedAt'>>
   stages: string[]
   models: string[]
   series: Array<import('./studioUsage').UsageDay & { attempts?: number }>

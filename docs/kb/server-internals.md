@@ -33,6 +33,17 @@ against the versioned plan, including totals in cents and persistence after
 reload. These are client observations, not authenticated browser telemetry.
 No model call or background job is started by these routes.
 
+## Studio stage graph model admission
+
+`POST /api/studio/graphs/run` validates every model executor before scheduling any
+branch. `routes/studioGraph.ts` resolves a provider-specific full catalog ID or a
+unique alias through the Laboratory matcher `labModelMatches`, writes the canonical
+ID back to the executor and dispatches only that ID. User denial entries and the
+deployment chat-model allowlist are canonicalized through the same matcher before
+comparison; a restricted model or text-only deployment returns 403
+`model_unavailable`, with no fallback to another model. See the
+[HTTP error contract](protocol.md#studio-stage-graph-model-validation).
+
 ## Built-in text runtime
 
 `prompt/builtinRegistry.ts` and `builtinTools.ts` define source defaults,

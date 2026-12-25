@@ -60,6 +60,8 @@ it('separates published versions and resolves a result back to its live attempt'
   expect(attempt?.before.items).toContainEqual(expect.objectContaining({ id: 'builtin.no-tools-answer', revision: '1' }))
   const usage = await get(builtin, 'usage?revision=1')
   expect(usage.statusCode).toBe(200)
+  expect(usage.json().recentCalls).toContainEqual({ conversationId: conv.id, turnId: hit.turnId,
+    attempt: hit.attempt, stageId: 'model', startedAt: expect.any(Number) })
   expect(usage.json().series).toContainEqual(expect.objectContaining({ attempts: 1 }))
 
   const exp = await h.db.chat.createLabExperiment(h.U, { name: 'Proof', projectId: null, tasks: [], variants: [] },

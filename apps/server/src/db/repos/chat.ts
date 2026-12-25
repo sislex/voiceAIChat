@@ -368,7 +368,7 @@ export class ChatRepo extends BaseRepo {
     const field = (name: string) => this.sql.engine === 'postgres'
       ? "(s.payload::jsonb->'" + name + "')->>'value'"
       : "json_extract(s.payload, '$." + name + ".value')"
-    return this.sql.all<UsageStage>(`SELECT t.turn_id AS "turnId", t.stage_id AS "stageId",
+    return this.sql.all<UsageStage>(`SELECT c.id AS "conversationId", c.tenant_id AS "tenantId", t.turn_id AS "turnId", t.stage_id AS "stageId",
       t.attempt, t.started_at AS "startedAt", t.kind, t.status, t.tool_name AS "toolName",
       t.model, t.input_tokens AS "inputTokens", t.output_tokens AS "outputTokens",
       t.cache_read_tokens AS "cacheReadTokens", t.cache_creation_tokens AS "cacheCreationTokens",

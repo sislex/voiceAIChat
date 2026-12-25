@@ -4,6 +4,7 @@ import { registerLabMcp } from '../lab/effects.js'
 import { createTurnManager } from '../turns.js'
 import { accountContext } from '@sislexa/identity/server/users/productPolicy'
 import { VoiceChatDb } from '../db/database.js'
+import { modelAttemptMetrics } from '../lab/stageReplay.js'
 import { createLab } from '../lab/runner.js'
 import { registerLabRoutes } from '../routes/lab.js'
 import { registerTurnDiagnosis } from '../routes/turnDiagnosis.js'
@@ -75,6 +76,14 @@ it('excludes a provider outage from the demo stage ranking over HTTP', async () 
     registerLabRoutes(app, db, lab, () => ({ sid: 'test', userId: 'admin', tenantId: tenant }))
     const origin = await app.listen({ host: '127.0.0.1', port: 0 })
     const conversations = await db.chat.listConversations('admin', { tenantId: tenant })
+    const parallel = conversations.find(c => c.title === '[Demo] Parallel checks')!
+    const { stages } = (await db.chat.turnStages('admin', parallel.id))!
+    expect(stages.map(s => [s.stageId, s.attempt])).toEqual([['total-a', 1], ['total-b', 1], ['total-b', 2]])
+    expect(stages[0]!.startedAt).toBe(stages[1]!.startedAt)
+    expect(modelAttemptMetrics(stages, [])).toMatchObject({
+      firstAttempt: { calls: 2, durationMs: 100 }, repeats: { calls: 1, durationMs: 30 },
+      total: { calls: 3, durationMs: 130 }
+    })
     const { id } = conversations.find(c => c.title === '[Demo] Review')!
     const { turnId } = (await db.chat.turnStages('admin', id))!
     const url = origin + '/api/conversations/' + id + '/turns/' + turnId + '/stages/model/'
