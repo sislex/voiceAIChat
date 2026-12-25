@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: f5301fcb1
+checked: 0980986a8
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -20,6 +20,19 @@ runs the guarded `codex_standard_prices_20261212` migration; see
 [price persistence](data-auth.md) and [the model catalog](llm.md).
 
 ## HTTP-маршруты
+
+`GET /api/conversations/:id/turns/:turnId/request-diff?attempt=N` compares the owner's
+saved attempt with the current context preview. It shares ownership and positive
+attempt validation with `/snapshot` and `/snapshot/diff`. Omit the attempt for the
+latest one. A missing or expired snapshot returns 404 `snapshot_not_recorded`.
+`requestDiff.ts` matches ordered source IDs and compares revision hashes and UTF-8
+byte counts. Only source-bearing context blocks participate. Runtime message,
+history and separator spans have no preview counterpart. The response includes
+item revisions, order/model/schema change flags and gaps, without prompt text or
+schema bodies. Missing historical data yields `not_recorded` and prevents
+`identical`. Tool schemas come from live grants or the last observed complete
+catalog of the latest attempt (`toolsBasis`). Unavailable comparisons are null.
+
 
 Studio verification is registered in `routes/studioRuns.ts`. Clients discover version 1 via the X-Studio-Checks response header on system capabilities. POST /api/studio/execute accepts an owned temporary chat ID, its marker and up to twelve ordered checks. The route reads the single saved assistant turn from the database, rejects unrelated projects and checks tenant membership. The interpreter in studioChecks.ts compares normalized fragments, JSON field values, file bundle shape, required tool order and forbidden tool names. Missing activity cannot satisfy a tool check. This endpoint checks recorded evidence and does not run arbitrary code or start model turns. The separate history probe uses a temporary History MCP broker registration and removes it in finally. It requires a project-free conversation with exactly one owned marker message, checks that the advertised tools are exactly history_search and history_get, and passes the verified search hit ID to history_get. The denied-context check uses a fresh unregistered turn. Empty JSON expectations and empty check sequences cannot pass. These source-level changes require an updated Core process.
 

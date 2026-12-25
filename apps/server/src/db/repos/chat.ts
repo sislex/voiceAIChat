@@ -581,15 +581,15 @@ export class ChatRepo extends BaseRepo {
       ORDER BY s.created_at DESC, s.attempt DESC LIMIT 1`, [userId, id, Date.now()])
     if (!row) return undefined
     const saved = await this.loadAttempt(userId, id, row.turn_id, row.attempt)
-    return saved?.before.parameters.catalogComplete === true ? saved.before.tools : undefined
+    return saved?.before.parameters?.catalogComplete === true ? saved.before.tools : undefined
   }
 
   async turnSnapshot(userId: string, id: string, turnId: string, attempt?: number, now = Date.now()): Promise<TurnSnapshot | null> {
     const stored = await this.loadAttempt(userId, id, turnId, attempt, now)
     if (!stored) return null
     const { before, after } = stored
-    const complete = !!after && !before.truncated && !after.truncated && before.parameters.catalogComplete !== false &&
-      !before.files.some(file => file.unavailable) && (!before.parameters.workspaceExpected || after.workspaceComplete)
+    const complete = !!after && !before.truncated && !after.truncated && !!before.parameters && before.parameters.catalogComplete !== false &&
+      !!before.files && !before.files.some(file => file.unavailable) && (!before.parameters.workspaceExpected || after.workspaceComplete)
     return { before, after, attempt: stored.attempt, complete }
   }
 
