@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 752f4aae6
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1995,6 +1995,20 @@ no schema migration or cache invalidation is required. Conversation ownership an
 tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
+
+Studio's personal catalog queries `shared_modes.created_by` with the active caller's ID.
+A project grant or administrator role does not grant access to another owner's private
+Studio routes. System templates are separate, with the system operator restricted to
+administrators. A copy stores the source ID and version in `parent` and starts with
+empty grants. The reversible `archived` flag hides modes from active catalogs without
+revoking existing conversation bindings.
+
+Compatibility policies use `app_config` keys prefixed by `studio.compatibility.` and
+the hex-encoded JSON pair of owner and main mode IDs. Conditional inserts and updates
+protect concurrent edits independently of the shared mode version. Studio checks
+experiment ownership before loading runs. The separate `labAcceptanceExperiments`
+query allows admins to include other owners and pages results by creation time and ID
+in batches of 50.
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard

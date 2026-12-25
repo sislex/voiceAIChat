@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 752f4aae6
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -42,7 +42,7 @@ with a previously issued admin token. The regression in
 the unchanged mode. This setting is independent of the project's
 `operatorAssistant` policy.
 
-`GET /api/shared-modes` lists modes available to the caller. POST creates a
+`GET /api/shared-modes` lists unarchived modes available to the caller. POST creates a
 mode and PUT on `/api/shared-modes/:id` checks its version. To apply one,
 send `sharedModeId` and `sharedModeVersion` to context-configuration without
 a preset or Required mode. An unavailable mode returns 404 and a stale version
@@ -52,6 +52,21 @@ the shared mode when resending the same assistant mode.
 
 `PUT /api/settings` applies supplied fields to the locked current record.
 Omitting personalization or generated file retention preserves concurrent edits.
+
+## AI Studio modes
+
+`GET /api/studio/modes` returns `mine`, `archived` and `system` cards with permissions.
+Under `/api/studio/modes/:id`, POST `copy` accepts `name` and `version` and returns
+a new private card (201). PUT `archive` accepts `version` and the boolean `archived`.
+Unavailable sources and other owners' private modes return 404. Stale versions return 409.
+
+GET `compatibility` returns the main pin, policy revision and adaptations marked
+`verified` or `stale`. PUT takes `revision` (initially 0), `experimentId`,
+`mainVariantId`, `adaptationVariantId`, optional `restrictions` and `rule`.
+An unverified comparison returns 422, a revision conflict returns 409. POST
+`preview` takes `model` (provider:model), `text` and boolean `machine`, and returns
+the selected pin and reason. Rules default off and apply only to preview.
+See [comparison requirements](server-internals.md#ai-studio-modes-and-compatibility).
 
 ## Laboratory experiments
 

@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: 059295cb3
+checked: 752f4aae6
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -45,6 +45,12 @@ and response assembly live in
 [`apps/server/src/routes/lab.ts`](../../apps/server/src/routes/lab.ts).
 For execution and persistence, see
 [Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
+
+For a run under the caller's own active shared mode, Core records the mode ID,
+version and dependency hashes in `LabRunResult.modeSnapshot`. Older runs and
+runs without this evidence remain readable. A snapshot alone does not confirm
+an adaptation. [Studio compatibility](server-internals.md#ai-studio-modes-and-compatibility)
+checks both variants and every repeat.
 
 In run results, `toolCalls[].rehearsed: true` identifies simulated actions. A simulated
 shell call includes the command in `summary` and does not indicate execution on the agent.

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 752f4aae6
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -22,6 +22,14 @@ and value null. The reason is `no_successes` if no task passed, otherwise
 messages in chronological order. The current request stays in `prompt`.
 `LAB_LIMITS.historyMessages` (30) and `LAB_LIMITS.historyMessageChars` (4000)
 bound the history independently of the prompt.
+
+The Shared barrel exports `studioItemCard.ts` for composition, dependencies,
+drafts, revisions and diffs, and `studioModes.ts` for the Studio catalog,
+permissions, copies, archive, comparisons and selection preview. `SharedMode.parent`
+pins the source ID and version. `SharedMode.archived` and `LabRunResult.modeSnapshot`
+are optional for existing records. `StudioModeEvidence` carries both mode pins,
+requested and resolved models, run IDs, comparison and dependency hashes, restrictions
+and the selection rule. The policy revision is independent of the mode version.
 
 Shared exports `capabilities.ts` for mode and laboratory variant drafts.
 Its `dispatcherPrompt` asks the dispatcher to select a scenario only for a
