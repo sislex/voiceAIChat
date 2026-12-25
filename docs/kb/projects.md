@@ -16,8 +16,8 @@ areas:
   - apps/server/src/db/database.ts
   - packages/shared/src/widgetAssistant.ts
   - packages/shared/src/ipc.ts
-  - apps/server/src/turns.ts
-  - apps/server/src/routes/rest.ts
+  - apps/server/src/prompt/projectContext.ts
+  - apps/server/src/routes/rest.conversationProject.test.ts
   - packages/shared/src/llm.ts
   - packages/shared/src/prompt.ts
   - packages/shared/src/types.ts

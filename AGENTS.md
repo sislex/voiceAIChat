@@ -88,7 +88,8 @@ details: [testing conventions](docs/kb/conventions.md) and
 
 ## Knowledge base
 
-Use the generated [KB index](docs/kb/README.md) to find a Core topic and the
+Run `npm run kb:index` if the ignored `docs/kb/README.md` is missing. Use it
+to find a Core topic and the
 [module ownership map](docs/kb/modules.md) to locate knowledge owned by another
 repository (cross-module references use `<module>:<path>` ids). Frequent entry
 points are [architecture](docs/kb/architecture.md),

@@ -10,7 +10,7 @@ areas:
   - apps/server/src/db/schemaPg.ts
   - apps/server/src/db/database.ts
   - apps/server/src/db/repos/chat.ts
-  - apps/server/src/routes/rest.ts
+  - apps/server/src/routes/rest.conversations.test.ts
 ---
 
 # Группы и архив бесед

@@ -13,8 +13,8 @@ areas:
   - apps/server/src/machinesBridge
   - apps/server/src/routes/agents.ts
   - apps/server/src/routes/projects.ts
-  - apps/server/src/routes/rest.ts
-  - apps/server/src/turns.ts
+  - apps/server/src/routes/rest.machines.test.ts
+  - apps/server/src/turns.textOnlyMachine.test.ts
   - apps/server/src/preview
   - apps/server/src/releases/targets.ts
   - packages/shared/src/agentProtocol.ts

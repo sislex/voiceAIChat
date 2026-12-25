@@ -13,7 +13,6 @@ areas:
   - apps/server/src/db/database.ts
   - apps/server/src/db/schema.ts
   - apps/server/src/server.ts
-  - apps/server/src/turns.ts
 ---
 
 # Merge-ран задачи: безопасное слияние в main

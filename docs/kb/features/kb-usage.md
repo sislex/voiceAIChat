@@ -10,7 +10,7 @@ areas:
   - apps/server/src/server.ts
   - apps/server/src/routes/admin.ts
   - apps/server/src/kb/routes.ts
-  - apps/server/src/turns.ts
+  - apps/server/src/kb/usage.test.ts
   - apps/server/src/kb/autoContext.ts
   - packages/knowledge/src
   - apps/server/src/db/repos/kb.ts

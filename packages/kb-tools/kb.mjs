@@ -78,8 +78,12 @@ function reviewDir(path) {
   return join(dirname(path), 'reviews', basename(path))
 }
 
+function persistedReviews(path) {
+  return entries(reviewDir(path), '.json').map(p => JSON.parse(readFileSync(p, 'utf8')))
+}
+
 function reviewsFor(path, data) {
-  const records = entries(reviewDir(path), '.json').map(p => JSON.parse(readFileSync(p, 'utf8')))
+  const records = persistedReviews(path)
   // During migration the scoped gate supplies a temporary checked SHA through
   // a read overlay. Include it alongside persisted reviews without writing it.
   if (!records.length || typeof data.checked === 'string') records.push(data)
@@ -429,7 +433,12 @@ function migrate() {
     const { data, body } = parseFrontMatter(topic.original)
     const { updated, checked, verified } = data
     if (!updated && !checked && !verified) continue
-    saveReview(topic, { updated, checked, verified }, 'baseline')
+    // A previous import may have written the baseline before the header was cleaned.
+    const records = persistedReviews(topic.path)
+    if (!records.some(r => r.updated === updated && r.checked === checked && r.verified === verified)) {
+      const hasBaseline = existsSync(join(reviewDir(topic.path), 'baseline.json'))
+      saveReview(topic, { updated, checked, verified }, hasBaseline ? undefined : 'baseline')
+    }
     const header = topic.original.slice(0, topic.original.length - body.length)
     writeFileSync(topic.path, header.replace(/^(updated|checked|verified):.*\r?\n/gm, '') + body)
   }

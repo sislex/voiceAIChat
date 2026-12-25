@@ -7,8 +7,8 @@ aliases:
   - headed-windows-on-the-users-machine
   - browserWindow.ensure
 areas:
-  - apps/server/src/turns.ts
-  - apps/server/src/routes/rest.ts
+  - apps/server/src/makeBridge/machineWindowRunner.ts
+  - apps/server/src/routes/rest.makeBrowser.test.ts
   - apps/server/src/db/repos/chat.ts
   - apps/server/src/server.ts
 ---

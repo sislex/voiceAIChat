@@ -8,7 +8,7 @@ areas:
   - packages/shared/src/types.ts
   - packages/shared/src/ipc.ts
   - apps/server/src/db/database.ts
-  - apps/server/src/routes/rest.ts
+  - apps/server/src/routes/rest.readerEngine.test.ts
 ---
 
 # Playwright Reader и browser-runner
