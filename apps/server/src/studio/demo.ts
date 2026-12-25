@@ -115,9 +115,9 @@ async function turn(db: VoiceChatDb, tenant: string, user: string, title: string
     tool.errorReason = 'tool_failed'
     tool.errorMessage = 'EACCES'
   }
+  const skill = mode ? [...snapshotItems([], mode.capabilities).values()][0] : undefined
   // The replay safety check needs the original turn even when it used no mode or builtins.
   if (mode || (created && title === demoExperiment)) {
-    const skill = mode ? [...snapshotItems([], mode.capabilities).values()][0] : undefined
     await db.chat.beginTurnSnapshot(conversationId, turnId, attempt, { before: {
       provider: 'claude', model: 'claude-sonnet-5-5', parameters: mode ? { sharedModeId: mode.id, sharedModeVersion: mode.version } : {},
       coreVersion: 'demo', items: skill ? [skill] : [], attachedItemIds: skill ? [skill.id] : [], tools: [], orderRevision: '1',
@@ -131,11 +131,28 @@ async function turn(db: VoiceChatDb, tenant: string, user: string, title: string
   if (created) {
     for (const stage of [model, tool]) await db.chat.recordTurnStage(stage, model.startedAt)
     await db.chat.recordStageSnapshot(buildStageSnapshot(model, {
-      system: 'Demo', input: prompt, output: answer, tools: [], blocks: []
+      system: 'Demo', input: prompt, output: answer, tools: [],
+      blocks: skill ? [{ itemIds: [skill.id], field: 'prompt', title, offset: 0, bytes: prompt.length }] : []
     })!, 1024 * 1024)
     await db.chat.addMessage(user, conversationId, 'ai', answer, '12:01', 'claude')
   }
   return { conversationId, turnId }
+}
+
+async function parallelTurn(db: VoiceChatDb, tenant: string) {
+  const title = '[Demo] Parallel checks'
+  const { conversation, messages, created } = await db.chat.createConversationDraft(owner,
+    tenant + ':' + title, title, null, { role: 'u1', text: 'Check both totals', time: '12:00' }, tenant)
+  if (!created) return
+  const startedAt = Date.now() - 100
+  const first: TurnStage = { conversationId: conversation.id, turnId: messages[0]!.id,
+    kind: 'model', stageId: 'total-a', attempt: 1, ordinal: 1, startedAt, durationMs: 40,
+    model: 'claude-sonnet-5-5', provider: 'claude', status: 'completed', errorReason: null,
+    inputTokens: 10, outputTokens: 2, inputBytes: 17, outputBytes: 2, toolName: null }
+  const second: TurnStage = { ...first, stageId: 'total-b', ordinal: 2, durationMs: 60 }
+  const retry: TurnStage = { ...second, attempt: 2, ordinal: 3, startedAt: startedAt + 60, durationMs: 30 }
+  for (const stage of [first, second, retry]) await db.chat.recordTurnStage(stage, startedAt)
+  await db.chat.addMessage(owner, conversation.id, 'ai', 'Both totals confirmed after rechecking B.', '12:01', 'claude')
 }
 
 async function experiment(db: VoiceChatDb, tenant: string) {
@@ -197,6 +214,7 @@ export async function seedStudioDemo(db: VoiceChatDb, change: boolean, password?
         payload: { version: String(target.version), enabled: true } })
       if (result.statusCode !== 200) throw Error(result.body)
     }
+    await parallelTurn(db, tenant)
     const diagnosis = await turn(db, tenant, owner, '[Demo] Access denied')
     const baselineId = await experiment(db, tenant)
     const url = '/api/studio/experiments'

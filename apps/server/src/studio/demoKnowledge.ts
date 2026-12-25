@@ -71,7 +71,9 @@ async function setup(db: VoiceChatDb, tenant: string) {
     if (!await db.settings.saveSharedMode({ ...builtinOperatorMode(Date.now()), builtin: false, id,
       name: '[Demo] ' + id.split('-').at(-1), createdBy: 'admin', assistantMode: 'workspace', grants: [],
       capabilities: index !== 1 ? EMPTY_CAPABILITIES : { ...EMPTY_CAPABILITIES,
-        skills: [{ id: 'sum', title: '[Demo] Sum', text: 'Sum totals', when: 'On request', tools: [] }],
+        instructions: [{ id: 'invoice-rule', title: '[Demo] Invoice totals', text: 'Verify the invoice total.',
+          required: false, condition: { variable: 'mode', operator: 'eq', value: 'workspace', action: 'include' } }],
+        skills: [{ id: 'sum', stageTemplate: true, title: '[Demo] Sum', text: 'Sum totals', when: 'On request', tools: [] }],
         scenarios: [{ id: 'invoice', title: '[Demo] Invoice', when: 'Check invoice',
           inputs: [], steps: ['Sum'], done: 'Complete', skills: ['sum'], models: [], tools: [] }] }
     }, null)) throw Error('Demo mode conflict: ' + id)

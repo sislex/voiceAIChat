@@ -2,7 +2,7 @@ import { selectCart } from '../studio/cartSelection.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { STUDIO_CART_PATH, type StudioCartRequest } from '@voicechat/shared'
+import { STUDIO_CART_PATH, type StudioCartGap, type StudioCartRequest } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
 import { registerStudioAutonomy } from './studioAutonomy.js'
@@ -41,6 +41,25 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
 
   registerStudioAutonomy(app, db, opts)
   registerStudioReleases(app, db)
+  const gaps = new WeakMap<FastifyRequest, StudioCartGap>()
+  app.get<{ Params: { gapId: string } }>(STUDIO_CART_PATH + '/gaps/:gapId', {
+    preHandler: async (req, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
+      const missing = () => reply.code(404).send({ error: 'gap_not_found' })
+      const { gapId } = req.params
+      if (!/^[a-f0-9]{64}$/.test(gapId)) return missing()
+      const raw = await db.settings.getAppConfig('studio.cart.gap.' + gapId)
+      if (!raw) return missing()
+      const gap = JSON.parse(raw)
+      const user = uid(req), tenant = req.user.account?.tenantId
+      if (gap.user !== user || gap.tenant !== tenant) return missing()
+      if (gap.projectId && !await db.projects.isProjectMember(user, gap.projectId)) return missing()
+      const catalog = await collectItems(db, user, tenant, gap.mode, { ...opts, searchProject: gap.projectId ?? null })
+      if (!catalog) return missing()
+      gaps.set(req, { gapId, target: gap.target, action: gap.action, createdAt: gap.createdAt })
+    }
+  }, async req => gaps.get(req)!)
   async function preHandler(req: FastifyRequest, reply: FastifyReply) {
     const started = Date.now()
     reply.header('Cache-Control', 'private, no-store')

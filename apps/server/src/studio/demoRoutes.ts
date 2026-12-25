@@ -36,6 +36,17 @@ export async function registerDemoRoutes(app: FastifyInstance, db: VoiceChatDb):
         doneAt: (await db.tasks.getTaskDetail('admin', projectId, taskId))?.doneAt,
         backup: JSON.parse(await db.settings.getAppConfig('studio.demo.backup') ?? 'null') }
     })
+    routes.post('/api/studio/demo/alpha-access', {
+      preHandler: async (req, reply) => {
+        if (!await db.projects.isProjectOwner(uid(req), projectId)) return reply.code(403).send()
+      }
+    }, async (req, reply) => {
+      const enabled = (req.body as { enabled?: unknown } | null)?.enabled
+      if (typeof enabled !== 'boolean') return reply.code(400).send()
+      if (enabled) await db.projects.addStudioDemoMember(uid(req), projectId, 'demo-moderator')
+      else await db.projects.removeMember(uid(req), projectId, 'demo-moderator')
+      return { projectId, enabled }
+    })
     routes.post('/api/studio/demo/repeat', async () => repeatConfirmations(db, tenant))
     routes.post('/api/studio/demo/run', async () => {
       const executed: string[] = []

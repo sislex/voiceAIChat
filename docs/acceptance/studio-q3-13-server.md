@@ -201,6 +201,36 @@ const create = async scenarios => (await send('/api/shared-modes',{
 3. Run `const empty = await create([])` and `await cart({mode:empty})` twice.
    Expect catalog_gap with the same gapId and no loaded components.
 
+### Revoke a project grant on the minimal stand
+
+Use two browser profiles with **[Demo] Studio** active. Define the cart
+helpers above in each profile with its own headers. The Projects app is
+disabled. Alpha already grants the workspace mode demo-review-alpha to
+members. It contains a skill but no matching scenario.
+
+1. As admin POST `await send('/api/studio/demo/alpha-access',{enabled:true})`.
+   Copy the returned projectId. A team member has no automatic project
+   grant, even with the system admin role. Only the project owner can edit.
+2. As demo-moderator run the following with Alpha's ID.
+
+```js
+const alpha = {projectId:'PROJECT', mode:'demo-review-alpha'}
+const gap = await cart(alpha)
+const readGap = () => fetch('/api/studio/stages/add-to-cart/gaps/' + gap.gapId,
+  {headers}).then(r => r.status)
+await readGap()
+await cart({...alpha, mode:'chat'})
+```
+
+3. Expect catalog_gap with empty components, then 200, then 403
+   cart_text_only in project chat. Repeat the workspace request for the
+   same gapId. Admin's request produces a separate gap. Reading another
+   user's gap returns 404.
+4. As admin run `await send('/api/studio/demo/alpha-access',{enabled:false})`.
+   In the moderator profile repeat `await readGap()` (404) and
+   `await cart(alpha)` (403, no gapId). Alpha disappears from GET
+   `/api/projects`. No cart quantity changes during this sequence.
+
 ## 13.15 Paired feedback
 
 ```js

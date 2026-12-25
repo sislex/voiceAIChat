@@ -4,7 +4,10 @@ import {
   type UsageItem, type TurnStage, type UsageKind
 } from '@voicechat/shared'
 
-export type UsageStage = Pick<TurnStage, 'turnId' | 'stageId' | 'attempt' | 'startedAt' | 'kind' | 'status' | 'toolName'> & {
+export type UsageStage = {
+  conversationId?: string
+  tenantId?: string | null
+} & Pick<TurnStage, 'turnId' | 'stageId' | 'attempt' | 'startedAt' | 'kind' | 'status' | 'toolName'> & {
   model?: string | null
   claimCheck?: string | null
   inputTokens?: number | null
@@ -65,7 +68,8 @@ function calledItem(stage: UsageStage, configured: Set<string>): string {
   return configured.has(name) ? name : toolItemId(name)
 }
 
-export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage[], now: number): Omit<StudioUsageResponse, 'items' | 'totals'> & { items: UsageItem[] } {
+export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage[], now: number,
+  onCall?: (id: string, stage: UsageStage) => void): Omit<StudioUsageResponse, 'items' | 'totals'> & { items: UsageItem[] } {
   const rows = new Map<string, UsageItem>()
   const turns = new Map<string, UsageStage[]>()
   const seen = new Set<string>()
@@ -112,6 +116,7 @@ export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage
       if (stage.kind === 'model' && live) {
         hasSnapshot = true
         const send = (id: string, bytes: number) => {
+          onCall?.(id, stage)
           const row = touch(id, stage.startedAt)
           if (!sent.has(id)) row.sent++
           sent.add(id)
@@ -145,12 +150,14 @@ export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage
           const key = 'builtin.tool.' + match[1] + '.' + match[2]
           for (const candidate of [key, key + '.attached']) {
             if (!attached.has(candidate)) continue
+            onCall?.(candidate, stage)
             const builtin = touch(candidate, stage.startedAt)
             builtin.invoked++
             if (stage.status === 'completed') builtin.completed++
             if (stage.status === 'error') builtin.failed++
           }
         }
+        onCall?.(id, stage)
         const row = touch(id, stage.startedAt)
         row.invoked++
         if (stage.status === 'completed') row.completed++

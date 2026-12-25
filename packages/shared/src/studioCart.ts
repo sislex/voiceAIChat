@@ -23,6 +23,13 @@ export interface StudioCartComparison {
   after: string | null
 }
 
+export interface StudioCartGap {
+  gapId: string
+  target: StudioCartTarget
+  action: StudioCartStage['action']
+  createdAt: number
+}
+
 export interface StudioCartSelection {
   status: 'selected' | 'catalog_gap'
   target: StudioCartTarget

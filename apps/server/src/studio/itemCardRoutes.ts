@@ -52,9 +52,7 @@ export async function itemCardRoute(db: VoiceChatDb, opts: CatalogOptions, req: 
   if (checking) {
     const body = conditionRequest.safeParse(req.body)
     if (!body.success) return invalid()
-    const rule = source.type === 'instruction' && source.group === 'mode'
-      ? source.set?.instructions.find(x => x.id === source.child) : undefined
-    const result = checkCondition(rule?.condition, body.data.context)
+    const result = checkCondition(catalog.item(id)?.condition, body.data.context)
     if (result.status === 'invalid') return reply.code(422).send(result)
     return { id, ...result }
   }

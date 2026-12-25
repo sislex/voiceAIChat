@@ -92,6 +92,20 @@ expect HTTP 200. GET `/api/studio/demo` as admin returns the IDs below.
 The startup log also prints the published and pending review IDs. Other
 accounts get 404 on the demo diagnostics and actions.
 
+### Acceptance 50
+
+Use a fresh knowledge instance. Restarting preserves existing modes and turns.
+As admin inspect **[Demo] Invoice totals** (workspace only), the project
+context block (requires a project), and **[Demo] Sum** (stage template).
+Follow [2.2, 2.4, 3.2 and 7.5](acceptance/studio-q2-gaps-43.md) for the
+condition checks, Review call links and **[Demo] Parallel checks**.
+
+For [13.14](acceptance/studio-q3-13-server.md#1314-gaps-and-access), admin
+owns Alpha. The system admin demo-moderator starts outside both projects.
+Only admin in the demo team can POST `/api/studio/demo/alpha-access`
+with `{"enabled":true}` or `{"enabled":false}`. This changes only
+demo-moderator's Alpha membership. Revoke it after the check.
+
 ### Review search, repeated tasks and automatic sharing
 
 The knowledge and base fixtures include two project Review skills for

@@ -82,7 +82,7 @@ export async function selectCart(db: VoiceChatDb, user: string, tenant: string |
     result.status = 'catalog_gap'
     result.gapId = hash([scope, target, stage.action])
     await db.settings.compareStudioConfig('studio.cart.gap.' + result.gapId, null,
-      JSON.stringify({ target, mode, action: stage.action, queryHash: hash(query), createdAt: Date.now() }))
+      JSON.stringify({ user, tenant, projectId: input.projectId, target, mode, action: stage.action, queryHash: hash(query), createdAt: Date.now() }))
     return result
   }
 
