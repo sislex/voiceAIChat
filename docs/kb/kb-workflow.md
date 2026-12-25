@@ -193,8 +193,21 @@ merge SHA `MergeRunManager` одновременно запускает обяз
    and the Core file adapter read fragments under the original topic ID.
 
 `npm install` (prepare), `npm run kb:index` and `npm run kb:check` generate
-the ignored [local index](README.md). A gate with `GATE_REPOSITORY_ROOT` set
+the ignored [local index](README.md). Topic discovery reads every pending fragment
+before rendering: `packages/kb-tools/kb.mjs` rejects a fragment whose body is empty
+or contains only whitespace with `Empty fragment`. Because `npm ci` runs the root
+`prepare` script, such a pending fragment also makes installation exit nonzero; fill
+or remove the fragment before retrying. A gate with `GATE_REPOSITORY_ROOT` set
 to the checkout preserves an existing README and renders in memory.
+
+## Resuming legacy review migration
+
+`node scripts/kb.mjs migrate` is safe to rerun after an interrupted import. The CLI
+compares the legacy `updated`, `checked` and `verified` values with every persisted
+review for that topic. An exact match only removes those fields from front matter and
+does not create another JSON file. If the values differ while `baseline.json` already
+exists, the CLI writes a UUID-named review and leaves the baseline unchanged. The
+resumption and differing-review cases are covered in `packages/kb-tools/cli.test.mjs`.
 
 Only the integrator or a scheduled job runs `npm run kb:fold` on the merged tree.
 It appends fragments in filename order, removes the consumed files and leaves

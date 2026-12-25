@@ -91,6 +91,12 @@ Windows drive letters out of the URL scheme and percent-encodes spaces on Window
 and POSIX. The runner reads the temporary JSON report before cleanup and prints
 failed repository-relative paths in `GATE-FAILED-TESTS`.
 
+The same root Node runner owns tests under `packages/kb-tools/`, even though that
+package is outside the root npm workspaces. Run
+`npm run test:files -- packages/kb-tools/cli.test.mjs` for its focused CLI suite;
+`scripts/test-files.mjs` maps the path to the repository root and invokes Node's test
+runner. The mapping regression is in `scripts/test-files.test.mjs`.
+
 ### Task gate for the dev lane
 
 Run `npm run gate:task -- --base <sha>` for task feedback in the dev lane. The
