@@ -2,6 +2,7 @@ import { registerStudioExperience } from './studioExperience.js'
 import { registerStudioKnowledge } from './studioKnowledge.js'
 import { applyRequiredOnly, fixedSources, previewAssembly } from '../prompt/modeAssembly.js'
 import { registerStudioModePreview } from './studioModePreview.js'
+import { registerStudioRouting } from './studioRouting.js'
 import { registerStudioItems } from './studioItems.js'
 import { registerStudioLearning } from './studioLearning.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
@@ -989,6 +990,7 @@ export async function registerRest(
   registerStudioLearning(app, db)
   registerStudioKnowledge(app, db)
   registerStudioExperience(app, db)
+  registerStudioRouting(app, db)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять

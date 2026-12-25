@@ -2137,6 +2137,12 @@ item ID, owner and creation time. Conditional writes return a conflict on
 concurrent changes. The key survives revisions, while the latest result is
 selected by the current revision. These records grant no shared-mode access.
 
+Local routing preview checks the active caller and mode ownership before
+loading any usage counters. Shared access alone does not grant preview.
+For tied scenarios, `ChatRepo.routingUsage` filters daily work counters by
+the caller's user ID, scenario item keys and UTC day. Matching item IDs
+are aggregated across that user's projects. Lab counters are excluded.
+
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard
 in `routes/studioItems.ts` forwards subpaths to `studio/itemCardRoutes.ts`.

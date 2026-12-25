@@ -1,7 +1,7 @@
 import type { DispatchCandidate, DispatchDecision, DispatchRecheckRequest, DispatchSkipReason, ModeCapabilities } from '@voicechat/shared'
 
 const threshold = 1
-const words = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+export const words = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
 
 export function validDispatchRequest(value: unknown): value is DispatchRecheckRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)

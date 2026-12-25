@@ -486,6 +486,17 @@ export class ChatRepo extends BaseRepo {
     }
   }
 
+  /** Read only matching daily counters. Avoid backfills and Lab comparisons on the turn path. */
+  async routingUsage(userId: string, ids: string[], now = Date.now()) {
+    if (!ids.length) return []
+    const day = Math.floor(now / DAY) * DAY
+    const rows = await this.sql.all<{ summary_json: string }>(`
+      SELECT summary_json FROM studio_usage_daily WHERE user_id = ? AND scope = 'work'
+      AND day_utc BETWEEN ? AND ? AND item_id IN (${ids.map(() => '?').join(', ')})`,
+      [userId, day - 29 * DAY, day, ...ids.map(id => 'item:instruction-mode-scenario-' + id)])
+    return mergeUsage(day, rows.map(row => JSON.parse(row.summary_json))).items
+  }
+
   async backfillStudioUsage(owner?: string, now = Date.now()): Promise<void> {
     const rows = await this.sql.all<{ owner: string; id: string }>(`
       SELECT c.user_id AS owner, t.turn_id AS id FROM turn_stages t

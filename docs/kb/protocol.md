@@ -82,6 +82,15 @@ the unchanged mode. This setting is independent of the project's
 `operatorAssistant` policy.
 
 `GET /api/shared-modes` lists unarchived modes available to the caller. POST creates a
+
+An active mode owner can preview local rules with `POST /api/shared-modes/:id/routing`
+and a JSON body `{ "text": "..." }`. The response is a `DispatchDecision` with
+`routing` even when live fast routing is off. A missing mode, missing capabilities
+or a different owner returns 404. Blank, non-string or over-32000-character
+input returns 422. Live decisions appear in the dispatcher stage of
+`GET /api/conversations/:id/turns/:turnId/stages`.
+
+`GET /api/shared-modes` lists modes available to the caller. POST creates a
 mode and PUT on `/api/shared-modes/:id` checks its version. To apply one,
 send `sharedModeId` and `sharedModeVersion` to context-configuration without
 a preset or Required mode. An unavailable mode returns 404 and a stale version

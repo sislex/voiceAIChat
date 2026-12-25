@@ -15,7 +15,7 @@
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 3d5748868 Merge remote-tracking branch 'origin/SISL-1023' into merge/m5-batch-1 … |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-25 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-25 | ⚠ 29 коммит(ов) в areas после проверенного SHA: e43c3b308 Merge remote-tracking branch 'origin/SISL-1029' into merge/m5-batch-2 … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-25 | ⚠ 20 коммит(ов) в areas после проверенного SHA: e01056575 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-25 | ⚠ 21 коммит(ов) в areas после проверенного SHA: e01056575 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-25 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 3d5748868 Merge remote-tracking branch 'origin/SISL-1023' into merge/m5-batch-1 … |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-25 | ⚠ 12 коммит(ов) в areas после проверенного SHA: 4caaaf458 Merge remote-tracking branch 'origin/SISL-1024' into merge/m5-batch-2 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
@@ -38,18 +38,18 @@
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-25 | ⚠ 26 коммит(ов) в areas после проверенного SHA: e43c3b308 Merge remote-tracking branch 'origin/SISL-1029' into merge/m5-batch-2 … |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
 | [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-25 | ⚠ 16 коммит(ов) в areas после проверенного SHA: 0ff8ba39b Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-25 | ⚠ 29 коммит(ов) в areas после проверенного SHA: e43c3b308 Merge remote-tracking branch 'origin/SISL-1029' into merge/m5-batch-2 … |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-25 | ⚠ 31 коммит(ов) в areas после проверенного SHA: 3c99f1e6f Merge remote-tracking branch 'origin/SISL-1030' into merge/m5-batch-2 … |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-25 | ⚠ 18 коммит(ов) в areas после проверенного SHA: e43c3b308 Merge remote-tracking branch 'origin/SISL-1029' into merge/m5-batch-2 … |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ⚠ 19 коммит(ов) в areas после проверенного SHA: e01056575 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ⚠ 20 коммит(ов) в areas после проверенного SHA: e01056575 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ⚠ 4 коммит(ов) в areas после проверенного SHA: 0ff8ba39b Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 22 коммит(ов) в areas после проверенного SHA: 0ff8ba39b Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 23 коммит(ов) в areas после проверенного SHA: 0ff8ba39b Merge remote-tracking branch 'origin/dev' into merge/m5-batch-1 … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 3d5748868 Merge remote-tracking branch 'origin/SISL-1023' into merge/m5-batch-1 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-25 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-25 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 4caaaf458 Merge remote-tracking branch 'origin/SISL-1024' into merge/m5-batch-2 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 3d5748868 Merge remote-tracking branch 'origin/SISL-1023' into merge/m5-batch-1 … |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-25 | ⚠ 31 коммит(ов) в areas после проверенного SHA: e43c3b308 Merge remote-tracking branch 'origin/SISL-1029' into merge/m5-batch-2 … |
+| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-25 | ⚠ 32 коммит(ов) в areas после проверенного SHA: e43c3b308 Merge remote-tracking branch 'origin/SISL-1029' into merge/m5-batch-2 … |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-12-24 | ✓ |
 
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 2129. Последние:
+Всего записей: 2131. Последние:
 
 - [2026-12-25-macmini-m5-turn-actions.md](log/2026-12-25-macmini-m5-turn-actions.md) — turn-actions
 - [2026-12-25-macmini-m5-studio-trust-kb-review.md](log/2026-12-25-macmini-m5-studio-trust-kb-review.md) — studio-trust-kb-review
 - [2026-12-25-macmini-m5-studio-scenarios.md](log/2026-12-25-macmini-m5-studio-scenarios.md) — studio-scenarios
+- [2026-12-25-macmini-m5-studio-routing-verification.md](log/2026-12-25-macmini-m5-studio-routing-verification.md) — studio-routing-verification
 - [2026-12-25-macmini-m5-studio-mode-preview.md](log/2026-12-25-macmini-m5-studio-mode-preview.md) — studio-mode-preview
 - [2026-12-25-macmini-m5-studio-mode-preview-review.md](log/2026-12-25-macmini-m5-studio-mode-preview-review.md) — studio-mode-preview-review
 - [2026-12-25-macmini-m5-studio-mode-kb-review.md](log/2026-12-25-macmini-m5-studio-mode-kb-review.md) — studio-mode-kb-review
 - [2026-12-25-macmini-m5-studio-mode-compatibility.md](log/2026-12-25-macmini-m5-studio-mode-compatibility.md) — studio-mode-compatibility
 - [2026-12-25-macmini-m5-studio-learning-evidence.md](log/2026-12-25-macmini-m5-studio-learning-evidence.md) — studio-learning-evidence
 - [2026-12-25-macmini-m5-studio-knowledge-experience.md](log/2026-12-25-macmini-m5-studio-knowledge-experience.md) — studio-knowledge-experience
-- [2026-12-25-macmini-m5-studio-kb-reconciliation.md](log/2026-12-25-macmini-m5-studio-kb-reconciliation.md) — studio-kb-reconciliation
 
 ## Исторические планы
 

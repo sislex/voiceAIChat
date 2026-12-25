@@ -4074,6 +4074,57 @@ it.each(['daily','weekly','monthly'])('blocks %s quota before calling the shared
   } finally { db.close() }
 })
 
+describe('Studio routing on saved requests', () => {
+  async function run(text: string, fastRouting?: boolean) {
+    const db = await freshDb()
+    const { id } = await db.chat.createConversation(U, 'Routing')
+    setCapabilityDraft(id, {
+      dispatcher: { enabled: true, model: 'claude:haiku', ...(fastRouting === undefined ? {} : { fastRouting }) },
+      instructions: [], skills: [], scenarios: [{ id: 'report', title: 'Report', when: 'prepare report',
+        inputs: [{ name: 'date', required: true, description: 'Report date' }],
+        steps: ['Collect totals'], done: 'Ready', tools: [], skills: [], models: [] }]
+    })
+    const requests: Pick<LlmRequest, 'prompt' | 'systemPrompt' | 'model'>[] = []
+    try {
+      const turns = createTurnManager({ db, claude: {
+        send({ prompt, systemPrompt, model }, handlers) {
+          requests.push({ prompt, systemPrompt, model })
+          handlers.onDone('{}')
+          return { cancel() {} }
+        }
+      } })
+      await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text }] })
+      await turns.idle()
+      const stages = (await db.chat.turnStages(U, id))!.stages
+      return { requests, decision: stages.find(stage => stage.kind === 'dispatcher')?.decision }
+    } finally {
+      setCapabilityDraft(id, null)
+      await db.close()
+    }
+  }
+
+  it.each([
+    ['What is the capital of Italy?', 'answer', 'simple', ''],
+    ['Prepare report date: today', 'scenario', 'standard', 'Collect totals'],
+    ['Prepare report', 'clarify', 'standard', 'Ask for the missing inputs'],
+    ['First design the API, then migrate and verify it', 'plan', 'complex', 'step-by-step plan']
+  ])('routes %s with one send', async (text, next, complexity, hint) => {
+    const { requests, decision } = await run(text, true)
+    expect(requests).toHaveLength(1)
+    expect(decision?.routing).toMatchObject({ next, complexity, missingInputs: next === 'clarify' ? ['date'] : [] })
+    const content = requests[0]!.prompt + requests[0]!.systemPrompt
+    if (hint) expect(content).toContain(hint)
+    if (next !== 'scenario') expect(content).not.toContain('Collect totals')
+  })
+
+  it('keeps both model requests identical when disabled and omitted', async () => {
+    const text = 'What is the capital of Italy?'
+    const original = await run(text)
+    expect(original.requests).toHaveLength(2)
+    expect((await run(text, false)).requests).toEqual(original.requests)
+  })
+})
+
 describe('existing turn stage recording', () => {
   it.each(['dispatch', 'skip', 'error', 'cancel'] as const)('records %s without extra sends', async mode => {
     const db = await freshDb()

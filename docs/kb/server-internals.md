@@ -3480,7 +3480,7 @@ A shared mode may carry `capabilities` (`packages/shared/src/capabilities.ts`), 
 - **skill** — knowledge for one kind of work: `when` (one line, always in the prompt) and `text` (loaded on demand);
 - **scenario** — a whole task: `when`, `inputs`, ordered `steps`, the `done` criterion, the `skills` it relies on, `tools` and
   `models` (`provider:model` in the order of preference);
-- **dispatcher** — `{ enabled, model }`.
+- **dispatcher** — `{ enabled, model, fastRouting? }`.
 
 Modes saved earlier have no `capabilities` and behave as before; `instructions` (free text) still joins every turn.
 
@@ -3517,7 +3517,24 @@ It returns `{ original, recalculated }` from stored candidate features and the s
 catalogue lookup or stage update. Missing or foreign turns return 404, skipped or legacy decisions return 409,
 and invalid options return 422.
 
-The dispatcher (`prompt/dispatcher.ts`) is one tool-free call before the turn (`executionDisabled`, no session), made from
+**Studio routing (6.1).** Set both `capabilities.dispatcher.enabled` and `fastRouting` to true through the
+shared mode editor API to replace the dispatcher call with local rules, including for short requests.
+Omitting the flag or setting it to false preserves the existing model path. The mode owner can preview
+the rules even before enabling them with `POST /api/shared-modes/:id/routing` and `{ text }` (1–32000 characters,
+nonblank). Foreign modes return 404. The response is a DispatchDecision, also stored on the dispatcher stage
+during live routing. Its `routing` describes the active mode, scenario, skills, declared tools, complexity,
+missing input names, next action and reason. Preview uses the saved capabilities and never sends a model request.
+
+`prompt/studioRouting.ts` reuses keyword ranking. Only tied top matches trigger a read of the caller's
+last 30 UTC days of work counters from `studio_usage_daily`. Scenario IDs are shared across that user's
+modes and projects. Higher success rate wins, then lower estimated item cost per send, then catalogue order.
+Missing measurements skip that comparison. Required inputs use explicit `name: value` or `name=value`
+in the current request. Missing inputs prompt one clarification before loading the scenario. Ready scenarios
+use the usual skill expansion and model permissions. Without a scenario, multi-step requests prompt a plan
+and confirmation, while simple requests go straight to the answer model. Planning and clarification are
+prompt instructions. They do not change tool permissions.
+
+The default model dispatcher (`prompt/dispatcher.ts`) is one tool-free call before the turn (`executionDisabled`, no session), made from
 `turns.ts` right before the provider is resolved. It sees descriptions only (`dispatcherPrompt`) and answers JSON
 `{scenario, skills, instructionsOff, reason}`. `parseDispatcherAnswer` drops unknown ids, never turns off a required
 instruction and takes the model from the scenario's `models` — the first one the user may run. A timeout (25 s), an error or

@@ -24,7 +24,22 @@ export interface DispatchCandidate {
   reason: DispatchReason
 }
 
+/** Owner preview at POST /api/shared-modes/:id/routing. */
+export interface StudioRoutingRequest { text: string }
+
+export interface StudioRouting {
+  mode: { id: string | null; name: string }
+  scenario: { id: string; title: string } | null
+  skills: { id: string; title: string }[]
+  tools: string[]
+  complexity: 'simple' | 'standard' | 'complex'
+  missingInputs: string[]
+  next: 'answer' | 'scenario' | 'clarify' | 'plan'
+  reason: 'direct' | 'skill_match' | 'scenario_match' | 'higher_quality' | 'lower_cost' | 'required_inputs' | 'multi_step'
+}
+
 export interface DispatchDecision {
+  routing?: StudioRouting
   method: 'model' | 'keyword' | 'skipped'
   selected: { id: string; title: string } | null
   candidates: DispatchCandidate[]
