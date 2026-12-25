@@ -248,6 +248,41 @@ function stoppedByUser(meta: unknown): boolean {
 }
 
 export class ChatRepo extends BaseRepo {
+  private async experienceAccess(user: string, conversationId: string) {
+    const row = await this.sql.get<{ project_id: string | null }>(
+      'SELECT project_id FROM conversations WHERE user_id = ? AND id = ?', [user, conversationId])
+    return !!row && (!row.project_id || await this.repos.projects.isActiveProjectMember(user, row.project_id))
+  }
+
+  async studioObservations(user: string, conversationId: string) {
+    if (!await this.experienceAccess(user, conversationId)) return null
+    const rows = await this.sql.all<import('../../studio/experience.js').Observation>(
+      `SELECT turn_id AS "turnId", stage_id AS "stageId", attempt, kind, status, recovery, claim_check AS "claimCheck"
+       FROM turn_stages WHERE conversation_id = ? AND kind <> 'summary'
+       ORDER BY turn_started_at DESC, turn_id, attempt, ordinal`, [conversationId])
+    const corrections = await this.sql.all<{ turnId: string; attempt: number; messageId: string }>(
+      `SELECT turn_id AS "turnId", attempt, message_id AS "messageId" FROM studio_corrections c
+       JOIN messages m ON m.id = c.message_id WHERE m.conversation_id = ? AND m.state = 'published'`, [conversationId])
+    const lab = await this.sql.get<{ status: LabRunStatus; result_json: string }>(
+      `SELECT r.status, r.result_json FROM lab_runs r JOIN lab_experiments e ON r.experiment_id = e.id
+       WHERE e.user_id = ? AND r.conversation_id = ?`, [user, conversationId])
+    return { rows, corrections, check: lab ? { status: lab.status, result: parseJsonValue<LabRunResult>(lab.result_json, {}) } : undefined }
+  }
+
+  async linkStudioCorrection(user: string, input: import('@voicechat/shared').StudioCorrection) {
+    const { conversationId, turnId, attempt, messageId } = input
+    if (!await this.experienceAccess(user, conversationId)) return false
+    const valid = await this.sql.get(
+      `SELECT 1 FROM turn_stages t JOIN messages m ON m.conversation_id = t.conversation_id
+       WHERE t.conversation_id = ? AND t.turn_id = ? AND t.attempt = ? AND m.id = ?
+       AND m.state = 'published' AND m.role = 'u0' AND m.created_at >= t.started_at + COALESCE(t.duration_ms, 0)
+       AND (t.kind = 'model' OR t.status = 'error')`, [conversationId, turnId, attempt, messageId])
+    if (!valid) return false
+    await this.sql.run(`INSERT INTO studio_corrections (turn_id, attempt, message_id)
+      VALUES (?, ?, ?) ON CONFLICT (turn_id, attempt, message_id) DO NOTHING`, [turnId, attempt, messageId])
+    return true
+  }
+
   async builtinRevisions(id?: string) {
     return await this.sql.all<import('@voicechat/shared').BuiltinRevision>(
       `SELECT item_id AS id, revision, author, created_at AS "createdAt", hash, comment, body AS text
@@ -285,6 +320,37 @@ export class ChatRepo extends BaseRepo {
       stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null,
       stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null
     ])
+  }
+
+  async studioTrustAttempts(user: string, tenant: string, environment: UsageScope,
+    target: { usageId: string; hash: string; modeId?: string; revision?: string; since: number }, now: number) {
+    // Only project metadata. Never fetch the answer, tool arguments or request blobs.
+    const field = (column: string, path: string) => this.sql.engine === 'postgres'
+      ? `(${column}::jsonb #>> '{${path.replaceAll('.', ',')}}')`
+      : `json_extract(${column}, '$.${path}')`
+    const before = (path: string) => field('s.before_json', 'before.' + path)
+    const after = (path: string) => field('s.after_json', path)
+    return await this.sql.all<{
+      project: string | null; turn: string; attempt: number; at: number; model: string
+      blocks: string; events: string; status: string; experiment: string | null; run: string | null
+    }>(`SELECT c.project_id AS project, s.turn_id AS turn, s.attempt, s.created_at AS at,
+        COALESCE(${after('resolvedModel')}, ${before('model')}) AS model,
+        ${before('blocks')} AS blocks, ${after('events')} AS events, ${after('status')} AS status,
+        r.experiment_id AS experiment, r.id AS run
+      FROM conversations c JOIN turn_snapshots s ON s.conversation_id = c.id
+      LEFT JOIN lab_runs r ON r.conversation_id = c.id
+      WHERE c.user_id = ? AND c.tenant_id = ? AND s.expires_at > ? AND s.after_json IS NOT NULL
+        AND ${environment === 'lab' ? `r.source_turn_id IS NULL AND EXISTS (
+          SELECT 1 FROM lab_experiments e WHERE e.id = r.experiment_id AND e.user_id = c.user_id)` : 'r.id IS NULL'}
+        AND s.created_at >= ? AND s.created_at <= ?
+        ${target.modeId ? 'AND ' + before('parameters.sharedModeId') + ' = ?' : ''}
+        AND EXISTS (SELECT 1 FROM ${this.sql.engine === 'postgres'
+          ? "jsonb_array_elements(s.before_json::jsonb->'before'->'items') x(value)"
+          : "json_each(s.before_json, '$.before.items') x"}
+          WHERE ${field('x.value', 'id')} = ? AND ${field('x.value', 'hash')} = ?
+          ${target.revision ? 'AND ' + field('x.value', 'revision') + ' = ?' : ''})`,
+      [user, tenant, now, target.since, now, ...(target.modeId ? [target.modeId] : []),
+        target.usageId, target.hash, ...(target.revision ? [target.revision] : [])])
   }
 
   async studioUsageStages(userId: string, query: StudioUsageQuery, now: number, turnId?: string): Promise<UsageStage[]> {
@@ -418,6 +484,17 @@ export class ChatRepo extends BaseRepo {
         ${batch.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`,
         batch.flatMap(([id, summary]) => [...key, id, JSON.stringify(summary)]))
     }
+  }
+
+  /** Read only matching daily counters. Avoid backfills and Lab comparisons on the turn path. */
+  async routingUsage(userId: string, ids: string[], now = Date.now()) {
+    if (!ids.length) return []
+    const day = Math.floor(now / DAY) * DAY
+    const rows = await this.sql.all<{ summary_json: string }>(`
+      SELECT summary_json FROM studio_usage_daily WHERE user_id = ? AND scope = 'work'
+      AND day_utc BETWEEN ? AND ? AND item_id IN (${ids.map(() => '?').join(', ')})`,
+      [userId, day - 29 * DAY, day, ...ids.map(id => 'item:instruction-mode-scenario-' + id)])
+    return mergeUsage(day, rows.map(row => JSON.parse(row.summary_json))).items
   }
 
   async backfillStudioUsage(owner?: string, now = Date.now()): Promise<void> {
@@ -1740,6 +1817,17 @@ export class ChatRepo extends BaseRepo {
   async capabilityDraft(modeId: string, id: string) {
     const row = await this.sql.get<{ draft_json: string }>('SELECT draft_json FROM mode_capability_drafts WHERE mode_id = ? AND id = ?', [modeId, id])
     return row ? JSON.parse(row.draft_json) as import('@voicechat/shared').ModeCapabilityDraft : null
+  }
+
+  async createStudioTrial(userId: string, spec: LabExperimentSpec,
+    runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'> & { result?: LabRunResult }>,
+    reservation: { key: string; previous: string; next: (id: string) => string }) {
+    return await this.sql.transaction(async () => {
+      const experiment = await this.createLabExperiment(userId, spec, runs)
+      if (!await this.repos.settings.compareStudioExperiment(reservation.key, reservation.previous, reservation.next(experiment.id)))
+        throw Error('studio_trial_conflict')
+      return experiment
+    })
   }
 
   async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'> & { result?: LabRunResult }>): Promise<LabExperiment> {

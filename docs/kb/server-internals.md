@@ -9,6 +9,30 @@ areas:
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
 
+## AI Studio scenarios
+
+`GET /api/studio/items?type=scenario` includes shared-mode capabilities visible to
+the viewer and two Studio-only templates (review and cart). Use
+`scenarioView=favorites` or `scenarioView=mine` before pagination. Cards expose
+configured models, unambiguous work usage over 30 days, a warning and the latest
+check matching the effective content and version. The Studio templates are
+outside the chat dispatcher.
+
+`GET /api/studio/scenarios/<encoded item id>` returns examples, runs and the
+cart plan where applicable. POST accepts the actions in `StudioScenarioAction`.
+Access is resolved through the catalog first. A private app_config key scopes
+favorites, examples and run snapshots by user, tenant and source identity.
+Writes use compare-and-set. Draft preparation rejects nonempty text and never
+writes to a chat. Saving from a run copies its example. Checks of recorded turns
+require the owned temporary chat, marker, matching input and one answer.
+Human-readable completion criteria alone cannot establish a passing check.
+
+Both cart modes use `executeStudioCart` with a fresh session supplied by the
+caller. Only presentation waits differ. Core compares every submitted state
+against the versioned plan, including totals in cents and persistence after
+reload. These are client observations, not authenticated browser telemetry.
+No model call or background job is started by these routes.
+
 ## Codex catalog and startup compatibility
 
 `chatModelPolicy.ts` skips unavailable model IDs in `VC_CHAT_MODELS` with a
@@ -2722,6 +2746,28 @@ A question sent while a stopped public answer is still being settled (`hasPendin
 rejected with `ACCOUNTING_PENDING_MESSAGE`: a stored message (new, edited or retried) goes into the
 conversation queue, which is paused with `pauseReason: 'accounting'` and resumes after settlement.
 
+## Studio plan and remarks
+
+Core exposes one installation-wide plan under `/api/studio/plan`. Administrators can read and write,
+developers can read. Other roles and developer writes receive 404 before plan lookup.
+See `packages/shared/src/studioPlan.ts`, `apps/server/src/routes/studioPlan.ts` and `studio/plan.ts`.
+
+- GET returns the current plan (empty version 0 before import). GET `/versions` returns
+  `{versions}` with complete plan revisions, newest first, including author and updatedAt (epoch ms).
+- POST `/import` accepts `{sections, expectedVersion?}`. Each section has a positive integer number,
+  title and tasks. Supply explicit task numbers such as `"1.5"` alongside title, status, server, ui,
+  check and evidence. Reordering preserves identity. Omitted tasks retire their numbers.
+  POST `{restoreVersion, expectedVersion}` to the same endpoint to restore archived sections
+  as a new revision, reviving their original numbers and retaining current remarks.
+- PUT `/tasks/:number` requires expectedVersion and at least one of status or evidence.
+  Stale versions and competing writes return 409. Reload before retrying.
+- GET `/tasks/:number/remarks` returns `{remarks}`. POST `{text}` creates an open remark.
+  PATCH `/tasks/:number/remarks/:id` edits text or status (`open`, `resolved`).
+  Both return the remark and advance the plan version.
+- SettingsRepo stores immutable JSON snapshots (plan, retired numbers and remarks) in
+  `app_config` under `studio.plan.v1.` plus the zero-padded revision. A unique key insert
+  commits each change atomically. No UI source file or model call is required.
+
 ## Studio live Workspace evidence (2026-12-20)
 
 POST `/api/studio/workspace` with action `open` returns HTTP 409 with
@@ -2795,6 +2841,69 @@ restored required block or measured input below the threshold. Unsubstantiated c
 return 409. `turn_diagnosis_confirmations` links the source stage, code and item to the run.
 GET computes findings from available records and adds confirmed experiment and replay links.
 Findings that depend on snapshot data may disappear after snapshot expiry.
+
+**AI Studio experiments and stage optimization (10.1–10.2).** Import examples with
+`POST /api/lab/tasks/from-conversation`, add checks and run one chat variant through Lab.
+`POST /api/studio/experiments` binds a finished personal Lab experiment (`baselineId`, no
+project, live shared mode or replay, checks on every task) to one immutable policy per user
+and tenant. Use inline capabilities to pin mode content. The policy sets `goal`, `minQuality`
+(0–1), `maxAttempts` and `budgetUsd`. GET lists baseline IDs. GET `/:id` returns the
+baseline, diagnoses, trials, deltas and remaining limits. The journal in `app_config`
+references separate Lab experiments. An atomic conditional update and Lab insertion
+reserve one attempt per batch. Only one batch can run at a time.
+
+`POST /api/studio/experiments/:id/trials` always requires `confirmedBudgetUsd`.
+Phase `manual` takes a Lab variant and reuses the saved tasks, checks, history and repeats.
+Phase `stage` takes a diagnosis's `runId` and `source` plus a variant with one model or
+capability edit. It uses Lab snapshot replay. Phase `dependents` takes the passing stage
+trial's `previousId` (Lab experiment ID), reruns its task once and checks downstream
+stages in order by kind and tool. Phase `full` takes the verified dependent trial ID
+and runs the original suite with that variant. No phase starts automatically.
+Admission uses Lab's upper estimate. Actual cost replaces the reservation on completion
+when available. Provider calls already in flight can exceed that estimate.
+
+Deltas are trial minus baseline over the corresponding scope. Quality is the fraction
+of passing runs, stability the fraction of repeated tasks passing every repeat.
+Unknown metrics remain null. See `packages/shared/src/studioExperiments.ts` and
+`apps/server/src/routes/studioExperiments.ts`.
+
+### AI Studio modes and compatibility
+
+`GET /api/studio/modes` returns the active owner's personal modes, archived modes and system templates
+(`CONVERSATION_ASSISTANT_MODES` and the resolved system operator for administrators). Create and edit through
+`POST /api/shared-modes` and `PUT /api/shared-modes/:id`. Studio `POST /api/studio/modes/:id/copy` takes
+`name` and the current source `version`. It snapshots the configuration and pins the parent id/version without
+copying grants or revision history. `PUT .../:id/archive` takes `version` and `archived`. Archiving hides the mode
+from active catalogs and keeps existing conversations intact. The new routes scope personal reads by creator
+even for admins. Legacy shared-mode administration keeps its own permissions.
+
+Run two saved personal modes as variants in one Lab experiment with checks on every task. The runner records
+mode versions and dependency hashes in each owned mode's run result. `PUT /api/studio/modes/:id/compatibility`
+takes the current policy revision (initially 0), experiment id, main and adaptation variant ids, restrictions
+and an optional rule. Both variants must pass every task and repeat on distinct models without draft overrides.
+The server stores one comparison per target provider/model under an owner-specific key in `app_config`,
+using compare-and-swap independently of mode versions. `GET .../:id/compatibility` rechecks the experiment,
+run results, mode versions, capability entries, order, disabled context, permissions, personal instructions
+and builtin registry hashes. Missing or changed evidence yields `stale`. `POST .../:id/preview` takes
+`model`, `text` and `machine`. Rules default off and may require a substring or a machine. Only a verified
+match selects the adaptation. Preview makes no model calls and ordinary chat does not consume these rules.
+See `routes/studioModes.ts`, `studio/modeCompatibility.ts` and the shared `studioModes.ts` contract.
+
+### Experiment execution
+
+**Mode editor (4.2).** POST `/api/studio/mode-preview` accepts a `draft` (shared mode input)
+or an editable, accessible `sharedModeId` with optional draft overrides, optional `conversationId`
+and optional `blockOrder` (null selects legacy order). Without a conversation it uses account
+settings. Missing or inaccessible resources return 404. Invalid orders, excluded required mode
+instructions and unavailable models return 422. Preview neither applies the mode nor runs the dispatcher.
+
+The response uses the conversation context snapshot contract. `promptPreview` contains the ordered
+static context, text, cost estimate and orderRevision. The conversation inspector and the turn
+share `compileContext` and `prompt/modeAssembly.ts` for required-only exclusions, fixed sources,
+classification and stable ordering. Merged console and explorer hints retain both ordered itemIds
+and one revision over the IDs and rendered text. Compare them with the last ordinary dispatch via
+`turnTotal.blockCheck`. Runtime history, user text, tool hints and message-dependent dispatcher
+choices are outside the static preview. Legacy turns retain their original separators.
 
 **Request block order (4.4).** The owner (`createdBy`) reads or updates
 `/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and
@@ -2947,6 +3056,67 @@ Recommendations use Studio item IDs and the owner's 30-day counters in the same
 work or lab scope. They flag blocks above 10% of input with zero recorded invocations,
 history above 40% of the window (history group ID), and duplicate content within
 one call. Reuse across calls alone never triggers a duplicate suggestion.
+
+**Studio knowledge and experience.** Core exposes the contract in
+`packages/shared/src/studioLearning.ts`. POST `/api/studio/knowledge/search`
+searches current revisions. Supply `projectId` to include one project and
+`task` to select enabled defaults by goal and all condition phrases.
+`explicitKeys` and explicit key assignments override defaults. GET
+`/api/studio/knowledge/:id` returns history with the same project context.
+POST `/api/studio/knowledge` appends a revision with `expectedVersion` (zero
+for creation). A stale writer receives 409. Personal entries belong to the
+requester. Project readers must be active members and writers must be owners.
+Only admins publish system entries. POST `/api/studio/knowledge/:id/transfer`
+copies the owner's selected current personal revision into a writable scope,
+keeping earlier history private. KbRepo scopes the SQL before search and
+rechecks membership without a result cache. Inaccessible resources return 404.
+The append-only `studio_knowledge` records stay outside the general KB index.
+
+`VC_STUDIO_KNOWLEDGE=1` enables up to five optional defaults in automatic
+workspace context, excluding delegation, replay, assistant context and Lab
+isolation. Defaults do not change capabilities. The snapshot knowledge
+revision includes the selected data. Automatic use is off by default.
+
+GET `/api/studio/experience/:conversationId` projects the owner's persisted
+turn stages into counts and examples per turn and attempt. The journal's
+unique stage key deduplicates delivery. Project conversations require active
+membership. A confirmed model claim needs a completed tool in that attempt.
+A passed Lab run with an independent check can verify its final attempt
+in a single-turn conversation. Failures and unconfirmed claims veto success.
+POST `/api/studio/experience/corrections` links a later published user
+message in that conversation through `studio_corrections`. Retry links,
+stage IDs and correction IDs point back to evidence without copying message
+bodies. `VC_STUDIO_ANALYSIS_CASES` limits candidate references per report
+(default zero, maximum 100). Corrections and failures come first. Selection
+itself never calls a model.
+
+**Studio item trust.** The catalog wildcard delegates `GET /api/studio/items/:id/trust`
+to `routes/studioTrust.ts` after authentication. The same catalog and optional
+`mode` guard both GET and PUT. Hidden items return 404. Choose `environment=work`
+(default) or `lab`. Only live, finished turn snapshots containing the current
+item hash in the sent manifest count. Mode capabilities also require the same
+mode and a snapshot since its last update. Builtin texts require the same
+revision. Personal instructions use the current text hash. Unmapped cards
+report `supported: false`. Expired evidence and stage replays are excluded.
+
+The personal report covers the caller. For mode capabilities, PUT with
+`{version, enabled}` controls inclusion of the caller's retained evidence in
+community statistics. Consent defaults off and is keyed in app_config by
+tenant, item, version, content hash, environment and user. Recheck active
+mode access and tenant membership before reading contributors' attempts.
+Return null below three participating users. Token savings also require three
+measured users in community results. Only counts are returned for models and
+projects. No prompts, names or project IDs are returned.
+
+`studio/confirmations.ts` takes the last attempt per user and turn. A correction
+is a success after a failed attempt. Work requires confirmed action claims
+linked to completed tool stages. Lab requires a passed independent check
+beyond claim checking. Failed or unconfirmed claims veto both. Savings use
+matched laboratory runs with the item off minus on, including cached input.
+`studio/trustLevels.ts` requires 1/3/5/10 distinct successful users within
+90/60/30/14 days respectively and success rates of 60/75/85/95 percent for
+personal/project/verified/recommended. Otherwise the baseline is experimental.
+Scores are computed on read and never update grants or publication scope.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
@@ -3326,13 +3496,25 @@ the five-tool chain 2 of 6 times, while sol and terra passed 6 of 6.
 
 ## Mode capabilities: instructions, skills, scenarios, dispatcher (2026-12-25)
 
+**Studio cart stages.** POST `/api/studio/stages/add-to-cart` accepts structured evidence
+(`packages/shared/src/studioCart.ts`). The endpoint itself identifies the action. Supply the
+explicit goal, current task, recent dialogue, page, mode and product selection separately.
+Make alone never requests an edit. Conflicting evidence returns a question and no stages.
+The plan uses authorized catalog IDs, mode block order and dispatcher rechecks per stage.
+A plan does not establish that the product exists. Execution requires a UUID operationId
+and an injected BuildOptions.studioCart provider (disabled by default). Providers must
+authorize account and surface, bind retries to the same operation and report unknown
+products as null. Project edits require explicit intent, project ownership and Make access.
+Only the sandbox is exercised after an edit. The executor checks a one-unit delta and has
+no checkout operation. This route does not participate in chat prompt assembly.
+
 A shared mode may carry `capabilities` (`packages/shared/src/capabilities.ts`), from small to large:
 
 - **instruction** — a rule sent with every turn; `required` ones are never turned off;
 - **skill** — knowledge for one kind of work: `when` (one line, always in the prompt) and `text` (loaded on demand);
 - **scenario** — a whole task: `when`, `inputs`, ordered `steps`, the `done` criterion, the `skills` it relies on, `tools` and
   `models` (`provider:model` in the order of preference);
-- **dispatcher** — `{ enabled, model }`.
+- **dispatcher** — `{ enabled, model, fastRouting? }`.
 
 Modes saved earlier have no `capabilities` and behave as before; `instructions` (free text) still joins every turn.
 
@@ -3369,7 +3551,24 @@ It returns `{ original, recalculated }` from stored candidate features and the s
 catalogue lookup or stage update. Missing or foreign turns return 404, skipped or legacy decisions return 409,
 and invalid options return 422.
 
-The dispatcher (`prompt/dispatcher.ts`) is one tool-free call before the turn (`executionDisabled`, no session), made from
+**Studio routing (6.1).** Set both `capabilities.dispatcher.enabled` and `fastRouting` to true through the
+shared mode editor API to replace the dispatcher call with local rules, including for short requests.
+Omitting the flag or setting it to false preserves the existing model path. The mode owner can preview
+the rules even before enabling them with `POST /api/shared-modes/:id/routing` and `{ text }` (1–32000 characters,
+nonblank). Foreign modes return 404. The response is a DispatchDecision, also stored on the dispatcher stage
+during live routing. Its `routing` describes the active mode, scenario, skills, declared tools, complexity,
+missing input names, next action and reason. Preview uses the saved capabilities and never sends a model request.
+
+`prompt/studioRouting.ts` reuses keyword ranking. Only tied top matches trigger a read of the caller's
+last 30 UTC days of work counters from `studio_usage_daily`. Scenario IDs are shared across that user's
+modes and projects. Higher success rate wins, then lower estimated item cost per send, then catalogue order.
+Missing measurements skip that comparison. Required inputs use explicit `name: value` or `name=value`
+in the current request. Missing inputs prompt one clarification before loading the scenario. Ready scenarios
+use the usual skill expansion and model permissions. Without a scenario, multi-step requests prompt a plan
+and confirmation, while simple requests go straight to the answer model. Planning and clarification are
+prompt instructions. They do not change tool permissions.
+
+The default model dispatcher (`prompt/dispatcher.ts`) is one tool-free call before the turn (`executionDisabled`, no session), made from
 `turns.ts` right before the provider is resolved. It sees descriptions only (`dispatcherPrompt`) and answers JSON
 `{scenario, skills, instructionsOff, reason}`. `parseDispatcherAnswer` drops unknown ids, never turns off a required
 instruction and takes the model from the scenario's `models` — the first one the user may run. A timeout (25 s), an error or

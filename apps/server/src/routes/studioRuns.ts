@@ -2,7 +2,8 @@ import { registerStudioUsage } from './studioUsage.js'
 import {registerWorkspace} from './studioWorkspace.js'
 import {registerSharedGuides} from './studioPublications.js'
 import {hasProductCapability} from '@sislexa/identity/contracts/accountAccess'
-import { executeChecks,plan,invalidArguments } from './studioChecks.js'
+import { recordedChecks } from './recordedChecks.js'
+import { plan,invalidArguments } from './studioChecks.js'
 import type { FastifyInstance } from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -42,16 +43,10 @@ export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:s
   const parsed=plan.safeParse(req.body)
   if(!parsed.success)return reply.code(400).send({error:'invalid_plan'})
   const {id,marker,steps}=parsed.data
-  const user=req.user.name
-  const chat=await db.chat.getConversation(user,id)
-  if(!chat||chat.title!==marker||chat.projectId||(chat.tenantId&&chat.tenantId!==req.user.account?.tenantId))return reply.code(403).send()
-  const rows=await db.chat.listMessages(user,id)
-  const answer=rows.at(-1)
-  if(answer?.role!=='ai'||rows.filter(m=>m.role==='ai').length!==1)return reply.code(409).send({error:'missing_answer'})
-  const activity=answer.meta?.activity
-  if(!activity?.length&&steps.some(s=>s.kind==='ordered'||s.kind==='forbidden'))return reply.code(422).send({error:'no_activity'})
-  const calls=(activity??[]).filter(a=>a.kind==='tool_use').map(a=>a.tool||'')
-  return {...executeChecks(steps,answer.text,calls),messageId:answer.id,model:answer.meta?.resolvedModel||answer.meta?.model,tools:calls}
+  const result = await recordedChecks(db, req.user.name, req.user.account?.tenantId, id, marker, steps)
+  if (result.status === 404) return reply.code(403).send()
+  if (result.status !== 200) return reply.code(result.status).send({ error: result.error })
+  return result.value
  })
  // Only the two read-only History tools are reachable, and only for a fresh owned fixture.
  app.post('/api/studio/probe',{bodyLimit:1024},async(req,reply)=>{

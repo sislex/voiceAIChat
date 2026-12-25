@@ -19,6 +19,8 @@ export interface SharedModeOptions {
 }
 
 export interface SharedMode {
+  parent?: import('./studioModes').StudioModePin
+  archived?: boolean
   blockOrder?: import('./blockOrder').BlockOrder
   orderRevision?: string
   orderHistory?: import('./blockOrder').BlockOrderRevision[]

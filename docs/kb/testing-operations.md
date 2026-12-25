@@ -40,6 +40,13 @@ selection. The production snapshot exclusions also cover turn and stage
 snapshot payloads, references and blobs.
 
 
+## Studio mode preview regression
+
+`npm run test:files -- apps/server/src/routes/studioModePreview.test.ts`
+compares the preview with a captured model request and its saved manifest.
+It checks merged instruction IDs, ordered revisions, unchanged legacy prompt
+text after a read-only preview, and rejection of invalid or inaccessible inputs.
+
 ## Development gate: `npm run gate:fast`
 
 The root command runs `scripts/application-gate.mjs --worktree`: it compares tracked

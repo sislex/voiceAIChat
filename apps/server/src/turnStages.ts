@@ -121,7 +121,7 @@ export class TurnStages {
     if (this.closed) return
     if (entry.kind === 'tool_use') {
       this.budget?.tool()
-      const observation = this.begin('tool', 'tool-' + (this.ordinal + 1), this.current?.row.attempt ?? 1)
+      const observation = this.begin('tool', 'tool-' + (this.ordinal + 1), this.current?.row.attempt ?? this.budget?.attempt ?? 1)
       const { row } = observation
       observation.snapshot.input = toolPayload(entry)
       row.toolName = entry.tool ?? null

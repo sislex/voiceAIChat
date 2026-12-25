@@ -12,6 +12,8 @@ import { LabEffects, labEffects } from './effects.js'
 import { redact } from '../operator/operatorMcp.js'
 import { finishLabCalls, watchLabCalls } from './rehearsal.js'
 import { confirmLabSources } from '../studio/labFreshness.js'
+import { modeSnapshot } from '../studio/modeCompatibility.js'
+import { modeEnvironment } from '../studio/modeEnvironment.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import { bindReplay, clearReplay, replayInput } from './stageReplay.js'
@@ -33,9 +35,15 @@ export interface LabDeps {
   now?: () => number
 }
 
+export interface TrialReservation {
+  key: string
+  previous: string
+  next: (id: string) => string
+}
+
 export interface Lab {
   /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
-  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource): Promise<LabExperiment>
+  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource, reservation?: TrialReservation): Promise<LabExperiment>
   queue(userId: string): LabQueue
   cancel(userId: string, experimentId: string): Promise<boolean>
   /** A turn of a run ended with a runner error instead of a reply. */
@@ -326,6 +334,8 @@ export function createLab(deps: LabDeps): Lab {
     const onLimitReached = () => markLimit(run, labLane(variant))
     watched.set(conversation.id, onLimitReached)
     let claimCheck: LabRunResult['claimCheck']
+    const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
+      ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
     const startTurn = deps.turns.start({ labRun: true, skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
@@ -376,6 +386,7 @@ export function createLab(deps: LabDeps): Lab {
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens,
           cacheReadTokens: reply.meta?.cacheReadTokens, cacheCreationTokens: reply.meta?.cacheCreationTokens }) : undefined
         const result: LabRunResult = {
+          ...(snapshot ? { modeSnapshot: snapshot } : {}),
           durationMs: reply.meta?.durationMs ?? now() - startedAt, costUsd: reply.meta?.costUsd ?? estimated,
           ...(estimated != null ? { costEstimated: true } : {}),
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens, cacheReadTokens: reply.meta?.cacheReadTokens,
@@ -402,14 +413,16 @@ export function createLab(deps: LabDeps): Lab {
 
   return {
     queue,
-    async start(userId, spec, billingSession, source) {
+    async start(userId, spec, billingSession, source, reservation) {
       if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
         v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
       const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source' | 'result'>> = []
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
         for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt, result: { machineId: machineOf(variant) } })
       const budget = new LabBudget(spec, spec.budgetUsd == null ? [] : await deps.db.chat.recentLabCosts(userId))
-      const experiment = await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
+      const experiment = reservation
+        ? await deps.db.chat.createStudioTrial(userId, redact(spec), planned, reservation)
+        : await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
       const pending = await runTechnical(deps, experiment, await deps.db.chat.listLabRuns(experiment.id), now)
       if (!pending.length) {
         await deps.db.chat.setLabExperimentStatus(experiment.id, 'finished')

@@ -1,4 +1,5 @@
-import { blockOrderIssues, type BlockGroup, type BlockOrder, type ContextPromptBlock } from '@voicechat/shared'
+import { assembleParts, contextGroup } from './modeAssembly.js'
+import { type BlockGroup, type BlockOrder, type ContextPromptBlock } from '@voicechat/shared'
 
 export interface RequestPart {
   field: 'system' | 'prompt'
@@ -8,16 +9,7 @@ export interface RequestPart {
   block?: ContextPromptBlock
 }
 
-export function contextGroup(ids: string[], fixed: ReadonlySet<string>): BlockGroup {
-  const id = ids[0] ?? ''
-  if (ids.some(key => key.startsWith('instruction-') && fixed.has(key))) return 'rules'
-  if (id === 'project-binding') return 'project'
-  if (id === 'task-context') return 'task'
-  if (id === 'personalization') return 'personalization'
-  if (id === 'make-context') return 'environment'
-  if (/^instruction-mode-(scenario-|skill-|catalog$)/.test(id)) return 'skills'
-  return 'instructions'
-}
+export { contextGroup } from './modeAssembly.js'
 
 /** Capture boundaries at append time. Never locate a block by searching user text. */
 export function requestLayout(input: {
@@ -67,15 +59,6 @@ export function requestLayout(input: {
   add('environment', input.afterPreflight, input.afterEnvironment)
   add('rules', input.afterEnvironment, input.beforeTail)
   add('currentMessage', input.beforeTail, prompt.length)
-  if (order) {
-    if (blockOrderIssues(order).length) throw new Error('Invalid stored block order')
-    parts.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group))
-    fields.system = fields.prompt = ''
-    for (const part of parts) {
-      if (fields[part.field]) fields[part.field] += '\n\n'
-      part.offset = fields[part.field].length
-      fields[part.field] += part.text
-    }
-  }
+  if (order) Object.assign(fields, assembleParts(parts, order))
   return { ...fields, parts, blocks: parts.flatMap(part => part.block ? [part.block] : []) }
 }

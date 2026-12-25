@@ -195,8 +195,33 @@ export class SettingsRepo extends BaseRepo {
     })
   }
 
+  // Fixed-width keys sort by version. Concurrent writers compete for the same next key.
+  private studioPlanKey(version: number) {
+    return 'studio.plan.v1.' + String(version).padStart(16, '0')
+  }
+
+  async studioPlanVersion(version: number): Promise<string | null> {
+    return await this.getAppConfig(this.studioPlanKey(version))
+  }
+
+  async appendStudioPlan(version: number, snapshot: string): Promise<boolean> {
+    const key = this.studioPlanKey(version)
+    const result = await this.sql.run(
+      'INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, snapshot])
+    return result.changes === 1
+  }
+
+  async studioPlanSnapshots(latestOnly: boolean): Promise<string[]> {
+    const rows = await this.sql.all<{ value: string }>(
+      "SELECT value FROM app_config WHERE key LIKE 'studio.plan.v1.%' ORDER BY key DESC" + (latestOnly ? ' LIMIT 1' : ''))
+    return rows.map(row => row.value)
+  }
+
   async compareStudioGuides(base: string | null, next: string): Promise<boolean> {
-    const key = 'studio.sharedGuides.v1'
+    return await this.compareStudioConfig('studio.sharedGuides.v1', base, next)
+  }
+
+  async compareStudioConfig(key: string, base: string | null, next: string): Promise<boolean> {
     if (base === null) {
       await this.sql.run('INSERT INTO app_config (key,value) VALUES (?,?) ON CONFLICT(key) DO NOTHING', [key,next])
     } else {
@@ -225,6 +250,20 @@ export class SettingsRepo extends BaseRepo {
     const row = await this.sql.get<{ mode_json: string }>(`SELECT mode_json FROM shared_modes WHERE id = ?`, [id])
     if (row) { try { return JSON.parse(row.mode_json) as SharedMode } catch { return null } }
     return id === SISLEXA_OPERATOR_MODE_ID ? builtinOperatorMode(0) : null
+  }
+
+  async personalModes(userId: string, id?: string): Promise<SharedMode[]> {
+    const rows = await this.sql.all<{ mode_json: string }>(
+      'SELECT mode_json FROM shared_modes WHERE created_by = ?' + (id ? ' AND id = ?' : '') + ' ORDER BY updated_at DESC',
+      id ? [userId, id] : [userId])
+    return rows.map(row => JSON.parse(row.mode_json) as SharedMode).filter(mode => !mode.builtin)
+  }
+
+  async saveModeCompatibility(key: string, previous: string | null, value: string) {
+    const result = previous === null
+      ? await this.sql.run('INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, value])
+      : await this.sql.run('UPDATE app_config SET value = ? WHERE key = ? AND value = ?', [value, key, previous])
+    return result.changes === 1
   }
 
   async countSharedModes(userId: string): Promise<number> {
@@ -262,6 +301,12 @@ export class SettingsRepo extends BaseRepo {
     return await this.getAppConfig(this.modeArchivePrefix(id) + 'pins.' + version)
   }
 
+  async studioTrustContributors(prefix: string) {
+    const rows = await this.sql.all<{ value: string }>(
+      "SELECT value FROM app_config WHERE key LIKE ? AND value <> ''", [prefix + '%'])
+    return rows.map(row => row.value)
+  }
+
   async studioModeHistory(id: string) {
     const prefix = this.modeArchivePrefix(id)
     const rows = await this.sql.all<{ value: string }>('SELECT value FROM app_config WHERE key LIKE ?', [prefix + 'v%'])
@@ -272,6 +317,18 @@ export class SettingsRepo extends BaseRepo {
 
   async studioModeAuthor(id: string) {
     return await this.getAppConfig(this.modeArchivePrefix(id) + 'author')
+  }
+
+  async compareStudioExperiment(key: string, previous: string | null, next: string) {
+    const result = previous === null
+      ? await this.sql.run('INSERT INTO app_config (key,value) VALUES (?,?) ON CONFLICT(key) DO NOTHING', [key, next])
+      : await this.sql.run('UPDATE app_config SET value=? WHERE key=? AND value=?', [next, key, previous])
+    return result.changes === 1
+  }
+
+  async studioExperimentKeys(prefix: string) {
+    const rows = await this.sql.all<{ key: string }>('SELECT key FROM app_config WHERE key LIKE ?', [prefix + '%'])
+    return rows.map(row => row.key.slice(prefix.length))
   }
 
   async clearStudioDraft(key: string, value: string) {

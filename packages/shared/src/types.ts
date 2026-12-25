@@ -1877,6 +1877,8 @@ export interface ConversationContextSnapshot {
   promptPreview: {
     /** Блоки, попадающие в промпт при текущих настройках. */
     blocks: ContextPromptBlock[]
+    /** Effective order revision, including legacy append order and unsaved drafts. */
+    orderRevision?: string
     /** Склеенный текст блоков — то, что уйдёт поверх истории разговора. */
     text: string
     chars: number

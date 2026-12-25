@@ -89,6 +89,8 @@ Laboratory isolation in `turns.ts` disables the regular Make flow.
 cannot reach the live Make session through that grant. Stage replays run
 text-only without MCP grants.
 
+`makeBrowserPromptBlock` accepts a built-in text resolver for the browser tools, site, reading, routing and browser switch instructions. Without a resolver it uses the original strings.
+
 Temporary Make stages in `turns.ts` clear the previous CLI/Claude session and
 start without a resume ID. UI and parallel test flows bypass automatic Make
 planning. Core supplies the UI testing instruction to `makeFlowClient` unless

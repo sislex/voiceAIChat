@@ -60,6 +60,18 @@ deltas against the final counters. Make flow children have separate observations
 The cold-start message count excludes the current message. A byte estimate for
 the rendered history can also include a summary.
 
+## Studio context in workspace turns
+
+`VC_STUDIO_KNOWLEDGE=1` enables optional defaults when the effective KB
+mode is automatic. Replay, Lab isolation, delegation and assistant context
+skip this lookup. Disabling project binding removes the project from the
+lookup. Selection matches the goal and all condition phrases in the request,
+then keeps up to five defaults, preferring personal over project over system
+for a given key. Explicit key assignments suppress the corresponding default.
+`turns.ts` folds the selected content into the snapshot knowledge revision.
+Tool observations inherit the active model attempt so retry evidence stays
+with the correct attempt.
+
 ## Local CLI authentication: subscription or Sislexa Core
 
 `scripts/model-login.mjs` is a standalone Node 22+ script (no npm dependencies).
@@ -975,9 +987,18 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 
 ## Ход модели (`turns.ts`)
 
+`prompt/builtinItems.ts` pins the selected built-in tool descriptions for the attempt. MCP registration resolves `builtinSet` against that in-memory set. Missing sets and revision zero use the original tool description.
+
 **Запись этапов хода.** Контракт — `packages/shared/src/turnStages.ts`.
 В `apps/server/src/turns.ts` сборщик `TurnStages` наблюдает за существующим ходом.
-Диспетчер получает `skipped`, если вызова не было. Сборка измеряет размер
+The dispatcher stage is `skipped` when neither selection path runs.
+With `dispatcher.enabled` and `dispatcher.fastRouting` both true, local rules
+complete the stage with `method: keyword` and no dispatcher model call.
+`decision.routing.next` distinguishes a direct answer, scenario execution,
+clarification and planning. Clarification and planning add instructions to
+the answer prompt. The model dispatcher remains the default for eligible requests.
+
+Сборка измеряет размер
 текста запроса и системной инструкции в байтах UTF-8. Инструменты учитываются
 по событиям `onActivity`, пары связываются по `toolUseId`. Если сопоставить
 результат нельзя и нет события завершения, при обычном завершении хода этап получает
@@ -1646,9 +1667,17 @@ and source builtin in snapshot and usage. Snapshot diff resolves those IDs
 against current heads. A disabled or missing catalog can leave tool metadata
 incomplete. The replay path uses its original request.
 
-For ordinary non-delegated turns, turns.ts records contextManifest immediately
-before stageClient.send if the outgoing system prompt (or user prompt without
-one) starts with the compiled text. Entries preserve order, grouped itemIds,
+The inspector and Studio mode preview apply the same Required exclusions and
+fixed source classification as the turn in `prompt/modeAssembly.ts`. After
+`compileContext`, an explicit order sorts groups stably within each transport
+field. A merged console and explorer hint stays in one block with both IDs.
+Without an explicit order the turn keeps its original separators. Static
+preview excludes the current message and message-dependent dispatcher choices.
+
+For ordinary non-delegated turns outside replay, turns.ts records contextManifest
+before stageClient.send when an explicit order applies or the outgoing system
+prompt (or user prompt without one) starts with the compiled text. With an
+explicit order the manifest follows the final layout. Entries preserve order, grouped itemIds,
 title and the SHA-256 revision of JSON.stringify([itemIds,text]). They omit
 block bodies. This covers compileContext blocks at the Core client boundary.
 For staged Make calls, makeFlowClient records contextStages before each
