@@ -56,6 +56,19 @@ analysis candidates. POST `/api/studio/experience/corrections` takes
 `conversationId`, `turnId`, `attempt` and `messageId`. Duplicate links are
 idempotent. See [server internals](server-internals.md) for evidence rules.
 
+## AI Studio scenario REST
+
+`GET /api/studio/items?type=scenario` supports `scenarioView=favorites` and
+`scenarioView=mine`. Filtering precedes pagination. The latter includes owned
+items and items with a saved personal example.
+
+`GET /api/studio/scenarios/<encoded item id>` returns examples, runs and an
+optional cart plan. POST accepts `favorite`, `save`, `draft` or `run`.
+Save and run require the card's `scenario.revision`. A stale revision or
+nonempty draft returns 409. Run evidence is either a temporary conversation
+ID and marker or a sequence of cart observations. See the
+[server checks](server-internals.md#ai-studio-scenarios).
+
 ## Conversation assistant mode
 
 An admin can save `{ "assistantMode": "operator" }` with

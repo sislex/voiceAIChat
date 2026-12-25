@@ -95,6 +95,15 @@ publication and search requests, correction links and attempt reports.
 The corresponding examples distinguish journal evidence, independent checks
 and missing verification.
 
+## AI Studio item and scenario contracts
+
+The package entry point exports `studioItemCard.ts` for composition, versions,
+diffs and drafts, and `studioScenarios.ts` for `ScenarioSummary`,
+`ScenarioLibrary` and `StudioScenarioAction`. A `ScenarioRun` captures the
+example and revision used for the check. `executeStudioCart` opens one
+caller-provided session, performs each action without its expected state,
+copies observations and disposes the session even if presentation stops.
+
 ## Deployment application release metadata
 
 `DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields

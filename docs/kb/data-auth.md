@@ -2129,6 +2129,14 @@ active. A saved mode must be both available and editable by the viewer.
 An operator draft requires a system administrator. Access failures return
 404. Preview does not persist the draft or change the conversation.
 
+**Private Studio scenarios.** Core resolves the item through the viewer's
+catalog before reading its library. Unknown and inaccessible scenarios return
+404. The settings repository stores favorites, examples and run snapshots in
+`app_config` under `studio.scenario.v1.` plus a hash of the user, tenant,
+item ID, owner and creation time. Conditional writes return a conflict on
+concurrent changes. The key survives revisions, while the latest result is
+selected by the current revision. These records grant no shared-mode access.
+
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard
 in `routes/studioItems.ts` forwards subpaths to `studio/itemCardRoutes.ts`.

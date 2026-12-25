@@ -196,7 +196,10 @@ export class SettingsRepo extends BaseRepo {
   }
 
   async compareStudioGuides(base: string | null, next: string): Promise<boolean> {
-    const key = 'studio.sharedGuides.v1'
+    return await this.compareStudioConfig('studio.sharedGuides.v1', base, next)
+  }
+
+  async compareStudioConfig(key: string, base: string | null, next: string): Promise<boolean> {
     if (base === null) {
       await this.sql.run('INSERT INTO app_config (key,value) VALUES (?,?) ON CONFLICT(key) DO NOTHING', [key,next])
     } else {
