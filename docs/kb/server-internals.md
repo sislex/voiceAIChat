@@ -21,6 +21,19 @@ runs the guarded `codex_standard_prices_20261212` migration; see
 
 ## HTTP-маршруты
 
+`GET /api/conversations/:id/turns/:turnId/request-diff?attempt=N` compares the owner's
+saved attempt with the current context preview. It shares ownership and positive
+attempt validation with `/snapshot` and `/snapshot/diff`. Omit the attempt for the
+latest one. A missing or expired snapshot returns 404 `snapshot_not_recorded`.
+`requestDiff.ts` matches ordered source IDs and compares revision hashes and UTF-8
+byte counts. Only source-bearing context blocks participate. Runtime message,
+history and separator spans have no preview counterpart. The response includes
+item revisions, order/model/schema change flags and gaps, without prompt text or
+schema bodies. Missing historical data yields `not_recorded` and prevents
+`identical`. Tool schemas come from live grants or the last observed complete
+catalog of the latest attempt (`toolsBasis`). Unavailable comparisons are null.
+
+
 Studio verification is registered in `routes/studioRuns.ts`. Clients discover version 1 via the X-Studio-Checks response header on system capabilities. POST /api/studio/execute accepts an owned temporary chat ID, its marker and up to twelve ordered checks. The route reads the single saved assistant turn from the database, rejects unrelated projects and checks tenant membership. The interpreter in studioChecks.ts compares normalized fragments, JSON field values, file bundle shape, required tool order and forbidden tool names. Missing activity cannot satisfy a tool check. This endpoint checks recorded evidence and does not run arbitrary code or start model turns. The separate history probe uses a temporary History MCP broker registration and removes it in finally. It requires a project-free conversation with exactly one owned marker message, checks that the advertised tools are exactly history_search and history_get, and passes the verified search hit ID to history_get. The denied-context check uses a fresh unregistered turn. Empty JSON expectations and empty check sequences cannot pass. These source-level changes require an updated Core process.
 
 
@@ -2723,7 +2736,65 @@ the final reply to contain the entire normalized report (letters and digits, JSO
 Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
+## Studio source freshness and rechecks
+
+`packages/shared/src/studioFreshness.ts` defines the GET contracts. An administrator or the
+shared mode creator can read `/api/studio/freshness?itemId=...` (current revision and all
+confirmed versions, optional `revision`) and `/api/studio/freshness/reports?itemId=...&revision=...`.
+Built-in items require an administrator. Missing confirmation gives `unknown`.
+Only fresh versions have `recommended: true`. A failed recheck keeps the previous fingerprint
+and blocks recommendation until success.
+
+`studio/labFreshness.ts` records successful Lab runs with explicit checks, a complete source
+snapshot and no replay or capability draft. It tracks the shared mode and, for administrators,
+applied built-in texts. Dependencies use the observed MCP input/output schemas grouped by tool
+name, provider and model catalog entry, stored KB document bodies from usage sections and
+applied built-in revisions. File-only KB topics have no row in `kb_documents`.
+`db/repos/freshness.ts` stores hashes and version history. Source changes enqueue all affected
+revisions through the dependency index. Reading status and running the worker also compare
+current sources. A single pending field per version coalesces events.
+
+`VC_STUDIO_RECHECK_DAILY=1` enables daily queueing (off by default).
+`VC_STUDIO_RECHECK_BUDGET_USD` defaults to zero. The UTC daily limit counts rechecks only.
+Inject `BuildOptions.studioRechecks.execute` to run checks. Core supplies the target fingerprint
+and remaining USD limit. The executor must enforce that limit and return result and cost or
+`budget_exhausted`, which leaves work pending. There is no default paid Lab executor.
+The worker serializes drains per database instance. Tests live in `studio/freshness.test.ts`.
+
 ## Instruction laboratory (2026-12-23)
+
+Turn actions live in `routes/turnActions.ts` under `/api/conversations/:id/turns/:turnId/actions`.
+GET reports availability per action, optionally scoped by attempt, stageId and targetModeId.
+POST `/open-in-studio` pins the selected attempt (latest unexpired by default) in the snapshot API URL.
+Opening does not extend retention. Missing attempts return 404 `snapshot_not_recorded`.
+POST `/save` requires conversation ownership. Admins can save a test in `lab_tasks` using the same
+history import as `/api/lab/tasks/from-conversation`, anchored at the attempt's last message.
+A reference replaces the expected answer of an owned saved task by taskId and keeps its original prompt
+and history. The expected answer is review data. Saving does not start an experiment.
+Editors can save a skill, instruction or scenario in `mode_capability_drafts`. The returned href
+reads the draft after checking mode edit access again. Draft text and sourceRef stay outside the active
+mode until an editor explicitly incorporates the reviewed content through the normal mode save.
+Snapshot and import text use the operator redactor.
+
+**Turn diagnosis (12.2).** GET `/api/conversations/:id/turns/:turnId/diagnosis` returns the
+owner's list of findings for individual stages and attempts. The contract is in
+`packages/shared/src/turnDiagnosis.ts`. The pure classifier in `apps/server/src/turnDiagnosis.ts`
+keeps transport `errorReason` intact. Evidence contains normalized signals, counts and check
+indices only. Text from claims, prompts, tool calls, errors and checks stays out of the response.
+The attempt records required mode instruction IDs for comparison with the sent block manifest.
+An attached item alone does not prove delivery. Storage truncation is independent of actual
+cold history truncation. The latter confirms context overload, while input at 90% of the
+model window suggests it. A failed tool alone does not imply a wrong choice. Explicit
+forbidden-tool checks identify rejected calls. An unmatched action class suggests a wrong tool.
+
+POST `/api/conversations/:id/turns/:turnId/diagnosis/:code/confirm` accepts `{ replayId }`
+(the Lab run ID). A passed, owned replay must match the source conversation, turn, model stage
+and attempt. A later control for the same task of the same experiment can also qualify for
+the original Lab turn. The server requires evidence specific to the finding, such as a
+restored required block or measured input below the threshold. Unsubstantiated controls
+return 409. `turn_diagnosis_confirmations` links the source stage, code and item to the run.
+GET computes findings from available records and adds confirmed experiment and replay links.
+Findings that depend on snapshot data may disappear after snapshot expiry.
 
 **Request block order (4.4).** The owner (`createdBy`) reads or updates
 `/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and
@@ -2742,6 +2813,41 @@ the explicit order if present, and groups on the UTF-8 ranges in `blocks`. Legac
 still be replayed as saved. An order override needs grouped ranges and refuses opaque input.
 `orderChanged` counts as a capabilities difference, comparable on the same model.
 
+
+**Check coverage (9.1–9.2, SISL-1021).** The Core contract lives in
+`packages/shared/src/labCoverage.ts`. A task check can name an `itemId` and optional
+`dependencies`. Builtins use registry IDs and revision numbers, visible shared modes
+use their ID and version, and mode capabilities use `<modeId>:<snapshotItemId>`
+with the same content hashes as turn snapshots. Scenarios have their own scope.
+Stage IDs are `stage:dispatcher`, `stage:assembly`, `stage:model`, `stage:tool` and
+`stage:summary`. Legacy checks target the shared mode or the model stage.
+
+`kind: technical` runs before lane admission in `lab/technical.ts`. A technical-only
+task creates no conversation, calls no model and contributes zero estimated and
+actual cost. Mixed tasks save technical outcomes before the model queue. The
+`probe.type` selects JSON Schema validation of a supplied tool input schema,
+MCP initialization (Core history, remote or console), agent permission for the
+caller, item byte size and optional maximum age (unknown timestamp fails),
+a substring condition on input, or conflicting allow/deny rules for the same
+condition and action. `kind: behavioral` wraps an existing assertion in `expected`
+or uses `tool_parameters` for JSON argument equality. It uses the normal budget
+and lane. `lab/behavioral.ts` correlates tool results by call ID and reads Codex
+completion evidence. The report distinguishes `tool_defect`, `wrong_tool_choice`
+and `false_trigger`. Raw parameters are used in memory for comparison.
+
+Each outcome in `lab_runs.result_json` retains its index and revision map.
+Behavioral checks use the turn snapshot and shared mode by default. Explicit
+dependencies restrict this set, always including the target. Technical checks
+use the catalog at execution. `lab/checkStatus.ts` treats missing or changed
+revisions as stale, including legacy results without revision evidence.
+GET `/api/lab/coverage?scope=item|mode|stage|scenario&limit=10` returns current
+counts by target, items, missing IDs and per-run check counts newest first
+(limit 1–100). The latest verdict per project, task input, variant, check index
+and definition counts. A current failure takes precedence over stale, then passed.
+GET `/api/lab/coverage/:itemId` includes expectations and latest verdicts.
+POST `/api/lab/coverage/affected` takes `itemId`, `fromRevision` and `toRevision`
+and lists only latest checks recording the old revision for that ID when
+the revisions differ. All three views filter experiments by owner in SQL.
 
 **Experiment budgets and queue (9.7).** POST `/api/lab/experiments/validate` accepts the
 experiment spec and returns `estimate` with run counts by lane, paidRuns, minCostUsd, costUsd
@@ -2775,6 +2881,23 @@ The in-memory scheduler in `lab/runner.ts` suspends a lane across all starts inc
 replays on limit_reached or provider quota errors (VC_LAB_COOLDOWN_MS, default 900000).
 A timer resumes queued work without retrying the failed run. Other lanes continue.
 
+**Studio learning evidence.** GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources`
+projects the retained attempt snapshot into a short answer extract and its input lineage.
+File IDs and hashes, tool stage IDs and result hashes, observed web origins, knowledge
+revision, history hash and model stage stay attached. URLs in clipped tool arguments
+or results may be incomplete. The extract is always reference data. Neither endpoint
+writes drafts, grants, capabilities or system instructions.
+
+GET on the same path ending in `/review` adds a decision and the lab criteria with
+their individual outcomes. A logged action requires confirmed claims linked to completed
+tool results in the attempt. A lab task can independently confirm an answer through a
+positive `contains` check specified before the run and rechecked against the saved answer.
+Missing or negative claim verdicts, empty answers, incomplete evidence, rehearsals and
+conflicting checks keep the candidate pending. A confirmed result does not publish a skill.
+Both routes check conversation ownership, tenant and project access before reading evidence.
+Inaccessible or expired attempts return 404. The snapshot and lab run are the backing
+records. Reading them starts no turn and incurs no model cost.
+
 **Studio item catalog.** Authenticated GET `/api/studio/items` returns
 `{ items, total, page, pageSize }`. Query fields are `q` (name, description,
 body), `type`, `source`, `owner`, `scope`, `editable`, `mode`, `sort`
@@ -2802,6 +2925,28 @@ A failed discovery preserves known operations with available=false.
 After five minutes the observed connection state becomes unknown.
 After restart dynamic definitions require another observed catalog.
 Keep offline shapes in `studio/itemSchemas.ts` aligned with registrations.
+
+**Turn context quality.** Owner-only GET `/api/conversations/:id/turns/:turnId/context-quality`
+uses ChatRepo.turnStages and retained attempt and stage snapshots. A missing turn or
+another owner's conversation returns 404. Each model stage contributes its normalized
+uncached input, cache reads and writes, and output. Codex already subtracts reads in
+codexTurnUsage. ContextCalls keeps numeric deltas from cumulative Claude usage and
+individual Make child calls in the attempt snapshot. When no breakdown is available,
+`basis: stage` counts one recorded stage and uses the latest contextInputTokens for
+window occupancy when available. Model window and reserve exclude output.
+The task sums spend across attempts. It adds already differenced costs once per
+attempt and returns null with missing_baseline or provider_not_reported if incomplete.
+
+Block sizes use original UTF-8 byte ranges and one estimated token per four bytes,
+rounded up. History is separate in perCall and uses the retained message count
+excluding the current message. Shares are fractions. Unattributed is the nonnegative
+remainder. Task composition includes history, counts matching content once and
+reports repeatedEstimatedTokens across all appearances alongside uniqueEstimatedTokens.
+The response omits text, titles and hashes. Expired snapshots limit attribution.
+Recommendations use Studio item IDs and the owner's 30-day counters in the same
+work or lab scope. They flag blocks above 10% of input with zero recorded invocations,
+history above 40% of the window (history group ID), and duplicate content within
+one call. Reuse across calls alone never triggers a duplicate suggestion.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
@@ -2932,8 +3077,28 @@ rules after it, and applies `currentMessageTail` immediately before the current 
 current message has no prompt. Checks and the saved `result.answer` concern only the newly generated reply,
 while the run log exposes the seeded messages as conversation history.
 
-Lanes limit concurrent runs per model family across all experiments (`LAB_PARALLEL`: Claude 3, Codex 3, Gemma 1; a
-Gemma model takes the Gemma lane whatever its provider). Runs of a task marked `writes` never overlap on one machine.
+Lanes limit concurrent runs per model family across all experiments. Defaults are Claude 3, Codex 3 and Gemma 1
+(including `-direct` models). Core settings `VC_LAB_CLAUDE_PARALLEL`, `VC_LAB_CODEX_PARALLEL` and
+`VC_LAB_GEMMA_PARALLEL` override these defaults. An explicit Gemma setting caps the experiment's
+`localParallel`. Named targets share `VC_LAB_MACHINE_PARALLEL` slots per machine across lanes (default one).
+Writing tasks still serialize with other writers on the same target. Untargeted local runs share the local lane.
+
+Paid starts reserve the expected per-task and variant price from `estimateLab` against `budgetUsd`. While other
+runs hold the balance, the queue reports `budget_reserved`. Actual charges release reservations. A balance below
+the quote even without reservations skips the run with `budget_exhausted`. Local runs are free. The server
+requeues an infrastructure error once in a new sandbox with the same repetition number and `result.retryOf`,
+subject to budget, cancellation and lane cooldown. Account limits pause the lane before the retry.
+
+`GET /api/lab/runs` reads the caller's runs from `lab_runs` and `lab_experiments`, newest enqueue time first,
+with an ID tie breaker. Filters are `experimentId`, `status`, `lane` and inclusive enqueue times `from` and `to`
+(epoch milliseconds or ISO timestamps with offset). The response contains `runs`, `total`, `page` (one-based)
+and `pageSize` (default 50, maximum 600). Only live wait reasons come from the scheduler. The original runs
+use experiment creation time, retries store their own enqueue time. Terminal outcomes are `solved`,
+`failed_solution`, `infrastructure`, `cancelled` and `skipped`. Pending outcomes are null.
+Experiment `quality` and per-variant summaries report infrastructure separately. Only solved and failed
+solutions count toward `evaluated` and `solvedRate` (null without answers). Context and instruction comparisons
+use matched tasks and repetitions with answers on both sides.
+
 A run ends when the reply is saved with its duration; at the task deadline (`timeoutSeconds`, default 300) the turn is
 cancelled and the run is an error. Experiments left running by a restart are closed by `recover()` at start.
 
@@ -2942,7 +3107,7 @@ figure, otherwise an estimate from tokens marked `costEstimated`), tokens, the r
 calls. Tool calls come from `messageServiceData`, not from the history row. Checks (`runLabChecks` in
 `packages/shared/src/lab.ts`) compare the answer (`contains`, `not_contains`, `regex`) and the tool calls
 (`tools_called`, `tools_ordered`, `tools_forbidden`, `max_tool_calls`); tool names are compared without the
-`mcp__server__` or `server:` prefix. `summarizeLabRuns` ranks variants by passed runs, then cost, then time.
+`mcp__server__` or `server:` prefix. `summarizeLabRuns` ranks variants by solved rate, then cost, then time.
 
 Routes (`routes/lab.ts`): `POST /api/lab/experiments` starts an experiment, `GET /api/lab/experiments` lists the
 caller's experiments, `GET /api/lab/experiments/:id` returns runs and the ranking, `POST …/:id/cancel` stops it, and

@@ -1,4 +1,5 @@
 import { registerStudioItems } from './studioItems.js'
+import { registerStudioLearning } from './studioLearning.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
 import { recheckDispatch, validDispatchRequest } from '../prompt/dispatchRanking.js'
@@ -10,6 +11,8 @@ import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileSto
 import { conversationHistory } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
+import { requestDiff } from '../requestDiff.js'
+import { readContextQuality } from '../contextQuality.js'
 import { activeSchemas, digest, diffAttempt, snapshotItems } from '../turnSnapshots.js'
 import { turnMode } from '../prompt/capabilitySource.js'
 import { clientMessages, loadsServiceData } from '../serviceData.js'
@@ -21,7 +24,9 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
+import { registerTurnDiagnosis } from './turnDiagnosis.js'
 import type { VoiceChatDb } from '../db/database.js'
+import { registerFreshness } from '../studio/freshnessRoutes.js'
 import { uid } from "@sislexa/identity/server/users/auth"
 import { readCoreUserFile } from '../userFiles.js'
 import { RUNNER_NOT_CONFIGURED, unconfiguredLoginStatus } from '../llm/unconfigured.js'
@@ -36,6 +41,7 @@ import { InvalidChatSettings } from '../chatSettingsValidation.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
 import { registerUserMemoryRoutes } from './userMemory.js'
 import { registerChatSettingsRoutes } from './chatSettings.js'
+import { registerTurnActionRoutes } from './turnActions.js'
 import { registerSharedModeRoutes } from './sharedModes.js'
 import { activeSharedMode, conversationOperatorAllowed, operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
 import { operatorUnavailableReason } from '../operator/operatorMcp.js'
@@ -919,6 +925,7 @@ export async function registerRest(
   db: VoiceChatDb,
   dataDir: string,
   opts: {
+    studioRechecks?: import('../studio/freshness.js').RecheckOptions
     modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
     chatModels?: ChatModelPolicy
     webEnabled?: boolean
@@ -972,6 +979,8 @@ export async function registerRest(
 ): Promise<void> {
   registerBuiltinItems(app, db)
   registerStudioItems(app, db, opts)
+  registerFreshness(app, db, opts.studioRechecks)
+  registerStudioLearning(app, db)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять
@@ -1329,6 +1338,8 @@ export async function registerRest(
       return { snapshot } satisfies import('@voicechat/shared').TurnStageSnapshotResponse
     })
 
+  registerTurnDiagnosis(app, db)
+
   app.post<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/dispatch/recheck', async (req, reply) => {
     const { id, turnId } = req.params
     const turn = await db.chat.turnStages(uid(req), id, turnId)
@@ -1340,9 +1351,9 @@ export async function registerRest(
     return { original, recalculated: recheckDispatch(original, options) } satisfies import('@voicechat/shared').DispatchRecheckResponse
   })
 
-  for (const diff of [false, true]) {
+  for (const route of ['snapshot', 'snapshot/diff', 'request-diff']) {
     app.get<{ Params: { id: string; turnId: string }; Querystring: { attempt?: string } }>(
-      '/api/conversations/:id/turns/:turnId/snapshot' + (diff ? '/diff' : ''), async (req, reply) => {
+      '/api/conversations/:id/turns/:turnId/' + route, async (req, reply) => {
         const { id, turnId } = req.params
         const owner = uid(req)
         if (!await db.chat.ownsConversation(owner, id)) return reply.code(404).send({ error: 'Not found' })
@@ -1352,11 +1363,12 @@ export async function registerRest(
         const saved = await db.chat.turnSnapshot(owner, id, turnId, raw === undefined ? undefined : Number(raw))
         if (!saved) return reply.code(404).send({ error: 'snapshot_not_recorded' })
         reply.header('Cache-Control', 'private, no-store')
-        if (!diff) return saved
+        if (route === 'snapshot') return saved
         const conv = await db.chat.getConversation(owner, id)
         if (!conv) return reply.code(404).send({ error: 'Not found' })
         const builtins = await loadBuiltins(db)
-        const mode = turnMode(conv, await activeSharedMode(db, owner, conv), builtins)
+        const sharedMode = await activeSharedMode(db, owner, conv)
+        const mode = turnMode(conv, sharedMode, builtins)
         const settings = await db.settings.getSettings(owner)
         const instructions = instructionsForMakeTesting(settings.chatInstructions, conv, mode,
           await operatorUnavailableReason(db, owner, conv), null, builtins.text)
@@ -1365,7 +1377,7 @@ export async function registerRest(
           makeContext: conv.assistantKind === 'make' ? await opts.makeContext?.(id).catch(() => '') : null })
         if (!current) return reply.code(404).send({ error: 'Not found' })
         const items = snapshotItems(instructions, mode?.capabilities)
-        for (const item of saved.before.items) {
+        for (const item of saved.before.items ?? []) {
           if (item.source === 'builtin' && builtins.has(item.id)) items.set(item.id, builtins.item(item.id))
         }
         for (const block of current.promptPreview.blocks) {
@@ -1379,14 +1391,19 @@ export async function registerRest(
             skill.description === 'Инструкция навыка' ? '' : skill.description])
           items.set(key, { id: key, source: 'skill', text, revision: digest(text), hash: digest(text) })
         }
+        const live = await activeSchemas(owner, id).catch(() => undefined)
+        const latest = live ?? await db.chat.latestSnapshotSchemas(owner, id)
+        if (route === 'request-diff') return requestDiff(saved, current, {
+          accessRevoked: !!(conv.sharedModeId && !sharedMode && await db.settings.getSharedMode(conv.sharedModeId)),
+          items, mode, instructions, required: settings.requiredContextItems ?? [], disabled: conv.disabledContext ?? [],
+          tools: latest, toolsBasis: live ? 'live' : latest ? 'last_observed' : 'unavailable'
+        })
         const files = new Map<string, import('@voicechat/shared').SnapshotFile | null>()
         for (const file of saved.before.files) {
           if (!opts.snapshotFile) continue
           try { files.set(file.id, await opts.snapshotFile(owner, id, file.id)) }
           catch { /* Leave unavailable files distinct from deletions. */ }
         }
-        const live = await activeSchemas(owner, id).catch(() => undefined)
-        const latest = live ?? await db.chat.latestSnapshotSchemas(owner, id)
         const result = diffAttempt(saved.attempt, saved.before, { items, files,
           provider: current.summary.provider, model: current.summary.model,
           tools: saved.before.parameters.catalogComplete === false ? undefined : latest,
@@ -1396,6 +1413,12 @@ export async function registerRest(
         return { ...result, toolsBasis: live ? 'live' : latest ? 'last_observed' : 'unavailable' }
       })
   }
+
+  app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/context-quality', async (req, reply) => {
+    const { id, turnId } = req.params
+    const result = await readContextQuality(db.chat, uid(req), id, turnId)
+    return result ?? reply.code(404).send({ error: 'Not found' })
+  })
 
   app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/stages', async (req, reply) => {
     const { id, turnId } = req.params
@@ -2215,6 +2238,7 @@ export async function registerRest(
   registerUserMemoryRoutes(app, db)
   registerChatSettingsRoutes(app, db)
   registerSharedModeRoutes(app, db)
+  registerTurnActionRoutes(app, db)
   app.get(REST.settings, async (req) => settingsWithLiveAgents(uid(req)))
   const myLlmAccess = async (req: Parameters<typeof uid>[0]) => deploymentModelAccess(await db.identity.getUserLlmAccess(uid(req)), opts.chatModels)
   app.get(REST.llmAccess, myLlmAccess)

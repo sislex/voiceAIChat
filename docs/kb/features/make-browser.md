@@ -15,6 +15,10 @@ areas:
 
 # Make: браузер ассистента
 
+For Make flows, Core observes usage on each child transport in `turns.ts`.
+The [context report](../protocol.md#turn-context-quality) marks these calls
+with `basis: child`. Browser actions and tool results are not separate model calls.
+
 The [machine screen and media tools](../machines.md#remote-screen-and-browser) are
 excluded from Make-scoped remote MCP requests. Make retains its own browser
 routing described below.
@@ -55,6 +59,10 @@ Chromium, иначе `panel`. Движок меняется переключен
 
 ## Model API stand restriction
 
+In isolated Lab turns, Core skips the staged Make flow and uses the
+sandbox working directory. Before dispatch the Lab gateway removes
+`makeSources`. Stage replays also remove the Make MCP endpoint.
+
 On a model API stand, Core can still edit Make files through its own configured
 Make MCP endpoint. `makeTextFilesContext` reads a bounded file snapshot into
 the user prompt and places the `<make-file>`/`<make-delete>` output protocol
@@ -75,6 +83,11 @@ Authorized tool transit can preserve the consumer's own workspace
 tools. This does not change the stored browser binding or its HTTP management contract.
 
 ## Scoped Make execution
+
+Laboratory isolation in `turns.ts` disables the regular Make flow.
+`lab/effects.ts` treats preview tools as external effects. Browser actions
+cannot reach the live Make session through that grant. Stage replays run
+text-only without MCP grants.
 
 Temporary Make stages in `turns.ts` clear the previous CLI/Claude session and
 start without a resume ID. UI and parallel test flows bypass automatic Make

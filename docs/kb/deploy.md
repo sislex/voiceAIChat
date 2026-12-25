@@ -669,6 +669,15 @@ by C01's sandbox worker (deployment is prohibited in that task).
 
 # Деплой: Docker, HTTPS, прод-сервер, env
 
+## Turn diagnostic limits
+
+Core reads `VC_STAGE_SNAPSHOT_FIELD_BYTES` (262144),
+`VC_STAGE_SNAPSHOT_CONVERSATION_BYTES` (10485760) and
+`VC_STAGE_SNAPSHOT_TTL_MS` (604800000). Invalid or nonpositive snapshot limits
+use the defaults. Turn defaults are two attempts, 3600000 ms, 500 tool calls
+and USD 100, configured by `TURN_MAX_ATTEMPTS`, `TURN_MAX_DURATION_MS`,
+`TURN_MAX_TOOL_CALLS` and `TURN_MAX_COST_USD` respectively.
+
 ## Make Desktop releases
 
 Core serves authenticated `/api/make-desktop` releases from private

@@ -1,13 +1,18 @@
+import { studioChecks } from '../lab/checkSchema.js'
+import { checkCatalog } from '../lab/checkCatalog.js'
+import { registerCoverage } from '../lab/coverage.js'
 import { blockOrderIssues } from '@voicechat/shared'
-import { randomUUID } from 'node:crypto'
+import { taskFromConversation } from '../turnActions.js'
 import { redact } from '../operator/operatorMcp.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabTask, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
+import { LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
+import { registerLabJournal } from '../lab/journal.js'
+import { labQuality } from '@voicechat/shared'
 import { estimateLab } from '../lab/estimate.js'
 import { registerLabAcceptanceRoutes } from './labAcceptance.js'
 import type { Lab } from '../lab/runner.js'
@@ -32,11 +37,11 @@ export const labSpecSchema = z.object({
   projectId: z.string().min(1).max(200).nullable(),
   tasks: z.array(z.object({
     id, title: z.string().trim().min(1).max(120), prompt: z.string().min(1).max(LAB_LIMITS.promptChars),
-    truncated: z.boolean().optional(),
+    truncated: z.boolean().optional(), expectedResult: z.string().optional(),
     history: z.array(z.object({
       role: z.enum(['user', 'ai']), text: z.string().min(1).max(LAB_LIMITS.historyMessageChars)
     }).strict()).max(LAB_LIMITS.historyMessages).optional(),
-    checks: z.array(check).max(12), timeoutSeconds: z.number().int().min(10).max(3600).optional(), writes: z.boolean().optional()
+    checks: z.array(studioChecks(check)).max(12), timeoutSeconds: z.number().int().min(10).max(3600).optional(), writes: z.boolean().optional()
   }).strict()).min(1).max(LAB_LIMITS.tasks),
   variants: z.array(z.object({
     id, title: z.string().trim().max(80).optional(), provider: z.enum(['claude', 'codex']), model: z.string().trim().min(1).max(120),
@@ -64,7 +69,7 @@ export async function labExperimentView(db: VoiceChatDb, userId: string, experim
   const experiment = await db.chat.getLabExperiment(userId, experimentId)
   if (!experiment) return null
   const runs = await db.chat.listLabRuns(experimentId)
-  return { experiment, runs, summary: summarizeLabRuns(experiment.spec.variants, runs), analysis: analyzeLabRuns(experiment.spec, runs) }
+  return { experiment, runs, quality: labQuality(runs), summary: summarizeLabRuns(experiment.spec.variants, runs), analysis: analyzeLabRuns(experiment.spec, runs) }
 }
 
 /** Checks a spec the way the REST route does; the operator tool starts experiments through the same rules. */
@@ -105,6 +110,11 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
     if ((await db.identity.getUser(userId))?.role !== 'admin') return { status: 403, error: { error: 'operator_mode_admin_only' } }
     if (!spec.projectId) return { status: 400, error: { error: 'operator_mode_needs_project' } }
   }
+  const targets = spec.tasks.flatMap(t => t.checks.flatMap(c => 'itemId' in c ? [c.itemId, ...c.dependencies ?? []] : []))
+  if (targets.length) {
+    const catalog = await checkCatalog(db, userId)
+    if (targets.some(id => !catalog.has(id))) return { status: 400, error: { error: 'unknown_check_item' } }
+  }
   const history = spec.variants.some(variant => labLane(variant) !== 'gemma')
     ? await db.chat.recentLabCosts(userId) : []
   const estimate = estimateLab(spec, history)
@@ -116,6 +126,8 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
 export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
   billingSession?: (req: FastifyRequest) => LlmBillingSession | undefined): void {
   registerLabAcceptanceRoutes(app, db)
+  registerCoverage(app, db)
+  registerLabJournal(app, db, lab)
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   type Params = { id: string; turnId: string; stageId: string }
@@ -204,31 +216,9 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
     const parsed = taskSource.safeParse(req.body)
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_source' })
     const { conversationId, messageId } = parsed.data
-    // listMessages checks ownership and returns published rows in conversation order.
-    const messages = await db.chat.listMessages(uid(req), conversationId)
-    const index = messages.findIndex(message => message.id === messageId)
-    const current = messages[index]
-    if (!current) return reply.code(404).send({ error: 'not_found' })
-    if (current.role === 'ai' || !current.text.trim()) return reply.code(400).send({ error: 'invalid_user_message' })
-    const prompt = redact(current.text)
-    if (prompt.length > LAB_LIMITS.promptChars) return reply.code(400).send({ error: 'prompt_too_long' })
-
-    const history: NonNullable<LabTask['history']> = []
-    let truncated = false
-    for (let i = index - 1; i >= 0; i--) {
-      const message = messages[i]!
-      if (!message.text.trim()) continue
-      if (history.length === LAB_LIMITS.historyMessages) {
-        truncated = true
-        break
-      }
-      const clean = redact(message.text)
-      const text = clean.slice(-LAB_LIMITS.historyMessageChars).replace(/^[\uDC00-\uDFFF]/, '')
-      truncated ||= text.length < clean.length
-      if (text.trim()) history.push({ role: message.role === 'ai' ? 'ai' : 'user', text })
-    }
-    return { id: randomUUID(), title: prompt.trim().slice(0, 120), prompt,
-      history: history.reverse(), truncated, checks: [] } satisfies LabTask
+    const task = await taskFromConversation(db, uid(req), conversationId, messageId)
+    if (typeof task === 'string') return reply.code(task === 'not_found' ? 404 : 400).send({ error: task })
+    return task
   })
 
   app.get('/api/lab/queue', async (req, reply) => {

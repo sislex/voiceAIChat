@@ -63,7 +63,66 @@ the shared mode when resending the same assistant mode.
 `PUT /api/settings` applies supplied fields to the locked current record.
 Omitting personalization or generated file retention preserves concurrent edits.
 
+## Turn and request inspection
+
+Under `/api/conversations/:id/turns/:turnId`, GET `stages` lists stages and
+available attempts. GET `snapshot`, `snapshot/diff` and `request-diff` require
+conversation ownership. The optional `attempt` query selects a positive integer
+(default latest). Invalid input returns 400. A foreign conversation returns 404
+before lookup. An absent or expired attempt returns 404 `snapshot_not_recorded`.
+
+`request-diff` returns the Shared `RequestDiff` object directly. It compares
+the saved request with the current conversation preview. It returns names,
+source IDs, hashes, byte sizes, positions and item revisions without block text
+or tool definitions. Check `gaps` and `toolsBasis` before interpreting equality.
+A missing historical value yields `not_recorded` and prevents `identical: true`.
+
+Under `stages/:stageId`, GET `snapshot` reads a stage, POST `replay` starts a
+laboratory replay, and GET `comparison` and `replays` expose the comparison
+and replay list. POST `dispatch/recheck` at turn scope rechecks the dispatcher
+decision.
+
+## Turn context quality
+
+GET `/api/conversations/:id/turns/:turnId/context-quality` returns
+`ContextQualityResponse` to the conversation owner. A missing turn, wrong
+conversation or different owner returns 404.
+
+- `perCall` reports uncached input, cache reads and writes, output, window
+  occupancy and reserve. The basis is `stream`, `child` or `stage`. A stage
+  fallback represents aggregate usage when the provider breakdown is missing.
+- Blocks are sorted by byte size. History is separate. Shares use fractions,
+  with the remaining fraction in `unattributed`. Byte estimates round up at
+  four bytes per token. The response omits prompts, block titles and hashes.
+- `task` sums reported usage across attempts. Its composition counts matching
+  content once in `uniqueEstimatedTokens` and every appearance in
+  `repeatedEstimatedTokens`. Unknown `costUsd` is null with `costReason`
+  set to `missing_baseline` or `provider_not_reported`.
+- Suggestions identify the call and item and provide estimated savings.
+  See [server internals](server-internals.md) for thresholds and retention.
+
+## Studio learning evidence
+
+GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources` returns
+`StudioLearningSummary`. Replace the last segment with `review` to get
+`StudioLearningReview` with the decision, claim verdict, matched journal
+stage IDs and individual lab checks. Both responses use `private, no-store`.
+An inaccessible conversation or missing attempt returns 404.
+
 ## Laboratory experiments
+
+GET `/api/conversations/:id/turns/:turnId/diagnosis` returns an array of
+`TurnDiagnosis` for the conversation owner. Each finding identifies its stage,
+attempt, code, confidence and evidence. Item, experiment and replay IDs are optional.
+POST to the same path plus `/:code/confirm` takes `{ replayId }` and returns
+the confirmed finding. An unknown code or missing run ID returns 400.
+An inaccessible or empty turn returns 404. A control that cannot establish
+the correction returns 409. See [turn diagnosis](server-internals.md#instruction-laboratory-2026-12-23).
+
+POST `/api/lab/experiments/validate` returns the cost estimate. Starting an
+experiment with paid runs requires `confirmedBudgetUsd` at least equal to
+`estimate.maxCostUsd`. Otherwise Core returns 409 `budget_not_confirmed` with
+the estimate.
 
 Each task accepts an optional `history` array of up to 30 messages in chronological
 order. Each object has exactly two fields, `role` (`user` or `ai`) and `text`
@@ -75,8 +134,11 @@ A variant may supply a `capabilities` draft. Core validates and normalizes it
 with Shared's `parseModeCapabilities`. Invalid drafts return HTTP 400
 `invalid_capabilities` with `variantId` and `detail`.
 
-POST to `/api/lab/experiments` validates project access and shared modes,
-then starts a run under the caller's billing session and returns 201.
+POST to `/api/lab/experiments/validate` previews the estimate. POST to
+`/api/lab/experiments` validates project access and shared modes. For paid
+runs, `confirmedBudgetUsd` must cover `estimate.maxCostUsd` or the server
+returns 409 `budget_not_confirmed`. A successful start uses the caller's
+billing session and returns 201.
 GET lists the caller's experiments. Under `/api/lab/experiments/:id`, GET
 returns details, POST to `cancel` cancels the experiment and GET on
 `runs/:runId/log` returns the run log.

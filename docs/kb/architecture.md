@@ -21,6 +21,10 @@ areas:
 
 # Архитектура: кто с кем разговаривает
 
+Turn diagnostics belong to Core. The owner-only context quality route reads
+model stages and retained snapshots through the chat repository. It does not
+contact the runner or start another turn. See [server internals](server-internals.md).
+
 ## Make Desktop distribution boundary
 
 Core owns the authenticated release adapter and Shared wire contract for
@@ -206,6 +210,12 @@ the experiment specification before starting it. The turn manager reports
 failed turns to the laboratory by conversation ID. For rehearsal conversations,
 it appends `rehearsal=1` to the Kanban MCP URL. Core registers the laboratory
 routes and starts recovery during server initialization.
+
+Before dispatch, `lab/effects.ts` replaces tool URLs with run-scoped grants,
+uses a private working directory and clears the model session. Stage replays
+run in text-only mode with tool endpoints removed. The turn diagnosis routes
+read stored observations and Lab results. Confirming a finding references
+an existing control run and never starts another model call.
 
 With managed billing, text-only chat and the model API enabled together,
 Core meters local usage per user. Before starting a turn it checks daily,

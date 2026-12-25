@@ -13,6 +13,7 @@ import { fileStorageConfig, type FileStorageConfig } from './fileStorage/config.
 export interface ServerConfig {
   labSandboxRetentionMs?: number
   labCooldownMs?: number
+  labLimits?: import('./lab/admission.js').LabLimits
   oauth?: CoreOAuthConfig
   fileStorage?: FileStorageConfig
   chatModels?: ChatModelPolicy
@@ -417,6 +418,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     browserRunnerUrl: env.VC_BROWSER_RUNNER_URL,
     browserRunnerToken: env.VC_BROWSER_RUNNER_TOKEN,
     labSandboxRetentionMs: parsePositiveInt(env.VC_LAB_SANDBOX_RETENTION_MS) ?? 0,
+    labLimits: {
+      lanes: {
+        claude: parsePositiveInt(env.VC_LAB_CLAUDE_PARALLEL),
+        codex: parsePositiveInt(env.VC_LAB_CODEX_PARALLEL),
+        gemma: parsePositiveInt(env.VC_LAB_GEMMA_PARALLEL)
+      },
+      machine: parsePositiveInt(env.VC_LAB_MACHINE_PARALLEL)
+    },
     labCooldownMs: parsePositiveInt(env.VC_LAB_COOLDOWN_MS) ?? 900_000,
     llmRunnerConnectTimeoutMs: parsePositiveInt(env.VC_LLM_RUNNER_TIMEOUT_MS),
     ttsRunnerUrl: env.VC_TTS_RUNNER_URL,

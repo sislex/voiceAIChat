@@ -41,6 +41,11 @@ export interface TurnSnapshotAfter {
   changes: Array<{ path: string; kind: 'created' | 'modified' | 'deleted'; size: number }>
   workspaceComplete: boolean
   events: TurnStage[]
+  context?: {
+    missingBaseline: boolean
+    contextTokens?: number
+    calls?: Array<import('./contextQuality').ContextTokens & { model?: string; basis: 'stream' | 'child' }>
+  }
   metrics: Pick<TurnMeta, 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheCreationTokens' | 'costUsd' | 'durationMs'>
   resolvedModel: string | null
   reportedTools: string[] | null

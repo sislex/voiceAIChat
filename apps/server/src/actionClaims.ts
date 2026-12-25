@@ -41,7 +41,7 @@ const commands: Partial<Record<ActionClass, RegExp>> = {
   send: /^(?:mail|sendmail)\s/
 }
 
-function matchesTool(call: ClaimTool, kind: ActionClass) {
+export function matchesTool(call: ClaimTool, kind: ActionClass) {
   const name = (call.toolName ?? '').replace(/^mcp__.*?__|^.*:/i, '')
     .replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/[.-]/g, '_')
   if (/(?:^|_)(?:get|list|read|search|preview|check|dry_run)(?:_|$)/.test(name)) return false

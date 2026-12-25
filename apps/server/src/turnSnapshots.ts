@@ -72,6 +72,7 @@ export function prepareAttempt(data: Omit<TurnSnapshotBefore, 'items' | 'redacte
   }
   if (Buffer.byteLength(JSON.stringify(clean.tools)) > max) {
     clean.tools = []
+    clean.parameters.catalogComplete = false
     truncated = true
   }
   return { before: { ...clean, redacted, truncated },
@@ -119,8 +120,8 @@ export function unpackAttempt(json: string, blobs: Map<string | null, string | n
     if (content == null || digest(content) !== hash) throw Error('Missing snapshot content')
     return content
   }
-  return { before: { ...before, tools: JSON.parse(read(before.tools)),
-    items: before.items.map(({ ref, ...item }: Omit<SnapshotItem, 'text'> & { ref: string }) => ({ ...item, text: read(ref) })) },
+  return { before: { ...before, tools: before.tools == null ? undefined : JSON.parse(read(before.tools)),
+    items: before.items?.map(({ ref, ...item }: Omit<SnapshotItem, 'text'> & { ref: string }) => ({ ...item, text: read(ref) })) },
     request: request && { system: request.system.map(read).join(''), prompt: request.prompt.map(read).join(''), composite: request.composite } }
 }
 

@@ -42,6 +42,7 @@ revocation.
 For a start with paid runs, Core compares `confirmedBudgetUsd` with the
 estimate's `maxCostUsd`. A missing or insufficient confirmation returns
 HTTP 409 with `budget_not_confirmed` and the estimate.
+The queue is available at GET `/api/lab/queue`.
 
 The Core contract for the instruction laboratory lives in
 [`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation
@@ -49,6 +50,10 @@ and response assembly live in
 [`apps/server/src/routes/lab.ts`](../../apps/server/src/routes/lab.ts).
 For execution and persistence, see
 [Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
+
+For a paid experiment, Core checks `confirmedBudgetUsd` against the upper
+bound returned by POST `/api/lab/experiments/validate`. The run ID also
+identifies a control when confirming a [turn diagnosis](protocol.md#laboratory-experiments).
 
 In run results, `toolCalls[].rehearsed: true` identifies simulated actions. A simulated
 shell call includes the command in `summary` and does not indicate execution on the agent.

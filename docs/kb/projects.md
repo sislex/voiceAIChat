@@ -84,6 +84,9 @@ See [stand restrictions](features/kanban-assistant.md#model-api-stand-restrictio
 
 ## Project conversation files
 
+In `turns.ts`, isolated lab turns and stand turns skip the
+`ensureProjectMainCurrent` step for the project's main checkout.
+
 Project and task conversations share the `projects/<projectId>/chats/<conversationId>`
 layout for new default machine bindings and Storage files. Task workspaces
 keep their own directory structure. See [shared paths](shared.md#filestorage-contract).
@@ -121,6 +124,12 @@ returned; do not search for a local `kanban:README.md` file or infer that Kanban
 implementation moved back into Core.
 
 ## Operator assistant model
+
+For conversations using operator mode, `turns.ts` checks
+`conversationOperatorAllowed` before execution. Shared mode availability
+includes current project memberships through `sharedModeViewer`.
+The owner-only request comparison can report `access_revoked` for a missing
+mode source when the linked mode still exists but is no longer shared.
 
 In project conversations, `turns.ts` applies the shared 90-second preparation
 budget to project model settings, engine resolution and project and task context

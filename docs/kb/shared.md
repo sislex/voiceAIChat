@@ -9,6 +9,11 @@ areas:
 
 # Общий пакет: типы, контракты и чистая логика
 
+`studioItemCard.ts` exports composition, version, diff and draft types.
+`studioLearning.ts` identifies an attempt by conversation ID, turn ID and
+attempt number. Both the summary and review carry `StudioOrigin[]`,
+`trust: 'reference'` and `canPromoteToSystem: false`, even for confirmed results.
+
 `labAcceptance.ts` exports `LabAcceptance`, `LabAcceptanceHistory` and two pure
 functions taking `{ tasks }`. Each task carries a `taskId` and its attempts.
 `localShare` divides distinct IDs with a non-escalated Gemma-lane pass by all
@@ -17,6 +22,13 @@ distinct IDs, including tasks without runs. The value is null for an empty set.
 and divides by distinct IDs with any pass. A missing price makes the total
 and value null. The reason is `no_successes` if no task passed, otherwise
 `incomplete_cost` for an unknown total. An explicit zero price is valid.
+
+The barrel exports `ContextQualityResponse` from `contextQuality.ts`.
+`ContextCall.basis` distinguishes stream deltas, Make child calls and a stage
+fallback. Input excludes cache reads and writes. `task.composition` separates
+unique source size from repeated estimates, while `task.totalTokens` includes
+output. `TurnSnapshotAfter.context` is optional so earlier snapshots remain
+readable. See the [REST contract](protocol.md#turn-context-quality).
 
 `LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
 messages in chronological order. The current request stays in `prompt`.
@@ -30,6 +42,24 @@ and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+## Turn inspection contracts
+
+The barrel exports `turnStages.ts`, `turnStageSnapshot.ts`, `turnSnapshot.ts`
+and `requestDiff.ts`. `TurnSnapshotBefore` carries the recorded request metadata.
+`RequestDiffBlock.source` lists the ordered item IDs used for matching.
+The block revision hashes those IDs and the text. Positions and byte sizes
+are separate from the hash comparison. A null `changed` means that no pair
+of hashes could be compared. `RequestDiffReason` constrains the reasons for
+missing sources, revision changes and gaps. `toolsBasis` distinguishes live,
+last observed and unavailable schemas.
+
+The Shared barrel exports `turnDiagnosis.ts`. Its nine `TURN_DIAGNOSIS_CODES`
+describe findings independently of the transport reasons in `turnStages.ts`.
+`TurnDiagnosisResponse` is an array. Each finding includes a stage ID and
+attempt, a normalized signal and optional numeric measurements. Confidence
+is either `hypothesis` or `confirmed`. `ConfirmTurnDiagnosisRequest` takes the
+ID of a Lab run. Core checks that run against the original turn.
 
 ## Deployment application release metadata
 
