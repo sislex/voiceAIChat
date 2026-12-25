@@ -3,6 +3,7 @@ title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
   - core:deploy.md#public-minimal-build-sislexaby
+  - core:deploy.md#studio-demo-project-access-and-table-controls
 areas:
   - apps/server/src/github/service.ts
   - scripts/minimal.mjs
