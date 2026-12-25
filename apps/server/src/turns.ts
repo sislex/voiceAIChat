@@ -37,7 +37,7 @@ import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatI
 import { turnMode } from './prompt/capabilitySource.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
-import { MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
 import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -669,7 +669,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (snapshot) await deps.db.chat.recordStageSnapshot(snapshot, limits.conversationBytes)
       }, track, Date.now,
       client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null,
-      () => deps.db.chat.captureStudioUsage(userId, turnId))
+      usage => deps.db.chat.captureStudioUsage(userId, turnId, Date.now(), usage))
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
     if (req.delegation && !req.messageId) {
@@ -1894,7 +1894,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const parsedTitle = titleStream?.finish(text)
           if (parsedTitle) text = parsedTitle.body
           const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
-          stages.close('completed', originalText, meta, undefined, text.trim() ? text : turn.partial)
           // Итоговая модель: из потока CLI → из настроек → у Codex с пустой
           // настройкой модель берётся из его config.toml и наружу не видна.
           const resolvedModel =
@@ -1933,6 +1932,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             // Активность хода — для подробного вида сообщения (персистится в meta).
             ...(activity.length ? { activity } : {})
           }
+          stages.close('completed', originalText, merged, undefined, text.trim() ? text : turn.partial)
           // Ответ сохраняет сервер: клиент мог обновить страницу или уйти.
           const answerText = text.trim() ? text : turn.partial
           // A request for user input is a queue barrier even when optional widget hints are disabled.
@@ -2202,8 +2202,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     modelStage.snapshot.input = outbound.prompt
     modelStage.snapshot.composite = Boolean(staged)
     try {
+      const selectedScenario = dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId)
+      const skillBytes = selectedScenario?.skills.map(id => {
+        const skill = dispatchCapabilitiesOf?.skills.find(item => item.id === id)
+        return skill ? Buffer.byteLength(skillText(skill)) : 0
+      })
       modelStage.snapshot.blocks = replay?.blocks ?? requestBlocks(outbound.systemPrompt ?? '', outbound.prompt, compiled,
-        dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId))
+        selectedScenario && { ...selectedScenario, skillBytes })
     } catch { modelStage.snapshot.composite = true }
     turn.handle = stageClient.send(outbound, handlers)
     // Мгновенно завершившийся ход (мок/ошибка спавна) уже убран из реестра.
@@ -2380,7 +2385,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // when empty, otherwise the question stays in the conversation with no trace of the turn.
     const message = await deps.db.chat.addMessage(turn.userId, conversationId, 'ai', turn.partial.trim() ? turn.partial : '', timeHHMM(), turn.provider, meta, turn.execTarget)
     if (message && turn.partial.trim()) deps.conversationSummary?.consider(turn.userId, conversationId, turn.stages)
-    if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, message.id, turn.handle.outcome.bind(turn.handle))
+    if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, turn.turnId, message.id, turn.handle.outcome.bind(turn.handle))
     if (notify) broadcast(await clientEvent(deps.db, turn.userId, { t: 'claude.done', conversationId, text: turn.partial, meta, engine: turn.provider, ...(message ? { message } : {}) }), turn.userId)
     await dispatchNext(turn.userId, conversationId)
     return turn
@@ -2392,7 +2397,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * A run the provider does not know (stopped before admission) clears the note without a cost.
    * In-memory only: after a restart the note stays pending.
    */
-  function followStoppedCost(userId: string, conversationId: string, messageId: string, outcome: NonNullable<LlmHandle['outcome']>): void {
+  function followStoppedCost(userId: string, conversationId: string, turnId: string, messageId: string, outcome: NonNullable<LlmHandle['outcome']>): void {
     const interval = deps.stoppedCostPollMs ?? 30_000
     const deadline = now() + (deps.stoppedCostWaitMs ?? 60 * 60_000)
     const step = async (): Promise<void> => {
@@ -2404,6 +2409,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         try {
           const message = await deps.db.chat.updateMessageMeta(userId, conversationId, messageId,
             { costPending: false, ...(status?.costUsd !== undefined ? { costUsd: status.costUsd } : {}) })
+          if (status?.costUsd !== undefined) {
+            track(deps.db.chat.captureStudioUsage(userId, turnId, Date.now(), { costUsd: status.costUsd }))
+          }
           broadcast(await clientEvent(deps.db, userId, { t: 'chat.message', conversationId, message }), userId)
         } catch { /* the message was deleted meanwhile */ }
         return

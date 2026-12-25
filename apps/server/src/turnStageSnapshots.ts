@@ -16,7 +16,7 @@ export interface SnapshotDraft {
 /** Use the offsets from compilation. Never search for instruction text in user input. */
 export function requestBlocks(system: string, prompt: string, compiled: {
   blocks: ContextPromptBlock[]; offsets: number[]
-}, scenario?: { id: string; skills: readonly string[] }): SnapshotBlock[] {
+}, scenario?: { id: string; skills: readonly string[]; skillBytes?: number[] }): SnapshotBlock[] {
   const result: SnapshotBlock[] = []
   for (const field of ['system', 'prompt'] as const) {
     const source = field === 'system' ? system : prompt
@@ -26,10 +26,15 @@ export function requestBlocks(system: string, prompt: string, compiled: {
       if (end <= cursor) return
       const bytes = Buffer.byteLength(source.slice(cursor, end))
       const itemIds = [...(block?.itemIds ?? [])]
+      let itemBytes = block?.itemBytes
       if (scenario && itemIds.includes(instructionContextId('mode-scenario-' + scenario.id))) {
+        if (scenario.skillBytes?.length && itemIds.length === 1) {
+          const used = scenario.skillBytes.reduce((a, b) => a + b, 0)
+          if (used <= bytes) itemBytes = [bytes - used, ...scenario.skillBytes]
+        }
         for (const id of scenario.skills) itemIds.push(instructionContextId('mode-skill-' + id))
       }
-      result.push({ field, offset, bytes, itemIds, title: block?.title ?? field,
+      result.push({ field, offset, bytes, itemIds, ...(itemBytes ? { itemBytes } : {}), title: block?.title ?? field,
         ...(block?.revision ? { revision: block.revision } : {}) })
       cursor = end
       offset += bytes

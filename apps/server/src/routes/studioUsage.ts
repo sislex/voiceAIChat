@@ -1,13 +1,14 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { USAGE_KINDS, USAGE_PERIODS } from '@voicechat/shared'
+import { USAGE_KINDS, USAGE_PERIODS, USAGE_SORTS } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { usageCalendar } from '../studioUsageDaily.js'
 
 const day = 86_400_000
 const timestamp = z.string().regex(/^\d+$/).transform(Number).refine(Number.isSafeInteger)
 const filters = z.object({
+  sort: z.enum(USAGE_SORTS).default('demand'),
   period: z.enum(USAGE_PERIODS).optional(),
   itemId: z.string().trim().min(1).max(2048).optional(),
   tz: z.string().max(128).refine(value => {

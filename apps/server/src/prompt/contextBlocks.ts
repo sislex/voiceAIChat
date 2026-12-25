@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 // косметика, а неверные сведения.
 
 import type { ChatInstruction, ContextPromptBlock, UserPersonalization } from '@voicechat/shared'
-import { chatInstructionHintEntries, estimateCostUsd, instructionContextId } from '@voicechat/shared'
+import { instructionText, chatInstructionHintEntries, estimateCostUsd, instructionContextId } from '@voicechat/shared'
 import type { ModelPrice } from '@voicechat/shared'
 import type { ProjectSummary } from '@voicechat/shared'
 import { projectPromptBlock } from './projectContext.js'
@@ -180,7 +180,11 @@ export function buildContextBlocks(input: ContextBlocksInput): ContextPromptBloc
   // промпту после подсказок инструкций.
   for (const entry of chatInstructionHintEntries(input.instructions)) {
     const titles = entry.instructionIds.map((id) => byId.get(id)?.title).filter((title): title is string => Boolean(title))
-    blocks.push(promptBlock(entry.instructionIds.map(instructionContextId), titles.join(' + ') || 'Инструкции чата', entry.text))
+    const block = promptBlock(entry.instructionIds.map(instructionContextId), titles.join(' + ') || 'Инструкции чата', entry.text)
+    if (entry.instructionIds.length > 1) {
+      block.itemBytes = entry.instructionIds.map(id => Buffer.byteLength(instructionText(byId.get(id)!)))
+    }
+    blocks.push(block)
   }
   if (input.makeContext) blocks.push(promptBlock(['make-context'], 'Контекст проекта Make', input.makeContext))
   return blocks

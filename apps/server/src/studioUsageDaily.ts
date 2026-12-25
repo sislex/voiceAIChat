@@ -1,4 +1,5 @@
-import type { StudioUsageQuery, StudioUsageResponse, UsageCounters, UsageItem } from '@voicechat/shared'
+import type { StudioUsageQuery, StudioUsageResponse, UsageCounters } from '@voicechat/shared'
+import { addStats, metrics, sortUsage, totals, type CountedItem, type UsageStats } from './studioUsageMetrics.js'
 import { kindOf } from './studioUsage.js'
 
 export const DAY = 86_400_000
@@ -7,7 +8,12 @@ export interface UsageBucket {
   total: number
   covered: number
   configured: number
-  items: UsageItem[]
+  items: CountedItem[]
+  stats?: UsageStats
+  model?: string
+  requestBytes?: number | null
+  claimCheck?: string | null
+  status?: string
 }
 
 export function usageCalendar(tz: string) {
@@ -48,7 +54,7 @@ export function usageWindow(filters: Filters, first: number | null, now: number)
   const prior = named === 'all' ? begin :
     named ? calendar.start(endDay - 2 * days) : begin - (end - begin)
   const query: StudioUsageQuery = { ...rest, ...(named ? { period: named } : {}), from: begin, to: end }
-  return { query, calendar, prior, first }
+  return { query, calendar, prior, first, now }
 }
 
 function empty(): UsageCounters {
@@ -57,9 +63,11 @@ function empty(): UsageCounters {
 }
 
 export function mergeUsage(at: number, buckets: UsageBucket[]): UsageBucket {
-  const items = new Map<string, UsageItem>()
+  const items = new Map<string, CountedItem>()
+  let stats: UsageStats | undefined
   let total = 0, covered = 0, configured = 0
   for (const bucket of buckets) {
+    stats = addStats(stats, bucket.stats)
     total += bucket.total
     covered += bucket.covered
     configured += bucket.configured
@@ -72,13 +80,15 @@ export function mergeUsage(at: number, buckets: UsageBucket[]): UsageBucket {
       for (const key of ['attached', 'sent', 'invoked', 'completed', 'failed', 'uniqueTurns', 'sentBytes'] as const) {
         row[key] += item[key]
       }
+      row.stats = addStats(row.stats, item.stats)
       if (item.lastUsedAt !== null) row.lastUsedAt = Math.max(row.lastUsedAt ?? 0, item.lastUsedAt)
     }
   }
-  return { at, total, covered, configured, items: [...items.values()] }
+  return { at, total, covered, configured, stats, items: [...items.values()] }
 }
 
-export function usageReport(window: ReturnType<typeof usageWindow>, buckets: UsageBucket[]): StudioUsageResponse {
+export function usageReport(window: ReturnType<typeof usageWindow>, buckets: UsageBucket[],
+  activity = new Map<string, Pick<UsageStats, 'firstAt' | 'appliedAt'>>()): StudioUsageResponse {
   const { query, first, prior, calendar: { ordinal } } = window
   const { from, to, itemId, kind } = query
   const current = buckets.filter(b => b.at >= from && b.at < to)
@@ -104,10 +114,12 @@ export function usageReport(window: ReturnType<typeof usageWindow>, buckets: Usa
           else counters[key] = old[key]
         }
       }
-      return { ...row, avgPerDay: row.invoked / days, previous: counters,
+      const { stats: _stats, ...item } = row
+      return { ...item, ...metrics(row, result.total, window.now, activity.get(row.itemId)), avgPerDay: row.invoked / days, previous: counters,
         change: counters ? { invoked: delta(row.invoked, counters.invoked), sent: delta(row.sent, counters.sent) } : null }
     })
-  const response: StudioUsageResponse = { ...query, items, totalTurns: result.total,
+  const response: StudioUsageResponse = { ...query, sort: query.sort ?? 'demand',
+    items: sortUsage(items, query.sort), totals: totals(result.stats), totalTurns: result.total,
     coverage: result.covered / (result.total || 1), attachedCoverage: result.configured / (result.total || 1) }
   if (itemId) {
     const series = new Map<number, UsageCounters>()

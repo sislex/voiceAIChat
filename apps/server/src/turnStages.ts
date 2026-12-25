@@ -1,7 +1,7 @@
 import { checkActionClaims, type ClaimTool } from './actionClaims.js'
 import { redact } from './operator/operatorMcp.js'
 import { buildStageSnapshot, toolPayload, type SnapshotDraft } from './turnStageSnapshots.js'
-import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnUsage } from '@voicechat/shared'
+import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnMeta, TurnUsage } from '@voicechat/shared'
 
 export const bytes = (value?: string | null): number | null =>
   typeof value === 'string' ? Buffer.byteLength(value) : null
@@ -13,6 +13,7 @@ type Failure = 'timeout' | 'invalid_response' | 'missing_result' | 'runner_error
 export class TurnStages {
   private readonly writes = new Set<Promise<void>>()
   private closed = false
+  private finalUsage?: TurnMeta
   private ordinal = 0
   private readonly calls: ClaimTool[] = []
   private readonly startedAt: number
@@ -27,7 +28,7 @@ export class TurnStages {
     private readonly track: (write: Promise<void>) => void,
     private readonly now: () => number = Date.now,
     private readonly providerOf: (client: LlmClient) => string | null = () => null,
-    private readonly checkpoint?: () => Promise<void>
+    private readonly checkpoint?: (usage?: TurnMeta) => Promise<void>
   ) {
     this.startedAt = now()
   }
@@ -44,6 +45,10 @@ export class TurnStages {
     const usage = (data?: TurnUsage & { model?: string; resolvedModel?: string }) => {
       if (finished || !data) return
       row.inputTokens = data.inputTokens ?? row.inputTokens
+      if (kind === 'model') {
+        if (data.cacheReadTokens != null) row.cacheReadTokens = data.cacheReadTokens
+        if (data.cacheCreationTokens != null) row.cacheCreationTokens = data.cacheCreationTokens
+      }
       row.outputTokens = data.outputTokens ?? row.outputTokens
       row.model = data.resolvedModel || (data.model === 'default' && row.model ? row.model : data.model) || row.model
     }
@@ -75,7 +80,7 @@ export class TurnStages {
 
   private capture() {
     const checkpoint = this.checkpoint
-    if (checkpoint) this.track(Promise.all(this.writes).then(() => checkpoint()).catch(() => {}))
+    if (checkpoint) this.track(Promise.all(this.writes).then(() => checkpoint(this.finalUsage)).catch(() => {}))
   }
 
   main(kind: 'dispatcher' | 'assembly' | 'model') {
@@ -147,7 +152,7 @@ export class TurnStages {
     }
   }
 
-  close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnUsage & { model?: string; resolvedModel?: string }, reason?: Failure, answer = output) {
+  close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnMeta, reason?: Failure, answer = output) {
     for (const { observation } of this.pending.values()) {
       if (status === 'cancelled') observation.finish('cancelled')
       else observation.finish('error', 'missing_result', false)
@@ -169,6 +174,12 @@ export class TurnStages {
       row.outputBytes = bytes(output)
       this.current.usage(usage)
       this.current.finish(status, reason)
+    }
+    if (usage) {
+      const { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, pricingMode, contextTier,
+        costUsd, model, resolvedModel, durationMs } = usage
+      this.finalUsage = { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, pricingMode,
+        contextTier, costUsd, model, resolvedModel, durationMs }
     }
     this.closed = true
     this.capture()

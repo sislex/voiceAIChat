@@ -27,6 +27,8 @@ export interface TurnStage {
   status: TurnStageStatus
   errorReason: string | null
   inputTokens: number | null
+  cacheReadTokens?: number | null
+  cacheCreationTokens?: number | null
   outputTokens: number | null
   inputBytes: number | null
   outputBytes: number | null

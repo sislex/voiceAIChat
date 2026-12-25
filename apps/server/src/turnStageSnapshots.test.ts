@@ -41,7 +41,7 @@ it('uses compiler positions even when a user repeats the scenario text', () => {
   const block = promptBlock([scenario], 'Check', 'повтор')
   const base = 'повтор\n\n'
   const result = requestBlocks('', base + block.text + '!', { blocks: [block], offsets: [base.length] },
-    { id: 'check', skills: ['lookup'] })
+    { id: 'check', skills: ['lookup'], skillBytes: [4] })
   expect(result.map(b => b.bytes)).toEqual([14, 12, 1])
-  expect(result[1]).toMatchObject({ offset: 14, itemIds: [scenario, instructionContextId('mode-skill-lookup')] })
+  expect(result[1]).toMatchObject({ offset: 14, itemBytes: [8, 4], itemIds: [scenario, instructionContextId('mode-skill-lookup')] })
 })

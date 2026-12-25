@@ -4,6 +4,8 @@ export interface SnapshotBlock {
   offset: number
   bytes: number
   itemIds: string[]
+  /** Relative UTF-8 weights in itemIds order, before redaction. */
+  itemBytes?: number[]
   title: string
   revision?: string
 }

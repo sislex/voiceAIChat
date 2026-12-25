@@ -8,6 +8,9 @@ it('includes the stage key and lookup index in PostgreSQL bootstrap', () => {
     .toContain('PRIMARY KEY (turn_id, stage_id, attempt)')
   expect(PG_SCHEMA.sql).toContain('idx_turn_stages_latest')
   expect(PG_SCHEMA.sql).toContain('attached_item_ids_json')
+  const table = PG_SCHEMA.tables.find(sql => sql.includes('EXISTS turn_stages ('))
+  expect(table).toContain('cache_read_tokens')
+  expect(table).toContain('cache_creation_tokens')
   expect(PG_SCHEMA.sql).toContain('idx_lab_runs_conversation')
 })
 
@@ -32,6 +35,7 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     expect(await db.chat.turnStages('bob', id)).toBeNull()
     const model: TurnStage = {
       ...retry, kind: 'model', stageId: 'model', attempt: 1, claimCheck: 'unconfirmed',
+      cacheReadTokens: 1024, cacheCreationTokens: 0,
       claims: [{ text: 'Added', actionClass: 'create', verdict: 'unconfirmed' }]
     }
     const assembly: TurnStage = { ...retry, kind: 'assembly', stageId: 'assembly', attempt: 1,

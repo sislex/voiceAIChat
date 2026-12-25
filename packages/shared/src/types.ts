@@ -2069,6 +2069,7 @@ export interface ContextChangeEvent {
 
 /** Блок системного промпта: чем он добавлен и какой у него текст. */
 export interface ContextPromptBlock {
+  itemBytes?: number[]
   /** Stable content revision of this exact ordered set of sources. */
   revision?: string
   /**
