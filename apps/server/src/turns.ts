@@ -40,11 +40,12 @@ import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeTo
 import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
+import { applyRequiredOnly, fixedSources } from './prompt/modeAssembly.js'
 import { requestLayout } from './prompt/requestOrder.js'
 import { turnMode } from './prompt/capabilitySource.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
-import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
 import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -1197,17 +1198,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (flow?.lean) {
       for (const id of leanOmissions(flow, settings.chatInstructions, requiredContext)) disabledContext.add(id)
     }
-    if (disabledContext.has(REQUIRED_ONLY_CONTEXT_ID)) {
-      if (!requiredContext.has('personalization')) disabledContext.add('personalization')
-      if (!requiredContext.has('knowledge-mode')) disabledContext.add('knowledge-mode')
-      for (const itemId of CONTEXT_MCP_ITEM_IDS) {
-        if (itemId !== 'mcp-web' && !requiredContext.has(itemId)) disabledContext.add(itemId)
-      }
-      for (const instruction of settings.chatInstructions) {
-        const itemId = instructionContextId(instruction.id)
-        if (!requiredContext.has(itemId)) disabledContext.add(itemId)
-      }
-    }
+    applyRequiredOnly(disabledContext, requiredContext, settings.chatInstructions)
     const workspaceMode = !replay && !(deps.webGrant && deps.chatTextOnly) && !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
@@ -1747,13 +1738,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const tail = currentMessageTail(dispatchText, dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId)?.title)
       if (tail) prompt += '\n\n' + tail
     }
-    const fixed = new Set<string>(requiredContext)
-    for (const item of instructions) {
-      if (item.kind || item.id === 'operator-mode' || item.id === 'make-ui-qa') fixed.add(instructionContextId(item.id))
-    }
-    for (const item of dispatchCapabilitiesOf?.instructions ?? []) {
-      if (item.required) fixed.add(instructionContextId('mode-instruction-' + item.id))
-    }
+    const fixed = fixedSources(requiredContext, instructions, dispatchCapabilitiesOf)
     const layout = replay || req.delegation ? undefined : requestLayout({
       prompt, conversation: conversationPrompt, textOnly: !!textOnlyTurn, marker: messageMark,
       history: useSegments ? '' : coldHistory?.history ?? '', conversationEnd, base: basePrompt, prefixEnd,

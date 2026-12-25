@@ -1,0 +1,95 @@
+import { expect, it } from 'vitest'
+import { DEFAULT_BLOCK_ORDER, EMPTY_CAPABILITIES, STUDIO_MODE_PREVIEW, type StudioModePreviewResponse } from '@voicechat/shared'
+import type { LlmRequest } from '../claude/types.js'
+import { createTurnManager } from '../turns.js'
+import { setupRestHarness } from './restHarness.js'
+
+const harness = setupRestHarness()
+const { inj, U } = harness
+const draft = {
+  name: 'Test', assistantMode: 'workspace', instructions: 'Optional body',
+  disabled: ['instruction-questions'],
+  capabilities: { ...EMPTY_CAPABILITIES,
+    instructions: [{ id: 'keep', title: 'Mandatory', text: 'Mandatory body', required: true }],
+    skills: [{ id: 'review', title: 'Review', when: 'Review changes', text: 'Read files', tools: [] }]
+  }
+}
+const blockOrder = ['rules', 'skills', ...DEFAULT_BLOCK_ORDER.filter(group => group !== 'rules' && group !== 'skills')]
+const preview = (payload: object) => inj({ method: 'POST', url: STUDIO_MODE_PREVIEW, payload })
+
+async function send(conversationId: string) {
+  const calls: LlmRequest[] = []
+  const turns = createTurnManager({ db: harness.db, claude: {
+    send(req, handlers) {
+      calls.push(req)
+      void handlers.onDone('OK')
+      return { cancel() {} }
+    }
+  } })
+  await turns.start({ userId: U, conversationId, segments: [{ speakerId: 1, text: 'Hello' }] })
+  await turns.idle()
+  expect(calls).toHaveLength(1)
+  return calls[0]!.systemPrompt ?? calls[0]!.prompt
+}
+
+it('matches actual dispatch order and revisions including merged and inherited instructions', async () => {
+  const { db } = harness
+  const { id } = await db.chat.createConversation(U, 'Preview')
+  const settings = await db.settings.getSettings(U)
+  await db.settings.saveSettings(U, { ...settings, requiredContextItems: ['instruction-questions'] })
+  const created = await inj({ method: 'POST', url: '/api/shared-modes', payload: draft })
+  expect(created.statusCode).toBe(201)
+  const sharedModeId = created.json().mode.id
+  const response = await preview({ conversationId: id, sharedModeId, blockOrder })
+  expect(response.statusCode).toBe(200)
+  const { blocks, text } = response.json<StudioModePreviewResponse>().promptPreview
+  expect(blocks.map(b => b.itemIds)).toContainEqual(['instruction-console', 'instruction-explorer'])
+  expect(blocks.flatMap(b => b.itemIds)).toContain('instruction-questions')
+  expect(blocks.findIndex(b => b.itemIds.includes('instruction-mode-catalog'))).toBeGreaterThan(-1)
+  expect(text.indexOf('Mandatory body')).toBeLessThan(text.indexOf('Optional body'))
+  expect((await db.chat.getConversation(U, id))?.sharedModeId).toBeFalsy()
+  expect((await db.settings.getSharedMode(sharedModeId))?.blockOrder).toBeUndefined()
+  const order = await inj({ method: 'PUT', url: '/api/shared-modes/' + sharedModeId + '/block-order', payload: { version: 1, blockOrder } })
+  expect(order.statusCode).toBe(200)
+  const base = '/api/conversations/' + id
+  const applied = await inj({ method: 'POST', url: base + '/context-configuration', payload: { sharedModeId, sharedModeVersion: 2 } })
+  expect(applied.statusCode).toBe(200)
+  expect(applied.json().promptPreview.blocks).toEqual(blocks)
+  const sent = await send(id)
+  let cursor = 0
+  for (const block of blocks) {
+    const start = sent.indexOf(block.text, cursor)
+    expect(start).toBeGreaterThanOrEqual(cursor)
+    cursor = start + block.text.length
+    expect(block.revision).toMatch(/^[a-f0-9]{64}$/)
+  }
+  const last = await db.chat.lastMessageRequest(U, id)
+  expect(last?.request?.contextManifest).toEqual(blocks.map(({ itemIds, revision, title }) => ({ itemIds, revision, title })))
+  const changed = await preview({ conversationId: id, sharedModeId, draft: { instructions: 'Changed' } })
+  const updated = changed.json<StudioModePreviewResponse>().promptPreview
+  const before = blocks.find(b => b.itemIds.includes('instruction-shared-mode'))!.revision
+  const after = updated.blocks.find(b => b.itemIds.includes('instruction-shared-mode'))!.revision
+  expect(after).not.toBe(before)
+  expect(updated.turnTotal.blockCheck).toContainEqual(expect.objectContaining({ before, after }))
+})
+
+it('leaves legacy requests identical with or without a draft preview', async () => {
+  const chat = () => harness.db.chat.createConversation(U, 'Legacy')
+  const before = await send((await chat()).id)
+  const { id } = await chat()
+  expect((await preview({ conversationId: id, draft, blockOrder })).statusCode).toBe(200)
+  expect(await send(id)).toBe(before)
+})
+
+it('rejects invalid order, unavailable models, required exclusions and foreign data', async () => {
+  expect((await preview({ draft, blockOrder: [...blockOrder].reverse() })).statusCode).toBe(422)
+  expect((await preview({ draft: { ...draft, model: 'claude:unknown' } })).statusCode).toBe(422)
+  expect((await preview({ draft: { ...draft, disabled: ['instruction-mode-instruction-keep'] } })).statusCode).toBe(422)
+  await harness.db.identity.createUser('other', '', 'developer')
+  const foreign = await harness.db.chat.createConversation('other', 'Private')
+  expect((await preview({ conversationId: foreign.id, draft })).statusCode).toBe(404)
+  expect((await preview({ sharedModeId: 'missing', draft })).statusCode).toBe(404)
+  const privateMode = (await inj({ method: 'POST', url: '/api/shared-modes', payload: draft })).json().mode
+  await harness.db.settings.saveSharedMode({ ...privateMode, id: 'foreign-mode', createdBy: 'other' }, null)
+  expect((await preview({ sharedModeId: 'foreign-mode' })).statusCode).toBe(404)
+})

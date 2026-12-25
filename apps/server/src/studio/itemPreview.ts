@@ -5,7 +5,7 @@ import { digest, snapshotItems } from '../turnSnapshots.js'
 import { redact } from '../operator/operatorMcp.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compileContext, taskContextBlock, answerPreferences } from '../prompt/contextBlocks.js'
-import { contextGroup } from '../prompt/requestOrder.js'
+import { applyRequiredOnly, contextGroup, fixedSources, previewAssembly } from '../prompt/modeAssembly.js'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
 import type { Catalog } from './items.js'
 import { sourceOf } from './itemVersions.js'
@@ -27,9 +27,11 @@ export async function preview(db: VoiceChatDb, user: string, catalog: Catalog, i
     const rules = instructionsForMakeTesting([], { assistantMode: mode.assistantMode },
       { name: mode.name, instructions: mode.instructions, capabilities: set, replacesOperatorText: !!set },
       null, null, catalog.builtinText)
-    const active = effectiveChatInstructions(rules, mode.disabled)
-    text = compileContext({ instructions: active, personalization: null, project: null, projectId: null,
-      now: new Date(), builtin: catalog.builtinText }).text
+    const required = new Set((await db.settings.getSettings(user)).requiredContextItems ?? [])
+    const active = effectiveChatInstructions(rules, effectiveDisabledContext(mode.disabled, required))
+    const { blocks } = compileContext({ instructions: active, personalization: null, project: null, projectId: null,
+      now: new Date(), builtin: catalog.builtinText })
+    text = previewAssembly(blocks, fixedSources(required, active, set), mode.blockOrder).text
     key = active.length === 1 ? instructionContextId(active[0]!.id) : undefined
   } else if (type === 'contextBlock' && group !== 'order') {
     const settings = await db.settings.getSettings(user)
@@ -41,8 +43,9 @@ export async function preview(db: VoiceChatDb, user: string, catalog: Catalog, i
       return { text: null, hash: null, bytes: null, comparison: 'not_recorded' }
     }
     const workspace = isWorkspaceAssistantMode(assistantMode)
-    const fixed = new Set(settings.requiredContextItems ?? [])
-    const disabled = effectiveDisabledContext([...(conversation?.disabledContext ?? []), ...(source?.mode.disabled ?? [])], fixed)
+    const required = new Set(settings.requiredContextItems ?? [])
+    const disabled = effectiveDisabledContext([...(conversation?.disabledContext ?? []), ...(source?.mode.disabled ?? [])], required)
+    applyRequiredOnly(disabled, required, settings.chatInstructions)
     const projectId = workspace && !disabled.has('project-binding') ? conversation?.projectId ?? null : null
     const project = projectId && group === 'project' ? await db.projects.getProject(user, projectId) : null
     let taskContext: string | null = null
@@ -56,14 +59,12 @@ export async function preview(db: VoiceChatDb, user: string, catalog: Catalog, i
     const preferences = conversation ? (await db.settings.getChatSettings(user, conversation.id))?.conversation : undefined
     const shared = source ? { name: source.mode.name, instructions: source.mode.instructions,
       capabilities: source.set, replacesOperatorText: !!source.set } : null
-    for (const rule of source?.set?.instructions ?? []) {
-      if (rule.required) fixed.add(instructionContextId('mode-instruction-' + rule.id))
-    }
     const rules = instructionsForMakeTesting(settings.chatInstructions,
       { assistantMode, assistantKind: conversation?.assistantKind, disabledContext: [...disabled] },
       shared, null, null, catalog.builtinText)
     const instructions = turnChatInstructions(effectiveChatInstructions(rules, disabled), conversation,
       conversation?.scope === 'kanban' || assistantMode === 'operator')
+    const fixed = fixedSources(required, instructions, source?.set)
     const blocks = compileContext({ instructions, project, projectId: project ? projectId : null, taskContext,
       personalization: disabled.has('personalization') ? null : answerPreferences(settings.personalization, workspace, preferences),
       builtin: catalog.builtinText, now: new Date() }).blocks.filter(block => contextGroup(block.itemIds, fixed) === group)

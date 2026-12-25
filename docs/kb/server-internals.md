@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 2f0231e91
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,20 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+**Mode editor (4.2).** POST `/api/studio/mode-preview` accepts a `draft` (shared mode input)
+or an editable, accessible `sharedModeId` with optional draft overrides, optional `conversationId`
+and optional `blockOrder` (null selects legacy order). Without a conversation it uses account
+settings. Missing or inaccessible resources return 404. Invalid orders, excluded required mode
+instructions and unavailable models return 422. Preview neither applies the mode nor runs the dispatcher.
+
+The response uses the conversation context snapshot contract. `promptPreview` contains the ordered
+static context, text, cost estimate and orderRevision. The conversation inspector and the turn
+share `compileContext` and `prompt/modeAssembly.ts` for required-only exclusions, fixed sources,
+classification and stable ordering. Merged console and explorer hints retain both ordered itemIds
+and one revision over the IDs and rendered text. Compare them with the last ordinary dispatch via
+`turnTotal.blockCheck`. Runtime history, user text, tool hints and message-dependent dispatcher
+choices are outside the static preview. Legacy turns retain their original separators.
 
 **Request block order (4.4).** The owner (`createdBy`) reads or updates
 `/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and
