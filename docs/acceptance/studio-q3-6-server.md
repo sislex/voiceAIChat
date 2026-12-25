@@ -72,7 +72,21 @@ await run(n => n[1] = node('basket', 'copy', [], { catalog: { value: 'Coffee' } 
 3. Products keeps Tea and basket keeps Coffee. Build reports merge_conflict
    with key catalog and both writer IDs. It publishes no output. Verify stays blocked.
 
-For a mixed run on a deployment with Claude access, use
-`await run(n => { n[0].executor = { kind: 'model', provider: 'claude', model: 'haiku' }; n[0].goal = 'Copy input unchanged' })`.
-This calls a real model. A conforming JSON reply follows the same merge path.
-An unavailable model returns 403 at admission or model_failed on runner failure.
+For a mixed run on a deployment with Claude access, try both spellings.
+The first two requests call a real model.
+
+```js
+const mixed = model => run(n => {
+  n[0].executor = { kind: 'model', provider: 'claude', model }
+  n[0].goal = 'Copy input unchanged'
+})
+await mixed('claude-haiku-5-5')
+await mixed('haiku')
+await mixed('haiku-invalid')
+```
+
+Both valid names should return 200 and dispatch `claude-haiku-5-5`.
+A conforming JSON reply follows the same merge path. Runner failure reports
+`model_failed`. The third request should return 422 `unknown_model` with
+nodeId `products`, the submitted name and catalog choices before any branch starts.
+With Haiku disabled, both valid names should return 403 `model_unavailable`.

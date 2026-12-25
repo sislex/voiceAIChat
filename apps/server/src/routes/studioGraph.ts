@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
 import {
-  CLAUDE_MODELS, CODEX_MODELS, STUDIO_GRAPH_RUN, isProviderAllowed,
-  type LlmClient, type StudioGraphRequest
+  LAB_MODELS, STUDIO_GRAPH_RUN, isModelAllowedForUser, labModelMatches,
+  type LlmClient, type LlmProvider, type StudioGraphRequest, type UserLlmAccess
 } from '@voicechat/shared'
-import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from '../chatModelPolicy.js'
+import type { ChatModelPolicy } from '../chatModelPolicy.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { graphRequest, planError, runGraph } from '../studio/graph.js'
 import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
@@ -14,6 +14,18 @@ interface Options extends CatalogOptions {
   chatModels?: ChatModelPolicy
   claude: LlmClient
   codex: LlmClient
+}
+
+// Chat policy entries can use menu aliases, while graph nodes pin catalog IDs.
+function graphModelAllowed(access: UserLlmAccess[], provider: LlmProvider, model: string, policy?: ChatModelPolicy) {
+  const canonical = (name: string) => {
+    const matches = labModelMatches(provider, name)
+    return matches.length === 1 ? matches[0]! : name
+  }
+  const denied = access.map(entry => entry.provider === provider
+    ? { provider, modelId: canonical(entry.modelId) } : entry)
+  return isModelAllowedForUser(denied, provider, model) &&
+    (!policy || policy.some(entry => entry.provider === provider && canonical(entry.model) === model))
 }
 
 export function registerStudioGraph(app: FastifyInstance, db: VoiceChatDb, opts: Options) {
@@ -39,14 +51,21 @@ export function registerStudioGraph(app: FastifyInstance, db: VoiceChatDb, opts:
             return reply.code(409).send({ error: 'studio_quarantined' })
         }
       }
-      const access = deploymentModelAccess(await db.identity.getUserLlmAccess(user), opts.chatModels)
-      for (const { executor } of req.body.nodes) {
+      const access = await db.identity.getUserLlmAccess(user)
+      for (const { id, executor } of req.body.nodes) {
         if (executor.kind !== 'model') continue
         const { provider, model } = executor
+        const matches = labModelMatches(provider, model)
+        if (matches.length !== 1) {
+          const choices = matches.length ? matches : LAB_MODELS[provider]
+          return reply.code(422).send({
+            error: matches.length ? 'ambiguous_model' : 'unknown_model', nodeId: id, model, choices,
+            detail: ['Choose a full model ID: ' + choices.join(', ')]
+          })
+        }
+        executor.model = matches[0]!
         // Auxiliary calls are unavailable on deployments requiring billed chat turns.
-        if (opts.chatTextOnly || !isProviderAllowed(access, provider) ||
-            !(provider === 'claude' ? CLAUDE_MODELS : CODEX_MODELS).some(m => m.id === model) ||
-            deploymentModel(access, provider, model, opts.chatModels) !== model)
+        if (opts.chatTextOnly || !graphModelAllowed(access, provider, executor.model, opts.chatModels))
           return reply.code(403).send({ error: 'model_unavailable' })
       }
     }
