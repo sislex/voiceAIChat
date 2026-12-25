@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 9a504bf68
+checked: 170374db
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1606,6 +1606,10 @@ with 409. POST on `/:id/rollback` restores the given revision or the previous
 one. Revision zero and DELETE select the code default. Both append history.
 Immutable entries, removed markers and text over 8 KiB for MCP or 64 KiB
 otherwise return 422. Tool names and schemas remain in the registrations.
+`builtin_revisions` is chat-owned configuration history and is retained in
+environment database snapshots. It is not part of `SNAPSHOT_SENSITIVE_TABLES`
+or `scripts/prod/snapshot-exclude.txt`; `db/ownership.test.ts` verifies both the
+shared exclusion manifest and retention of this table.
 
 `loadBuiltins` reads the current heads at assembly. The context inspector
 uses the same resolver for shared blocks. Operator overrides apply to the

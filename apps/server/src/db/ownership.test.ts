@@ -33,6 +33,11 @@ describe('владение таблицами (db/ownership.ts)', () => {
     expect(ownerOf.get('identity_sign_in_tickets')).toBe('identity')
     for (const table of classified) expect(ownerOf.has(table), table).toBe(true)
   })
+  it('preserves built-in text configuration and revisions in environment snapshots', () => {
+    expect(ownerOf.get('builtin_revisions')).toBe('chat')
+    expect(tablesFromSchema().has('builtin_revisions')).toBe(true)
+    expect(SNAPSHOT_EXCLUDED_TABLES).not.toContain('builtin_revisions')
+  })
   it('у каждой таблицы схемы ровно один владелец, и в манифесте нет мёртвых таблиц', () => {
     const schema = tablesFromSchema()
     const seen = new Map<string, RepoDomain[]>()
