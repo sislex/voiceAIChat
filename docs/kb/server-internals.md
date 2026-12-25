@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 170f4a14
+checked: 9a3e6564f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2926,3 +2926,18 @@ line of the reply («🧭 Диспетчер: …»). The model of the scenario 
 
 Not done yet: a model per step of a scenario, and server-side restriction of tools to the scenario's list (the list is a
 hint for the model).
+
+### The operator on capabilities (2026-12-25)
+
+`apps/server/src/operator/operatorCapabilities.ts` holds the operator rules as a capability set:
+instructions sent every turn (role, notes, minimal tools, cause before retry, cards, secrets,
+report, the tool map), skills loaded on demand (confirmations, prod maintenance, machines, board,
+stands, code, notes, models, laboratory) and scenarios (ship, release, Core UI release, redeploy,
+image build, train resume, card, pull request, stand sync, prod check, model login errors, defect
+from logs). `OPERATOR_CAPABILITIES` points to the set, so operator conversations get it merged
+with their shared mode by `turnMode`, the legacy `OPERATOR_INSTRUCTIONS` text is not sent, and the
+dispatcher (default model `claude:haiku`) picks the scenario and skills before the turn. Setting
+`OPERATOR_CAPABILITIES` to `null` returns the legacy text. Laboratory result on the 49 operator
+tasks: legacy text 42 on qwen-3.6; the set with the dispatcher 47 on qwen-3.6, 48 on haiku and
+gpt-6.2-sol. Change an entry only together with a laboratory rerun of the operator tasks: pass the
+edited set as the `capabilities` draft of a variant and compare with a variant without it.
