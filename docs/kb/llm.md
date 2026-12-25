@@ -1676,6 +1676,14 @@ fixed source classification as the turn in `prompt/modeAssembly.ts`. After
 field. A merged console and explorer hint stays in one block with both IDs.
 Without an explicit order the turn keeps its original separators. Static
 preview excludes the current message and message-dependent dispatcher choices.
+POST /api/studio/mode-preview accepts optional `text` for a message-specific
+preview. Fast routing uses studioDispatch without calling a model. The same
+compileModeContext function renders Studio knowledge and routing instructions
+for previews and live requests. Their manifest IDs are `studio-knowledge`
+(knowledge) and `studio-routing` (rules). Knowledge requires auto mode and
+VC_STUDIO_KNOWLEDGE=1. Disabling project binding excludes project defaults.
+The live turn skips this lookup during isolation, replay, delegation and
+assistant-context requests. Without a resolved mode the turn skips dispatch.
 
 For ordinary non-delegated turns outside replay, turns.ts records contextManifest
 before stageClient.send when an explicit order applies or the outgoing system

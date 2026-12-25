@@ -78,5 +78,6 @@ export class LabBudget {
 /** A retry has its own sandbox and journal row, but keeps the planned repetition number. */
 export function retryRun(run: LabRun, queuedAt: number): LabRun {
   return { ...run, id: '', status: 'queued', outcome: null, startedAt: null, finishedAt: null, conversationId: null,
-    result: { queuedAt, retryOf: run.id, machineId: run.result.machineId } }
+    result: { queuedAt, retryOf: run.id, machineId: run.result.machineId,
+      ...(run.result.checks ? { checks: structuredClone(run.result.checks) } : {}) } }
 }
