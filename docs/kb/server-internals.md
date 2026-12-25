@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 401762880
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -748,6 +748,32 @@ without automatic selection. Set `VC_USER_MEMORY=1` to append selected
 context at model dispatch, after snapshot recording. Default turns, replay,
 delegation, isolated lab runs and turns with personalization disabled do
 not receive the supplement.
+
+Studio lifecycle routes live in `studio/memory.ts`. GET `/api/studio/memory` lists the
+owner's archived and revoked facts under the live scope ACL. POST to the same path
+with `/:id` accepts `expectedRevision` and `action` (archive, revoke, delete or restore).
+Archive and revoke suspend descendants too. Only archived rows can return.
+Restore checks scope, expiration, task state and the active parent revision before
+testing and again before publication. A changed parent is reported in `changed`.
+The Studio recheck executor receives a `memory:<id>` fingerprint, remaining UTC
+budget and the archived fact. A missing executor, exhausted budget, failed test
+or concurrent change leaves the archive inactive. Inaccessible facts return 404.
+
+Under `VC_USER_MEMORY=1`, dispatch records fact-to-turn references in
+`memory_turn_refs`. Suspension and erasure remove linked attempt and stage
+snapshots and unreferenced blobs. Deletion also clears category and source data
+across revisions, anonymizes recheck spend and removes the references.
+These operations are synchronous with the mutation. There is no cleanup timer.
+
+Persistent databases use an append-only deletion journal. The default file is
+`<database filename>.memory-deletions`, initialized with a UUID. Keep it on
+durable storage and preserve the latest journal independently of database backups.
+`VC_MEMORY_JOURNAL` or `DbDeps.memoryJournalPath` selects an existing journal
+(for a new deployment, a UUID followed by a newline). Processes sharing PostgreSQL
+must use the same persistent journal. Never roll it back with the database.
+Deletion syncs owner and fact ID before erasure. Database readiness waits for
+idempotent replay. A missing registered journal, UUID mismatch or malformed entry
+fails startup. See `studio/memory.test.ts` for the SQLite restore exercise.
 
 ### Knowledge module lifecycle
 

@@ -3,6 +3,7 @@ import { uid } from '@sislexa/identity/server/users/auth'
 import { STUDIO_FRESHNESS, STUDIO_FRESHNESS_REPORTS } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { registry } from '../prompt/builtinRegistry.js'
+import { registerStudioMemory } from './memory.js'
 import { StudioFreshnessService, type RecheckOptions } from './freshness.js'
 
 export function registerFreshness(app: FastifyInstance, db: VoiceChatDb, options: RecheckOptions = {}) {
@@ -11,6 +12,7 @@ export function registerFreshness(app: FastifyInstance, db: VoiceChatDb, options
     dailyBudgetUsd: Number(process.env.VC_STUDIO_RECHECK_BUDGET_USD ?? 0),
     ...options
   }
+  registerStudioMemory(app, db, settings)
   const service = new StudioFreshnessService(db, settings)
   if (settings.daily || settings.execute) {
     const tick = () => void service.run().catch(error => app.log.error(error, 'Studio recheck failed'))

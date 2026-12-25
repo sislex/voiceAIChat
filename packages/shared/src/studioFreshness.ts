@@ -1,3 +1,17 @@
+export const STUDIO_MEMORY = '/api/studio/memory'
+export interface StudioMemoryChange {
+  action: 'archive' | 'revoke' | 'delete' | 'restore'
+  expectedRevision: number
+}
+export interface StudioMemoryResult {
+  id: string
+  revision: number
+  state: 'archived' | 'revoked' | 'forgotten' | 'active'
+  changed?: StudioVersionFreshness['changed']
+  report?: StudioRecheckReport
+  reason?: 'dependency_missing' | 'tests_unavailable' | 'budget_exhausted' | 'failed' | 'conflict'
+}
+
 export const STUDIO_FRESHNESS = '/api/studio/freshness'
 export const STUDIO_FRESHNESS_REPORTS = '/api/studio/freshness/reports'
 

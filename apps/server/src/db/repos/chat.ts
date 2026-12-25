@@ -514,8 +514,20 @@ export class ChatRepo extends BaseRepo {
       WHERE conversation_id = ? AND turn_id = ? AND kind = 'assembly'`, [model, conversationId, turnId])
   }
 
+  async eraseMemorySnapshots(refs: Array<{ conversation_id: string; turn_id: string }>) {
+    for (const { conversation_id, turn_id } of refs) {
+      await this.sql.run('DELETE FROM turn_snapshots WHERE conversation_id = ? AND turn_id = ?', [conversation_id, turn_id])
+      await this.sql.run('DELETE FROM turn_stage_snapshots WHERE conversation_id = ? AND turn_id = ?', [conversation_id, turn_id])
+    }
+    if (refs.length) await this.pruneSnapshotBlobs()
+  }
+
   async pruneTurnSnapshots(now = Date.now()) {
     await this.sql.run('DELETE FROM turn_snapshots WHERE expires_at <= ?', [now])
+    await this.pruneSnapshotBlobs()
+  }
+
+  private async pruneSnapshotBlobs() {
     await this.sql.run('DELETE FROM snapshot_blobs WHERE NOT EXISTS (SELECT 1 FROM snapshot_refs r WHERE r.hash = snapshot_blobs.hash) AND NOT EXISTS (SELECT 1 FROM stage_snapshot_refs r WHERE r.hash = snapshot_blobs.hash)')
   }
 

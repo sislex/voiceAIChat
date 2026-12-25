@@ -2537,7 +2537,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (isolation?.abort.signal.aborted) throw Error('Lab run stopped')
       const request = replay || req.delegation || isolation || disabledContext.has('personalization')
         ? outbound : await withUserMemory(outbound, deps.db, {
-          userId, conversationId, projectId: disabledContext.has('project-binding') ? null : conv?.projectId,
+          userId, conversationId, turnId, projectId: disabledContext.has('project-binding') ? null : conv?.projectId,
           taskId: disabledContext.has('task-context') ? null : conv?.taskId
         })
       if (blockedCall()) return
