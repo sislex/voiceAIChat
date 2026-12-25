@@ -7,7 +7,7 @@ import { redact } from '../operator/operatorMcp.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
+import { LAB_MODELS, labModelMatches, LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
@@ -27,6 +27,7 @@ const check = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('regex'), pattern: z.string().min(1).max(500).refine(pattern => {
     try { new RegExp(pattern, 'iu'); return true } catch { return false }
   }, 'invalid regular expression') }),
+  z.object({ kind: z.literal('tool_result'), tool: words.element, contains: words.element.optional() }).strict(),
   z.object({ kind: z.literal('tools_called'), values: words }),
   z.object({ kind: z.literal('tools_ordered'), values: words }),
   z.object({ kind: z.literal('tools_forbidden'), values: words }),
@@ -86,6 +87,13 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
   if (spec.projectId && !await db.projects.isProjectMember(userId, spec.projectId)) return { status: 403, error: { error: 'project_not_available' } }
   // A draft of capabilities is checked like the mode editor checks it and stored clean.
   for (const variant of spec.variants) {
+    const matches = labModelMatches(variant.provider, variant.model)
+    if (matches.length !== 1) {
+      const choices = matches.length ? matches : LAB_MODELS[variant.provider]
+      return { status: 422, error: { error: matches.length ? 'ambiguous_model' : 'unknown_model',
+        variantId: variant.id, model: variant.model, choices, detail: ['Choose a full model ID: ' + choices.join(', ')] } }
+    }
+    variant.model = matches[0]!
     if (variant.capabilities === undefined) continue
     const order = variant.capabilities?.blockOrder
     if (order !== undefined) {
@@ -231,7 +239,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
   app.post<{ Body: unknown }>('/api/lab/experiments/validate', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
     const checked = await checkLabSpec(db, uid(req), req.body, 'validate')
     if ('error' in checked) return reply.code(checked.status).send(checked.error)
-    return { estimate: checked.estimate }
+    return { estimate: checked.estimate, variants: checked.spec.variants }
   })
 
   app.post<{ Body: unknown }>('/api/lab/experiments', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {

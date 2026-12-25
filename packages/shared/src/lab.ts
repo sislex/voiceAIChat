@@ -1,6 +1,29 @@
 import { labOutcome, labQuality, type LabOutcome } from './labJournal'
 import type { ClaimCheck, TurnStage } from './turnStages'
-import type { ConversationAssistantMode } from './types'
+import { CLAUDE_MODELS, CODEX_MODELS, type ClaudeModel, type ConversationAssistantMode } from './types'
+
+// Keep the chat menu aliases separate from the concrete IDs pinned by experiments.
+const claudeIds: Record<ClaudeModel, string> = {
+  default: 'claude-fable-5-2', fable: 'claude-fable-5-2', 'opus[1m]': 'claude-opus-5-5[1m]',
+  sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5',
+  'qwen-3.6-35b-a3b-direct': 'qwen-3.6-35b-a3b-direct'
+}
+
+export const LAB_MODELS = {
+  claude: [...new Set(CLAUDE_MODELS.map(m => claudeIds[m.id]))],
+  codex: CODEX_MODELS.map(m => m.id as string)
+}
+
+export function labModelMatches(provider: LabVariant['provider'], input: string): string[] {
+  const name = input.trim().toLowerCase()
+  const catalog = LAB_MODELS[provider]
+  if (catalog.includes(name)) return [name]
+  if (provider === 'claude') {
+    const alias = CLAUDE_MODELS.find(m => m.id === name || 'claude-' + m.id === name)
+    if (alias) return [claudeIds[alias.id]]
+  }
+  return catalog.filter(id => id.startsWith(name + '-') || id.replace(/^claude-/, '').startsWith(name + '-'))
+}
 import type { ModeCapabilities } from './capabilities'
 
 /**
@@ -16,6 +39,7 @@ export type LabAssertion =
   | { kind: 'contains'; values: string[] }
   | { kind: 'not_contains'; values: string[] }
   | { kind: 'regex'; pattern: string }
+  | { kind: 'tool_result'; tool: string; contains?: string }
   | { kind: 'tools_called'; values: string[] }
   | { kind: 'tools_ordered'; values: string[] }
   | { kind: 'tools_forbidden'; values: string[] }
@@ -285,7 +309,7 @@ export function labClaimsPass(value?: ClaimCheck | null): boolean {
 }
 
 /** Runs the checks in order; all of them are evaluated so a report shows every miss. */
-export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Array<Pick<LabToolCall, 'tool'>>, claimCheck?: ClaimCheck, replay = false): { passed: boolean; results: Array<{ kind: string; passed: boolean; detail: string }> } {
+export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Array<Pick<LabToolCall, 'tool' | 'isError' | 'rehearsed'> & { resultText?: string }>, claimCheck?: ClaimCheck, replay = false): { passed: boolean; results: Array<{ kind: string; passed: boolean; detail: string }> } {
   const text = clean(answer)
   const tools = toolCalls.map(call => labToolName(call.tool))
   const required: LabCheck[] = replay && !checks.some(c => c.kind === 'claims')
@@ -313,6 +337,11 @@ export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Arra
         if (!ok) missing = [check.pattern]
         break
       }
+      case 'tool_result':
+        if (!toolCalls.some(call => !call.isError && !call.rehearsed && call.resultText !== undefined &&
+            labToolName(call.tool) === labToolName(check.tool) && call.resultText.includes(check.contains ?? '')))
+          missing = [check.tool]
+        break
       case 'tools_called': missing = check.values.filter(value => !tools.includes(value)); break
       case 'tools_forbidden': missing = check.values.filter(value => tools.includes(value)); break
       case 'tools_ordered': {

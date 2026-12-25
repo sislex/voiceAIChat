@@ -65,8 +65,12 @@ it('runs the seeded stage, its isolated read and the full task with Haiku', asyn
       req.user = { name: 'admin', role: 'admin', account: accountContext(access!) }
     })
     registerLabMcp(app)
+    // Another item has been quarantined during knowledge acceptance.
+    await db.settings.setAppConfig('studio.safety.v1', JSON.stringify({
+      failures: {}, incidents: [{ modeId: 'unrelated', version: '1' }]
+    }))
     const grants: string[] = []
-    const turns = createTurnManager({ db, chatModelApi: true, chatTextOnly: true, modelApiTools: () => true,
+    const turns = createTurnManager({ db, chatModelApi: true, chatTextOnly: false, modelApiTools: () => true,
       chatModels: [{ provider: 'claude', model: 'sonnet' }, { provider: 'claude', model: 'haiku' }],
       mcpBaseUrl: 'http://localhost/mcp/remote-bash',
       onTurnError: (_, id, message) => lab.turnFailed(id, message),

@@ -85,30 +85,32 @@ async function turn(db: VoiceChatDb, tenant: string, user: string, title: string
     : (mode ? 'Run the source check for ' : 'Read the demo source for ') + user
   const answer = mode ? 'Ran the source check' : 'Access denied'
   const { conversation, messages, created } = await db.chat.createConversationDraft(user,
-    tenant + ':' + title + (title === demoExperiment ? ':v2' : ''), title, null, { role: 'u1', text: prompt, time: '12:00' }, tenant)
+    tenant + ':' + title + (title === demoExperiment ? ':v3' : ''), title, null, { role: 'u1', text: prompt, time: '12:00' }, tenant)
   const conversationId = conversation.id, turnId = messages[0]!.id
   const model: TurnStage = { conversationId, turnId, stageId: 'model', ordinal: 1, attempt,
-    kind: 'model', startedAt: Date.now(), durationMs: 20, model: 'sonnet', provider: 'claude',
+    kind: 'model', startedAt: Date.now(), durationMs: 20, model: 'claude-sonnet-5-5', provider: 'claude',
     status: 'completed', errorReason: null, inputTokens: 10, outputTokens: 3,
     inputBytes: prompt.length, outputBytes: 4, toolName: null }
   const tool: TurnStage = { ...model, kind: 'tool', stageId: mode ? 'check' : 'read',
     toolName: mode ? 'bash' : 'read', ordinal: 2 }
-  if (mode) {
-    const skill = [...snapshotItems([], mode.capabilities).values()][0]!
-    Object.assign(model, checkActionClaims(answer, [tool]))
-    await db.chat.beginTurnSnapshot(conversationId, turnId, attempt, { before: {
-      provider: 'claude', model: 'sonnet', parameters: { sharedModeId: mode.id, sharedModeVersion: mode.version },
-      coreVersion: 'demo', items: [skill], attachedItemIds: [skill.id], tools: [], orderRevision: '1',
-      blocks: [{ itemIds: [skill.id], field: 'prompt', title, offset: 0, bytes: prompt.length }],
-      files: [], history: { count: 0, lastMessageId: null, hash: '' }, redacted: false, truncated: false
-    }, request: { prompt, system: '', composite: false } })
-    await db.chat.finishTurnSnapshot(conversationId, turnId, attempt, { response: answer, changes: [],
-      workspaceComplete: true, calls: [], metrics: {}, resolvedModel: 'sonnet', reportedTools: [],
-      status: 'completed', reason: null, redacted: false, truncated: false, events: [model, tool] })
-  } else {
+  if (mode) Object.assign(model, checkActionClaims(answer, [tool]))
+  else {
     tool.status = 'error'
     tool.errorReason = 'tool_failed'
     tool.errorMessage = 'EACCES'
+  }
+  // The replay safety check needs the original turn even when it used no mode or builtins.
+  if (mode || (created && title === demoExperiment)) {
+    const skill = mode ? [...snapshotItems([], mode.capabilities).values()][0] : undefined
+    await db.chat.beginTurnSnapshot(conversationId, turnId, attempt, { before: {
+      provider: 'claude', model: 'claude-sonnet-5-5', parameters: mode ? { sharedModeId: mode.id, sharedModeVersion: mode.version } : {},
+      coreVersion: 'demo', items: skill ? [skill] : [], attachedItemIds: skill ? [skill.id] : [], tools: [], orderRevision: '1',
+      blocks: skill ? [{ itemIds: [skill.id], field: 'prompt', title, offset: 0, bytes: prompt.length }] : [],
+      files: [], history: { count: 0, lastMessageId: null, hash: '' }, redacted: false, truncated: false
+    }, request: { prompt, system: mode ? '' : 'Demo', composite: false } })
+    await db.chat.finishTurnSnapshot(conversationId, turnId, attempt, { response: answer, changes: [],
+      workspaceComplete: true, calls: [], metrics: {}, resolvedModel: 'claude-sonnet-5-5', reportedTools: [],
+      status: 'completed', reason: null, redacted: false, truncated: false, events: [model, tool] })
   }
   if (created) {
     for (const stage of [model, tool]) await db.chat.recordTurnStage(stage, model.startedAt)
@@ -128,11 +130,11 @@ async function experiment(db: VoiceChatDb, tenant: string) {
   const { conversationId } = await turn(db, tenant, owner, name)
   const baseline = await db.chat.createLabExperiment(owner, { name, projectId: null, rehearsal: true,
     tasks: [demoReadTask],
-    variants: [{ id: 'base', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }]
+    variants: [{ id: 'base', provider: 'claude', model: 'claude-sonnet-5-5', assistantMode: 'chat' }]
   }, [{ taskId: 'read', variantId: 'base', attempt: 1 }])
   const [run] = await db.chat.listLabRuns(baseline.id)
   await db.chat.updateLabRun(run!.id, { conversationId, status: 'failed', finishedAt: Date.now(),
-    result: { answer: 'Access denied', durationMs: 20, checks: [{ kind: 'contains', passed: false, detail: name }] } })
+    result: { answer: 'Access denied', durationMs: 20, checks: [{ kind: 'tool_result', passed: false, detail: name }] } })
   await db.chat.setLabExperimentStatus(baseline.id, 'finished')
   await db.settings.setAppConfig(key, baseline.id)
   return baseline.id
