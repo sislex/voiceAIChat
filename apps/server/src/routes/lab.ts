@@ -4,7 +4,7 @@ import { redact } from '../operator/operatorMcp.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { LAB_LIMITS, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabTask, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
+import { LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabTask, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
@@ -104,7 +104,9 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
     if ((await db.identity.getUser(userId))?.role !== 'admin') return { status: 403, error: { error: 'operator_mode_admin_only' } }
     if (!spec.projectId) return { status: 400, error: { error: 'operator_mode_needs_project' } }
   }
-  const estimate = estimateLab(spec)
+  const history = spec.variants.some(variant => labLane(variant) !== 'gemma')
+    ? await db.chat.recentLabCosts(userId) : []
+  const estimate = estimateLab(spec, history)
   if (purpose === 'start' && estimate.paidRuns && (confirmedBudgetUsd == null || confirmedBudgetUsd < estimate.maxCostUsd))
     return { status: 409, error: { error: 'budget_not_confirmed', estimate } }
   return { spec, estimate }

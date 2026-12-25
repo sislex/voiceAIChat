@@ -55,3 +55,43 @@ it('requires the current upper estimate before creating paid experiments', async
     db.close()
   }
 })
+
+it('calibrates Haiku from recent owner charges and rechecks the budget on start', async () => {
+  const db = new VoiceChatDb(':memory:')
+  const app = Fastify()
+  const start = vi.fn(async () => {})
+  registerLabRoutes(app, db, createLab({ db, turns: { start, async cancel() {} } }))
+  const url = '/api/lab/experiments'
+  const spec = { name: 'Haiku', projectId: null,
+    tasks: [{ id: 't', title: 'T', prompt: 'hello', checks: [] }],
+    variants: [{ id: 'a', provider: 'claude' as const, model: 'haiku', assistantMode: 'chat' as const }] }
+  const preview = async () => (await app.inject({ method: 'POST', url: url + '/validate', payload: spec })).json().estimate
+  let time = Date.now()
+  const record = async (owner: string, costUsd: number, estimated = false) => {
+    const exp = await db.chat.createLabExperiment(owner, spec, [{ taskId: 't', variantId: 'a', attempt: 1 }])
+    const [run] = await db.chat.listLabRuns(exp.id)
+    await db.chat.updateLabRun(run!.id, { status: 'passed', finishedAt: ++time,
+      result: { costUsd, ...(estimated ? { costEstimated: true } : {}) } })
+    await db.chat.setLabExperimentStatus(exp.id, 'finished')
+  }
+  try {
+    await db.identity.createUser('ann', '', 'developer')
+    await db.identity.createUser('eve', '', 'developer')
+    await record('eve', 20)
+    await record('ann', 5, true)
+    expect(await preview()).toMatchObject({ basis: 'formula' })
+    await record('ann', 0.0199)
+    const first = await preview()
+    expect(first).toMatchObject({ basis: 'history', costUsd: 0.0199, maxCostUsd: 0.0199 })
+    await record('ann', 0.1)
+    const response = await app.inject({ method: 'POST', url, payload: { ...spec, confirmedBudgetUsd: first.maxCostUsd } })
+    expect(response.statusCode).toBe(409)
+    expect(response.json().estimate).toMatchObject({ basis: 'history', maxCostUsd: 0.1 })
+    expect(start).not.toHaveBeenCalled()
+    for (let i = 0; i < 20; i++) await record('ann', 0.01)
+    expect(await preview()).toMatchObject({ basis: 'history', costUsd: 0.01, maxCostUsd: 0.01 })
+  } finally {
+    await app.close()
+    db.close()
+  }
+})

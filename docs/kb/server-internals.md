@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 2bfb13b2c
+checked: f5301fcb1
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2719,9 +2719,15 @@ still be replayed as saved. An order override needs grouped ranges and refuses o
 
 **Experiment budgets and queue (9.7).** POST `/api/lab/experiments/validate` accepts the
 experiment spec and returns `estimate` with run counts by lane, paidRuns, minCostUsd, costUsd
-and maxCostUsd. The three scenarios in `lab/estimate.ts` add system/context and output
-allowances to the task, history and extra instructions. Unknown paid aliases use the
-opus-4 rate. This range is a forecast. POST `/api/lab/experiments` and the operator start
+and maxCostUsd. For each paid variant, ChatRepo.recentLabCosts takes the last 20 positive
+measured charges from the owner's passed or failed runs with the same provider, configured
+model, assistant mode and shared mode ID. Token-derived costs marked costEstimated are excluded.
+The minimum, median and maximum per run include billed cache costs. `lab/estimate.ts` sums
+these across tasks and repeats. Missing groups use the previous three token scenarios times
+eight, including system/context, task history, extra instructions and output allowances.
+Unknown paid aliases use the opus-4 fallback rate. Local runs remain free. The estimate
+returns basis=history when all paid variants have samples, otherwise basis=formula
+(including mixed estimates and local-only series). This range is a forecast. POST `/api/lab/experiments` and the operator start
 tool recompute it and require a top-level confirmedBudgetUsd >= maxCostUsd for paid series.
 The HTTP response on refusal is 409 budget_not_confirmed with estimate. No experiment
 is created. Confirmation is removed before persistence. Local series need no confirmation.
