@@ -1836,6 +1836,26 @@ CREATE INDEX IF NOT EXISTS idx_kb_usage_sections_doc ON kb_usage_sections(docume
 -- персональные знания (scope='user', владелец в owner_id) и знания по
 -- разработке проекта (scope='project', проект в project_id). Доступ считает
 -- сервер по членству в проекте — в таблице только принадлежность.
+CREATE TABLE IF NOT EXISTS studio_knowledge (
+  id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  scope TEXT NOT NULL,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  owner TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+  author TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  content_json TEXT NOT NULL,
+  PRIMARY KEY (id, version)
+);
+CREATE INDEX IF NOT EXISTS studio_knowledge_scope ON studio_knowledge(scope, project_id, owner);
+
+CREATE TABLE IF NOT EXISTS studio_corrections (
+  turn_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  PRIMARY KEY (turn_id, attempt, message_id)
+);
+
 CREATE TABLE IF NOT EXISTS kb_documents (
   id          TEXT PRIMARY KEY,
   scope       TEXT NOT NULL,

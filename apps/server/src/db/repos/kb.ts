@@ -144,6 +144,31 @@ export function projectKbSkeleton(name: string, description: string): string {
 }
 
 export class KbRepo extends BaseRepo {
+  // Scope the SQL before loading any content, including historical revisions.
+  async studioKnowledge(user: string, project: string | null, id?: string, history = false) {
+    if (project && !await this.repos.projects.isActiveProjectMember(user, project)) return null
+    type Revision = import('@voicechat/shared').StudioKnowledgeRevision
+    const rows = await this.sql.all<Pick<Revision, 'id' | 'version' | 'scope' | 'projectId' | 'owner' | 'author' | 'createdAt'> & { content: string }>(
+      `SELECT id, version, scope, project_id AS "projectId", owner, author, created_at AS "createdAt", content_json AS content
+       FROM studio_knowledge k
+       WHERE (scope = 'system' OR (scope = 'personal' AND owner = ?) OR (scope = 'project' AND project_id = ?))
+       ${id ? 'AND id = ?' : ''}
+       ${history ? '' : 'AND version = (SELECT MAX(version) FROM studio_knowledge r WHERE r.id = k.id)'}
+       ORDER BY created_at DESC, version DESC, id`, [user, project, ...(id ? [id] : [])])
+    return rows.map(({ content, ...meta }): Revision => ({ ...JSON.parse(content), ...meta }))
+  }
+
+  async appendStudioKnowledge(row: import('@voicechat/shared').StudioKnowledgeRevision) {
+    const { id, version, scope, projectId, owner, author, createdAt, ...content } = row
+    const result = await this.sql.run(
+      `INSERT INTO studio_knowledge (id, version, scope, project_id, owner, author, created_at, content_json)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE
+       (SELECT COALESCE(MAX(version), 0) FROM studio_knowledge WHERE id = ?) = ?
+       ON CONFLICT (id, version) DO NOTHING`,
+      [id, version, scope, projectId, owner, author, createdAt, JSON.stringify(content), id, version - 1])
+    return result.changes === 1
+  }
+
   /**
    * Вопросы рана, на которые база знаний не ответила вовсе (`empty`/`error`) —
    * объективная половина пробелов: она есть даже тогда, когда модель забыла

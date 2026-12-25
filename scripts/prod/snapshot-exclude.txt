@@ -24,6 +24,8 @@ sessions
 snapshot_blobs
 snapshot_refs
 stage_snapshot_refs
+studio_corrections
+studio_knowledge
 studio_series_budget
 turn_snapshots
 turn_stage_snapshots
