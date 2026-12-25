@@ -12,6 +12,25 @@ export function clarify(missing: keyof typeof questions): StudioCartDecision {
   return { status: 'clarify', missing, question: questions[missing], stages: [] }
 }
 
+export function rankCart(set: import('@voicechat/shared').ModeCapabilities, surface: StudioCartStage['surface'],
+  action: StudioCartStage['action'], query = '', preferred?: string) {
+  // Rank within a surface. Tool metadata is advisory and never grants execution.
+  const verb = { inspect: 'inspect quantity количество', editCode: 'edit code изменить код',
+    addOne: 'add добавить', verifyQuantity: 'verify quantity проверить количество' }[action]
+  const request = query + ' ' + verb + ' cart корзину ' + ({ project: 'project проект', preview: 'preview превью', store: 'store магазин' })[surface]
+  const ranking = modelDecision(set, request, {})
+  // A shared noun such as "cart" is insufficient to select an action for this stage.
+  const verbs = new Set(verb.split(' '))
+  const excludedScenarioIds = ranking.candidates.filter(c =>
+    (preferred !== undefined && c.id !== preferred) || !c.matchedKeywords.some(word => verbs.has(word))
+    || (surface === 'project' ? !c.changesCode : surface === 'store' && c.previewOnly)
+  ).map(c => c.id)
+  const decision = recheckDispatch(ranking, { excludedScenarioIds,
+    constraints: { previewOnly: surface === 'preview', noCodeChanges: surface !== 'project' } })
+  const scenario = set.scenarios.find(s => s.id === decision.selected?.id)
+  return scenario
+}
+
 function stageItems(input: StudioCartRequest, catalog: Catalog, surface: StudioCartStage['surface'],
   action: StudioCartStage['action']) {
   const mode = input.mode ?? 'workspace'
@@ -28,20 +47,7 @@ function stageItems(input: StudioCartRequest, catalog: Catalog, surface: StudioC
   if (!set) return ids
   const key = (kind: string, id: string) => itemId(kind, 'mode', mode, id)
   for (const rule of set.instructions) if (rule.required) ids.push(key('instruction', rule.id))
-  // Rank within a surface. Tool metadata is advisory and never grants execution.
-  const verb = { inspect: 'inspect quantity количество', editCode: 'edit code изменить код',
-    addOne: 'add добавить', verifyQuantity: 'verify quantity проверить количество' }[action]
-  const request = verb + ' cart корзину ' + ({ project: 'project проект', preview: 'preview превью', store: 'store магазин' })[surface]
-  const ranking = modelDecision(set, request, {})
-  // A shared noun such as "cart" is insufficient to select an action for this stage.
-  const verbs = new Set(verb.split(' '))
-  const excludedScenarioIds = ranking.candidates.filter(c =>
-    !c.matchedKeywords.some(word => verbs.has(word))
-    || (surface === 'project' ? !c.changesCode : surface === 'store' && c.previewOnly)
-  ).map(c => c.id)
-  const decision = recheckDispatch(ranking, { excludedScenarioIds,
-    constraints: { previewOnly: surface === 'preview', noCodeChanges: surface !== 'project' } })
-  const scenario = set.scenarios.find(s => s.id === decision.selected?.id)
+  const scenario = rankCart(set, surface, action)
   if (scenario) {
     ids.push(key('scenario', scenario.id))
     for (const skill of scenario.skills) {
