@@ -5093,3 +5093,6 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 <!-- release-train:5cbbd811-6f42-43cf-9c9b-c1f82125eb48 -->
 
 <!-- release-train:e52d4a7c-17f6-4180-96fb-62844840e5f6 -->
+
+<!-- release-train:537c205f-6996-4d84-9ed5-89c905f842d1 -->
+- sislex/sislexa-kanban: 0.2.118
