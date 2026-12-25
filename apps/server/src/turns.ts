@@ -2514,6 +2514,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           historyTruncated: !!coldHistory?.truncated && !useSegments,
           requiredItemIds: replay ? [] : (dispatchCapabilitiesOf?.instructions ?? [])
             .filter(item => item.required).map(item => instructionContextId('mode-instruction-' + item.id)),
+          sharedModeVersion: turnSharedMode?.sharedModeVersion,
           permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
           textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
           historyMessages: replay ? undefined : Math.max(0, (coldHistory?.retained ?? 0) - 1),

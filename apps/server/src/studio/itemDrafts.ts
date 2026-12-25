@@ -56,7 +56,7 @@ function updatedMode(mode: SharedMode, source: Source, text: string): SharedMode
 }
 
 // Validation runs at draft time and again against the current source on publish.
-export function prepareChange(source: Source, text: string) {
+export function prepareChange(source: Source, text: string): { text: string; mode?: SharedMode } | null {
   if (source.builtin) return invalidText(source.builtin.id, text) ? null : { text }
   if (!source.mode) return null
   try {
@@ -69,7 +69,7 @@ export function prepareChange(source: Source, text: string) {
 }
 
 export async function commitChange(db: VoiceChatDb, source: Source, current: string,
-  change: { text: string; mode?: SharedMode }, author: string, comment: string) {
+  change: { text: string; mode?: SharedMode }, author: string, comment: string, pins?: string) {
   if (source.builtin) {
     const revision = Number(current) + 1
     const saved = await db.chat.appendBuiltinRevision({ id: source.builtin.id, revision,
@@ -77,6 +77,6 @@ export async function commitChange(db: VoiceChatDb, source: Source, current: str
     return saved ? String(revision) : null
   }
   if (!change.mode || !source.mode) return null
-  if (!await db.settings.saveSharedMode(change.mode, source.mode.version, author)) return null
+  if (!await db.settings.saveSharedMode(change.mode, source.mode.version, author, pins)) return null
   return source.group === 'order' ? change.mode.orderRevision! : String(change.mode.version)
 }

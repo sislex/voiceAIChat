@@ -44,6 +44,7 @@ export function composition(catalog: Catalog, root: string, user: string, scoped
       }
       const unresolved = status === 'missing' || status === 'no_access'
       dependencies.push({ from, ...ref, required, id: row?.id ?? null,
+        ...(row ? { revision: row.version } : {}),
         status: unresolved && !owner ? 'missing' : status,
         expectedRevision: unresolved && !owner ? undefined : expectedRevision })
       if (row && !unresolved && status !== 'disabled') visit(id)

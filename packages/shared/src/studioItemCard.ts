@@ -9,6 +9,7 @@ export interface StudioDependency {
   id: string | null
   required: boolean
   status: StudioDependencyStatus
+  revision?: string | null
   expectedRevision?: string
 }
 export interface StudioConflict {
@@ -23,6 +24,8 @@ export interface StudioBlockPreview {
   comparison: 'same' | 'changed' | 'not_recorded'
 }
 export interface StudioItemComposition {
+  revision?: string
+  recording?: 'recorded' | 'not_recorded'
   id: string
   dependencies: StudioDependency[]
   cycles: string[][]
@@ -58,4 +61,48 @@ export interface StudioVersionDiff {
   startLine: number
   removed: string[]
   added: string[]
+}
+
+export interface StudioItemRun {
+  at: number
+  status: string
+  model: string | null
+  costUsd: number | null
+  durationMs: number | null
+  inputTokens: number | null
+  outputTokens: number | null
+  stages: string[]
+  source: 'lab' | 'turn'
+  conversationId?: string
+  turnId?: string
+  attempt?: number
+  experimentId?: string
+  runId?: string
+}
+
+export type StudioItemStability =
+  | { status: 'insufficient_data'; count: number }
+  | { status: 'ok'; count: number; successRate: number; costUsdStdDev: number | null; durationMsStdDev: number | null }
+
+export interface StudioItemResults {
+  id: string
+  revision: string
+  page: number
+  pageSize: number
+  total: number
+  stability: StudioItemStability
+  items: StudioItemRun[]
+}
+
+export interface StudioItemUsage {
+  id: string
+  from: number
+  to: number
+  revision?: string
+  modes: Array<{ id: string; name: string; revision: string }>
+  scenarios: Array<{ id: string; name: string; revision: string }>
+  templates: string[]
+  stages: string[]
+  models: string[]
+  series: Array<import('./studioUsage').UsageDay & { attempts?: number }>
 }
