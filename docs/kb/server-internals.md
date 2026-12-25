@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: f5301fcb1
+checked: 0980986a8
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2748,6 +2748,28 @@ the other waits. Confirmation refusal and budget skips are terminal, outside the
 The in-memory scheduler in `lab/runner.ts` suspends a lane across all starts including
 replays on limit_reached or provider quota errors (VC_LAB_COOLDOWN_MS, default 900000).
 A timer resumes queued work without retrying the failed run. Other lanes continue.
+
+**Turn context quality.** Owner-only GET `/api/conversations/:id/turns/:turnId/context-quality`
+uses ChatRepo.turnStages and retained attempt and stage snapshots. A missing turn or
+another owner's conversation returns 404. Each model stage contributes its normalized
+uncached input, cache reads and writes, and output. Codex already subtracts reads in
+codexTurnUsage. ContextCalls keeps numeric deltas from cumulative Claude usage and
+individual Make child calls in the attempt snapshot. When no breakdown is available,
+`basis: stage` counts one recorded stage and uses the latest contextInputTokens for
+window occupancy when available. Model window and reserve exclude output.
+The task sums spend across attempts. It adds already differenced costs once per
+attempt and returns null with missing_baseline or provider_not_reported if incomplete.
+
+Block sizes use original UTF-8 byte ranges and one estimated token per four bytes,
+rounded up. History is separate in perCall and uses the retained message count
+excluding the current message. Shares are fractions. Unattributed is the nonnegative
+remainder. Task composition includes history, counts matching content once and
+reports repeatedEstimatedTokens across all appearances alongside uniqueEstimatedTokens.
+The response omits text, titles and hashes. Expired snapshots limit attribution.
+Recommendations use Studio item IDs and the owner's 30-day counters in the same
+work or lab scope. They flag blocks above 10% of input with zero recorded invocations,
+history above 40% of the window (history group ID), and duplicate content within
+one call. Reuse across calls alone never triggers a duplicate suggestion.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
