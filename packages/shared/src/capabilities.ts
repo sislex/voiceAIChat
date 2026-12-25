@@ -234,7 +234,7 @@ export function dispatcherPrompt(capabilities: ModeCapabilities, request: string
     ...(capabilities.skills.length ? capabilities.skills.map(item => `- ${item.id} — ${item.title}: ${item.when}`) : ['- нет']),
     'Необязательные инструкции (id — название):',
     ...(optional.length ? optional.map(item => `- ${item.id} — ${item.title}`) : ['- нет']),
-    'Правила: scenario — не больше одного id, только если просьба точно про него, иначе null. skills — id навыков, нужных сверх сценария. instructionsOff — id необязательных инструкций, которые к просьбе явно не относятся; при сомнении не отключай.',
+    'Правила: scenario — не больше одного id и только когда просят выполнить именно эту задачу целиком; простой вопрос («какая версия», «сколько», «что с …») — это не сценарий, ставь null. skills — id навыков, нужных сверх сценария. instructionsOff — id необязательных инструкций, которые к просьбе явно не относятся; инструкции об оформлении, стиле и формате ответа не отключай; при сомнении не отключай.',
     'Верни только JSON без пояснений: {"scenario":"id или null","skills":["id"],"instructionsOff":["id"],"reason":"одна короткая фраза"}',
     `Просьба пользователя:\n${request.trim().slice(0, 4000)}`
   ].join('\n')
