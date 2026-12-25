@@ -3,11 +3,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { studioSkillTerms as terms, type StudioLibrarySkill, type StudioSkillRevision,
+import { studioComponentChoices, studioSkillTerms as terms, type StudioLibrarySkill, type StudioSkillRevision,
   type StudioSkillModeration } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { recommendStudioSkills } from '../studio/routing.js'
-import { analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
+import { recurring, journalPassed, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
 
 const id = z.string().trim().min(1).max(128)
 const version = z.number().int().positive().max(2147483646)
@@ -16,9 +16,14 @@ const method = z.object({
   algorithm: z.array(z.enum(terms.algorithm)).min(2).max(12),
   tools: z.array(z.enum(terms.tools)).max(5), conditions: z.array(z.enum(terms.conditions)).max(8)
 }).strict().transform(m => ({ ...m, tools: [...new Set(m.tools)].sort(), conditions: [...new Set(m.conditions)].sort() }))
-const proposal = z.object({ knowledgeId: id, version, method, experimentId: id.optional() }).strict()
 const submission = z.object({ expectedVersion: version, text: z.string().max(1024), audience: z.literal('everyone'),
   consent: z.boolean(), materialRights: z.boolean(), aggregates: z.boolean() }).strict()
+const sharing = z.union([
+  z.object({ mode: z.enum(['private', 'manual', 'suggest']) }).strict(),
+  submission.omit({ expectedVersion: true }).extend({ mode: z.literal('automatic') })
+])
+const proposal = z.object({ knowledgeId: id, version, method, experimentId: id.optional(), sharing: sharing.optional() }).strict()
+const recurrence = z.object({ observations: z.array(z.object({ conversationId: id, turnId: id, method }).strict()).min(1).max(100) }).strict()
 const action = z.object({ expectedVersion: version, reason: z.string().trim().min(1).max(512) }).strict()
 const moderation = z.union([
   action.extend({ action: z.literal('verify'), experimentId: id }),
@@ -41,7 +46,7 @@ function publicSkill({ id, version, method, text, dependency }: Skill): StudioLi
 }
 function revision(row: Skill): StudioSkillRevision {
   const { state, decision, reason, createdAt, matches, confirmations, metrics } = row
-  return { ...publicSkill(row), state, decision, reason, createdAt, matches, confirmations, metrics }
+  return { ...publicSkill(row), sharingMode: row.sharingMode, transfer: row.transfer, state, decision, reason, createdAt, matches, confirmations, metrics }
 }
 
 export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now = Date.now) {
@@ -61,27 +66,78 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     return revision(row)
   }
 
+  const moderator = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!admin(req) || !allowed(tenant(req))) return missing(reply)
+  }
+  type TransferRequest = FastifyRequest<Params> & { candidate?: Skill }
+  const authorizeTransfer = async (req: TransferRequest, reply: FastifyReply) => {
+    const [row] = await own(req, req.params.id)
+    if (!row) return missing(reply)
+    req.candidate = row
+    const input = submission.safeParse(req.body)
+    if (!input.success) return invalid(reply)
+    if (!input.data.consent || !input.data.materialRights || !allowed(tenant(req))) {
+      return reply.code(403).send({ error: 'permission_required' })
+    }
+  }
+  const authorizeProposal = async (req: FastifyRequest, reply: FastifyReply) => {
+    const input = proposal.safeParse(req.body)
+    if (!input.success) return invalid(reply)
+    const { knowledgeId, sharing } = input.data
+    const source = (await db.kb.studioKnowledge(uid(req), null, knowledgeId))?.[0]
+    if (!source || source.scope !== 'personal' || source.owner !== uid(req)) return missing(reply)
+    if (!source.enabled || source.version !== input.data.version) return conflict(reply)
+    if (sharing?.mode === 'automatic' && (!sharing.consent || !sharing.materialRights || !allowed(tenant(req)))) {
+      return reply.code(403).send({ error: 'permission_required' })
+    }
+  }
+
+  app.post(root + '/component', async (req, reply) => {
+    const input = z.object({ need: z.string() }).strict().safeParse(req.body)
+    if (!input.success || !Object.hasOwn(studioComponentChoices, input.data.need)) return invalid(reply)
+    return studioComponentChoices[input.data.need as keyof typeof studioComponentChoices]
+  })
+
+  type AnalysisRequest = FastifyRequest & { recurringGroups?: Awaited<ReturnType<typeof recurring>> }
+  const authorizeObservations = async (req: AnalysisRequest, reply: FastifyReply) => {
+    const input = recurrence.safeParse(req.body)
+    if (!input.success) return invalid(reply)
+    const catalog = [...await own(req), ...(allowed(tenant(req)) ? await library() : [])]
+    const groups = await recurring(db, uid(req), input.data.observations, catalog)
+    if (!groups) return missing(reply)
+    req.recurringGroups = groups
+  }
+  app.post(root + '/recurring', { preHandler: authorizeObservations }, async (req: AnalysisRequest, reply) => {
+    return reply.header('Cache-Control', 'private, no-store').send({ groups: req.recurringGroups })
+  })
+
   app.post(root + '/preview', async (req, reply) => {
     const input = method.safeParse(req.body)
     if (!input.success) return invalid(reply)
     return { text: instructions(input.data), audience: 'everyone', allowed: allowed(tenant(req)) }
   })
 
-  app.post(root, async (req, reply) => {
+  app.post(root, { preHandler: authorizeProposal }, async (req, reply) => {
     const input = proposal.safeParse(req.body)
     if (!input.success) return invalid(reply)
     const { knowledgeId, version, method, experimentId } = input.data
     const owner = uid(req)
-    const source = (await db.kb.studioKnowledge(owner, null, knowledgeId))?.[0]
-    if (!source || source.scope !== 'personal' || source.owner !== owner) return missing(reply)
-    if (!source.enabled || source.version !== version) return conflict(reply)
+    const sharing = input.data.sharing
     const text = instructions(method)
     const incoming = experimentId ? await evidence(db, owner, experimentId, text) : []
     if (!incoming) return missing(reply)
     if (experimentId && !incoming.length) return invalid(reply)
+    if (sharing?.mode === 'automatic' && (sharing.text !== text || !experimentId ||
+        !incoming.every(t => t.passed) || !await journalPassed(db, owner, experimentId))) return conflict(reply)
+    const published = allowed(tenant(req)) ? await library() : []
+    const existing = published.find(row => instructions(row.method) === text)
+    if (existing) return reply.code(409).send({ error: 'existing_skill', skillId: existing.id })
     const rows = await own(req)
-    const matches = analogues(method, metrics(incoming), rows)
+    const matches = analogues(method, metrics(incoming), [...rows, ...published])
     const prior = rows.find(row => row.text === text && row.state !== 'rejected')
+    const extension = !prior && matches.find(m => m.scores.algorithm && m.scores.tools === 1 &&
+      !rows.some(r => r.id === m.id && r.state === 'rejected'))
+    if (extension) return reply.code(409).send({ error: 'extend_skill', skillId: extension.id })
     const trials = [...new Map([...(prior?.trials ?? []), ...incoming].map(t => [t.run, t])).values()]
     const data = metrics(trials)
     const conflicts = contradictions(trials)
@@ -102,7 +158,13 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       matches, sources, trials, confirmations: [...trials.map(t => t.run), ...checks], dependency: '1',
       createdAt: now(), kind: 'private', owner, actor: owner, tenant: tenant(req), aggregates: false, excludedTasks: []
     }
-    return save(row, reply)
+    row.sharingMode = sharing?.mode ?? 'private'
+    if (sharing?.mode === 'suggest' && allowed(row.tenant) && row.state === 'candidate') {
+      row.transfer = { audience: 'everyone', text, status: 'suggested' }
+    }
+    if (sharing?.mode !== 'automatic') return save(row, reply)
+    if (row.state !== 'candidate' || data.quality !== 1) return conflict(reply)
+    return submit(row, sharing.aggregates, reply, true)
   })
 
   app.get(root + '/mine', async (req, reply) => {
@@ -122,14 +184,15 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     })
   })
 
-  app.post<Params>(root + '/:id/submit', async (req, reply) => {
-    const input = submission.safeParse(req.body)
-    if (!input.success) return invalid(reply)
-    const [row] = await own(req, req.params.id)
-    if (!row) return missing(reply)
-    const { consent, materialRights, text, expectedVersion, aggregates } = input.data
-    if (!consent || !materialRights || !allowed(row.tenant)) return reply.code(403).send({ error: 'permission_required' })
+  app.post<Params>(root + '/:id/submit', { preHandler: authorizeTransfer }, async (req: TransferRequest, reply) => {
+    const row = req.candidate!
+    const { text, expectedVersion, aggregates } = submission.parse(req.body)
     if (row.version !== expectedVersion || row.text !== text || row.state !== 'candidate') return conflict(reply)
+    return submit(row, aggregates, reply, false)
+  })
+
+  async function submit(row: Skill, aggregates: boolean, reply: FastifyReply, automatic: boolean) {
+    const text = instructions(row.method)
     for (const source of row.sources) {
       const current = (await db.kb.studioKnowledge(row.owner, null, source.knowledgeId))?.[0]
       if (!current || current.owner !== row.owner || current.scope !== 'personal') return missing(reply)
@@ -141,15 +204,21 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       id: createHash('sha256').update(row.id + ':' + row.version).digest('hex'),
       version: 1, kind: 'review', actor: row.owner, owner: row.owner, tenant: row.tenant,
       origin: { id: row.id, version: row.version }, method: row.method, text, dependency: row.dependency,
-      createdAt: now(), decision: row.decision, state: 'checking', reason: 'manual_submission',
+      createdAt: now(), decision: row.decision, state: 'checking', reason: automatic ? 'automatic_submission' : 'manual_submission',
       confirmations: ['owner_reviewed', 'material_rights', 'everyone', 'organization_allowed'],
       sources: [], trials: [], excludedTasks: row.trials.map(t => t.task), matches, aggregates, metrics: data
     }
-    return save(review, reply)
-  })
+    if (!automatic) return save(review, reply)
+    row.transfer = { audience: 'everyone', text, status: 'submitted', reviewId: review.id }
+    try {
+      if (!await db.kb.appendStudioSkillPair(row, review)) return conflict(reply)
+    } catch (error) {
+      return studioConstraint(reply, error, 'skill')
+    }
+    return revision(row)
+  }
 
-  app.get<Params>(root + '/admin/:id/history', async (req, reply) => {
-    if (!admin(req) || !allowed(tenant(req))) return missing(reply)
+  app.get<Params>(root + '/admin/:id/history', { preHandler: moderator }, async (req, reply) => {
     const rows = await reviews(req.params.id)
     if (!rows.length) return missing(reply)
     return reply.header('Cache-Control', 'private, no-store').send({
@@ -157,8 +226,7 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     })
   })
 
-  app.post<Params>(root + '/admin/:id', async (req, reply) => {
-    if (!admin(req) || !allowed(tenant(req))) return missing(reply)
+  app.post<Params>(root + '/admin/:id', { preHandler: moderator }, async (req, reply) => {
     const parsed = moderation.safeParse(req.body)
     if (!parsed.success) return invalid(reply)
     const input: StudioSkillModeration = parsed.data
@@ -175,6 +243,11 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       return save({ ...next, dependency: input.dependency, state: 'stale', trials: [],
         text: instructions(row.method) + '\nDependency revision: ' + input.dependency + '.',
         metrics: metrics([]), confirmations: [] }, reply)
+    }
+    if (input.action === 'publish' || input.action === 'rollback') {
+      const existing = (await library()).find(other => other.id !== row.id &&
+        instructions(other.method) === instructions(row.method))
+      if (existing) return reply.code(409).send({ error: 'existing_skill', skillId: existing.id })
     }
     if (input.action === 'rollback') {
       const target = history.find(r => r.version === input.version)
@@ -205,8 +278,7 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       confirmations: [...row.confirmations, ...trials.map(t => t.run)] }, reply)
   })
 
-  app.get(root + '/admin', async (req, reply) => {
-    if (!admin(req) || !allowed(tenant(req))) return missing(reply)
+  app.get(root + '/admin', { preHandler: moderator }, async (_req, reply) => {
     const rows = await reviews()
     const groups = new Map<string, Skill[]>()
     for (const row of rows) {
@@ -215,12 +287,14 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       const key = [goal, input, output].join(' ')
       groups.set(key, [...(groups.get(key) ?? []), row])
     }
+    const publishedTasks = new Set(rows.filter(r => r.state === 'published')
+      .map(({ method }) => [method.goal, method.input, method.output].join(' ')))
     const suggestions = []
     const errors = []
     const expensiveStages = []
     for (const [task, group] of groups) {
       const owners = new Set(group.map(row => row.owner)).size
-      if (owners >= 2) suggestions.push({ task, owners, state: 'observation' })
+      if (owners >= 2 && !publishedTasks.has(task)) suggestions.push({ task, owners, state: 'observation' })
       const failures = group.flatMap(row => row.trials).filter(t => !t.passed).length
       if (failures) errors.push({ task, failures })
       const costs = group.flatMap(row => row.trials).filter(t => t.cost != null)

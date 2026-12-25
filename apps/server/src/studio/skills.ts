@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { labClaimsPass, runLabChecks, type StudioSkillMethod, type StudioSkillMetrics,
   type StudioSkillRevision, type StudioSkillMatch, type LabTask } from '@voicechat/shared'
+import { studioComponentChoices, type StudioRecurringGroup, type StudioRecurringRequest } from '@voicechat/shared'
+import { experience } from './experience.js'
 import type { VoiceChatDb } from '../db/database.js'
 
 export interface Trial {
@@ -100,6 +102,57 @@ export function analogues(method: StudioSkillMethod, data: StudioSkillMetrics, r
   return rows.map(row => match(method, data, row)).filter(({ scores: s }) => s.goal && s.input && s.output)
     .sort((a, b) => b.scores.algorithm + b.scores.tools + b.scores.conditions -
       a.scores.algorithm - a.scores.tools - a.scores.conditions)
+}
+
+export async function journalPassed(db: VoiceChatDb, user: string, experiment: string) {
+  const runs = await db.chat.listLabRuns(experiment)
+  for (const run of runs) {
+    if (!run.conversationId) return false
+    const data = await db.chat.studioObservations(user, run.conversationId)
+    if (!data) return false
+    const result = experience(run.conversationId, data.rows, data.corrections, 0, run)
+    if (result.examples.at(-1)?.outcome !== 'success') return false
+  }
+  return runs.length > 0
+}
+
+export async function recurring(db: VoiceChatDb, user: string, observations: StudioRecurringRequest['observations'],
+  skills: Skill[]) {
+  const groups = new Map<string, StudioRecurringGroup>()
+  const seen = new Set<string>()
+  const conversations = new Map<string, Awaited<ReturnType<typeof db.chat.studioObservations>>>()
+  for (const { conversationId, turnId, method } of observations) {
+    const turn = JSON.stringify([conversationId, turnId])
+    if (seen.has(turn)) continue
+    seen.add(turn)
+    if (!conversations.has(conversationId)) {
+      conversations.set(conversationId, await db.chat.studioObservations(user, conversationId))
+    }
+    const stages = conversations.get(conversationId)?.rows.filter(s => s.turnId === turnId)
+    if (!stages?.length) return null
+    const latest = stages.reduce((n, s) => Math.max(n, s.attempt), 0)
+    const { goal, input, output } = method
+    const key = [goal, input, output].join(' ')
+    let group = groups.get(key)
+    if (!group) {
+      const match = analogues(method, metrics([]), skills.filter(s => s.state !== 'rejected'))[0]
+      group = { goal, input, output, frequency: 0, unresolved: [],
+        decision: !match ? 'new' : skills.some(s => s.id === match.id && s.text === instructions(method)) ? 'reuse' : 'extend',
+        skillId: match?.id ?? null,
+        component: output === 'total' && method.algorithm.includes('sum')
+          ? studioComponentChoices.computation : studioComponentChoices.actions }
+      groups.set(key, group)
+    }
+    group.frequency++
+    if (group.decision === 'reuse' && !skills.some(s => s.id === group.skillId && s.text === instructions(method))) {
+      group.decision = 'extend'
+    }
+    for (const stage of stages) {
+      if (stage.attempt === latest && (stage.status !== 'completed' || stage.claimCheck === 'failed' ||
+          stage.claimCheck === 'unconfirmed') && !group.unresolved.includes(stage.kind)) group.unresolved.push(stage.kind)
+    }
+  }
+  return [...groups.values()].filter(g => g.frequency >= 2).sort((a, b) => b.frequency - a.frequency)
 }
 
 export function contradictions(rows: Trial[]) {

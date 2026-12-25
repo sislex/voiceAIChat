@@ -112,6 +112,16 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
     const mod = 'demo-moderator'
     expect((await get(skills + '/admin', mod)).queue).toMatchObject([{ id: data.pending, state: 'checking' }])
     expect((await get(skills + '/library')).items).toMatchObject([{ id: data.published, version: 3 }])
+    const table = (await get(skills + '/mine')).items.find((item: { method: { input: string } }) => item.method.input === 'table')
+    const experiment = (await db.chat.listLabExperiments('admin')).find(e => e.spec.name === '[Demo] table')!
+    const auto = await post(skills, { method: table.method, knowledgeId: 'demo-table', version: 1,
+      experimentId: experiment.id, sharing: { mode: 'automatic', text: table.text, audience: 'everyone',
+        materialRights: true, consent: true, aggregates: false } })
+    expect(auto.json().transfer.status).toBe('submitted')
+    const independent = (await db.chat.listLabExperiments(mod)).find(e => e.spec.name === '[Demo] Independent table')!
+    const checked = await post(skills + '/admin/' + auto.json().transfer.reviewId,
+      { action: 'verify', reason: 'Independent', expectedVersion: 1, experimentId: independent.id }, mod)
+    expect(checked.json().state).toBe('confirmed')
     expect((await post(root + '/repeat', {}, 'user')).statusCode).toBe(404)
     expect((await post(root + '/repeat')).json()).toEqual({ sent: 100 })
     expect((await get(trustUrl)).community).toMatchObject({ applications: 4, confirmedUsers: 4, excluded: { repeats: 100 } })
