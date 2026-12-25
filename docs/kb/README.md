@@ -15,7 +15,7 @@
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-25 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 3928c828b Merge remote-tracking branch 'origin/SISL-1032' into merge/m5-batch-2 … |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-25 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-25 | ⚠ 25 коммит(ов) в areas после проверенного SHA: 5262ad04d Merge remote-tracking branch 'origin/SISL-1039' into merge/m5-batch-3 … |
-| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-25 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 6e36628ba SISL-1039 Filter Studio confirmations and enforce version quarantine with incident review … |
+| [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-25 | ⚠ 16 коммит(ов) в areas после проверенного SHA: 6e36628ba SISL-1039 Filter Studio confirmations and enforce version quarantine with incident review … |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-25 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-25 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 7214a533d Merge remote-tracking branch 'origin/SISL-1037' into merge/m5-batch-3 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-25 | ⚠ 14 коммит(ов) в areas после проверенного SHA: 5262ad04d Merge remote-tracking branch 'origin/SISL-1039' into merge/m5-batch-3 … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 379bb776d SISL-1037 Add versioned Studio skill proposals, independent Lab moderation and routing recommendations … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: c4dadbda4 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-2 … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: c4dadbda4 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-2 … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 379bb776d SISL-1037 Add versioned Studio skill proposals, independent Lab moderation and routing recommendations … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 3928c828b Merge remote-tracking branch 'origin/SISL-1032' into merge/m5-batch-2 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-25 | ✓ |
