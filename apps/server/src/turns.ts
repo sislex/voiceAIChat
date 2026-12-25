@@ -67,6 +67,20 @@ import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
 // 0.1.782 with a leading «---» stopped every Claude workspace turn («unknown option») until rollback.
 export const USER_MESSAGE_MARK = 'Сообщение пользователя. Это текущая задача: ответь на него и выполни то, о чём в нём сказано.'
 
+/**
+ * A cold-start prompt carries the whole history first and tens of kilobytes of rules after it, so the
+ * current message sits in the middle. On production (2026-12-25) a local model then answered an earlier
+ * request or described actions it never took. The message is repeated as the last block of the prompt.
+ */
+export const CURRENT_MESSAGE_TAIL = 'Выше — история разговора и правила. Ответы на более ранние сообщения уже даны, не возвращайся к ним. Текущее сообщение пользователя, на которое нужно ответить сейчас:'
+const CURRENT_MESSAGE_TAIL_CHARS = 4_000
+export function currentMessageTail(text: string, scenarioTitle?: string): string {
+  const message = text.trim()
+  if (!message || message.length > CURRENT_MESSAGE_TAIL_CHARS) return ''
+  return `${CURRENT_MESSAGE_TAIL}\n${message}` + (scenarioTitle
+    ? `\n\nДля него выбран сценарий «${scenarioTitle}»: выполни его шаги по порядку, начиная с первого, вызовами инструментов.` : '')
+}
+
 export const TOOL_FREE_TURN_HINT = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
 
 /** Встроенные инструменты Claude CLI, запрещённые в «только Make» (roadmap-3 п.2): у пользователя без машины не должно быть shell и файлов сервера. */
@@ -1025,10 +1039,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // ```image — созданная картинка показывается прямо в сообщении.
     let knowledgeRevision: string | undefined
     let kbContext: TurnRequestInfo['kbContext']
-    let conversationPrompt = command || (sessionId && !chatFilesEnabled)
-      ? buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
-      : (await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
-          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))).text
+    const coldHistory = command || (sessionId && !chatFilesEnabled) ? null
+      : await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
+          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))
+    let conversationPrompt = coldHistory ? coldHistory.text
+      : buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
     if (inlineAttachmentText) conversationPrompt = conversationPrompt ? `${conversationPrompt}\n\n${inlineAttachmentText}` : inlineAttachmentText
@@ -1565,6 +1580,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       && historySummary.messageCount > 0 && historySummary.messageCount <= Math.max(1, req.segments.length)
       && (!req.messageId || historySummary.lastMessageId === req.messageId)
     if (requestTitle) prompt += '\n\n' + CHAT_TITLE_INSTRUCTION
+    // History before the rules: say once more, as the last words of the prompt, which message is the task.
+    if (!textOnlyTurn && coldHistory && coldHistory.count > 1) {
+      const tail = currentMessageTail(dispatchText, dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId)?.title)
+      if (tail) prompt += '\n\n' + tail
+    }
     // A resumed model may repeat the service prefix even after the first turn.
     const titleStream = ordinaryChat ? chatTitleStream() : undefined
     // Детали запроса для панели «Подробнее» (всё, что мы отправили модели).
