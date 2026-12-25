@@ -44,6 +44,7 @@ export interface TurnStage {
 export interface TurnStagesResponse {
   turnId: string | null
   stages: TurnStage[]
+  attempts?: Array<{ attempt: number; hasSnapshot: boolean }>
   limits?: TurnLimits | null
 }
 

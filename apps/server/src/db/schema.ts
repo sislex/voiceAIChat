@@ -159,6 +159,31 @@ CREATE TABLE IF NOT EXISTS studio_usage_daily (
   PRIMARY KEY (user_id, scope, project_id, day_utc, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_studio_usage_day ON studio_usage_daily(user_id, scope, day_utc);
+CREATE TABLE IF NOT EXISTS turn_snapshots (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  turn_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  before_json TEXT NOT NULL,
+  after_json TEXT,
+  PRIMARY KEY (conversation_id, turn_id, attempt)
+);
+CREATE INDEX IF NOT EXISTS idx_turn_snapshots_expiry ON turn_snapshots(expires_at);
+CREATE TABLE IF NOT EXISTS snapshot_blobs (
+  hash TEXT PRIMARY KEY,
+  content TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS snapshot_refs (
+  conversation_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  hash TEXT NOT NULL REFERENCES snapshot_blobs(hash),
+  PRIMARY KEY (conversation_id, turn_id, attempt, hash),
+  FOREIGN KEY (conversation_id, turn_id, attempt) REFERENCES turn_snapshots(conversation_id, turn_id, attempt) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_snapshot_refs_hash ON snapshot_refs(hash);
 CREATE TABLE IF NOT EXISTS turn_stage_snapshots (
   conversation_id TEXT NOT NULL,
   turn_id TEXT NOT NULL,
@@ -171,6 +196,15 @@ CREATE TABLE IF NOT EXISTS turn_stage_snapshots (
   PRIMARY KEY (turn_id, stage_id, attempt),
   FOREIGN KEY (turn_id, stage_id, attempt) REFERENCES turn_stages(turn_id, stage_id, attempt) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS stage_snapshot_refs (
+  turn_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  hash TEXT NOT NULL REFERENCES snapshot_blobs(hash),
+  PRIMARY KEY (turn_id, stage_id, attempt, hash),
+  FOREIGN KEY (turn_id, stage_id, attempt) REFERENCES turn_stage_snapshots(turn_id, stage_id, attempt) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_stage_snapshot_refs_hash ON stage_snapshot_refs(hash);
 CREATE INDEX IF NOT EXISTS idx_stage_snapshots_expiry ON turn_stage_snapshots(expires_at);
 CREATE INDEX IF NOT EXISTS idx_stage_snapshots_age ON turn_stage_snapshots(conversation_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_turn_stages_latest ON turn_stages(conversation_id, turn_started_at DESC, turn_id DESC);

@@ -43,10 +43,13 @@ async function list(url: string, signal: AbortSignal, transport: typeof fetch) {
     if (tool.outputSchema) outputs.push(sourceRevision([tool.name, tool.outputSchema]))
     chars += JSON.stringify({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }).length
   }
-  return { methods: methods.sort(), outputs: outputs.sort(), chars, count: result.tools.length as number, complete: !result.nextCursor }
+  const schemas = result.tools.map((tool: { name: string; inputSchema: unknown; outputSchema?: unknown }) =>
+    ({ name: tool.name, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema }))
+  return { schemas, methods: methods.sort(), outputs: outputs.sort(), chars, count: result.tools.length as number, complete: !result.nextCursor }
 }
 
-export async function catalogSize(urls: string[], transport: typeof fetch = fetch) {
+export async function catalogSize(urls: string[], transport: typeof fetch = fetch,
+  observe?: (schemas: import('@voicechat/shared').SnapshotToolSchema[]) => void) {
   const signal = AbortSignal.timeout(2500)
   const pages = await Promise.allSettled([...new Set(urls)].map(url => list(url, signal, transport)))
   let chars = 0, count = 0, complete = true, received = false
@@ -60,6 +63,7 @@ export async function catalogSize(urls: string[], transport: typeof fetch = fetc
   if (!received) return undefined
   if (!complete) return { chars, count, complete }
   const catalogs = pages.flatMap(page => page.status === 'fulfilled' ? [page.value] : [])
+  observe?.(catalogs.flatMap(page => page.schemas))
   return { chars, count, complete,
     methods: sourceRevision(catalogs.map(page => page.methods)),
     outputs: sourceRevision(catalogs.map(page => page.outputs))

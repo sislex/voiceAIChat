@@ -1,3 +1,7 @@
+import type { TurnSnapshot, TurnSnapshotAfter } from '@voicechat/shared'
+import { stageSnapshotLimits } from '../../config.js'
+import { redact } from '../../operator/operatorMcp.js'
+import { requestPieces, digest, packAttempt, unpackAttempt, attemptStage, type AttemptInput } from '../../turnSnapshots.js'
 import { errorReason } from '../../turnRecovery.js'
 import type { TurnLimits } from '@voicechat/shared'
 import { assignStats, turnStats } from '../../studioUsageMetrics.js'
@@ -481,6 +485,101 @@ export class ChatRepo extends BaseRepo {
       WHERE conversation_id = ? AND turn_id = ? AND kind = 'assembly'`, [model, conversationId, turnId])
   }
 
+  async pruneTurnSnapshots(now = Date.now()) {
+    await this.sql.run('DELETE FROM turn_snapshots WHERE expires_at <= ?', [now])
+    await this.sql.run('DELETE FROM snapshot_blobs WHERE NOT EXISTS (SELECT 1 FROM snapshot_refs r WHERE r.hash = snapshot_blobs.hash) AND NOT EXISTS (SELECT 1 FROM stage_snapshot_refs r WHERE r.hash = snapshot_blobs.hash)')
+  }
+
+  private async trimAttempts(id: string, quota: number, now: number) {
+    await this.sql.run(`DELETE FROM turn_snapshots WHERE conversation_id = ? AND (turn_id, attempt) IN (
+      SELECT turn_id, attempt FROM (
+        SELECT turn_id, attempt, SUM(size_bytes) OVER (ORDER BY created_at DESC, turn_id DESC, attempt DESC
+          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS total FROM turn_snapshots WHERE conversation_id = ?
+      ) ranked WHERE total > ?)`, [id, id, quota])
+    await this.pruneTurnSnapshots(now)
+  }
+
+  async beginTurnSnapshot(id: string, turnId: string, attempt: number, input: AttemptInput,
+    limits = stageSnapshotLimits(), now = Date.now()) {
+    const { json, blobs, size } = packAttempt(input)
+    if (size > limits.conversationBytes) return
+    await this.sql.transaction(async () => {
+      if (this.sql.engine === 'postgres') await this.sql.get('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [id])
+      const key = [id, turnId, attempt]
+      const inserted = await this.sql.run(`INSERT INTO turn_snapshots
+        (conversation_id, turn_id, attempt, created_at, expires_at, size_bytes, before_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (conversation_id, turn_id, attempt) DO NOTHING`,
+        [...key, now, now + limits.ttlMs, size, json])
+      if (!inserted.changes) return
+      for (const [hash, content] of blobs) {
+        await this.sql.run('INSERT INTO snapshot_blobs (hash, content) VALUES (?, ?) ON CONFLICT (hash) DO NOTHING', [hash, content])
+        await this.sql.run('INSERT INTO snapshot_refs (conversation_id, turn_id, attempt, hash) VALUES (?, ?, ?, ?)', [...key, hash])
+      }
+      await this.trimAttempts(id, limits.conversationBytes, now)
+    })
+  }
+
+  async finishTurnSnapshot(id: string, turnId: string, attempt: number, after: TurnSnapshotAfter,
+    limits = stageSnapshotLimits(), now = Date.now()) {
+    const json = JSON.stringify(redact(after))
+    const bytes = Buffer.byteLength(json)
+    await this.sql.transaction(async () => {
+      if (this.sql.engine === 'postgres') await this.sql.get('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [id])
+      await this.sql.run(`UPDATE turn_snapshots SET after_json = ?, size_bytes = size_bytes + ?
+        WHERE conversation_id = ? AND turn_id = ? AND attempt = ? AND after_json IS NULL AND expires_at > ?`,
+        [json, bytes, id, turnId, attempt, now])
+      await this.trimAttempts(id, limits.conversationBytes, now)
+    })
+  }
+
+  private async loadAttempt(userId: string, id: string, turnId: string, attempt?: number, now = Date.now()) {
+    const rows = await this.sql.all<{ attempt: number; before_json: string; after_json: string | null;
+      created_at: number; expires_at: number; hash: string | null; content: string | null }>(`
+      WITH selected AS (
+        SELECT s.* FROM turn_snapshots s JOIN conversations c ON c.id = s.conversation_id
+        WHERE c.user_id = ? AND s.conversation_id = ? AND s.turn_id = ? AND s.expires_at > ?
+          ${attempt === undefined ? '' : 'AND s.attempt = ?'} ORDER BY s.attempt DESC LIMIT 1
+      )
+      SELECT 0 AS part, s.attempt, s.created_at, s.expires_at, s.before_json, s.after_json,
+        NULL AS hash, NULL AS content FROM selected s
+      UNION ALL
+      SELECT 1 AS part, s.attempt, s.created_at, s.expires_at, NULL, NULL, r.hash, b.content
+        FROM selected s JOIN snapshot_refs r ON r.conversation_id = s.conversation_id
+          AND r.turn_id = s.turn_id AND r.attempt = s.attempt
+        JOIN snapshot_blobs b ON b.hash = r.hash ORDER BY part`,
+      [userId, id, turnId, now, ...(attempt === undefined ? [] : [attempt])])
+    const row = rows[0]
+    if (!row) return null
+    const input = unpackAttempt(row.before_json, new Map(rows.map(r => [r.hash, r.content] as const)))
+    const after: TurnSnapshotAfter | null = row.after_json ? JSON.parse(row.after_json) : null
+    return { ...input, after, attempt: Number(row.attempt), createdAt: Number(row.created_at), expiresAt: Number(row.expires_at) }
+  }
+
+  async latestSnapshotSchemas(userId: string, id: string) {
+    const row = await this.sql.get<{ turn_id: string; attempt: number }>(`
+      SELECT s.turn_id, s.attempt FROM turn_snapshots s JOIN conversations c ON c.id = s.conversation_id
+      WHERE c.user_id = ? AND s.conversation_id = ? AND s.expires_at > ?
+      ORDER BY s.created_at DESC, s.attempt DESC LIMIT 1`, [userId, id, Date.now()])
+    if (!row) return undefined
+    const saved = await this.loadAttempt(userId, id, row.turn_id, row.attempt)
+    return saved?.before.parameters.catalogComplete === true ? saved.before.tools : undefined
+  }
+
+  async turnSnapshot(userId: string, id: string, turnId: string, attempt?: number, now = Date.now()): Promise<TurnSnapshot | null> {
+    const stored = await this.loadAttempt(userId, id, turnId, attempt, now)
+    if (!stored) return null
+    const { before, after } = stored
+    const complete = !!after && !before.truncated && !after.truncated && before.parameters.catalogComplete !== false &&
+      !before.files.some(file => file.unavailable) && (!before.parameters.workspaceExpected || after.workspaceComplete)
+    return { before, after, attempt: stored.attempt, complete }
+  }
+
+  private async attemptModel(userId: string, id: string, turnId: string, attempt: number) {
+    const saved = await this.loadAttempt(userId, id, turnId, attempt)
+    if (!saved?.after || !saved.request) return null
+    return attemptStage(id, turnId, saved)
+  }
+
   async pruneStageSnapshots(now = Date.now()): Promise<void> {
     // Retain only the deadline after TTL cleanup, including pre-migration snapshots.
     await this.sql.run(`UPDATE turn_stages SET snapshot_expires_at = (
@@ -488,12 +587,27 @@ export class ChatRepo extends BaseRepo {
         AND s.stage_id = turn_stages.stage_id AND s.attempt = turn_stages.attempt)
       WHERE (turn_id, stage_id, attempt) IN (SELECT turn_id, stage_id, attempt FROM turn_stage_snapshots WHERE expires_at <= ?)`, [now])
     await this.sql.run('DELETE FROM turn_stage_snapshots WHERE expires_at <= ?', [now])
+    await this.pruneTurnSnapshots(now)
   }
 
   async recordStageSnapshot(snapshot: TurnStageSnapshot, quota: number): Promise<void> {
     const { conversationId, turnId, stageId, attempt, createdAt, expiresAt } = snapshot
-    const payload = JSON.stringify(snapshot)
+    let payload = JSON.stringify(snapshot)
     const size = Buffer.byteLength(payload)
+    const blobs = new Map<string, string>()
+    if (snapshot.kind === 'model' && !snapshot.redacted && !snapshot.truncated && snapshot.blocks.value.length) {
+      const ref = (text: string) => {
+        const hash = digest(text)
+        blobs.set(hash, text)
+        return hash
+      }
+      try {
+        const recipe = { system: requestPieces(snapshot.system.value, 'system', snapshot.blocks.value, ref),
+          prompt: requestPieces(snapshot.prompt.value, 'prompt', snapshot.blocks.value, ref) }
+        payload = JSON.stringify({ ...snapshot, system: { ...snapshot.system, value: '' },
+          prompt: { ...snapshot.prompt, value: '' }, recipe })
+      } catch { blobs.clear() }
+    }
     if (size > quota) return
     await this.sql.transaction(async () => {
       // Serialize eviction for concurrent writers. SQLite takes the write lock on DELETE.
@@ -501,12 +615,17 @@ export class ChatRepo extends BaseRepo {
         await this.sql.get('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [conversationId])
       }
       await this.pruneStageSnapshots(createdAt)
-      await this.sql.run(`INSERT INTO turn_stage_snapshots
+      const inserted = await this.sql.run(`INSERT INTO turn_stage_snapshots
         (conversation_id, turn_id, stage_id, attempt, created_at, expires_at, size_bytes, payload)
         SELECT conversation_id, turn_id, stage_id, attempt, ?, ?, ?, ? FROM turn_stages
         WHERE conversation_id = ? AND turn_id = ? AND stage_id = ? AND attempt = ?
         ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`,
         [createdAt, expiresAt, size, payload, conversationId, turnId, stageId, attempt])
+      if (inserted.changes) for (const [hash, content] of blobs) {
+        await this.sql.run('INSERT INTO snapshot_blobs (hash, content) VALUES (?, ?) ON CONFLICT (hash) DO NOTHING', [hash, content])
+        await this.sql.run('INSERT INTO stage_snapshot_refs (turn_id, stage_id, attempt, hash) VALUES (?, ?, ?, ?)',
+          [turnId, stageId, attempt, hash])
+      }
       await this.sql.run(`DELETE FROM turn_stage_snapshots WHERE conversation_id = ? AND
         (turn_id, stage_id, attempt) IN (
           SELECT turn_id, stage_id, attempt FROM (
@@ -519,8 +638,25 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
+  private async restoreStage(payload: string): Promise<TurnStageSnapshot | null> {
+    const { recipe, ...stage } = JSON.parse(payload) as TurnStageSnapshot & { recipe?: { system: string[]; prompt: string[] } }
+    if (!recipe || stage.kind !== 'model') return stage
+    const rows = await this.sql.all<{ hash: string; content: string }>(`
+      SELECT b.hash, b.content FROM stage_snapshot_refs r JOIN snapshot_blobs b ON b.hash = r.hash
+      WHERE r.turn_id = ? AND r.stage_id = ? AND r.attempt = ?`, [stage.turnId, stage.stageId, stage.attempt])
+    const parts = new Map(rows.map(row => [row.hash, row.content] as const))
+    if ([...recipe.system, ...recipe.prompt].some(hash => !parts.has(hash))) return null
+    stage.system.value = recipe.system.map(hash => parts.get(hash)).join('')
+    stage.prompt.value = recipe.prompt.map(hash => parts.get(hash)).join('')
+    return stage
+  }
+
   async replaySnapshot(userId: string, source: StageReplaySource) {
     const { conversationId, turnId, stageId, attempt } = source
+    if (stageId === 'model') {
+      const current = await this.attemptModel(userId, conversationId, turnId, attempt)
+      if (current) return current
+    }
     const row = await this.sql.get<{ deadline: number | null; payload: string | null }>(`
       SELECT COALESCE(s.expires_at, t.snapshot_expires_at) AS deadline, s.payload
       FROM turn_stages t JOIN conversations c ON c.id = t.conversation_id
@@ -532,7 +668,7 @@ export class ChatRepo extends BaseRepo {
       await this.pruneStageSnapshots()
       return 'expired' as const
     }
-    return row?.payload ? JSON.parse(row.payload) as TurnStageSnapshot : null
+    return row?.payload ? await this.restoreStage(row.payload) : null
   }
 
   async stageSnapshot(userId: string, conversationId: string, turnId: string, stageId: string,
@@ -543,7 +679,7 @@ export class ChatRepo extends BaseRepo {
       WHERE conversation_id = ? AND turn_id = ? AND stage_id = ? AND expires_at > ?
       ${attempt === undefined ? '' : 'AND attempt = ?'} ORDER BY attempt DESC LIMIT 1`,
       [conversationId, turnId, stageId, now, ...(attempt === undefined ? [] : [attempt])])
-    return row ? JSON.parse(row.payload) : null
+    return row ? await this.restoreStage(row.payload) : null
   }
 
   async turnStages(userId: string, conversationId: string, requested?: string): Promise<TurnStagesResponse | null> {
@@ -592,7 +728,14 @@ export class ChatRepo extends BaseRepo {
         ? { ...stage, claimCheck: checkValue, claims: parseJsonValue<NonNullable<TurnStage['claims']>>(claimsJson ?? '[]', []) }
         : stage
     })
-    return { turnId, stages, limits }
+    const stored = await this.sql.all<{ attempt: number }>(
+      'SELECT attempt FROM turn_snapshots WHERE conversation_id = ? AND turn_id = ? AND expires_at > ?',
+      [conversationId, turnId, Date.now()])
+    const recorded = new Set(stored.map(row => Number(row.attempt)))
+    const numbers = new Set(stages.filter(s => s.kind !== 'summary' && s.kind !== 'tool').map(s => s.attempt))
+    for (const n of recorded) numbers.add(n)
+    const attempts = [...numbers].sort((a, b) => a - b).map(attempt => ({ attempt, hasSnapshot: recorded.has(attempt) }))
+    return { turnId, stages, limits, ...(attempts.length ? { attempts } : {}) }
   }
 
   /** Always remove legacy diagnostics in SQL, before transferring/parsing history. */
@@ -708,6 +851,15 @@ export class ChatRepo extends BaseRepo {
     if (!await this.ownsConversation(userId, conversationId)) return []
     const rows = await this.sql.all<{ text: string; attachments: string | null }>("SELECT text, attachments FROM messages WHERE conversation_id = ? AND state = 'published' ORDER BY history_position ASC, id ASC", [conversationId])
     return rows.map(row => ({ text: row.text, attachments: parseAttachments(row.attachments) }))
+  }
+
+  async snapshotHistory(userId: string, conversationId: string) {
+    const rows = await this.sql.all<{ id: string; role: string; text: string }>(`
+      SELECT m.id, m.role, m.text FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.user_id = ? AND m.conversation_id = ? AND m.state = 'published'
+      ORDER BY m.history_position, m.id`, [userId, conversationId])
+    return { count: rows.length, lastMessageId: rows.at(-1)?.id ?? null,
+      hash: digest(JSON.stringify(rows.map(m => [m.id, m.role, m.text]))) }
   }
 
   async historySummary(userId: string, conversationId: string): Promise<{ messageCount: number; lastMessageId?: string }> {

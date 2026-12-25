@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: d4e97570b
+checked: 18de69cbe
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1029,6 +1029,41 @@ Defaults are 262144 bytes per field (`VC_STAGE_SNAPSHOT_FIELD_BYTES`),
 oldest first eviction), and 604800000 ms (`VC_STAGE_SNAPSHOT_TTL_MS`).
 Expiry cleanup runs during reads and writes, at server startup and hourly.
 These limits apply to the snapshot table, independently of message history.
+
+**Attempt snapshots (Studio 8.1).** `packages/shared/src/turnSnapshot.ts` defines
+the contract. `GET /api/conversations/:id/turns/:turnId/snapshot?attempt=N`
+returns `{before, after, attempt, complete}` for the conversation owner. Omit
+the positive integer to read the newest stored attempt. A missing or expired
+attempt returns 404 `snapshot_not_recorded`. The stages response lists
+`attempts[].hasSnapshot` separately from summary retries. An open attempt has
+`after: null`. A terminal failure can have a complete snapshot.
+
+`turns.ts` starts the published history digest before dispatch and records the
+model input before sending it. The snapshot contains content revisions,
+the ordered block manifest, configured model and parameters, Core release
+identifier, attachment IDs, sizes and SHA-256 digests. The catalog observation
+uses the existing Core tools/list request. Names and the resolved model
+reported at initialization belong to the result. `turnSnapshots.ts` masks
+journal secrets, bounds tool excerpts and hashes their full masked results.
+A failure before a model request can leave only partial assembly data.
+Workspace changes compare relative paths, sizes and modification times of
+two listings. Remote inventories require an explicit root. Sandbox listings
+use the private run directory. Missing or bounded-out inventories have
+`workspaceComplete: false`. There is no inferred deletion on a failed scan.
+
+`GET …/snapshot/diff?attempt=N` compares with the current context and owned
+uploads. `toolsBasis` distinguishes a live catalog, the most recent catalog
+observed in the conversation after turn grants expire, and unavailable data.
+An unknown comparison returns `toolsChanged: null`. No grant URL is stored
+in the snapshot.
+
+`db/repos/chat.ts` stores the two write-once phases in `turn_snapshots`.
+`snapshot_refs` and `stage_snapshot_refs` share SHA-256 content in
+`snapshot_blobs`. Expiry and quota cleanup retain content referenced by
+either table. Attempt and stage quotas use the same configuration separately.
+The replay lookup prefers an available attempt recipe, then reads the 8.4
+record. Inline attachment prompts do not get an attempt recipe. Existing
+stage checks for redaction, truncation and composite requests still apply.
 
 `TurnManager` процесс-глобальный: ход привязан к разговору, живёт сквозь reconnect,
 рассылает события всем подключённым клиентам этого пользователя и сам пишет

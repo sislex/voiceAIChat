@@ -2,6 +2,7 @@ import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeT
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
 import { pendingReplay } from './lab/stageReplay.js'
+import { registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileInfo, inventory, prepareAttempt, snapshotItems, workspaceChanges } from './turnSnapshots.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
 import { TurnStages, bytes } from './turnStages.js'
@@ -214,7 +215,7 @@ export interface TurnManagerDeps {
     nameOf(id: string): string | undefined
     policyOf(id: string): AgentPolicy | undefined
     /** Файловые операции машины — нужны, чтобы переложить туда картинки хода. */
-    fsList?(id: string, path: string): Promise<{ root: string }>
+    fsList?(id: string, path: string): Promise<{ root: string; entries?: import('@sislexa/agent-contracts').FsEntry[] }>
     fsRead?(id: string, path: string): Promise<{ dataBase64?: string }>
     fsMkdir?(id: string, path: string): Promise<unknown>
     fsWrite?(id: string, path: string, dataBase64: string): Promise<unknown>
@@ -459,6 +460,7 @@ const TURN_START_TIMEOUT_MS = 90_000
 class TurnStartTimeout extends Error {}
 
 interface TurnState {
+  releaseCatalog?: () => void
   limitTimer?: ReturnType<typeof setTimeout>
   startupTimer?: ReturnType<typeof setTimeout>
   handle: LlmHandle
@@ -665,6 +667,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const resume = req.fromQueue ? req.resumeTurn : undefined
     const budget = new TurnBudget(resume)
     const turnId = resume?.turnId ?? randomUUID()
+    const attemptEvents = new AttemptEvents()
+    let historyCapture: ReturnType<typeof deps.db.chat.snapshotHistory> | undefined
+    const historyAtStart = async () => {
+      historyCapture ??= deps.db.chat.snapshotHistory(userId, conversationId)
+      return historyCapture
+    }
+    let workspace: (() => ReturnType<typeof inventory>) | undefined
+    let baseline: Awaited<ReturnType<typeof inventory>> = null
+    let recording: Promise<void> | undefined
+    let snapshotRoot: string | undefined
+    const version = process.env.VC_RELEASE_VERSION?.trim() || process.env.VC_RELEASE_COMMIT?.trim() || 'development'
     let assemblyWrite: Promise<void> | undefined
     let assemblyModel: string | undefined
     const resolveAssembly = (name?: string | null) => {
@@ -675,6 +688,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     const stages = new TurnStages(conversationId, turnId,
       async (row, start, draft, toolSnapshot) => {
+        try { attemptEvents.record(row, draft) } catch { /* Optional diagnostics. */ }
         if (row.kind === 'model' && row.claimCheck) {
           try { req.onClaimCheck?.(row.claimCheck) } catch { /* Optional observer. */ }
         }
@@ -700,7 +714,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (snapshot) await deps.db.chat.recordStageSnapshot(snapshot, limits.conversationBytes)
       }, track, Date.now,
       client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null,
-      usage => deps.db.chat.captureStudioUsage(userId, turnId, Date.now(), usage), budget)
+      usage => deps.db.chat.captureStudioUsage(userId, turnId, Date.now(), usage), budget,
+      async usage => {
+        const end = workspace ? workspace() : Promise.resolve(null)
+        if (!recording) {
+          // A rejected assembly has no provider request to replay.
+          const history = await historyAtStart()
+          await deps.db.chat.beginTurnSnapshot(conversationId, turnId, budget.attempt, {
+            before: { provider: conv?.llmProvider ?? '', model: conv?.llmModel ?? '', parameters: {},
+              history, files: (req.attachments ?? []).map(id => fileInfo(id, null)), coreVersion: version,
+              attachedItemIds: [], items: [], tools: [], blocks: [], orderRevision: 'legacy',
+              redacted: false, truncated: true }
+          })
+        } else await recording
+        await deps.db.chat.finishTurnSnapshot(conversationId, turnId, budget.attempt,
+          attemptEvents.finish(usage, workspaceChanges(baseline, await end)))
+      })
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
     if (req.delegation && !req.messageId) {
@@ -957,6 +986,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let capabilitySelection: CapabilitySelection | null = resume?.selection ?? null
     const dispatchText = req.segments.map((segment) => segment.text).join(' ')
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities
+    // Start the read before dispatch can change any conversation state.
+    void historyAtStart().catch(() => {})
     const dispatchStage = stages.main('dispatcher')
     if (conv && dispatcherApplies(dispatchCapabilitiesOf, dispatchText)) {
       const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
@@ -1652,6 +1683,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         })), { userId, conversationId, screenAgentId: target })
       }
       const remoteCwd = stand?.folder ?? conv?.workdir ?? projectMachines.find(m => m.agentId === target)?.path
+      snapshotRoot = remoteCwd
       remote = {
         mcpUrl:
           `${deps.mcpBaseUrl}&agent=${encodeURIComponent(target)}&conv=${encodeURIComponent(conversationId)}` +
@@ -1967,22 +1999,33 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       permission: outbound.permissionMode, readOnlyRemote, executionDisabled: outbound.executionDisabled,
       surface: outbound.previewSurface, textOnly: outbound.textOnly, toolOnly: outbound.toolOnly
     })
+    let schemas: import('@voicechat/shared').SnapshotToolSchema[] = []
+    let catalog: Promise<void> | undefined
+    let catalogComplete = !staged && !req.delegation
     if (deps.measureToolCatalog && !staged && !req.delegation) {
       const endpoints = [outbound.remote?.mcpUrl, outbound.kbMcpUrl, outbound.historyMcpUrl, outbound.webMcpUrl,
         outbound.previewMcpUrl, outbound.consoleMcpUrl, outbound.makeMcpUrl,
         outbound.imageStudioMcpUrl, outbound.kanbanMcpUrl]
       const urls = endpoints.filter((url): url is string => !!url)
-      // Best effort, never delay dispatch or completion for diagnostics.
-      if (urls.length) void catalogSize(urls).then(size => {
-        if (!size) return
-        const { chars, count, complete, methods, outputs } = size
-        requestInfo.toolCatalog = { chars, count, complete }
-        if (methods && outputs) {
-          const slots = endpoints.map(Boolean)
-          sourceVersions.methods = sourceRevision([slots, methods])
-          sourceVersions.outputs = sourceRevision([slots, outputs])
-        }
-      }).catch(() => {})
+      if (urls.length) {
+        catalogComplete = false
+        turn.releaseCatalog = registerSnapshotCatalog(userId, conversationId, async () => {
+          let current: import('@voicechat/shared').SnapshotToolSchema[] | undefined
+          await catalogSize(urls, fetch, definitions => { current = redact(definitions) })
+          return current
+        })
+        catalog = catalogSize(urls, fetch, definitions => { schemas = definitions }).then(size => {
+          if (!size) return
+          const { chars, count, complete, methods, outputs } = size
+          catalogComplete = complete
+          requestInfo.toolCatalog = { chars, count, complete }
+          if (methods && outputs) {
+            const slots = endpoints.map(Boolean)
+            sourceVersions.methods = sourceRevision([slots, methods])
+            sourceVersions.outputs = sourceRevision([slots, outputs])
+          }
+        }).catch(() => {})
+      }
     }
     // Only the ordinary client receives this prompt unchanged. A staged run
     // can rewrite it independently for each node.
@@ -2399,6 +2442,40 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         selectedScenario && { ...selectedScenario, skillBytes }, layout?.parts)
     } catch { modelStage.snapshot.composite = true }
     if (blockedCall()) return
+    recording = (async () => {
+      const root = snapshotRoot
+      if (isolation) {
+        workspace = () => sandboxInventory(isolation.files.root)
+      } else if (root && target && deps.agents?.fsList && outbound.remote) {
+        const agents = deps.agents
+        workspace = () => inventory(root, path => agents.fsList!(target, path))
+      }
+      const files = await Promise.all(loadedAttachments.map(async ({ uploadId, attachment }) => {
+        let file = attachment
+        if (file?.preserveServerPath && !file.dataBase64 && chatFilesEnabled) {
+          file = await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId, storageTools: false })).catch(() => null)
+        }
+        return fileInfo(uploadId, file ? Buffer.from(file.dataBase64, 'base64') : null)
+      }))
+      const [history, initial] = await Promise.all([historyAtStart(), workspace?.() ?? null, catalog])
+      baseline = initial
+      const machineSkills = target ? deps.agents?.policyOf(target)?.skills ?? [] : []
+      const items = snapshotItems(instructions, dispatchCapabilitiesOf, machineSkills)
+      const input = prepareAttempt({ provider, model, parameters: { reasoningEffort, deepThinking,
+          permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
+          textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
+          workspaceExpected: Boolean(root || isolation || (cwd && !outbound.executionDisabled)) },
+        coreVersion: version, history, files, tools: schemas, knowledgeRevision,
+        attachedItemIds: [...attached], blocks: modelStage.snapshot.blocks ?? [],
+        blockOrder: modelStage.snapshot.blockOrder, orderRevision: modelStage.snapshot.orderRevision ?? 'legacy'
+      }, items, modelStage.snapshot, !!inlineAttachmentText || !!storedFilesText || !!makeTextContext)
+      await deps.db.chat.beginTurnSnapshot(conversationId, turnId, budget.attempt, input)
+    })().catch(() => {
+      // Snapshot storage is optional and must not prevent model dispatch.
+      recording = undefined
+    })
+    await recording
+    if (blockedCall()) return
     turn.limitTimer = setTimeout(() => interrupt('limit_reached'), Math.max(0, budget.remaining))
     turn.limitTimer.unref?.()
     budget.beginModel()
@@ -2451,7 +2528,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * хода (готово, ошибка, отмена, остановка сервера) — иначе каждый отменённый
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
-  function releaseTurnTools(turn: Pick<TurnState, 'limitTimer' | 'startupTimer' | 'closeWeb' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+  function releaseTurnTools(turn: Pick<TurnState, 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+    turn.releaseCatalog?.()
+    turn.releaseCatalog = undefined
     clearTimeout(turn.startupTimer)
     clearTimeout(turn.limitTimer)
     turn.closeWeb?.()
