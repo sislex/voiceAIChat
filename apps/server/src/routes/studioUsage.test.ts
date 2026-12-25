@@ -137,7 +137,7 @@ it('requires a matching owned experiment and keeps late cost out of other accoun
   await chat.recordStageSnapshot(buildStageSnapshot(stage, { tools: [itemId] })!, 100000)
   await chat.captureStudioUsage(U, stage.turnId, at + 1000)
   const get = async () => (await inj({ method: 'GET', url: url + '?sort=savings&itemId=' + itemId })).json()
-  expect((await get()).items[0]).toMatchObject({ confirmedSavings: null, estimatedCostUsd: null, costUsd: null })
+  expect((await get()).items[0]).toMatchObject({ confirmedSavings: null, turnsEstimatedCostUsd: null, turnsCostUsd: null, itemCostEstimateUsd: null })
   await chat.captureStudioUsage(U, stage.turnId, Date.now(), { costUsd: 0.4 })
   const variant = { provider: 'claude', assistantMode: 'chat', model: 'haiku' } as const
   const exp = await chat.createLabExperiment(U, { name: 'Compare', projectId: null, tasks: [],
@@ -148,7 +148,7 @@ it('requires a matching owned experiment and keeps late cost out of other accoun
   expect((await get()).items[0].confirmedSavings).toBeNull()
   await chat.updateLabRun(runs[1]!.id, { status: 'passed', finishedAt: at, result: { inputTokens: 80, costUsd: 0.3 } })
   expect(await get()).toMatchObject({ totals: { inputTokens: 120, costUsd: 0.4 },
-    items: [{ confirmedSavings: { tokens: 20, costUsd: 0.2, experimentId: exp.id, runs: 2 } }] })
+    items: [{ turnsCostUsd: 0.4, confirmedSavings: { tokens: 20, costUsd: 0.2, experimentId: exp.id, runs: 2 } }] })
   await harness.db.identity.createUser('separate', 'password', 'developer')
   const token = signToken({ name: 'separate', role: 'developer' }, harness.SECRET)
   const other = await harness.app.inject({ method: 'GET', url: url + '?itemId=' + itemId,

@@ -1,5 +1,5 @@
 import {
-  compareLabScores, labCapabilityKey, labDifference, labTotalCost,
+  compareLabScores, labClaimsPass, labCapabilityKey, labDifference, labTotalCost,
   type LabRun, type LabVariant, type StageComparisonResponse, type StageComparisonRow, type TurnStage,
   capabilityInstructions, chatInstructionHintEntries, instructionContextId,
   type SnapshotBlock, type ModeCapabilities, type StageReplayReason, type TurnStageSnapshot
@@ -87,12 +87,11 @@ export function pendingReplay(conversationId: string, messageId?: string) {
 }
 
 export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabRun; variant: LabVariant }>): StageComparisonResponse {
-  const claimsPass = (value: TurnStage['claimCheck']) => value === 'none' || value === 'confirmed'
   const original: StageComparisonRow = {
     id: stage.stageId, experimentId: null, attempt: stage.attempt, provider: stage.provider, model: stage.model,
     status: stage.status, durationMs: stage.durationMs, inputTokens: stage.inputTokens, outputTokens: stage.outputTokens,
     costUsd: null, totalCostUsd: null, claimCheck: stage.claimCheck ?? null, answer: null,
-    passed: stage.status === 'completed' && claimsPass(stage.claimCheck),
+    passed: stage.status === 'completed' && labClaimsPass(stage.claimCheck),
     regression: false, rank: null, ...labDifference(false, false)
   }
   // Each replay experiment calls its variant "replay". Group by the requested configuration across experiments.
@@ -108,9 +107,10 @@ export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabR
     group.push(run)
     groups.set(key, group)
     keys.set(run.id, key)
-    const { result, status } = run
+    const { result } = run
     const model = result.model || variant.model
-    const passed = status === 'passed' && claimsPass(result.claimCheck) && !result.checks?.some(check => !check.passed)
+    const passed = run.status === 'passed' && labClaimsPass(result.claimCheck) && !result.checks?.some(check => !check.passed)
+    const status = run.status === 'passed' && !passed ? 'failed' : run.status
     const difference = labDifference(variant.provider !== stage.provider || model !== stage.model, !!variant.capabilities)
     // A different source attempt can have a different input. Keep it visible outside this ranking.
     const sameInput = source.attempt === stage.attempt

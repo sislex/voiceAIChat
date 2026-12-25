@@ -15,6 +15,7 @@ type Failure = TurnErrorReason
 export class TurnStages {
   private readonly writes = new Set<Promise<void>>()
   private closed = false
+  private checkpointWrite?: Promise<void>
   private finalUsage?: TurnMeta
   private ordinal = 0
   private readonly calls: ClaimTool[] = []
@@ -85,7 +86,14 @@ export class TurnStages {
 
   private capture() {
     const checkpoint = this.checkpoint
-    if (checkpoint) this.track(Promise.all(this.writes).then(() => checkpoint(this.finalUsage)).catch(() => {}))
+    if (checkpoint) {
+      this.checkpointWrite = Promise.all(this.writes).then(() => checkpoint(this.finalUsage)).catch(() => {})
+      this.track(this.checkpointWrite)
+    }
+  }
+
+  async checkpointSaved() {
+    await this.checkpointWrite
   }
 
   main(kind: 'dispatcher' | 'assembly' | 'model') {

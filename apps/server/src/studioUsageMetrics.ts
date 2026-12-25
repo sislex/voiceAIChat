@@ -12,6 +12,8 @@ export interface UsageStats extends StudioUsageTotals {
   inputs: number
   outputs: number
   share: number | null
+  inputCostEstimateUsd?: number | null
+  itemCostEstimateUsd?: number | null
   estimatedFromBytes: boolean
   appliedAt: number | null
   firstAt: number
@@ -37,6 +39,10 @@ export function turnStats(stages: UsageStage[], at: number, meta: TurnMeta = {})
   const stats: UsageStats = {
     inputTokens, cacheReadTokens, cacheCreationTokens, outputTokens, estimatedFromBytes: false,
     costUsd: meta.costUsd ?? null, estimatedCostUsd,
+    inputCostEstimateUsd: inputTokens === null ? null : estimateCostUsd(model, {
+      ...meta, inputTokens, outputTokens: 0, cacheReadTokens: cacheReadTokens ?? undefined,
+      cacheCreationTokens: cacheCreationTokens ?? undefined
+    }) ?? null,
     inputs: Number(inputTokens !== null), outputs: Number(outputTokens !== null),
     successes: Number(success), outcomes: Number(!!last || stages.some(s => s.status === 'error' || s.status === 'cancelled')),
     duration: duration ?? 0, durations: Number(duration !== null), share: null, appliedAt: null, firstAt: at
@@ -54,7 +60,10 @@ export function assignStats(items: UsageItem[], stats: UsageStats, requestBytes:
       ? item.sentBytes / 4 : fullInput * item.sentBytes / size)
     const estimatedFromBytes = share !== null && fullInput === null && item.sentBytes > 0
     const appliedAt = item.invoked || item.sent ? item.lastUsedAt : null
-    return { ...item, stats: { ...stats, appliedAt, share, estimatedFromBytes } }
+    const denominator = fullInput ?? Math.max(stats.inputTokens ?? 0, size / 4)
+    const itemCostEstimateUsd = share === null || stats.inputCostEstimateUsd == null ? null
+      : denominator > 0 ? stats.inputCostEstimateUsd * share / denominator : 0
+    return { ...item, stats: { ...stats, appliedAt, share, estimatedFromBytes, itemCostEstimateUsd } }
   })
 }
 
@@ -67,6 +76,8 @@ export function addStats(a?: UsageStats, b?: UsageStats): UsageStats | undefined
     cacheCreationTokens: sum(a.cacheCreationTokens ?? null, b.cacheCreationTokens ?? null),
     estimatedFromBytes: a.estimatedFromBytes || b.estimatedFromBytes,
     costUsd: sum(a.costUsd, b.costUsd),
+    itemCostEstimateUsd: a.itemCostEstimateUsd == null || b.itemCostEstimateUsd == null
+      ? null : a.itemCostEstimateUsd + b.itemCostEstimateUsd,
     estimatedCostUsd: a.estimatedCostUsd === null || b.estimatedCostUsd === null ? null : a.estimatedCostUsd + b.estimatedCostUsd,
     inputs: a.inputs + b.inputs, outputs: a.outputs + b.outputs,
     successes: a.successes + b.successes, outcomes: a.outcomes + b.outcomes,
@@ -84,12 +95,14 @@ export function totals(s?: UsageStats): StudioUsageTotals {
 
 export function metrics(row: CountedItem, total: number, now: number, history?: Pick<UsageStats, 'firstAt' | 'appliedAt'>): UsageMetrics {
   const s = row.stats
+  const { costUsd: turnsCostUsd, estimatedCostUsd: turnsEstimatedCostUsd, ...tokens } = totals(s)
   const idle = row.attached > 0 && !row.sent && !row.invoked
   const sentNeverInvoked = (row.kind === 'tool' || row.kind === 'skill') && row.sent > 0 && !row.invoked
   const last = history?.appliedAt ?? history?.firstAt ?? s?.appliedAt ?? s?.firstAt ?? row.lastUsedAt
   const candidate = idle || sentNeverInvoked
   return {
-    ...totals(s), successRate: s?.outcomes ? s.successes / s.outcomes : null,
+    ...tokens, turnsCostUsd, turnsEstimatedCostUsd, itemCostEstimateUsd: s?.itemCostEstimateUsd ?? null,
+    successRate: s?.outcomes ? s.successes / s.outcomes : null,
     avgDurationMs: s?.durations ? s.duration / s.durations : null,
     avgInputTokens: s?.inputs ? s.inputTokens! / s.inputs : null,
     avgOutputTokens: s?.outputs ? s.outputTokens! / s.outputs : null,
@@ -107,7 +120,7 @@ export function sortUsage(items: StudioUsageRow[], sort: UsageSort = 'demand') {
   function score(row: StudioUsageRow) {
     switch (sort) {
       case 'quality': return row.successRate ?? -1
-      case 'cost': return row.costUsd ?? row.estimatedCostUsd ?? -1
+      case 'cost': return row.itemCostEstimateUsd ?? -1
       case 'problems': return Number(row.signals.failing) * 2 + row.failed / (row.invoked || 1)
       case 'rare': return row.signals.rare ? 1 / (1 + row.uniqueTurns) : -row.uniqueTurns
       case 'idle': return Number(row.signals.idle)

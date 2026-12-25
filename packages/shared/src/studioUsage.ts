@@ -87,7 +87,10 @@ export interface UsageSavings {
   runs: number
 }
 
-export interface UsageMetrics extends StudioUsageTotals {
+export interface UsageMetrics extends Omit<StudioUsageTotals, 'costUsd' | 'estimatedCostUsd'> {
+  turnsCostUsd: number | null
+  turnsEstimatedCostUsd: number | null
+  itemCostEstimateUsd: number | null
   successRate: number | null
   avgDurationMs: number | null
   avgInputTokens: number | null

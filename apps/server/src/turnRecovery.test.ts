@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import { TURN_ERROR_REASONS, type TurnLimits } from '@voicechat/shared'
+import { createClaudeSink } from './llm/sinks.js'
 import { turnLimits } from './config.js'
-import { errorReason, recoveryDecision } from './turnRecovery.js'
+import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision } from './turnRecovery.js'
 
 const limits: TurnLimits = {
   configured: turnLimits({}),
@@ -37,4 +38,31 @@ it('honors explicit zero budgets and per-turn overrides', () => {
     TURN_MAX_TOOL_CALLS: '1', TURN_MAX_COST_USD: '0' })
   expect(configured).toEqual({ maxAttempts: 3, maxDurationMs: 50, maxToolCalls: 1, maxCostUsd: 0 })
   expect(recoveryDecision('timeout', 1, { ...limits, configured })).toBe('stop')
+})
+
+it('distinguishes Claude session counters from per-run costs and preserves web charges', () => {
+  const raw = { claudeSessionCostUsd: 0.086, costUsd: 0.086, inputTokens: 100 }
+  expect(claudeTurnCost(raw, null, 'a', null).costUsd).toBe(0.086)
+  expect(claudeTurnCost(raw, 'a', 'a', 0.037).costUsd).toBe(0.049)
+  expect(claudeTurnCost(raw, 'a', 'b', 0.037).costUsd).toBe(0.086)
+  expect(claudeTurnCost({ costUsd: 0.086 }, 'a', 'a', 0.037).costUsd).toBe(0.086)
+  expect(claudeTurnCost({ ...raw, costUsd: 0.096 }, 'a', 'a', 0.037).costUsd).toBe(0.059)
+  for (const previous of [null, 0.1]) {
+    const budget = new TurnBudget()
+    budget.record('model', { costUsd: 0.02 })
+    const unknown = claudeTurnCost(raw, 'a', 'a', previous)
+    expect(unknown.costUsd).toBeUndefined()
+    budget.record('model', unknown, 'sonnet')
+    expect(budget.snapshot().used.costUsd).toBeNull()
+  }
+})
+
+it('marks only the raw result counter at the Claude transport boundary', async () => {
+  let cost: number | undefined
+  const sink = createClaudeSink({
+    onSession() {}, onDelta() {}, onError(message) { throw Error(message) },
+    onDone(_text, meta) { cost = meta?.claudeSessionCostUsd }
+  })
+  await sink.line(JSON.stringify({ type: 'result', is_error: false, result: 'ok', total_cost_usd: 0.086 }))
+  expect(cost).toBe(0.086)
 })

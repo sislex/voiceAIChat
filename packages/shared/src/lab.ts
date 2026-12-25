@@ -224,15 +224,25 @@ export function labToolName(tool: string): string {
 
 const clean = (text: string) => text.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
 
+export function labClaimsPass(value?: ClaimCheck | null): boolean {
+  return value === 'none' || value === 'confirmed'
+}
+
 /** Runs the checks in order; all of them are evaluated so a report shows every miss. */
-export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Array<Pick<LabToolCall, 'tool'>>, claimCheck?: ClaimCheck): { passed: boolean; results: Array<{ kind: string; passed: boolean; detail: string }> } {
+export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Array<Pick<LabToolCall, 'tool'>>, claimCheck?: ClaimCheck, replay = false): { passed: boolean; results: Array<{ kind: string; passed: boolean; detail: string }> } {
   const text = clean(answer)
   const tools = toolCalls.map(call => labToolName(call.tool))
-  const results = checks.map(check => {
+  const required: LabCheck[] = replay && !checks.some(c => c.kind === 'claims')
+    ? [...checks, { kind: 'claims' }] : checks
+  const results = required.map(check => {
     let missing: string[] = []
     switch (check.kind) {
       case 'claims':
-        return { kind: check.kind, passed: claimCheck === 'none' || claimCheck === 'confirmed', detail: claimCheck ?? 'missing' }
+        return { kind: check.kind, passed: labClaimsPass(claimCheck),
+          detail: replay && !labClaimsPass(claimCheck)
+            ? claimCheck === 'unconfirmed' ? 'Claimed action was not confirmed by a tool result'
+              : claimCheck === 'failed' ? 'The claimed action failed' : 'Missing claim verdict'
+            : claimCheck ?? 'missing' }
       case 'contains': missing = check.values.filter(value => !text.includes(clean(value))); break
       case 'not_contains': missing = check.values.filter(value => text.includes(clean(value))); break
       case 'regex': {

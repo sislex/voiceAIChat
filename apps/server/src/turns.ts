@@ -1,4 +1,4 @@
-import { TurnBudget, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
+import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { pendingReplay } from './lab/stageReplay.js'
 import { stageSnapshotLimits } from './config.js'
@@ -39,7 +39,7 @@ import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatI
 import { turnMode } from './prompt/capabilitySource.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
-import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, type CodexThreadUsage, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
 import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -462,6 +462,7 @@ interface TurnState {
   activity: ClaudeLogEntry[]
   /** Накопленные счётчики токенов хода (живой счётчик под сообщением). */
   usage?: TurnUsage
+  claudeSessionId?: string
   /** Ход завершён (done/error/flush) — поздние события CLI игнорируются. */
   done: boolean
   /** Контекст хода — чтобы flushInterrupted мог сохранить прерванный ответ. */
@@ -1754,10 +1755,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // previous priced reply of this thread. The baseline is read before the
     // turn starts: the live counter and the saved meta then share it.
     const previousThreadUsage = provider === 'codex' ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
-    let codexThreadId: string | null = sessionId
-    const asTurnSpend = <T extends TurnUsage & { codexThreadUsage?: CodexThreadUsage }>(usage: T): T => {
+    const resumedClaude = provider === 'claude' && !chatFilesEnabled ? sessionId : null
+    const previousCost = resumedClaude
+      ? await prepare('Claude session cost', deps.db.chat.lastClaudeSessionCost(conversationId, resumedClaude))
+      : null
+    let threadId: string | null = chatFilesEnabled ? null : sessionId
+    if (resumedClaude) turn.claudeSessionId = resumedClaude
+    const asTurnSpend = (usage: TurnMeta): TurnMeta => {
+      if (provider === 'claude' && !staged) return claudeTurnCost(usage, resumedClaude, threadId, previousCost)
       if (!usage.codexThreadUsage) return usage
-      const thread = { ...usage.codexThreadUsage, ...(codexThreadId ? { sessionId: codexThreadId } : {}) }
+      const thread = { ...usage.codexThreadUsage, ...(threadId ? { sessionId: threadId } : {}) }
       return { ...usage, ...codexTurnUsage(thread, previousThreadUsage), codexThreadUsage: thread }
     }
     if (turn.done) return
@@ -1941,12 +1948,19 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       clearTimeout(turn.startupTimer)
       turn.startupTimer = undefined
     }
+    if (resumedClaude && previousCost === null) budget.unknownCost('model')
+    const recordModelSpend = (usage: TurnMeta) => {
+      if (staged) return
+      if (resumedClaude && previousCost === null && usage.costUsd == null) budget.unknownCost('model')
+      else budget.record('model', usage, modelStage.row.model)
+    }
     const handlers: LlmStreamHandlers = {
         onSession: async (sid) => {
           if (turn.done) return
           started()
           if (replay || flow || command) return
-          codexThreadId = sid
+          threadId = sid
+          if (provider === 'claude') turn.claudeSessionId = sid
           if (conv?.claudeSessionId && conv.claudeSessionId !== `${provider}:${sid}`) {
             await deps.db.chat.setConversationContextUsage(userId, conversationId, null)
             if (turn.done) return
@@ -1981,16 +1995,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const usage = asTurnSpend(rawUsage)
           turn.usage = usage
           modelStage.usage(usage)
-          if (!staged) budget.record('model', usage, modelStage.row.model)
+          recordModelSpend(usage)
           if (blockedCall()) return
           broadcast({ t: 'claude.usage', conversationId, usage }, userId)
         },
         onDone: async (text, rawMeta) => {
           if (turn.done) return
-          if (!staged && rawMeta) {
-            const final = asTurnSpend(rawMeta)
-            budget.record('model', final, modelStage.row.model)
-            modelStage.usage(final)
+          const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
+          if (!staged && meta) {
+            turn.usage = { ...turn.usage, ...meta }
+            recordModelSpend(meta)
+            modelStage.usage(meta)
           }
           if (blockedCall()) return
           const originalText = text
@@ -1998,7 +2013,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           finish()
           const parsedTitle = titleStream?.finish(text)
           if (parsedTitle) text = parsedTitle.body
-          const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
           // Итоговая модель: из потока CLI → из настроек → у Codex с пустой
           // настройкой модель берётся из его config.toml и наружу не видна.
           const resolvedModel =
@@ -2017,8 +2031,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             // live-снапшот: так счётчики не теряются при различиях форматов CLI.
             ...turn.usage,
             ...meta,
-            ...(webCost ? { costUsd: (meta?.costUsd ?? 0) + webCost } : {}),
-            ...(codexThreadId ? { sessionId: codexThreadId } : {}),
+            ...(meta?.claudeSessionCostUsd != null && meta.costUsd == null ? { costUsd: undefined }
+              : webCost ? { costUsd: (meta?.costUsd ?? 0) + webCost } : {}),
+            ...(threadId ? { sessionId: threadId } : {}),
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
             durationMs: meta?.durationMs ?? now() - startedAt,
@@ -2216,7 +2231,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           // handler is called without an awaiting caller, so an escaping rejection would terminate
           // the whole server process: report the failure and keep the other conversations running.
           try {
-          if (lostThread || (retry && codexThreadId)) await deps.db.chat.setClaudeSession(userId, conversationId, null)
+          if (lostThread || (retry && threadId)) await deps.db.chat.setClaudeSession(userId, conversationId, null)
           if (retry && !req.messageId) {
             await start({ ...req, fromQueue: true, resumeTurn })
             return
@@ -2495,6 +2510,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const turn = turns.get(conversationId)
     if (!turn) return undefined
     turns.delete(conversationId)
+    if (deps.chatModelApi && turn.handle.outcome) {
+      turn.stages.budget?.unknownCost('model')
+      if (turn.usage) {
+        const pending: TurnMeta = { ...turn.usage }
+        delete pending.costUsd
+        turn.usage = pending
+      }
+    }
     turn.stages.close('cancelled', turn.partial, turn.usage)
     turn.done = true
     releaseTurnTools(turn)
@@ -2507,6 +2530,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (deps.chatModelApi || turn.backgroundStop) await deps.db.chat.setClaudeSession(turn.userId, conversationId, null)
     const meta: TurnMeta = {
       ...turn.usage,
+      ...(turn.claudeSessionId ? { sessionId: turn.claudeSessionId } : {}),
       durationMs: now() - turn.startedAt,
       model: turn.model,
       ...(turn.resolvedModel ? { resolvedModel: turn.resolvedModel } : {}),
@@ -2521,7 +2545,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // when empty, otherwise the question stays in the conversation with no trace of the turn.
     const message = await deps.db.chat.addMessage(turn.userId, conversationId, 'ai', turn.partial.trim() ? turn.partial : '', timeHHMM(), turn.provider, meta, turn.execTarget)
     if (message && turn.partial.trim()) deps.conversationSummary?.consider(turn.userId, conversationId, turn.stages)
-    if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, turn.turnId, message.id, turn.handle.outcome.bind(turn.handle))
+    if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, turn.turnId, message.id, turn.handle.outcome.bind(turn.handle), turn.stages.budget, turn.stages.checkpointSaved())
     if (notify) broadcast(await clientEvent(deps.db, turn.userId, { t: 'claude.done', conversationId, text: turn.partial, meta, engine: turn.provider, ...(message ? { message } : {}) }), turn.userId)
     await dispatchNext(turn.userId, conversationId)
     return turn
@@ -2533,7 +2557,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * A run the provider does not know (stopped before admission) clears the note without a cost.
    * In-memory only: after a restart the note stays pending.
    */
-  function followStoppedCost(userId: string, conversationId: string, turnId: string, messageId: string, outcome: NonNullable<LlmHandle['outcome']>): void {
+  function followStoppedCost(userId: string, conversationId: string, turnId: string, messageId: string, outcome: NonNullable<LlmHandle['outcome']>,
+    budget: TurnBudget | undefined, saved: Promise<void>): void {
     const interval = deps.stoppedCostPollMs ?? 30_000
     const deadline = now() + (deps.stoppedCostWaitMs ?? 60 * 60_000)
     const step = async (): Promise<void> => {
@@ -2546,6 +2571,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const message = await deps.db.chat.updateMessageMeta(userId, conversationId, messageId,
             { costPending: false, ...(status?.costUsd !== undefined ? { costUsd: status.costUsd } : {}) })
           if (status?.costUsd !== undefined) {
+            await saved
+            budget?.record('model', { costUsd: status.costUsd })
+            const settled = budget ? budget.snapshot().used.costUsd : status.costUsd
+            track(deps.db.chat.settleTurnLimits(conversationId, turnId, settled))
             track(deps.db.chat.captureStudioUsage(userId, turnId, Date.now(), { costUsd: status.costUsd }))
           }
           broadcast(await clientEvent(deps.db, userId, { t: 'chat.message', conversationId, message }), userId)
@@ -2749,6 +2778,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const meta: TurnMeta = {
         // Usage до обрыва — result-событие CLI с итогами уже не придёт.
         ...turn.usage,
+        ...(turn.claudeSessionId ? { sessionId: turn.claudeSessionId } : {}),
         durationMs: now() - turn.startedAt,
         model: turn.model,
         ...(turn.resolvedModel ? { resolvedModel: turn.resolvedModel } : {}),

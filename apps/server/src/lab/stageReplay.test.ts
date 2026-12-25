@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { EMPTY_CAPABILITIES, instructionContextId, type LabRun, type LabVariant, type TurnStage } from '@voicechat/shared'
+import { runLabChecks, EMPTY_CAPABILITIES, instructionContextId, type LabRun, type LabVariant, type TurnStage } from '@voicechat/shared'
 import { buildStageSnapshot } from '../turnStageSnapshots.js'
 import { compareStageReplays, replayInput } from './stageReplay.js'
 
@@ -62,4 +62,18 @@ it('keeps other source attempts out of totals and never infers a successful orig
   const view = compareStageReplays(stage, [earlier, replay('current', 'a', { costUsd: 0.1 }, 'failed')])
   expect(view.ranking).toEqual(['current'])
   expect(view.replays[1]).toMatchObject({ regression: false, totalCostUsd: 0.1 })
+})
+
+it('requires claims once on replay and normalizes legacy passed rows', () => {
+  for (const claimCheck of ['none', 'confirmed', 'unconfirmed', 'failed'] as const) {
+    const expected = claimCheck === 'none' || claimCheck === 'confirmed'
+    const checks = runLabChecks([], 'same', [], claimCheck, true)
+    expect(checks.passed).toBe(expected)
+    expect(checks.results).toEqual([{ kind: 'claims', passed: expected, detail: expect.any(String) }])
+    expect(runLabChecks([{ kind: 'claims' }], 'same', [], claimCheck, true)).toEqual(checks)
+    const view = compareStageReplays({ ...stage, claimCheck }, [replay('r', 'sonnet', { answer: 'same', claimCheck })])
+    expect(view.original.passed).toBe(expected)
+    expect(view.replays[0]).toMatchObject({ passed: expected, status: expected ? 'passed' : 'failed' })
+  }
+  expect(runLabChecks([], 'same', [], 'failed').passed).toBe(true)
 })
