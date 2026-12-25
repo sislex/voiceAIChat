@@ -42,3 +42,19 @@ it('does not infer success from the model when a tool result is missing', () => 
   expect(rows.find(row => row.toolName === 'read')).toMatchObject({ status: 'error', errorReason: 'missing_result', durationMs: null })
   expect(rows.find(row => row.toolName === 'list')).toMatchObject({ status: 'completed', durationMs: null })
 })
+
+it('settles missing results before evaluating the model and isolates turns', () => {
+  const rows: TurnStage[] = []
+  for (const id of ['ok', 'missing', 'other']) {
+    const stages = new TurnStages('c', id, async row => { rows.push(row) }, () => {})
+    stages.main('model')
+    if (id !== 'other') stages.activity({
+      kind: 'tool_use', tool: 'Write', toolUseId: 'a', detail: '{"path":"cart.ts"}', raw: '', summary: ''
+    })
+    if (id === 'ok') stages.activity({ kind: 'tool_result', toolUseId: 'a', raw: '', summary: '', detail: 'done' })
+    stages.close('completed', 'Добавил cart.ts')
+  }
+  expect(rows.filter(row => row.kind === 'model').map(row => row.claimCheck)).toEqual(['confirmed', 'failed', 'unconfirmed'])
+  expect(rows.find(row => row.turnId === 'missing' && row.kind === 'model')?.claims)
+    .toMatchObject([{ matchedObject: true, verdict: 'failed', stageId: 'tool-2' }])
+})

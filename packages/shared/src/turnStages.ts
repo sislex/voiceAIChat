@@ -1,6 +1,16 @@
 export type TurnStageKind = 'dispatcher' | 'assembly' | 'model' | 'tool' | 'summary'
 export type TurnStageStatus = 'completed' | 'error' | 'skipped' | 'cancelled'
 
+export type ActionClass = 'create' | 'update' | 'delete' | 'send' | 'release' | 'run'
+export type ClaimCheck = 'none' | 'confirmed' | 'unconfirmed' | 'failed'
+export interface ActionClaim {
+  text: string
+  actionClass: ActionClass
+  verdict: Exclude<ClaimCheck, 'none'>
+  stageId?: string
+  matchedObject?: boolean
+}
+
 /** One terminal observation. Times are milliseconds, sizes are UTF-8 bytes.
  * Ordinals follow start order. Unknown measurements stay null. */
 export interface TurnStage {
@@ -21,6 +31,8 @@ export interface TurnStage {
   inputBytes: number | null
   outputBytes: number | null
   toolName: string | null
+  claimCheck?: ClaimCheck
+  claims?: ActionClaim[]
 }
 
 export interface TurnStagesResponse {

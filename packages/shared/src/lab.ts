@@ -1,3 +1,4 @@
+import type { ClaimCheck } from './turnStages'
 import type { ConversationAssistantMode } from './types'
 import type { ModeCapabilities } from './capabilities'
 
@@ -9,6 +10,7 @@ import type { ModeCapabilities } from './capabilities'
 
 /** A check of one finished run. Tool names are compared without the `mcp__server__` prefix. */
 export type LabCheck =
+  | { kind: 'claims' }
   | { kind: 'contains'; values: string[] }
   | { kind: 'not_contains'; values: string[] }
   | { kind: 'regex'; pattern: string }
@@ -85,6 +87,7 @@ export interface LabToolCall {
 }
 
 export interface LabRunResult {
+  claimCheck?: ClaimCheck
   durationMs?: number
   costUsd?: number
   /** The cost was computed from tokens and the price list, not reported by the provider. */
@@ -188,12 +191,14 @@ export function labToolName(tool: string): string {
 const clean = (text: string) => text.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ')
 
 /** Runs the checks in order; all of them are evaluated so a report shows every miss. */
-export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Array<Pick<LabToolCall, 'tool'>>): { passed: boolean; results: Array<{ kind: string; passed: boolean; detail: string }> } {
+export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Array<Pick<LabToolCall, 'tool'>>, claimCheck?: ClaimCheck): { passed: boolean; results: Array<{ kind: string; passed: boolean; detail: string }> } {
   const text = clean(answer)
   const tools = toolCalls.map(call => labToolName(call.tool))
   const results = checks.map(check => {
     let missing: string[] = []
     switch (check.kind) {
+      case 'claims':
+        return { kind: check.kind, passed: claimCheck === 'none' || claimCheck === 'confirmed', detail: claimCheck ?? 'missing' }
       case 'contains': missing = check.values.filter(value => !text.includes(clean(value))); break
       case 'not_contains': missing = check.values.filter(value => text.includes(clean(value))); break
       case 'regex': {

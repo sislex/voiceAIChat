@@ -1,4 +1,6 @@
-import { toolPayload, type SnapshotDraft } from './turnStageSnapshots.js'
+import { checkActionClaims, type ClaimTool } from './actionClaims.js'
+import { redact } from './operator/operatorMcp.js'
+import { buildStageSnapshot, toolPayload, type SnapshotDraft } from './turnStageSnapshots.js'
 import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnUsage } from '@voicechat/shared'
 
 export const bytes = (value?: string | null): number | null =>
@@ -10,6 +12,7 @@ type Failure = 'timeout' | 'invalid_response' | 'missing_result' | 'runner_error
 /** One recorder per admitted turn. Completion order may differ from start order. */
 export class TurnStages {
   private ordinal = 0
+  private readonly calls: ClaimTool[] = []
   private readonly startedAt: number
   private readonly pending = new Map<number, { id?: string; observation: Observation }>()
   private current?: Observation
@@ -18,7 +21,7 @@ export class TurnStages {
   constructor(
     private readonly conversationId: string,
     private readonly turnId: string,
-    private readonly save: (stage: TurnStage, turnStartedAt: number, draft: SnapshotDraft) => Promise<void>,
+    private readonly save: (stage: TurnStage, turnStartedAt: number, draft: SnapshotDraft, toolSnapshot?: ReturnType<typeof buildStageSnapshot>) => Promise<void>,
     private readonly track: (write: Promise<void>) => void,
     private readonly now: () => number = Date.now,
     private readonly providerOf: (client: LlmClient) => string | null = () => null
@@ -47,8 +50,17 @@ export class TurnStages {
       row.status = status
       row.errorReason = reason ?? null
       row.durationMs = timed ? Math.max(0, this.now() - row.startedAt) : null
+      let toolSnapshot: ReturnType<typeof buildStageSnapshot> | undefined
+      if (kind === 'tool') {
+        try {
+          toolSnapshot = buildStageSnapshot(row, snapshot)
+          const field = toolSnapshot?.kind === 'tool' ? toolSnapshot.arguments : undefined
+          const incomplete = !field || field.truncated || field.redacted
+          this.calls.push({ ...row, incomplete, args: incomplete ? undefined : field?.value })
+        } catch { this.calls.push({ ...row, incomplete: true }) }
+      }
       try {
-        this.track(this.save({ ...row }, this.startedAt, snapshot).catch(() => {}))
+        this.track(this.save({ ...row }, this.startedAt, snapshot, toolSnapshot).catch(() => {}))
       } catch { /* A missing or unavailable storage adapter must not affect the turn. */ }
     }
     return { row, usage, finish, snapshot }
@@ -94,6 +106,8 @@ export class TurnStages {
             if (item?.status === 'failed' || item?.error || item?.result?.isError ||
                 (typeof item?.exit_code === 'number' && item.exit_code !== 0)) {
               observation.finish('error', 'tool_error', false)
+            } else if (item?.status !== 'completed' && item?.exit_code !== 0 && item?.result == null) {
+              observation.finish('error', 'missing_result', false)
             } else observation.finish('completed', undefined, false)
             return
           }
@@ -116,21 +130,33 @@ export class TurnStages {
               block?.tool_use_id === entry.toolUseId && block?.is_error === true))
       } catch { /* Some clients send only a display string. */ }
       if (failed) observation.finish('error', 'tool_error')
+      else if (!observation.snapshot.output?.trim() || /^(null|\[\])$/.test(observation.snapshot.output.trim())) observation.finish('error', 'missing_result', false)
       else observation.finish('completed')
     }
   }
 
-  close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnUsage & { model?: string; resolvedModel?: string }, reason?: Failure) {
-    if (this.current) {
-      if (this.current.row.kind === 'model') this.current.snapshot.output = output
-      this.current.row.outputBytes = bytes(output)
-      this.current.usage(usage)
-      this.current.finish(status, reason)
-    }
+  close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnUsage & { model?: string; resolvedModel?: string }, reason?: Failure, answer = output) {
     for (const { observation } of this.pending.values()) {
       if (status === 'cancelled') observation.finish('cancelled')
       else observation.finish('error', 'missing_result', false)
     }
     this.pending.clear()
+    if (this.current) {
+      const { row, snapshot } = this.current
+      if (row.kind === 'model') {
+        snapshot.output = output
+        if (status === 'completed') {
+          try {
+            const result = checkActionClaims(redact(answer ?? ''), this.calls)
+            row.claimCheck = result.claimCheck
+            row.claims = result.claims
+          } catch { /* Diagnostics cannot interrupt completion. */ }
+        }
+        this.calls.length = 0
+      }
+      row.outputBytes = bytes(output)
+      this.current.usage(usage)
+      this.current.finish(status, reason)
+    }
   }
 }

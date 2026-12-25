@@ -237,12 +237,14 @@ export class ChatRepo extends BaseRepo {
   async recordTurnStage(stage: TurnStage, turnStartedAt: number): Promise<void> {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,
-      duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name,
+      claim_check, claims_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`, [
       turnStartedAt, stage.conversationId, stage.turnId, stage.stageId, stage.attempt, stage.ordinal,
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
-      stage.errorReason, stage.inputTokens, stage.outputTokens, stage.inputBytes, stage.outputBytes, stage.toolName
+      stage.errorReason, stage.inputTokens, stage.outputTokens, stage.inputBytes, stage.outputBytes, stage.toolName,
+      stage.claimCheck ?? null, stage.claims ? JSON.stringify(stage.claims) : null
     ])
   }
 
@@ -322,7 +324,7 @@ export class ChatRepo extends BaseRepo {
       'SELECT turn_id FROM turn_stages WHERE conversation_id = ? ORDER BY turn_started_at DESC, turn_id DESC LIMIT 1',
       [conversationId]))?.turn_id
     if (!turnId) return { turnId: null, stages: [] }
-    const stages = await this.sql.all<TurnStage>(`SELECT
+    const rows = await this.sql.all<TurnStage & { checkValue: TurnStage['claimCheck'] | null; claimsJson: string | null }>(`SELECT
       conversation_id AS "conversationId",
       turn_id AS "turnId",
       stage_id AS "stageId",
@@ -339,8 +341,11 @@ export class ChatRepo extends BaseRepo {
       output_tokens AS "outputTokens",
       input_bytes AS "inputBytes",
       output_bytes AS "outputBytes",
-      tool_name AS "toolName"
+      tool_name AS "toolName", claim_check AS "checkValue", claims_json AS "claimsJson"
       FROM turn_stages WHERE conversation_id = ? AND turn_id = ? ORDER BY ordinal, attempt`, [conversationId, turnId])
+    const stages = rows.map(({ checkValue, claimsJson, ...stage }) => checkValue
+      ? { ...stage, claimCheck: checkValue, claims: parseJsonValue<NonNullable<TurnStage['claims']>>(claimsJson ?? '[]', []) }
+      : stage)
     return { turnId, stages }
   }
 

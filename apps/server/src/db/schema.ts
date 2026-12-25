@@ -127,6 +127,8 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   output_bytes INTEGER,
   tool_name TEXT,
   snapshot_expires_at INTEGER,
+  claim_check TEXT,
+  claims_json TEXT,
   PRIMARY KEY (turn_id, stage_id, attempt),
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: fb199259f
+checked: 3dc79254d
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,16 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+The optional task check `{ kind: 'claims' }` uses the current model response only. In
+`turnStages.ts`, pending tools first receive `missing_result`. Then `actionClaims.ts` matches
+Russian and English past-tense verbs against tool names and protected tool arguments in the same
+turn. This is a heuristic, not independent verification of external effects. A named file or ID
+requires an argument match. The model row stores `claim_check` and `claims_json`, exposed as
+`claimCheck` and `claims` by GET stages. Older rows omit both. The runner receives the verdict
+before the reply is saved, independently of asynchronous stage writes. Only `none` and `confirmed`
+pass the check. `failed` takes precedence over `unconfirmed`, and an unavailable verdict fails
+with detail `missing`. See `result.claimCheck` and `result.checks` on the run.
 
 `lab/runner.ts` runs experiments on the server: the same tasks on several variants, where a variant is a provider, a
 model, an assistant mode, an optional machine, context items turned off (`disabledContext`) and optional

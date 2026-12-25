@@ -51,6 +51,24 @@ describe('instruction laboratory runner', () => {
     variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }], ...patch
   })
 
+  it('fails unsupported claims and stores the verdict before asynchronous stage writes finish', async () => {
+    const turns = createTurnManager({ db, claude: {
+      send(_req, handlers) {
+        void handlers.onDone('Добавил cart.ts')
+        return { cancel() {} }
+      }
+    } })
+    const runner = createLab({ db, turns, pollMs: 5 })
+    const experiment = await runner.start('ann', spec({
+      tasks: [{ id: 'claim', title: 'Claim', prompt: 'Add cart.ts', timeoutSeconds: 2, checks: [{ kind: 'claims' }] }],
+      variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'workspace' }]
+    }))
+    await runner.idle()
+    expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{
+      status: 'failed', result: { claimCheck: 'unconfirmed', checks: [{ kind: 'claims', passed: false, detail: 'unconfirmed' }] }
+    }])
+  })
+
   it('sends two prior exchanges through a cold turn and checks only the third answer', async () => {
     let prompt = ''
     const current = 'Назови третью букву'
