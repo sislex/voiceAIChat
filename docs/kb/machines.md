@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 771714025
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -893,10 +893,12 @@ PATCH `/api/projects/:id {commandPolicy}`), `RoleCommandPolicies` (app_config `c
 `timeout_ms`; про это сказано и в описании аргумента, и в системном промпте, иначе
 модель режет себе длинные прогоны (`npm test` пакета UI идёт ~4 минуты).
 
-In laboratory rehearsals, remote mutations such as `edit`, `write` and file transfers
-return simulated success on every agent. The bridge registers `write` only for simulation.
-Both shell tools require the selected and requested agent to match an explicit
-non-production variant target.
+In isolated laboratory runs, `lab/effects.ts` routes remote `read`, `grep`,
+`write` and `edit` to the run sandbox. Stage replay removes the remote grant.
+Only ordinary lab runs with an explicit target can forward `bash` or
+`operator_machine_exec` to that machine. Rehearsals cannot forward those
+commands. The remote bridge registers `write` for lab and rehearsal contexts.
+Tool descriptions can come from versioned `builtin.tool.remote.*` entries.
 
 Remote-MCP кроме `bash` предоставляет модели специализированные файловые
 инструменты, привязанные к `cwd` хода:

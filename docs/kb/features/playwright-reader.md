@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-25
+checked: 771714025
 
 areas:
   - apps/server/src/browser
@@ -14,6 +14,13 @@ areas:
 ---
 
 # Playwright Reader и browser-runner
+
+## Laboratory preview isolation
+
+For laboratory runs, Core wraps `previewMcpUrl` through `lab/effects.ts`,
+including grants to separately hosted preview services. No preview operation
+is on its read allowlist. Calls are blocked or simulated during rehearsal.
+Stage replay removes the preview grant entirely.
 
 ## Make window recovery target
 

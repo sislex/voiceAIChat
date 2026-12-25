@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 771714025
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
@@ -29,6 +29,12 @@ areas:
 attaching either local or external Kanban MCP. Disabling the surface also removes
 its tool prompt and widget-context registration; the existing proposal fallback
 remains. Workspace-style modes still apply the normal authority checks.
+
+The initial board context in `turns.ts` uses the versioned instruction
+`builtin.mode.kanban` followed by the serialized assistant context. In laboratory
+runs, `lab/effects.ts` forwards only the listed Kanban read operations.
+Other board calls are blocked or simulated in rehearsal. Stage replays receive
+no Kanban MCP grant.
 
 ## Model API stand restriction
 

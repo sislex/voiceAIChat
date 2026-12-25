@@ -1,7 +1,7 @@
 ---
 title: Группы и архив бесед
 updated: 2026-12-25
-checked: cab8405eb
+checked: 771714025
 areas:
   - packages/shared/src/types.ts
   - packages/shared/src/protocol.ts
