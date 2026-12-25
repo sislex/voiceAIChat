@@ -1985,6 +1985,55 @@ tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
 
+**Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
+use the catalog's escaped ID as one URL-encoded path component. The wildcard
+in `routes/studioItems.ts` forwards subpaths to `studio/itemCardRoutes.ts`.
+An inaccessible root and an unknown ID return the same 404. GET
+`composition` walks required and optional dependencies, reports cycle
+paths, duplicate instruction IDs, ambiguous and forbidden tools. Each edge
+includes the target `type` and original reference `name`. Repeated references
+are collapsed per source. Only resolved catalog targets supply an `id`.
+A skill's tool list is advisory (`required: false`). Scenario tools are
+required. A tool absent from the visible Core catalog has status `missing`
+and reason `not_installed`, including operator references such as `prod_status`.
+This describes the viewer's catalog. Only the owner can distinguish access
+denials from missing references. Ambiguous names produce a conflict instead
+of an installation diagnosis.
+
+The preview uses current published content. Provide `conversationId` for
+conversation context and add `turnId` and `attempt` together for snapshot
+comparison. The server checks conversation ownership and tenant. New
+snapshots carry the shared mode ID in before.parameters. For older attempts
+the current conversation binding is checked. Skills and scenarios use
+snapshotItems boundaries, with nested skills separate. A missing comparable
+hash gives `not_recorded`. Runtime-only content without an independently
+renderable block has null text, hash and byte count. In the same mode,
+a different recorded capability hash can mark a dependency version_mismatch.
+
+GET `versions` includes currentRevision, versions, editability and the
+caller's draft. GET `versions/:rev` returns one revision. GET
+`versions/diff?from=...&to=...` returns both revisions and a contiguous
+changed line range. PUT `draft` accepts text, optional comment and optional
+expectedRevision. POST `publish` requires expectedRevision. POST `rollback`
+takes revision and optionally expectedRevision. Stale writes return 409.
+Drafts in app_config are keyed by user, tenant and item. Only publication
+and rollback update effective content. Cleanup matches the saved draft value.
+
+Builtin text reuses builtin_revisions with revision zero for defaults.
+Order cards use `contextBlock:order:<escaped mode ID>` for the owner and
+reuse orderHistory, including the legacy baseline. The body is a JSON
+array or null for default order. Shared mode bodies serialize editable
+content as JSON. Plain text updates the instructions. Scenario bodies are
+JSON and child edits advance the parent mode version. Mode rollback
+preserves current grants, ownership, base mode, options and order.
+SettingsRepo.saveSharedMode archives previous content and editor metadata
+in app_config in the same transaction as the version-checked write,
+including writes from existing shared-mode and block-order routes.
+No new tables. Previously overwritten versions cannot be recovered.
+Readers without edit rights receive only the current mode content.
+Sources without revision storage return one read-only entry.
+
+
 2026-12-23. Any active user creates a mode (`shared_modes`, one JSON document per mode with optimistic
 `version`) and shares it with users or with projects — every member of a shared project gets it
 (`packages/shared/src/sharedModes.ts`, routes `GET/POST /api/shared-modes`, `PUT/DELETE /api/shared-modes/:id`).
