@@ -283,15 +283,19 @@ export class SettingsRepo extends BaseRepo {
     if (expectedVersion === null || (mode.builtin && expectedVersion === 1 && !await this.sql.get(`SELECT 1 FROM shared_modes WHERE id = ?`, [mode.id]))) {
       const result = await this.sql.run(`INSERT INTO shared_modes (id, created_by, mode_json, version, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
         [mode.id, mode.createdBy, json, mode.version, mode.updatedAt])
+      if (result.changes) await this.repos.freshness.changed('item', mode.id, String(mode.version))
       return result.changes === 1
     }
     const result = await this.sql.run(`UPDATE shared_modes SET mode_json = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?`,
       [json, mode.version, mode.updatedAt, mode.id, expectedVersion])
+    if (result.changes) await this.repos.freshness.changed('item', mode.id, String(mode.version))
     return result.changes === 1
   }
 
   async deleteSharedMode(id: string): Promise<boolean> {
-    return (await this.sql.run(`DELETE FROM shared_modes WHERE id = ?`, [id])).changes === 1
+    const removed = await this.sql.run(`DELETE FROM shared_modes WHERE id = ?`, [id])
+    if (removed.changes) await this.repos.freshness.changed('item', id, null)
+    return removed.changes === 1
   }
 
   async addOperatorJournal(entry: OperatorJournalEntry): Promise<void> {

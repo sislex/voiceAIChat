@@ -31,6 +31,12 @@ aliases:
 
 # Исполнители LLM: контейнеры с claude/codex CLI
 
+The Core Claude sink preserves the result's session cost in
+`claudeSessionCostUsd` and reports the last call's input separately as
+`contextInputTokens` when available. `catalogSize` can pass observed tool
+schemas to the attempt recorder. These are Core observations and require no
+extra runner request.
+
 ## Make Claude context budget (SISL-10814)
 
 Core `turns.ts` already sends `toolOnly: true` for effective workspace Make
@@ -108,6 +114,10 @@ reported to the caller. This retry applies to a refused run, not to an already
 executing model turn or system-prompt capability negotiation.
 
 ## Public Core adapter
+
+Core's catalog measurement can pass tool input and output schemas to
+the attempt recorder. The Claude sink preserves the raw session cost in
+`claudeSessionCostUsd` before Core accounts for the individual turn.
 
 Model health also advertises healthy, tariff-allowed speech kinds in
 `capabilities.speechProxy` when the separate speech flag is enabled. Speech

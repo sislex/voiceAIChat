@@ -44,12 +44,12 @@ it('requires the current upper estimate before creating paid experiments', async
     expect(ok.json().experiment.spec.localFirst).toBe(true)
     expect(ok.json().experiment.spec.confirmedBudgetUsd).toBeUndefined()
     await lab.idle()
-    expect(start).toHaveBeenCalledTimes(1)
+    expect(start).toHaveBeenCalledTimes(2)
     const local = await app.inject({ method: 'POST', url, payload: { ...spec,
       variants: [{ ...spec.variants[0], model: 'gemma' }] } })
     expect(local.statusCode).toBe(201)
     await lab.idle()
-    expect(start).toHaveBeenCalledTimes(2)
+    expect(start).toHaveBeenCalledTimes(4)
   } finally {
     await app.close()
     db.close()

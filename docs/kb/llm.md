@@ -46,6 +46,20 @@ areas:
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
 
+## Call context and turn spend
+
+Core preserves Claude's cumulative result in `claudeSessionCostUsd`. On resume,
+`claudeTurnCost` subtracts the previous value for that session. An unusable
+baseline leaves the turn cost unknown. Codex input is already net of cache
+reads after `codexTurnUsage`. The latest `contextInputTokens` can be smaller
+than cumulative input. The [context report](protocol.md#turn-context-quality)
+uses the latest observation for window fill when only a stage total survives.
+
+`ContextCalls` groups output updates with the current input and checks cumulative
+deltas against the final counters. Make flow children have separate observations.
+The cold-start message count excludes the current message. A byte estimate for
+the rendered history can also include a summary.
+
 ## Local CLI authentication: subscription or Sislexa Core
 
 `scripts/model-login.mjs` is a standalone Node 22+ script (no npm dependencies).
@@ -1035,6 +1049,15 @@ oldest first eviction), and 604800000 ms (`VC_STAGE_SNAPSHOT_TTL_MS`).
 Expiry cleanup runs during reads and writes, at server startup and hourly.
 These limits apply to the snapshot table, independently of message history.
 
+**Turn diagnosis (Studio 12.2).** Tool observations inherit the active model
+attempt. The snapshot records required mode instruction IDs in
+`before.parameters.requiredItemIds`. The classifier compares them with the
+block manifest sent to the model. The context inspector can list additional
+items. Cold-start assembly reports dropped history or an oversized newest
+message via `onTruncated`. The attempt records this as `historyTruncated`.
+The storage flags `before.truncated` and `after.truncated` alone cannot
+establish context overload. See [diagnosis and control runs](server-internals.md#instruction-laboratory-2026-12-23).
+
 **Attempt snapshots (Studio 8.1).** `packages/shared/src/turnSnapshot.ts` defines
 the contract. `GET /api/conversations/:id/turns/:turnId/snapshot?attempt=N`
 returns `{before, after, attempt, complete}` for the conversation owner. Omit
@@ -1475,10 +1498,10 @@ tools, thinking, prompt caching, SSE и beta-заголовки. Backend — л�
 
 ## Проброс Bash на машину пользователя
 
-In a laboratory rehearsal, Core resolves `machine` before dispatch. The selected and
-requested agent must both match the variant’s explicit `execTarget`, and production is
-excluded. Otherwise `bash` returns «команда не выполнена: репетиция» before the agent
-receives the command. See [Laboratory rehearsal](server-internals.md#laboratory-rehearsal-репетиция-rehearsal-true).
+In a Lab rehearsal the gateway simulates shell calls even when the variant
+names a machine. An ordinary Lab run can forward a shell call only with an
+explicit matching target. A stage replay receives no remote endpoint.
+See [Lab isolation](server-internals.md#instruction-laboratory-2026-12-23).
 
 For a project with accessible machines, the `machines` tool includes the
 number of accepted reconnects in the last ten minutes and any duplicate

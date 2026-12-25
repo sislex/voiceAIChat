@@ -65,11 +65,13 @@ describe('laboratory isolation lifecycle', () => {
     const experiment = await lab.start('owner', spec)
     await lab.idle()
     await turns.idle()
-    expect(attempts).toBe(1)
+    expect(attempts).toBe(2) // One fresh sandbox retry, no in-turn recovery.
     expect(relay).not.toHaveBeenCalled()
-    expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'error', result: {
+    const runs = await db.chat.listLabRuns(experiment.id)
+    expect(runs).toHaveLength(2)
+    for (const run of runs) expect(run).toMatchObject({ status: 'error', result: {
       isolation: { cleaned: true, blockedEffects: [{ tool: 'release_ship', effect: 'external', count: 1 }] }
-    } }])
+    } })
   })
 
   it('keeps secrets out of the replay and its projections and checks the owner', async () => {

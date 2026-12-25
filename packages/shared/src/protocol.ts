@@ -331,6 +331,9 @@ export const REST = {
   /** Compatibility route for published clients expecting a Conversation response. */
   conversationThreadResetLegacy: (id: string) => `/api/conversations/${encodeURIComponent(id)}/thread/reset`,
   conversationMachines: (id: string) => `/api/conversations/${encodeURIComponent(id)}/machines`,
+  turnActions: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/actions`,
+  openTurnInStudio: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/actions/open-in-studio`,
+  saveTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/actions/save`,
   conversationContextSnapshot: (id: string) => `/api/conversations/${encodeURIComponent(id)}/context-snapshot`,
   /** Включить/выключить пункт контекста разговора (тумблер инспектора). */
   conversationContextItem: (id: string, itemId: string) => `/api/conversations/${encodeURIComponent(id)}/context/${encodeURIComponent(itemId)}`,

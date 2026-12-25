@@ -75,6 +75,12 @@ related:
 
 # Использование базы знаний (телеметрия и панель)
 
+KB tool descriptions can come from the built-in revision pinned for the
+attempt. The knowledge service receives a description resolver for search,
+document and topics. The existing usage tracker still records the calls.
+The [context report](../protocol.md#turn-context-quality) uses Studio invocation
+counters for its unused-block rule.
+
 ## Назначение
 
 Панель использования БЗ открывается из вкладки «Общее» настроек активного разговора и сохраняет историческую статистику: какие разделы базы знаний получила модель, сколько раз, сколько это дало символов и токенов (оценка), а также агрегат по всем чатам проекта. Считается только то, что видела модель: авто-инъекция контекста сервером и вызовы инструментов `mcp__kb__*`. Ручной поиск человека на странице «База знаний» в телеметрию не попадает — иначе метрика «сколько раз модель обращалась» врала бы.
@@ -177,9 +183,10 @@ Stateless MCP-эндпоинт `/mcp/kb`: доступ по секрету пр�
 
 ### Режим «Оператор»
 
-In laboratory rehearsals, `operator_machine_exec` checks both the conversation machine
-and the requested agent against the explicit variant target. Production and implicit
-fallbacks are blocked. The simulated command is recorded in the run’s tool calls.
+In laboratory rehearsals, the Lab gateway records a simulated
+`operator_machine_exec` call without dispatching the command. An ordinary
+Lab run must explicitly select a machine. The operator handler checks both
+the conversation machine and the requested agent against that target.
 
 Этот явный якорь сохраняет адрес `core:features/kb-usage.md#режим-оператор-2`: в теме уже есть одноимённый обзор режима выше, а этот раздел описывает его серверные инструменты и операции.
 

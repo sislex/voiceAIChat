@@ -183,6 +183,40 @@ CREATE TABLE IF NOT EXISTS studio_usage_daily (
   PRIMARY KEY (user_id, scope, project_id, day_utc, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_studio_usage_day ON studio_usage_daily(user_id, scope, day_utc);
+CREATE TABLE IF NOT EXISTS studio_fingerprints (
+  item_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  verified_at INTEGER NOT NULL,
+  failed INTEGER NOT NULL,
+  pending TEXT,
+  reason TEXT,
+  last_change TEXT,
+  PRIMARY KEY (item_id, revision)
+);
+CREATE TABLE IF NOT EXISTS studio_dependencies (
+  item_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  PRIMARY KEY (item_id, revision, kind, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_studio_sources ON studio_dependencies(kind, source_id);
+CREATE TABLE IF NOT EXISTS studio_schema_hashes (
+  name TEXT PRIMARY KEY,
+  hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS studio_rechecks (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  verified_at INTEGER NOT NULL,
+  cause TEXT NOT NULL,
+  result TEXT NOT NULL,
+  cost_usd REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_studio_reports ON studio_rechecks(item_id, revision, verified_at);
+
 CREATE TABLE IF NOT EXISTS builtin_revisions (
   item_id TEXT NOT NULL,
   revision INTEGER NOT NULL,
@@ -499,6 +533,16 @@ CREATE TABLE IF NOT EXISTS app_config (
   value TEXT NOT NULL
 );
 -- Operator mode actions: who called which operator tool, with arguments without secrets.
+CREATE TABLE IF NOT EXISTS lab_tasks (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  task_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mode_capability_drafts (
+  id TEXT PRIMARY KEY,
+  mode_id TEXT NOT NULL,
+  draft_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lab_experiments (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -526,6 +570,16 @@ CREATE TABLE IF NOT EXISTS lab_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_lab_runs_experiment ON lab_runs(experiment_id);
 CREATE INDEX IF NOT EXISTS idx_lab_runs_conversation ON lab_runs(conversation_id, experiment_id);
+CREATE TABLE IF NOT EXISTS turn_diagnosis_confirmations (
+  turn_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  replay_id TEXT NOT NULL REFERENCES lab_runs(id) ON DELETE CASCADE,
+  PRIMARY KEY (turn_id, stage_id, attempt, code, item_id),
+  FOREIGN KEY (turn_id, stage_id, attempt) REFERENCES turn_stages(turn_id, stage_id, attempt) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS shared_modes (
   id TEXT PRIMARY KEY,
   created_by TEXT NOT NULL,

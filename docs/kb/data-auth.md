@@ -39,6 +39,16 @@ areas:
 
 # Данные и доступ: SQLite, пользователи, роли
 
+## Turn diagnostics and ownership
+
+The chat repository checks conversation ownership before reading `turn_stages`.
+Stage snapshots use `turn_stage_snapshots` and `stage_snapshot_refs`. Attempt
+snapshots use `turn_snapshots` and `snapshot_refs`. Both reference content in
+`snapshot_blobs`. All five snapshot tables are excluded by
+`scripts/prod/snapshot-exclude.txt`. The context report reads retained evidence
+and the owner's Studio counters in the work or lab scope. Studio summaries in
+`studio_usage_turns` and `studio_usage_daily` are independent of snapshot expiry.
+
 ## Application manifest metadata boundary
 
 `DeploymentApplication` includes optional version, commit and releasedAt strings.
@@ -46,6 +56,18 @@ The server projects only those release fields from pinned owner manifests.
 This adds no credential, internal artifact URL, database column or authorization
 grant. Existing enabled/location/openUrl fields, ticket redemption and shared-service
 RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
+
+## Turn snapshot ownership and retention
+
+`db/repos/chat.ts` loads a saved attempt through a join to the owner's
+conversation and filters expired records before selecting the highest matching
+attempt. Project membership alone grants no access. Missing or expired attempts
+return HTTP 404 `snapshot_not_recorded` to the owner.
+
+The chat repository stores attempts in `turn_snapshots` and stage snapshots in
+`turn_stage_snapshots`. Both share content in `snapshot_blobs`. Cleanup removes a
+blob only after both `snapshot_refs` and `stage_snapshot_refs` release it.
+All five tables appear in `scripts/prod/snapshot-exclude.txt`.
 
 ## Operator journal
 
@@ -1256,11 +1278,24 @@ and `studio_usage_daily`. The sensitive snapshot list and production snapshot
 exclusions cover `turn_snapshots`, `turn_stage_snapshots`, `snapshot_blobs`,
 `snapshot_refs` and `stage_snapshot_refs`.
 
+Studio learning reads an owned conversation and checks its tenant and project
+membership before loading a snapshot. `ChatRepo.studioLabEvidence` joins the
+run to an experiment owned by the caller and filters by conversation ID.
+This lookup has no administrator override.
+
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`
 filters by `user_id` for non-admins before returning a single experiment or a page
 of 50 ordered by creation time and ID. History checks the saved task hash before
 loading runs. The ordinary experiment list defaults to 50 and caps the limit at 200.
+
+The chat repository owns `turn_diagnosis_confirmations`. Its key combines
+turn, stage, attempt, diagnosis code and item ID (empty for a finding without
+an item). Foreign keys cascade deletion from the source `turn_stages` row
+and the corrective `lab_runs` row. Only the replay ID is stored with that
+key. The owner-scoped query joins the conversation and experiment and
+requires a passed run. The server reconstructs evidence from available
+records on each request. See [turn diagnosis](server-internals.md#instruction-laboratory-2026-12-23).
 
 В `conversations` добавлен `preview_engine TEXT NOT NULL DEFAULT 'proxy'`:
 миграция сохраняет прежние разговоры в быстром режиме. Выбор Chromium принимается

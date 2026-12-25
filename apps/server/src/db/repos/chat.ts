@@ -25,6 +25,8 @@ import { ensureUserInputForm, parseQuestions } from '@voicechat/shared/questions
 import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
 import type { ConversationHistory, MachineStandBinding } from '@voicechat/shared'
+import { labPageFilter } from './labPage.js'
+import { labOutcome, type LabRunQuery } from '@voicechat/shared'
 import type { LabExperiment, LabExperimentSpec, LabExperimentStatus, LabRun, LabRunResult, LabRunStatus } from '@voicechat/shared'
 import type { ConversationContextUsage } from '@voicechat/shared'
 
@@ -262,6 +264,7 @@ export class ChatRepo extends BaseRepo {
        (SELECT COALESCE(MAX(revision), 0) FROM builtin_revisions WHERE item_id = ?) = ?
        ON CONFLICT (item_id, revision) DO NOTHING`,
       [row.id, row.revision, row.author, row.createdAt, row.hash, row.comment, row.text, row.id, row.revision - 1])
+    if (result.changes) await this.repos.freshness.changed('item', row.id, String(row.revision))
     return result.changes === 1
   }
 
@@ -437,6 +440,12 @@ export class ChatRepo extends BaseRepo {
     }
   }
 
+  async contextUsageScope(userId: string, conversationId: string): Promise<UsageScope> {
+    const lab = await this.sql.get(`SELECT 1 FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+      WHERE r.conversation_id = ? AND e.user_id = ? LIMIT 1`, [conversationId, userId])
+    return lab ? 'lab' : 'work'
+  }
+
   async studioUsageReport(userId: string, filters: Parameters<typeof usageWindow>[0], now: number) {
     // Recover uncheckpointed turns after interrupted writes.
     await this.backfillStudioUsage(userId, now)
@@ -575,22 +584,26 @@ export class ChatRepo extends BaseRepo {
     return { ...input, after, attempt: Number(row.attempt), createdAt: Number(row.created_at), expiresAt: Number(row.expires_at) }
   }
 
-  async latestSnapshotSchemas(userId: string, id: string) {
+  async latestSnapshotBefore(userId: string, id: string) {
     const row = await this.sql.get<{ turn_id: string; attempt: number }>(`
       SELECT s.turn_id, s.attempt FROM turn_snapshots s JOIN conversations c ON c.id = s.conversation_id
       WHERE c.user_id = ? AND s.conversation_id = ? AND s.expires_at > ?
       ORDER BY s.created_at DESC, s.attempt DESC LIMIT 1`, [userId, id, Date.now()])
     if (!row) return undefined
-    const saved = await this.loadAttempt(userId, id, row.turn_id, row.attempt)
-    return saved?.before.parameters.catalogComplete === true ? saved.before.tools : undefined
+    return (await this.loadAttempt(userId, id, row.turn_id, row.attempt))?.before
+  }
+
+  async latestSnapshotSchemas(userId: string, id: string) {
+    const before = await this.latestSnapshotBefore(userId, id)
+    return before?.parameters?.catalogComplete === true ? before.tools : undefined
   }
 
   async turnSnapshot(userId: string, id: string, turnId: string, attempt?: number, now = Date.now()): Promise<TurnSnapshot | null> {
     const stored = await this.loadAttempt(userId, id, turnId, attempt, now)
     if (!stored) return null
     const { before, after } = stored
-    const complete = !!after && !before.truncated && !after.truncated && before.parameters.catalogComplete !== false &&
-      !before.files.some(file => file.unavailable) && (!before.parameters.workspaceExpected || after.workspaceComplete)
+    const complete = !!after && !before.truncated && !after.truncated && !!before.parameters && before.parameters.catalogComplete !== false &&
+      !!before.files && !before.files.some(file => file.unavailable) && (!before.parameters.workspaceExpected || after.workspaceComplete)
     return { before, after, attempt: stored.attempt, complete }
   }
 
@@ -702,7 +715,7 @@ export class ChatRepo extends BaseRepo {
     return row ? await this.restoreStage(row.payload) : null
   }
 
-  async turnStages(userId: string, conversationId: string, requested?: string): Promise<TurnStagesResponse | null> {
+  async turnStages(userId: string, conversationId: string, requested?: string, includeDiagnosticErrors = false): Promise<TurnStagesResponse | null> {
     if (!await this.ownsConversation(userId, conversationId)) return null
     const turnId = requested ?? (await this.sql.get<{ turn_id: string }>(
       'SELECT turn_id FROM turn_stages WHERE conversation_id = ? ORDER BY turn_started_at DESC, turn_id DESC LIMIT 1',
@@ -720,6 +733,7 @@ export class ChatRepo extends BaseRepo {
       provider,
       model,
       status,
+      ${includeDiagnosticErrors ? 'error_message AS "errorMessage",' : ''}
       error_reason AS "errorReason", recovery, limits_json AS "limitsJson", decision_json AS "decisionJson",
       input_tokens AS "inputTokens",
       cache_read_tokens AS "cacheReadTokens",
@@ -1698,18 +1712,53 @@ export class ChatRepo extends BaseRepo {
   }
 
   // Instruction laboratory: experiments and their runs. Run logs stay in the run conversations.
-  async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>>): Promise<LabExperiment> {
+  async saveLabTask(userId: string, value: import('@voicechat/shared').SavedLabTask) {
+    await this.sql.run('INSERT INTO lab_tasks (id,user_id,task_json) VALUES (?,?,?)',
+      [value.task.id, userId, JSON.stringify(value)])
+  }
+
+  async savedLabTask(userId: string, id: string) {
+    const row = await this.sql.get<{ task_json: string }>('SELECT task_json FROM lab_tasks WHERE user_id = ? AND id = ?', [userId, id])
+    return row ? JSON.parse(row.task_json) as import('@voicechat/shared').SavedLabTask : null
+  }
+
+  async setLabReference(userId: string, id: string, expectedResult: string, source: import('@voicechat/shared').TurnSnapshotRef) {
+    const saved = await this.savedLabTask(userId, id)
+    if (!saved) return false
+    saved.task.expectedResult = expectedResult
+    saved.expectedSourceRef = source
+    const result = await this.sql.run('UPDATE lab_tasks SET task_json = ? WHERE user_id = ? AND id = ?',
+      [JSON.stringify(saved), userId, id])
+    return result.changes === 1
+  }
+
+  async saveCapabilityDraft(draft: import('@voicechat/shared').ModeCapabilityDraft) {
+    await this.sql.run('INSERT INTO mode_capability_drafts (id,mode_id,draft_json) VALUES (?,?,?)',
+      [draft.id, draft.targetModeId, JSON.stringify(draft)])
+  }
+
+  async capabilityDraft(modeId: string, id: string) {
+    const row = await this.sql.get<{ draft_json: string }>('SELECT draft_json FROM mode_capability_drafts WHERE mode_id = ? AND id = ?', [modeId, id])
+    return row ? JSON.parse(row.draft_json) as import('@voicechat/shared').ModeCapabilityDraft : null
+  }
+
+  async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'> & { result?: LabRunResult }>): Promise<LabExperiment> {
     const experiment: LabExperiment = { id: this.newId(), userId, status: 'running', createdAt: this.now(), finishedAt: null, spec }
     await this.sql.run(`INSERT INTO lab_experiments (id, user_id, status, spec_json, created_at, finished_at) VALUES (?, ?, ?, ?, ?, NULL)`,
       [experiment.id, userId, experiment.status, JSON.stringify(spec), experiment.createdAt])
-    for (const run of runs) {
-      await this.sql.run(`INSERT INTO lab_runs (id, experiment_id, task_id, variant_id, attempt, status, result_json,
-        source_conversation_id, source_turn_id, source_stage_id, source_attempt)
-        VALUES (?, ?, ?, ?, ?, 'queued', '{"isolation":{"sandbox":true,"blockedEffects":[],"cleaned":false}}', ?, ?, ?, ?)`,
-        [this.newId(), experiment.id, run.taskId, run.variantId, run.attempt, run.source?.conversationId ?? null,
-          run.source?.turnId ?? null, run.source?.stageId ?? null, run.source?.attempt ?? null])
-    }
+    for (const run of runs) await this.enqueueLabRun(experiment.id, run)
     return experiment
+  }
+
+  async enqueueLabRun(experimentId: string, run: Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'> & { result?: LabRunResult }) {
+    const id = this.newId()
+    const result = { ...run.result, isolation: { sandbox: true, blockedEffects: [], cleaned: false } }
+    await this.sql.run(`INSERT INTO lab_runs (id, experiment_id, task_id, variant_id, attempt, status, result_json,
+      source_conversation_id, source_turn_id, source_stage_id, source_attempt)
+      VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
+      [id, experimentId, run.taskId, run.variantId, run.attempt, JSON.stringify(result), run.source?.conversationId ?? null,
+        run.source?.turnId ?? null, run.source?.stageId ?? null, run.source?.attempt ?? null])
+    return id
   }
 
   private labExperimentOf(row: Record<string, unknown>): LabExperiment {
@@ -1766,6 +1815,29 @@ export class ChatRepo extends BaseRepo {
     return rows.map(row => this.labExperimentOf(row))
   }
 
+  async labCoverageRuns(userId: string) {
+    // Read each potentially large spec once. Keep model replies and tool arguments out of coverage.
+    const experiments = await this.sql.all<{ id: string; spec_json: string }>(
+      'SELECT id, spec_json FROM lab_experiments WHERE user_id = ?', [userId])
+    const specs = new Map(experiments.map(row => [row.id, JSON.parse(row.spec_json) as LabExperimentSpec]))
+    const checks = this.sql.engine === 'postgres'
+      ? "r.result_json::jsonb->>'checks'" : "json_extract(r.result_json, '$.checks')"
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT r.id, r.experiment_id, r.task_id,
+      r.variant_id, r.status, r.finished_at, ${checks} AS checks_json FROM lab_runs r
+      JOIN lab_experiments e ON e.id = r.experiment_id WHERE e.user_id = ?
+      ORDER BY COALESCE(r.finished_at, e.created_at) DESC, e.created_at DESC, r.attempt DESC, r.id DESC`, [userId])
+    return rows.flatMap(row => {
+      const spec = specs.get(String(row.experiment_id))
+      if (!spec || !row.checks_json) return []
+      const outcomes = parseJsonValue<NonNullable<LabRunResult['checks']>>(String(row.checks_json), [])
+      return outcomes.length ? [{ spec, checks: outcomes, run: {
+        id: String(row.id), experimentId: String(row.experiment_id), taskId: String(row.task_id),
+        variantId: String(row.variant_id), status: String(row.status),
+        finishedAt: row.finished_at == null ? null : Number(row.finished_at)
+      } }] : []
+    })
+  }
+
   async listRunningLabExperiments(): Promise<LabExperiment[]> {
     return (await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE status = 'running'`)).map(row => this.labExperimentOf(row))
   }
@@ -1774,19 +1846,83 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run(`UPDATE lab_experiments SET status = ?, finished_at = ? WHERE id = ?`, [status, status === 'running' ? null : this.now(), id])
   }
 
+  async labRunPage(userId: string, query: LabRunQuery) {
+    const { from, params, time } = labPageFilter(this.sql.engine === 'postgres', userId, query)
+    const count = await this.sql.get<{ total: number }>(`SELECT COUNT(*) AS total ${from}`, params)
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT r.*, e.created_at ${from}
+      ORDER BY ${time} DESC, r.id DESC LIMIT ? OFFSET ?`, [...params, query.pageSize, (query.page - 1) * query.pageSize])
+    const ids = [...new Set(rows.map(row => String(row.experiment_id)))]
+    const experiments = ids.length ? await this.sql.all<Record<string, unknown>>(
+      `SELECT * FROM lab_experiments WHERE user_id = ? AND id IN (${ids.map(() => '?').join(',')})`, [userId, ...ids]) : []
+    const specs = new Map(experiments.map(row => [String(row.id), this.labExperimentOf(row).spec]))
+    return { total: Number(count?.total ?? 0), rows: rows.flatMap(row => {
+      const spec = specs.get(String(row.experiment_id))
+      return spec ? [{ run: this.labRunOf(row), spec, createdAt: Number(row.created_at) }] : []
+    }) }
+  }
+
+  async labRunForConversation(userId: string, conversationId: string, turnId: string) {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT r.* FROM lab_runs r
+      JOIN lab_experiments e ON e.id = r.experiment_id JOIN conversations c ON c.id = r.conversation_id
+      WHERE c.id = ? AND e.user_id = ? AND c.user_id = ? AND ? = (
+        SELECT t.turn_id FROM turn_stages t WHERE t.conversation_id = c.id ORDER BY t.turn_started_at, t.turn_id LIMIT 1
+      )`, [conversationId, userId, userId, turnId])
+    return row ? this.labRunOf(row) : null
+  }
+
+  async diagnosisControl(userId: string, replayId: string) {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT r.*, (
+      SELECT t.turn_id FROM turn_stages t JOIN conversations c ON c.id = t.conversation_id
+      WHERE t.conversation_id = r.conversation_id AND c.user_id = e.user_id
+      ORDER BY t.turn_started_at, t.turn_id LIMIT 1
+    ) AS control_turn FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+      WHERE r.id = ? AND e.user_id = ? AND r.status = 'passed'`, [replayId, userId])
+    return row ? { run: this.labRunOf(row), turnId: row.control_turn == null ? null : String(row.control_turn) } : null
+  }
+
+  async diagnosisConfirmations(userId: string, conversationId: string, turnId: string) {
+    return await this.sql.all<{ stageId: string; attempt: number; code: string; itemId: string; replayId: string; experimentId: string }>(
+      `SELECT d.stage_id AS "stageId", d.attempt, d.code, d.item_id AS "itemId", d.replay_id AS "replayId",
+        r.experiment_id AS "experimentId" FROM turn_diagnosis_confirmations d
+        JOIN lab_runs r ON r.id = d.replay_id JOIN lab_experiments e ON e.id = r.experiment_id
+        JOIN turn_stages t ON t.turn_id = d.turn_id AND t.stage_id = d.stage_id AND t.attempt = d.attempt
+        JOIN conversations c ON c.id = t.conversation_id
+        WHERE c.id = ? AND c.user_id = ? AND e.user_id = ? AND d.turn_id = ? AND r.status = 'passed'`,
+      [conversationId, userId, userId, turnId])
+  }
+
+  async confirmDiagnosis(turnId: string, diagnosis: import('@voicechat/shared').TurnDiagnosis, replayId: string) {
+    await this.sql.run(`INSERT INTO turn_diagnosis_confirmations (turn_id, stage_id, attempt, code, item_id, replay_id)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (turn_id, stage_id, attempt, code, item_id)
+      DO UPDATE SET replay_id = excluded.replay_id`,
+    [turnId, diagnosis.stageId, diagnosis.attempt, diagnosis.code, diagnosis.itemId ?? '', replayId])
+  }
+
   async listLabRuns(experimentId: string): Promise<LabRun[]> {
     const rows = await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_runs WHERE experiment_id = ? ORDER BY task_id, variant_id, attempt`, [experimentId])
     return rows.map(row => this.labRunOf(row))
   }
 
+  async studioLabEvidence(userId: string, conversationId: string) {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT r.*, e.spec_json FROM lab_runs r
+      JOIN lab_experiments e ON e.id = r.experiment_id
+      WHERE e.user_id = ? AND r.conversation_id = ? LIMIT 1`, [userId, conversationId])
+    if (!row) return null
+    const run = this.labRunOf(row)
+    const spec = JSON.parse(String(row.spec_json)) as LabExperimentSpec
+    const task = spec.tasks.find(item => item.id === run.taskId)
+    return { run, checks: task?.checks ?? [], rehearsal: !!spec.rehearsal }
+  }
+
   private labRunOf(row: Record<string, unknown>): LabRun {
+    const status = row.status as LabRunStatus
     const result = parseJsonValue<LabRunResult & { studioProof?: unknown }>(String(row.result_json), {})
     delete result.studioProof
-    return { ...(row.source_turn_id == null ? {} : { source: {
+    return { outcome: labOutcome({ status, result }), ...(row.source_turn_id == null ? {} : { source: {
       conversationId: String(row.source_conversation_id), turnId: String(row.source_turn_id),
       stageId: String(row.source_stage_id), attempt: Number(row.source_attempt)
     } }), id: String(row.id), experimentId: String(row.experiment_id), taskId: String(row.task_id), variantId: String(row.variant_id),
-      attempt: Number(row.attempt), status: row.status as LabRunStatus, conversationId: row.conversation_id == null ? null : String(row.conversation_id),
+      attempt: Number(row.attempt), status, conversationId: row.conversation_id == null ? null : String(row.conversation_id),
       startedAt: row.started_at == null ? null : Number(row.started_at), finishedAt: row.finished_at == null ? null : Number(row.finished_at),
       result }
   }
@@ -1844,7 +1980,10 @@ export class ChatRepo extends BaseRepo {
 
   /** Runs that never finished (cancelled experiment or a restart) are closed with the given status. */
   async closeOpenLabRuns(experimentId: string, status: LabRunStatus, error: string): Promise<void> {
-    await this.sql.run(`UPDATE lab_runs SET status = ?, finished_at = ?, result_json = ? WHERE experiment_id = ? AND status IN ('queued', 'running')`,
+    const merge = this.sql.engine === 'postgres'
+      ? '(result_json::jsonb || CAST(? AS jsonb))::text'
+      : 'json_patch(result_json, ?)'
+    await this.sql.run(`UPDATE lab_runs SET status = ?, finished_at = ?, result_json = ${merge} WHERE experiment_id = ? AND status IN ('queued', 'running')`,
       [status, this.now(), JSON.stringify({ error }), experimentId])
   }
 
