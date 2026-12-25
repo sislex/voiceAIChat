@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: ca99861f4
 
 title: "Make: браузер ассистента"
 aliases:
@@ -75,6 +75,8 @@ Authorized tool transit can preserve the consumer's own workspace
 tools. This does not change the stored browser binding or its HTTP management contract.
 
 ## Scoped Make execution
+
+`makeBrowserPromptBlock` accepts a built-in text resolver for the browser tools, site, reading, routing and browser switch instructions. Without a resolver it uses the original strings.
 
 Temporary Make stages in `turns.ts` clear the previous CLI/Claude session and
 start without a resume ID. UI and parallel test flows bypass automatic Make

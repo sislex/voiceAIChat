@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: ca99861f4
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -212,6 +212,8 @@ Compose по умолчанию направляет Claude и Codex в `runner-
 `runner-personal` доступен для регистрации личной подписки через реестр.
 
 ## Контракт живёт в shared
+
+The Core Claude sink copies a supplied `costUsd` into `claudeSessionCostUsd` before delivering completion metadata. The last call's input token count is reported separately as `contextInputTokens`.
 
 `LlmRequest`, `LlmClient`, `LlmStreamHandlers` переехали из
 `apps/server/src/claude/types.ts` в `packages/shared/src/llm.ts`: у контракта два

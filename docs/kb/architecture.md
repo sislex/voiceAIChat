@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 170f4a14
+checked: ca99861f4
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -195,6 +195,8 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 [stand setup](deploy.md#стенд-за-3-шага) for configuration and lifecycle commands.
 
 ## Turn context and Make browser composition
+
+`session.ts` forwards a validated optional dispatch recheck from the turn request. Studio cart planning uses its own REST handler and does not add a dispatcher call to a chat turn.
 
 Core creates the laboratory after the turn manager. Operator tools validate
 the experiment specification before starting it. The turn manager reports

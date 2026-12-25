@@ -1,7 +1,7 @@
 ---
 title: Группы и архив бесед
 updated: 2026-12-25
-checked: 24ad403b
+checked: ca99861f4
 areas:
   - packages/shared/src/types.ts
   - packages/shared/src/protocol.ts

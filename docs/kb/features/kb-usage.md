@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: ca99861f4
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -152,6 +152,8 @@ telemetry record. Required context inheritance is resolved before this filtering
 `auto` — авто-инъекция ДА, инструменты ДА, системный хинт «БЗ в первую очередь» плюс уже вставленный блок контекста. `manual` — авто-инъекции НЕТ, инструменты ДА, хинт усиленный (инструменты — единственный путь к базе). `off` — ничего. До этой фичи `manual` был эквивалентен `off`: `turns.ts` проверял только `'auto'`. Комбинация `manual` + `VC_KB_TOOL=off` вырождается в `off`, и панель показывает это чипом «инструмент БЗ отключён администратором».
 
 ## Инструменты модели (`kb/kbMcp.ts`)
+
+`registerKbTools` accepts a description resolver for the search, document and topic tools. Core binds the request's built-in revision set to the MCP server. The usage tracker remains a separate argument.
 
 Effective assistant configuration also gates individual KB calls.
 `turns.ts` supplies `disabledTools` for search/document/topics after Required

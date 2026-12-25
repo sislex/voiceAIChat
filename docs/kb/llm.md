@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 9a504bf68
+checked: ca99861f4
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -960,6 +960,8 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 сессии CLI нет (новый разговор, потерянная сессия).
 
 ## Ход модели (`turns.ts`)
+
+`prompt/builtinItems.ts` pins the selected built-in tool descriptions for the attempt. MCP registration resolves `builtinSet` against that in-memory set. Missing sets and revision zero use the original tool description.
 
 **Запись этапов хода.** Контракт — `packages/shared/src/turnStages.ts`.
 В `apps/server/src/turns.ts` сборщик `TurnStages` наблюдает за существующим ходом.

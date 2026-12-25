@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: ca99861f4
 
 title: STT Runner: внутренний протокол, ресурсы и lifecycle
 areas:

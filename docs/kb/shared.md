@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: ca99861f4
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -22,6 +22,8 @@ and value null. The reason is `no_successes` if no task passed, otherwise
 messages in chronological order. The current request stays in `prompt`.
 `LAB_LIMITS.historyMessages` (30) and `LAB_LIMITS.historyMessageChars` (4000)
 bound the history independently of the prompt.
+
+Shared exports `studioItemCard.ts` for item dependencies, composition, drafts and version comparisons. `studioCart.ts` exports `STUDIO_CART_PATH`, structured context evidence, ordered stage item IDs and the clarification, planning and verification outcomes.
 
 Shared exports `capabilities.ts` for mode and laboratory variant drafts.
 Its `dispatcherPrompt` asks the dispatcher to select a scenario only for a

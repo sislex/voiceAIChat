@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 27191f2c
+updated: 2026-12-25
+checked: ca99861f4
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -78,6 +78,8 @@ reconciliation separately before its stale-source fixture and checks the
 [the maintenance workflow](../kb-workflow.md#scoped-owner-gate-diagnostics-sk-115).
 
 ## Portable stand exclusion and per-turn tools
+
+If a deployment ID is ineligible, `release_deploy` checks the latest 20 project releases for another ready record of the same version. It can return `readyReleaseId` with `release_not_ready`. It does not deploy that alternative automatically.
 
 On turns with a conversation ID, database and machine service, the KB MCP
 registers [machine stand tools](../server-internals.md#machine-stands-in-chat)

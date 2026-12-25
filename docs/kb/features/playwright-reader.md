@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-25
+checked: ca99861f4
 
 areas:
   - apps/server/src/browser
