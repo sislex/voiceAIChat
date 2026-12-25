@@ -668,7 +668,7 @@ export class ChatRepo extends BaseRepo {
       await this.pruneStageSnapshots()
       return 'expired' as const
     }
-    return row?.payload ? this.restoreStage(row.payload) : null
+    return row?.payload ? await this.restoreStage(row.payload) : null
   }
 
   async stageSnapshot(userId: string, conversationId: string, turnId: string, stageId: string,
@@ -679,7 +679,7 @@ export class ChatRepo extends BaseRepo {
       WHERE conversation_id = ? AND turn_id = ? AND stage_id = ? AND expires_at > ?
       ${attempt === undefined ? '' : 'AND attempt = ?'} ORDER BY attempt DESC LIMIT 1`,
       [conversationId, turnId, stageId, now, ...(attempt === undefined ? [] : [attempt])])
-    return row ? this.restoreStage(row.payload) : null
+    return row ? await this.restoreStage(row.payload) : null
   }
 
   async turnStages(userId: string, conversationId: string, requested?: string): Promise<TurnStagesResponse | null> {
