@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: f08c46c1
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -89,9 +89,17 @@ and logs is scoped to the experiment's owner.
 
 For a multi-turn experiment, put earlier exchanges in the task's optional `history`
 and keep the current request in `prompt`. For example, two previous exchanges
-use four entries in order (`user`, `ai`, `user`, `ai`). The saved specification
-in `experiment.spec` retains these messages for a repeat. Checks evaluate the new
-answer and its tool calls.
+use four entries in chronological order (`user`, `ai`, `user`, `ai`). The server accepts
+at most 30 entries with non-empty text of at most 4000 characters and rejects other roles,
+unknown entry fields and malformed JSON shapes. The saved specification in
+`experiment.spec` retains these messages for clients that implement repeat. Checks evaluate
+the new answer and its tool calls.
+
+The Core repository does not own the Lab form source or its local client contract. Its pinned
+`@sislexa/core-ui` dependency is a compiled artifact, and the artifact present in this checkout
+does not expose a task-history editor. Therefore the labels, JSON parsing, clearing semantics
+and repeat-form restoration of a newer owner checkout must be verified in that Core UI source;
+they are not part of the server-side guarantee documented here.
 
 `POST /api/lab/experiments` accepts `LabExperimentSpec` directly and returns
 HTTP 201 with the detail response. Schema failures return HTTP 400

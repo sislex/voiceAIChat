@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: f25dbe53f
+checked: f08c46c1
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2703,11 +2703,17 @@ saved report as `answer`; the UI runs the scenario criteria on it.
 model, an assistant mode, an optional machine, context items turned off (`disabledContext`) and optional
 `extraInstructions` put before the task. Every run is an ordinary conversation turn in its own conversation
 (`Лаборатория · <experiment> · <task> · <variant>`), so the full log of a run is that conversation; a finished run
-conversation moves to the archive, or is deleted with `keepConversations: false`. Optional task `history` holds
-up to 30 previous messages (`role: user | ai`, `text` of 1–4000 characters). The runner stores them in order as
-`u0` and `ai` in each run conversation. The ordinary cold-start path in `turns.ts` then includes this history
-and applies `currentMessageTail` after the rules. The runner stores the current task as a user
-message and passes its id to `turns.start` — a turn without a stored message has no prompt.
+conversation moves to the archive, or is deleted with `keepConversations: false`.
+
+To run a multi-turn task, callers put earlier exchanges in the task's optional `history`, in chronological order,
+and keep the request being tested in `prompt`. The bounds and roles are owned by `LabTask`/`LAB_LIMITS` in
+`packages/shared/src/lab.ts` and enforced by `routes/lab.ts`: at most 30 non-empty `user`/`ai` messages, each at
+most 4000 characters; omission and an empty array retain the old single-message behavior. The runner stores
+history in order as `u0` and `ai` in each run conversation, then stores the current task as a user message and
+passes its id to `turns.start`. The ordinary cold-start path in `turns.ts` includes the seeded history, puts the
+rules after it, and applies `currentMessageTail` immediately before the current request. A turn without a stored
+current message has no prompt. Checks and the saved `result.answer` concern only the newly generated reply,
+while the run log exposes the seeded messages as conversation history.
 
 Lanes limit concurrent runs per model family across all experiments (`LAB_PARALLEL`: Claude 3, Codex 3, Gemma 1; a
 Gemma model takes the Gemma lane whatever its provider). Runs of a task marked `writes` never overlap on one machine.
