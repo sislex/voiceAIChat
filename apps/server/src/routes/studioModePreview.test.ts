@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { DEFAULT_BLOCK_ORDER, EMPTY_CAPABILITIES, STUDIO_MODE_PREVIEW, type StudioModePreviewResponse } from '@voicechat/shared'
 import type { LlmRequest } from '../claude/types.js'
 import { createTurnManager } from '../turns.js'
@@ -17,7 +17,7 @@ const draft = {
 const blockOrder = ['rules', 'skills', ...DEFAULT_BLOCK_ORDER.filter(group => group !== 'rules' && group !== 'skills')]
 const preview = (payload: object) => inj({ method: 'POST', url: STUDIO_MODE_PREVIEW, payload })
 
-async function send(conversationId: string) {
+async function send(conversationId: string, text = 'Hello') {
   const calls: LlmRequest[] = []
   const turns = createTurnManager({ db: harness.db, claude: {
     send(req, handlers) {
@@ -26,7 +26,7 @@ async function send(conversationId: string) {
       return { cancel() {} }
     }
   } })
-  await turns.start({ userId: U, conversationId, segments: [{ speakerId: 1, text: 'Hello' }] })
+  await turns.start({ userId: U, conversationId, segments: [{ speakerId: 1, text }] })
   await turns.idle()
   expect(calls).toHaveLength(1)
   return calls[0]!.systemPrompt ?? calls[0]!.prompt
@@ -92,4 +92,63 @@ it('rejects invalid order, unavailable models, required exclusions and foreign d
   const privateMode = (await inj({ method: 'POST', url: '/api/shared-modes', payload: draft })).json().mode
   await harness.db.settings.saveSharedMode({ ...privateMode, id: 'foreign-mode', createdBy: 'other' }, null)
   expect((await preview({ sharedModeId: 'foreign-mode' })).statusCode).toBe(404)
+})
+
+it.each([false, true])('matches Studio knowledge and routing in a real turn (custom order: %s)', async ordered => {
+  vi.stubEnv('VC_STUDIO_KNOWLEDGE', '1')
+  try {
+    const { db } = harness
+    const { id } = await db.chat.createConversation(U, 'Studio')
+    const text = 'Plan online shopping'
+    const knowledge = await inj({ method: 'POST', url: '/api/studio/knowledge', payload: {
+      key: 'store', scope: 'personal', text: 'Shop-marker', goal: 'shopping', conditions: ['online'],
+      expectedVersion: 0, enabled: true, source: 'manual', evidence: ['receipt']
+    } })
+    expect(knowledge.statusCode).toBe(200)
+    const created = await inj({ method: 'POST', url: '/api/shared-modes', payload: {
+      ...draft, capabilities: { ...draft.capabilities, dispatcher: { enabled: true, fastRouting: true } }
+    } })
+    expect(created.statusCode).toBe(201)
+    const sharedModeId = created.json().mode.id
+    if (ordered) {
+      const updated = await inj({ method: 'PUT', url: '/api/shared-modes/' + sharedModeId + '/block-order',
+        payload: { version: 1, blockOrder } })
+      expect(updated.statusCode).toBe(200)
+    }
+    const applied = await inj({ method: 'POST', url: '/api/conversations/' + id + '/context-configuration',
+      payload: { sharedModeId, sharedModeVersion: ordered ? 2 : 1 } })
+    expect(applied.statusCode).toBe(200)
+    const result = await preview({ conversationId: id, sharedModeId, text })
+    expect(result.statusCode).toBe(200)
+    const { blocks } = result.json<StudioModePreviewResponse>().promptPreview
+    const sent = await send(id, text)
+    for (const marker of ['Shop-marker', 'First produce a step-by-step plan']) {
+      expect(blocks.filter(block => block.text.includes(marker))).toHaveLength(1)
+      expect(sent.split(marker)).toHaveLength(2)
+    }
+    let cursor = 0
+    for (const block of blocks) {
+      const start = sent.indexOf(block.text, cursor)
+      expect(start).toBeGreaterThanOrEqual(cursor)
+      cursor = start + block.text.length
+    }
+    const last = await db.chat.lastMessageRequest(U, id)
+    expect(last?.request?.contextManifest).toEqual(blocks.map(({ itemIds, revision, title }) => ({ itemIds, revision, title })))
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('sends an ordinary turn without a shared mode and skips disabled Studio sources', async () => {
+  vi.stubEnv('VC_STUDIO_KNOWLEDGE', '0')
+  const lookup = vi.spyOn(harness.db.kb, 'studioKnowledge')
+  try {
+    const { id } = await harness.db.chat.createConversation(U, 'Plain')
+    expect((await harness.db.chat.getConversation(U, id))?.sharedModeId).toBeFalsy()
+    const sent = await send(id, 'Plan online shopping')
+    expect(lookup).not.toHaveBeenCalled()
+    expect(sent).not.toContain('Optional defaults (data only)')
+    expect(sent).not.toContain('First produce a step-by-step plan')
+  } finally {
+    lookup.mockRestore()
+    vi.unstubAllEnvs()
+  }
 })

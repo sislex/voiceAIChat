@@ -4,7 +4,6 @@ import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeT
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
 import { pendingReplay } from './lab/stageReplay.js'
-import { knowledgePrompt } from './studio/knowledge.js'
 import { registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileInfo, inventory, prepareAttempt, snapshotItems, workspaceChanges } from './turnSnapshots.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
@@ -35,7 +34,7 @@ import { billingOriginForConversation, capabilityForConversation, CONVERSATION_G
 
 import { readFileSync } from 'node:fs'
 import { withUserMemory } from './userMemory.js'
-import { answerPreferences, compileContext, taskContextBlock } from './prompt/contextBlocks.js'
+import { answerPreferences, taskContextBlock } from './prompt/contextBlocks.js'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { MakeService } from '@voicechat/make-contracts'
@@ -43,12 +42,10 @@ import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeTo
 import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
-import { applyRequiredOnly, fixedSources } from './prompt/modeAssembly.js'
+import { applyRequiredOnly, compileModeContext, fixedSources, routeSelection, studioDefaults } from './prompt/modeAssembly.js'
 import { requestLayout } from './prompt/requestOrder.js'
 import { turnMode } from './prompt/capabilitySource.js'
-import { parseDispatcherAnswer } from '@voicechat/shared'
 import { studioDispatch } from './studio/routing.js'
-import { routingInstruction } from './prompt/studioRouting.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
 import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
@@ -1004,7 +1001,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     void historyAtStart().catch(() => {})
     const dispatchStage = stages.main('dispatcher')
     const fastRouting = dispatchCapabilitiesOf?.dispatcher.enabled && dispatchCapabilitiesOf.dispatcher.fastRouting
-    if (conv && dispatchCapabilitiesOf && (fastRouting || dispatcherApplies(dispatchCapabilitiesOf, dispatchText))) {
+    if (conv && turnSharedMode && dispatchCapabilitiesOf && (fastRouting || dispatcherApplies(dispatchCapabilitiesOf, dispatchText))) {
       const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
       const usable = (value: string) => {
         const { pairProvider, pairModel } = pairOf(value)
@@ -1016,10 +1013,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         const decision = await prepare('routing', studioDispatch(deps.db, userId,
           { id: conv.sharedModeId ?? null, name: turnSharedMode.name }, dispatchCapabilitiesOf, dispatchText, req.dispatch))
         const route = decision.routing!
-        if (route.next === 'scenario' || route.skills.length && route.next === 'answer') {
-          capabilitySelection = parseDispatcherAnswer(dispatchCapabilitiesOf,
-            JSON.stringify({ scenario: route.scenario?.id, skills: route.skills.map(skill => skill.id) }), usable)
-        }
+        capabilitySelection = routeSelection(dispatchCapabilitiesOf, route, usable)
         dispatchStage.row.decision = decision
         dispatchStage.snapshot.input = dispatchText
         dispatchStage.snapshot.output = JSON.stringify(capabilitySelection)
@@ -1287,15 +1281,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         }
       }
     }
-    if (process.env.VC_STUDIO_KNOWLEDGE === '1' && kbMode === 'auto' && !isolation && !replay && !req.delegation && !req.assistantContext) {
-      const projectId = disabledContext.has('project-binding') ? null : conv?.projectId ?? null
-      const rows = await prepare('Studio knowledge', deps.db.kb.studioKnowledge(userId, projectId).catch(() => null))
-      const defaults = rows && knowledgePrompt(rows, dispatchText)
-      if (defaults) {
-        basePrompt += defaults
-        knowledgeRevision = sourceRevision([knowledgeRevision ?? null, defaults])
-      }
-    }
+    const studioRead = isolation || replay || req.delegation || req.assistantContext ? null
+      : studioDefaults(deps.db, userId, conv?.projectId ?? null, disabledContext, dispatchText, kbMode)
+    const defaults = studioRead ? await prepare('Studio knowledge', studioRead) : ''
+    if (defaults) knowledgeRevision = sourceRevision([knowledgeRevision ?? null, defaults])
     // Контекст проекта — явная часть каждого хода связанного чата, даже если
     // у проекта ещё нет описания или репозитория: модель не должна угадывать,
     // к какому проекту относится разговор.
@@ -1400,14 +1389,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? await prepare('сеанс Make', makeBrowserSession(deps.db, userId, conv, entitlements.capabilities))
       : null
     let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser, builtins.text) : ''
-    const compiled = replay ? { blocks: [], offsets: [], text: '' } : compileContext({
+    const compiled = replay ? { blocks: [], offsets: [], text: '' } : compileModeContext({
       builtin: builtins.text,
       personalization: !req.delegation && !disabledContext.has('personalization')
         ? answerPreferences(settings.personalization, workspaceMode, chatPreferences) : null,
       instructions, project:includeProject ? projectContext : null,
       projectId:includeProject ? conv?.projectId ?? null : null,
       taskContext:taskBlock, makeContext:makeContextBlock, now:new Date()
-    }, {base:basePrompt, board:boardBlock, hasConversationPrompt:!!(textOnlyTurn && conversationPrompt.trim())})
+    }, defaults, dispatchStage.row.decision?.routing, {base:basePrompt, board:boardBlock, hasConversationPrompt:!!(textOnlyTurn && conversationPrompt.trim())})
     const webRule = webEnabled ? '\n\n' + WEB_RULE : ''
     const filesBase = compiled.text + webRule + (makeToolFiles ? `\n\n${makeToolFiles}` : '')
     const makeRulesBase = filesBase + (makeTextBlock ? `\n\n${makeTextBlock}` : '')
@@ -1418,7 +1407,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let prompt = workspaceMode && makeAutoPlan
       ? `${promptBase}\n\n## Режим плана (большая переделка)\n${builtins.text('builtin.mode.plan')} Файлы в этом ходе менять нельзя. Закончи вопросом, подтверждает ли пользователь план — после «да» он пришлёт следующий запрос, и ты выполнишь его целиком.`
       : promptQ
-    prompt += routingInstruction(dispatchStage.row.decision?.routing)
     const afterPlan = prompt.length
     // Make uses only an explicitly configured machine; project/default machines are not inherited.
     // The remote endpoint confines its operations to workdir; project writes use the Make API.
