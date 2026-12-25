@@ -1,3 +1,4 @@
+import { itemEvidence, labEvidence, type EvidenceQuery } from '../../studio/itemEvidence.js'
 import type { TurnSnapshot, TurnSnapshotAfter } from '@voicechat/shared'
 import { stageSnapshotLimits } from '../../config.js'
 import { redact } from '../../operator/operatorMcp.js'
@@ -1779,13 +1780,15 @@ export class ChatRepo extends BaseRepo {
   }
 
   private labRunOf(row: Record<string, unknown>): LabRun {
+    const result = parseJsonValue<LabRunResult & { studioProof?: unknown }>(String(row.result_json), {})
+    delete result.studioProof
     return { ...(row.source_turn_id == null ? {} : { source: {
       conversationId: String(row.source_conversation_id), turnId: String(row.source_turn_id),
       stageId: String(row.source_stage_id), attempt: Number(row.source_attempt)
     } }), id: String(row.id), experimentId: String(row.experiment_id), taskId: String(row.task_id), variantId: String(row.variant_id),
       attempt: Number(row.attempt), status: row.status as LabRunStatus, conversationId: row.conversation_id == null ? null : String(row.conversation_id),
       startedAt: row.started_at == null ? null : Number(row.started_at), finishedAt: row.finished_at == null ? null : Number(row.finished_at),
-      result: parseJsonValue<LabRunResult>(String(row.result_json), {}) }
+      result }
   }
 
   async stageReplayRuns(userId: string, conversationId: string, turnId: string, stageId: string) {
@@ -1811,10 +1814,16 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
+  async studioItemEvidence(query: EvidenceQuery) {
+    return await itemEvidence(this.sql, query)
+  }
+
   async updateLabRun(id: string, patch: { status: LabRunStatus; conversationId?: string | null; startedAt?: number; finishedAt?: number; result?: LabRunResult }): Promise<void> {
+    const result = patch.result && patch.finishedAt != null
+      ? await labEvidence(this.sql, id, patch.result) : patch.result
     await this.sql.run(`UPDATE lab_runs SET status = ?, conversation_id = COALESCE(?, conversation_id), started_at = COALESCE(?, started_at),
       finished_at = COALESCE(?, finished_at), result_json = COALESCE(?, result_json) WHERE id = ?`,
-      [patch.status, patch.conversationId ?? null, patch.startedAt ?? null, patch.finishedAt ?? null, patch.result ? JSON.stringify(patch.result) : null, id])
+      [patch.status, patch.conversationId ?? null, patch.startedAt ?? null, patch.finishedAt ?? null, result ? JSON.stringify(result) : null, id])
   }
 
   /** Only the explicit variant target can authorize a shell, never the operator default. */

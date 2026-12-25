@@ -11,7 +11,24 @@ import type { ChatInstruction } from './types'
  * The dispatcher is one tool-free model call before the turn that picks the scenario, the skills,
  * the optional instructions to leave out and the model.
  */
+export const CONDITION_MODES = ['make', 'workspace', 'operator', 'chat', 'console'] as const
+export type ItemCondition = {
+  variable: 'mode' | 'hasProject' | 'hasMachine'
+  operator: 'eq' | 'neq'
+  value: typeof CONDITION_MODES[number] | boolean
+  action: 'include' | 'exclude'
+}
+
+export function validItemCondition(raw: unknown): raw is ItemCondition {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).length !== 4) return false
+  const c = raw as ItemCondition
+  return (c.operator === 'eq' || c.operator === 'neq') && (c.action === 'include' || c.action === 'exclude') &&
+    (c.variable === 'mode' ? CONDITION_MODES.some(mode => mode === c.value)
+      : (c.variable === 'hasProject' || c.variable === 'hasMachine') && typeof c.value === 'boolean')
+}
+
 export interface ModeInstruction {
+  condition?: ItemCondition
   id: string
   title: string
   text: string
@@ -20,6 +37,8 @@ export interface ModeInstruction {
 }
 
 export interface ModeSkill {
+  /** Reusable stage referenced through ModeScenario.skills. */
+  stageTemplate?: boolean
   id: string
   title: string
   /** When to use: the only part of a skill that every turn carries. */
@@ -127,12 +146,13 @@ export function parseModeCapabilities(raw: unknown): { ok: true; value: ModeCapa
   for (const item of instructions) {
     const text = line(item.text, CAPABILITY_LIMITS.text)
     if (!text) return { ok: false, error: `У инструкции «${item.id}» нет текста` }
-    out.instructions.push({ id: item.id as string, title: line(item.title, 120), text, required: item.required === true })
+    if (item.condition !== undefined && !validItemCondition(item.condition)) return { ok: false, error: 'Invalid instruction condition' }
+    out.instructions.push({ ...(item.condition !== undefined ? { condition: item.condition } : {}), id: item.id as string, title: line(item.title, 120), text, required: item.required === true })
   }
   for (const item of skills) {
     const when = line(item.when), text = line(item.text, CAPABILITY_LIMITS.text)
     if (!when || !text) return { ok: false, error: `Навыку «${item.id}» нужны «когда применять» и текст` }
-    out.skills.push({ id: item.id as string, title: line(item.title, 120), when, text, tools: lines(item.tools, 120) })
+    out.skills.push({ ...(item.stageTemplate === true ? { stageTemplate: true } : {}), id: item.id as string, title: line(item.title, 120), when, text, tools: lines(item.tools, 120) })
   }
   for (const item of scenarios) {
     const when = line(item.when), steps = lines(item.steps, 1000), done = line(item.done, 1000)

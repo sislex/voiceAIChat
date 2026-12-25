@@ -8,11 +8,14 @@ import { compileContext, taskContextBlock, answerPreferences } from '../prompt/c
 import { contextGroup } from '../prompt/requestOrder.js'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
 import type { Catalog } from './items.js'
+import { applicableRules } from './itemConditions.js'
 import { sourceOf } from './itemVersions.js'
 
 export async function preview(db: VoiceChatDb, user: string, catalog: Catalog, id: string,
   before?: TurnSnapshotBefore, conversation?: Conversation | null, requested?: string): Promise<StudioBlockPreview> {
-  const { mode, group, type, set, builtin } = sourceOf(catalog, id)
+  const { mode, group, type, set: raw, builtin } = sourceOf(catalog, id)
+  const set = raw && mode ? applicableRules(raw, { mode: conversation?.assistantMode ?? mode.assistantMode,
+    ...(conversation ? { hasProject: !!conversation.projectId, hasMachine: !!conversation.execTarget && conversation.execTarget !== 'none' } : {}) }) : raw
   const item = catalog.item(id)!
   const body = catalog.body(id)!
   let key = body.usageId

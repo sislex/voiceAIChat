@@ -2500,6 +2500,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       for (const [id, item] of builtins.applied) if (attached.has(id)) items.set(id, item)
       const input = prepareAttempt({ provider, model, parameters: { reasoningEffort, deepThinking,
           sharedModeId: conv?.sharedModeId ?? null,
+          sharedModeVersion: turnSharedMode?.sharedModeVersion,
           permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
           textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
           workspaceExpected: Boolean(root || isolation || (cwd && !outbound.executionDisabled)) },

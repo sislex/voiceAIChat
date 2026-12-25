@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 6bb0668cb
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -2003,6 +2003,46 @@ no schema migration or cache invalidation is required. Conversation ownership an
 tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
+
+**Studio item usage, results and pinned composition (2026-12-25).**
+Under `/api/studio/items/:id`, GET `usage?from=&to=&revision=` accepts epoch
+milliseconds in a half-open interval (default 30 days, maximum 3660 days).
+References come from the authorized catalog. Work counters use UTC days.
+For a specific revision or shared mode, only stages of proven attempts
+contribute to the series. Attempt counts use snapshot creation time.
+Older aggregate counters cannot identify revisions after snapshot expiry.
+
+GET `results?revision=&page=` defaults to the current version and page 1
+(25 rows). `studio/itemEvidence.ts` checks user and tenant, joins live
+snapshots to conversations, and uses the applied builtin revision and
+hash or a sent child with a matching shared mode ID and version. Merely
+attached capabilities do not prove execution. A completed lab run stores
+compact revision evidence with its result before optional conversation
+cleanup. The ordinary lab API omits this internal field. Older lab results
+need a linked snapshot. A lab conversation does not count as a second work
+run. Results point to a conversation, turn and attempt or an experiment
+and run. Unproven versions are excluded. Stability uses the whole selection.
+Below five runs it returns `insufficient_data` and the count. Otherwise it
+reports the fraction completed/passed and population deviations for USD
+and milliseconds (null below five observations of the metric).
+
+Mode instructions can carry `condition` with variable `mode`, `hasProject`
+or `hasMachine`, operator `eq` or `neq`, a supported assistant mode or
+boolean value respectively, and action `include` or `exclude`. The shared
+capability parser validates this on save. POST `condition/check` accepts
+`{context}`. A missing variable returns `not_applicable`, its name and
+`applies: false`. Turn assembly filters rules before dispatch. Catalog
+block flags reflect the selected mode, local content, and editing rights.
+
+A reusable stage is a mode skill marked `stageTemplate: true`, referenced
+by ID in each scenario's `skills`. Local dependencies share the immutable
+mode document's revision. Studio publication saves external tool and block
+IDs and versions under the mode archive prefix in app_config in the same
+transaction. GET `composition?revision=` reconstructs an authorized mode
+child from that document. Historical reads require current edit rights.
+Missing external pins or unresolved links yield `recording: not_recorded`.
+Current tool access still applies. The original composition route continues
+to resolve against the active catalog.
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard

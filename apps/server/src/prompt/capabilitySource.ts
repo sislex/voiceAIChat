@@ -6,9 +6,11 @@
 // 3. the shared mode applied to the conversation.
 
 import { SISLEXA_OPERATOR_MODE_ID, modeHasCapabilities, type Conversation, type ModeCapabilities, type SharedMode } from '@voicechat/shared'
+import { applicableRules } from '../studio/itemConditions.js'
 import { OPERATOR_CAPABILITIES } from '../operator/operatorCapabilities.js'
 
 export interface TurnMode {
+  sharedModeVersion?: number
   blockOrder?: SharedMode['blockOrder']
   orderRevision?: string
   name: string
@@ -39,7 +41,16 @@ export function mergeCapabilities(base: ModeCapabilities, extra: ModeCapabilitie
 export function turnMode(conversation: Pick<Conversation, 'id' | 'assistantMode'> | null | undefined, mode: SharedMode | null,
   builtins?: import('./builtinItems.js').Builtins): TurnMode | null {
   const draft = conversation ? drafts.get(conversation.id) : undefined
-  const resolved = resolveMode(conversation, mode, builtins)
+  const raw = resolveMode(conversation, mode, builtins)
+  const resolved = raw && {
+    ...raw,
+    ...(!draft && mode ? { sharedModeVersion: mode.version } : {}),
+    ...(raw.capabilities && conversation?.id ? { capabilities: applicableRules(raw.capabilities, {
+      mode: conversation.assistantMode,
+      ...('projectId' in conversation ? { hasProject: !!conversation.projectId } : {}),
+      ...('execTarget' in conversation ? { hasMachine: !!conversation.execTarget && conversation.execTarget !== 'none' } : {})
+    }) } : {})
+  }
   if (draft?.blockOrder) return { ...(resolved ?? { name: 'Lab', instructions: '' }),
     blockOrder: draft.blockOrder, orderRevision: 'draft:' + draft.blockOrder.join('.') }
   if (resolved && mode && (mode.blockOrder || mode.orderRevision)) return { ...resolved, blockOrder: mode.blockOrder, orderRevision: mode.orderRevision }

@@ -55,9 +55,15 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
   }
 
   for (const key of DEFAULT_BLOCK_ORDER) {
+    const local = key === 'instructions' ? !!(selected?.instructions.trim() || selected?.capabilities?.instructions.length)
+      : key === 'skills' && !!(selected?.capabilities?.skills.length || selected?.capabilities?.scenarios.length)
     catalog.add({ id: itemId('contextBlock', key), type: 'contextBlock', source: 'system',
-      name: key, scope: 'system', dynamic: key !== 'rules', description: 'Context block · ' + key,
-      usageId: key === 'history' ? 'conversation-history' : key === 'currentMessage' ? 'current-message' : key })
+      name: key, scope: 'system', inherited: !!selected && !local,
+      dynamic: key !== 'rules' || !!selected?.capabilities?.instructions.some(rule => rule.required && rule.condition),
+      immutable: key === 'rules' || key === 'currentMessage' || key === 'history' ||
+        !selected || !sharedModeEditable(selected, viewer), description: 'Context block · ' + key,
+      usageId: key === 'history' ? 'conversation-history' : key === 'currentMessage' ? 'current-message' :
+        key === 'project' ? 'project-binding' : key === 'task' ? 'task-context' : key })
   }
   for (const entry of CONVERSATION_ASSISTANT_MODES) {
     if (entry.id === 'operator' && !admin) continue
@@ -129,13 +135,14 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     }
     if (m.instructions.trim()) {
       const rule = catalog.add({ ...meta, id: itemId('instruction', 'modeText', m.id),
-        name: m.name, type: 'instruction', text: m.instructions, description: m.description })
+        name: m.name, type: 'instruction', text: m.instructions, usageId: instructionContextId('shared-mode'), description: m.description })
       catalog.uses(parent, rule)
     }
     const set = turnMode({ id: '', assistantMode: m.assistantMode }, m, builtins)?.capabilities
     catalog.modeSources.set(m.id, { mode: m, set })
     if (own) {
       const order = catalog.add({ ...meta, type: 'contextBlock', id: itemId('contextBlock', 'order', m.id),
+        inherited: !m.blockOrder, dynamic: false, immutable: !meta.editable,
         name: m.name + ' · Block order', description: 'Prompt block order', version: m.orderRevision ?? 'legacy',
         versionCount: m.orderHistory?.length || 1, text: JSON.stringify(m.blockOrder ?? DEFAULT_BLOCK_ORDER) })
       catalog.uses(parent, order)
@@ -145,6 +152,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     for (const [type, entries] of [['instruction', set.instructions], ['skill', set.skills], ['scenario', set.scenarios]] as const) {
       for (const entry of entries) {
         const id = catalog.add({ ...meta, id: key(type, entry.id), type, name: entry.title,
+          ...('stageTemplate' in entry && entry.stageTemplate ? { stageTemplate: true } : {}),
           description: 'when' in entry ? entry.when : entry.title,
           text: 'steps' in entry ? JSON.stringify(entry) : entry.text,
           usageId: instructionContextId('mode-' + type + '-' + entry.id) })
