@@ -2370,7 +2370,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // всё через тот же exec/fs машины-агента, что у CI и проводника.
   registerIntegrationTokenRoutes(app, db)
   registerLabMcp(app)
-  const lab = createLab({ db, turns: turnManager, sandboxRetentionMs: opts.config.labSandboxRetentionMs, cooldownMs: opts.config.labCooldownMs, isOnline: agentId => agentRegistry.isOnline(agentId),
+  const lab = createLab({ db, limits: opts.config.labLimits, turns: turnManager, sandboxRetentionMs: opts.config.labSandboxRetentionMs, cooldownMs: opts.config.labCooldownMs, isOnline: agentId => agentRegistry.isOnline(agentId),
     ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
   labTurnFailed = (conversationId, message) => lab.turnFailed(conversationId, message)
   labStart = (userId, spec) => lab.start(userId, spec)
