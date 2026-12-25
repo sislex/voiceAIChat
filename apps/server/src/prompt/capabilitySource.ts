@@ -1,10 +1,11 @@
 // Where the capabilities of a turn come from, one place for the turn, the context inspector and
 // the `capability_load` tool:
 // 1. a laboratory draft given for the run's conversation (tune a skill before saving the mode);
-// 2. the built-in operator set merged with the shared mode's own entries, in operator conversations;
+// 2. in operator conversations: the set stored in the system operator mode (edited in the Studio, no
+//    release), or the built-in set merged with the entries of another shared mode;
 // 3. the shared mode applied to the conversation.
 
-import { modeHasCapabilities, type Conversation, type ModeCapabilities, type SharedMode } from '@voicechat/shared'
+import { SISLEXA_OPERATOR_MODE_ID, modeHasCapabilities, type Conversation, type ModeCapabilities, type SharedMode } from '@voicechat/shared'
 import { OPERATOR_CAPABILITIES } from '../operator/operatorCapabilities.js'
 
 export interface TurnMode {
@@ -37,8 +38,11 @@ export function turnMode(conversation: Pick<Conversation, 'id' | 'assistantMode'
   const draft = conversation ? drafts.get(conversation.id) : undefined
   if (draft) return { name: mode?.name ?? 'Черновик лаборатории', instructions: mode?.instructions ?? '', capabilities: draft, replacesOperatorText: true }
   if (conversation?.assistantMode === 'operator' && OPERATOR_CAPABILITIES) {
+    // The system operator mode is edited in the Studio: once it holds a set, that set is the whole
+    // truth (an entry removed there is gone), and the built-in one is only the seed for an empty mode.
+    const stored = mode?.id === SISLEXA_OPERATOR_MODE_ID && modeHasCapabilities(mode.capabilities) ? mode.capabilities : undefined
     return { name: mode?.name ?? 'Sislexa: оператор', instructions: mode?.instructions ?? '',
-      capabilities: mergeCapabilities(OPERATOR_CAPABILITIES, mode?.capabilities), replacesOperatorText: true }
+      capabilities: stored ?? mergeCapabilities(OPERATOR_CAPABILITIES, mode?.capabilities), replacesOperatorText: true }
   }
   return mode ? { name: mode.name, instructions: mode.instructions, ...(modeHasCapabilities(mode.capabilities) ? { capabilities: mode.capabilities } : {}) } : null
 }

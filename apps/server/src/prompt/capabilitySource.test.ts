@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { EMPTY_CAPABILITIES, type ModeCapabilities, type SharedMode } from '@voicechat/shared'
+import { EMPTY_CAPABILITIES, SISLEXA_OPERATOR_MODE_ID, type ModeCapabilities, type SharedMode } from '@voicechat/shared'
 import { mergeCapabilities, setCapabilityDraft, turnMode } from './capabilitySource.js'
 
 const skill = (id: string, text = id) => ({ id, title: id, when: id, text, tools: [] })
@@ -31,5 +31,20 @@ describe('capabilities of a turn', () => {
     expect(merged.skills.map(item => item.id + ':' + item.text)).toEqual(['b:b', 'a:new'])
     expect(merged.dispatcher).toEqual({ enabled: true, model: 'claude:haiku' })
     expect(mergeCapabilities(caps({}), undefined)).toEqual(caps({}))
+  })
+
+  it('the set stored in the system operator mode is the whole operator set', () => {
+    const stored = { ...mode(caps({ skills: [skill('only')] })), id: SISLEXA_OPERATOR_MODE_ID } as SharedMode
+    const result = turnMode({ id: 'c1', assistantMode: 'operator' }, stored)
+    expect(result?.capabilities?.skills.map(item => item.id)).toEqual(['only'])
+    expect(result?.capabilities?.scenarios).toEqual([])
+    expect(result?.replacesOperatorText).toBe(true)
+    // An empty system mode and other operator modes still start from the built-in set.
+    const empty = { ...mode(), id: SISLEXA_OPERATOR_MODE_ID } as SharedMode
+    expect(turnMode({ id: 'c1', assistantMode: 'operator' }, empty)?.capabilities?.scenarios.length).toBeGreaterThan(5)
+    const other = { ...mode(caps({ skills: [skill('extra')] })), id: 'shared:other' } as SharedMode
+    const merged = turnMode({ id: 'c1', assistantMode: 'operator' }, other)?.capabilities
+    expect(merged?.skills.some(item => item.id === 'extra')).toBe(true)
+    expect(merged?.scenarios.length).toBeGreaterThan(5)
   })
 })
