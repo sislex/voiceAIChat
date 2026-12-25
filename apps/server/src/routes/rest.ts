@@ -3,6 +3,7 @@ import { registerStudioKnowledge } from './studioKnowledge.js'
 import { applyRequiredOnly, fixedSources, previewAssembly } from '../prompt/modeAssembly.js'
 import { registerStudioModePreview } from './studioModePreview.js'
 import { registerStudioRouting } from './studioRouting.js'
+import { registerStudioPlan } from './studioPlan.js'
 import { registerStudioItems } from './studioItems.js'
 import { registerStudioLearning } from './studioLearning.js'
 import { registerStudioCart } from './studioCart.js'
@@ -987,6 +988,7 @@ export async function registerRest(
   } = {}
 ): Promise<void> {
   registerBuiltinItems(app, db)
+  registerStudioPlan(app, db)
   registerStudioItems(app, db, opts)
   registerFreshness(app, db, opts.studioRechecks)
   registerStudioLearning(app, db)

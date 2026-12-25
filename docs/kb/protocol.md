@@ -69,6 +69,16 @@ nonempty draft returns 409. Run evidence is either a temporary conversation
 ID and marker or a sequence of cart observations. See the
 [server checks](server-internals.md#ai-studio-scenarios).
 
+## Studio plan REST API
+
+GET `/api/studio/plan` returns the current document. GET `/api/studio/plan/versions`
+returns full revisions newest first. Under the same root, POST `/import` replaces
+sections or restores a saved revision. PUT `/tasks/:number` accepts status or evidence
+with a required expectedVersion. A stale write returns 409. GET and POST
+`/tasks/:number/remarks` list and create remarks. PATCH `/tasks/:number/remarks/:id`
+edits text or status. Remark writes advance the document version.
+See [storage and restoration](server-internals.md#studio-plan-and-remarks).
+
 ## Conversation assistant mode
 
 `POST /api/studio/stages/add-to-cart` accepts `StudioCartRequest` and returns `StudioCartDecision`. Without `operationId` it plans only. Ambiguity returns `clarify` with an empty stage list. A UUID requests execution, which requires a configured provider. Inaccessible modes and projects return 404. See [server behavior](server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).

@@ -111,6 +111,14 @@ example and revision used for the check. `executeStudioCart` opens one
 caller-provided session, performs each action without its expected state,
 copies observations and disposes the session even if presentation stops.
 
+## Studio contracts
+
+The barrel exports `studioItemCard.ts` for composition, dependencies, drafts and version
+diffs. `studioPlan.ts` defines the separate `StudioPlan` document, import and update
+requests, and remarks. Section numbers are positive integers. Task numbers are strings
+such as `"1.10"` so they remain distinct from `"1.1"`. Use `STUDIO_PLAN_STATUSES` for
+tasks and `STUDIO_REMARK_STATUSES` for remarks.
+
 ## Deployment application release metadata
 
 `DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields

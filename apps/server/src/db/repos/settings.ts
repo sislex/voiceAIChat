@@ -195,6 +195,28 @@ export class SettingsRepo extends BaseRepo {
     })
   }
 
+  // Fixed-width keys sort by version. Concurrent writers compete for the same next key.
+  private studioPlanKey(version: number) {
+    return 'studio.plan.v1.' + String(version).padStart(16, '0')
+  }
+
+  async studioPlanVersion(version: number): Promise<string | null> {
+    return await this.getAppConfig(this.studioPlanKey(version))
+  }
+
+  async appendStudioPlan(version: number, snapshot: string): Promise<boolean> {
+    const key = this.studioPlanKey(version)
+    const result = await this.sql.run(
+      'INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, snapshot])
+    return result.changes === 1
+  }
+
+  async studioPlanSnapshots(latestOnly: boolean): Promise<string[]> {
+    const rows = await this.sql.all<{ value: string }>(
+      "SELECT value FROM app_config WHERE key LIKE 'studio.plan.v1.%' ORDER BY key DESC" + (latestOnly ? ' LIMIT 1' : ''))
+    return rows.map(row => row.value)
+  }
+
   async compareStudioGuides(base: string | null, next: string): Promise<boolean> {
     return await this.compareStudioConfig('studio.sharedGuides.v1', base, next)
   }

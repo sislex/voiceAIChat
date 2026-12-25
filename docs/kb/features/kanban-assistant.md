@@ -23,6 +23,13 @@ areas:
 
 # Канбан-ассистент
 
+## Kanban prompt and laboratory rehearsals
+
+Core `turns.ts` reads the Kanban instructions from `builtin.mode.kanban` and
+appends the serialized assistant context. When `labRehearsalConversation` confirms
+a rehearsal, Core adds `rehearsal=1` to the Kanban MCP URL. Explicit plan mode
+also passes `ro=1`.
+
 ## Assistant tool configuration
 
 Core loads the Kanban assistant prompt from `builtin.mode.kanban`.

@@ -107,6 +107,13 @@ Project and task conversations share the `projects/<projectId>/chats/<conversati
 layout for new default machine bindings and Storage files. Task workspaces
 keep their own directory structure. See [shared paths](shared.md#filestorage-contract).
 
+## Project synchronization during isolated turns
+
+In `apps/server/src/turns.ts`, an active `labEffects(conversationId)` skips
+`ensureProjectMainCurrent`. This keeps laboratory turns from synchronizing the
+shared project checkout. Stand, Make and task workspace turns also skip this
+preflight.
+
 ## Kanban implementation ownership
 
 `sislex/sislexa-kanban` owns task preparation, board workflow, CI/QA, merge,
