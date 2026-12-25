@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
 import type { StudioKnowledgeRevision, StudioKnowledgeTransfer, StudioKnowledgeWrite } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
-import { canPublish, describeKnowledge, selectKnowledge } from '../studio/knowledge.js'
+import { canPublish, describeKnowledge, selectKnowledge, type KnowledgeViewer } from '../studio/knowledge.js'
 
 const key = z.string().trim().min(1).max(128)
 const term = key.regex(/[\p{L}\p{N}]/u)
@@ -24,6 +24,22 @@ const conflict = { error: 'version_conflict' }
 
 export function registerStudioKnowledge(app: FastifyInstance, db: VoiceChatDb) {
   const root = '/api/studio/knowledge'
+  async function save(reply: FastifyReply, view: KnowledgeViewer, row: StudioKnowledgeRevision) {
+    try {
+      if (!await db.kb.appendStudioKnowledge(row)) return reply.code(409).send(conflict)
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : ''
+      if (code === '23503' || code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+        return reply.code(409).send({ error: 'knowledge_reference_conflict', message: 'The referenced project is no longer available. Refresh and try again.' })
+      }
+      if (code.startsWith('SQLITE_CONSTRAINT') || /^23[A-Z0-9]{3}$/.test(code)) {
+        return reply.code(409).send({ error: 'knowledge_constraint_conflict', message: 'The knowledge revision conflicts with stored data. Refresh and check your changes.' })
+      }
+      throw error
+    }
+    return describeKnowledge(view, row)
+  }
+
   async function viewer(req: FastifyRequest, projectId?: string) {
     const user = uid(req)
     if (projectId && !await db.projects.isActiveProjectMember(user, projectId)) return null
@@ -54,15 +70,14 @@ export function registerStudioKnowledge(app: FastifyInstance, db: VoiceChatDb) {
     const parsed = write.safeParse(req.body)
     if (!parsed.success) return reply.code(400).send(invalid)
     const { id, expectedVersion, projectId, scope, ...content }: StudioKnowledgeWrite = parsed.data
-    if (!!id !== !!expectedVersion || (scope === 'project') !== !!projectId) return reply.code(400).send(invalid)
+    if (!!id !== !!expectedVersion || (scope === 'project' && !projectId) || (scope === 'system' && projectId)) return reply.code(400).send(invalid)
     const view = await viewer(req, projectId)
     if (!view || !canPublish(view, scope)) return reply.code(404).send(missing)
     const prior = id ? (await db.kb.studioKnowledge(view.user, view.projectId, id))?.[0] : undefined
     if (id && (!prior || prior.scope !== scope || !describeKnowledge(view, prior).editable)) return reply.code(404).send(missing)
-    const row: StudioKnowledgeRevision = { ...content, id: id ?? randomUUID(), scope, projectId: view.projectId,
+    const row: StudioKnowledgeRevision = { ...content, id: id ?? randomUUID(), scope, projectId: scope === 'project' ? view.projectId : null,
       version: expectedVersion + 1, owner: prior?.owner ?? view.user, author: view.user, createdAt: Date.now() }
-    if (!await db.kb.appendStudioKnowledge(row)) return reply.code(409).send(conflict)
-    return describeKnowledge(view, row)
+    return save(reply, view, row)
   })
 
   // Publish only the selected personal revision. Private history stays private.
@@ -77,7 +92,6 @@ export function registerStudioKnowledge(app: FastifyInstance, db: VoiceChatDb) {
     if (!source || source.scope !== 'personal') return reply.code(404).send(missing)
     if (source.version !== expectedVersion) return reply.code(409).send(conflict)
     const row = { ...source, scope, projectId: view.projectId, id: randomUUID(), version: 1, createdAt: Date.now() }
-    if (!await db.kb.appendStudioKnowledge(row)) return reply.code(409).send(conflict)
-    return describeKnowledge(view, row)
+    return save(reply, view, row)
   })
 }

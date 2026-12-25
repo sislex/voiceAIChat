@@ -1,5 +1,22 @@
 import { STORAGE_SCHEMA } from '../fileStorage/metadata.js'
 import {IDENTITY_SCHEMA} from '@sislexa/identity/server/store/schema'
+
+// Identity may run remotely, so an authenticated owner need not exist in Core's users table.
+export const STUDIO_KNOWLEDGE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS studio_knowledge (
+  id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  scope TEXT NOT NULL,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  owner TEXT NOT NULL,
+  author TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  content_json TEXT NOT NULL,
+  PRIMARY KEY (id, version)
+);
+CREATE INDEX IF NOT EXISTS studio_knowledge_scope ON studio_knowledge(scope, project_id, owner);
+`
+
 /** DDL схемы БД. Идемпотентно: безопасно выполнять при каждом старте. */
 export const SCHEMA_SQL = `
 ${IDENTITY_SCHEMA}
@@ -1954,18 +1971,7 @@ CREATE TABLE IF NOT EXISTS studio_skills (
   PRIMARY KEY (id, version)
 );
 CREATE INDEX IF NOT EXISTS studio_skills_scope ON studio_skills(kind, tenant, owner);
-CREATE TABLE IF NOT EXISTS studio_knowledge (
-  id TEXT NOT NULL,
-  version INTEGER NOT NULL,
-  scope TEXT NOT NULL,
-  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
-  owner TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
-  author TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  content_json TEXT NOT NULL,
-  PRIMARY KEY (id, version)
-);
-CREATE INDEX IF NOT EXISTS studio_knowledge_scope ON studio_knowledge(scope, project_id, owner);
+${STUDIO_KNOWLEDGE_SCHEMA}
 
 CREATE TABLE IF NOT EXISTS studio_corrections (
   turn_id TEXT NOT NULL,

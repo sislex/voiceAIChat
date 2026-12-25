@@ -25,6 +25,42 @@ function makeDb(): VoiceChatDb {
 const OPENAI_PRICE_SOURCE = 'https://developers.openai.com/api/docs/pricing'
 const OPENAI_PRICE_EFFECTIVE_AT = 1_788_825_600_000
 
+it.skipIf(ON_POSTGRES)('upgrades the legacy Studio owner foreign key without losing revisions', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-owner-'))
+  const path = join(dir, 'legacy.sqlite')
+  try {
+    const raw = new Database(path)
+    try {
+      raw.exec(SCHEMA_SQL.replace(
+        'owner TEXT NOT NULL,\n  author TEXT NOT NULL,',
+        'owner TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,\n  author TEXT NOT NULL,'
+      ))
+      raw.exec(`
+        INSERT INTO users (name, password_hash, role, blocked, created_at) VALUES ('legacy', 'x', 'admin', 0, 1);
+        INSERT INTO studio_knowledge VALUES ('entry', 1, 'personal', NULL, 'legacy', 'legacy', 1, '{}');
+      `)
+      expect(raw.pragma('foreign_key_list(studio_knowledge)')).toContainEqual(expect.objectContaining({ from: 'owner' }))
+    } finally {
+      raw.close()
+    }
+    const db = new VoiceChatDb(path)
+    try {
+      await db.ready
+      expect(await db.kb.studioKnowledge('legacy', null)).toMatchObject([{ id: 'entry', version: 1 }])
+    } finally {
+      await db.close()
+    }
+    const upgraded = new Database(path)
+    try {
+      expect(upgraded.pragma('foreign_key_list(studio_knowledge)')).toEqual([expect.objectContaining({ from: 'project_id' })])
+    } finally {
+      upgraded.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 // @testCase TC-INT-1
 describe('начальные тарифы OpenAI', () => {
   it.each([["gpt-6.3-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-sol",[2,0.1,2.5,10],[4,0.2,5,15]],["gpt-6.1-terra",[1,0.05,1.25,5],[2,0.1,2.5,7.5]]] as const)('seeds %s with exact short and long Standard rates', (model, short, long) => {
