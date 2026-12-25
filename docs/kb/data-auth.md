@@ -1314,7 +1314,16 @@ stores the contributor's user ID. Disabling consent writes an empty value
 which `studioTrustContributors` excludes. The route checks catalog visibility
 before reading evidence and rechecks other contributors' active mode access
 and tenant membership. `ChatRepo.studioTrustAttempts` restricts snapshots by
-conversation owner and tenant. Neither consent nor trust levels change grants.
+conversation owner and tenant. It projects assistant kind and mode from the
+conversation and provider, Core version, mode version, tool schema hash,
+block order and knowledge revision from the snapshot. Model selection uses
+the resolved model when available. Trust does not need to load request blobs.
+Neither consent nor trust levels change grants.
+
+The freshness repository owns `studio_fingerprints`, `studio_dependencies`,
+`studio_schema_hashes` and `studio_rechecks`. The trust route checks the
+current mode or builtin revision without scheduling a recheck. The chat
+repository owns `lab_tasks` and `mode_capability_drafts`.
 
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`

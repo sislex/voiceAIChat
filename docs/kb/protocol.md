@@ -1340,8 +1340,13 @@ See [session cost and reset](llm.md#session-cost-and-summary-reset).
 `GET /api/studio/items/:id/trust` returns `StudioItemTrust` for the current
 catalog version. Encode the entire item ID as one path segment. Both methods
 accept optional `mode` and `environment` (`work` by default, or `lab`).
-Missing and inaccessible items return 404. The response includes the caller's
-report and a nullable community report.
+Missing and inaccessible items return 404. Optional exact filters are `task`,
+`provider`, `model` and `coreVersion`. Each entry in `reports` contains its
+`context`, personal assessment and nullable community assessment. A single
+match also populates the top-level context and assessments. Multiple matches
+return `select_context` instead of a pooled score. No match requests an
+independent check. Use `recommended`, `reasons` and `nextAction` to explain
+limitations and request reassessment. See Studio item trust in server-internals.
 
 For mode capabilities, `PUT` on the same path accepts `{version, enabled}`
 and returns the updated report. A stale version returns 409. This changes

@@ -255,6 +255,15 @@ Core закрепляет Web Reader 1.3.0 (`3a662223`, маршрут в каж
 `89.125.68.35`. Сквозная проверка — `remote.integration.test.ts`, сценарий Make в трёх
 режимах встраивания.
 
+## Preview evidence in Studio
+
+The Core trust route classifies `make_preview_link` as `make-preview`.
+In Make conversations, a sent `builtin.mode.preview` block or a browser or
+preview tool stage also selects this context. Preview classification takes
+precedence over order tools in a mixed turn. Unclassified Make evidence
+stays separate from `make-order`. This classification runs when a trust
+report is read and does not open a browser.
+
 ## Signed preview URL routing
 
 `make_preview_link` signs a UUID conversation ID and expiry into the `/p/<token>/`
