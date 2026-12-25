@@ -262,6 +262,12 @@ export class SettingsRepo extends BaseRepo {
     return await this.getAppConfig(this.modeArchivePrefix(id) + 'pins.' + version)
   }
 
+  async studioTrustContributors(prefix: string) {
+    const rows = await this.sql.all<{ value: string }>(
+      "SELECT value FROM app_config WHERE key LIKE ? AND value <> ''", [prefix + '%'])
+    return rows.map(row => row.value)
+  }
+
   async studioModeHistory(id: string) {
     const prefix = this.modeArchivePrefix(id)
     const rows = await this.sql.all<{ value: string }>('SELECT value FROM app_config WHERE key LIKE ?', [prefix + 'v%'])

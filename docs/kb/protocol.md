@@ -1227,6 +1227,19 @@ first-turn baseline, deltas and reset recommendation for the active session.
 Conversation settings include `threadReset: off | hint | auto` (default `hint`).
 See [session cost and reset](llm.md#session-cost-and-summary-reset).
 
+### Studio item trust
+
+`GET /api/studio/items/:id/trust` returns `StudioItemTrust` for the current
+catalog version. Encode the entire item ID as one path segment. Both methods
+accept optional `mode` and `environment` (`work` by default, or `lab`).
+Missing and inaccessible items return 404. The response includes the caller's
+report and a nullable community report.
+
+For mode capabilities, `PUT` on the same path accepts `{version, enabled}`
+and returns the updated report. A stale version returns 409. This changes
+only the caller's participation in aggregate statistics. See
+[Studio evidence and thresholds](server-internals.md).
+
 ### Studio Workspace
 
 `POST /api/studio/workspace` accepts three actions.

@@ -322,6 +322,37 @@ export class ChatRepo extends BaseRepo {
     ])
   }
 
+  async studioTrustAttempts(user: string, tenant: string, environment: UsageScope,
+    target: { usageId: string; hash: string; modeId?: string; revision?: string; since: number }, now: number) {
+    // Only project metadata. Never fetch the answer, tool arguments or request blobs.
+    const field = (column: string, path: string) => this.sql.engine === 'postgres'
+      ? `(${column}::jsonb #>> '{${path.replaceAll('.', ',')}}')`
+      : `json_extract(${column}, '$.${path}')`
+    const before = (path: string) => field('s.before_json', 'before.' + path)
+    const after = (path: string) => field('s.after_json', path)
+    return await this.sql.all<{
+      project: string | null; turn: string; attempt: number; at: number; model: string
+      blocks: string; events: string; status: string; experiment: string | null; run: string | null
+    }>(`SELECT c.project_id AS project, s.turn_id AS turn, s.attempt, s.created_at AS at,
+        COALESCE(${after('resolvedModel')}, ${before('model')}) AS model,
+        ${before('blocks')} AS blocks, ${after('events')} AS events, ${after('status')} AS status,
+        r.experiment_id AS experiment, r.id AS run
+      FROM conversations c JOIN turn_snapshots s ON s.conversation_id = c.id
+      LEFT JOIN lab_runs r ON r.conversation_id = c.id
+      WHERE c.user_id = ? AND c.tenant_id = ? AND s.expires_at > ? AND s.after_json IS NOT NULL
+        AND ${environment === 'lab' ? `r.source_turn_id IS NULL AND EXISTS (
+          SELECT 1 FROM lab_experiments e WHERE e.id = r.experiment_id AND e.user_id = c.user_id)` : 'r.id IS NULL'}
+        AND s.created_at >= ? AND s.created_at <= ?
+        ${target.modeId ? 'AND ' + before('parameters.sharedModeId') + ' = ?' : ''}
+        AND EXISTS (SELECT 1 FROM ${this.sql.engine === 'postgres'
+          ? "jsonb_array_elements(s.before_json::jsonb->'before'->'items') x(value)"
+          : "json_each(s.before_json, '$.before.items') x"}
+          WHERE ${field('x.value', 'id')} = ? AND ${field('x.value', 'hash')} = ?
+          ${target.revision ? 'AND ' + field('x.value', 'revision') + ' = ?' : ''})`,
+      [user, tenant, now, target.since, now, ...(target.modeId ? [target.modeId] : []),
+        target.usageId, target.hash, ...(target.revision ? [target.revision] : [])])
+  }
+
   async studioUsageStages(userId: string, query: StudioUsageQuery, now: number, turnId?: string): Promise<UsageStage[]> {
     // Only transfer the manifest and protected Skill arguments, never prompt or response bodies.
     const field = (name: string) => this.sql.engine === 'postgres'

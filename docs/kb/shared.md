@@ -621,6 +621,16 @@ excludes `gpt-5.5`; `gpt-6.3-astra` is second. See [the catalog and fallback rul
 `contextUsage.ts` assigns 500,000 tokens to GPT-6.2 Sol, GPT-6.1 Terra and
 GPT-6.1 Sol, and 272,000 to the other GPT-6/GPT-5.6 models.
 
+## Studio item contracts
+
+The Shared barrel exports `studioItemCard.ts` for composition, revisions,
+drafts and diffs, and `studioTrust.ts` for the trust query, consent and
+response. `StudioItemTrust.accessScope` describes catalog visibility.
+Each `StudioConfirmations.level` describes evidence quality independently.
+A null `community` covers both missing and suppressed groups. A null
+`tokensSaved` means no publishable measurement. See the
+[REST contract](protocol.md#studio-item-trust).
+
 ## REST и WebSocket
 
 Все пути берутся из объекта `REST`, строки вручную не дублируются. Динамические функции пути применяют `encodeURIComponent` там, где идентификатор может содержать пользовательский ввод. Типы request/response лежат рядом с доменом, а не в реализации fetch.

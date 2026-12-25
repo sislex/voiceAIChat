@@ -3006,6 +3006,34 @@ bodies. `VC_STUDIO_ANALYSIS_CASES` limits candidate references per report
 (default zero, maximum 100). Corrections and failures come first. Selection
 itself never calls a model.
 
+**Studio item trust.** The catalog wildcard delegates `GET /api/studio/items/:id/trust`
+to `routes/studioTrust.ts` after authentication. The same catalog and optional
+`mode` guard both GET and PUT. Hidden items return 404. Choose `environment=work`
+(default) or `lab`. Only live, finished turn snapshots containing the current
+item hash in the sent manifest count. Mode capabilities also require the same
+mode and a snapshot since its last update. Builtin texts require the same
+revision. Personal instructions use the current text hash. Unmapped cards
+report `supported: false`. Expired evidence and stage replays are excluded.
+
+The personal report covers the caller. For mode capabilities, PUT with
+`{version, enabled}` controls inclusion of the caller's retained evidence in
+community statistics. Consent defaults off and is keyed in app_config by
+tenant, item, version, content hash, environment and user. Recheck active
+mode access and tenant membership before reading contributors' attempts.
+Return null below three participating users. Token savings also require three
+measured users in community results. Only counts are returned for models and
+projects. No prompts, names or project IDs are returned.
+
+`studio/confirmations.ts` takes the last attempt per user and turn. A correction
+is a success after a failed attempt. Work requires confirmed action claims
+linked to completed tool stages. Lab requires a passed independent check
+beyond claim checking. Failed or unconfirmed claims veto both. Savings use
+matched laboratory runs with the item off minus on, including cached input.
+`studio/trustLevels.ts` requires 1/3/5/10 distinct successful users within
+90/60/30/14 days respectively and success rates of 60/75/85/95 percent for
+personal/project/verified/recommended. Otherwise the baseline is experimental.
+Scores are computed on read and never update grants or publication scope.
+
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
 of 31 days for explicit bounds. Bounds override `period`. Named periods `today`, `7d`,

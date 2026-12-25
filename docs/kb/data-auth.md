@@ -1296,6 +1296,14 @@ membership before loading a snapshot. `ChatRepo.studioLabEvidence` joins the
 run to an experiment owned by the caller and filters by conversation ID.
 This lookup has no administrator override.
 
+Studio trust consent uses `app_config` keys under `studio.trust.` scoped by
+tenant, item ID, version, content hash, environment and user. An enabled entry
+stores the contributor's user ID. Disabling consent writes an empty value
+which `studioTrustContributors` excludes. The route checks catalog visibility
+before reading evidence and rechecks other contributors' active mode access
+and tenant membership. `ChatRepo.studioTrustAttempts` restricts snapshots by
+conversation owner and tenant. Neither consent nor trust levels change grants.
+
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`
 filters by `user_id` for non-admins before returning a single experiment or a page
