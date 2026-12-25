@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 6e36628ba
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -76,6 +76,10 @@ change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
 
 ## AI Studio scenario consumer contract
+
+A run may return HTTP 409 with `studio_quarantined` even after the library
+loaded successfully. Core checks dependencies at execution time. Admins can
+inspect [affected versions and replacements](protocol.md#studio-item-quarantine).
 
 The [scenario API](protocol.md#ai-studio-scenario-rest) supplies a compact
 `scenario` summary on catalog items. A null `latest` means there is no run

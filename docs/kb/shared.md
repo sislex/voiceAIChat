@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 6e36628ba
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -665,6 +665,11 @@ The Shared barrel exports `studioItemCard.ts` for composition, revisions,
 drafts and diffs, and `studioTrust.ts` for the trust query, consent and
 response. `StudioItemTrust.accessScope` describes catalog visibility.
 Each `StudioConfirmations.level` describes evidence quality independently.
+Optional `excluded` counters expose only totals for `repeats`, `related` and
+`synthetic`. The same module exports `StudioSafetyAction`, `StudioSafetyReport`,
+`StudioSafetyVersion` and `StudioSafetyIncident`. Verification references a
+`StudioAttempt`. The moderator protocol records the actor, version, time and
+both verification outcomes.
 A null `community` covers both missing and suppressed groups. A null
 `tokensSaved` means no publishable measurement. See the
 [REST contract](protocol.md#studio-item-trust).

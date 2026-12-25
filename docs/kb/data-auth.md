@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 6bb0668cb
+checked: 6e36628ba
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1305,6 +1305,15 @@ which `studioTrustContributors` excludes. The route checks catalog visibility
 before reading evidence and rechecks other contributors' active mode access
 and tenant membership. `ChatRepo.studioTrustAttempts` restricts snapshots by
 conversation owner and tenant. Neither consent nor trust levels change grants.
+The query projects the conversation ID, normalized input digest and synthetic
+flag for deduplication. These fields stay out of trust reports.
+
+Core stores quarantine incidents and failure buckets in `app_config` under
+`studio.safety.v1` with compare-and-set writes. The safety route checks the
+admin role and catalog access before reading the ledger. Attempt evidence
+also requires conversation ownership, matching tenant and project access.
+The ledger keeps digests and action classes for regression checks. Reports
+omit the digests and identify the responsible moderator or system.
 
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`

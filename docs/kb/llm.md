@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 6e36628ba
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -61,6 +61,13 @@ The cold-start message count excludes the current message. A byte estimate for
 the rendered history can also include a summary.
 
 ## Studio context in workspace turns
+
+Core checks quarantine before routing and again before model dispatch for
+isolated runs and, with `VC_STUDIO_QUARANTINE=1`, ordinary turns. The flag
+defaults off. A replay uses the original attempt's mode and builtin revisions.
+Isolated verification can exercise a newer candidate. Three distinct input
+digests with errors or failed claims trigger quarantine of a monitored shared
+mode version. See [moderation](protocol.md#studio-item-quarantine).
 
 `VC_STUDIO_KNOWLEDGE=1` enables optional defaults when the effective KB
 mode is automatic. Replay, Lab isolation, delegation and assistant context
