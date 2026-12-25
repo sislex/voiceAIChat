@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 310cd8af
+checked: bb06900b7
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -1469,6 +1469,9 @@ resets on Core restart. These scripts prepare migration artifacts; they do not
 perform DNS changes or commission production automatically.
 
 ## Production database snapshots for stands
+
+The exclusion list includes `user_memory_facts`. This keeps all revisions,
+including superseded text and source metadata, out of stand data.
 
 `scripts/prod/environment-snapshot.sh <directory>` runs only in the production checkout and
 creates a mode `0600` PostgreSQL custom archive in the explicitly supplied directory. It emits

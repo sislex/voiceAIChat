@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: bb06900b7
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -29,6 +29,16 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## User memory REST API
+
+The separate [memory API](server-internals.md#user-memory) uses
+`MEMORY_FACTS_PATH` (`/api/memory/facts`). GET accepts `scope`, `category`
+and a literal case-insensitive text query `q`. POST returns 201. For
+`/:id`, GET includes revisions newest first, PUT takes `text` and
+`expectedRevision` (409 on conflict), and DELETE returns `affected` pairs
+of ID and revision. All operations use the authenticated owner. Inaccessible
+IDs return 404 even when the caller can use a project fact during a turn.
 
 ## Conversation assistant mode
 

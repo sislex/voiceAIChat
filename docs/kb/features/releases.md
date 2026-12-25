@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: bb06900b7
 title: Версионные release-ветки и публикация в production
 aliases:
   - auto-releases
@@ -32,6 +32,13 @@ areas:
 ---
 
 # Версионные release-ветки и публикация в production
+
+## Release selection in Core MCP
+
+When the requested release is not ready or lacks a SHA, the Core release
+MCP checks the latest 20 project releases. A different ready record of the
+same version is reported as `readyReleaseId` in the `release_not_ready`
+response.
 
 ## Release deployment checks
 

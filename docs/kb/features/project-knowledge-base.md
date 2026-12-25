@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 27191f2c
+updated: 2026-12-25
+checked: bb06900b7
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -78,6 +78,12 @@ reconciliation separately before its stale-source fixture and checks the
 [the maintenance workflow](../kb-workflow.md#scoped-owner-gate-diagnostics-sk-115).
 
 ## Portable stand exclusion and per-turn tools
+
+Core supplies the KB registration callback for versioned built-in tool
+descriptions. Machine stand tools resolve their descriptions through
+`descriptionFor`, including the attached variants of `stand_sync_dev` and
+`make_stands`. The Markdown index is independent of
+[user memory](../server-internals.md#user-memory).
 
 On turns with a conversation ID, database and machine service, the KB MCP
 registers [machine stand tools](../server-internals.md#machine-stands-in-chat)

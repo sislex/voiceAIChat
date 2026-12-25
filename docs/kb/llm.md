@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 9a504bf68
+checked: bb06900b7
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1014,9 +1014,14 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 and model system/prompt, ordered UTF-8 block ranges, reported tools and response in
 `turn_stage_snapshots`. The stage key cascades on deletion. The assembly model is
 updated from client initialization and final model metadata. The contract is
-`packages/shared/src/turnStageSnapshot.ts`. Offsets refer to the unmodified request.
+`packages/shared/src/turnStageSnapshot.ts`. Offsets refer to the recorded request.
 Tool names are null when the client provides no catalog. A composite Make request
 represents the outer call and cannot replay its child calls.
+
+**Private context.** The stored input and block offsets describe the request
+before the optional [user memory supplement](server-internals.md#user-memory).
+Core appends that supplement to a copy of the outgoing prompt. Stage replay
+does not select new facts or recover them from the recorded prompt.
 
 `GET /api/conversations/:id/turns/:turnId/stages/:stageId/snapshot` returns
 `{ snapshot }` for the owner, selecting the newest stored attempt unless

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 170f4a14
+checked: bb06900b7
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -195,6 +195,11 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 [stand setup](deploy.md#стенд-за-3-шага) for configuration and lifecycle commands.
 
 ## Turn context and Make browser composition
+
+When `VC_USER_MEMORY=1`, Core selects authorized facts at dispatch after
+recording the request snapshot. The [memory rules](server-internals.md#user-memory)
+exclude delegation, replay, isolated laboratory runs and turns with
+personalization disabled.
 
 Core creates the laboratory after the turn manager. Operator tools validate
 the experiment specification before starting it. The turn manager reports
