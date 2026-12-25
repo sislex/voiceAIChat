@@ -235,7 +235,8 @@ export class SettingsRepo extends BaseRepo {
    * Inserts a new mode (`expectedVersion` null) or replaces version `expectedVersion` with
    * `mode.version`. False when another edit won the race.
    */
-  async saveSharedMode(mode: SharedMode, expectedVersion: number | null, author = mode.createdBy): Promise<boolean> {
+  async saveSharedMode(mode: SharedMode, expectedVersion: number | null, author = mode.createdBy,
+    pins?: string): Promise<boolean> {
     return await this.sql.transaction(async () => {
       const previous = expectedVersion === null ? null : await this.getSharedMode(mode.id)
       if (!await this.writeSharedMode(mode, expectedVersion)) return false
@@ -247,6 +248,7 @@ export class SettingsRepo extends BaseRepo {
           content, author: editor ?? (previous.version === 1 ? previous.createdBy : null)
         }))
       }
+      if (pins) await this.setAppConfig(prefix + 'pins.' + mode.version, pins)
       await this.setAppConfig(prefix + 'author', author)
       return true
     })
@@ -254,6 +256,10 @@ export class SettingsRepo extends BaseRepo {
 
   private modeArchivePrefix(id: string) {
     return 'studio.mode.v1.' + Buffer.from(id).toString('hex') + '.'
+  }
+
+  async studioPins(id: string, version: number) {
+    return await this.getAppConfig(this.modeArchivePrefix(id) + 'pins.' + version)
   }
 
   async studioModeHistory(id: string) {

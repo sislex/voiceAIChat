@@ -50,6 +50,7 @@ export interface StudioItem {
   inherited: boolean
   dynamic: boolean
   immutable: boolean
+  stageTemplate?: boolean
   tool?: StudioToolInfo
   mcpServer?: StudioMcpServerInfo
 }
