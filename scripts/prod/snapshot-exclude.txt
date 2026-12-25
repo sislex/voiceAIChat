@@ -26,5 +26,7 @@ snapshot_refs
 stage_snapshot_refs
 studio_series_budget
 turn_snapshots
+user_memory_consents
 user_memory_facts
+user_memory_settings
 turn_stage_snapshots

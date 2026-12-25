@@ -9,12 +9,12 @@
 export type RepoDomain = 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb' | 'memory'
 
 export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
-  memory: ['user_memory_facts'],
+  memory: ['user_memory_facts', 'user_memory_consents'],
   github: ['github_users', 'github_projects', 'github_audit', 'github_make_projects', 'github_make_audit'],
   storage: ['storage_uploads', 'storage_lock', 'storage_spaces', 'storage_space_refs', 'storage_entries', 'storage_shares', 'storage_acceptances'],
   environments: ['environments', 'environment_configurations', 'environment_operations', 'environment_settings', 'environment_links'],
   identity: ['identity_sign_in_tickets', 'users', 'identity_subjects', 'sessions', 'session_revocations', 'security_events', 'invites', 'email_verifications', 'password_reset_tokens', 'login_device_emails', 'user_llm_access', 'tenants', 'tenant_memberships', 'tariff_plans', 'tenant_tariffs', 'team_tenants', 'team_tenant_memberships', 'team_tenant_tariffs', 'team_tenant_invitations', 'applications', 'application_grants', 'application_audit', 'public_client_access', 'public_client_codes', 'public_client_families', 'public_client_redirects', 'public_client_refresh'],
-  settings: ['settings', 'app_config', 'schema_migrations', 'operator_journal', 'shared_modes'],
+  settings: ['user_memory_settings', 'settings', 'app_config', 'schema_migrations', 'operator_journal', 'shared_modes'],
   llm: ['llm_engines', 'model_prices', 'model_token_grants', 'web_daily_usage'],
   chat: ['builtin_revisions', 'conversations', 'turn_stages', 'turn_stage_snapshots', 'turn_snapshots', 'snapshot_refs', 'snapshot_blobs', 'stage_snapshot_refs', 'studio_usage_turns', 'studio_usage_daily', 'review_runs', 'messages', 'message_service_data', 'messages_fts', 'fts_state', 'speakers', 'conversation_context_events', 'conversation_draft_requests', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences', 'chat_uploads', 'conversation_workspaces', 'conversation_groups', 'conversation_group_memberships', 'lab_experiments', 'lab_runs'],
   machines: ['machine_vpn_networks', 'agents', 'machine_commands', 'machine_events', 'machine_storages', 'pending_storage_moves', 'chat_storage_bindings', 'generated_cleanup_retry', 'login_enrollments', 'machine_project_shares', 'machine_project_share_audit', 'project_machines', 'user_project_machine_defaults', 'user_project_release_machines', 'git_workspace_locks'],
@@ -35,7 +35,7 @@ export const SNAPSHOT_SENSITIVE_TABLES = {
   environmentSettings: ['environment_settings'],
   integrationTokens: ['integration_tokens', 'public_client_access', 'public_client_refresh', 'public_client_codes'],
   mailCodesAndQueues: ['email_verifications', 'password_reset_tokens', 'login_device_emails'],
-  userMemory: ['user_memory_facts'],
+  userMemory: ['user_memory_consents', 'user_memory_facts', 'user_memory_settings'],
   turnSnapshots: ['snapshot_blobs', 'snapshot_refs', 'stage_snapshot_refs', 'turn_snapshots', 'turn_stage_snapshots'],
   conversationQueues: ['review_runs', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences'],
 } as const

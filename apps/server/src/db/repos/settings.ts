@@ -1,6 +1,7 @@
 // Домен «settings»: таблицы settings, app_config, schema_migrations.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
+import type { MemoryRetentionPolicy, MemorySettings } from '@voicechat/shared'
 import { DEFAULT_SETTINGS, normalizeChatInstructions, sanitizeSettingsPatch, applyChatSettingsPatch, createChatSettingsSnapshot, type ChatSettingsSnapshot, type ChatSettingsConflict, type Settings, type OperatorJournalEntry, type SharedMode, builtinOperatorMode, SISLEXA_OPERATOR_MODE_ID } from '@voicechat/shared'
 import { BaseRepo } from './base.js'
 import { settingsKey } from './support.js'
@@ -15,7 +16,49 @@ interface CanonicalSettingsState {
 }
 const canonicalKey = (userId: string): string => `chat-settings-v1:${userId}`
 
+const memoryDefaults: MemorySettings = {
+  useMemory: true, recordMemory: true, excludedCategories: [], categoryRetentionMs: {}
+}
+
 export class SettingsRepo extends BaseRepo {
+  private async memoryValue<T>(key: string, fallback: T, lock: boolean): Promise<T> {
+    if (lock) {
+      await this.sql.run(`INSERT INTO user_memory_settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = user_memory_settings.value`, [key, JSON.stringify(fallback)])
+    }
+    const row = await this.sql.get<{ value: string }>('SELECT value FROM user_memory_settings WHERE key = ?', [key])
+    return row ? JSON.parse(row.value) : structuredClone(fallback)
+  }
+
+  async memorySettings(userId: string, lock = false): Promise<MemorySettings> {
+    return await this.memoryValue('user:' + userId, memoryDefaults, lock)
+  }
+
+  async memoryRetention(lock = false): Promise<MemoryRetentionPolicy> {
+    return await this.memoryValue('organization', { maxRetentionMs: null }, lock)
+  }
+
+  async patchMemorySettings(userId: string, patch: Partial<MemorySettings>): Promise<MemorySettings> {
+    return await this.sql.transaction(async () => {
+      const next = { ...await this.memorySettings(userId, true), ...patch }
+      await this.sql.run('UPDATE user_memory_settings SET value = ? WHERE key = ?',
+        [JSON.stringify(next), 'user:' + userId])
+      for (const [category, ms] of Object.entries(patch.categoryRetentionMs ?? {})) {
+        await this.repos.memory.tightenRetention(ms, { userId, category })
+      }
+      return next
+    })
+  }
+
+  async setMemoryRetention(policy: MemoryRetentionPolicy): Promise<MemoryRetentionPolicy> {
+    return await this.sql.transaction(async () => {
+      await this.memoryRetention(true)
+      await this.sql.run('UPDATE user_memory_settings SET value = ? WHERE key = ?', [JSON.stringify(policy), 'organization'])
+      if (policy.maxRetentionMs !== null) await this.repos.memory.tightenRetention(policy.maxRetentionMs)
+      return policy
+    })
+  }
+
   /** Remove migrated conversation preferences along with the source conversation. */
   async deleteConversationChatSettings(userId: string, conversationId: string): Promise<void> {
     await this.sql.transaction(async () => {

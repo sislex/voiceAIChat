@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 4aaf6fa0b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -726,6 +726,28 @@ invalidates derived facts. POST links a derived fact via `derivedFromId`
 within the same owner and scope bindings. DELETE clears text across all
 revisions and descendants and returns affected IDs and revision numbers.
 Indexes change in the same SQL transaction. No selection cache is used.
+
+GET/PATCH `/api/memory/settings` controls `useMemory`, `recordMemory`,
+`excludedCategories` and `categoryRetentionMs`. Omitted fields survive PATCH.
+Both switches default to true. The feature flag is checked before settings.
+Paused dispatch and background extraction check settings outside the fact
+repository. `analyzeUserMemory` takes a category and an extraction callback,
+then rechecks recording policy on insertion. Erasure remains available on pause.
+
+GET/PUT `/api/admin/memory/retention` uses the Core admin guard. The nullable
+`maxRetentionMs` caps retention for the installation. The earliest of the
+record deadline, creation time plus category or admin duration, and parent
+deadline becomes `expiresAt`. Tightening rules updates revisions and descendants
+transactionally. Relaxation cannot extend an existing deadline. Search, detail
+and turn selection exclude facts at equality with the injected clock.
+
+POST `/api/memory/consents` queues one user fact revision for a recipient
+project. Fields include text and optionally category (otherwise `shared`).
+GET lists the owner's consents. POST `/:id/publish` under that path claims
+the pending row and rechecks membership, source revision, policy and expiry
+before inserting a project fact in the same transaction. DELETE `/:id`
+cancels pending work or marks a publication `review_required`, withdrawing
+the copy and descendants from selection. GET `/:id` returns the status.
 
 `selectMemory` checks current membership, conversation ownership and task
 bindings before returning active, unexpired rows. Only project facts are

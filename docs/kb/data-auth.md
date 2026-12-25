@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 6bb0668cb
+checked: 4aaf6fa0b
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -70,7 +70,7 @@ The separate [user memory store](server-internals.md#user-memory) has its own
 owner domain, `memory`. Its primary key is `(id, revision)`. A partial unique
 index permits one active revision per ID. Membership is checked in the SQL
 that reads content, including for the author after leaving a project.
-Environment snapshots exclude `user_memory_facts`.
+Environment snapshots exclude `user_memory_facts`, `user_memory_consents` (memory domain) and `user_memory_settings` (settings domain).
 
 ## Queue control persistence
 
