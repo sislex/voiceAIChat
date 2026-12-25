@@ -45,12 +45,25 @@ async function mode(db: VoiceChatDb, id: string, name: string) {
     return saved
   }
   const value: SharedMode = { ...builtinOperatorMode(Date.now()), builtin: false, id, name,
+
     description: '[Demo] Studio acceptance', createdBy: owner, assistantMode: 'workspace',
     options: { confirmations: true, requireMachine: false },
     grants: reviewers.map(userId => ({ kind: 'user', userId })),
     capabilities: { ...EMPTY_CAPABILITIES, skills: id === modeId ? [{
       id: 'review', title: '[Demo] Review', text: 'Read the source file.', when: 'On request', tools: []
     }] : [] } }
+  if (id === 'shared:demo-cart') {
+    value.instructions = 'Use the demo preview only. Never call tools or place an order.'
+    value.capabilities = {
+      ...EMPTY_CAPABILITIES, dispatcher: { enabled: true, fastRouting: true, model: '' },
+      scenarios: [{
+        id: 'demo-add', title: '[Demo] Add to preview cart', when: 'Add to preview cart',
+        inputs: [{ name: 'product', description: 'book or pen', required: true }],
+        steps: ['Read the product. Return ADD <product> PREVIEW on one line unless a skill specifies a different answer.'],
+        done: 'Return only the requested line.', tools: [], skills: [], models: []
+      }]
+    }
+  }
   if (!await db.settings.saveSharedMode(value, null)) throw Error('Cannot create ' + id)
   return value
 }
@@ -116,6 +129,7 @@ async function experiment(db: VoiceChatDb, tenant: string) {
 export async function seedStudioDemo(db: VoiceChatDb, change: boolean) {
   const tenant = await team(db)
   const source = await mode(db, dependencyId, '[Demo] Source')
+  await mode(db, 'shared:demo-cart', '[Demo] Cart')
   const target = await mode(db, modeId, '[Demo] Review mode')
   const service = new StudioFreshnessService(db)
   if (!(await db.freshness.versions(target.id)).length) {
