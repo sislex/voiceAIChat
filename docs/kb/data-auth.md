@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 4b7de1bba
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1995,6 +1995,12 @@ no schema migration or cache invalidation is required. Conversation ownership an
 tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
+
+**Studio mode preview.** `routes/studioModePreview.ts` looks up a conversation
+by caller and ID and checks its tenant before rendering. The viewer must be
+active. A saved mode must be both available and editable by the viewer.
+An operator draft requires a system administrator. Access failures return
+404. Preview does not persist the draft or change the conversation.
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard

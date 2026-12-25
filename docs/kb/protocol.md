@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 4b7de1bba
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -84,6 +84,15 @@ ordered by creation time and ID. Supply the 64 lowercase hexadecimal characters
 from the detail response. Missing or invalid hashes return 400 `invalid_spec_hash`.
 Both endpoints restrict results to the caller's experiments unless the caller
 is an administrator. See [metric and hash definitions](server-internals.md#acceptance-metrics).
+
+POST `/api/studio/mode-preview` renders a shared mode draft without applying it.
+Pass a `draft` with name and assistantMode or an editable `sharedModeId` and
+optional draft overrides. Omit `conversationId` to use account defaults.
+Omit `blockOrder` for the stored order, pass null for legacy order, or send
+each group once with rules first. The response is a conversation context
+snapshot. Its `promptPreview` includes ordered blocks, text and orderRevision.
+Invalid orders, disabled mandatory mode rules and unavailable models return
+422. Inaccessible modes and conversations return 404.
 
 `GET /api/conversations/:id/context-snapshot` accepts a preview mode without
 saving it. In Make, the `make-ui-test` marker in `disabledContext` includes

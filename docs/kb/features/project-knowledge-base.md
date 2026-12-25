@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 27191f2c
+updated: 2026-12-25
+checked: 4b7de1bba
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -54,6 +54,12 @@ related:
 # База знаний проекта
 
 ## Source ownership and freshness
+
+Core supplies `registerKbTools` with a description resolver for search,
+document and topics. It reads the turn's built-in text overrides via
+`descriptionFor`. Without a resolver the knowledge package keeps its
+default descriptions. Tool names, schemas and the usage tracker are separate
+from the description resolver.
 
 The indexing/search implementation lives in `packages/knowledge/src`; Core's
 `apps/server/src/kb` supplies filesystem, Git, persistence and authorization

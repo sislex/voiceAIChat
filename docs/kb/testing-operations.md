@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 15ff8ab0
+checked: 4b7de1bba
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -33,6 +33,13 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+
+## Studio mode preview regression
+
+`npm run test:files -- apps/server/src/routes/studioModePreview.test.ts`
+compares the preview with a captured model request and its saved manifest.
+It checks merged instruction IDs, ordered revisions, unchanged legacy prompt
+text after a read-only preview, and rejection of invalid or inaccessible inputs.
 
 ## Development gate: `npm run gate:fast`
 

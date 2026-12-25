@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 9a504bf68
+checked: 4b7de1bba
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1618,9 +1618,17 @@ and source builtin in snapshot and usage. Snapshot diff resolves those IDs
 against current heads. A disabled or missing catalog can leave tool metadata
 incomplete. The replay path uses its original request.
 
-For ordinary non-delegated turns, turns.ts records contextManifest immediately
-before stageClient.send if the outgoing system prompt (or user prompt without
-one) starts with the compiled text. Entries preserve order, grouped itemIds,
+The inspector and Studio mode preview apply the same Required exclusions and
+fixed source classification as the turn in `prompt/modeAssembly.ts`. After
+`compileContext`, an explicit order sorts groups stably within each transport
+field. A merged console and explorer hint stays in one block with both IDs.
+Without an explicit order the turn keeps its original separators. Static
+preview excludes the current message and message-dependent dispatcher choices.
+
+For ordinary non-delegated turns outside replay, turns.ts records contextManifest
+before stageClient.send when an explicit order applies or the outgoing system
+prompt (or user prompt without one) starts with the compiled text. With an
+explicit order the manifest follows the final layout. Entries preserve order, grouped itemIds,
 title and the SHA-256 revision of JSON.stringify([itemIds,text]). They omit
 block bodies. This covers compileContext blocks at the Core client boundary.
 For staged Make calls, makeFlowClient records contextStages before each

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 4b7de1bba
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,12 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+`studioModePreview.ts` exports the POST path `STUDIO_MODE_PREVIEW`,
+`StudioModePreviewRequest` and `StudioModePreviewResponse`. The response reuses
+`ConversationContextSnapshot`. Its optional `promptPreview.orderRevision`
+identifies the order separately from each block's content revision. A null
+request order selects legacy assembly. An omitted order preserves the saved one.
 
 `labAcceptance.ts` exports `LabAcceptance`, `LabAcceptanceHistory` and two pure
 functions taking `{ tasks }`. Each task carries a `taskId` and its attempts.
