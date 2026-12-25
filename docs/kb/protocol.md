@@ -50,6 +50,20 @@ parent revision changes in `changed` and a `report` when a test ran.
 GET `/api/studio/freshness` takes `itemId` and an optional `revision`.
 GET `/api/studio/freshness/reports` requires both. These routes allow
 administrators and creators of non-builtin shared modes.
+
+GET and PATCH `/api/memory/settings` read and update the caller's switches,
+excluded categories and category durations. Omitted fields survive PATCH.
+GET and PUT `/api/admin/memory/retention` require an admin and use
+`{ maxRetentionMs: number | null }`. Expired facts disappear from searches
+and return 404 by ID.
+
+POST `/api/memory/consents` takes `factId`, `revision`, `recipientProjectId`,
+`fields` (text and optionally category) and `expiresAt`. It returns 201 with a
+pending consent. GET lists the caller's consents. Under the same path,
+GET `/:id` reads one consent, POST `/:id/publish` attempts publication and
+DELETE `/:id` revokes consent. The response distinguishes cancelled work
+from published copies requiring review.
+
 ## Studio knowledge and experience
 
 POST `/api/studio/knowledge/search` accepts optional `projectId`, `q`, `task`

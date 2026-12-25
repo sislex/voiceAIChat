@@ -1491,8 +1491,10 @@ perform DNS changes or commission production automatically.
 
 ## Production database snapshots for stands
 
-The exclusion list includes `user_memory_facts` and `memory_turn_refs`.
-This keeps revisions, source metadata and fact-to-turn links out of stand data.
+The exclusion list includes `user_memory_facts`, `memory_turn_refs`,
+`user_memory_consents` and `user_memory_settings`. This keeps all revisions,
+including superseded text, source metadata and fact-to-turn links, out of
+stand data.
 
 For a database restore, retain the latest [memory deletion journal](server-internals.md#user-memory)
 independently of the backup. The default path is the database filename with

@@ -1073,6 +1073,10 @@ with each used revision. Suspending or forgetting the fact removes the
 linked attempt and stage snapshots. Shared blobs survive while another
 snapshot references them.
 
+When memory is enabled, `withUserMemory` checks `useMemory` before selection.
+The selection query filters excluded categories and facts whose effective
+deadline has arrived. Turning off recording alone still permits selection.
+
 `GET /api/conversations/:id/turns/:turnId/stages/:stageId/snapshot` returns
 `{ snapshot }` for the owner, selecting the newest stored attempt unless
 `?attempt=N` is specified. Missing, foreign and expired snapshots return 404.

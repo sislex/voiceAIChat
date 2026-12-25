@@ -795,8 +795,11 @@ fixture.
 Core keeps explicit personalization in the owner's `app:<userId>` settings.
 `answerPreferences` merges it with chat preferences for prompt assembly.
 Project knowledge uses the Markdown index and scoped sources described below.
-Neither stores versioned user facts. The shared contract is in
-`packages/shared/src/userMemory.ts`. Core owns `user_memory_facts` through
+Neither stores versioned user facts. The public `userMemory` contract is in
+`packages/shared/src/userMemory.ts`; `apps/server/src/routes/userMemory.ts`
+registers the REST surface, `apps/server/src/db/repos/memory.ts` implements the
+`db.memory` store, and `apps/server/src/userMemory.ts` connects selection and
+background analysis to request assembly. Core owns `user_memory_facts` through
 `db.memory` and excludes the table from environment snapshots.
 
 `/api/memory/facts` supports owner-only GET (scope, category, q) and POST.
@@ -807,14 +810,42 @@ within the same owner and scope bindings. DELETE clears text across all
 revisions and descendants and returns affected IDs and revision numbers.
 Indexes change in the same SQL transaction. No selection cache is used.
 
-`selectMemory` checks current membership, conversation ownership and task
-bindings before returning active, unexpired rows. Only project facts are
-shared with other members in the same project. Task facts require a null
-`tasks.done_at`. Organization and method are reserved owner-managed scopes
-without automatic selection. Set `VC_USER_MEMORY=1` to append selected
-context at model dispatch, after snapshot recording. Default turns, replay,
-delegation, isolated lab runs and turns with personalization disabled do
-not receive the supplement.
+GET/PATCH `/api/memory/settings` controls `useMemory`, `recordMemory`,
+`excludedCategories` and `categoryRetentionMs`. Omitted fields survive PATCH.
+Both switches default to true. The feature flag is checked before settings.
+Paused dispatch and background extraction check settings outside the fact
+repository. `analyzeUserMemory` takes a category and an extraction callback,
+then rechecks recording policy on insertion. Erasure remains available on pause.
+
+GET/PUT `/api/admin/memory/retention` uses the Core admin guard. The nullable
+`maxRetentionMs` caps retention for the installation. The earliest of the
+record deadline, creation time plus category or admin duration, and parent
+deadline becomes `expiresAt`. Tightening rules updates revisions and descendants
+transactionally. Relaxation cannot extend an existing deadline. Search, detail
+and turn selection exclude facts at equality with the injected clock.
+
+POST `/api/memory/consents` queues one user fact revision for a recipient
+project. Fields include text and optionally category (otherwise `shared`).
+GET lists the owner's consents. POST `/:id/publish` under that path claims
+the pending row and rechecks membership, source revision, policy and expiry
+before inserting a project fact in the same transaction. DELETE `/:id`
+cancels pending work or marks a publication `review_required`, withdrawing
+the copy and descendants from selection. GET `/:id` returns the status.
+
+`MemoryRepo.selectMemory` is the single turn-selection query. It checks the
+caller's `useMemory` setting and excluded categories, then enforces current
+project membership, conversation ownership and task bindings before returning
+active facts whose `expiresAt` is strictly later than the injected clock. It
+updates `lastUsedAt` transactionally only for rows that remain active. Only
+project facts are shared with other members in the same project. Task facts
+require a null `tasks.done_at`. Organization and method are reserved
+owner-managed scopes without automatic selection.
+
+Set `VC_USER_MEMORY=1` to let `withUserMemory` append the selected scope,
+category and text to a copy of the outgoing prompt after snapshot recording.
+With the flag off, ordinary request assembly is unchanged and does not read
+memory settings or facts. Replay, delegation, isolated lab runs and turns with
+personalization disabled do not receive the supplement.
 
 Studio lifecycle routes live in `studio/memory.ts`. GET `/api/studio/memory` lists the
 owner's archived and revoked facts under the live scope ACL. POST to the same path

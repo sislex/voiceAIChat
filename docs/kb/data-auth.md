@@ -127,16 +127,29 @@ The settings repository owns `operator_journal`. `listOperatorJournal` filters b
 
 ## User memory persistence
 
-The separate [user memory store](server-internals.md#user-memory) has its own
-owner domain, `memory`. Its primary key is `(id, revision)`. A partial unique
-index permits one active revision per ID. Membership is checked in the SQL
-that reads content, including for the author after leaving a project.
-Environment snapshots exclude both `user_memory_facts` and `memory_turn_refs`.
-The latter links a fact revision to a conversation and turn. Archive and
+The separate [user memory store](server-internals.md#user-memory) persists
+revisioned content in `user_memory_facts`. Its primary key is `(id, revision)`;
+a partial unique index permits one active revision per ID. The owner domain
+`memory` (`db.memory`) owns that table, `memory_turn_refs` and
+`user_memory_consents`, while `db.settings` owns the key/value
+`user_memory_settings` table.
+
+`memory_turn_refs` links a fact revision to a conversation and turn. Archive and
 revocation use `disposition` on an inactive row. The archive token prevents a
 stale check from publishing a different archive. `app_config` stores the UUID
 of the external deletion journal under `memory.deletionJournal`. Database
 ports wait for journal verification and erasure replay before serving reads.
+
+The consent row is the pending publication job and retains the selected
+revision, recipient, fields, deadline and publication status.
+
+Fact reads put owner and scope authorization in SQL before returning content.
+Project membership is rechecked there, including for an author who has left the
+project; inaccessible IDs therefore remain indistinguishable as 404. Selection
+also rejects inactive or expired rows before background cleanup. The list of
+archived and revoked facts follows the same pause and category exclusions as
+the ordinary list, and retention tightening also covers archived facts. All
+four memory tables are sensitive and excluded from environment snapshots.
 
 ## Queue control persistence
 

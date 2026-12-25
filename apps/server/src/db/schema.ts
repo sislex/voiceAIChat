@@ -107,6 +107,24 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_memory_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_memory_consents (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  fact_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  recipient_project_id TEXT NOT NULL,
+  fields_json TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  published_fact_id TEXT UNIQUE,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'cancelled', 'published', 'review_required'))
+);
+CREATE INDEX IF NOT EXISTS idx_memory_consent_owner ON user_memory_consents(owner_id, fact_id);
+
 CREATE TABLE IF NOT EXISTS user_memory_facts (
   id TEXT NOT NULL,
   revision INTEGER NOT NULL,

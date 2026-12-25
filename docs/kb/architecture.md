@@ -215,6 +215,9 @@ exclude delegation, replay, isolated laboratory runs and turns with
 personalization disabled. The memory repository records which revisions a turn
 used so it can remove both kinds of replay snapshot when a fact is suspended
 or erased. Database readiness includes replay of the deletion journal.
+The dispatch path reads the user's memory settings first. With use and
+recording paused, neither dispatch nor the background extraction helper
+accesses the fact repository.
 
 `session.ts` forwards a validated optional dispatch recheck from the turn request. Studio cart planning uses its own REST handler and does not add a dispatcher call to a chat turn.
 

@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2147. Последние:
+Всего записей: 2149. Последние:
 
 - [2026-12-25-macmini-m5-turn-actions.md](log/2026-12-25-macmini-m5-turn-actions.md) — turn-actions
 - [2026-12-25-macmini-m5-studio-trust-kb-review.md](log/2026-12-25-macmini-m5-studio-trust-kb-review.md) — studio-trust-kb-review

@@ -183,6 +183,13 @@ parent. `MemoryFactHistory` includes the revision list, while
 `StudioMemoryResult`. The owner can distinguish archived and revoked facts,
 inspect dependency changes and receive the fresh test report when restoring.
 
+`MemorySettings` separates `useMemory` from `recordMemory` and includes
+`excludedCategories` and `categoryRetentionMs`. `MemoryRetentionPolicy`
+defines the admin cap. `MemoryFact.expiresAt` reports the effective deadline.
+`GrantMemoryConsent` binds a revision, recipient project, field list and
+expiry. `MemoryConsent` adds the ID, publication status and optional
+`publishedFactId` and `revokedAt`.
+
 ## Queue control contracts
 
 Both the `claude:send` IPC payload and the `claude.send` WebSocket frame accept an optional `answerQuestionId` for the assistant message that owns the form. Keep this ID separate from the user reply's `messageId`.
