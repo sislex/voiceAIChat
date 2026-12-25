@@ -20,7 +20,9 @@ it('keeps the selection and renders linked skills once in a UTF-8 prompt', () =>
   expect(result.system).toBe('')
   expect(result.prompt).toMatch(/^🙂[\s\S]*New step[\s\S]* \/ old$/)
   expect(result.prompt.split('New skill')).toHaveLength(2)
-  expect(replayInput(snapshot)).toEqual({ system: '', prompt: '🙂old / old' })
+  expect(result.blocks?.[0]).toMatchObject({ offset: 4, itemIds: ['mode-scenario-check', 'mode-skill-help'].map(instructionContextId) })
+  expect(result.blocks?.[0]?.bytes).toBe(Buffer.byteLength(result.prompt.slice(2, -6)))
+  expect(replayInput(snapshot)).toEqual({ system: '', prompt: '🙂old / old', blocks: snapshot.kind === 'model' ? snapshot.blocks.value : [] })
 })
 
 it('rejects composite model requests even without redaction or truncation', () => {

@@ -1,4 +1,5 @@
-import type { TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
+import type { UsageStage } from '../../studioUsage.js'
+import type { StudioUsageQuery, TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
@@ -238,14 +239,38 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,
       duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name,
-      claim_check, claims_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      claim_check, claims_json, attached_item_ids_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`, [
       turnStartedAt, stage.conversationId, stage.turnId, stage.stageId, stage.attempt, stage.ordinal,
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
       stage.errorReason, stage.inputTokens, stage.outputTokens, stage.inputBytes, stage.outputBytes, stage.toolName,
-      stage.claimCheck ?? null, stage.claims ? JSON.stringify(stage.claims) : null
+      stage.claimCheck ?? null, stage.claims ? JSON.stringify(stage.claims) : null,
+      stage.kind === 'assembly' && stage.attachedItemIds ? JSON.stringify(stage.attachedItemIds) : null
     ])
+  }
+
+  async studioUsageStages(userId: string, query: StudioUsageQuery, now: number): Promise<UsageStage[]> {
+    // Only transfer the manifest and protected Skill arguments, never prompt or response bodies.
+    const field = (name: string) => this.sql.engine === 'postgres'
+      ? "(s.payload::jsonb->'" + name + "')->>'value'"
+      : "json_extract(s.payload, '$." + name + ".value')"
+    return this.sql.all<UsageStage>(`SELECT t.turn_id AS "turnId", t.stage_id AS "stageId",
+      t.attempt, t.started_at AS "startedAt", t.kind, t.status, t.tool_name AS "toolName",
+      t.attached_item_ids_json AS "attachedJson", s.expires_at AS "expiresAt",
+      CASE WHEN t.kind = 'model' THEN ${field('blocks')} END AS "blocksJson",
+      CASE WHEN t.kind = 'model' THEN ${field('tools')} END AS "toolsJson",
+      CASE WHEN t.kind = 'tool' AND lower(t.tool_name) = 'skill' THEN ${field('arguments')} END AS "skillJson"
+      FROM conversations c JOIN turn_stages t ON t.conversation_id = c.id
+      LEFT JOIN turn_stage_snapshots s ON s.conversation_id = c.id AND s.turn_id = t.turn_id
+        AND s.stage_id = t.stage_id AND s.attempt = t.attempt AND s.expires_at > ?
+      WHERE c.user_id = ? AND t.turn_started_at >= ? AND t.turn_started_at < ?
+        ${query.projectId ? 'AND c.project_id = ?' : ''}
+        AND ${query.scope === 'work' ? 'NOT' : ''} EXISTS (
+          SELECT 1 FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+          WHERE r.conversation_id = c.id AND e.user_id = c.user_id)
+      ORDER BY t.turn_id, t.ordinal, t.attempt`,
+      [now, userId, query.from, query.to, ...(query.projectId ? [query.projectId] : [])])
   }
 
   async resolveAssemblyModel(conversationId: string, turnId: string, model: string): Promise<void> {
@@ -324,7 +349,7 @@ export class ChatRepo extends BaseRepo {
       'SELECT turn_id FROM turn_stages WHERE conversation_id = ? ORDER BY turn_started_at DESC, turn_id DESC LIMIT 1',
       [conversationId]))?.turn_id
     if (!turnId) return { turnId: null, stages: [] }
-    const rows = await this.sql.all<TurnStage & { checkValue: TurnStage['claimCheck'] | null; claimsJson: string | null }>(`SELECT
+    const rows = await this.sql.all<TurnStage & { checkValue: TurnStage['claimCheck'] | null; claimsJson: string | null; attachedJson: string | null }>(`SELECT
       conversation_id AS "conversationId",
       turn_id AS "turnId",
       stage_id AS "stageId",
@@ -341,11 +366,14 @@ export class ChatRepo extends BaseRepo {
       output_tokens AS "outputTokens",
       input_bytes AS "inputBytes",
       output_bytes AS "outputBytes",
-      tool_name AS "toolName", claim_check AS "checkValue", claims_json AS "claimsJson"
+      tool_name AS "toolName", claim_check AS "checkValue", claims_json AS "claimsJson", attached_item_ids_json AS "attachedJson"
       FROM turn_stages WHERE conversation_id = ? AND turn_id = ? ORDER BY ordinal, attempt`, [conversationId, turnId])
-    const stages = rows.map(({ checkValue, claimsJson, ...stage }) => checkValue
-      ? { ...stage, claimCheck: checkValue, claims: parseJsonValue<NonNullable<TurnStage['claims']>>(claimsJson ?? '[]', []) }
-      : stage)
+    const stages = rows.map(({ checkValue, claimsJson, attachedJson, ...stage }) => {
+      if (attachedJson) stage.attachedItemIds = parseJsonValue<string[]>(attachedJson, [])
+      return checkValue
+        ? { ...stage, claimCheck: checkValue, claims: parseJsonValue<NonNullable<TurnStage['claims']>>(claimsJson ?? '[]', []) }
+        : stage
+    })
     return { turnId, stages }
   }
 

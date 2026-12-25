@@ -2163,6 +2163,34 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     turn.startupTimer?.unref?.()
     const requestBytes = Buffer.byteLength(outbound.prompt) + (bytes(outbound.systemPrompt) ?? 0)
     assemblyStage.row.outputBytes = requestBytes
+    const attached = new Set((replay?.blocks ?? compiled.blocks).flatMap(block => block.itemIds))
+    if (!replay) {
+      for (const instruction of instructions) attached.add(instructionContextId(instruction.id))
+      for (const name of effectiveSkills) attached.add('skill-' + encodeURIComponent(name))
+      const attachCapability = (key: string) => {
+        const id = instructionContextId(key)
+        if (!disabledContext.has(id)) attached.add(id)
+      }
+      for (const item of dispatchCapabilitiesOf?.instructions ?? []) attachCapability('mode-instruction-' + item.id)
+      for (const skill of dispatchCapabilitiesOf?.skills ?? []) attachCapability('mode-skill-' + skill.id)
+      for (const scenario of dispatchCapabilitiesOf?.scenarios ?? []) attachCapability('mode-scenario-' + scenario.id)
+      const addTool = (id: string, enabled: unknown) => {
+        const tool = toolNameForContextId(id)
+        if (enabled && !(tool && disallowedTools.includes(tool))) attached.add(id)
+      }
+      for (const name of ['machines', 'read', 'edit', 'bash']) {
+        addTool('mcp-remote-' + name, outbound.remote && !(outbound.readOnlyRemote && ['edit', 'bash'].includes(name)))
+      }
+      for (const name of ['search', 'document', 'topics']) addTool('mcp-kb-' + name, outbound.kbMcpUrl)
+      addTool('mcp-history', outbound.historyMcpUrl)
+      addTool('mcp-web', outbound.webMcpUrl || outbound.nativeWebSearch || outbound.webConversationId)
+      addTool('mcp-browser-preview', outbound.previewMcpUrl)
+      addTool('mcp-console-pty', outbound.consoleMcpUrl)
+      addTool('mcp-make-files', outbound.makeMcpUrl)
+      addTool('mcp-make-design', outbound.makeSources?.length)
+      addTool('mcp-kanban-board', outbound.kanbanMcpUrl)
+    }
+    assemblyStage.row.attachedItemIds = [...attached]
     assemblyStage.finish('completed')
     const modelStage = stages.main('model')
     modelStage.row.inputBytes = requestBytes
@@ -2173,7 +2201,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     modelStage.snapshot.input = outbound.prompt
     modelStage.snapshot.composite = Boolean(staged)
     try {
-      modelStage.snapshot.blocks = requestBlocks(outbound.systemPrompt ?? '', outbound.prompt, compiled,
+      modelStage.snapshot.blocks = replay?.blocks ?? requestBlocks(outbound.systemPrompt ?? '', outbound.prompt, compiled,
         dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId))
     } catch { modelStage.snapshot.composite = true }
     turn.handle = stageClient.send(outbound, handlers)

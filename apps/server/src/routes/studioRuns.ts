@@ -1,3 +1,4 @@
+import { registerStudioUsage } from './studioUsage.js'
 import {registerWorkspace} from './studioWorkspace.js'
 import {registerSharedGuides} from './studioPublications.js'
 import {hasProductCapability} from '@sislexa/identity/contracts/accountAccess'
@@ -9,6 +10,7 @@ import type { VoiceChatDb } from '../db/database.js'
 import { studioHistoryReceipt, historyTurnBroker, HISTORY_MCP_PATH } from '../mcp/historyMcp.js'
 
 export function registerStudioRuns(app:FastifyInstance, db:VoiceChatDb, secret:string, modelTools:()=> 'ready'|'text_only'|'transit_unavailable',services:()=>{make:boolean;kanban:boolean}){
+ registerStudioUsage(app, db)
  registerSharedGuides(app,db)
  registerWorkspace(app,db,()=>services().kanban&&modelTools()==='ready')
  app.get('/api/studio/status',async(req,reply)=>{
