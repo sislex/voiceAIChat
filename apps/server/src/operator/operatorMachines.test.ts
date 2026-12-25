@@ -60,11 +60,12 @@ describe('operator machine tools over the REST transport', () => {
     expect(ran.result).toMatchObject({ agentId: own, output: 'out:git status <hidden>' })
     expect((await call('operator_machine_exec', { command: 'false', agentId: prod })).json()).toMatchObject({ ok: false, result: { agentId: prod, exitCode: 1 } })
     expect((await call('operator_machine_exec', { command: 'id', agentId: foreign })).json().result).toMatchObject({ error: 'machine_not_available' })
-    // The name a model sees in the list works as well as the id; a foreign name does not resolve.
-    expect((await call('operator_machine_exec', { command: 'uptime', agentId: 'M6' })).json()).toMatchObject({ ok: true, result: { agentId: own } })
-    expect((await call('operator_machine_exec', { command: 'id', agentId: 'bob-mac' })).json().result).toMatchObject({ error: 'machine_not_available' })
     expect(exec.mock.calls.map(args => [args[0], args[1]])).toEqual([[prod, 'uptime'], [own, 'git status'], [prod, 'false']])
     const journal = await db.settings.listOperatorJournal(projectId)
     expect(journal.map(entry => entry.tool).sort()).toEqual(['operator_machine_exec', 'operator_machine_exec', 'operator_machine_exec', 'operator_machine_exec', 'operator_machine_select', 'operator_machine_select'])
+    // The name a model sees in the list works as well as the id; a foreign name does not resolve.
+    expect((await call('operator_machine_exec', { command: 'uptime', agentId: 'M6' })).json()).toMatchObject({ ok: true, result: { agentId: own } })
+    expect(exec.mock.calls.at(-1)).toMatchObject([own, 'uptime'])
+    expect((await call('operator_machine_exec', { command: 'id', agentId: 'bob-mac' })).json().result).toMatchObject({ error: 'machine_not_available' })
   })
 })
