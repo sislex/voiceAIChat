@@ -1,3 +1,4 @@
+import { studioTrustRoute } from './studioTrust.js'
 import { itemCardRoute } from '../studio/itemCardRoutes.js'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -34,13 +35,20 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
     return catalog ? catalog.list(query.data) : missing(reply)
   })
 
+  function card(req: FastifyRequest<{ Params: { '*': string } }>, reply: FastifyReply) {
+    const path = req.params['*']
+    const match = /^([^/]+)\/trust$/.exec(path)
+    if (match && req.method !== 'POST') return studioTrustRoute(db, opts, req, reply, match[1]!)
+    return itemCardRoute(db, opts, req, reply, path)
+  }
+
   // Composite IDs can exceed the router's default parameter length.
   app.route<{ Params: { '*': string } }>({
     method: ['PUT', 'POST'], url: root + '/*', preHandler,
-    handler: async (req, reply) => itemCardRoute(db, opts, req, reply, req.params['*'])
+    handler: card
   })
   app.get<{ Params: { '*': string } }>(root + '/*', { preHandler }, async (req, reply) => {
-    if (req.params['*'].includes('/')) return itemCardRoute(db, opts, req, reply, req.params['*'])
+    if (req.params['*'].includes('/')) return card(req, reply)
     const query = detailQuery.safeParse(req.query)
     if (!query.success) return reply.code(400).send({ error: 'invalid_filters' })
     const userId = uid(req)
