@@ -3875,3 +3875,14 @@ journal keyed by operation and policy version. Strict command schemas and normal
 executor failures keep credentials and provider error text out of persistence.
 `registerStudioCart` installs this router and applies the same add restriction before
 executing the existing cart stage.
+
+#### Native AI Studio cart acceptance
+
+The current server acceptance procedure is `docs/acceptance/studio-q3-18-server.md`,
+linked from the native demo guide. The demo commerce adapter in
+`studio/demoShop.ts` keeps receipts separately from cart quantities, so an
+interrupted add is checked through `CartProvider.commerce.verified` and is not
+replayed. The observable result is the authenticated demo-shop state at
+`GET /api/studio/demo/shop`. The older numbered `native-ai-studio-cart-acceptance-2`
+anchor is not a route or a current section; use the section 18 acceptance document
+for autonomy checks and the native demo guide for setup.
