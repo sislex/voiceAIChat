@@ -30,7 +30,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
   const capabilities = new Set<string>(opts.deployment ? effectiveCapabilities(grants, opts.deployment) : grants)
   const modes: SharedMode[] = []
   for (const mode of await db.settings.listSharedModes()) {
-    if (!sharedModeAvailable(mode, viewer)) continue
+    if (mode.archived || !sharedModeAvailable(mode, viewer)) continue
     if (mode.assistantMode === 'operator' && !await operatorModeAllowed(db, mode, viewer)) continue
     modes.push(mode)
   }

@@ -2109,6 +2109,20 @@ and trial references while Lab retains the task and result data.
 same transaction as the conditional journal update. A concurrent change
 rolls back the insert. See [Studio experiments](protocol.md#laboratory-experiments).
 
+Studio's personal catalog queries `shared_modes.created_by` with the active caller's ID.
+A project grant or administrator role does not grant access to another owner's private
+Studio routes. System templates are separate, with the system operator restricted to
+administrators. A copy stores the source ID and version in `parent` and starts with
+empty grants. The reversible `archived` flag hides modes from active catalogs without
+revoking existing conversation bindings.
+
+Compatibility policies use `app_config` keys prefixed by `studio.compatibility.` and
+the hex-encoded JSON pair of owner and main mode IDs. Conditional inserts and updates
+protect concurrent edits independently of the shared mode version. Studio checks
+experiment ownership before loading runs. The separate `labAcceptanceExperiments`
+query allows admins to include other owners and pages results by creation time and ID
+in batches of 50.
+
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard
 in `routes/studioItems.ts` forwards subpaths to `studio/itemCardRoutes.ts`.

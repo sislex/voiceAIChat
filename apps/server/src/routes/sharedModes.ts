@@ -50,7 +50,7 @@ export function registerSharedModeRoutes(app: FastifyInstance, db: VoiceChatDb):
 
   app.get('/api/shared-modes', async (req) => {
     const viewer = await sharedModeViewer(db, uid(req))
-    const modes = (await db.settings.listSharedModes()).filter(mode => sharedModeAvailable(mode, viewer))
+    const modes = (await db.settings.listSharedModes()).filter(mode => !mode.archived && sharedModeAvailable(mode, viewer))
     return {
       modes: modes.map(mode => sharedModeEditable(mode, viewer)
         ? editableMode(mode, viewer.userId)

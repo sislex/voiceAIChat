@@ -61,6 +61,12 @@ For a paid experiment, Core checks `confirmedBudgetUsd` against the upper
 bound returned by POST `/api/lab/experiments/validate`. The run ID also
 identifies a control when confirming a [turn diagnosis](protocol.md#laboratory-experiments).
 
+For a run under the caller's own active shared mode, Core records the mode ID,
+version and dependency hashes in `LabRunResult.modeSnapshot`. Older runs and
+runs without this evidence remain readable. A snapshot alone does not confirm
+an adaptation. [Studio compatibility](server-internals.md#ai-studio-modes-and-compatibility)
+checks both variants and every repeat.
+
 In run results, `toolCalls[].rehearsed: true` identifies simulated actions. A simulated
 shell call includes the command in `summary` and does not indicate execution on the agent.
 The screen, navigation and DOM tests belong to `sislex/sislexa-core-ui`;

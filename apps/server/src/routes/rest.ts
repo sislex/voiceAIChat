@@ -44,6 +44,7 @@ import type { KnowledgeBaseService } from '../kb/types.js'
 import { registerUserMemoryRoutes } from './userMemory.js'
 import { registerChatSettingsRoutes } from './chatSettings.js'
 import { registerTurnActionRoutes } from './turnActions.js'
+import { registerStudioModeRoutes } from './studioModes.js'
 import { registerSharedModeRoutes } from './sharedModes.js'
 import { activeSharedMode, conversationOperatorAllowed, operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
 import { operatorUnavailableReason } from '../operator/operatorMcp.js'
@@ -2243,6 +2244,7 @@ export async function registerRest(
   registerChatSettingsRoutes(app, db)
   registerSharedModeRoutes(app, db)
   registerTurnActionRoutes(app, db)
+  registerStudioModeRoutes(app, db)
   app.get(REST.settings, async (req) => settingsWithLiveAgents(uid(req)))
   const myLlmAccess = async (req: Parameters<typeof uid>[0]) => deploymentModelAccess(await db.identity.getUserLlmAccess(uid(req)), opts.chatModels)
   app.get(REST.llmAccess, myLlmAccess)

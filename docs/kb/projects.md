@@ -90,6 +90,14 @@ own workspace policy.
 Project bindings and board APIs remain stored and available independently.
 See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
 
+## Project conversation modes
+
+A shared mode granted to a project is available through membership. Applying it
+via conversation context configuration checks the conversation owner's access
+and the supplied mode version. Project membership leaves the author's private
+Studio copies, archive and comparison policies under the author's control.
+See [shared modes](data-auth.md#shared-modes).
+
 ## Project conversation files
 
 In `turns.ts`, isolated lab turns and stand turns skip the
