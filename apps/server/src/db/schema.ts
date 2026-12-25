@@ -107,6 +107,31 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS turn_stages (
+  turn_started_at INTEGER NOT NULL,
+  conversation_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  ordinal INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  duration_ms INTEGER,
+  provider TEXT,
+  model TEXT,
+  status TEXT NOT NULL,
+  error_reason TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  input_bytes INTEGER,
+  output_bytes INTEGER,
+  tool_name TEXT,
+  PRIMARY KEY (turn_id, stage_id, attempt),
+  FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_turn_stages_latest ON turn_stages(conversation_id, turn_started_at DESC, turn_id DESC);
+CREATE INDEX IF NOT EXISTS idx_turn_stages_order ON turn_stages(conversation_id, turn_id, ordinal);
+
 CREATE TABLE IF NOT EXISTS messages (
   id              TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL,

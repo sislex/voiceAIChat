@@ -1,3 +1,4 @@
+import type { TurnStages } from './turnStages.js'
 import type { Conversation, LlmClient, Message } from '@voicechat/shared'
 import type { VoiceChatDb } from './db/database.js'
 
@@ -56,8 +57,8 @@ function* chunks(messages: Message[]): Generator<Message[]> {
 }
 
 export interface ConversationSummaryService {
-  consider(userId: string, conversationId: string): void
-  refresh(userId: string, conversationId: string): Promise<Conversation | null>
+  consider(userId: string, conversationId: string, stages?: TurnStages): void
+  refresh(userId: string, conversationId: string, stages?: TurnStages): Promise<Conversation | null>
 }
 
 const SUMMARY_INSTRUCTIONS = `Update the rolling conversation summary below using the new messages. Preserve useful prior facts.
@@ -91,7 +92,7 @@ export function createConversationSummaryService(deps: {
   const retryAt = new Map<string, number>()
   const now = deps.now ?? Date.now
 
-  const run = async (userId: string, conversationId: string, force: boolean): Promise<Conversation | null> => {
+  const run = async (userId: string, conversationId: string, force: boolean, stages?: TurnStages): Promise<Conversation | null> => {
     const snapshot = await deps.db.chat.summaryMessages(userId, conversationId)
     if (!snapshot || snapshot.messages.length === 0) return snapshot ? await deps.db.chat.getConversation(userId, conversationId) : null
     const minimum = retryAt.get(conversationId) ?? SUMMARY_MESSAGE_THRESHOLD
@@ -103,7 +104,10 @@ export function createConversationSummaryService(deps: {
       for (const batch of chunks(snapshot.messages)) {
         const prompt = summaryPrompt(previous, batch).slice(0, SUMMARY_PROMPT_CHARS)
         let succeeded = false
+        const observe = stages?.summaryBatch()
         for (const runner of [deps, ...(deps.fallback ? [deps.fallback] : [])]) {
+          const observation = observe?.(runner.client, runner.model)
+          if (observation) observation.row.inputBytes = Buffer.byteLength(prompt) + Buffer.byteLength(SUMMARY_INSTRUCTIONS)
           try {
             const text = await new Promise<string>((resolve, reject) => {
               let handle: ReturnType<LlmClient['send']> | undefined
@@ -120,7 +124,13 @@ export function createConversationSummaryService(deps: {
                   permissionMode: 'plan', textOnly: true, executionDisabled: true
                 }, {
                   onDelta: () => {}, onSession: () => {},
-                  onDone: (text) => { clearTimeout(timer); resolve(text) },
+                  onUsage: observation?.usage,
+                  onDone: (text, meta) => {
+                    clearTimeout(timer)
+                    observation?.usage(meta)
+                    if (observation) observation.row.outputBytes = Buffer.byteLength(text)
+                    resolve(text)
+                  },
                   onError: (message) => { clearTimeout(timer); reject(new Error(message)) }
                 })
               } catch (error) {
@@ -130,10 +140,13 @@ export function createConversationSummaryService(deps: {
             })
             summaryText = atMost1500Words(text).slice(0, SUMMARY_TEXT_CHARS)
             if (!summaryText) throw new Error('summary runner returned empty text')
+            observation?.finish('completed')
             succeeded = true
             break
           } catch (error) {
-            (deps.logError ?? logSummaryFailure)({
+            observation?.finish('error', error instanceof Error && error.name === 'SummaryTimeout' ? 'timeout' : 'runner_error')
+            const logFailure = deps.logError ?? logSummaryFailure
+            logFailure({
               event: 'conversation_summary_failed', conversationId, model: runner.model,
               reason: error instanceof Error ? error.name : 'runner_error',
               error: error instanceof Error ? error.message : String(error),
@@ -156,16 +169,16 @@ export function createConversationSummaryService(deps: {
     }
   }
 
-  const refresh = (userId: string, conversationId: string, force = true): Promise<Conversation | null> => {
+  const refresh = (userId: string, conversationId: string, force = true, stages?: TurnStages): Promise<Conversation | null> => {
     const key = `${userId}\0${conversationId}`
     const current = active.get(key)
     if (current) return current
-    const promise = run(userId, conversationId, force).finally(() => active.delete(key))
+    const promise = run(userId, conversationId, force, stages).finally(() => active.delete(key))
     active.set(key, promise)
     return promise
   }
   return {
-    consider(userId, conversationId) { void refresh(userId, conversationId, false) },
-    refresh: (userId, conversationId) => refresh(userId, conversationId, true)
+    consider(userId, conversationId, stages) { void refresh(userId, conversationId, false, stages) },
+    refresh: (userId, conversationId, stages) => refresh(userId, conversationId, true, stages)
   }
 }

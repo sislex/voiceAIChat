@@ -1,0 +1,44 @@
+import { expect, it, vi } from 'vitest'
+import type { TurnStage } from '@voicechat/shared'
+import { TurnStages } from './turnStages.js'
+
+it('matches concurrent calls by id and records no raw content', async () => {
+  const rows: TurnStage[] = []
+  const pending: Promise<void>[] = []
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, p => pending.push(p))
+  stages.main('model')
+  for (const id of ['a', 'b']) {
+    stages.activity({ kind: 'tool_use', toolUseId: id, tool: id, summary: '', raw: 'private' })
+  }
+  stages.activity({ kind: 'tool_result', toolUseId: 'b', raw: '{"is_error":true}', detail: 'я', summary: '' })
+  stages.activity({ kind: 'tool_result', toolUseId: 'a', raw: '', detail: 'xyz', summary: '' })
+  stages.close('completed')
+  await Promise.all(pending)
+  expect(rows[0]).toMatchObject({ ordinal: 3, toolName: 'b', status: 'error', outputBytes: 2 })
+  expect(rows[1]).toMatchObject({ ordinal: 2, toolName: 'a', status: 'completed', outputBytes: 3 })
+  expect(rows[2]?.ordinal).toBe(1)
+  expect(JSON.stringify(rows)).not.toContain('private')
+})
+
+it('isolates synchronous and asynchronous persistence failures', async () => {
+  const pending: Promise<void>[] = []
+  const save = vi.fn(async () => { throw Error('offline') })
+  save.mockImplementationOnce(() => { throw Error('closed') })
+  const stages = new TurnStages('c', 't', save, p => pending.push(p))
+  stages.main('dispatcher').finish('skipped')
+  stages.main('model')
+  stages.close('completed')
+  await Promise.all(pending)
+  expect(save).toHaveBeenCalledTimes(2)
+})
+
+it('does not infer success from the model when a tool result is missing', () => {
+  const rows: TurnStage[] = []
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {})
+  stages.main('model')
+  stages.activity({ kind: 'tool_use', tool: 'read', raw: '', summary: '' })
+  stages.activity({ kind: 'tool_use', tool: 'list', raw: '{"type":"item.completed","item":{"status":"completed"}}', summary: '' })
+  stages.close('completed')
+  expect(rows.find(row => row.toolName === 'read')).toMatchObject({ status: 'error', errorReason: 'missing_result', durationMs: null })
+  expect(rows.find(row => row.toolName === 'list')).toMatchObject({ status: 'completed', durationMs: null })
+})

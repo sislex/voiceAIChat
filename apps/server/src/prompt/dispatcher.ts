@@ -20,24 +20,43 @@ export function dispatcherApplies(capabilities: ModeCapabilities | null | undefi
  * runs with every instruction and the whole catalog, so a broken dispatcher never blocks a turn.
  */
 export function dispatchCapabilities(client: LlmClient, model: string, capabilities: ModeCapabilities, request: string,
-  userId: string, allowed: (model: string) => boolean, timeoutMs = TIMEOUT_MS): Promise<CapabilitySelection | null> {
+  userId: string, allowed: (model: string) => boolean, timeoutMs = TIMEOUT_MS,
+  observation?: ReturnType<import('../turnStages.js').TurnStages['begin']>): Promise<CapabilitySelection | null> {
   return new Promise((resolve) => {
     let text = ''
     let settled = false
-    const finish = (value: CapabilitySelection | null) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value) } }
-    const timer = setTimeout(() => { try { handle?.cancel() } catch { /* the call is already over */ } finish(null) }, timeoutMs)
+    const finish = (value: CapabilitySelection | null, failure: 'timeout' | 'runner_error' | 'invalid_response' = 'invalid_response') => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      observation?.finish(value ? 'completed' : 'error', value ? undefined : failure)
+      resolve(value)
+    }
+    const timer = setTimeout(() => {
+      try { handle?.cancel() } catch { /* The call already ended. */ }
+      finish(null, 'timeout')
+    }, timeoutMs)
     timer.unref?.()
     let handle: ReturnType<LlmClient['send']> | undefined
     try {
+      const prompt = dispatcherPrompt(capabilities, request)
+      if (observation) observation.row.inputBytes = Buffer.byteLength(prompt)
       handle = client.send(
-        { prompt: dispatcherPrompt(capabilities, request), sessionId: null, model, permissionMode: 'plan', executionDisabled: true, userId },
+        { prompt, sessionId: null, model, permissionMode: 'plan', executionDisabled: true, userId },
         {
           onSession: async () => {},
           onDelta: async (delta) => { text += delta },
-          onDone: async (final) => finish(parseDispatcherAnswer(capabilities, final || text, allowed)),
-          onError: async () => finish(null)
+          onUsage: observation?.usage,
+          onDone: async (final, meta) => {
+            if (observation) {
+              observation.usage(meta)
+              observation.row.outputBytes = Buffer.byteLength(final || text)
+            }
+            finish(parseDispatcherAnswer(capabilities, final || text, allowed))
+          },
+          onError: async () => { finish(null, 'runner_error') }
         })
-    } catch { finish(null) }
+    } catch { finish(null, 'runner_error') }
   })
 }
 
