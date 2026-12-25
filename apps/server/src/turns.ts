@@ -2491,6 +2491,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const items = snapshotItems(instructions, dispatchCapabilitiesOf, machineSkills)
       for (const [id, item] of builtins.applied) if (attached.has(id)) items.set(id, item)
       const input = prepareAttempt({ provider, model, parameters: { reasoningEffort, deepThinking,
+          historyTruncated: !!coldHistory?.truncated && !useSegments,
+          requiredItemIds: replay ? [] : (dispatchCapabilitiesOf?.instructions ?? [])
+            .filter(item => item.required).map(item => instructionContextId('mode-instruction-' + item.id)),
           permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
           textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
           workspaceExpected: Boolean(root || isolation || (cwd && !outbound.executionDisabled)) },

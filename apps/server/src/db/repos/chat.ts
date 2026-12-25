@@ -701,7 +701,7 @@ export class ChatRepo extends BaseRepo {
     return row ? await this.restoreStage(row.payload) : null
   }
 
-  async turnStages(userId: string, conversationId: string, requested?: string): Promise<TurnStagesResponse | null> {
+  async turnStages(userId: string, conversationId: string, requested?: string, includeDiagnosticErrors = false): Promise<TurnStagesResponse | null> {
     if (!await this.ownsConversation(userId, conversationId)) return null
     const turnId = requested ?? (await this.sql.get<{ turn_id: string }>(
       'SELECT turn_id FROM turn_stages WHERE conversation_id = ? ORDER BY turn_started_at DESC, turn_id DESC LIMIT 1',
@@ -719,6 +719,7 @@ export class ChatRepo extends BaseRepo {
       provider,
       model,
       status,
+      ${includeDiagnosticErrors ? 'error_message AS "errorMessage",' : ''}
       error_reason AS "errorReason", recovery, limits_json AS "limitsJson", decision_json AS "decisionJson",
       input_tokens AS "inputTokens",
       cache_read_tokens AS "cacheReadTokens",
@@ -1760,6 +1761,43 @@ export class ChatRepo extends BaseRepo {
 
   async setLabExperimentStatus(id: string, status: LabExperimentStatus): Promise<void> {
     await this.sql.run(`UPDATE lab_experiments SET status = ?, finished_at = ? WHERE id = ?`, [status, status === 'running' ? null : this.now(), id])
+  }
+
+  async labRunForConversation(userId: string, conversationId: string, turnId: string) {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT r.* FROM lab_runs r
+      JOIN lab_experiments e ON e.id = r.experiment_id JOIN conversations c ON c.id = r.conversation_id
+      WHERE c.id = ? AND e.user_id = ? AND c.user_id = ? AND ? = (
+        SELECT t.turn_id FROM turn_stages t WHERE t.conversation_id = c.id ORDER BY t.turn_started_at, t.turn_id LIMIT 1
+      )`, [conversationId, userId, userId, turnId])
+    return row ? this.labRunOf(row) : null
+  }
+
+  async diagnosisControl(userId: string, replayId: string) {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT r.*, (
+      SELECT t.turn_id FROM turn_stages t JOIN conversations c ON c.id = t.conversation_id
+      WHERE t.conversation_id = r.conversation_id AND c.user_id = e.user_id
+      ORDER BY t.turn_started_at, t.turn_id LIMIT 1
+    ) AS control_turn FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+      WHERE r.id = ? AND e.user_id = ? AND r.status = 'passed'`, [replayId, userId])
+    return row ? { run: this.labRunOf(row), turnId: row.control_turn == null ? null : String(row.control_turn) } : null
+  }
+
+  async diagnosisConfirmations(userId: string, conversationId: string, turnId: string) {
+    return await this.sql.all<{ stageId: string; attempt: number; code: string; itemId: string; replayId: string; experimentId: string }>(
+      `SELECT d.stage_id AS "stageId", d.attempt, d.code, d.item_id AS "itemId", d.replay_id AS "replayId",
+        r.experiment_id AS "experimentId" FROM turn_diagnosis_confirmations d
+        JOIN lab_runs r ON r.id = d.replay_id JOIN lab_experiments e ON e.id = r.experiment_id
+        JOIN turn_stages t ON t.turn_id = d.turn_id AND t.stage_id = d.stage_id AND t.attempt = d.attempt
+        JOIN conversations c ON c.id = t.conversation_id
+        WHERE c.id = ? AND c.user_id = ? AND e.user_id = ? AND d.turn_id = ? AND r.status = 'passed'`,
+      [conversationId, userId, userId, turnId])
+  }
+
+  async confirmDiagnosis(turnId: string, diagnosis: import('@voicechat/shared').TurnDiagnosis, replayId: string) {
+    await this.sql.run(`INSERT INTO turn_diagnosis_confirmations (turn_id, stage_id, attempt, code, item_id, replay_id)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (turn_id, stage_id, attempt, code, item_id)
+      DO UPDATE SET replay_id = excluded.replay_id`,
+    [turnId, diagnosis.stageId, diagnosis.attempt, diagnosis.code, diagnosis.itemId ?? '', replayId])
   }
 
   async listLabRuns(experimentId: string): Promise<LabRun[]> {
