@@ -7,6 +7,7 @@ export const STUDIO_ITEM_SOURCES = ['builtin', 'system', 'shared', 'personal', '
 export type StudioItemType = typeof STUDIO_ITEM_TYPES[number]
 export type StudioItemSource = typeof STUDIO_ITEM_SOURCES[number]
 export interface StudioItemsQuery {
+  scenarioView?: 'favorites' | 'mine'
   q?: string
   type?: StudioItemType
   source?: StudioItemSource
@@ -50,6 +51,7 @@ export interface StudioItem {
   inherited: boolean
   dynamic: boolean
   immutable: boolean
+  scenario?: import('./studioScenarios').ScenarioSummary
   tool?: StudioToolInfo
   mcpServer?: StudioMcpServerInfo
 }

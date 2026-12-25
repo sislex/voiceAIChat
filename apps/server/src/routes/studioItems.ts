@@ -1,3 +1,5 @@
+import { registerStudioScenarios } from './studioScenarios.js'
+import { summarizeScenarios } from '../studio/scenarioLibrary.js'
 import { itemCardRoute } from '../studio/itemCardRoutes.js'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -9,6 +11,7 @@ import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
 const key = z.string().min(1).max(512)
 const detailQuery = z.object({ mode: key.optional() }).strict()
 const filters = detailQuery.extend({
+  scenarioView: z.enum(['favorites', 'mine']).optional(),
   q: z.string().trim().max(512).optional(),
   type: z.enum(STUDIO_ITEM_TYPES).optional(),
   source: z.enum(STUDIO_ITEM_SOURCES).optional(),
@@ -27,11 +30,18 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
     if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
   }
   const missing = (reply: FastifyReply) => reply.code(404).send({ error: 'item_not_found' })
+  registerStudioScenarios(app, db, opts, preHandler)
   app.get(root, { preHandler }, async (req, reply) => {
     const query = filters.safeParse(req.query)
     if (!query.success) return reply.code(400).send({ error: 'invalid_filters' })
     const catalog = await collectItems(db, uid(req), req.user?.account?.tenantId, query.data.mode, opts)
-    return catalog ? catalog.list(query.data) : missing(reply)
+    if (!catalog) return missing(reply)
+    const enrich = (rows: ReturnType<typeof catalog.scenarios>) =>
+      summarizeScenarios(db, uid(req), req.user?.account?.tenantId, catalog, rows)
+    if (query.data.scenarioView) await enrich(catalog.scenarios())
+    const page = catalog.list(query.data)
+    if (!query.data.scenarioView) await enrich(page.items)
+    return page
   })
 
   // Composite IDs can exceed the router's default parameter length.
@@ -56,6 +66,7 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
       const { attached, sent, invoked, completed, failed, uniqueTurns, lastUsedAt, sentBytes } = row
       return { attached, sent, invoked, completed, failed, uniqueTurns, lastUsedAt, sentBytes }
     })
+    if (detail) await summarizeScenarios(db, userId, req.user?.account?.tenantId, catalog, [detail])
     return detail ?? missing(reply)
   })
 }

@@ -8,6 +8,7 @@ import { Builtins } from '../prompt/builtinItems.js'
 import { registry } from '../prompt/builtinRegistry.js'
 import { turnMode } from '../prompt/capabilitySource.js'
 import { operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
+import { addTemplates } from './scenarioLibrary.js'
 import { addTools } from './itemTools.js'
 import { Catalog, itemId } from './items.js'
 
@@ -165,5 +166,6 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
       }
     }
   }
+  if (!requested) addTemplates(catalog)
   return catalog
 }

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 2f0231e91
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -8,6 +8,30 @@ areas:
 ---
 
 # Backend изнутри: сборка, маршруты, сессии и сервисы
+
+## AI Studio scenarios
+
+`GET /api/studio/items?type=scenario` includes shared-mode capabilities visible to
+the viewer and two Studio-only templates (review and cart). Use
+`scenarioView=favorites` or `scenarioView=mine` before pagination. Cards expose
+configured models, unambiguous work usage over 30 days, a warning and the latest
+check matching the effective content and version. The Studio templates are
+outside the chat dispatcher.
+
+`GET /api/studio/scenarios/<encoded item id>` returns examples, runs and the
+cart plan where applicable. POST accepts the actions in `StudioScenarioAction`.
+Access is resolved through the catalog first. A private app_config key scopes
+favorites, examples and run snapshots by user, tenant and source identity.
+Writes use compare-and-set. Draft preparation rejects nonempty text and never
+writes to a chat. Saving from a run copies its example. Checks of recorded turns
+require the owned temporary chat, marker, matching input and one answer.
+Human-readable completion criteria alone cannot establish a passing check.
+
+Both cart modes use `executeStudioCart` with a fresh session supplied by the
+caller. Only presentation waits differ. Core compares every submitted state
+against the versioned plan, including totals in cents and persistence after
+reload. These are client observations, not authenticated browser telemetry.
+No model call or background job is started by these routes.
 
 ## Codex catalog and startup compatibility
 

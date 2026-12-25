@@ -45,6 +45,15 @@ export class Catalog {
     this.edges.get(from)!.add(to)
   }
 
+  scenarios() {
+    return [...this.rows.values()].filter(row => row.type === 'scenario')
+  }
+
+  uniqueUsageId(id: string) {
+    const key = this.body(id)?.usageId
+    return key && this.counts.get(key) === 1 ? key : undefined
+  }
+
   tools() {
     return [...this.rows.values()].filter(row => row.type === 'tool')
   }
@@ -56,6 +65,8 @@ export class Catalog {
       for (const key of ['type', 'source', 'owner', 'scope', 'editable'] as const) {
         if (query[key] !== undefined && query[key] !== row[key]) return false
       }
+      if (query.scenarioView === 'favorites' && !row.scenario?.favorite) return false
+      if (query.scenarioView === 'mine' && !row.scenario?.mine) return false
       return !q || [row.name, row.description, this.bodies.get(row.id)?.text].some(v => v?.toLowerCase().includes(q))
     })
     rows.sort((a, b) => {
