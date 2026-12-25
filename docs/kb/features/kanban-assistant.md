@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 51476e105
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
@@ -22,6 +22,13 @@ areas:
 ---
 
 # Канбан-ассистент
+
+## Kanban prompt and laboratory rehearsals
+
+Core `turns.ts` reads the Kanban instructions from `builtin.mode.kanban` and
+appends the serialized assistant context. When `labRehearsalConversation` confirms
+a rehearsal, Core adds `rehearsal=1` to the Kanban MCP URL. Explicit plan mode
+also passes `ro=1`.
 
 ## Assistant tool configuration
 

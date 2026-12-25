@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 51476e105
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1995,6 +1995,14 @@ no schema migration or cache invalidation is required. Conversation ownership an
 tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
+
+**Studio plan access.** The installation-wide plan uses immutable `app_config`
+rows under `studio.plan.v1.`. The pre-handler in `routes/studioPlan.ts` checks
+the session before reading SettingsRepo. Administrators can read and write.
+Developers can read the document, revisions and remarks. Unauthorized roles
+and developer writes receive 404. Missing sessions and accounts requiring a
+password change receive 401. The server derives authors from the authenticated user.
+See [plan revisions](server-internals.md#studio-plan-and-remarks).
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard

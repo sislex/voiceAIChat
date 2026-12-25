@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-25
+checked: 51476e105
 title: Проекты и канбан-доска
 
 
@@ -87,6 +87,13 @@ See [stand restrictions](features/kanban-assistant.md#model-api-stand-restrictio
 Project and task conversations share the `projects/<projectId>/chats/<conversationId>`
 layout for new default machine bindings and Storage files. Task workspaces
 keep their own directory structure. See [shared paths](shared.md#filestorage-contract).
+
+## Project synchronization during isolated turns
+
+In `apps/server/src/turns.ts`, an active `labEffects(conversationId)` skips
+`ensureProjectMainCurrent`. This keeps laboratory turns from synchronizing the
+shared project checkout. Stand, Make and task workspace turns also skip this
+preflight.
 
 ## Kanban implementation ownership
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 51476e105
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -30,6 +30,14 @@ and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+## Studio contracts
+
+The barrel exports `studioItemCard.ts` for composition, dependencies, drafts and version
+diffs. `studioPlan.ts` defines the separate `StudioPlan` document, import and update
+requests, and remarks. Section numbers are positive integers. Task numbers are strings
+such as `"1.10"` so they remain distinct from `"1.1"`. Use `STUDIO_PLAN_STATUSES` for
+tasks and `STUDIO_REMARK_STATUSES` for remarks.
 
 ## Deployment application release metadata
 
