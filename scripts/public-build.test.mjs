@@ -309,6 +309,10 @@ test('native studio opt-in preserves normal minimal and external storage setting
   const demo = { ...opts, 'studio-demo': 'base', 'test-users': 'true' }
   assert.throws(() => studioDevEnvironment({ 'studio-demo': 'base' }, core), /studio-dev/)
   assert.throws(() => studioDevEnvironment({ ...demo, 'studio-demo': 'invalid' }, core), /base/)
+  for (const action of ['knowledge', 'change', 'restore']) {
+    assert.deepEqual(studioDevEnvironment({ ...demo, 'studio-demo': action }, core, 'http://localhost:29273'),
+      studioDevEnvironment(opts, core, 'http://localhost:29273'))
+  }
   assert.throws(() => studioDevEnvironment(demo, core, 'https://example.org'), /loopback/)
   assert.deepEqual(studioDevEnvironment({'studio-dev':'false'}, core), {})
   assert.throws(() => studioDevEnvironment(opts, core, 'https://example.org'), /loopback/)

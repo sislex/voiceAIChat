@@ -12,6 +12,8 @@ const DAY = 86_400_000
 type Version = Awaited<ReturnType<VoiceChatDb['freshness']['versions']>>[number]
 type Outcome = Pick<StudioRecheckReport, 'result' | 'costUsd'>
 export interface RecheckOptions {
+  memoryCheck?: RecheckOptions['execute']
+  include?: (itemId: string) => boolean
   daily?: boolean
   dailyBudgetUsd?: number
   now?: () => number
@@ -137,6 +139,7 @@ export class StudioFreshnessService {
     const now = this.now()
     const { execute, daily, dailyBudgetUsd = 0 } = this.options
     for (const row of await repo.versions()) {
+      if (this.options.include && !this.options.include(row.item_id)) continue
       if (!row.pending) await this.inspect(row)
       if (daily && !row.pending && row.verified_at <= now - DAY) {
         await repo.enqueue(row.item_id, row.revision, 'schedule')
@@ -145,7 +148,7 @@ export class StudioFreshnessService {
     if (!execute) return
     let remaining = dailyBudgetUsd - await repo.spent(Math.floor(now / DAY) * DAY)
     for (const row of (await repo.versions()).reverse()) {
-      if (!row.pending) continue
+      if (!row.pending || (this.options.include && !this.options.include(row.item_id))) continue
       if (await blockedRecheck(this.db, row.item_id, row.revision)) continue
       if (!Number.isFinite(remaining) || remaining <= 0) return await repo.exhausted()
       const { current, changed } = await this.compare(row)

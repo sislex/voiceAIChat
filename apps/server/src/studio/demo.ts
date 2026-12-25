@@ -13,6 +13,17 @@ import { snapshotItems } from '../turnSnapshots.js'
 import { StudioFreshnessService } from './freshness.js'
 import { itemId } from './items.js'
 
+import { registerStudioSkills } from '../routes/studioSkills.js'
+import { seedKnowledge } from './demoKnowledge.js'
+
+// studio_skills.owner still references Core users even with a separate Identity store.
+// Authentication remains in Identity. Never copy login credentials into Core.
+export async function prepareDemoOwners(db: VoiceChatDb) {
+  for (const name of ['admin', 'user', 'demo-outsider', 'demo-moderator']) {
+    if (!await db.identity.getUser(name)) await db.identity.createUser(name, randomUUID(), 'developer')
+  }
+}
+
 const owner = 'admin'
 const reviewers = ['demo-review-1', 'demo-review-2', 'demo-review-3', 'demo-review-4']
 const teamName = '[Demo] Studio'
@@ -55,13 +66,13 @@ async function mode(db: VoiceChatDb, id: string, name: string) {
   return value
 }
 
-async function turn(db: VoiceChatDb, tenant: string, user: string, title: string, mode?: SharedMode) {
+async function turn(db: VoiceChatDb, tenant: string, user: string, title: string, mode?: SharedMode, attempt = 1) {
   const prompt = (mode ? 'Run the source check for ' : 'Read the demo source for ') + user
   const answer = mode ? 'Ran the source check' : 'Access denied'
   const { conversation, messages, created } = await db.chat.createConversationDraft(user,
     tenant + ':' + title, title, null, { role: 'u1', text: prompt, time: '12:00' }, tenant)
   const conversationId = conversation.id, turnId = messages[0]!.id
-  const model: TurnStage = { conversationId, turnId, stageId: 'model', ordinal: 1, attempt: 1,
+  const model: TurnStage = { conversationId, turnId, stageId: 'model', ordinal: 1, attempt,
     kind: 'model', startedAt: Date.now(), durationMs: 20, model: 'sonnet', provider: 'claude',
     status: 'completed', errorReason: null, inputTokens: 10, outputTokens: 3,
     inputBytes: prompt.length, outputBytes: 4, toolName: null }
@@ -70,13 +81,13 @@ async function turn(db: VoiceChatDb, tenant: string, user: string, title: string
   if (mode) {
     const skill = [...snapshotItems([], mode.capabilities).values()][0]!
     Object.assign(model, checkActionClaims(answer, [tool]))
-    await db.chat.beginTurnSnapshot(conversationId, turnId, 1, { before: {
+    await db.chat.beginTurnSnapshot(conversationId, turnId, attempt, { before: {
       provider: 'claude', model: 'sonnet', parameters: { sharedModeId: mode.id, sharedModeVersion: mode.version },
       coreVersion: 'demo', items: [skill], attachedItemIds: [skill.id], tools: [], orderRevision: '1',
       blocks: [{ itemIds: [skill.id], field: 'prompt', title, offset: 0, bytes: prompt.length }],
       files: [], history: { count: 0, lastMessageId: null, hash: '' }, redacted: false, truncated: false
     }, request: { prompt, system: '', composite: false } })
-    await db.chat.finishTurnSnapshot(conversationId, turnId, 1, { response: answer, changes: [],
+    await db.chat.finishTurnSnapshot(conversationId, turnId, attempt, { response: answer, changes: [],
       workspaceComplete: true, calls: [], metrics: {}, resolvedModel: 'sonnet', reportedTools: [],
       status: 'completed', reason: null, redacted: false, truncated: false, events: [model, tool] })
   } else {
@@ -113,7 +124,16 @@ async function experiment(db: VoiceChatDb, tenant: string) {
   return baseline.id
 }
 
-export async function seedStudioDemo(db: VoiceChatDb, change: boolean) {
+export async function repeatConfirmations(db: VoiceChatDb, tenant: string) {
+  const target = await db.settings.getSharedMode(modeId)
+  if (!target || target.version !== 1) throw Error('Missing demo review mode')
+  for (let attempt = 2; attempt <= 101; attempt++) {
+    await turn(db, tenant, reviewers[0]!, '[Demo] Review', target, attempt)
+  }
+  return { sent: 100 }
+}
+
+export async function seedStudioDemo(db: VoiceChatDb, change: boolean, password?: string) {
   const tenant = await team(db)
   const source = await mode(db, dependencyId, '[Demo] Source')
   const target = await mode(db, modeId, '[Demo] Review mode')
@@ -131,6 +151,7 @@ export async function seedStudioDemo(db: VoiceChatDb, change: boolean) {
     req.user = { name, role: access.systemRole, account: accountContext(access) }
   })
   registerStudioItems(app, db)
+  registerStudioSkills(app, db)
   registerLabRoutes(app, db, createLab({ db, turns: {
     async start() { throw Error('Demo cannot execute turns') }, async cancel() {}
   } }))
@@ -158,6 +179,7 @@ export async function seedStudioDemo(db: VoiceChatDb, change: boolean) {
     const freshness = await service.status(target.id)
     const trust = await app.inject({ method: 'GET', url: trustUrl, headers })
     if (trust.statusCode !== 200) throw Error(trust.body)
-    return { tenant, baselineId, diagnosis, freshness, community: trust.json().community }
+    const knowledge = password ? await seedKnowledge(app, db, tenant, password, change) : undefined
+    return { tenant, baselineId, diagnosis, freshness, knowledge, community: trust.json().community }
   } finally { await app.close() }
 }

@@ -11,6 +11,21 @@ import { registerApplicationTickets } from './routes/applicationTickets.js'
 import { disabledMake, disabledPlaywrightReader } from './disabledApplications.js'
 
 describe('deployment application matrix', () => {
+  it('only admits the exact demo GET when Projects is disabled', async () => {
+    for (const demoProjectList of [false, true]) {
+      const app = Fastify()
+      try {
+        registerDeploymentApplications(app, { coreId: 'demo', applications: parseApplications('chat,identity') },
+          {}, { demoProjectList })
+        app.get('/api/projects', async () => [])
+        expect((await app.inject('/api/projects')).statusCode).toBe(demoProjectList ? 200 : 404)
+        for (const request of [{ method: 'POST' as const, url: '/api/projects' },
+          { method: 'GET' as const, url: '/api/projects/demo' }])
+          expect((await app.inject(request)).json()).toEqual({ error: 'application_disabled' })
+      } finally { await app.close() }
+    }
+  })
+
   it('compares Core UI from its own pin instead of the stale chat-app pin of the same repository', () => {
     const dir = mkdtempSync(join(tmpdir(), 'application-repositories-'))
     try {
