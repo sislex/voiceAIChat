@@ -7,6 +7,8 @@ it('includes the stage key and lookup index in PostgreSQL bootstrap', () => {
   expect(PG_SCHEMA.tables.find(sql => sql.includes('EXISTS turn_stages (')))
     .toContain('PRIMARY KEY (turn_id, stage_id, attempt)')
   expect(PG_SCHEMA.sql).toContain('idx_turn_stages_latest')
+  expect(PG_SCHEMA.sql).toContain('attached_item_ids_json')
+  expect(PG_SCHEMA.sql).toContain('idx_lab_runs_conversation')
 })
 
 it('deduplicates delivery, retains retries and orders turns by their own start', async () => {
@@ -32,6 +34,16 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
       ...retry, kind: 'model', stageId: 'model', attempt: 1, claimCheck: 'unconfirmed',
       claims: [{ text: 'Added', actionClass: 'create', verdict: 'unconfirmed' }]
     }
+    const assembly: TurnStage = { ...retry, kind: 'assembly', stageId: 'assembly', attempt: 1,
+      attachedItemIds: ['mcp-kb-search', 'skill-test'] }
+    await db.chat.recordTurnStage(assembly, 100)
+    await db.chat.recordTurnStage({ ...assembly, attachedItemIds: [] }, 100)
+    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual(assembly)
+    const query = { scope: 'work', from: 100, to: 200 } as const
+    expect(await db.chat.studioUsageStages('bob', query, 400)).toEqual([])
+    const records = await db.chat.studioUsageStages('alice', query, 400)
+    expect(records.map(stage => stage.turnId)).toEqual(['old', 'old', 'old'])
+    expect(records.find(stage => stage.kind === 'assembly')?.attachedJson).toBe(JSON.stringify(assembly.attachedItemIds))
     await db.chat.recordTurnStage(model, 100)
     expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual(model)
   } finally { await db.close() }

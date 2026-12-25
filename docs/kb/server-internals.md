@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: daaa14685
+checked: ce33d97c2
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,28 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+**Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
+and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
+of 31 days. Optional filters are `projectId`, `kind` (tool, skill, instruction, scenario,
+context) and `scope` (work by default, lab for experiment conversations including replays).
+`db/repos/chat.ts` filters conversations by session owner and matches lab_runs by conversation
+and experiment owner. The source of a replay stays in its own scope.
+
+`turns.ts` writes effective configuration identifiers to the assembly stage in
+`turn_stages.attached_item_ids_json`. No event table is needed. The response includes
+`totalTurns`, `coverage` (fraction with a live model snapshot), `attachedCoverage`
+(fraction with recorded configuration) and `items`. Both fractions are zero for an
+empty period and independent of the item filter. Historical missing configuration
+is never reconstructed from today's conversation settings.
+
+`studioUsage.ts` deduplicates stage deliveries by turn, stage and attempt. Attached and
+sent count distinct turns per item. Sent uses live model block itemIds and advertised tools.
+Each actual transmission contributes its block bytes to each distinct member, including
+retries. A tool list contributes no block bytes. Tool stages supply invocation, completed
+and error counts. Generic Skill calls resolve to a configured identifier only while the
+protected argument is available. Replay manifests preserve byte offsets in the rebuilt
+UTF-8 request and never enable the original tools.
 
 GET `/api/conversations/:id/turns/:turnId/stages/:stageId/comparison` returns
 `{ original, replays, ranking }` for a model stage. The conversation owner must also own each

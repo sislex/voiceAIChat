@@ -31,6 +31,7 @@ export interface TurnStage {
   inputBytes: number | null
   outputBytes: number | null
   toolName: string | null
+  attachedItemIds?: string[]
   claimCheck?: ClaimCheck
   claims?: ActionClaim[]
 }

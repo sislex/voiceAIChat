@@ -2,10 +2,10 @@ import {
   compareLabScores, labCapabilityKey, labDifference, labTotalCost,
   type LabRun, type LabVariant, type StageComparisonResponse, type StageComparisonRow, type TurnStage,
   capabilityInstructions, chatInstructionHintEntries, instructionContextId,
-  type ModeCapabilities, type StageReplayReason, type TurnStageSnapshot
+  type SnapshotBlock, type ModeCapabilities, type StageReplayReason, type TurnStageSnapshot
 } from '@voicechat/shared'
 
-export type ReplayInput = { system: string; prompt: string }
+export type ReplayInput = { system: string; prompt: string; blocks?: SnapshotBlock[] }
 
 export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draft?: ModeCapabilities): ReplayInput | StageReplayReason {
   if (!snapshot) return 'missing'
@@ -15,7 +15,7 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
   if (snapshot.truncated) return 'truncated'
   if (!snapshot.replayable) return 'missing'
   const input = { system: snapshot.system.value, prompt: snapshot.prompt.value }
-  if (!draft) return input
+  if (!draft) return { ...input, blocks: snapshot.blocks.value }
 
   // Keep the original dispatch decision. A scenario renders its own linked skills.
   const blocks = snapshot.blocks.value
@@ -26,27 +26,51 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
   const scenarioId = draft.scenarios.find(s => selected.has(instructionContextId('mode-scenario-' + s.id)))?.id
   const skillIds = draft.skills.filter(s => selected.has(instructionContextId('mode-skill-' + s.id))).map(s => s.id)
   const entries = chatInstructionHintEntries(capabilityInstructions(draft, 'Lab', { scenarioId, skillIds, instructionsOff: [] }))
-  const replacements = new Map(entries.map(e => [instructionContextId(e.instructionIds[0]!), e.text]))
-  const additions = entries.filter(e => !selected.has(instructionContextId(e.instructionIds[0]!))).map(e => e.text)
-  if (!slots.length && additions.length) {
-    input.system = [input.system, ...additions].filter(Boolean).join('\n\n')
-    return input
-  }
+  const replacements = new Map(entries.map(e => [instructionContextId(e.instructionIds[0]!), e]))
+  const additions = entries.filter(e => !selected.has(instructionContextId(e.instructionIds[0]!)))
+  const manifest: SnapshotBlock[] = []
   for (const field of ['system', 'prompt'] as const) {
     const bytes = Buffer.from(input[field])
     let cursor = 0
+    let size = 0
     const chunks: Buffer[] = []
-    for (const block of slots.filter(b => b.field === field)) {
+    function append(chunk: Buffer) {
+      size += chunk.length
+      chunks.push(chunk)
+    }
+    function render(parts: typeof entries) {
+      for (const [index, entry] of parts.entries()) {
+        if (index) append(Buffer.from('\n\n'))
+        const itemIds = entry.instructionIds.map(instructionContextId)
+        const scenario = draft?.scenarios.find(s => itemIds.includes(instructionContextId('mode-scenario-' + s.id)))
+        for (const skill of scenario?.skills ?? []) itemIds.push(instructionContextId('mode-skill-' + skill))
+        const data = Buffer.from(entry.text)
+        manifest.push({ field, offset: size, bytes: data.length, itemIds, title: 'Lab capability' })
+        append(data)
+      }
+    }
+    for (const block of blocks.filter(b => b.field === field)) {
       const end = block.offset + block.bytes
-      if (block.offset < cursor || end > bytes.length || !block.itemIds.every(isCapability)) return 'missing'
-      const text = replacements.get(block.itemIds[0]!)
-      const parts = block === slots.at(-1) ? [text, ...additions] : [text]
-      chunks.push(bytes.subarray(cursor, block.offset), Buffer.from(parts.filter(Boolean).join('\n\n')))
+      if (block.offset < cursor || end > bytes.length) return 'missing'
+      append(bytes.subarray(cursor, block.offset))
+      if (slots.includes(block)) {
+        if (!block.itemIds.every(isCapability)) return 'missing'
+        const replacement = replacements.get(block.itemIds[0]!)
+        render([...(replacement ? [replacement] : []), ...(block === slots.at(-1) ? additions : [])])
+      } else {
+        manifest.push({ ...block, offset: size })
+        append(bytes.subarray(block.offset, end))
+      }
       cursor = end
     }
-    input[field] = Buffer.concat([...chunks, bytes.subarray(cursor)]).toString()
+    append(bytes.subarray(cursor))
+    if (field === 'system' && !slots.length && additions.length) {
+      if (size) append(Buffer.from('\n\n'))
+      render(additions)
+    }
+    input[field] = Buffer.concat(chunks).toString()
   }
-  return input
+  return { ...input, blocks: manifest }
 }
 
 // Keep the prepared input out of public turn payloads and persisted queue entries.

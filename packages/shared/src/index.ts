@@ -136,4 +136,5 @@ export * from './fileStorage'
 export * from './projectStandPreview'
 
 export * from './turnStages'
+export * from './studioUsage'
 export * from './turnStageSnapshot'

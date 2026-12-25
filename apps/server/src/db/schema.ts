@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   snapshot_expires_at INTEGER,
   claim_check TEXT,
   claims_json TEXT,
+  attached_item_ids_json TEXT,
   PRIMARY KEY (turn_id, stage_id, attempt),
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
@@ -429,6 +430,7 @@ CREATE TABLE IF NOT EXISTS lab_runs (
   result_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_lab_runs_experiment ON lab_runs(experiment_id);
+CREATE INDEX IF NOT EXISTS idx_lab_runs_conversation ON lab_runs(conversation_id, experiment_id);
 CREATE TABLE IF NOT EXISTS shared_modes (
   id TEXT PRIMARY KEY,
   created_by TEXT NOT NULL,
