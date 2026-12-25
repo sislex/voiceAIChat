@@ -36,16 +36,18 @@ export function mergeCapabilities(base: ModeCapabilities, extra: ModeCapabilitie
   }
 }
 
-export function turnMode(conversation: Pick<Conversation, 'id' | 'assistantMode'> | null | undefined, mode: SharedMode | null): TurnMode | null {
+export function turnMode(conversation: Pick<Conversation, 'id' | 'assistantMode'> | null | undefined, mode: SharedMode | null,
+  builtins?: import('./builtinItems.js').Builtins): TurnMode | null {
   const draft = conversation ? drafts.get(conversation.id) : undefined
-  const resolved = resolveMode(conversation, mode)
+  const resolved = resolveMode(conversation, mode, builtins)
   if (draft?.blockOrder) return { ...(resolved ?? { name: 'Lab', instructions: '' }),
     blockOrder: draft.blockOrder, orderRevision: 'draft:' + draft.blockOrder.join('.') }
   if (resolved && mode && (mode.blockOrder || mode.orderRevision)) return { ...resolved, blockOrder: mode.blockOrder, orderRevision: mode.orderRevision }
   return resolved
 }
 
-function resolveMode(conversation: Pick<Conversation, 'id' | 'assistantMode'> | null | undefined, mode: SharedMode | null): TurnMode | null {
+function resolveMode(conversation: Pick<Conversation, 'id' | 'assistantMode'> | null | undefined, mode: SharedMode | null,
+  builtins?: import('./builtinItems.js').Builtins): TurnMode | null {
   const draft = conversation ? drafts.get(conversation.id) : undefined
   if (draft && (!draft.blockOrder || draft.dispatcher.enabled || modeHasCapabilities(draft))) return { name: mode?.name ?? 'Черновик лаборатории', instructions: mode?.instructions ?? '', capabilities: draft, replacesOperatorText: true }
   if (conversation?.assistantMode === 'operator' && OPERATOR_CAPABILITIES) {
@@ -53,7 +55,7 @@ function resolveMode(conversation: Pick<Conversation, 'id' | 'assistantMode'> | 
     // truth (an entry removed there is gone), and the built-in one is only the seed for an empty mode.
     const stored = mode?.id === SISLEXA_OPERATOR_MODE_ID && modeHasCapabilities(mode.capabilities) ? mode.capabilities : undefined
     return { name: mode?.name ?? 'Sislexa: оператор', instructions: mode?.instructions ?? '',
-      capabilities: stored ?? mergeCapabilities(OPERATOR_CAPABILITIES, mode?.capabilities), replacesOperatorText: true }
+      capabilities: stored ?? mergeCapabilities(builtins?.operator(OPERATOR_CAPABILITIES) ?? OPERATOR_CAPABILITIES, mode?.capabilities), replacesOperatorText: true }
   }
   return mode ? { name: mode.name, instructions: mode.instructions, ...(modeHasCapabilities(mode.capabilities) ? { capabilities: mode.capabilities } : {}) } : null
 }

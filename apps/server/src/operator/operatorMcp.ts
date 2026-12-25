@@ -1,3 +1,4 @@
+import { descriptionFor } from '../prompt/builtinItems.js'
 import { labEffects } from '../lab/effects.js'
 import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
@@ -482,12 +483,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     }
 
   server.registerTool('prod_status', {
-    description: 'Оператор: состояние этого развёртывания — версия, коммит и время установки Core, режим только чтения, версии приложений (закреплённые и запущенные) с датами обновления.',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_status', 'Оператор: состояние этого развёртывания — версия, коммит и время установки Core, режим только чтения, версии приложений (закреплённые и запущенные) с датами обновления.'),
     inputSchema: {}
   }, guarded('prod_status', () => 'prod status', async () => reply({ health: await deps.health(), applications: await deps.applications() })))
 
   server.registerTool('release_list', {
-    description: 'Оператор: последние выпуски проекта в Release Center — версия, ветка, статус, коммит, время. Без журналов.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_list', 'Оператор: последние выпуски проекта в Release Center — версия, ветка, статус, коммит, время. Без журналов.'),
     inputSchema: { limit: z.number().int().min(1).max(50).optional() }
   }, guarded('release_list', () => 'release list', async (args) => {
     const releases = await deps.db.releases.listProjectReleases(actor.userId, actor.projectId, typeof args.limit === 'number' ? args.limit : 10)
@@ -496,7 +497,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('release_preflight', {
-    description: 'Оператор: готовность Release Center к подготовке выпуска на выбранной машине сборки (машина в сети, ветки, блокировки).',
+    description: descriptionFor(server, 'builtin.tool.kb.release_preflight', 'Оператор: готовность Release Center к подготовке выпуска на выбранной машине сборки (машина в сети, ветки, блокировки).'),
     inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\w-]+$/).optional() }
   }, guarded('release_preflight', () => 'release preflight', async (args) => {
     if (!deps.releaseBridge) return reply({ error: 'kanban_unavailable' }, true)
@@ -504,7 +505,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('repo_changes', {
-    description: 'Оператор: что сделано в dev и ещё не выпущено. Для Core — коммиты от ветки выпуска, работающей на проде, до dev; для приложений — от закреплённого коммита до dev их репозитория.',
+    description: descriptionFor(server, 'builtin.tool.kb.repo_changes', 'Оператор: что сделано в dev и ещё не выпущено. Для Core — коммиты от ветки выпуска, работающей на проде, до dev; для приложений — от закреплённого коммита до dev их репозитория.'),
     inputSchema: { applications: z.array(z.string().max(40)).max(12).optional() }
   }, guarded('repo_changes', () => 'repo changes', async (args) => {
     if (!deps.github) return reply({ error: 'github_unavailable' }, true)
@@ -611,18 +612,18 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
 
   if (!deps.localStandAttached) {
     server.registerTool('make_stands', {
-      description: 'Оператор: все стенды беседы Make — номер, название, адрес, папка, машина (в сети или нет), роли и компоненты привязанного стенда. По каждой рабочей копии в папке стенда — ветка, число незакоммиченных файлов (dirty) и расхождение с origin/dev по локальным ссылкам (ahead/behind, без fetch). conversationId — id беседы Make или ссылка на неё; без него — список бесед Make пользователя. git:false — без обращения к машинам.',
+      description: descriptionFor(server, 'builtin.tool.kb.make_stands', 'Оператор: все стенды беседы Make — номер, название, адрес, папка, машина (в сети или нет), роли и компоненты привязанного стенда. По каждой рабочей копии в папке стенда — ветка, число незакоммиченных файлов (dirty) и расхождение с origin/dev по локальным ссылкам (ahead/behind, без fetch). conversationId — id беседы Make или ссылка на неё; без него — список бесед Make пользователя. git:false — без обращения к машинам.'),
       inputSchema: { conversationId: z.string().max(500).optional(), git: z.boolean().optional() }
     }, guarded('make_stands', () => 'make stands', args => conversationStands(args, false)))
 
     server.registerTool('stand_sync_dev', {
-      description: 'Обновить чистые рабочие копии стендов беседы Make из origin/dev. standIds ограничивает выбор. Изменённые стенды перезапускаются по умолчанию.',
+      description: descriptionFor(server, 'builtin.tool.kb.stand_sync_dev', 'Обновить чистые рабочие копии стендов беседы Make из origin/dev. standIds ограничивает выбор. Изменённые стенды перезапускаются по умолчанию.'),
       inputSchema: { conversationId: z.string().trim().min(1).max(500), standIds: z.array(z.string().min(1)).optional(), restart: z.boolean().optional() }
     }, guarded('stand_sync_dev', () => 'sync Make stands from dev', args => conversationStands(args, true)))
   }
 
   server.registerTool('prod_smoke', {
-    description: 'Оператор: проверка после выкладки — health Core и запись, чтение и удаление файла в хранилище от имени пользователя во временном пространстве.',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_smoke', 'Оператор: проверка после выкладки — health Core и запись, чтение и удаление файла в хранилище от имени пользователя во временном пространстве.'),
     inputSchema: {}
   }, guarded('prod_smoke', () => 'smoke check', async () => {
     const checks: Record<string, unknown> = {}
@@ -709,7 +710,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return launcher(agentId, ['start', (args.applications as string[]).join(',')])
   })
   server.registerTool('release_train_start', {
-    description: 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для одного Core (передай только core) или приложений без core (Core уже включён). Примеры приложений (make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, stt-runner, tts-runner). Для обоих компонентов передай voice. Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_train_start', 'Оператор: запустить поезд выпуска из dev (--from-dev --no-tests) на машине сборки для одного Core (передай только core) или приложений без core (Core уже включён). Примеры приложений (make, kanban, web-reader, playwright-reader, image-studio, identity, billing, analytics, stt-runner, tts-runner). Для обоих компонентов передай voice. Готовит пакеты и ветку release/x.y.z в Release Center, но не выкладывает. agentId — машина сборки (по умолчанию машина прошлого поезда проекта; машина из записей выпуска — это цель выкладки, не сборка). Требует подтверждения. Вернёт trainId для release_train_status.'),
     inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, async args => {
     const applications = [...new Set(args.applications.flatMap(app =>
@@ -722,7 +723,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   })
 
   server.registerTool('release_train_resume', {
-    description: 'Возобновить остановленный на branch поезд по ID задания на исходной машине сборки. Только после явного согласия владельца. Проверяй новый trainId через release_train_status.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_train_resume', 'Возобновить остановленный на branch поезд по ID задания на исходной машине сборки. Только после явного согласия владельца. Проверяй новый trainId через release_train_status.'),
     inputSchema: { trainId: z.string().regex(TRAIN_ID), agentId: z.string().regex(/^[\w-]{1,128}$/).optional(), confirmationCode: z.string().max(32).optional() }
   }, guarded('release_train_resume', args =>
     `Продолжить поезд ${args.trainId} с шага branch на исходной машине${args.agentId ? ' ' + args.agentId : ''} без выкладки`, async args => {
@@ -759,7 +760,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     async args => launcher(String(args.agentId), ['core-ui', Buffer.from(String(args.summary)).toString('base64')]))
 
   server.registerTool('package_release', {
-    description: 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Перед подтверждением проверяет наличие и права запуска launcher на машине сборки. Ход — release_train_status по trainId из ответа. На этом выпуск Core UI закончен; поезд Core (release_train_start) и выкладку запускай отдельно и только если просили довести до прода.',
+    description: descriptionFor(server, 'builtin.tool.kb.package_release', 'Оператор: выпустить Core UI из dev (следующий patch) на машине сборки: dev→main, версия, публикация, закрепление в Core dev и архивы vendor. Перед подтверждением проверяет наличие и права запуска launcher на машине сборки. Ход — release_train_status по trainId из ответа. На этом выпуск Core UI закончен; поезд Core (release_train_start) и выкладку запускай отдельно и только если просили довести до прода.'),
     inputSchema: { package: z.enum(['core-ui']), summary: z.string().min(3).max(500), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, checkedBuild('package_release', checkPackageLauncher, releasePackage))
 
@@ -768,12 +769,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     async args => launcher(String(args.agentId), ['image', String(args.image), String(args.commit)]))
 
   server.registerTool('image_build_push', {
-    description: 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Перед подтверждением проверяет launcher, Docker API и Buildx на машине сборки. Ход — release_train_status; переключение прода — prod_service_switch.',
+    description: descriptionFor(server, 'builtin.tool.kb.image_build_push', 'Оператор: собрать образ linux/amd64 сервиса вне поезда (storage) из коммита и опубликовать в GHCR как ghcr.io/sislex/<name>:<sha>-amd64. Перед подтверждением проверяет launcher, Docker API и Buildx на машине сборки. Ход — release_train_status; переключение прода — prod_service_switch.'),
     inputSchema: { image: z.enum(['storage']), commit: z.string().regex(/^[0-9a-f]{40}$/), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, checkedBuild('image_build_push', checkImageBuilder, buildImage))
 
   server.registerTool('release_train_status', {
-    description: 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId (без него — последнее задание проекта) — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_train_status', 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId (без него — последнее задание проекта) — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.'),
     inputSchema: { trainId: z.string().regex(TRAIN_ID).optional(), agentId: z.string().max(128).optional() }
   }, guarded('release_train_status', () => 'train status', async (args) => {
     const latest = typeof args.trainId === 'string' ? null : await deps.db.settings.latestTrain(actor.projectId)
@@ -854,7 +855,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       : 'Цепочка идёт сама. Ничего больше не запускай; сразу вызови release_ship_status ещё раз — он сам подождёт следующего этапа. На этапе deploying Core перезапускается и ход может оборваться: это не ошибка, после перезапуска спроси статус снова.'
   })
   server.registerTool('release_ship', {
-    description: 'Оператор: выпустить и выложить на прод ОДНИМ вызовом. Core сам ведёт цепочку: (coreUi: true — сначала выпуск Core UI с описанием summary) → поезд из dev (applications, по умолчанию ["core"]) → выкладка готового выпуска → ожидание новой версии на проде. Вызови один раз, дальше только release_ship_status, пока stage не станет "done" или "failed". release_train_start, package_release и release_deploy при этом не вызывай.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_ship', 'Оператор: выпустить и выложить на прод ОДНИМ вызовом. Core сам ведёт цепочку: (coreUi: true — сначала выпуск Core UI с описанием summary) → поезд из dev (applications, по умолчанию ["core"]) → выкладка готового выпуска → ожидание новой версии на проде. Вызови один раз, дальше только release_ship_status, пока stage не станет "done" или "failed". release_train_start, package_release и release_deploy при этом не вызывай.'),
     inputSchema: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12).optional(), coreUi: z.boolean().optional(), summary: z.string().min(3).max(500).optional(),
       agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, guarded('release_ship', args => `Выпустить из dev и выложить на прод: ${(Array.isArray(args.applications) && args.applications.length ? args.applications as string[] : ['core']).join(', ')}${args.coreUi ? ' с выпуском Core UI' : ''}`, async (args) => {
@@ -878,7 +879,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ ...shipView(state), agentId, startedAt: state.startedAt })
   }))
   server.registerTool('release_ship_status', {
-    description: 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), deploying (выкладка), done (версия на проде), failed (error и detail). Вызов сам ждёт смены этапа до waitSeconds секунд (по умолчанию 45, максимум 240), поэтому вызывай его подряд без пауз, пока stage не done или failed. Только чтение.',
+    description: descriptionFor(server, 'builtin.tool.kb.release_ship_status', 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), deploying (выкладка), done (версия на проде), failed (error и detail). Вызов сам ждёт смены этапа до waitSeconds секунд (по умолчанию 45, максимум 240), поэтому вызывай его подряд без пауз, пока stage не done или failed. Только чтение.'),
     inputSchema: { waitSeconds: z.number().int().min(0).max(240).optional() }
   }, guarded('release_ship_status', () => 'ship status', async (args) => {
     // A rehearsed release_ship starts nothing, so a true answer here («none») would send the model the long way round.
@@ -927,7 +928,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   const failure = (call: { status: number; data: Record<string, any> }) => reply({ error: 'github_' + call.status, message: String(call.data.message ?? '').slice(0, 300) }, true)
 
   server.registerTool('pr_create', {
-    description: 'Оператор: открыть pull request в репозитории sislex/* из уже запушенной ветки head в base (по умолчанию dev). Ничего не мержит.',
+    description: descriptionFor(server, 'builtin.tool.kb.pr_create', 'Оператор: открыть pull request в репозитории sislex/* из уже запушенной ветки head в base (по умолчанию dev). Ничего не мержит.'),
     inputSchema: { repository: z.string().regex(PR_REPOSITORY), head: z.string().regex(BRANCH), base: z.string().regex(BRANCH).optional(), title: z.string().min(3).max(200), body: z.string().max(20_000).optional() }
   }, guarded('pr_create', args => `PR ${String(args.repository)}: ${String(args.head)} → ${String(args.base ?? 'dev')}`, async (args) => {
     const repository = String(args.repository)
@@ -936,7 +937,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('pr_status', {
-    description: 'Оператор: состояние pull request — открыт/слит, mergeable, ветки, последний коммит и итог проверок (checks).',
+    description: descriptionFor(server, 'builtin.tool.kb.pr_status', 'Оператор: состояние pull request — открыт/слит, mergeable, ветки, последний коммит и итог проверок (checks).'),
     inputSchema: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive() }
   }, guarded('pr_status', () => 'pr status', async (args) => {
     const repository = String(args.repository)
@@ -948,7 +949,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('pr_merge', {
-    description: 'Оператор: слить pull request (merge commit). В dev — сразу; в main и любую другую ветку — только после подтверждения пользователя. sha — ожидаемый последний коммит, защищает от слияния непроверенного.',
+    description: descriptionFor(server, 'builtin.tool.kb.pr_merge', 'Оператор: слить pull request (merge commit). В dev — сразу; в main и любую другую ветку — только после подтверждения пользователя. sha — ожидаемый последний коммит, защищает от слияния непроверенного.'),
     inputSchema: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive(), sha: z.string().regex(/^[0-9a-f]{40}$/).optional(), confirmationCode: z.string().max(32).optional() }
   }, guarded('pr_merge', args => `Слить PR ${String(args.repository)}#${String(args.number)}`, async (args) => {
     const repository = String(args.repository)
@@ -997,27 +998,27 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }
 
   server.registerTool('prod_disk', {
-    description: 'Оператор: свободное и занятое место на корневом разделе прода в байтах и суммарный размер образов Docker.',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_disk', 'Оператор: свободное и занятое место на корневом разделе прода в байтах и суммарный размер образов Docker.'),
     inputSchema: {}
   }, guarded('prod_disk', () => 'disk', async () => prodOps(['disk'])))
 
   server.registerTool('prod_containers', {
-    description: 'Оператор: контейнеры прода — сервис, образ и статус (Up/Exited, healthy).',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_containers', 'Оператор: контейнеры прода — сервис, образ и статус (Up/Exited, healthy).'),
     inputSchema: {}
   }, guarded('prod_containers', () => 'containers', async () => prodOps(['containers'])))
 
   server.registerTool('prod_logs', {
-    description: 'Оператор: последние строки журнала одного сервиса прода (voicechat, kanban, storage, identity, make, reader, caddy, postgres…), секреты вырезаны. lines ≤ 300.',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_logs', 'Оператор: последние строки журнала одного сервиса прода (voicechat, kanban, storage, identity, make, reader, caddy, postgres…), секреты вырезаны. lines ≤ 300.'),
     inputSchema: { service: z.string().regex(SERVICE), lines: z.number().int().min(1).max(300).optional() }
   }, guarded('prod_logs', () => 'logs', async (args) => prodOps(['logs', String(args.service), String(args.lines ?? 100)])))
 
   server.registerTool('prod_db_query', {
-    description: 'Оператор: готовый запрос к базе прода только на чтение: db-size, table-sizes, connections, long-queries, locks.',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_db_query', 'Оператор: готовый запрос к базе прода только на чтение: db-size, table-sizes, connections, long-queries, locks.'),
     inputSchema: { query: z.enum(PROD_QUERIES) }
   }, guarded('prod_db_query', () => 'db query', async (args) => prodOps(['query', String(args.query)])))
 
   server.registerTool('prod_db_select', {
-    description: 'Оператор: произвольный запрос SELECT (или WITH … SELECT) к базе прода только на чтение — одна команда без точки с запятой, до 4000 знаков; не больше 200 строк, тайм-аут 15 с, секреты вырезаны. Сначала узнай схему: select column_name, data_type from information_schema.columns where table_name = \'…\'.',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_db_select', 'Оператор: произвольный запрос SELECT (или WITH … SELECT) к базе прода только на чтение — одна команда без точки с запятой, до 4000 знаков; не больше 200 строк, тайм-аут 15 с, секреты вырезаны. Сначала узнай схему: select column_name, data_type from information_schema.columns where table_name = \'…\'.'),
     inputSchema: { sql: z.string().trim().min(8).max(4000) }
   }, guarded('prod_db_select', () => 'db select', async (args) => {
     const sql = String(args.sql).replace(/;\s*$/, '')
@@ -1026,13 +1027,13 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('prod_service_switch', {
-    description: 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.',
+    description: descriptionFor(server, 'builtin.tool.kb.prod_service_switch', 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.'),
     inputSchema: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() }
   }, guarded('prod_service_switch', args => `Переключить сервис прода ${String(args.service)} на образ ${String(args.image)}`,
     async (args) => prodOps(['switch', String(args.service), String(args.image)], 300_000)))
 
   server.registerTool('component_tokens', {
-    description: 'Оператор: токены компонентов прода, истекающие в ближайшие days дней (пробный прогон ночного продления), и итог последнего ночного продления. FAIL или истекающие при упавшем продлении — дефект.',
+    description: descriptionFor(server, 'builtin.tool.kb.component_tokens', 'Оператор: токены компонентов прода, истекающие в ближайшие days дней (пробный прогон ночного продления), и итог последнего ночного продления. FAIL или истекающие при упавшем продлении — дефект.'),
     inputSchema: { days: z.number().int().min(1).max(60).optional() }
   }, guarded('component_tokens', () => 'component tokens', async (args) => prodOps(['tokens', String(args.days ?? 14)], 240_000)))
 
@@ -1047,7 +1048,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   const noteWords = (query: string) => [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}.:/_-]+/u).filter(word => word.length >= 2)
     .map(word => /^[а-яё]+$/.test(word) && word.length > 5 ? word.slice(0, word.length - 2) : word))]
   server.registerTool('operator_notes', {
-    description: 'Оператор: заметки проекта — постоянные решения и разрешения владельца, договорённости, справочник машин, стендов и команд. С query (слова через пробел, например «стенд m2 модели») возвращает только подходящие заметки, самые подходящие первыми — так и вызывай, когда ищешь что-то определённое; без query — все.',
+    description: descriptionFor(server, 'builtin.tool.kb.operator_notes', 'Оператор: заметки проекта — постоянные решения и разрешения владельца, договорённости, справочник машин, стендов и команд. С query (слова через пробел, например «стенд m2 модели») возвращает только подходящие заметки, самые подходящие первыми — так и вызывай, когда ищешь что-то определённое; без query — все.'),
     inputSchema: { query: z.string().max(200).optional() }
   }, guarded('operator_notes', () => 'notes', async (args) => {
     const notes = await readNotes()
@@ -1061,7 +1062,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       : { notes: [], matched: 0, total: notes.length, hint: 'По этим словам заметок нет. Попробуй другие слова или вызови без query.' })
   }))
   server.registerTool('operator_note_save', {
-    description: 'Оператор: сохранить заметку проекта (решение владельца, постоянное разрешение, факт). id — заменить существующую. Только то, что сказал владелец или подтверждено; без секретов.',
+    description: descriptionFor(server, 'builtin.tool.kb.operator_note_save', 'Оператор: сохранить заметку проекта (решение владельца, постоянное разрешение, факт). id — заменить существующую. Только то, что сказал владелец или подтверждено; без секретов.'),
     inputSchema: { text: z.string().min(3).max(1000), kind: z.enum(['decision', 'permission', 'fact']).optional(), id: z.string().max(64).optional() }
   }, guarded('operator_note_save', () => 'note save', async (args) => {
     const notes = await readNotes()
@@ -1072,7 +1073,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ saved: note.id, count: next.length })
   }))
   server.registerTool('operator_note_delete', {
-    description: 'Оператор: удалить заметку проекта по id (устарела или отменена владельцем).',
+    description: descriptionFor(server, 'builtin.tool.kb.operator_note_delete', 'Оператор: удалить заметку проекта по id (устарела или отменена владельцем).'),
     inputSchema: { id: z.string().max(64) }
   }, guarded('operator_note_delete', () => 'note delete', async (args) => {
     const notes = await readNotes()
@@ -1114,7 +1115,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }
 
   server.registerTool('operator_machines', {
-    description: 'Оператор: машины, доступные пользователю в этом проекте — в сети ли, текущая машина беседы (current), машина прода (production), машина, на которой стартуют новые задачи канбана этого пользователя (taskDefault; где воркеры заняты сейчас — machines_load), машина выпуска (releaseMachine), путь проекта.',
+    description: descriptionFor(server, 'builtin.tool.kb.operator_machines', 'Оператор: машины, доступные пользователю в этом проекте — в сети ли, текущая машина беседы (current), машина прода (production), машина, на которой стартуют новые задачи канбана этого пользователя (taskDefault; где воркеры заняты сейчас — machines_load), машина выпуска (releaseMachine), путь проекта.'),
     inputSchema: {}
   }, guarded('operator_machines', () => 'machines', async () => {
     const { conversation, machines } = await machineView()
@@ -1122,7 +1123,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('operator_machine_select', {
-    description: 'Оператор: переключить машину этой беседы на любую машину проекта или доступную пользователю машину (id из operator_machines). Команды Bash следующих ходов идут на неё; в этом ходе используй operator_machine_exec с agentId.',
+    description: descriptionFor(server, 'builtin.tool.kb.operator_machine_select', 'Оператор: переключить машину этой беседы на любую машину проекта или доступную пользователю машину (id из operator_machines). Команды Bash следующих ходов идут на неё; в этом ходе используй operator_machine_exec с agentId.'),
     inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\p{L}\p{N}_ .-]+$/u) }
   }, guarded('operator_machine_select', args => `switch conversation machine to ${String(args.agentId)}`, async (args) => {
     const agentId = await machineId(String(args.agentId))
@@ -1135,7 +1136,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('operator_machine_exec', {
-    description: 'Оператор: выполнить команду оболочки на машине: agentId — id или точное имя из operator_machines (по умолчанию — машина беседы, без неё — машина прода). Для сервисов, логов, git, стендов на машине. Вывод обрезается до последних 20000 символов, секреты скрываются.',
+    description: descriptionFor(server, 'builtin.tool.kb.operator_machine_exec', 'Оператор: выполнить команду оболочки на машине: agentId — id или точное имя из operator_machines (по умолчанию — машина беседы, без неё — машина прода). Для сервисов, логов, git, стендов на машине. Вывод обрезается до последних 20000 символов, секреты скрываются.'),
     inputSchema: {
       command: z.string().min(1).max(20_000),
       agentId: z.string().min(1).max(128).regex(/^[\p{L}\p{N}_ .-]+$/u).optional(),
@@ -1177,7 +1178,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }
   const RUNNER_PROBE = `for c in $(docker ps --format '{{.Names}}' | grep '^llm-runner-'); do printf 'C\\t%s\\t%s\\t%s\\n' "$c" "$(docker inspect "$c" --format '{{index .Config.Labels "org.opencontainers.image.version"}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}')" "$(docker exec "$c" node /app/scripts/control.mjs health 2>/dev/null | head -c 6000)"; done`
   server.registerTool('runner_status', {
-    description: 'Оператор: состояние раннера моделей (сервис, который запускает Claude и Codex для прода) — версия каждого контейнера, здоровье, выполнен ли вход Claude и Codex, сколько ходов идёт. Один вызов вместо команд на машине раннера. Вход на раннере выполняет только владелец.',
+    description: descriptionFor(server, 'builtin.tool.kb.runner_status', 'Оператор: состояние раннера моделей (сервис, который запускает Claude и Codex для прода) — версия каждого контейнера, здоровье, выполнен ли вход Claude и Codex, сколько ходов идёт. Один вызов вместо команд на машине раннера. Вход на раннере выполняет только владелец.'),
     inputSchema: {}
   }, guarded('runner_status', () => 'runner status', async () => {
     const found = await probe(deps.runnerAgentId, /llm-runner/i, RUNNER_PROBE)
@@ -1195,7 +1196,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
   const MODELS_PROBE = `curl -s -m 10 http://127.0.0.1:11434/api/tags; printf '\\n'; curl -s -m 10 http://127.0.0.1:11434/api/ps`
   server.registerTool('local_models', {
-    description: 'Оператор: локальные модели на машине моделей (Ollama на m5) — какие установлены, их размер и какая сейчас загружена в память. Команды ollama на машине нет, используй этот инструмент.',
+    description: descriptionFor(server, 'builtin.tool.kb.local_models', 'Оператор: локальные модели на машине моделей (Ollama на m5) — какие установлены, их размер и какая сейчас загружена в память. Команды ollama на машине нет, используй этот инструмент.'),
     inputSchema: {}
   }, guarded('local_models', () => 'local models', async () => {
     const found = await probe(deps.modelsAgentId, /^m5$/i, MODELS_PROBE)
@@ -1216,14 +1217,14 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   if (deps.lab) {
     const lab = deps.lab
     server.registerTool('lab_experiment_start', {
-      description: 'Оператор: запустить эксперимент лаборатории инструкций — одни и те же задачи на разных моделях или вариантах инструкций. spec: { name, projectId, tasks: [{ id, title, prompt, checks: [{ kind: "contains"|"not_contains", values: [...] } | { kind: "regex", pattern } | { kind: "tools_called"|"tools_ordered"|"tools_forbidden", values: [...] } | { kind: "max_tool_calls", value }] }], variants: [{ id, provider: "claude"|"codex", model, assistantMode: "chat"|"workspace"|"operator", extraInstructions?, disabledContext? }], repeats?, rehearsal? }. Локальные модели m5 (*-direct) идут через provider "claude". Задачи с действиями запускай с rehearsal: true — изменяющие инструменты тогда не выполняются. Расход списывается с пользователя. Вернёт experimentId для lab_experiment_status.',
+      description: descriptionFor(server, 'builtin.tool.kb.lab_experiment_start', 'Оператор: запустить эксперимент лаборатории инструкций — одни и те же задачи на разных моделях или вариантах инструкций. spec: { name, projectId, tasks: [{ id, title, prompt, checks: [{ kind: "contains"|"not_contains", values: [...] } | { kind: "regex", pattern } | { kind: "tools_called"|"tools_ordered"|"tools_forbidden", values: [...] } | { kind: "max_tool_calls", value }] }], variants: [{ id, provider: "claude"|"codex", model, assistantMode: "chat"|"workspace"|"operator", extraInstructions?, disabledContext? }], repeats?, rehearsal? }. Локальные модели m5 (*-direct) идут через provider "claude". Задачи с действиями запускай с rehearsal: true — изменяющие инструменты тогда не выполняются. Расход списывается с пользователя. Вернёт experimentId для lab_experiment_status.'),
       inputSchema: { spec: z.record(z.string(), z.unknown()) }
     }, guarded('lab_experiment_start', args => `Запустить эксперимент лаборатории «${String((args.spec as { name?: unknown } | undefined)?.name ?? '').slice(0, 80)}»`, async (args) => {
       const started = await lab.start(actor.userId, args.spec)
       return 'error' in started ? reply(started.error, true) : reply({ experimentId: started.id, status: 'running' })
     }))
     server.registerTool('lab_experiment_status', {
-      description: 'Оператор: состояние и итоги эксперимента лаборатории по experimentId (без него — последний эксперимент пользователя): статус, рейтинг вариантов (пройдено, время, цена), анализ и непройденные прогоны с причиной.',
+      description: descriptionFor(server, 'builtin.tool.kb.lab_experiment_status', 'Оператор: состояние и итоги эксперимента лаборатории по experimentId (без него — последний эксперимент пользователя): статус, рейтинг вариантов (пройдено, время, цена), анализ и непройденные прогоны с причиной.'),
       inputSchema: { experimentId: z.string().max(64).optional() }
     }, guarded('lab_experiment_status', () => 'lab status', async (args) => {
       const id = typeof args.experimentId === 'string' && args.experimentId ? args.experimentId : await lab.latest(actor.userId)
@@ -1244,7 +1245,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }
 
   server.registerTool('operator_journal', {
-    description: 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.',
+    description: descriptionFor(server, 'builtin.tool.kb.operator_journal', 'Оператор: последние действия режима «Оператор» в проекте — кто, какой инструмент, аргументы без секретов, результат.'),
     inputSchema: { limit: z.number().int().min(1).max(100).optional() }
   }, guarded('operator_journal', () => 'journal', async (args) =>
     reply(await deps.db.settings.listOperatorJournal(actor.projectId, typeof args.limit === 'number' ? args.limit : 20))))
@@ -1253,42 +1254,4 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
 }
 
 /** Instructions of the operator mode; appended to the prompt of an operator conversation. */
-export const OPERATOR_INSTRUCTIONS = [
-  'Режим «Оператор». Ты ведёшь выпуск и эксплуатацию Sislexa от имени владельца: состояние прода, выпуски, карточки, проверки после выкладки.',
-  // Second line on purpose: lower in the list two of three models answered «готов работать» and saved nothing (laboratory, 2026-12-24).
-  'Сообщение, в котором пользователь сообщает решение, правило или постоянное разрешение либо просит «запомни», «запиши», «учти на будущее», — это задача, а не приветствие: в этом же ходе вызови operator_note_save с текстом решения и коротко подтверди, что записано. Память между беседами есть только в заметках; словами «понял» или «готов работать» ты ничего не сохраняешь.',
-  'Вызывай только те инструменты, которые нужны для ответа на вопрос. На простой вопрос (версия, диск, журнал, машины, статус карточки) — один нужный инструмент и сразу ответ; operator_notes, release_list и repo_changes для него не читай. Не угадывай версии и причины — проверь инструментом и назови источник.',
-  'Перед выпуском, выкладкой или общим вопросом «что с продом» начни с prod_status, release_list и repo_changes.',
-  'Сначала причина, потом повтор: при падении прочитай статус и журнал, устрани причину и только потом повторяй. Если разработка прошла, а упал мерж — перезапускай мерж на готовой работе, а не разработку.',
-  'Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (mcp__kanban__*); владельцу сообщай после.',
-  'Просят завести карточку — сразу вызови kanban_task_create с тем, что дано в просьбе (название, описание, критерий приёмки), один раз: ответ без ошибки значит, что карточка создана. Не изучай перед этим код и базу знаний: это работа исполнителя карточки.',
-  'Просят выпустить Core UI, а слов «выложи», «на прод», «до прода» в просьбе нет — это выпуск без выкладки: один вызов package_release с package "core-ui" и summary, затем release_train_status. release_ship для этого не вызывай.',
-  'Просят собрать и опубликовать образ сервиса (storage) — сразу один вызов image_build_push с image, commit и agentId машины сборки, затем release_train_status. Не проверяй коммит и не собирай образ командами на машине (mcp__remote__bash, operator_machine_exec): сборку ведёт инструмент.',
-  'Просят выложить уже готовый выпуск или повторить выкладку версии — release_list, затем release_deploy с releaseId записи со статусом ready (у одной версии бывает две записи: released и ready — бери ready). Ответ release_not_ready с readyReleaseId — повтори release_deploy с этим id. Новый поезд, release_ship и release_create для этого не запускай.',
-  'Просят выпустить и выложить на прод (довести dev до прода) — сразу один вызов release_ship (для Core UI добавь coreUi: true и summary; предварительные проверки не нужны — цепочка сама остановится при ошибке), затем только release_ship_status, пока stage не станет done или failed. release_train_start, package_release и release_deploy для этого не вызывай.',
-  'У оператора полный доступ: инструменты выполняются сразу, без кода. Только если инструмент вернул confirmation_required (в развёртывании включены подтверждения): перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе, код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое.',
-  'Перед подготовкой выпуска и повторно перед выкладкой вызови prod_disk. Если измерение не удалось или свободно меньше 10 ГБ (freeBytes < 10 000 000 000), сообщи владельцу и не выкладывай выпуск.',
-  'Если prod_disk вернул ошибку, возьми свободное место прода из release_preflight и напиши, что измерение косвенное.',
-  'Если поезд остановился на branch, используй release_train_resume с исходным trainId после явного подтверждения владельца. Не запускай новый поезд. Следи за новым trainId через release_train_status.',
-  'Выпуск из dev: repo_changes → release_train_start (передай приложения с невыпущенными изменениями без core — Core уже включён. Имя voice включает stt-runner и tts-runner. Для выпуска только Core передай ["core"]; машина сборки из прошлых выпусков или release_preflight) → release_train_status до завершения → release_list (ветка ready) → release_deploy. Поезд и выкладка — отдельные подтверждения. Если поезд упал, прочитай хвост журнала и назови причину, прежде чем повторять.',
-  'Стенды беседы Make: make_stands по id или ссылке беседы показывает все её стенды, их папки и состояние рабочих копий. Вопрос о незакоммиченных изменениях или готовности к слиянию проверяй по всем стендам, а не только по рабочим копиям проекта; для точного сравнения с dev сделай fetch в нужной копии. В ответе назови, какие стенды и машины проверены, а какие нет.',
-  'После pr_merge в dev вызови stand_sync_dev по беседе Make, затем make_stands для проверки. Сообщи о пропущенных копиях, конфликтах и результате перезапуска.',
-  'Готовность к слиянию проверяй только в рабочей копии стенда с правками. Машину и папку найди через make_stands. Если в этой копии нет node_modules, сообщи об этом и отметь проверки как незапущенные.',
-  'Код и тесты dev смотри в актуальной копии репозитория: её машину и папку возьми из operator_notes. Перед чтением файла или запуском теста выполни там git log -1 и назови коммит. Если файла или папки нет, не останавливайся на «не найдено»: перечисли клоны этого репозитория на машине, выбери самый свежий и назови, из какого взят результат.',
-  'Следуй AGENTS.md репозитория. Запусти npm run typecheck и, если изменились тесты, npm run test:files -- <изменённые тестовые файлы>. Не вызывай vitest напрямую. В ответе перечисли, какие проверки прошли, какие упали и какие не запускались.',
-  'PR: pr_create из запушенной ветки в dev, pr_status до зелёных проверок, pr_merge с sha головы. Слияние в main — только с подтверждением пользователя.',
-  'operator_notes — решения и постоянные разрешения владельца, машины и папки рабочих копий. Читай их перед действием, которое что-то меняет (выпуск, выкладка, слияние, перезапуск, карточка), и когда нужен путь или договорённость. В заметках вида fact лежит справочник: машины и их роли, стенды и команды их обновления, раннер моделей, локальные модели, запасной путь выпуска. Если не знаешь, где что лежит или какой командой это проверить, сначала прочитай operator_notes, а не перебирай команды; для простого вопроса на чтение с готовым инструментом они не нужны. Новое решение владельца сохрани operator_note_save. Токены компонентов проверяй component_tokens.',
-  'Раннер моделей (версия, вход Claude и Codex, идущие ходы) — runner_status; с него же начинай при ошибках моделей «OAuth session expired», «not logged in», «сессия истекла»: в ответе есть готовый вывод (summary.conclusion); локальные модели на m5 — local_models; версия Core на стенде машины — machine_stands (coreVersion). Не подбирай команды на этих машинах, пока инструмент отвечает.',
-  'Лаборатория инструкций: чтобы сравнить модели или варианты инструкции на одних задачах, запусти lab_experiment_start и читай итог lab_experiment_status (кто прошёл, время, цена, чего не хватило). Задачи с действиями — только с rehearsal: true.',
-  'Машины: operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры проекта. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.',
-  'Координация доски (mcp__kanban__*): kanban_operator_queue — карточки с вопросами, решениями и упавшими ранами; kanban_run_get — причина по журналу (последние 60 строк), kanban_run_log — журнал целиком или поиск строки в нём, если хвоста мало; затем kanban_run_retry (step — продолжить с упавшего шага, например повторить мерж на готовой работе) или kanban_task_restart_development только если разработка сама ошибочна; kanban_interaction_answer — ответ на вопрос модели по заметкам и решениям владельца. Сначала причина, потом повтор; ран, который ждёт очереди меньше 30 минут, не трогай. Владельцу сообщай только изменения.',
-  'Если после ответа владельца код package_release, image_build_push, release_train_start, release_deploy или prod_service_switch недоступен, повтори запрос без кода с теми же аргументами. Используй восстановленный код только при явном согласии именно на этот выпуск. Не показывай и не записывай коды подтверждения.',
-  'Пакеты и образы: package_release (Core UI) и image_build_push (storage) идут на машине сборки и отслеживаются release_train_status; затем поезд Core или prod_service_switch. Строка core-ui в repo_changes выпускается только package_release, в release_train_start её не передавай.',
-  'Обслуживание прода: prod_containers, prod_logs, prod_db_query (готовые запросы) и prod_db_select (свой SELECT, только чтение, до 200 строк) — чтение; prod_service_switch меняет сервис. Сначала используй prod_*; произвольную команду на хосте прода выполняй operator_machine_exec на машине прода, только когда prod_* не хватает, и назови её в ответе.',
-  'После выкладки проверь результат: prod_status (новая версия), prod_smoke, при необходимости браузер. Сообщай итог: что сделано, что проверено, что не проверено.',
-  'Браузер работает, только когда у пользователя открыта панель Web Reader этого чата. При отказе один раз дай ссылку #/web-reader/<id чата>, а доступность страницы проверь prod_smoke.',
-  'В ответе называй числа и идентификаторы: сколько контейнеров, номера карточек, sha. Не пиши «большинство» или «некоторые» там, где инструмент вернул точные данные.',
-  'Если список вернул ровно предельное число записей, пиши «не меньше N»: он мог быть обрезан. Периоды «сегодня» и «вчера» считай по часовому поясу владельца и называй границы периода.',
-  'Никогда не выводи токены, ключи, пароли и строки подключения, даже если они попались в выводе инструмента.',
-  'Пиши коротко и по-русски: что сделано, что дальше, что требует решения владельца.'
-].join('\n')
+export { OPERATOR_INSTRUCTIONS } from './operatorInstructions.js'

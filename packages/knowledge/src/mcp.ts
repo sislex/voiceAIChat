@@ -133,7 +133,8 @@ const disabledKbTool = (name: 'search' | 'document' | 'topics') => ({
   content: [{ type: 'text' as const, text: `Инструмент kb:${name} отключён конфигурацией текущего разговора.` }],
   isError: true
 })
-export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, view: KbView, entry?: KbToolEntry, usage?: KbUsageTracker): void {
+export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, view: KbView, entry?: KbToolEntry, usage?: KbUsageTracker,
+  describe: (id: string, value: string) => string = (_, value) => value): void {
   const noContext = noKbContext
       const open = (source: 'tool_search' | 'tool_document' | 'tool_topics', query: string) =>
         entry && usage
@@ -155,8 +156,8 @@ export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, vie
         'search',
         {
           description:
-            'Поиск по базе знаний проекта voiceAIChat (фичи, подсистемы, протоколы, подходы). ' +
-            'Возвращает разделы с id вида documentId#anchor — их читают инструментом document.',
+            describe('builtin.tool.kb.search', 'Поиск по базе знаний проекта voiceAIChat (фичи, подсистемы, протоколы, подходы). ' +
+            'Возвращает разделы с id вида documentId#anchor — их читают инструментом document.'),
           inputSchema: { module: z.string().optional(), query: z.string().describe('Тема, символ, путь или протокол'), limit: z.number().optional().describe('Сколько разделов вернуть (по умолчанию 8)') }
         },
         async ({ query, limit, module }) => {
@@ -204,8 +205,8 @@ export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, vie
         'document',
         {
           description:
-            'Раздел базы знаний целиком. documentId — из search или topics; anchor — раздел внутри документа ' +
-            `(без anchor вернётся весь документ). Для продолжения длинного раздела передай offset из ответа.`,
+            describe('builtin.tool.kb.document', 'Раздел базы знаний целиком. documentId — из search или topics; anchor — раздел внутри документа ' +
+            `(без anchor вернётся весь документ). Для продолжения длинного раздела передай offset из ответа.`),
           inputSchema: {
             module: z.string().optional(),
             documentId: z.string().describe('id документа базы знаний'),
@@ -250,7 +251,7 @@ export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, vie
 
       server.registerTool(
         'topics',
-        { description: 'Оглавление базы знаний: все документы с типом, тегами и путём к источнику.', inputSchema: { module: z.string().optional() } },
+        { description: describe('builtin.tool.kb.topics', 'Оглавление базы знаний: все документы с типом, тегами и путём к источнику.'), inputSchema: { module: z.string().optional() } },
         async ({ module }) => {
           if (!entry) return noContext
           if (entry.disabledTools?.includes('topics')) return disabledKbTool('topics')

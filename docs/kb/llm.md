@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 18de69cbe
+checked: 9a504bf68
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1596,6 +1596,27 @@ Windows-путь сходится без учёта регистра и напр
 
 
 ## Предпросмотр контекста обязан совпадать с ходом
+
+Core builtin text is indexed in `apps/server/src/prompt/builtinRegistry.ts`
+and `builtinTools.ts`. Admin-only GET `/api/studio/builtin-items` lists the
+effective revisions. GET on an ID returns defaultText, text and history.
+PUT accepts text, optional comment and expectedRevision (zero initially).
+The unique next revision in `builtin_revisions` rejects competing writes
+with 409. POST on `/:id/rollback` restores the given revision or the previous
+one. Revision zero and DELETE select the code default. Both append history.
+Immutable entries, removed markers and text over 8 KiB for MCP or 64 KiB
+otherwise return 422. Tool names and schemas remain in the registrations.
+
+`loadBuiltins` reads the current heads at assembly. The context inspector
+uses the same resolver for shared blocks. Operator overrides apply to the
+fallback only, before merging stored entries. A draft keeps precedence.
+For Core MCP overrides, the opaque builtinSet query parameter points to a
+process-local attempt and is released with the turn tools. It conveys no
+authority. The catalog request must reach the same Core process. External
+services do not participate. Applied items use builtin.* IDs in assembly
+and source builtin in snapshot and usage. Snapshot diff resolves those IDs
+against current heads. A disabled or missing catalog can leave tool metadata
+incomplete. The replay path uses its original request.
 
 For ordinary non-delegated turns, turns.ts records contextManifest immediately
 before stageClient.send if the outgoing system prompt (or user prompt without

@@ -36,6 +36,7 @@ export interface UsageCounters {
 }
 
 export interface UsageItem extends UsageCounters {
+  source?: 'builtin'
   itemId: string
   kind: UsageKind
 }

@@ -188,14 +188,14 @@ export function capabilityText(capabilities: ModeCapabilities, id: string): stri
 }
 
 /** One line per skill and scenario: what every turn carries instead of the full texts. */
-export function capabilityCatalogText(capabilities: ModeCapabilities, loaded: ReadonlySet<string> = new Set()): string {
+export function capabilityCatalogText(capabilities: ModeCapabilities, loaded: ReadonlySet<string> = new Set(), builtin?: (id: string) => string): string {
   const rows = [
     ...capabilities.scenarios.filter(item => !loaded.has(item.id)).map(item => `- сценарий ${item.id} — ${item.title}: ${item.when}`),
     ...capabilities.skills.filter(item => !loaded.has(item.id)).map(item => `- навык ${item.id} — ${item.title}: ${item.when}`)
   ]
   if (!rows.length) return ''
   return [
-    `Сценарии и навыки этого мода. Здесь только описания. Если просьба подходит под строку ниже, сначала вызови ${CAPABILITY_LOAD_TOOL} с её id, прочитай полный текст и действуй по нему; сценарий важнее навыка. Не подходит ни одна — отвечай без загрузки.`,
+    builtin?.('builtin.mode.catalog') ?? `Сценарии и навыки этого мода. Здесь только описания. Если просьба подходит под строку ниже, сначала вызови ${CAPABILITY_LOAD_TOOL} с её id, прочитай полный текст и действуй по нему; сценарий важнее навыка. Не подходит ни одна — отвечай без загрузки.`,
     ...rows
   ].join('\n')
 }
@@ -204,7 +204,7 @@ export function capabilityCatalogText(capabilities: ModeCapabilities, loaded: Re
  * Prompt entries of the mode for one turn: instructions, the texts the dispatcher chose and the
  * catalog of everything else. Without a selection every instruction stays and nothing is preloaded.
  */
-export function capabilityInstructions(capabilities: ModeCapabilities, modeName: string, selection?: CapabilitySelection | null): ChatInstruction[] {
+export function capabilityInstructions(capabilities: ModeCapabilities, modeName: string, selection?: CapabilitySelection | null, builtin?: (id: string) => string): ChatInstruction[] {
   const off = new Set(selection?.instructionsOff ?? [])
   const out: ChatInstruction[] = capabilities.instructions
     .filter(item => item.required || !off.has(item.id))
@@ -225,14 +225,14 @@ export function capabilityInstructions(capabilities: ModeCapabilities, modeName:
     out.push({ id: `mode-skill-${id}`, title: `Навык «${skill.title}»`, enabled: true,
       description: `Навык мода «${modeName}», выбран для этого хода.`, text: skillText(skill) })
   }
-  const catalog = capabilityCatalogText(capabilities, loaded)
+  const catalog = capabilityCatalogText(capabilities, loaded, builtin)
   if (catalog) out.push({ id: 'mode-catalog', title: 'Сценарии и навыки мода', enabled: true,
     description: `Каталог мода «${modeName}»: описания, полный текст подгружается по необходимости.`, text: catalog })
   return out
 }
 
 /** The text sent to the dispatcher model. It sees descriptions only, never full texts. */
-export function dispatcherPrompt(capabilities: ModeCapabilities, request: string): string {
+export function dispatcherPrompt(capabilities: ModeCapabilities, request: string, rules?: string): string {
   const optional = capabilities.instructions.filter(item => !item.required)
   return [
     'Ты диспетчер. Не отвечай на просьбу и не выполняй её. Выбери, что понадобится ассистенту для этой просьбы.',
@@ -242,7 +242,7 @@ export function dispatcherPrompt(capabilities: ModeCapabilities, request: string
     ...(capabilities.skills.length ? capabilities.skills.map(item => `- ${item.id} — ${item.title}: ${item.when}`) : ['- нет']),
     'Необязательные инструкции (id — название):',
     ...(optional.length ? optional.map(item => `- ${item.id} — ${item.title}`) : ['- нет']),
-    'Правила: scenario — не больше одного id и только когда просят выполнить именно эту задачу целиком; простой вопрос («какая версия», «сколько», «что с …») — это не сценарий, ставь null. skills — id навыков, нужных сверх сценария. instructionsOff — id необязательных инструкций, которые к просьбе явно не относятся; инструкции об оформлении, стиле и формате ответа не отключай; при сомнении не отключай.',
+    rules ?? 'Правила: scenario — не больше одного id и только когда просят выполнить именно эту задачу целиком; простой вопрос («какая версия», «сколько», «что с …») — это не сценарий, ставь null. skills — id навыков, нужных сверх сценария. instructionsOff — id необязательных инструкций, которые к просьбе явно не относятся; инструкции об оформлении, стиле и формате ответа не отключай; при сомнении не отключай.',
     'Верни только JSON без пояснений: {"scenario":"id или null","skills":["id"],"instructionsOff":["id"],"reason":"одна короткая фраза"}',
     `Просьба пользователя:\n${request.trim().slice(0, 4000)}`
   ].join('\n')

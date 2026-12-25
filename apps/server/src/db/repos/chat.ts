@@ -245,6 +245,25 @@ function stoppedByUser(meta: unknown): boolean {
 }
 
 export class ChatRepo extends BaseRepo {
+  async builtinRevisions(id?: string) {
+    return await this.sql.all<import('@voicechat/shared').BuiltinRevision>(
+      `SELECT item_id AS id, revision, author, created_at AS "createdAt", hash, comment, body AS text
+       FROM builtin_revisions b WHERE ${id === undefined
+         ? 'revision = (SELECT MAX(revision) FROM builtin_revisions r WHERE r.item_id = b.item_id)'
+         : 'item_id = ?'} ORDER BY revision DESC`, id === undefined ? [] : [id])
+  }
+
+  // The unique next revision is the compare-and-swap point, including two first writes.
+  async appendBuiltinRevision(row: import('@voicechat/shared').BuiltinRevision) {
+    const result = await this.sql.run(
+      `INSERT INTO builtin_revisions (item_id, revision, author, created_at, hash, comment, body)
+       SELECT ?, ?, ?, ?, ?, ?, ? WHERE
+       (SELECT COALESCE(MAX(revision), 0) FROM builtin_revisions WHERE item_id = ?) = ?
+       ON CONFLICT (item_id, revision) DO NOTHING`,
+      [row.id, row.revision, row.author, row.createdAt, row.hash, row.comment, row.text, row.id, row.revision - 1])
+    return result.changes === 1
+  }
+
   async recordTurnStage(stage: TurnStage, turnStartedAt: number, limits?: TurnLimits): Promise<void> {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,

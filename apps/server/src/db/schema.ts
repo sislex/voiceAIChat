@@ -159,6 +159,17 @@ CREATE TABLE IF NOT EXISTS studio_usage_daily (
   PRIMARY KEY (user_id, scope, project_id, day_utc, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_studio_usage_day ON studio_usage_daily(user_id, scope, day_utc);
+CREATE TABLE IF NOT EXISTS builtin_revisions (
+  item_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  author TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  body TEXT,
+  PRIMARY KEY (item_id, revision)
+);
+
 CREATE TABLE IF NOT EXISTS turn_snapshots (
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   turn_id TEXT NOT NULL,

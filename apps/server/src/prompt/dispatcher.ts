@@ -38,7 +38,7 @@ export function dispatchSkipDecision(mode: ModeCapabilities | null | undefined, 
 export function dispatchCapabilities(client: LlmClient, model: string, capabilities: ModeCapabilities, request: string,
   userId: string, allowed: (model: string) => boolean, timeoutMs = TIMEOUT_MS,
   observation?: ReturnType<import('../turnStages.js').TurnStages['begin']>, signal?: AbortSignal,
-  diagnostics?: import('@voicechat/shared').DispatchRecheckRequest): Promise<CapabilitySelection | null> {
+  diagnostics?: import('@voicechat/shared').DispatchRecheckRequest, builtin?: (id: string) => string): Promise<CapabilitySelection | null> {
   return new Promise((resolve) => {
     let text = ''
     let settled = false
@@ -69,7 +69,7 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
     if (signal?.aborted) return abort()
     signal?.addEventListener('abort', abort, { once: true })
     try {
-      const prompt = dispatcherPrompt(capabilities, request)
+      const prompt = dispatcherPrompt(capabilities, request, builtin?.('builtin.dispatch.rules'))
       if (observation) {
         observation.snapshot.input = prompt
         observation.row.inputBytes = Buffer.byteLength(prompt)

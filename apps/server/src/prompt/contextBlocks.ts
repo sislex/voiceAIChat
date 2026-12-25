@@ -64,7 +64,7 @@ export function answerPreferences(p: UserPersonalization, workspace: boolean, ch
 }
 
 /** Строки блока персонализации — ровно те, что уходят модели. */
-export function personalizationLines(p: UserPersonalization, now: Date): string[] {
+export function personalizationLines(p: UserPersonalization, now: Date, builtin?: (id: string) => string): string[] {
   const age = ageFromBirth(p, now)
   const advanced = p.contextMode === 'advanced'
   const field = p.fieldOfWork?.trim().replace(/\s+/g, ' ')
@@ -74,8 +74,8 @@ export function personalizationLines(p: UserPersonalization, now: Date): string[
     field ? `Сфера деятельности: ${field}.` : '',
     goal ? `Цель пользователя: ${goal}.` : '',
     p.expertise ? `Уровень знаний в своей сфере: ${levels[p.expertise]}.` : '',
-    advanced && p.examples ? (p.examples === 'include' ? 'Приводи практические примеры.' : 'Обходись без примеров.') : '',
-    advanced && p.addressForm ? (p.addressForm === 'informal' ? 'Обращайся на «ты».' : 'Обращайся на «вы».') : '',
+    advanced && p.examples ? (p.examples === 'include' ? (builtin?.('builtin.examples') ?? 'Приводи практические примеры.') : (builtin?.('builtin.no-examples') ?? 'Обходись без примеров.')) : '',
+    advanced && p.addressForm ? (p.addressForm === 'informal' ? (builtin?.('builtin.informal') ?? 'Обращайся на «ты».') : (builtin?.('builtin.formal') ?? 'Обращайся на «вы».')) : '',
     p.preferredName ? `Обращение к пользователю: ${p.preferredName}. На вопрос об имени назови это имя или обращение из настроек, даже если его нет в переписке.` : '',
     p.responseLanguage ? `Обычный язык ответа: ${p.responseLanguage}; явная просьба в текущем сообщении имеет приоритет.` : '',
     p.responseStyle !== 'normal' ? `Стиль ответа: ${STYLE_LABEL[p.responseStyle] ?? p.responseStyle}.` : '',
@@ -85,8 +85,8 @@ export function personalizationLines(p: UserPersonalization, now: Date): string[
 }
 
 /** Блок персонализации целиком; null — персонализация пуста, блока не будет. */
-export function personalizationPromptBlock(p: UserPersonalization, now: Date): string | null {
-  const lines = personalizationLines(p, now)
+export function personalizationPromptBlock(p: UserPersonalization, now: Date, builtin?: (id: string) => string): string | null {
+  const lines = personalizationLines(p, now, builtin)
   if (!lines.length) return null
   return `## Персонализация пользователя\n${lines.join('\n')}\nЭти предпочтения уступают явной инструкции текущего сообщения и настройкам разговора/проекта.`
 }
@@ -107,6 +107,7 @@ export function projectContextBlock(project: ProjectSummary | null, projectId: s
 }
 
 export interface ContextBlocksInput {
+  builtin?: (id: string) => string
   personalization: UserPersonalization | null
   /** Инструкции чата, уже отфильтрованные `effectiveChatInstructions`. */
   instructions: readonly ChatInstruction[]
@@ -170,7 +171,7 @@ export function buildContextBlocks(input: ContextBlocksInput): ContextPromptBloc
   // Порядок тот же, что в `turns.ts`: проект, затем задача — иначе предпросмотр
   // показывал бы верный текст в неверном месте промпта.
   if (input.taskContext) blocks.push(promptBlock(['task-context'], 'Контекст задачи', input.taskContext))
-  const personalization = input.personalization && personalizationPromptBlock(input.personalization, input.now)
+  const personalization = input.personalization && personalizationPromptBlock(input.personalization, input.now, input.builtin)
   if (personalization) blocks.push(promptBlock(['personalization'], 'Персонализация пользователя', personalization))
   // Источники подсказки приходят от `chatInstructionHintEntries`: у склейки
   // консоль+проводник один текст на две инструкции, и оба пункта инспектора

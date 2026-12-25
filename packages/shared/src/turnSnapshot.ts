@@ -5,7 +5,7 @@ export interface SnapshotItem {
   revision: string
   hash: string
   text: string
-  source: 'skill' | 'scenario' | 'instruction' | 'block'
+  source: 'skill' | 'scenario' | 'instruction' | 'block' | 'builtin'
 }
 export interface SnapshotFile {
   id: string

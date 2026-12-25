@@ -1,3 +1,4 @@
+import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 import { createHmac, randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { estimateCostUsd, type LlmClient, type LlmHandle } from '@voicechat/shared'
@@ -87,7 +88,11 @@ export function registerWebMcp(app: FastifyInstance, base: string, config: Confi
       const rpc = await response.json() as { result?: { tools?: { name: string }[] } }
       if (body.method === 'tools/list' && rpc.result?.tools) {
         rpc.result.tools = rpc.result.tools.filter(tool => PASSED.has(tool.name))
-        if (gemma) rpc.result.tools.push(searchTool)
+        if (gemma) {
+          bindBuiltinTools(req, req.query)
+          const tool = { ...searchTool, description: descriptionFor(req, 'builtin.tool.web.web_search', searchTool.description) }
+          rpc.result.tools.push(tool)
+        }
       }
       return rpc
     } catch {

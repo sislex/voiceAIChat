@@ -1,3 +1,5 @@
+import { registerBuiltinItems } from './studioBuiltinItems.js'
+import { loadBuiltins } from '../prompt/builtinItems.js'
 import { recheckDispatch, validDispatchRequest } from '../prompt/dispatchRanking.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from '../chatModelPolicy.js'
 import { CONVERSATION_GONE } from '../accountAccess.js'
@@ -160,7 +162,8 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const disabled = new Set(conversation.disabledContext ?? [])
   const settings = await db.settings.getSettings(userId)
-  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, turnMode({ id: storedConversation.id, assistantMode: conversation.assistantMode }, await activeSharedMode(db, userId, storedConversation)), await operatorUnavailableReason(db, userId, conversation))
+  const builtins = await loadBuiltins(db)
+  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, turnMode({ id: storedConversation.id, assistantMode: conversation.assistantMode }, await activeSharedMode(db, userId, storedConversation), builtins), await operatorUnavailableReason(db, userId, conversation), null, builtins.text)
   const requiredContext = new Set(settings.requiredContextItems ?? [])
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
   // Список deny должен совпадать с ходом: маркер Required разворачивается в
@@ -680,6 +683,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // выключенный пункт исчезает и здесь. История и автоконтекст БЗ в него не
   // входят — им нужен текст ещё не отправленного сообщения.
   const {blocks:previewBlocks, text:previewText} = compileContext({
+    builtin: builtins.text,
     personalization: disabled.has('personalization') || (requiredMode && !requiredContext.has('personalization')) ? null : p,
     // Фильтр по виду чата общий с ходом: в «Консоли с ассистентом» не уходит
     // подсказка про терминал, в Make — про терминал и заведение задачи, у
@@ -964,6 +968,7 @@ export async function registerRest(
     browserMcpEnabled?: boolean
   } = {}
 ): Promise<void> {
+  registerBuiltinItems(app, db)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять
@@ -1347,15 +1352,19 @@ export async function registerRest(
         if (!diff) return saved
         const conv = await db.chat.getConversation(owner, id)
         if (!conv) return reply.code(404).send({ error: 'Not found' })
-        const mode = turnMode(conv, await activeSharedMode(db, owner, conv))
+        const builtins = await loadBuiltins(db)
+        const mode = turnMode(conv, await activeSharedMode(db, owner, conv), builtins)
         const settings = await db.settings.getSettings(owner)
         const instructions = instructionsForMakeTesting(settings.chatInstructions, conv, mode,
-          await operatorUnavailableReason(db, owner, conv))
+          await operatorUnavailableReason(db, owner, conv), null, builtins.text)
         const current = await contextSnapshot(db, owner, id, { webEnabled: opts.webEnabled,
           chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline,
           makeContext: conv.assistantKind === 'make' ? await opts.makeContext?.(id).catch(() => '') : null })
         if (!current) return reply.code(404).send({ error: 'Not found' })
         const items = snapshotItems(instructions, mode?.capabilities)
+        for (const item of saved.before.items) {
+          if (item.source === 'builtin' && builtins.has(item.id)) items.set(item.id, builtins.item(item.id))
+        }
         for (const block of current.promptPreview.blocks) {
           for (const key of block.itemIds) if (!items.has(key) && block.revision)
             items.set(key, { id: key, source: 'block', revision: block.revision, hash: digest(block.text), text: block.text })

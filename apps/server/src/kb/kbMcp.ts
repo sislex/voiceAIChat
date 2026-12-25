@@ -1,3 +1,4 @@
+import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 // MCP-эндпоинт «kb»: инструменты модели для чтения базы знаний. Без них метрика
 // «сколько раз модель запросила БЗ» невозможна — сервер лишь подмешивает контекст
 // в промпт, а сама модель раньше в БЗ не заходила.
@@ -30,9 +31,10 @@ export { kbToolBroker, kbRunDirective, sectionOf, KB_DOCUMENT_CHAR_CAP, type KbT
 export const KB_MCP_PATH = '/mcp/kb'
 
 /** Capabilities of the shared mode applied to the conversation while the mode is still shared with its owner. */
-export async function conversationCapabilities(db: VoiceChatDb, userId: string, conversationId: string): Promise<ModeCapabilities | null> {
+export async function conversationCapabilities(db: VoiceChatDb, userId: string, conversationId: string,
+  builtins?: import('../prompt/builtinItems.js').Builtins): Promise<ModeCapabilities | null> {
   const conversation = await db.chat.getConversation(userId, conversationId)
-  const capabilities = turnMode(conversation, await activeSharedMode(db, userId, conversation))?.capabilities
+  const capabilities = turnMode(conversation, await activeSharedMode(db, userId, conversation), builtins)?.capabilities
   return modeHasCapabilities(capabilities) && capabilities.skills.length + capabilities.scenarios.length > 0 ? capabilities : null
 }
 
@@ -93,17 +95,18 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       const view: KbView = await (entry && opts.viewOf ? opts.viewOf(entry) : PUBLIC_KB_VIEW)
 
       const server = new McpServer({ name: 'kb', version: '1.0.0' })
+      const builtins = bindBuiltinTools(server, req.query)
       /** Ход уже завершён (или токен чужой) — читать БЗ не от чьего имени. */
       const noContext = { content: [{ type: 'text' as const, text: 'Контекст хода недоступен: обращение к базе знаний не записано.' }], isError: true }
-      registerKbTools(server, kb, view, entry, usage)
+      registerKbTools(server, kb, view, entry, usage, (id, value) => descriptionFor(server, id, value))
 
       if (!entry?.coreReadOnly) {
       server.registerTool(
         'runtime_context',
         {
           description:
-            'Актуальный контекст этого хода: чат, привязанный проект и эффективные настройки LLM. ' +
-            'Возвращает только данные, доступные владельцу текущего хода; секреты и настройки других пользователей не выдаются.',
+            descriptionFor(server, 'builtin.tool.kb.runtime_context', 'Актуальный контекст этого хода: чат, привязанный проект и эффективные настройки LLM. ' +
+            'Возвращает только данные, доступные владельцу текущего хода; секреты и настройки других пользователей не выдаются.'),
           inputSchema: {}
         },
         async () => {
@@ -124,8 +127,8 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         'user_settings',
         {
           description:
-            'Настройки владельца текущего чата. Возвращает только настройки этого пользователя; ' +
-            'персональные токены и секреты никогда не включаются.',
+            descriptionFor(server, 'builtin.tool.kb.user_settings', 'Настройки владельца текущего чата. Возвращает только настройки этого пользователя; ' +
+            'персональные токены и секреты никогда не включаются.'),
           inputSchema: {}
         },
         async () => {
@@ -141,7 +144,7 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       // записи хода. Аргумент userId намеренно отсутствует, чтобы CLI не мог
       // подменить область данных.
       server.registerTool('usage', {
-        description: 'Личный расход моделей: итоги, динамика, модели и чаты. Показывает только владельца текущего хода.',
+        description: descriptionFor(server, 'builtin.tool.kb.usage', 'Личный расход моделей: итоги, динамика, модели и чаты. Показывает только владельца текущего хода.'),
         inputSchema: {
           unit: z.enum(['hour', 'day', 'week']).default('day'),
           from: z.number().optional().describe('Unix-время в миллисекундах'),
@@ -156,7 +159,7 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         return { content: [{ type: 'text', text: JSON.stringify(await opts.db.chat.usageReport(entry.userId, unit, from, to, conversationId), null, 2) }] }
       })
       server.registerTool('machines', {
-        description: 'Подключённые машины владельца: статус, ОС, версия и политика команд. Токены машин не возвращаются.',
+        description: descriptionFor(server, 'builtin.tool.kb.machines', 'Подключённые машины владельца: статус, ОС, версия и политика команд. Токены машин не возвращаются.'),
         inputSchema: {}
       }, async () => {
         if (!entry || !opts.db) return noContext
@@ -169,10 +172,10 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         return { content: [{ type: 'text', text: JSON.stringify(machines, null, 2) }] }
       })
       // A shared mode with skills or scenarios: the turn carries their one-line descriptions, this tool returns the full text.
-      const modeCapabilities = entry?.conversationId && opts.db ? await conversationCapabilities(opts.db, entry.userId, entry.conversationId).catch(() => null) : null
+      const modeCapabilities = entry?.conversationId && opts.db ? await conversationCapabilities(opts.db, entry.userId, entry.conversationId, builtins).catch(() => null) : null
       if (modeCapabilities) {
         server.registerTool(CAPABILITY_LOAD_TOOL, {
-          description: 'Полный текст сценария или навыка мода этой беседы по id из каталога «Сценарии и навыки мода». Вызывай перед выполнением подходящей просьбы; сценарий возвращается вместе со своими навыками.',
+          description: descriptionFor(server, 'builtin.tool.kb.capability_load', 'Полный текст сценария или навыка мода этой беседы по id из каталога «Сценарии и навыки мода». Вызывай перед выполнением подходящей просьбы; сценарий возвращается вместе со своими навыками.'),
           inputSchema: { id: z.string().trim().min(1).max(48) },
           annotations: { readOnlyHint: true }
         }, async ({ id }) => {
@@ -194,8 +197,8 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard)
       server.registerTool('deploy_prod', {
         description:
-          'Запустить штатный production-деплой для запроса «обнови прод». Пользователь определяется из текущего хода; ' +
-          'инструмент доступен только актуальному незаблокированному admin и не принимает токены, команды или аргументы.',
+          descriptionFor(server, 'builtin.tool.kb.deploy_prod', 'Запустить штатный production-деплой для запроса «обнови прод». Пользователь определяется из текущего хода; ' +
+          'инструмент доступен только актуальному незаблокированному admin и не принимает токены, команды или аргументы.'),
         // The code is used only in operator conversations, where deploy needs a confirmed agreement.
         inputSchema: { confirmationCode: z.string().max(32).optional() }
       }, async (args) => {
@@ -230,7 +233,7 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       })
 
       server.registerTool('projects', {
-        description: 'Проекты, где владелец текущего хода участник: участники, машины, доска и безопасные настройки CI.',
+        description: descriptionFor(server, 'builtin.tool.kb.projects', 'Проекты, где владелец текущего хода участник: участники, машины, доска и безопасные настройки CI.'),
         inputSchema: {}
       }, async () => {
         if (!entry || !opts.db) return noContext

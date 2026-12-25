@@ -1,3 +1,4 @@
+import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 import { workspaceFor } from '../routes/studioWorkspace.js'
 import { z } from 'zod'
 import { listChatFiles, readChatFile, writeChatFile, type ChatOutput, type ChatFileContext } from '../fileStorage/chatRead.js'
@@ -77,6 +78,7 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
       if (req.query.k !== opts.secret) return reply.code(403).send({ error: 'forbidden' })
       const entry = historyTurnBroker.get(req.query.turn ?? '')
       const server = new McpServer({ name: 'history', version: '1.0.0' })
+      bindBuiltinTools(server, req.query)
       const unavailable = { content: [{ type: 'text' as const, text: 'Контекст хода недоступен.' }], isError: true }
       const workspace = entry && !entry.filesOnly && !entry.studioProbe && workspaceFor(opts.db,entry.userId,entry.conversationId)
       if (workspace) {
@@ -85,8 +87,8 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
           const data = await workspace.invoke(report)
           return { content: [{type:'text' as const,text:JSON.stringify(data)}] }
         }
-        server.registerTool('studio_read',{description:'Read the temporary project card, KB and files.',inputSchema:{}},async()=>invoke())
-        server.registerTool('studio_submit',{description:'Save the complete answer as a new project card and result.md.',inputSchema:{report:z.string().trim().min(1).max(12000)}},async({report})=>invoke(report))
+        server.registerTool('studio_read',{description:descriptionFor(server, 'builtin.tool.history.studio_read', 'Read the temporary project card, KB and files.'),inputSchema:{}},async()=>invoke())
+        server.registerTool('studio_submit',{description:descriptionFor(server, 'builtin.tool.history.studio_submit', 'Save the complete answer as a new project card and result.md.'),inputSchema:{report:z.string().trim().min(1).max(12000)}},async({report})=>invoke(report))
       } else if (entry?.filesOnly) {
         const run = async (action: (context: HistoryTurnEntry) => Promise<Awaited<ReturnType<typeof readChatFile>>>) => {
           const live = historyTurnBroker.get(req.query.turn ?? '')
@@ -99,35 +101,35 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
             writeChatFile({ db: opts.db, storage: opts.storage! }, context, entry.output!, input,
               () => historyTurnBroker.get(req.query.turn ?? '') === entry))
           server.registerTool('chat_files_write', {
-            description: 'Create a conversation attachment. Supply one of text or base64 and a bare MIME type.',
+            description: descriptionFor(server, 'builtin.tool.history.chat_files_write', 'Create a conversation attachment. Supply one of text or base64 and a bare MIME type.'),
             inputSchema: { name: z.string().min(1).max(200), mimeType: z.string().max(128),
               text: z.string().optional(), base64: z.string().optional() }
           }, save)
           server.registerTool('chat_image_generate', {
-            description: 'Draw and attach a PNG from a description. Optional size WIDTHxHEIGHT up to 2048x2048. To change an existing conversation picture or photo pass its storage path in source and say in prompt what to change: the generator then receives the picture itself and keeps its size and original pixels where possible.',
+            description: descriptionFor(server, 'builtin.tool.history.chat_image_generate', 'Draw and attach a PNG from a description. Optional size WIDTHxHEIGHT up to 2048x2048. To change an existing conversation picture or photo pass its storage path in source and say in prompt what to change: the generator then receives the picture itself and keeps its size and original pixels where possible.'),
             inputSchema: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional(), source: z.string().max(1200).optional() }
           }, save)
         }
         server.registerTool('chat_files_list', {
-          description: 'List files belonging to this conversation only. Returns storage paths and metadata.',
+          description: descriptionFor(server, 'builtin.tool.history.chat_files_list', 'List files belonging to this conversation only. Returns storage paths and metadata.'),
           inputSchema: { offset: z.number().int().min(0).default(0) }
         }, async ({ offset }) => run(async context => {
           const files = await listChatFiles({ db: opts.db, storage: opts.storage! }, context)
           return { content: [{ type: 'text', text: JSON.stringify({ files: files.slice(offset, offset + 100), nextOffset: offset + 100 < files.length ? offset + 100 : null }) }] }
         }))
         server.registerTool('chat_files_read', {
-          description: 'Read a conversation file: bounded UTF-8 chunks or a visible image/first-page preview. No writes or arbitrary paths.',
+          description: descriptionFor(server, 'builtin.tool.history.chat_files_read', 'Read a conversation file: bounded UTF-8 chunks or a visible image/first-page preview. No writes or arbitrary paths.'),
           inputSchema: { path: z.string().max(1200), offset: z.number().int().min(0).default(0) }
         }, async ({ path, offset }) => run(context => readChatFile({ db: opts.db, storage: opts.storage! }, context, path, offset)))
       } else {
       server.registerTool('history_search', {
-        description: 'Полнотекстовый поиск только по опубликованным сообщениям текущего разговора, новые совпадения первыми.',
+        description: descriptionFor(server, 'builtin.tool.history.history_search', 'Полнотекстовый поиск только по опубликованным сообщениям текущего разговора, новые совпадения первыми.'),
         inputSchema: { query: z.string().min(1), limit: z.number().int().min(1).max(20).default(10) }
       }, async ({ query, limit }) => entry
         ? { content: [{ type: 'text', text: JSON.stringify(await historySearch(opts.db, entry, query, limit)) }] }
         : unavailable)
       server.registerTool('history_get', {
-        description: 'Получить сообщение текущего разговора и соседние опубликованные сообщения.',
+        description: descriptionFor(server, 'builtin.tool.history.history_get', 'Получить сообщение текущего разговора и соседние опубликованные сообщения.'),
         inputSchema: { messageId: z.string().min(1), around: z.number().int().min(0).max(5).default(2) }
       }, async ({ messageId, around }) => entry
         ? { content: [{ type: 'text', text: JSON.stringify(await historyGet(opts.db, entry, messageId, around)) }] }

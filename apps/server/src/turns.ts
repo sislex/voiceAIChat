@@ -1,3 +1,4 @@
+import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -90,7 +91,8 @@ export function currentMessageTail(text: string, scenarioTitle?: string): string
     ? `\n\nДля него выбран сценарий «${scenarioTitle}»: выполни его шаги по порядку, начиная с первого, вызовами инструментов.` : '')
 }
 
-export const TOOL_FREE_TURN_HINT = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
+const TOOL_FREE_PREFIX = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); '
+export const TOOL_FREE_TURN_HINT = TOOL_FREE_PREFIX + 'если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
 
 /** Встроенные инструменты Claude CLI, запрещённые в «только Make» (roadmap-3 п.2): у пользователя без машины не должно быть shell и файлов сервера. */
 export const MAKE_ONLY_DISALLOWED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'Task', 'TodoWrite', 'KillShell', 'BashOutput']
@@ -461,6 +463,7 @@ class TurnStartTimeout extends Error {}
 
 interface TurnState {
   releaseCatalog?: () => void
+  releaseBuiltins?: () => void
   limitTimer?: ReturnType<typeof setTimeout>
   startupTimer?: ReturnType<typeof setTimeout>
   handle: LlmHandle
@@ -982,7 +985,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // A shared mode with a dispatcher: one tool-free call picks the scenario, the skills, the optional
     // instructions to leave out and the model of this turn. Any failure keeps the full set.
-    const turnSharedMode = replay || req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)))
+    const builtins = replay || req.delegation ? new Builtins() : await prepare('builtin items', loadBuiltins(deps.db))
+    const turnSharedMode = replay || req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)), builtins)
     let capabilitySelection: CapabilitySelection | null = resume?.selection ?? null
     const dispatchText = req.segments.map((segment) => segment.text).join(' ')
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities
@@ -1002,7 +1006,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         dispatchStage.row.provider = pairProvider
         dispatchStage.row.model = pairModel
         capabilitySelection = await prepare('диспетчер', dispatchCapabilities(pairProvider === 'codex' ? deps.codex! : deps.claude,
-          pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, Math.min(25_000, Math.max(0, deadline - Date.now())), dispatchStage, budget.cancellation.signal, req.dispatch))
+          pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, Math.min(25_000, Math.max(0, deadline - Date.now())), dispatchStage, budget.cancellation.signal, req.dispatch, builtins.text))
       }
       if (capabilitySelection?.model) {
         const { pairProvider, pairModel } = pairOf(capabilitySelection.model)
@@ -1207,9 +1211,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
     const webEnabled = !replay && !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
+    const messageMark = !textOnlyTurn && conversationPrompt.trim() ? builtins.text('builtin.message') : USER_MESSAGE_MARK
+    const noTools = !replay && !req.delegation && textOnlyTurn && !webEnabled && !chatFilesEnabled && conv?.assistantKind !== 'make'
+      ? TOOL_FREE_PREFIX + builtins.text('builtin.no-tools-answer')
+      : TOOL_FREE_TURN_HINT
     let basePrompt = textOnlyTurn && webEnabled
       ? 'Используй только предоставленные инструменты. Shell и локальные файлы недоступны.'
-      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt.trim() ? `${USER_MESSAGE_MARK}\n\n${conversationPrompt}` : conversationPrompt
+      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : noTools) : conversationPrompt.trim() ? `${messageMark}\n\n${conversationPrompt}` : conversationPrompt
     const prefixEnd = basePrompt.length
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
@@ -1227,7 +1235,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const kanbanToolsEnabled = !disabledContext.has('mcp-kanban-board')
     const historyEnabled = workspaceMode && !req.delegation && !disabledContext.has('mcp-history') && Boolean(deps.historyMcpBaseUrl && deps.historyTool)
     if (historyEnabled && (conv?.messageCount ?? 0) > 200) {
-      basePrompt += '\n\nЭтот разговор длинный. Если для ответа нужны прежние детали, используй mcp__history__history_search и затем mcp__history__history_get вместо догадок.'
+      basePrompt += '\n\n' + builtins.text('builtin.history')
     }
     const knowledgeStart = basePrompt.length
     if (workspaceMode && !req.delegation && deps.kb && kbMode === 'auto') {
@@ -1313,7 +1321,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // сама. Без них (старый деплой, инструменты не подняты) остаётся прежний
       // режим предложений — иначе ассистент вообще ничего не сможет сделать.
       boardBlock = kanbanToolsEnabled && (deps.kanbanMcpBaseUrl || externalKanban)
-        ? `\n\n## Режим канбан-ассистента\nТы работаешь инструментами mcp__kanban__*: kanban_context (что открыто у пользователя прямо сейчас), kanban_board, kanban_task_get, kanban_search_tasks, project_info, project_api_get. Снимок ниже — стартовое состояние экрана на момент реплики; если сомневаешься, что он актуален, перечитай инструментом.\n${JSON.stringify(req.assistantContext)}`
+        ? `\n\n## Режим канбан-ассистента\n${builtins.text('builtin.mode.kanban')}\n${JSON.stringify(req.assistantContext)}`
         : `\n\n## Режим канбан-ассистента\nОтветь JSON-объектом {"text":"...","commands":[]}. Доступные команды: navigate.project-settings, navigate.task, propose.task-update, propose.rephrase, propose.acceptance-criteria, propose.settings-update. Для поиска карточек используй toolResults.query: шлюз предпочитает семантический UI-снимок, а без него делает API-fallback. Любые изменения только propose; они проходят общий action-шлюз после подтверждения — не утверждай, что они применены. Используй только безопасный снимок ниже.\n${JSON.stringify(req.assistantContext)}`
     }
     // Инструкции чата (терминал/проводник, вопросы, картинки, task-launch, свои) —
@@ -1328,7 +1336,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(replay || req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection), disabledContext),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection, builtins.text), disabledContext),
       conv,
       kanbanTurn
     )
@@ -1369,8 +1377,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const makeBrowser = workspaceMode && !req.delegation && conv?.assistantKind === 'make' && !makeStandBrowser
       ? await prepare('сеанс Make', makeBrowserSession(deps.db, userId, conv, entitlements.capabilities))
       : null
-    let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
+    let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser, builtins.text) : ''
     const compiled = replay ? { blocks: [], offsets: [], text: '' } : compileContext({
+      builtin: builtins.text,
       personalization: !req.delegation && !disabledContext.has('personalization')
         ? answerPreferences(settings.personalization, workspaceMode, chatPreferences) : null,
       instructions, project:includeProject ? projectContext : null,
@@ -1383,9 +1392,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const promptBase = makeRulesBase + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
     // Режим вопроса (roadmap-4 п.4): пользователь сам выбрал «План» для Make-чата — ему нужен ответ, а не план.
     const makeQuestion = !testOnly && workspaceMode && conv?.assistantKind === 'make' && permissionMode === 'plan' && !makeAutoPlan
-    const promptQ = makeQuestion ? `${promptBase}\n\n## Режим вопроса\nФайлы проекта менять нельзя (инструменты записи недоступны). Прочитай нужные файлы make_read_file и ответь по существу, коротко и конкретно; если для ответа нужна правка — опиши её, но не расписывай план на много пунктов.` : promptBase
+    const promptQ = makeQuestion ? `${promptBase}\n\n## Режим вопроса\nФайлы проекта менять нельзя (инструменты записи недоступны). ${builtins.text('builtin.mode.question')}` : promptBase
     let prompt = workspaceMode && makeAutoPlan
-      ? `${promptBase}\n\n## Режим плана (большая переделка)\nЗапрос затрагивает весь проект. Сначала изучи файлы (make_list_files/make_read_file) и ответь планом: какие файлы создашь/изменишь и что в них будет, 5–12 пунктов. Файлы в этом ходе менять нельзя. Закончи вопросом, подтверждает ли пользователь план — после «да» он пришлёт следующий запрос, и ты выполнишь его целиком.`
+      ? `${promptBase}\n\n## Режим плана (большая переделка)\n${builtins.text('builtin.mode.plan')} Файлы в этом ходе менять нельзя. Закончи вопросом, подтверждает ли пользователь план — после «да» он пришлёт следующий запрос, и ты выполнишь его целиком.`
       : promptQ
     const afterPlan = prompt.length
     // Make uses only an explicitly configured machine; project/default machines are not inherited.
@@ -1597,9 +1606,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const previewHint = [
         '## Превью Make (make-preview)',
         ...(makeStandBrowser ? [`Текущий тестовый стенд: «${makeStandBrowser.name}»${makeStandBrowser.url ? ` (${makeStandBrowser.url})` : ''}. Смена роли test через stand_roles переключает следующие браузерные действия.`] : []),
-        'Инструменты mcp__browser__* выполняют действия в открытом превью пользователя в панели Make. Пользователь видит каждое действие.',
+        builtins.text('builtin.mode.preview'),
         'Сначала вызови browser_capabilities и используй только поддерживаемые действия. Для визуальной проверки используй screenshot, если он поддерживается, иначе read.',
-        'Ошибка make_preview_closed означает, что нужно попросить пользователя открыть превью Make.',
+        builtins.text('builtin.mode.preview-closed'),
         'Ошибка make_stand_proxy_off означает, что у стенда выключен серверный прокси и действия в его превью недоступны: включи его через stand_update с proxy: true (или попроси пользователя включить прокси в настройках стенда) и повтори действие.',
         'Файлы проекта меняй только инструментами make_*.'
       ].join('\n')
@@ -1745,7 +1754,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (item.required) fixed.add(instructionContextId('mode-instruction-' + item.id))
     }
     const layout = replay || req.delegation ? undefined : requestLayout({
-      prompt, conversation: conversationPrompt, textOnly: !!textOnlyTurn, marker: USER_MESSAGE_MARK,
+      prompt, conversation: conversationPrompt, textOnly: !!textOnlyTurn, marker: messageMark,
       history: useSegments ? '' : coldHistory?.history ?? '', conversationEnd, base: basePrompt, prefixEnd,
       knowledgeStart, compiled, fixed, webRule, afterFiles: filesBase.length,
       afterMakeRules: makeRulesBase.length, beforePlan: promptBase.length, afterPlan, afterPreflight, afterEnvironment, beforeTail, order: turnSharedMode?.blockOrder
@@ -1864,7 +1873,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // service's MCP tools (B21) and loses only shell execution: the Codex runner has no tool-free mode.
     const ticketDelegated = Boolean(req.delegation && deps.delegation!.referenceTicket(req.delegation))
     const qaInstruction = flow && !disabledContext.has(instructionContextId('make-ui-qa'))
-      ? instructionsForMakeTesting([], { assistantMode: 'make', assistantKind: 'make', disabledContext: ['make-ui-test'] })[0]?.text ?? ''
+      ? instructionsForMakeTesting([], { assistantMode: 'make', assistantKind: 'make', disabledContext: ['make-ui-test'] }, null, null, null, builtins.text)[0]?.text ?? ''
       : ''
     let forcedReason: import('@voicechat/shared').TurnErrorReason | undefined
     let cancelOnReturn = false
@@ -1908,7 +1917,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
     }
     const stageClient = staged
-      ? makeFlowClient(flowClient, staged, qaInstruction, permissionMode === 'plan', { conversationId, comparisonImage, comparisonImageError, browser: makeBrowserBlock, remote: remoteHint, runId:turnId,
+      ? makeFlowClient(flowClient, staged, qaInstruction, permissionMode === 'plan', { builtin: builtins.text, conversationId, comparisonImage, comparisonImageError, browser: makeBrowserBlock, remote: remoteHint, runId:turnId,
           beforeTool: () => {
             if (blockedCall()) return false
             budget.tool()
@@ -1989,6 +1998,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // plan хода без машины инструментов доски не касается — см. kanbanExplicitPlan.
         ...(kanbanMcpUrl ? { kanbanMcpUrl: kanbanExplicitPlan ? `${kanbanMcpUrl}&ro=1` : kanbanMcpUrl } : {})
       }
+    if (!replay && !req.delegation) turn.releaseBuiltins = pinBuiltinTools(builtins, outbound)
+
     isolation?.restrict(outbound, deps.mcpBaseUrl ?? deps.kbMcpBaseUrl)
     if (req.thin === true && provider === 'claude' && outbound.textOnly && !outbound.webConversationId && outbound.systemPrompt?.trim()) {
       outbound.systemPromptMode = 'replace'
@@ -2002,7 +2013,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let schemas: import('@voicechat/shared').SnapshotToolSchema[] = []
     let catalog: Promise<void> | undefined
     let catalogComplete = !staged && !req.delegation
-    if (deps.measureToolCatalog && !staged && !req.delegation) {
+    if (((deps.measureToolCatalog && !staged) || builtins.hasTools) && !req.delegation) {
       const endpoints = [outbound.remote?.mcpUrl, outbound.kbMcpUrl, outbound.historyMcpUrl, outbound.webMcpUrl,
         outbound.previewMcpUrl, outbound.consoleMcpUrl, outbound.makeMcpUrl,
         outbound.imageStudioMcpUrl, outbound.kanbanMcpUrl]
@@ -2420,6 +2431,23 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       addTool('mcp-make-design', outbound.makeSources?.length)
       addTool('mcp-kanban-board', outbound.kanbanMcpUrl)
     }
+    if (!replay && !req.delegation) {
+      if (builtins.hasTools && catalog) {
+        await catalog
+        if (blockedCall()) return
+      }
+      if (staged?.kind === 'sequence') builtins.text('builtin.mode.sequence')
+      if (staged?.kind === 'make') builtins.text('builtin.mode.make')
+      if (staged?.kind === 'parallel' && !staged.graph) builtins.text('builtin.mode.parallel')
+      const sentIds = new Set(compiled.blocks.flatMap(block => block.itemIds))
+      builtins.recordOperator(dispatchCapabilitiesOf, sentIds)
+      if (!sentIds.has(instructionContextId('mode-catalog'))) builtins.applied.delete('builtin.mode.catalog')
+      if (!sentIds.has(instructionContextId('make-ui-qa')) && !(qaInstruction && staged && staged.kind !== 'make')) {
+        for (const id of builtins.applied.keys()) if (id.startsWith('builtin.mode.qa')) builtins.applied.delete(id)
+        builtins.applied.delete('builtin.mode.report')
+      }
+      for (const id of builtins.applied.keys()) attached.add(id)
+    }
     assemblyStage.row.attachedItemIds = [...attached]
     assemblyStage.finish('completed')
     const modelStage = stages.main('model')
@@ -2461,6 +2489,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       baseline = initial
       const machineSkills = target ? deps.agents?.policyOf(target)?.skills ?? [] : []
       const items = snapshotItems(instructions, dispatchCapabilitiesOf, machineSkills)
+      for (const [id, item] of builtins.applied) if (attached.has(id)) items.set(id, item)
       const input = prepareAttempt({ provider, model, parameters: { reasoningEffort, deepThinking,
           permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
           textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
@@ -2528,7 +2557,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * хода (готово, ошибка, отмена, остановка сервера) — иначе каждый отменённый
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
-  function releaseTurnTools(turn: Pick<TurnState, 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+    turn.releaseBuiltins?.()
+    turn.releaseBuiltins = undefined
     turn.releaseCatalog?.()
     turn.releaseCatalog = undefined
     clearTimeout(turn.startupTimer)
@@ -3006,7 +3037,7 @@ export async function makeBrowserSession(db: VoiceChatDb, userId: string, conv: 
 }
 
 /** Tell the model which browser it has, where it runs and what stays forbidden. */
-export function makeBrowserPromptBlock(browser: MakeBrowserSession): string {
+export function makeBrowserPromptBlock(browser: MakeBrowserSession, builtin?: (id: string) => string): string {
   const title = browser.session.title || browser.session.id
   const engine = browser.surface === 'chromium'
     ? 'Playwright Chromium на сервере (browser-runner): доступны скриншот, консоль, сеть и размер окна'
@@ -3017,11 +3048,11 @@ export function makeBrowserPromptBlock(browser: MakeBrowserSession): string {
     '## Браузер Make',
     `Для просмотра сайтов у тебя есть браузер чата «${title}»: ${engine}.${url}`,
     'Перед работой вызови browser_capabilities: он скажет, доступен ли браузер сейчас и какие действия в нём работают. Не обещай действий, которых там нет.',
-    'Используй инструменты mcp__browser__*, чтобы открыть адрес, прочитать страницу и ссылки, найти элемент, нажать, ввести текст, прокрутить и получить ошибки.',
-    'Чтобы посмотреть созданный сайт, получи ссылку make_preview_link, открой её в браузере, сделай скриншот, если он доступен, и прочитай страницу.',
-    'Для чтения содержимого достаточно read; для проверки интерфейса используй скриншот, консоль и ошибки. Если действие упало по технической причине, скажи об этом и предложи переключить движок в чате Web Reader.',
-    'Каждый раз коротко называй пользователю маршрут: исполнитель (ты), браузер, чат-сессию, адрес и где выполняется действие (панель пользователя, серверный прокси или browser-runner). Машину или IP называй, только если они известны, иначе пиши «неизвестно».',
-    'Если пользователь просит другой браузер, скажи, что его переключают в настройках чата Make, и не подменяй браузер молча.',
+    (builtin?.('builtin.mode.browser-tools') ?? 'Используй инструменты mcp__browser__*, чтобы открыть адрес, прочитать страницу и ссылки, найти элемент, нажать, ввести текст, прокрутить и получить ошибки.'),
+    (builtin?.('builtin.mode.browser-site') ?? 'Чтобы посмотреть созданный сайт, получи ссылку make_preview_link, открой её в браузере, сделай скриншот, если он доступен, и прочитай страницу.'),
+    builtin?.('builtin.mode.browser') ?? 'Для чтения содержимого достаточно read; для проверки интерфейса используй скриншот, консоль и ошибки. Если действие упало по технической причине, скажи об этом и предложи переключить движок в чате Web Reader.',
+    (builtin?.('builtin.mode.browser-route') ?? 'Каждый раз коротко называй пользователю маршрут: исполнитель (ты), браузер, чат-сессию, адрес и где выполняется действие (панель пользователя, серверный прокси или browser-runner). Машину или IP называй, только если они известны, иначе пиши «неизвестно».'),
+    (builtin?.('builtin.mode.browser-switch') ?? 'Если пользователь просит другой браузер, скажи, что его переключают в настройках чата Make, и не подменяй браузер молча.'),
     'Браузер нужен только для просмотра и проверки. Файлы проекта меняй только инструментами make_*.'
   ].join('\n')
 }
