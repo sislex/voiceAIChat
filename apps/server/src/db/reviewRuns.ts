@@ -38,12 +38,13 @@ export class ReviewRuns {
   private async row(id:string) {
     return this.sql.get<Row>('SELECT state,lease_until,snapshot,fingerprint FROM review_runs WHERE run_id=? AND user_id=? AND conversation_id=? AND project_key=? AND updated_at>?',[...this.scope(id),this.now()-retention])
   }
-  async recent() {
+  async recent(runId?:string) {
     const now=this.now()
     const rows=await this.sql.all<Row & {run_id:string;updated_at:number}>(
       `SELECT run_id,state,lease_until,updated_at,snapshot FROM review_runs
        WHERE user_id=? AND conversation_id=? AND project_key=? AND updated_at>?
-       ORDER BY updated_at DESC,run_id DESC LIMIT 20`,[this.user,this.chat,this.project,now-retention])
+       ${runId === undefined ? '' : 'AND run_id=?'}
+       ORDER BY updated_at DESC,run_id DESC LIMIT 20`,[this.user,this.chat,this.project,now-retention,...(runId === undefined ? [] : [runId])])
     return rows.map(row=>{
       const data:ReviewSnapshot=JSON.parse(row.snapshot)
       const state=row.state==='running' && Number(row.lease_until)<=now?'interrupted':row.state
