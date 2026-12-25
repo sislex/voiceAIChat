@@ -22,7 +22,7 @@ export interface MemoryFact {
   expiresAt?: number
   lastUsedAt?: number
   revision: number
-  status: 'active' | 'superseded' | 'forgotten'
+  status: 'active' | 'superseded' | 'forgotten' | 'archived' | 'revoked'
 }
 
 export type CreateMemoryFact = Pick<MemoryFact, 'scope' | 'category' | 'text' | 'projectId' |

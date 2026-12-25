@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -51,6 +51,11 @@ and the owner's Studio counters in the work or lab scope. Studio summaries in
 
 ## Studio learning records
 
+The KB repository stores append-only Studio skill proposals and reviews in
+`studio_skills`. Private reads require tenant and owner. Moderation is limited
+to admins in enabled tenants. Library queries select only current published
+reviews from enabled tenants. The table is excluded from production snapshots.
+
 The KB repository owns `studio_knowledge`, keyed by ID and version. Deleting
 the owning user or linked project cascades to its records. Personal reads
 match the authenticated owner. Project reads require active membership and
@@ -61,6 +66,27 @@ message ID. Deleting the message removes its links. Both tables are in
 exclusion list. Experience reads require conversation ownership even for
 admins. The separate Lab acceptance query allows admins to inspect other
 owners' experiments.
+
+## Studio persistence
+
+`schema.ts` and `database.ts` add turn stages, stage/attempt snapshots,
+content-addressed snapshot blobs and references, laboratory replay source fields,
+and per-user Studio usage turn/day aggregates. Snapshot reads in
+`db/repos/chat.ts` require conversation ownership. Expired snapshots are
+pruned; default limits are 256 KiB per field, 10 MiB per conversation and seven
+days, configurable through `stageSnapshotLimits`. Reference cleanup retains
+blobs used by either stage or whole-attempt snapshots. Account conversation
+deletion also removes the user's Studio usage aggregates.
+
+`builtin_revisions` is a Chat-owned, global administrator-managed table:
+(item_id, revision) is its primary key; each row stores author, created_at,
+hash, comment and nullable body. A null body records reset to default.
+Appending uses the current maximum revision in the INSERT predicate and
+conflict handling, so racing writers cannot silently overwrite history.
+This table is retained in production data snapshots. It is intentionally absent
+from both SNAPSHOT_SENSITIVE_TABLES and `scripts/prod/snapshot-exclude.txt`;
+`db/ownership.test.ts` guards this distinction. Diagnostic snapshot/blob tables
+remain excluded. See [runtime](server-internals.md#built-in-text-runtime).
 
 ## Application manifest metadata boundary
 
@@ -103,17 +129,27 @@ The settings repository owns `operator_journal`. `listOperatorJournal` filters b
 
 The separate [user memory store](server-internals.md#user-memory) persists
 revisioned content in `user_memory_facts`. Its primary key is `(id, revision)`;
-a partial unique index permits one active revision per ID. `db.memory` owns that
-table and `user_memory_consents`, while `db.settings` owns the key/value
-`user_memory_settings` table. The consent row is the pending publication job
-and retains the selected revision, recipient, fields, deadline and publication
-status.
+a partial unique index permits one active revision per ID. The owner domain
+`memory` (`db.memory`) owns that table, `memory_turn_refs` and
+`user_memory_consents`, while `db.settings` owns the key/value
+`user_memory_settings` table.
+
+`memory_turn_refs` links a fact revision to a conversation and turn. Archive and
+revocation use `disposition` on an inactive row. The archive token prevents a
+stale check from publishing a different archive. `app_config` stores the UUID
+of the external deletion journal under `memory.deletionJournal`. Database
+ports wait for journal verification and erasure replay before serving reads.
+
+The consent row is the pending publication job and retains the selected
+revision, recipient, fields, deadline and publication status.
 
 Fact reads put owner and scope authorization in SQL before returning content.
 Project membership is rechecked there, including for an author who has left the
 project; inaccessible IDs therefore remain indistinguishable as 404. Selection
-also rejects inactive or expired rows before background cleanup. All three
-memory tables are sensitive and excluded from environment snapshots.
+also rejects inactive or expired rows before background cleanup. The list of
+archived and revoked facts follows the same pause and category exclusions as
+the ordinary list, and retention tightening also covers archived facts. All
+four memory tables are sensitive and excluded from environment snapshots.
 
 ## Queue control persistence
 
@@ -1312,7 +1348,25 @@ stores the contributor's user ID. Disabling consent writes an empty value
 which `studioTrustContributors` excludes. The route checks catalog visibility
 before reading evidence and rechecks other contributors' active mode access
 and tenant membership. `ChatRepo.studioTrustAttempts` restricts snapshots by
-conversation owner and tenant. Neither consent nor trust levels change grants.
+conversation owner and tenant. It projects assistant kind and mode from the
+conversation and provider, Core version, mode version, tool schema hash,
+block order and knowledge revision from the snapshot. Model selection uses
+the resolved model when available. Trust does not need to load request blobs.
+Neither consent nor trust levels change grants.
+The query also projects the conversation ID, normalized input digest and synthetic
+flag for deduplication. These fields stay out of trust reports.
+
+The freshness repository owns `studio_fingerprints`, `studio_dependencies`,
+`studio_schema_hashes` and `studio_rechecks`. The trust route checks the
+current mode or builtin revision without scheduling a recheck. The chat
+repository owns `lab_tasks` and `mode_capability_drafts`.
+
+Core stores quarantine incidents and failure buckets in `app_config` under
+`studio.safety.v1` with compare-and-set writes. The safety route checks the
+admin role and catalog access before reading the ledger. Attempt evidence
+also requires conversation ownership, matching tenant and project access.
+The ledger keeps digests and action classes for regression checks. Reports
+omit the digests and identify the responsible moderator or system.
 
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`

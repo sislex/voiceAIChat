@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: 401762880
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -18,6 +18,14 @@ attempt number. Both the summary and review carry `StudioOrigin[]`,
 diagnoses and experiment view. `StudioTrialRequest` reuses `LabVariant` and
 `StageReplaySource`. `STUDIO_GOALS` lists quality, stability, costUsd,
 durationMs, tokens, turns and tools. Missing measurements and deltas are null.
+The same module exports `StudioTransfer` with structured `StudioSkillCall`
+steps and small/local instructions. `StudioComparisonRequest` covers launches,
+cancellation, publication and rollback. A trial with phase `comparison` carries
+`StudioComparisonBatch` metadata. The experiment view exposes `comparisons`,
+`published` and `previousEditions`. In `StudioCandidateScore`, `delta` and
+`deltaBytes` compare against the paired control. Optional `suiteDelta` and
+`suiteDeltaBytes` compare against the original baseline. Byte counts measure
+UTF-8 extra instructions. `winnerId` is null until a candidate qualifies.
 See the [HTTP contract](protocol.md#laboratory-experiments).
 
 `studioItemCard.ts` defines item composition, dependency status, conflicts,
@@ -46,6 +54,36 @@ unique source size from repeated estimates, while `task.totalTokens` includes
 output. `TurnSnapshotAfter.context` is optional so earlier snapshots remain
 readable. See the [REST contract](protocol.md#turn-context-quality).
 
+## Studio built-in text and snapshot contracts
+
+Shared exports `builtinItems.ts`, `blockOrder.ts`, `dispatchDecision.ts`,
+`turnStages.ts`, `turnStageSnapshot.ts`, `turnSnapshot.ts` and
+`studioUsage.ts` from `src/index.ts`.
+
+`BuiltinKind` is instruction, toolDescription, modeText or dispatcherPrompt.
+`BuiltinItem` carries id, kind, source file, editable/reason, required markers,
+optional toolName, numeric revision, hash and overridden. `BuiltinRevision`
+adds id, revision, author, millisecond createdAt, hash, comment and nullable text:
+null means reset to the source default. `BuiltinOverride` requires text and
+expectedRevision, with optional comment. `BuiltinItemDetail` adds defaultText,
+effective text and newest-first history. These are source contracts; exporting
+them does not publish an owner artifact.
+
+Block order contains each group exactly once with rules first.
+Shared modes store order/history separately; their ordinary input rejects
+`capabilities.blockOrder`, whereas laboratory capabilities accept it.
+Stage observations distinguish dispatcher, assembly, model, tool and summary,
+with nullable measurements, attempts, limits and optional action-claim verdicts.
+Snapshot block offsets and weights are UTF-8 bytes. Whole-attempt snapshots
+retain before/after, completeness, item revisions (including source builtin),
+tool schemas, file hashes and order revision. Diff results distinguish unavailable
+files from deletion and unavailable tool comparison from an unchanged catalog.
+
+`claude.send` and queued payloads accept optional dispatch diagnostic options.
+Studio usage separates work/lab and nullable measured costs from estimates;
+builtin rows have `source: builtin`. See [HTTP contracts](protocol.md#studio-http-contracts)
+and [storage](data-auth.md#studio-persistence).
+
 `LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
 messages in chronological order. The current request stays in `prompt`.
 `LAB_LIMITS.historyMessages` (30) and `LAB_LIMITS.historyMessageChars` (4000)
@@ -73,6 +111,13 @@ and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+The skill contracts in `studioLearning.ts` use `studioSkillTerms` for the
+goal, input, output, steps, tools and conditions of a `StudioSkillMethod`.
+`StudioSkillRevision` carries a decision, state, reason, confirmations,
+dependency revision, matches and metrics. `StudioLibrarySkill` exposes
+only ID, version, method, generated text and dependency. The routing query
+omits the algorithm. See [skill endpoints](protocol.md#skill-proposals-and-moderation).
 
 ## Turn inspection contracts
 
@@ -134,6 +179,9 @@ from `userMemory.ts`. `CreateMemoryFact` omits server-assigned ownership,
 revision and status. Derived facts use `derivedFromId` to identify their
 parent. `MemoryFactHistory` includes the revision list, while
 `ForgetMemoryResult` contains affected identifiers without text.
+`studioFreshness.ts` exports `STUDIO_MEMORY`, `StudioMemoryChange` and
+`StudioMemoryResult`. The owner can distinguish archived and revoked facts,
+inspect dependency changes and receive the fresh test report when restoring.
 
 `MemorySettings` separates `useMemory` from `recordMemory` and includes
 `excludedCategories` and `categoryRetentionMs`. `MemoryRetentionPolicy`
@@ -672,6 +720,15 @@ The Shared barrel exports `studioItemCard.ts` for composition, revisions,
 drafts and diffs, and `studioTrust.ts` for the trust query, consent and
 response. `StudioItemTrust.accessScope` describes catalog visibility.
 Each `StudioConfirmations.level` describes evidence quality independently.
+The optional filters in `StudioTrustQuery` match the fields of
+`StudioTrustContext` (task, provider, model and Core version).
+`StudioItemTrust.reports` contains separate `StudioTrustReport` entries.
+Each `StudioTrustAssessment` adds `recommended`, `reasons` and `nextAction`.
+Optional `excluded` counters expose only totals for `repeats`, `related` and
+`synthetic`. The same module exports `StudioSafetyAction`, `StudioSafetyReport`,
+`StudioSafetyVersion` and `StudioSafetyIncident`. Verification references a
+`StudioAttempt`. The moderator protocol records the actor, version, time and
+both verification outcomes.
 A null `community` covers both missing and suppressed groups. A null
 `tokensSaved` means no publishable measurement. See the
 [REST contract](protocol.md#studio-item-trust).

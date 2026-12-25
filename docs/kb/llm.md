@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -60,7 +60,18 @@ deltas against the final counters. Make flow children have separate observations
 The cold-start message count excludes the current message. A byte estimate for
 the rendered history can also include a summary.
 
+The [skill recommendations endpoint](protocol.md#skill-proposals-and-moderation)
+uses published methods with aggregate permission. It ranks by applicability,
+quality, coverage and mean cost. Ordinary turn dispatch does not call it.
+
 ## Studio context in workspace turns
+
+Core checks quarantine before routing and again before model dispatch for
+isolated runs and, with `VC_STUDIO_QUARANTINE=1`, ordinary turns. The flag
+defaults off. A replay uses the original attempt's mode and builtin revisions.
+Isolated verification can exercise a newer candidate. Three distinct input
+digests with errors or failed claims trigger quarantine of a monitored shared
+mode version. See [moderation](protocol.md#studio-item-quarantine).
 
 `VC_STUDIO_KNOWLEDGE=1` enables optional defaults when the effective KB
 mode is automatic. Replay, Lab isolation, delegation and assistant context
@@ -1057,6 +1068,11 @@ represents the outer call and cannot replay its child calls.
 before the optional [user memory supplement](server-internals.md#user-memory).
 Core appends that supplement to a copy of the outgoing prompt. Stage replay
 does not select new facts or recover them from the recorded prompt.
+The model output can still repeat a fact. Selection records the turn ID
+with each used revision. Suspending or forgetting the fact removes the
+linked attempt and stage snapshots. Shared blobs survive while another
+snapshot references them.
+
 When memory is enabled, `withUserMemory` checks `useMemory` before selection.
 The selection query filters excluded categories and facts whose effective
 deadline has arrived. Turning off recording alone still permits selection.
@@ -1658,6 +1674,10 @@ with 409. POST on `/:id/rollback` restores the given revision or the previous
 one. Revision zero and DELETE select the code default. Both append history.
 Immutable entries, removed markers and text over 8 KiB for MCP or 64 KiB
 otherwise return 422. Tool names and schemas remain in the registrations.
+`builtin_revisions` is chat-owned configuration history and is retained in
+environment database snapshots. It is not part of `SNAPSHOT_SENSITIVE_TABLES`
+or `scripts/prod/snapshot-exclude.txt`; `db/ownership.test.ts` verifies both the
+shared exclusion manifest and retention of this table.
 
 `loadBuiltins` reads the current heads at assembly. The context inspector
 uses the same resolver for shared blocks. Operator overrides apply to the

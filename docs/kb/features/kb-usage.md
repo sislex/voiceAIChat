@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -81,6 +81,20 @@ document and topics. The existing usage tracker still records the calls.
 The [context report](../protocol.md#turn-context-quality) uses Studio invocation
 counters for its unused-block rule.
 
+Changes to a stored document body and successful deletions notify the
+[Studio freshness queue](../server-internals.md#studio-source-freshness-and-rechecks).
+The dependency key is the document ID. The comparison uses a revision of
+the body, so a title-only edit does not queue a document recheck.
+
+## Built-in description accounting
+
+The optional description resolver in Knowledge's `registerKbTools` changes
+search/document/topics descriptions only. Core binds it to the attempt's builtin
+set in `kbMcp.ts`; existing usage callbacks and access checks still wrap the
+same handlers. Studio separately records applied builtin IDs and tool invocation
+counts. Those records do not replace KB search/document usage events.
+See [runtime](../server-internals.md#built-in-text-runtime).
+
 ## Назначение
 
 Панель использования БЗ открывается из вкладки «Общее» настроек активного разговора и сохраняет историческую статистику: какие разделы базы знаний получила модель, сколько раз, сколько это дало символов и токенов (оценка), а также агрегат по всем чатам проекта. Считается только то, что видела модель: авто-инъекция контекста сервером и вызовы инструментов `mcp__kb__*`. Ручной поиск человека на странице «База знаний» в телеметрию не попадает — иначе метрика «сколько раз модель обращалась» врала бы.
@@ -89,6 +103,19 @@ The optional Studio defaults in `turns.ts` use `db.kb.studioKnowledge`
 after automatic KB lookup. They contribute to the attempt's knowledge
 revision without creating a KB usage query. Studio experience counts use
 the turn stage journal independently of article hits and injected tokens.
+
+Studio skill comparisons and moderation use `studio_skills` and recorded
+Lab evidence. They do not add KB usage queries, article hits or token counts.
+
+## Current operator source
+
+Operator capability assembly is documented in
+[server internals](../server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).
+The stored system mode or a laboratory draft can replace the fallback capability
+set. The legacy OPERATOR_INSTRUCTIONS preview described below is historical.
+`operator_notes` accepts an optional query, ranks matching note text and returns
+up to eight matches; without usable query words it returns all notes. These
+project notes remain separate from KB section-usage telemetry.
 
 ## Режим «Оператор»
 

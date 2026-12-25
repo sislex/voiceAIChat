@@ -7,6 +7,28 @@ areas:
 
 # Frontend-модуль Administration: граница, store и подключение
 
+## Laboratory budgets, replay and comparison
+
+`routes/lab.ts` accepts a `claims` check, `budgetUsd` and `localFirst`
+(default true). Validate with `POST /api/lab/experiments/validate`; starting
+paid variants requires `confirmedBudgetUsd >= estimate.maxCostUsd`, otherwise
+409 `budget_not_confirmed` includes the estimate. `GET /api/lab/queue`
+returns the caller's lane/experiment state. The estimate uses measured recent
+costs for every paid variant to report `basis: history`; otherwise it reports
+`formula`, including mixed history/formula estimates.
+
+`POST /api/lab/tasks/from-conversation` imports a published user message from
+an owned conversation, redacts content, retains bounded earlier history and
+sets `truncated` when content was dropped. Model stage replay, comparison and
+replay lists are under `/api/conversations/:id/turns/:turnId/stages/:stageId`.
+Missing, expired, redacted, truncated or non-model sources are distinguished.
+See [Studio HTTP contracts](protocol.md#studio-http-contracts).
+
+Shared's comparison helpers identify model, capabilities, both or no change.
+Changing both makes the pair incomparable; a block-order change counts as a
+capabilities change. The claims check accepts only `none` or `confirmed`.
+Replay checks require a claim verdict even when the task omitted that check.
+
 The Administration frontend module and its implementation knowledge are owned by Core UI.
 
 Knowledge: `core-ui:README.md`
@@ -34,6 +56,14 @@ activated from the keyboard. These flows are covered in
 `packages/admin-app/src/UsersAdmin.dom.test.tsx` in the Core UI owner checkout,
 including Enter/Escape behavior, dirty navigation, limit removal and invitation
 revocation.
+
+## Studio skill moderation
+
+The [moderation queue](protocol.md#skill-proposals-and-moderation) requires
+an admin in an enabled tenant. A different user from the submitter must
+verify the generated method with their own finished Lab experiment. Use at
+least two new prompts and both weak and non-weak models. Publishing requires
+a separate action. A common-method suggestion never grants publication rights.
 
 ## Instruction laboratory / Лаборатория инструкций / lab experiments
 
@@ -90,7 +120,7 @@ leaking the identifier.
 `GET /api/lab/experiments` returns the caller's experiments as list projections:
 name, status, timestamps, task count and variant IDs. These rows are not complete
 specifications. `GET /api/lab/experiments/:id` returns `experiment`, `runs`,
-`summary` and `analysis`. The editable/repeatable specification is
+`quality`, `summary` and `analysis`. The editable/repeatable specification is
 `experiment.spec`, not fields on the experiment itself. Per-run metrics, answer,
 ordered tool calls, check outcomes and error are nested in `runs[].result`.
 Experiment states are `running`, `finished` and `cancelled`; individual runs also
@@ -134,9 +164,11 @@ both an administrator and a project; this is distinct from making every laborato
 API route administrator-only. Validation limits and supported checks are defined
 in the linked sources rather than duplicated here.
 
-`summary` is computed by `summarizeLabRuns`: rank is by passed-run count, then
-lower total cost, then shorter average duration. Metrics use passed/failed runs;
-errors have a separate count. `analysis` is computed by `analyzeLabRuns`.
+`summarizeLabRuns` ranks variants by solved rate, then lower total cost and
+shorter average duration. `labQuality` divides solved runs by the sum of solved
+and failed solutions. The rate is null without evaluated answers. Infrastructure
+errors have a separate count. `analyzeLabRuns` pairs repetitions by task ID
+and attempt for comparisons.
 `ablation` compares disabled context with a baseline of the same provider, model,
 mode and execution target and reports needed/not_needed/harmful with token/time
 savings. `gaps` compares failed tasks with a successful reference and reports

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -40,12 +40,38 @@ selection. The production snapshot exclusions also cover turn and stage
 snapshot payloads, references and blobs.
 
 
+## Studio skill regression
+
+Run `npm run test:files -- apps/server/src/routes/studioSkills.test.ts apps/server/src/db/ownership.test.ts apps/server/src/db/promiseAudit.test.ts`
+for proposal matching, consent, moderation, dependency rollback and persistence
+checks. The REST tests seed finished Lab results and use tenant IDs from
+Identity. They do not start model calls. The snapshot exclusion list includes
+`studio_skills`. After committing changes to shared routes or schema, check
+`npm run kb:check -- --strict` for all topics tracking those files.
+
 ## Studio mode preview regression
 
 `npm run test:files -- apps/server/src/routes/studioModePreview.test.ts`
 compares the preview with a captured model request and its saved manifest.
 It checks merged instruction IDs, ordered revisions, unchanged legacy prompt
 text after a read-only preview, and rejection of invalid or inaccessible inputs.
+
+## Core snapshot and watchdog checks
+
+`apps/server/src/db/ownership.test.ts` checks that all schema tables have an
+owner and that snapshot exclusions agree with SNAPSHOT_SENSITIVE_TABLES.
+Builtin revision history is Chat-owned persistent configuration and is retained;
+turn/stage snapshot payloads and shared blobs remain excluded. See
+[Studio persistence](data-auth.md#studio-persistence).
+
+`scripts/prod/watchdog.sh` sources the production environment (including
+export assignments), selects only the Compose voicechat container with
+oneoff=False, and rechecks the same ID/state after the configured delay.
+Recovery uses no-build, no-recreate and no-deps for voicechat alone.
+`scripts/prod/watchdog.test.mjs` covers this selection and recovery boundary.
+The Core UI package/lockfile now pin 1.5.149; owner UI behavior is checked in its
+source repository, not inferred from that pin.
+
 
 ## Development gate: `npm run gate:fast`
 

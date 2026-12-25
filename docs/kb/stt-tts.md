@@ -13,6 +13,28 @@ areas:
 
 # Речь: Whisper (STT) и Piper/say (TTS)
 
+## Speech latency and browser token transport
+
+`RemoteTtsClient` long-polls status with waitMs=1500 and requests format=m4a
+when the caller asks for compressed audio; older runners may still return WAV.
+`ttsSession.ts` starts up to three queued synthesis jobs by default while
+delivering audio in FIFO order. Cancellation clears the generation and cancels
+all known run IDs, including a late creation. Text preparation splits mixed
+Latin/Cyrillic phrases, bounded to 64 parts; one- or two-letter English fragments
+in mixed input request language en. A long first phrase may split at a clause
+boundary to reduce initial latency. The public tts.audio frame remains base64
+audio decodable by the browser.
+
+For browser speech WebSockets, `auth/modelTokens.ts` accepts a token offered
+as the sislexa-bearer subprotocol when Authorization is absent. It maps this to
+Bearer only under the speech API prefix and retains verified Identity scope,
+tenant and tariff checks; this is not authority for other Core APIs.
+
+`scripts/public-build.mjs` prepares Core/Identity schemas before launching
+services, applies discovered speech capabilities to the standard tariff, and
+waits for health/readiness. It records the minimal dev workspace for stand
+discovery. Credentials remain private configuration, never the stand record.
+
 Module details: `voice:README.md`
 
 ## Путь звука

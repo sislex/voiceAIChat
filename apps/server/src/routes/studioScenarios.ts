@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import type { VoiceChatDb } from '../db/database.js'
 import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
+import { blocked, safetyState } from '../studio/safety.js'
 import { readScenario } from '../studio/scenarioLibrary.js'
 import { cartId, cartSteps, checkCart, library } from '../studio/scenarios.js'
 import { recordedChecks } from './recordedChecks.js'
@@ -77,6 +78,8 @@ export function registerStudioScenarios(app: FastifyInstance, db: VoiceChatDb, o
         return { draft: example.input }
       }
       if (example.revision !== revision) return conflict()
+      if (blocked(catalog, id, (await safetyState(db)).state.incidents))
+        return reply.code(409).send({ error: 'studio_quarantined' })
       const run = { id: randomUUID(), itemId: id, revision, example, exampleId: example.id,
         at: Date.now(), mode: body.mode }
       let result: ScenarioRun

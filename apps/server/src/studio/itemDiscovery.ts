@@ -43,6 +43,12 @@ interface Observation {
   tools: Map<string, { schema: Record<string, unknown> | null; description: string }>
 }
 const recent = new Map<string, Observation>()
+
+export function invalidateStudioCatalog(modeId?: string) {
+  for (const [key, row] of recent) {
+    if (!modeId || row.context.sharedModeId === modeId) recent.delete(key)
+  }
+}
 export function observeCatalog(context: DiscoveryContext, server: Channel,
   definitions?: Array<{ name: string; inputSchema: unknown; description?: unknown }>) {
   const key = JSON.stringify([context.userId, context.tenantId, context.mode, context.sharedModeId, context.projectId, server])

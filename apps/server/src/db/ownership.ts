@@ -10,7 +10,7 @@ export type RepoDomain = 'freshness' | 'github' | 'storage' | 'environments' | '
 
 export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
   freshness: ['studio_fingerprints', 'studio_dependencies', 'studio_schema_hashes', 'studio_rechecks'],
-  memory: ['user_memory_facts', 'user_memory_consents'],
+  memory: ['user_memory_facts', 'memory_turn_refs', 'user_memory_consents'],
   github: ['github_users', 'github_projects', 'github_audit', 'github_make_projects', 'github_make_audit'],
   storage: ['storage_uploads', 'storage_lock', 'storage_spaces', 'storage_space_refs', 'storage_entries', 'storage_shares', 'storage_acceptances'],
   environments: ['environments', 'environment_configurations', 'environment_operations', 'environment_settings', 'environment_links'],
@@ -24,7 +24,7 @@ export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
   ci: ['ci_commands', 'ci_slot_commands', 'ci_command_suggestions', 'ci_events', 'ci_fix_attempts', 'ci_gate_results', 'ci_interactions', 'ci_llm_configs', 'ci_stage_llm_configs', 'ci_run_kb_gaps', 'ci_run_kb_metrics', 'ci_run_logs', 'ci_run_steps', 'ci_run_tool_calls', 'ci_run_tool_responses', 'ci_run_usage', 'ci_runs', 'ci_settings', 'ci_stage_runs', 'ci_task_browser_checks', 'ci_task_process_stages', 'ci_test_events', 'ci_test_fix_cycles', 'ci_test_fix_decisions', 'ci_test_fix_targeted_runs', 'ci_test_fix_task_state', 'ci_test_group_configs', 'ci_test_group_runs', 'ci_test_runs', 'ci_test_targeted_runs', 'ci_workspaces', 'merge_runs', 'integration_test_runs', 'component_qa_runs'],
   qa: ['qa_sessions', 'qa_stage_runs', 'qa_preparation_runs', 'qa_criterion_results', 'qa_issues', 'qa_attachments', 'qa_audit', 'acceptance_criteria', 'acceptance_criterion_versions'],
   releases: ['project_releases', 'project_release_steps', 'project_release_events', 'release_notifications', 'application_releases', 'application_environments', 'application_deployments', 'browser_ui_release_operations'],
-  kb: ['studio_knowledge', 'kb_documents', 'kb_usage_queries', 'kb_usage_sections', 'kb_usage_views']
+  kb: ['studio_skills', 'studio_knowledge', 'kb_documents', 'kb_usage_queries', 'kb_usage_sections', 'kb_usage_views']
 }
 
 /** Data which must never be copied from production into an environment snapshot. */
@@ -36,8 +36,8 @@ export const SNAPSHOT_SENSITIVE_TABLES = {
   environmentSettings: ['environment_settings'],
   integrationTokens: ['integration_tokens', 'public_client_access', 'public_client_refresh', 'public_client_codes'],
   mailCodesAndQueues: ['email_verifications', 'password_reset_tokens', 'login_device_emails'],
-  userMemory: ['user_memory_consents', 'user_memory_facts', 'user_memory_settings'],
-  studioLearning: ['studio_knowledge', 'studio_corrections'],
+  userMemory: ['user_memory_consents', 'user_memory_facts', 'user_memory_settings', 'memory_turn_refs'],
+  studioLearning: ['studio_skills', 'studio_knowledge', 'studio_corrections'],
   turnSnapshots: ['snapshot_blobs', 'snapshot_refs', 'stage_snapshot_refs', 'turn_snapshots', 'turn_stage_snapshots'],
   conversationQueues: ['review_runs', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences'],
 } as const

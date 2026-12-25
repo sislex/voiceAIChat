@@ -1,10 +1,11 @@
+import { guardStudioTurn, recordStudioFailure } from './studio/safety.js'
 import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
 import { pendingReplay } from './lab/stageReplay.js'
-import { registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileInfo, inventory, prepareAttempt, snapshotItems, workspaceChanges } from './turnSnapshots.js'
+import { digest, registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileInfo, inventory, prepareAttempt, snapshotItems, workspaceChanges } from './turnSnapshots.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
 import { ContextCalls } from './contextCalls.js'
@@ -685,6 +686,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     let workspace: (() => ReturnType<typeof inventory>) | undefined
     let baseline: Awaited<ReturnType<typeof inventory>> = null
+    const enforceSafety = !!isolation || process.env.VC_STUDIO_QUARANTINE === '1'
+    const studioInputHash = digest(req.segments.map(s => s.text).join('\n').trim().replace(/\s+/g, ' '))
+    let monitoredMode: number | undefined
     let recording: Promise<void> | undefined
     let snapshotRoot: string | undefined
     const version = process.env.VC_RELEASE_VERSION?.trim() || process.env.VC_RELEASE_COMMIT?.trim() || 'development'
@@ -737,8 +741,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               redacted: false, truncated: true }
           })
         } else await recording
-        await deps.db.chat.finishTurnSnapshot(conversationId, turnId, budget.attempt,
-          { ...attemptEvents.finish(usage, workspaceChanges(baseline, await end)), context: contextCalls.finish(usage) })
+        const after = { ...attemptEvents.finish(usage, workspaceChanges(baseline, await end)), context: contextCalls.finish(usage) }
+        await deps.db.chat.finishTurnSnapshot(conversationId, turnId, budget.attempt, after)
+        if (monitoredMode !== undefined && conv?.sharedModeId)
+          await recordStudioFailure(deps.db, conv.sharedModeId, String(monitoredMode), studioInputHash, after)
       })
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
@@ -996,6 +1002,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const turnSharedMode = replay || req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)), builtins)
     let capabilitySelection: CapabilitySelection | null = resume?.selection ?? null
     const dispatchText = req.segments.map((segment) => segment.text).join(' ')
+    const checkSafety = () => guardStudioTurn(deps.db, conv?.sharedModeId, turnSharedMode?.sharedModeVersion,
+      builtins.applied, !!isolation, replay ? { user: userId, source: replay.source } : undefined)
+    if (enforceSafety) await checkSafety()
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
@@ -2514,7 +2523,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           historyTruncated: !!coldHistory?.truncated && !useSegments,
           requiredItemIds: replay ? [] : (dispatchCapabilitiesOf?.instructions ?? [])
             .filter(item => item.required).map(item => instructionContextId('mode-instruction-' + item.id)),
-          sharedModeVersion: turnSharedMode?.sharedModeVersion,
+          sharedModeVersion: turnSharedMode?.sharedModeVersion, studioInputHash,
+          studioSynthetic: !!(isolation || replay || req.delegation),
           permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
           textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
           historyMessages: replay ? undefined : Math.max(0, (coldHistory?.retained ?? 0) - 1),
@@ -2537,10 +2547,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (isolation?.abort.signal.aborted) throw Error('Lab run stopped')
       const request = replay || req.delegation || isolation || disabledContext.has('personalization')
         ? outbound : await withUserMemory(outbound, deps.db, {
-          userId, conversationId, projectId: disabledContext.has('project-binding') ? null : conv?.projectId,
+          userId, conversationId, turnId, projectId: disabledContext.has('project-binding') ? null : conv?.projectId,
           taskId: disabledContext.has('task-context') ? null : conv?.taskId
         })
       if (blockedCall()) return
+      if (enforceSafety) {
+        await checkSafety()
+        if (blockedCall()) return
+        if (!isolation && !replay && !req.delegation) monitoredMode = turnSharedMode?.sharedModeVersion
+      }
       turn.handle = stageClient.send(request, handlers)
       try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {

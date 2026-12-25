@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -33,6 +33,27 @@ Remote MCP registrations resolve tool descriptions through the attempt's
 `builtinSet` when present. The tool schemas and handlers stay in Core. A lab
 conversation with isolated effects advertises the write schema while the lab
 gateway handles the private file operation.
+
+## Operator machine selection
+
+`operatorMcp.ts` resolves an exact, case-insensitive unique display name among
+the actor's usable machines, while preferring an existing ID. Availability and
+access are still checked. A laboratory-pinned machine must match the pinned ID
+and conversation target; it is never resolved to a different machine by name.
+
+## Studio descriptions and laboratory transport
+
+Core-owned remote, console, history, screen and media tool descriptions now use
+the per-attempt builtin resolver. Schemas, command policies, machine selection
+and permission checks remain in their handlers. Remote bash/read/grep descriptions
+substitute their runtime limit markers. In laboratory conversations, a write
+schema may be advertised with an inert handler: the laboratory gateway owns the
+private file action. See [built-in runtime](server-internals.md#built-in-text-runtime).
+
+Attempt snapshots inspect workspace metadata through existing agent fsList
+access. Unavailable inventory produces incomplete evidence rather than a claim
+that no files changed; snapshot file lookup preserves the distinction between
+not found and unreadable content.
 
 ## GitHub access and git.run
 

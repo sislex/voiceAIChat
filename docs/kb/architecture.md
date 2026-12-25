@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -24,6 +24,15 @@ areas:
 Turn diagnostics belong to Core. The owner-only context quality route reads
 model stages and retained snapshots through the chat repository. It does not
 contact the runner or start another turn. See [server internals](server-internals.md).
+
+## Studio runtime ownership
+
+Core owns built-in text registry, revision persistence and administrator REST
+mutations. Shared owns the wire types; Core UI owns the Library/editor screen.
+The turn manager loads one effective text set per attempt, pins Core MCP
+descriptions to it and records source revisions in snapshots. Source text does
+not replace tool admission or parameter schemas. See
+[runtime and snapshots](server-internals.md#built-in-text-runtime).
 
 ## Make Desktop distribution boundary
 
@@ -203,11 +212,18 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 When `VC_USER_MEMORY=1`, Core selects authorized facts at dispatch after
 recording the request snapshot. The [memory rules](server-internals.md#user-memory)
 exclude delegation, replay, isolated laboratory runs and turns with
-personalization disabled. The dispatch path reads the user's memory
-settings first. With use and recording paused, neither dispatch nor the
-background extraction helper accesses the fact repository.
+personalization disabled. The memory repository records which revisions a turn
+used so it can remove both kinds of replay snapshot when a fact is suspended
+or erased. Database readiness includes replay of the deletion journal.
+The dispatch path reads the user's memory settings first. With use and
+recording paused, neither dispatch nor the background extraction helper
+accesses the fact repository.
 
 `session.ts` forwards a validated optional dispatch recheck from the turn request. Studio cart planning uses its own REST handler and does not add a dispatcher call to a chat turn.
+
+Core enforces [Studio quarantine](protocol.md#studio-item-quarantine) in the
+turn manager for isolated runs and optionally for ordinary turns. The freshness
+worker checks transitive item dependencies again before queued rechecks.
 
 Core creates the laboratory after the turn manager. Operator tools validate
 the experiment specification before starting it. The turn manager reports

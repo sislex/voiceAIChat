@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: 401762880
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -32,6 +32,49 @@ caller. Only presentation waits differ. Core compares every submitted state
 against the versioned plan, including totals in cents and persistence after
 reload. These are client observations, not authenticated browser telemetry.
 No model call or background job is started by these routes.
+
+## Built-in text runtime
+
+`prompt/builtinRegistry.ts` and `builtinTools.ts` define source defaults,
+protected entries, required markers and tool-description IDs.
+`prompt/builtinItems.ts` loads validated latest overrides once for an attempt.
+The context inspector uses the same text resolver as prompt assembly.
+`pinBuiltinTools` adds an opaque builtinSet handle only to Core MCP URLs;
+`bindBuiltinTools` and `descriptionFor` resolve that set for tool listings.
+The handle grants no authority, is released with the turn and changes descriptions
+without changing input schemas or handlers. Subsequent attempts load new revisions.
+
+Applied entries are recorded as snapshot items with source builtin, exact text,
+revision and hash. Tool catalog observation retains input/output schemas only
+when the catalog is complete. Builtin usage rows distinguish instructions,
+skills, scenarios and tools; their parent prompt blocks own sent bytes to avoid
+counting the same bytes twice. Only attached builtin tool IDs receive invocation
+counters.
+
+Operator overrides modify the fallback capability set before stored entries
+are merged; the stored system operator mode's capabilities and laboratory drafts
+still take precedence. Shared mode editing remains separate from editing source
+fallback text. Core safety prefixes and tool permissions remain code-owned.
+See [API](protocol.md#studio-http-contracts), [storage](data-auth.md#studio-persistence)
+and [existing built-in text details](llm.md).
+
+## Attempt snapshots and usage lifecycle
+
+`turnSnapshots.ts` packs item text and request pieces into hashed blobs.
+The before snapshot records source revisions, settings, history digest, file
+hashes, schemas and order. The after snapshot records the response, bounded
+redacted tool-call excerpts, stage events, usage and workspace changes.
+Workspace inventory compares size/mtime, not file contents; incomplete inventory
+sets workspaceComplete false. Replay requires suitable retained request content,
+and executes with tools disabled, no inherited session, files or working directory.
+
+`server.ts` supplies an ownership-checked snapshot-file reader and prunes
+expired snapshots at startup and hourly. `db/repos/chat.ts` checkpoints usage
+per turn and rebuilds affected UTC day buckets, preserving coverage after
+snapshot expiry. Backfill repairs missing checkpoints; non-UTC periods use turn
+buckets. Laboratory cost estimates use up to 20 recent positive measured
+passed/failed runs per provider/model/mode/shared-mode tuple; a missing paid
+variant falls back to the conservative formula and labels the estimate formula.
 
 ## Codex catalog and startup compatibility
 
@@ -803,6 +846,32 @@ category and text to a copy of the outgoing prompt after snapshot recording.
 With the flag off, ordinary request assembly is unchanged and does not read
 memory settings or facts. Replay, delegation, isolated lab runs and turns with
 personalization disabled do not receive the supplement.
+
+Studio lifecycle routes live in `studio/memory.ts`. GET `/api/studio/memory` lists the
+owner's archived and revoked facts under the live scope ACL. POST to the same path
+with `/:id` accepts `expectedRevision` and `action` (archive, revoke, delete or restore).
+Archive and revoke suspend descendants too. Only archived rows can return.
+Restore checks scope, expiration, task state and the active parent revision before
+testing and again before publication. A changed parent is reported in `changed`.
+The Studio recheck executor receives a `memory:<id>` fingerprint, remaining UTC
+budget and the archived fact. A missing executor, exhausted budget, failed test
+or concurrent change leaves the archive inactive. Inaccessible facts return 404.
+
+Under `VC_USER_MEMORY=1`, dispatch records fact-to-turn references in
+`memory_turn_refs`. Suspension and erasure remove linked attempt and stage
+snapshots and unreferenced blobs. Deletion also clears category and source data
+across revisions, anonymizes recheck spend and removes the references.
+These operations are synchronous with the mutation. There is no cleanup timer.
+
+Persistent databases use an append-only deletion journal. The default file is
+`<database filename>.memory-deletions`, initialized with a UUID. Keep it on
+durable storage and preserve the latest journal independently of database backups.
+`VC_MEMORY_JOURNAL` or `DbDeps.memoryJournalPath` selects an existing journal
+(for a new deployment, a UUID followed by a newline). Processes sharing PostgreSQL
+must use the same persistent journal. Never roll it back with the database.
+Deletion syncs owner and fact ID before erasure. Database readiness waits for
+idempotent replay. A missing registered journal, UUID mismatch or malformed entry
+fails startup. See `studio/memory.test.ts` for the SQLite restore exercise.
 
 ### Knowledge module lifecycle
 
@@ -2903,6 +2972,35 @@ of passing runs, stability the fraction of repeated tasks passing every repeat.
 Unknown metrics remain null. See `packages/shared/src/studioExperiments.ts` and
 `apps/server/src/routes/studioExperiments.ts`.
 
+**AI Studio transfer and comparison (10.3–10.4).** Under the same
+`/api/studio/experiments/:id`, GET `/transfer/:run` derives a draft from a passing
+baseline run with verified checks and retained tool activity. The calls must have
+structured arguments and match the run. Simulated calls are ineligible. The draft
+includes one call per step, observed parameter types, named prohibitions, mistakes,
+recovery instructions, small/local prompts and a proposed operation for repeated
+sequences. The proposal does not execute code.
+
+POST `/comparisons` with `action: start`, `confirmedBudgetUsd` and a plan freezes
+new examples, independent examples, targets and personal dependent chat mode
+versions. Supply a source run ID or custom instructions for every target. Lab
+runs each model with and without the instructions in one parallel batch, subject
+to lane and machine limits. Each explicit `advance` runs the next batch
+(independent examples, one batch per dependent mode, then the original suite).
+Each launch requires its own budget confirmation. Before advancing, `recover`
+with `confirmStrong: true` can run the source model once per failed task in the
+latest non-suite batch with a verified source. Recovery and retries contribute
+to costs. Recovery cannot erase a failed check. Use `cancel` for the active batch
+and GET the experiment for progress and scores.
+
+Candidate deltas compare against the matching unassisted model. Suite deltas use
+the original baseline. A winner requires complete results, known costs, threshold
+quality in every batch and no lost passing example or repetition against the paired
+control or original suite. The lowest total cost wins. `publish` takes the
+comparison ID and winner variant ID and rechecks dependent revisions. It changes
+the experiment's saved edition only. `rollback` restores the previous edition.
+Neither action modifies ordinary turns. See `studioExperiments.ts` in Shared
+and `routes/studioComparison.ts` in Server.
+
 ### AI Studio — сквозная приёмка (12.4)
 
 Server coverage map, paths relative to `apps/server/src`. Entries identify assertions in source.
@@ -3162,6 +3260,40 @@ bodies. `VC_STUDIO_ANALYSIS_CASES` limits candidate references per report
 (default zero, maximum 100). Corrections and failures come first. Selection
 itself never calls a model.
 
+**Studio skill proposals and moderation (11.3–11.5).** The contract is in
+`packages/shared/src/studioLearning.ts`. Under `/api/studio/skills`, POST
+`/preview` renders a method from controlled terms only. The owner maps a
+personal knowledge revision to these steps. No original text, files, source
+labels or conversation IDs are interpolated. POST at the root records an
+observation or uses an owned, finished, project-free Lab experiment with this
+exact text as each variant's extra instructions. Use fresh tasks without
+history and positive literal checks. Rehearsals and stage replays are excluded.
+GET `/mine` lists private proposals and submission states. GET `/:id/history`
+includes source revisions. Matching ignores titles, normalizes sets, preserves
+step order, deduplicates runs and counts distinct successful prompts. Conflicting
+results trigger synchronous cross-checks against the other task's literal
+controls and block submission. Raw answers stay in Lab.
+
+POST `/:id/submit` requires the current candidate version, exact preview,
+everyone audience, explicit consent and material rights. The separate
+`aggregates` permission controls common-method suggestions and routing.
+`VC_STUDIO_SKILL_TENANTS` lists comma-separated tenant IDs allowed to share
+and receive skills. The empty default disables sharing. The review is a
+separate record. GET `/admin`, GET `/admin/:id/history` and POST `/admin/:id`
+are admin-only. Another user must verify with their own Lab experiment on at
+least two new prompts across a weak and a non-weak resolved model.
+`VC_STUDIO_WEAK_MODELS` lists exact comma-separated weak model names, empty
+by default. All controls must pass. Publishing is a separate manual action.
+Neither frequency nor an owner assertion can confirm a method.
+
+GET `/library` projects only published method fields. POST `/recommendations`
+ranks eligible methods by applicability, quality, coverage and mean cost.
+A moderator's dependency revision change marks the entry stale and changes
+the required Lab instructions. Rollback appends a copy of a verified version.
+The KB repository stores private and moderation revisions in `studio_skills`
+with optimistic version checks. No worker or automatic turn behavior is added.
+
+
 **Studio item trust.** The catalog wildcard delegates `GET /api/studio/items/:id/trust`
 to `routes/studioTrust.ts` after authentication. The same catalog and optional
 `mode` guard both GET and PUT. Hidden items return 404. Choose `environment=work`
@@ -3177,8 +3309,23 @@ community statistics. Consent defaults off and is keyed in app_config by
 tenant, item, version, content hash, environment and user. Recheck active
 mode access and tenant membership before reading contributors' attempts.
 Return null below three participating users. Token savings also require three
-measured users in community results. Only counts are returned for models and
-projects. No prompts, names or project IDs are returned.
+measured users in community results. Suppress each context separately before
+listing reports. No prompts, user names or project IDs are returned.
+
+Trust is scoped to the current item version, work/lab, task, provider, resolved
+model and Core version. Work uses the assistant mode and sorted action classes.
+Make preview tools, UI tests and Make browser evidence select `make-preview`
+before order tools can select `make-order`. Unclassified Make stays separate.
+Lab uses a digest of the saved task. A change to the packed tool schema hash,
+block order revision or knowledge revision starts a new evidence window.
+`StudioFreshnessService.trustBaseline` checks mode or builtin dependencies
+without enqueuing work. Failed checks and stale dependencies block promotion.
+
+Two consecutive unsuccessful final turns suspend promotion even above 95%.
+A later confirmed turn from outside the failing users clears this suspension
+in the same context. Normal thresholds still apply. The report offers an
+independent check for fewer than three confirmed users. All of this is
+computed from retained evidence on read.
 
 `studio/confirmations.ts` takes the last attempt per user and turn. A correction
 is a success after a failed attempt. Work requires confirmed action claims
@@ -3189,6 +3336,30 @@ matched laboratory runs with the item off minus on, including cached input.
 90/60/30/14 days respectively and success rates of 60/75/85/95 percent for
 personal/project/verified/recommended. Otherwise the baseline is experimental.
 Scores are computed on read and never update grants or publication scope.
+The `excluded` counters distinguish duplicate attempts or normalized input hashes,
+related turns in one conversation and synthetic runs. Each work series contributes
+at most one success and one failure per user. Lab measurements remain visible
+in personal reports but cannot confer trust. The endpoint never returns the hashes.
+
+**Studio quarantine.** Admins use GET/POST `/api/studio/items/:id/safety`
+for accessible shared modes, their instructions, skills and scenarios, and builtin
+texts. POST accepts the current catalog version and one action from
+`StudioSafetyAction`. A moderator can quarantine immediately or attach an owned
+failed attempt. Core keeps the failure category, action classes and input and lab-check digests, without copying
+the prompt, answer or conversation ID. The report lists visible affected items,
+scenarios, moderator decisions and approved replacement versions. The ledger uses
+compare-and-set on `app_config` key `studio.safety.v1`. Changes evict observed
+tool catalogs. Scenario execution and queued freshness checks consult restrictions
+again, including transitive dependencies.
+
+`VC_STUDIO_QUARANTINE=1` enables ordinary turn enforcement and automatic
+quarantine of a shared mode version after three distinct failed inputs (model
+errors or failed claims). It defaults off. No worker is started. Isolated lab
+runs can exercise a newer version. Verification needs an owned attempt for
+the candidate, matching the recorded input when supplied, a confirmed learning
+review and valid dependencies. Approval checks the last verification and the
+dependency graph again. Failed verification prevents approval. The old version
+remains blocked after approval.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum

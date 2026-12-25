@@ -26,8 +26,10 @@ snapshot_refs
 stage_snapshot_refs
 studio_corrections
 studio_knowledge
+studio_skills
 studio_series_budget
 turn_snapshots
+memory_turn_refs
 user_memory_consents
 user_memory_facts
 user_memory_settings

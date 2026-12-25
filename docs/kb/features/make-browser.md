@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 
 title: "Make: браузер ассистента"
 aliases:
@@ -18,6 +18,15 @@ areas:
 For Make flows, Core observes usage on each child transport in `turns.ts`.
 The [context report](../protocol.md#turn-context-quality) marks these calls
 with `basis: child`. Browser actions and tool results are not separate model calls.
+
+## Studio prompt source boundary
+
+Make browser context in `turns.ts` receives the attempt's builtin resolver;
+QA and mode instructions can therefore use versioned source text. Browser
+availability, tool admission and read-only handling remain code checks.
+Laboratory isolation suppresses ordinary Make text-file side effects, and
+stage replay sends a tool-free request. This does not change ownership of the
+Make preview bridge. See [runtime](../server-internals.md#built-in-text-runtime).
 
 The [machine screen and media tools](../machines.md#remote-screen-and-browser) are
 excluded from Make-scoped remote MCP requests. Make retains its own browser
@@ -254,6 +263,15 @@ Core закрепляет Web Reader 1.3.0 (`3a662223`, маршрут в каж
 `reader`; прод-оверлей `deploy/compose.components.yml` задаёт «Prod 89.125.68.35» и
 `89.125.68.35`. Сквозная проверка — `remote.integration.test.ts`, сценарий Make в трёх
 режимах встраивания.
+
+## Preview evidence in Studio
+
+The Core trust route classifies `make_preview_link` as `make-preview`.
+In Make conversations, a sent `builtin.mode.preview` block or a browser or
+preview tool stage also selects this context. Preview classification takes
+precedence over order tools in a mixed turn. Unclassified Make evidence
+stays separate from `make-order`. This classification runs when a trust
+report is read and does not open a browser.
 
 ## Signed preview URL routing
 

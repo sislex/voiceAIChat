@@ -159,6 +159,33 @@ export class KbRepo extends BaseRepo {
     return rows.map(({ content, ...meta }): Revision => ({ ...JSON.parse(content), ...meta }))
   }
 
+  async studioSkills(scope: 'private' | 'review' | 'library', tenants: string[], owner: string | null, id?: string, history = false) {
+    if (!tenants.length || (scope === 'private' && !owner)) return []
+    const rows = await this.sql.all<{ data: string }>(
+      `SELECT content_json AS data FROM studio_skills s
+       WHERE kind = ? AND tenant IN (${tenants.map(() => '?').join(',')})
+       ${owner === null ? '' : 'AND owner = ?'}
+       ${scope === 'library' ? "AND state = 'published'" : ''}
+       ${id ? 'AND id = ?' : ''}
+       ${history ? '' : 'AND version = (SELECT MAX(version) FROM studio_skills r WHERE r.id = s.id)'}
+       ORDER BY version DESC, id`,
+      [scope === 'private' ? 'private' : 'review', ...tenants, ...(owner === null ? [] : [owner]), ...(id ? [id] : [])])
+    return rows.map(row => JSON.parse(row.data) as import('../../studio/skills.js').Skill)
+  }
+
+  async appendStudioSkill(row: import('@voicechat/shared').StudioSkillRevision & {
+    owner: string; tenant: string; kind: 'private' | 'review'
+  }) {
+    const { id, version, kind, owner, tenant, state } = row
+    const result = await this.sql.run(
+      `INSERT INTO studio_skills (id, version, kind, tenant, owner, state, content_json)
+       SELECT ?, ?, ?, ?, ?, ?, ? WHERE
+       (SELECT COALESCE(MAX(version), 0) FROM studio_skills WHERE id = ?) = ?
+       ON CONFLICT (id, version) DO NOTHING`,
+      [id, version, kind, tenant, owner, state, JSON.stringify(row), id, version - 1])
+    return result.changes === 1
+  }
+
   async appendStudioKnowledge(row: import('@voicechat/shared').StudioKnowledgeRevision) {
     const { id, version, scope, projectId, owner, author, createdAt, ...content } = row
     const result = await this.sql.run(

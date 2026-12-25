@@ -5,6 +5,7 @@ import {
 import type { VoiceChatDb } from '../db/database.js'
 import { sourceRevision } from '../llm/catalogSize.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
+import { blockedRecheck } from './safety.js'
 import { registry } from '../prompt/builtinRegistry.js'
 
 const DAY = 86_400_000
@@ -15,7 +16,7 @@ export interface RecheckOptions {
   dailyBudgetUsd?: number
   now?: () => number
   /** The executor must enforce the supplied hard limit before incurring costs. */
-  execute?: (target: StudioFingerprint, maxCostUsd: number) => Promise<Outcome | 'budget_exhausted'>
+  execute?: (target: StudioFingerprint, maxCostUsd: number, archivedFact?: import('@voicechat/shared').MemoryFact) => Promise<Outcome | 'budget_exhausted'>
 }
 
 export function schemaDependencies(tools: SnapshotToolSchema[]): StudioFreshnessDependency[] {
@@ -53,6 +54,19 @@ async function resolve(db: VoiceChatDb, { kind, id }: StudioFreshnessDependency)
 
 const workers = new WeakMap<VoiceChatDb, Promise<void>>()
 
+/** Serialize manual checks with the scheduled worker sharing its daily budget. */
+export async function exclusiveRecheck<T>(db: VoiceChatDb, check: () => Promise<T>): Promise<T> {
+  while (workers.has(db)) await workers.get(db)
+  const result = check()
+  const done = result.then(() => {}, () => {}).finally(() => workers.delete(db))
+  workers.set(db, done)
+  return await result
+}
+
+export function checkCost(cost: number, remaining: number) {
+  if (!Number.isFinite(cost) || cost < 0 || cost > remaining) throw Error('Invalid recheck cost')
+}
+
 export class StudioFreshnessService {
   constructor(private readonly db: VoiceChatDb, private readonly options: RecheckOptions = {}) {}
 
@@ -78,13 +92,24 @@ export class StudioFreshnessService {
     return { current, changed }
   }
 
+  /** Read-only assessment for trust reports. Never schedule work from a catalog read. */
+  async trustBaseline(itemId: string, revision: string) {
+    const row = (await this.db.freshness.versions(itemId)).find(v => v.revision === revision)
+    if (!row) return
+    if (row.failed) return { reason: 'failed_recheck' as const }
+    if (row.pending === 'change' || (await this.compare(row)).changed.length) {
+      return { reason: 'dependency_changed' as const }
+    }
+    if (row.last_change) return { since: Number(row.verified_at) }
+  }
+
   private async inspect(row: Version): Promise<StudioVersionFreshness> {
     const { changed } = await this.compare(row)
     if (changed.length && !row.pending && !row.failed) {
       await this.db.freshness.enqueue(row.item_id, row.revision, 'change')
       row.pending = 'change'
     }
-    const state = row.failed ? 'failed' : changed.length || row.pending === 'change' ? 'needs_recheck' : 'fresh'
+    const state = row.failed || await blockedRecheck(this.db, row.item_id, row.revision) ? 'failed' : changed.length || row.pending === 'change' ? 'needs_recheck' : 'fresh'
     return {
       revision: row.revision, state, changed, recommended: state === 'fresh',
       ...(row.pending ? { pending: { trigger: row.pending, ...(row.reason && { reason: row.reason }) } } : {})
@@ -121,6 +146,7 @@ export class StudioFreshnessService {
     let remaining = dailyBudgetUsd - await repo.spent(Math.floor(now / DAY) * DAY)
     for (const row of (await repo.versions()).reverse()) {
       if (!row.pending) continue
+      if (await blockedRecheck(this.db, row.item_id, row.revision)) continue
       if (!Number.isFinite(remaining) || remaining <= 0) return await repo.exhausted()
       const { current, changed } = await this.compare(row)
       const target = { itemId: row.item_id, revision: row.revision, dependencies: current }
@@ -129,8 +155,7 @@ export class StudioFreshnessService {
         ? { result: 'failed' as const, costUsd: 0 }
         : await execute(target, remaining)
       if (outcome === 'budget_exhausted') return await repo.exhausted()
-      if (!Number.isFinite(outcome.costUsd) || outcome.costUsd < 0 || outcome.costUsd > remaining)
-        throw Error('Invalid recheck cost')
+      checkCost(outcome.costUsd, remaining)
       remaining -= outcome.costUsd
       await repo.record(target, {
         itemId: row.item_id, revision: row.revision, trigger: row.pending, checkedAt: this.now(), ...outcome

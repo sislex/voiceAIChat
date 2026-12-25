@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -24,6 +24,16 @@ areas:
 ---
 
 # Интерфейс: React, store, remote-мосты и голосовой UX
+
+## Built-in text administration boundary
+
+Core's administrator-only built-in registry/detail/write/history endpoints are
+documented in [Studio HTTP contracts](protocol.md#studio-http-contracts).
+The Core UI owner implements the Library tab and its editor; Core's Shared
+source types alone do not prove that a published UI artifact contains the tab.
+Effective texts apply when the next attempt loads Builtins. Snapshot diffs use
+the current override revision, while retained attempt snapshots keep the exact
+prior text. Tool-description edits preserve schemas and permissions.
 
 ## Make GitHub settings contract
 
@@ -75,7 +85,18 @@ The renderer consumes the separately published Shared artifact; this Core
 change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
 
+## AI Studio skill consumer contract
+
+Use the [skill preview](protocol.md#skill-proposals-and-moderation) to show
+the generated method and audience before manual submission. Pass the exact
+text back with the owner's decisions. Use the submission ID for moderation
+and the private proposal ID for source history.
+
 ## AI Studio scenario consumer contract
+
+A run may return HTTP 409 with `studio_quarantined` even after the library
+loaded successfully. Core checks dependencies at execution time. Admins can
+inspect [affected versions and replacements](protocol.md#studio-item-quarantine).
 
 The [scenario API](protocol.md#ai-studio-scenario-rest) supplies a compact
 `scenario` summary on catalog items. A null `latest` means there is no run
@@ -86,6 +107,12 @@ consumer provides an isolated session and can pause before each action
 through the optional presentation callback.
 
 ## Current Core consumer contracts
+
+For [Studio item trust](protocol.md#studio-item-trust), use `reports` to
+present compatible contexts. A top-level `select_context` action requires
+choosing a report before presenting a score. A null community assessment
+does not distinguish a small group from missing evidence. The server returns
+`independent_check` when more verification is needed.
 
 Read `Conversation.costUsd` together with `costStatus`. A `partial` value
 is a lower bound covering only priced AI turns, including a possible zero.

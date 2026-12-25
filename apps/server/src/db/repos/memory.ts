@@ -1,8 +1,10 @@
 import type { GrantMemoryConsent, MemoryConsent, CreateMemoryFact, CorrectMemoryFact, ForgetMemoryResult, MemoryFact, MemoryFactHistory } from '@voicechat/shared'
-import { BaseRepo } from './base.js'
+import { BaseRepo, type RepoContext } from './base.js'
+import { MemoryJournal } from '../memoryJournal.js'
 
 interface Context {
   userId: string
+  turnId?: string
   projectId?: string | null
   conversationId?: string | null
   taskId?: string | null
@@ -20,6 +22,9 @@ interface Row {
   fact_text: string
   source_json: string
   derived_from_id: string | null
+  disposition: 'archived' | 'revoked' | null
+  parent_revision: number | null
+  archive_token: string | null
   created_at: number
   updated_at: number
   expires_at: number | null
@@ -30,7 +35,7 @@ interface Row {
 function fact(r: Row): MemoryFact {
   return {
     id: r.id, revision: r.revision, ownerId: r.owner_id, scope: r.scope, category: r.category,
-    text: r.fact_text, source: JSON.parse(r.source_json), status: r.status,
+    text: r.fact_text, source: JSON.parse(r.source_json), status: r.disposition ?? r.status,
     createdAt: r.created_at, updatedAt: r.updated_at,
     projectId: r.project_id ?? undefined, conversationId: r.conversation_id ?? undefined,
     taskId: r.task_id ?? undefined, derivedFromId: r.derived_from_id ?? undefined,
@@ -49,16 +54,30 @@ const accessible = `
     WHERE t.id = f.task_id AND t.project_id = f.project_id))`
 
 export class MemoryRepo extends BaseRepo {
+  constructor(ctx: RepoContext, private readonly journal = new MemoryJournal()) { super(ctx) }
+
+  async reapplyDeletions(): Promise<void> {
+    const key = 'memory.deletionJournal'
+    const expected = await this.repos.settings.getAppConfig(key)
+    const journal = await this.journal.entries(expected)
+    if (!journal) return
+    if (!expected) await this.repos.settings.setAppConfig(key, journal.key)
+    for (const { owner, id } of journal.deletions) {
+      await this.sql.transaction(async () => { await this.eraseTree(owner, id) })
+    }
+  }
+
   // Materialize the earliest deadline for all revisions. A relaxed policy cannot revive data.
+  // Archived facts are included so that a later return to use cannot outlive the policy.
   async tightenRetention(ms: number, owner?: { userId: string; category: string }): Promise<void> {
     // Carry the parent's deadline across categories and project publications in one statement.
     await this.sql.run(`WITH RECURSIVE deadlines(owner_id, id, deadline) AS (
       SELECT owner_id, id, created_at + ? FROM user_memory_facts
-      WHERE status = 'active' ${owner ? 'AND owner_id = ? AND category = ?' : ''}
+      WHERE (status = 'active' OR disposition = 'archived') ${owner ? 'AND owner_id = ? AND category = ?' : ''}
       UNION
       SELECT f.owner_id, f.id, d.deadline FROM user_memory_facts f
       JOIN deadlines d ON d.id = f.derived_from_id AND d.owner_id = f.owner_id
-      WHERE f.status = 'active'
+      WHERE f.status = 'active' OR f.disposition = 'archived'
     ), earliest AS (
       SELECT owner_id, id, MIN(deadline) AS deadline FROM deadlines GROUP BY owner_id, id
     )
@@ -265,27 +284,113 @@ export class MemoryRepo extends BaseRepo {
     })
   }
 
-  async forget(userId: string, id: string): Promise<ForgetMemoryResult | null> {
-    return await this.sql.transaction(async () => {
-      // Erasure stays available while paused and does not load fact text.
-      if (!await this.sql.get(`SELECT 1 FROM user_memory_facts f
-        WHERE f.id = ? AND f.owner_id = ? AND f.status = 'active' AND ${accessible}
-        AND (f.expires_at IS NULL OR f.expires_at > ?)`, [id, userId, userId, this.now()])) return null
-      const affected: ForgetMemoryResult['affected'] = []
-      const now = this.now()
-      const erase = async (target: string) => {
-        const rows = await this.sql.all<{ id: string; revision: number }>(`UPDATE user_memory_facts
-          SET status = 'forgotten', fact_text = '', updated_at = ?
-          WHERE owner_id = ? AND id = ? AND status <> 'forgotten' RETURNING id, revision`, [now, userId, target])
+  private async clearCopies(id: string) {
+    const refs = await this.sql.all<{ conversation_id: string; turn_id: string }>(
+      'SELECT conversation_id, turn_id FROM memory_turn_refs WHERE fact_id = ?', [id])
+    await this.repos.chat.eraseMemorySnapshots(refs)
+    await this.sql.run('DELETE FROM memory_turn_refs WHERE fact_id = ?', [id])
+  }
+
+  private async eraseTree(userId: string, id: string): Promise<ForgetMemoryResult> {
+    const affected: ForgetMemoryResult['affected'] = []
+    for (const target of [id, ...await this.descendants(userId, id)]) {
+      const rows = await this.sql.all<{ id: string; revision: number }>(`UPDATE user_memory_facts
+        SET status = 'forgotten', fact_text = '', category = '', source_json = '{}', last_used_at = NULL,
+          disposition = NULL, parent_revision = NULL, archive_token = NULL, updated_at = ?
+        WHERE owner_id = ? AND id = ? AND status <> 'forgotten' RETURNING id, revision`, [this.now(), userId, target])
+      if (rows.length) {
+        await this.clearCopies(target)
+        await this.repos.freshness.eraseMemory(target)
         affected.push(...rows)
       }
-      await erase(id)
-      for (const child of await this.descendants(userId, id)) await erase(child)
-      return affected.length ? { affected } : null
+    }
+    return { affected }
+  }
+
+  private async managed(userId: string, id: string) {
+    return await this.sql.get<Row>(`SELECT f.* FROM user_memory_facts f WHERE f.id = ? AND f.owner_id = ?
+      AND (f.status = 'active' OR f.disposition IS NOT NULL) AND ${accessible}
+      ORDER BY f.revision DESC LIMIT 1`, [id, userId, userId])
+  }
+
+  async forget(userId: string, id: string, expected?: number): Promise<ForgetMemoryResult | null | 'conflict'> {
+    return await this.sql.transaction(async () => {
+      const current = await this.managed(userId, id)
+      if (!current) return null
+      if (expected !== undefined && current.revision !== expected) return 'conflict' as const
+      const lock = await this.sql.run(`UPDATE user_memory_facts SET revision = revision
+        WHERE id = ? AND owner_id = ? AND revision = ? AND (status = 'active' OR disposition IS NOT NULL)`,
+      [id, userId, current.revision])
+      if (!lock.changes) return null
+      await this.journal.append(userId, id)
+      return await this.eraseTree(userId, id)
     })
   }
 
-  async selectMemory({ userId, projectId, conversationId, taskId }: Context): Promise<MemoryFact[]> {
+  async hold(userId: string, id: string, revision: number, state: 'archived' | 'revoked') {
+    return await this.sql.transaction(async () => {
+      const current = await this.managed(userId, id)
+      if (!current || current.disposition === 'revoked') return null
+      if (current.revision !== revision || current.disposition === state) return 'conflict' as const
+      const update = async (target: string, version?: number) => {
+        const saved = await this.sql.run(`UPDATE user_memory_facts SET status = 'superseded',
+          disposition = ?, updated_at = ?, archive_token = ?,
+          parent_revision = COALESCE(parent_revision, (SELECT MAX(p.revision) FROM user_memory_facts p
+            WHERE p.id = user_memory_facts.derived_from_id AND p.owner_id = ?))
+          WHERE id = ? AND owner_id = ? AND (status = 'active' OR (disposition = 'archived' AND ? = 'revoked'))
+          ${version ? 'AND revision = ?' : ''}`, [state, this.now(), this.newId(), userId, target, userId, state,
+          ...(version ? [version] : [])])
+        if (saved.changes) await this.clearCopies(target)
+        return saved.changes
+      }
+      if (!await update(id, revision)) return 'conflict' as const
+      for (const child of await this.descendants(userId, id)) await update(child)
+      return { id, revision, state }
+    })
+  }
+
+  async held(userId: string) {
+    // Held facts carry content, so pause and category exclusions apply as in list().
+    const access = await this.readFilter(userId)
+    if (!access) return []
+    const rows = await this.sql.all<Row>(`SELECT f.* FROM user_memory_facts f WHERE f.owner_id = ?
+      AND f.disposition IS NOT NULL AND ${accessible}${access.clause} ORDER BY f.updated_at DESC, f.id`,
+    [userId, userId, ...access.excludedCategories])
+    return rows.map(fact)
+  }
+
+  async candidate(userId: string, id: string) {
+    const row = await this.managed(userId, id)
+    if (!row || row.disposition !== 'archived') return null
+    const now = this.now()
+    const parent = row.derived_from_id ? await this.get(userId, row.derived_from_id) : null
+    const allowed = (row.expires_at === null || row.expires_at > now) &&
+      (!row.task_id || !!await this.sql.get('SELECT 1 FROM tasks WHERE id = ? AND done_at IS NULL', [row.task_id])) &&
+      (!row.derived_from_id || !!parent && (parent.expiresAt === undefined || parent.expiresAt > now))
+    return { fact: fact(row), allowed, token: row.archive_token, previous: row.parent_revision,
+      parent: parent?.revision ?? null }
+  }
+
+  async finishCheck(userId: string, id: string, token: string, parent: number | null,
+    report: import('@voicechat/shared').StudioRecheckReport) {
+    return await this.sql.transaction(async () => {
+      const current = await this.candidate(userId, id)
+      if (!current) {
+        await this.repos.freshness.appendReport({ ...report, itemId: '', revision: '' })
+        return null
+      }
+      await this.repos.freshness.appendReport(report)
+      if (!current.allowed || current.token !== token || current.parent !== parent) return false
+      if (report.result !== 'passed') return true
+      const saved = await this.sql.run(`UPDATE user_memory_facts SET status = 'active', disposition = NULL,
+        archive_token = NULL, parent_revision = NULL, updated_at = ?
+        WHERE owner_id = ? AND id = ? AND disposition = 'archived' AND archive_token = ?`,
+      [this.now(), userId, id, token])
+      return !!saved.changes
+    })
+  }
+
+  async selectMemory({ userId, projectId, conversationId, taskId, turnId }: Context): Promise<MemoryFact[]> {
     const access = await this.readFilter(userId)
     if (!access) return []
     const now = this.now()
@@ -307,6 +412,10 @@ export class MemoryRepo extends BaseRepo {
       for (const row of rows) {
         const used = await this.sql.run(`UPDATE user_memory_facts SET last_used_at = ?
           WHERE id = ? AND revision = ? AND status = 'active'`, [now, row.id, row.revision])
+        if (used.changes && turnId && conversationId) {
+          await this.sql.run(`INSERT INTO memory_turn_refs (fact_id, revision, conversation_id, turn_id)
+            VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, [row.id, row.revision, conversationId, turnId])
+        }
         if (used.changes) selected.push({ ...fact(row), lastUsedAt: now })
       }
       return selected

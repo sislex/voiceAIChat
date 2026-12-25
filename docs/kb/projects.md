@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 442deffe8
+checked: a7cbda58d
 title: Проекты и канбан-доска
 
 
@@ -26,6 +26,10 @@ areas:
 
 # Проекты и канбан-доска
 
+[Skill submissions](protocol.md#skill-proposals-and-moderation) require a
+personal source owned by the caller. Project membership cannot authorize
+submission. Project-bound Lab experiments cannot supply verification evidence.
+
 ## Studio project rules
 
 A project member can search project rules by supplying that project's ID.
@@ -33,6 +37,16 @@ The server checks active membership on each request. Only project owners
 can edit those rules or publish their own personal revision into the project.
 The published copy has its own ID and starts at version one. Joining a
 project does not grant access to another member's personal preferences.
+
+## Studio additions in shared Core areas
+
+The shared database/turn/REST paths now persist Studio stages, snapshots and
+builtin revisions; project workflow ownership stays with Kanban. Conversation
+context can carry a granted shared mode, and its selection and version are
+validated before application. Laboratory turns use their isolated workspace
+rather than synchronizing a real project's base branch. Shared IPC no longer
+exports make:commentAdd; the remaining comment update/remove contracts are
+separate. See [Studio contracts](protocol.md#studio-http-contracts).
 
 ## Make GitHub repository bindings
 

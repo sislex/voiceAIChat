@@ -70,11 +70,21 @@ export class FreshnessRepo extends BaseRepo {
       WHERE item_id = ? AND revision = ? ORDER BY verified_at DESC`, [itemId, revision])
   }
 
-  async record(fingerprint: StudioFingerprint, report: StudioRecheckReport, change: string | null) {
+  async eraseMemory(id: string) {
+    // Keep anonymous spend so forgetting a fact cannot replenish the daily budget.
+    await this.sql.run("UPDATE studio_rechecks SET item_id = '', revision = '' WHERE item_id = ?", ['memory:' + id])
+  }
+
+  async appendReport(report: StudioRecheckReport) {
     const { itemId, revision, checkedAt, trigger, result, costUsd } = report
+    await this.sql.run(`INSERT INTO studio_rechecks (id, item_id, revision, verified_at, cause, result, cost_usd)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`, [this.newId(), itemId, revision, checkedAt, trigger, result, costUsd])
+  }
+
+  async record(fingerprint: StudioFingerprint, report: StudioRecheckReport, change: string | null) {
+    const { itemId, revision, checkedAt, result } = report
     await this.sql.transaction(async () => {
-      await this.sql.run(`INSERT INTO studio_rechecks (id, item_id, revision, verified_at, cause, result, cost_usd)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`, [this.newId(), itemId, revision, checkedAt, trigger, result, costUsd])
+      await this.appendReport(report)
       // A source event during execution must survive completion of the older check.
       const saved = await this.sql.run(`INSERT INTO studio_fingerprints (item_id, revision, verified_at, failed)
         VALUES (?, ?, ?, ?) ON CONFLICT(item_id, revision) DO UPDATE SET
