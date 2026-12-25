@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 79fde0f4
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -38,6 +38,14 @@ call in `LabRunResult.toolCalls`. Tool checks still count the call.
 application IDs, selectors, serialization and delegation contracts are unchanged.
 Shared performs no filesystem lookup; the server supplies pinned owner metadata.
 See [manifest sources](deploy.md#application-manifest-release-metadata).
+
+## User memory contract
+
+The shared barrel also exports the independent [user memory contract](server-internals.md#user-memory)
+from `userMemory.ts`. `CreateMemoryFact` omits server-assigned ownership,
+revision and status. Derived facts use `derivedFromId` to identify their
+parent. `MemoryFactHistory` includes the revision list, while
+`ForgetMemoryResult` contains affected identifiers without text.
 
 ## Queue control contracts
 

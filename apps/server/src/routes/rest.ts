@@ -35,6 +35,7 @@ import { kbViewOf } from '../kb/access.js'
 import { MAKE_ONLY_DISALLOWED_TOOLS, makeBrowserSession } from '../turns.js'
 import { InvalidChatSettings } from '../chatSettingsValidation.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
+import { registerUserMemoryRoutes } from './userMemory.js'
 import { registerChatSettingsRoutes } from './chatSettings.js'
 import { registerTurnActionRoutes } from './turnActions.js'
 import { registerSharedModeRoutes } from './sharedModes.js'
@@ -2215,6 +2216,7 @@ export async function registerRest(
     return { ...repaired, llmProvider: provider,
       ...(provider === 'codex' ? { codexModel: model } : { model: normalizeClaudeModel(model) }) }
   }
+  registerUserMemoryRoutes(app, db)
   registerChatSettingsRoutes(app, db)
   registerSharedModeRoutes(app, db)
   registerTurnActionRoutes(app, db)

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 79fde0f4
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -63,6 +63,14 @@ to it raced, and the later write restored the previous voice (the quick voice pi
 Other `saveSettings` callers still write whole records and must not be used for user-facing patches.
 
 The settings repository owns `operator_journal`. `listOperatorJournal` filters by project, orders entries newest first and defaults to 20 results. It bounds the requested limit to 1–200.
+
+## User memory persistence
+
+The separate [user memory store](server-internals.md#user-memory) has its own
+owner domain, `memory`. Its primary key is `(id, revision)`. A partial unique
+index permits one active revision per ID. Membership is checked in the SQL
+that reads content, including for the author after leaving a project.
+Environment snapshots exclude `user_memory_facts`.
 
 ## Queue control persistence
 

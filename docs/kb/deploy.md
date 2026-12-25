@@ -1471,6 +1471,9 @@ perform DNS changes or commission production automatically.
 
 ## Production database snapshots for stands
 
+The exclusion list includes `user_memory_facts`. This keeps all revisions,
+including superseded text and source metadata, out of stand data.
+
 `scripts/prod/environment-snapshot.sh <directory>` runs only in the production checkout and
 creates a mode `0600` PostgreSQL custom archive in the explicitly supplied directory. It emits
 JSON lines and reports the archive path, byte size, and SHA-256. Table data excluded from the

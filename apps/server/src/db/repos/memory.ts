@@ -1,0 +1,187 @@
+import type { CreateMemoryFact, CorrectMemoryFact, ForgetMemoryResult, MemoryFact, MemoryFactHistory } from '@voicechat/shared'
+import { BaseRepo } from './base.js'
+
+interface Context {
+  userId: string
+  projectId?: string | null
+  conversationId?: string | null
+  taskId?: string | null
+}
+
+interface Row {
+  id: string
+  revision: number
+  owner_id: string
+  scope: MemoryFact['scope']
+  project_id: string | null
+  conversation_id: string | null
+  task_id: string | null
+  category: string
+  fact_text: string
+  source_json: string
+  derived_from_id: string | null
+  created_at: number
+  updated_at: number
+  expires_at: number | null
+  last_used_at: number | null
+  status: MemoryFact['status']
+}
+
+function fact(r: Row): MemoryFact {
+  return {
+    id: r.id, revision: r.revision, ownerId: r.owner_id, scope: r.scope, category: r.category,
+    text: r.fact_text, source: JSON.parse(r.source_json), status: r.status,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+    projectId: r.project_id ?? undefined, conversationId: r.conversation_id ?? undefined,
+    taskId: r.task_id ?? undefined, derivedFromId: r.derived_from_id ?? undefined,
+    expiresAt: r.expires_at ?? undefined, lastUsedAt: r.last_used_at ?? undefined
+  }
+}
+
+// Apply the live ACL in the statement that reads content, including owner management requests.
+const accessible = `
+  (f.project_id IS NULL OR EXISTS (SELECT 1 FROM project_members pm
+    WHERE pm.project_id = f.project_id AND pm.username = ?))
+  AND (f.conversation_id IS NULL OR EXISTS (SELECT 1 FROM conversations c
+    WHERE c.id = f.conversation_id AND c.user_id = f.owner_id
+      AND (c.project_id = f.project_id OR (c.project_id IS NULL AND f.project_id IS NULL))))
+  AND (f.task_id IS NULL OR EXISTS (SELECT 1 FROM tasks t
+    WHERE t.id = f.task_id AND t.project_id = f.project_id))`
+
+export class MemoryRepo extends BaseRepo {
+  async list(userId: string, filter: { scope?: string; category?: string; q?: string } = {}): Promise<MemoryFact[]> {
+    const args = [userId, userId]
+    let where = ''
+    if (filter.scope) { where += ' AND f.scope = ?'; args.push(filter.scope) }
+    if (filter.category) { where += ' AND f.category = ?'; args.push(filter.category) }
+    const rows = await this.sql.all<Row>(`SELECT f.* FROM user_memory_facts f
+      WHERE f.owner_id = ? AND f.status = 'active' AND ${accessible}${where}
+      ORDER BY f.updated_at DESC, f.id`, args)
+    const query = filter.q?.toLowerCase()
+    return rows.filter(r => !query || r.fact_text.toLowerCase().includes(query)).map(fact)
+  }
+
+  async get(userId: string, id: string): Promise<MemoryFactHistory | null> {
+    const revisions = (await this.sql.all<Row>(`SELECT f.* FROM user_memory_facts f
+      WHERE f.id = ? AND f.owner_id = ? AND f.status <> 'forgotten' AND ${accessible}
+      ORDER BY f.revision DESC`, [id, userId, userId])).map(fact)
+    return revisions[0]?.status === 'active' ? { ...revisions[0], revisions } : null
+  }
+
+  private async insert(f: MemoryFact): Promise<void> {
+    await this.sql.run(`INSERT INTO user_memory_facts
+      (id, revision, owner_id, scope, project_id, conversation_id, task_id, category, fact_text,
+       source_json, derived_from_id, created_at, updated_at, expires_at, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+      [f.id, f.revision, f.ownerId, f.scope, f.projectId ?? null, f.conversationId ?? null,
+        f.taskId ?? null, f.category, f.text, JSON.stringify(f.source), f.derivedFromId ?? null,
+        f.createdAt, f.updatedAt, f.expiresAt ?? null])
+  }
+
+  async create(userId: string, input: CreateMemoryFact): Promise<MemoryFact | null> {
+    return await this.sql.transaction(async () => {
+      const { scope, conversationId, taskId, derivedFromId } = input
+      let projectId = input.projectId
+      if ((scope === 'conversation') !== !!conversationId || (scope === 'task') !== !!taskId) return null
+      if (conversationId) {
+        const c = await this.repos.chat.getConversation(userId, conversationId)
+        if (!c || (projectId && c.projectId !== projectId)) return null
+        projectId = c.projectId ?? undefined
+      } else if ((scope === 'project' || scope === 'task') !== !!projectId) return null
+      if (projectId && !await this.repos.projects.isProjectMember(userId, projectId)) return null
+      if (taskId && !await this.sql.get('SELECT 1 FROM tasks WHERE id = ? AND project_id = ? AND done_at IS NULL',
+        [taskId, projectId!])) return null
+
+      const source = input.source ?? { kind: 'user_stated' }
+      if ((source.kind === 'derived') !== !!derivedFromId) return null
+      if (derivedFromId) {
+        // Serialize derivation with correction/erasure. Children cannot widen the parent's audience.
+        const lock = await this.sql.run(`UPDATE user_memory_facts SET revision = revision
+          WHERE id = ? AND owner_id = ? AND status = 'active'`, [derivedFromId, userId])
+        if (!lock.changes) return null
+        const parent = await this.get(userId, derivedFromId)
+        if (!parent || parent.scope !== scope || parent.projectId !== projectId ||
+          parent.conversationId !== conversationId || parent.taskId !== taskId ||
+          (parent.expiresAt != null && (input.expiresAt ?? Infinity) > parent.expiresAt)) return null
+      }
+      const now = this.now()
+      const created: MemoryFact = { ...input, projectId, source, id: this.newId(), ownerId: userId,
+        revision: 1, createdAt: now, updatedAt: now, status: 'active' }
+      await this.insert(created)
+      return created
+    })
+  }
+
+  private async descendants(userId: string, id: string): Promise<string[]> {
+    const rows = await this.sql.all<{ id: string }>(`WITH RECURSIVE children(id) AS (
+      SELECT id FROM user_memory_facts WHERE derived_from_id = ? AND owner_id = ?
+      UNION
+      SELECT f.id FROM user_memory_facts f JOIN children c ON f.derived_from_id = c.id WHERE f.owner_id = ?
+    ) SELECT id FROM children`, [id, userId, userId])
+    return rows.map(row => row.id)
+  }
+
+  async correct(userId: string, id: string, change: CorrectMemoryFact): Promise<MemoryFact | null | 'conflict'> {
+    return await this.sql.transaction(async () => {
+      const current = await this.get(userId, id)
+      if (!current) return null
+      if (current.revision !== change.expectedRevision) return 'conflict'
+      const now = this.now()
+      const result = await this.sql.run(`UPDATE user_memory_facts SET status = 'superseded', updated_at = ?
+        WHERE id = ? AND revision = ? AND owner_id = ? AND status = 'active'`,
+        [now, id, change.expectedRevision, userId])
+      if (!result.changes) return 'conflict'
+      for (const child of await this.descendants(userId, id)) {
+        await this.sql.run(`UPDATE user_memory_facts SET status = 'superseded', updated_at = ?
+          WHERE id = ? AND owner_id = ? AND status = 'active'`, [now, child, userId])
+      }
+      const next = { ...current.revisions[0], text: change.text, revision: current.revision + 1,
+        updatedAt: now, lastUsedAt: undefined }
+      await this.insert(next)
+      return next
+    })
+  }
+
+  async forget(userId: string, id: string): Promise<ForgetMemoryResult | null> {
+    return await this.sql.transaction(async () => {
+      if (!await this.get(userId, id)) return null
+      const affected: ForgetMemoryResult['affected'] = []
+      const now = this.now()
+      const erase = async (target: string) => {
+        const rows = await this.sql.all<{ id: string; revision: number }>(`UPDATE user_memory_facts
+          SET status = 'forgotten', fact_text = '', updated_at = ?
+          WHERE owner_id = ? AND id = ? AND status <> 'forgotten' RETURNING id, revision`, [now, userId, target])
+        affected.push(...rows)
+      }
+      await erase(id)
+      for (const child of await this.descendants(userId, id)) await erase(child)
+      return affected.length ? { affected } : null
+    })
+  }
+
+  async selectMemory({ userId, projectId, conversationId, taskId }: Context): Promise<MemoryFact[]> {
+    const now = this.now()
+    return await this.sql.transaction(async () => {
+      const rows = await this.sql.all<Row>(`SELECT f.* FROM user_memory_facts f
+        WHERE f.status = 'active' AND (f.expires_at IS NULL OR f.expires_at > ?)
+        AND ${accessible}
+        AND ((f.scope = 'project' AND f.project_id = ?) OR
+          (f.owner_id = ? AND (
+            f.scope = 'user' OR
+            (f.scope = 'conversation' AND f.conversation_id = ?
+              AND COALESCE(f.project_id, '') = ?) OR
+            (f.scope = 'task' AND f.project_id = ? AND f.task_id = ?
+              AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = f.task_id AND t.done_at IS NULL))
+          )))
+        ORDER BY f.updated_at DESC, f.id`,
+        [now, userId, projectId ?? null, userId, conversationId ?? null, projectId ?? '', projectId ?? null, taskId ?? null])
+      const selected: MemoryFact[] = []
+      for (const row of rows) {
+        const used = await this.sql.run(`UPDATE user_memory_facts SET last_used_at = ?
+          WHERE id = ? AND revision = ? AND status = 'active'`, [now, row.id, row.revision])
+        if (used.changes) selected.push({ ...fact(row), lastUsedAt: now })
+      }
+      return selected
+    })
+  }
+}

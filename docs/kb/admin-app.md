@@ -1,7 +1,7 @@
 ---
-title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
 checked: 059295cb3
+title: Frontend-модуль Administration: граница, store и подключение
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -38,6 +38,10 @@ including Enter/Escape behavior, dirty navigation, limit removal and invitation
 revocation.
 
 ## Instruction laboratory / Лаборатория инструкций / lab experiments
+
+For a start with paid runs, Core compares `confirmedBudgetUsd` with the
+estimate's `maxCostUsd`. A missing or insufficient confirmation returns
+HTTP 409 with `budget_not_confirmed` and the estimate.
 
 The Core contract for the instruction laboratory lives in
 [`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation

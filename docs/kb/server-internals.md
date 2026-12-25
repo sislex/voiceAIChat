@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 79fde0f4
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -709,6 +709,32 @@ after rollout remain operator acceptance rather than facts established by the
 fixture.
 
 ## Запуск и dependency injection
+
+### User memory
+
+Core keeps explicit personalization in the owner's `app:<userId>` settings.
+`answerPreferences` merges it with chat preferences for prompt assembly.
+Project knowledge uses the Markdown index and scoped sources described below.
+Neither stores versioned user facts. The shared contract is in
+`packages/shared/src/userMemory.ts`. Core owns `user_memory_facts` through
+`db.memory` and excludes the table from environment snapshots.
+
+`/api/memory/facts` supports owner-only GET (scope, category, q) and POST.
+GET by ID includes revisions and per-revision last use. PUT checks
+`expectedRevision` (409 on conflict), supersedes the old revision and
+invalidates derived facts. POST links a derived fact via `derivedFromId`
+within the same owner and scope bindings. DELETE clears text across all
+revisions and descendants and returns affected IDs and revision numbers.
+Indexes change in the same SQL transaction. No selection cache is used.
+
+`selectMemory` checks current membership, conversation ownership and task
+bindings before returning active, unexpired rows. Only project facts are
+shared with other members in the same project. Task facts require a null
+`tasks.done_at`. Organization and method are reserved owner-managed scopes
+without automatic selection. Set `VC_USER_MEMORY=1` to append selected
+context at model dispatch, after snapshot recording. Default turns, replay,
+delegation, isolated lab runs and turns with personalization disabled do
+not receive the supplement.
 
 ### Knowledge module lifecycle
 
