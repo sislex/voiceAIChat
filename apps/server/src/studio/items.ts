@@ -1,3 +1,5 @@
+import { STUDIO_ITEM_TYPES, STUDIO_ITEM_SOURCES, type StudioItemInventory } from '@voicechat/shared'
+import { searchItems } from '../db/studioSearch.js'
 import type { SharedMode, ModeCapabilities, StudioItemEditability } from '@voicechat/shared'
 import type { StudioItem, StudioItemDetail, StudioItemLink, StudioItemsPage, StudioItemsQuery, UsageCounters } from '@voicechat/shared'
 import { sourceRevision } from '../llm/catalogSize.js'
@@ -35,13 +37,14 @@ export class Catalog {
   body(id: string) { return this.bodies.get(id) }
   links(id: string) { return [...(this.edges.get(id) ?? [])] }
 
+  private revisions = new Map<string, Set<string>>()
+  private sourceRows = 0
   private rows = new Map<string, StudioItem>()
   private bodies = new Map<string, { text: string | null; versionCount: number; usageId?: string }>()
   private counts = new Map<string, number>()
   private edges = new Map<string, Set<string>>()
 
   add({ text = null, versionCount = 1, usageId, editSource, ...input }: Input) {
-    if (this.rows.has(input.id)) return input.id
     const access = itemEditability(editSource)
     const row: StudioItem = {
       description: '', owner: null, author: null, scope: input.source,
@@ -49,6 +52,13 @@ export class Catalog {
       dynamic: false, immutable: !access.editable, version: sourceRevision([input.name, input.description, text]),
       ...input, ...access
     }
+    this.sourceRows++
+    const versions = this.revisions.get(row.id) ?? new Set<string>()
+    versions.add(row.version)
+    this.revisions.set(row.id, versions)
+    // Sources supply the active head first. Older revisions do not replace its rights or body.
+    if (this.rows.has(row.id)) return row.id
+    row.tags ??= [row.type, row.source, row.scope]
     this.rows.set(row.id, row)
     this.bodies.set(row.id, { text, versionCount, usageId })
     if (usageId) this.counts.set(usageId, (this.counts.get(usageId) ?? 0) + 1)
@@ -58,6 +68,24 @@ export class Catalog {
   uses(from: string, to: string) {
     if (!this.edges.has(from)) this.edges.set(from, new Set())
     this.edges.get(from)!.add(to)
+  }
+
+  inventory(): StudioItemInventory {
+    const total = this.rows.size
+    const byType = Object.fromEntries(STUDIO_ITEM_TYPES.map(key => [key, 0])) as StudioItemInventory['byType']
+    const bySource = Object.fromEntries(STUDIO_ITEM_SOURCES.map(key => [key, 0])) as StudioItemInventory['bySource']
+    const byScope: Record<string, number> = Object.create(null)
+    let distinct = 0
+    for (const row of this.rows.values()) {
+      byType[row.type]++
+      bySource[row.source]++
+      byScope[row.scope] = (byScope[row.scope] ?? 0) + 1
+      distinct += this.revisions.get(row.id)!.size
+    }
+    const executors = byType.tool + byType.mcpServer
+    return { total, byType, bySource, byScope, executors, configurations: total - executors,
+      sourceRows: this.sourceRows, duplicates: this.sourceRows - distinct, otherVersions: distinct - total,
+      snapshot: { total: 83, delta: total - 83 } }
   }
 
   scenarios() {
@@ -76,14 +104,17 @@ export class Catalog {
   list(query: StudioItemsQuery): StudioItemsPage {
     const { page = 1, pageSize = 50, sort = 'name', order = 'asc' } = query
     const q = query.q?.trim().toLowerCase()
-    const rows = [...this.rows.values()].filter(row => {
+    const candidates = [...this.rows.values()].filter(row => {
       for (const key of ['type', 'source', 'owner', 'scope', 'editable'] as const) {
         if (query[key] !== undefined && query[key] !== row[key]) return false
       }
       if (query.scenarioView === 'favorites' && !row.scenario?.favorite) return false
       if (query.scenarioView === 'mine' && !row.scenario?.mine) return false
-      return !q || [row.name, row.description, this.bodies.get(row.id)?.text].some(v => v?.toLowerCase().includes(q))
+      return true
     })
+    const exact = q && candidates.find(row => row.id.toLowerCase() === q)
+    const rows = exact ? [{ ...exact, matchedTerms: [exact.id] }] :
+      q ? searchItems(candidates, q, id => this.body(id)?.text) : candidates
     rows.sort((a, b) => {
       const x = a[sort] ?? 0, y = b[sort] ?? 0
       const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ru')

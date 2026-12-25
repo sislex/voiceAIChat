@@ -39,7 +39,38 @@ export interface StudioItemEditability {
   editable: boolean
   reason?: string
 }
+export interface StudioItemExample {
+  phrase: string
+  goal: string
+  environment: string
+  object: string
+  allowedActions: string[]
+  tools: string[]
+  contraindications: string[]
+  requiredInputs: string[]
+  expectedResult: string
+}
+
+export interface StudioItemInventory {
+  total: number
+  sourceRows: number
+  duplicates: number
+  otherVersions: number
+  byType: Record<StudioItemType, number>
+  byScope: Record<string, number>
+  bySource: Record<StudioItemSource, number>
+  configurations: number
+  executors: number
+  snapshot: { total: number; delta: number }
+}
+
 export interface StudioItem extends StudioItemEditability {
+  projectIds?: string[]
+  tags?: string[]
+  synonyms?: string[]
+  examples?: StudioItemExample[]
+  /** Original matching words for plain-text highlighting. */
+  matchedTerms?: string[]
   id: string
   type: StudioItemType
   source: StudioItemSource
