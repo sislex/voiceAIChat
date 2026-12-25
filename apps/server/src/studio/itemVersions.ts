@@ -42,14 +42,13 @@ export async function itemVersions(db: VoiceChatDb, catalog: Catalog, id: string
   const source = sourceOf(catalog, id)
   const { mode, builtin, group } = source
   const versions: StudioItemVersion[] = []
-  let reason: string | undefined
+  const { editable, reason } = row
   if (builtin) {
     for (const r of await db.chat.builtinRevisions(builtin.id)) {
       versions.push(version(r.revision, r.text ?? builtin.defaultText, r.author, r.createdAt, r.comment))
     }
     versions.push(version(0, builtin.defaultText, null, null))
-    if (!builtin.editable) reason = builtin.reason ?? 'immutable'
-  } else if (mode && row.editable) {
+  } else if (mode && editable) {
     if (group === 'order') {
       for (const entry of [...orderHistory(mode)].reverse()) {
         versions.push(version(entry.orderRevision, JSON.stringify(entry.blockOrder), mode.createdBy, entry.at))
@@ -65,15 +64,14 @@ export async function itemVersions(db: VoiceChatDb, catalog: Catalog, id: string
           const text = extract(content, source)
           if (text !== undefined) versions.push(version(content.version, text, author, content.updatedAt))
         }
-      } else reason = 'inherited_capability'
+      }
     }
   }
   if (!versions.length) {
-    reason ??= mode ? 'read_only' : 'no_version_store'
     versions.push(version(row.version, catalog.body(id)?.text ?? JSON.stringify(row.tool?.inputSchema ?? row.description),
       row.author, row.updatedAt))
   }
-  return { id, editable: !reason && row.editable, reason, currentRevision: versions[0]!.revision, versions, draft: null }
+  return { id, editable, reason, currentRevision: versions[0]!.revision, versions, draft: null }
 }
 
 // One contiguous line range bounds both memory and runtime for large edits.

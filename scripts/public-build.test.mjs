@@ -187,6 +187,9 @@ test('named dev installation and service environments agree across offset change
   writeFileSync(join(state, 'model-api-ca.crt'), '')
   const { services } = devServices(opts, config, { storage: root }, env)
   const service = name => services.find(item => item.name === name).env
+  assert.ok(!services.some(item => item.cmd.includes('--studio-dev-shop')))
+  const studio = devServices({ ...opts, 'studio-dev': 'true' }, config, { storage: root }, env)
+  assert.deepEqual(studio.services.filter(item => item.cmd.includes('--studio-dev-shop')).map(item => item.name), ['core'])
   assert.deepEqual(service('core-ui'), { VC_API_PORT: '30787', VC_WEB_PORT: '30273' })
   for (const [key, port] of Object.entries(config.ports)) {
     if (key !== 'ui') assert.equal(service(key === 'node' ? 'storage-node' : key).PORT, String(port))

@@ -246,6 +246,7 @@ import type { StorageNodeClient } from '../../../packages/file-storage/src/clien
 
 export interface BuildOptions {
   studioRechecks?: import('./studio/freshness.js').RecheckOptions
+  studioDevShop?: boolean
   studioCart?: import('./studio/cartExecution.js').CartProvider
   makeDesktop?: MakeDesktopOptions
   storageNodes?: StorageNodeClient[]
@@ -956,9 +957,14 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
   const demoChecks = nativeDemo ? await (await import('./studio/demoRoutes.js')).registerDemoRoutes(app, db) : undefined
+  let studioCart = opts.studioCart
+  if (!studioCart && opts.studioDevShop) {
+    const { registerDemoShop } = await import('./studio/demoShop.js')
+    studioCart = registerDemoShop(app, db, opts.config)
+  }
   await registerRest(app, db, opts.config.dataDir, {
     studioRechecks: demoChecks ?? opts.studioRechecks,
-    studioCart: opts.studioCart,
+    studioCart,
     webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
     snapshotFile: async (owner, conversationId, id) => {
       const upload = uploads.get(id)

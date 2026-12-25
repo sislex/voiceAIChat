@@ -112,10 +112,14 @@ export async function itemCardRoute(db: VoiceChatDb, opts: CatalogOptions, req: 
       return left && right ? versionDiff(left, right) : missing()
     }
     if (sub) return find(sub) ?? missing()
-    if (history.editable) history.draft = readDraft(await db.settings.getAppConfig(storage))
+    if (history.editable) {
+      const value = readDraft(await db.settings.getAppConfig(storage))
+      if (value) history.draft = { ...value, editable: history.editable }
+    }
     return history
   }
-  if (!history.editable) return reply.code(403).send({ error: history.reason ?? 'read_only' })
+  const { editable, reason } = history
+  if (!editable) return reply.code(403).send({ error: reason, editable, reason })
   const current = history.currentRevision
   if (action === 'draft') {
     const input = draft.safeParse(req.body)
@@ -125,7 +129,7 @@ export async function itemCardRoute(db: VoiceChatDb, opts: CatalogOptions, req: 
     if (!prepareChange(source, text)) return reply.code(422).send({ error: 'invalid_content' })
     const value: StudioItemDraft = { text, comment, baseRevision: current, updatedAt: Date.now() }
     await db.settings.setAppConfig(storage, JSON.stringify(value))
-    return value
+    return { ...value, editable }
   }
 
   let raw: string | null = null
@@ -155,5 +159,5 @@ export async function itemCardRoute(db: VoiceChatDb, opts: CatalogOptions, req: 
     change.mode ? toolPins(catalog, change.mode) : undefined)
   if (!revision) return conflict()
   if (raw) await db.settings.clearStudioDraft(storage, raw)
-  return { id, revision }
+  return { id, revision, editable }
 }

@@ -1,9 +1,23 @@
-import type { SharedMode, ModeCapabilities } from '@voicechat/shared'
+import type { SharedMode, ModeCapabilities, StudioItemEditability } from '@voicechat/shared'
 import type { StudioItem, StudioItemDetail, StudioItemLink, StudioItemsPage, StudioItemsQuery, UsageCounters } from '@voicechat/shared'
 import { sourceRevision } from '../llm/catalogSize.js'
 
 export const itemId = (...parts: string[]) => parts.map(encodeURIComponent).join(':')
-type Input = Pick<StudioItem, 'id' | 'name' | 'type' | 'source'> & Partial<StudioItem> & {
+type EditSource =
+  | { builtin: StudioItemEditability }
+  | { modeEditable: boolean; inheritedCapability?: boolean }
+
+function itemEditability(source?: EditSource): StudioItemEditability {
+  if (!source) return { editable: false, reason: 'no_version_store' }
+  if ('builtin' in source) return source.builtin.editable
+    ? { editable: true }
+    : { editable: false, reason: source.builtin.reason ?? 'immutable' }
+  if (source.inheritedCapability) return { editable: false, reason: 'inherited_capability' }
+  return source.modeEditable ? { editable: true } : { editable: false, reason: 'read_only' }
+}
+
+type Input = Pick<StudioItem, 'id' | 'name' | 'type' | 'source'> & Partial<Omit<StudioItem, keyof StudioItemEditability>> & {
+  editSource?: EditSource
   text?: string | null
   usageId?: string
   versionCount?: number
@@ -26,13 +40,14 @@ export class Catalog {
   private counts = new Map<string, number>()
   private edges = new Map<string, Set<string>>()
 
-  add({ text = null, versionCount = 1, usageId, ...input }: Input) {
+  add({ text = null, versionCount = 1, usageId, editSource, ...input }: Input) {
     if (this.rows.has(input.id)) return input.id
+    const access = itemEditability(editSource)
     const row: StudioItem = {
       description: '', owner: null, author: null, scope: input.source,
-      createdAt: null, updatedAt: null, editable: false, inherited: false,
-      dynamic: false, immutable: !input.editable, version: sourceRevision([input.name, input.description, text]),
-      ...input
+      createdAt: null, updatedAt: null, inherited: false,
+      dynamic: false, immutable: !access.editable, version: sourceRevision([input.name, input.description, text]),
+      ...input, ...access
     }
     this.rows.set(row.id, row)
     this.bodies.set(row.id, { text, versionCount, usageId })

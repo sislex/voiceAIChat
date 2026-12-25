@@ -156,11 +156,40 @@ it('shares the order history with the legacy endpoint and keeps rules pinned', a
   expect(result.json().history[1].blockOrder).toEqual(order)
 })
 
+const card = (id: string, headers?: { authorization: string }) =>
+  h.inj({ method: 'GET', url: root + encodeURIComponent(id), headers })
+
+it('denies inherited operator capabilities until the mode stores a local override', async () => {
+  const mode = makeMode()
+  mode.assistantMode = 'operator'
+  await h.db.settings.saveSharedMode(mode, null)
+  const id = itemId('instruction', 'mode', mode.id, 'browser')
+  const access = { editable: false, reason: 'inherited_capability' }
+  expect((await card(id)).json()).toMatchObject({ ...access, inherited: true })
+  expect((await get(id)).json()).toMatchObject({ ...access, draft: null })
+  const list = await h.inj({ method: 'GET', url: root.slice(0, -1) + '?type=instruction&editable=false&pageSize=200' })
+  expect(list.json().items).toContainEqual(expect.objectContaining({ id, ...access }))
+  for (const result of [await save(id, 'Change'), await publish(id, 1), await rollback(id, 1)]) {
+    expect(result.statusCode).toBe(403)
+    expect(result.json()).toEqual({ ...access, error: access.reason })
+  }
+
+  mode.capabilities!.instructions = [{ id: 'browser', title: 'Browser', text: 'Local', required: false }]
+  await h.db.settings.saveSharedMode({ ...mode, version: 2 }, 1)
+  expect((await card(id)).json()).toMatchObject({ editable: true, inherited: false })
+  expect((await get(id)).json()).toMatchObject({ editable: true })
+  expect((await save(id, 'Change')).json()).toMatchObject({ editable: true, baseRevision: '2' })
+})
+
 it('returns a single read-only revision for a source without history', async () => {
   const id = 'contextBlock:history'
-  expect((await get(id)).json()).toMatchObject({ editable: false, reason: 'no_version_store' })
+  const access = { editable: false, reason: 'no_version_store' }
+  expect((await card(id)).json()).toMatchObject(access)
+  expect((await get(id)).json()).toMatchObject(access)
   expect((await get(id)).json().versions).toHaveLength(1)
-  expect((await save(id, 'Edit')).statusCode).toBe(403)
+  const denied = await save(id, 'Edit')
+  expect(denied.statusCode).toBe(403)
+  expect(denied.json()).toMatchObject(access)
 })
 
 it('does not disclose private cards, drafts or revisions through any subroute', async () => {
@@ -188,7 +217,12 @@ it('hides target existence for unresolved links for a grantee and keeps drafts p
   expect((await save(id, 'Private replacement')).statusCode).toBe(200)
   const headers = { authorization: 'Bearer ' + signToken({ name: 'reader', role: 'developer' }, h.SECRET) }
   const history = await h.inj({ method: 'GET', url: url(id, 'versions'), headers })
-  expect(history.json()).toMatchObject({ editable: false, draft: null })
+  const access = { editable: false, reason: 'read_only' }
+  expect((await card(id, headers)).json()).toMatchObject(access)
+  expect(history.json()).toMatchObject({ ...access, draft: null })
+  const denied = await h.inj({ method: 'PUT', url: url(id, 'draft'), headers, payload: { text: 'Change' } })
+  expect(denied.statusCode).toBe(403)
+  expect(denied.json()).toMatchObject(access)
   expect(history.body).not.toContain('Private replacement')
   const result = await h.inj({ method: 'GET', url: url(id, 'composition'), headers })
   expect(result.json().dependencies).toEqual([
@@ -202,8 +236,12 @@ it('publishes a child through its parent version and preserves unrelated fields'
   const mode = makeMode()
   await h.db.settings.saveSharedMode(mode, null)
   const id = itemId('skill', 'mode', mode.id, 'review')
-  expect((await save(id, 'New skill body')).statusCode).toBe(200)
-  expect((await publish(id, 1)).json().revision).toBe('2')
+  expect((await card(id)).json()).toMatchObject({ editable: true })
+  const saved = await save(id, 'New skill body')
+  expect(saved.statusCode).toBe(200)
+  expect(saved.json()).toMatchObject({ editable: true })
+  expect((await get(id)).json()).toMatchObject({ editable: true, draft: saved.json() })
+  expect((await publish(id, 1)).json()).toMatchObject({ editable: true, revision: '2' })
   expect((await get(id, 'versions/1')).json().text).toBe('Read')
   const updated = await h.db.settings.getSharedMode(mode.id)
   expect(updated?.capabilities?.skills[0]?.text).toBe('New skill body')

@@ -35,7 +35,11 @@ export interface StudioToolInfo extends StudioMcpServerInfo {
   effect: LabToolEffect
   inputSchema: Record<string, unknown> | null
 }
-export interface StudioItem {
+export interface StudioItemEditability {
+  editable: boolean
+  reason?: string
+}
+export interface StudioItem extends StudioItemEditability {
   id: string
   type: StudioItemType
   source: StudioItemSource
@@ -47,7 +51,6 @@ export interface StudioItem {
   version: string
   createdAt: number | null
   updatedAt: number | null
-  editable: boolean
   inherited: boolean
   dynamic: boolean
   immutable: boolean

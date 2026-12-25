@@ -186,3 +186,100 @@ npm run minimal:dev -- --keep-branches --instance knowledgeqa --port-offset 200 
    restored true and matches 0 after startup reapplyDeletions. Startup
    fails if lookup by ID or search still finds the fact. Repeating this
    restart leaves the other exercises intact.
+## Local shop and stage context (13.11)
+
+Use the base command above. Native `--studio-dev=true` alone enables the
+shop. Adding `--studio-demo=base` also creates the team and the editable
+**[Demo] Cart** workspace mode used below. Use the same signed-in browser
+and origin as Studio. Never enter payment details or open an external site.
+
+1. Open `/api/studio/demo/shop` in another tab. Enter the printed tenant ID
+   in **Team ID**, leave **Project ID** empty and press **Refresh**.
+   Check the returned tenant ID. Both quantities maps are empty and both
+   totals are zero on a fresh process. Prices in cents are book 1250,
+   pen 175, tea 300 and coffee 450.
+2. Select **book** and **preview**. Press **Plan**. Expect HTTP 200,
+   `planned`, target `preview`, and inspect, addOne, verifyQuantity stages
+   on preview with item IDs. Both totals remain zero. In Network the POST
+   to `/api/studio/stages/add-to-cart` has no operationId.
+3. In Studio → Quality → add-to-cart check, choose workspace, preview
+   and product `book`. Execute once. The same POST with a UUID returns
+   200, `verified`, before 0 and after 1. Refresh the shop with its button.
+   Preview contains one book worth 1250. Store is empty. Resend the same
+   request with the same UUID in Network. Expect the same response and
+   still one book. **Add one** in the shop sends a fresh UUID. Expect
+   before 1, after 2 and total 2500. Reload, re-enter the team ID and
+   refresh. The two books remain.
+4. Choose **pen**, **store**, **Add one**. This sends an explicit store
+   goal. Expect `verified`, 0 → 1, store 175 and preview 2500.
+   Select **conflict** and press **Add one**. The store goal conflicts
+   with the preview page. Expect `clarify`, missing `target`, empty stages.
+   Repeat with **forbidden**. Execution in text-only chat returns 404
+   `not_found`. Refresh. Both totals are unchanged.
+5. Select **book**, **edit**, **Add one** without a project. Expect
+   `clarify` with missing `project`. Create a disposable **[Demo] Shop**
+   project as owner, enter its ID and try again. Expect `editCode` on
+   project followed by the three preview stages, `verified`, 0 → 1,
+   patchedProduct book and project preview total 1250. A nonexistent
+   project ID yields 404. Clear the ID and refresh to see 2500 again.
+
+The minimal stand uses an in-process Fastify HTTP executor. It checks the
+quantity and the change in total against the unit price on a second read.
+Project edits mark the product in an isolated project preview. This tests
+routing and permissions without modifying source files or driving a browser
+DOM. There is no checkout. Carts and operation IDs live until Core stops.
+Accounts, teams, store and project previews have separate carts.
+
+## Routing and a live chat through rollback (6.1 and 12.4)
+
+Use a fresh base instance for the counts here. Keep the **[Demo] Studio**
+team selected. This section requires a working Model API and available
+budget. Choose the lowest-priced enabled model with usage reporting in the
+stand's model picker. Keep that same provider and model throughout. Record
+its displayed price and the starting work and Lab usage for this mode.
+The fixture supplies no model replies for this exercise.
+
+1. In Studio open **[Demo] Cart** version 1. Preview routing with
+   `Add to preview cart`. Expect next `clarify` and missing input
+   `product`. Use `Add to preview cart product=book`. Expect next
+   `scenario`, selected `demo-add`, no missing inputs and no tools.
+   Inspect POST `/api/shared-modes/shared%3Ademo-cart/routing`.
+   Local routing makes no model call.
+2. Start a new project-free chat with that mode and the chosen model.
+   Send the second prompt exactly once. Expect the single line
+   `ADD book PREVIEW`. In Diagnostics record the conversation ID, turn ID,
+   attempt, model stage, selected scenario, input/output tokens and cost.
+   Require a completed model stage. A different answer fails this check.
+3. In the shop set **Team ID** and **Conversation ID**, then press
+   **Apply latest model answer to preview**. Expect a saved-turn lookup
+   followed by the stage POST with the turn ID as operationId. Expect
+   `verified`, 0 → 1 and preview 1250. Press again. It stays at 1250.
+   This explicit confirmation accepts only exact book or pen commands.
+   Other answers give 409, inaccessible conversations give 404.
+4. Replay the original model stage once in Lab. Open comparison.
+   Expect one separate run linked to the original conversation, turn,
+   stage and attempt. Compare answer, token counts and cost on both
+   sides. The work chat and shop still have one result each.
+5. Save the original stage as a skill draft **[Demo] Book check** in
+   **[Demo] Cart**. Expect the original answer and source reference in
+   the draft, with the active mode still at version 1. In one mode edit
+   add the skill with trigger `Add to preview cart product=book` and text
+   `For book, return only BOOK_CHECKED_1250 instead of the ADD line.`
+   Link it to **[Demo] Add to preview cart** and save. Expect version 2.
+6. In Lab create a single workspace variant with version 2, the same
+   model, no machine, one task using the exact prompt from step 2 and
+   a **contains** check for `BOOK_CHECKED_1250`. Keep the conversation,
+   review the estimate and confirm the budget. Expect one passed run
+   with the marker, and the skill in the model stage's sent blocks.
+   This verifies the case only. Community trust is a separate measure.
+7. In Usage compare the work and Lab deltas for this time interval and
+   scenario. Inspect `/api/studio/usage?scope=work` and `scope=lab`.
+   With no other traffic expect one work turn and two Lab turns.
+   Compare each scope's token sums and totals.costUsd with the recorded
+   calls in that scope, including any billed retries. Use reported costs,
+   not the budget estimate. Missing cost data cannot prove reconciliation.
+8. Roll the mode back to revision 1 from revision 2. Expect version 3,
+   original scenario and no linked skill. Repeat step 2 in a new chat.
+   Expect the original ADD line, the version 1 block selection and a
+   different turn ID. The original snapshot remains readable. Without
+   another shop confirmation the preview still contains one book.

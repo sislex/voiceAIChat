@@ -826,6 +826,11 @@ export function devServices(opts, { state, ports: p }, dirs, env) {
   const devCore = services.find(service => service.name === 'core').env
   Object.assign(devCore, studioDevEnvironment(opts, devCore, env.PUBLIC_URL))
   if (opts['studio-demo']) services.find(service => service.name === 'core').cmd.push('--native-studio-demo')
+  if (opts['studio-dev'] === 'true') {
+    if (process.env.NODE_ENV === 'production' || existsSync('/.dockerenv') || existsSync('/run/.containerenv'))
+      throw Error('--studio-dev requires native development')
+    services.find(service => service.name === 'core').cmd.push('--studio-dev-shop')
+  }
   return { services, storage, external }
 }
 
