@@ -54,7 +54,12 @@ export function inspectGraph(c: Catalog, links: StudioLibraryLink[], remove?: st
     const row = c.item(target.id)
     edges.get(from)!.add(target.id)
     if (row && (row.version !== target.version || row.type !== type)) {
-      issues.push({ kind: 'incompatible', from, to: target.id })
+      const issue: StudioLibraryIssue = { kind: 'incompatible', from, to: target.id, replacements: [] }
+      if (row.type !== type) issue.reason = 'type_mismatch'
+      else if (row.id === from) issue.reason = 'self_reference'
+      else if (row.id === remove) issue.reason = 'pending_removal'
+      else issue.replacements = [{ id: row.id, version: row.version }]
+      issues.push(issue)
     }
   }
   const visiting = new Set<string>(), done = new Set<string>()
@@ -77,10 +82,11 @@ export function inspectGraph(c: Catalog, links: StudioLibraryLink[], remove?: st
     if (issue.kind === 'cycle') continue
     const old = c.item(issue.to)
     const type = links.find(l => l.from === issue.from && l.target.id === issue.to)?.type ?? issue.to.split(':')[0]
-    issue.replacements = []
+    issue.replacements ??= []
+    const expected = old && contract(c, old)
     for (const row of c.all()) {
-      if (row.type !== type || row.id === issue.from || row.id === remove) continue
-      if (old && contract(c, old) !== contract(c, row)) continue
+      if (row.type !== type || row.id === issue.to || row.id === issue.from || row.id === remove) continue
+      if (old && expected !== contract(c, row)) continue
       if (!old && row.id.split(':').slice(0, -1).join(':') !== issue.to.split(':').slice(0, -1).join(':')) continue
       issue.replacements.push({ id: row.id, version: row.version })
       if (issue.replacements.length === 5) break
