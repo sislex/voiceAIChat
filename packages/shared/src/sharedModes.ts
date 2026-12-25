@@ -19,6 +19,9 @@ export interface SharedModeOptions {
 }
 
 export interface SharedMode {
+  blockOrder?: import('./blockOrder').BlockOrder
+  orderRevision?: string
+  orderHistory?: import('./blockOrder').BlockOrderRevision[]
   id: string
   name: string
   description: string
@@ -119,6 +122,8 @@ export function parseSharedModeInput(raw: unknown): { ok: true; value: SharedMod
     if (!seen.has(grantKey(grant))) { seen.add(grantKey(grant)); grants.push(grant) }
   }
   if (grants.length > SHARED_MODE_GRANT_LIMIT) return { ok: false, error: 'Слишком много записей выдачи' }
+  if (value.capabilities && typeof value.capabilities === 'object' && 'blockOrder' in value.capabilities)
+    return { ok: false, error: 'Use the dedicated block-order endpoint' }
   const capabilities = parseModeCapabilities(value.capabilities)
   if (!capabilities.ok) return capabilities
   const options = value.options && typeof value.options === 'object' ? value.options as Record<string, unknown> : {}

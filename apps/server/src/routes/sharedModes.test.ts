@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { registerAuth } from '@sislexa/identity/server/users/auth'
 import { signToken } from '@sislexa/identity/server/users/accounts'
-import { SISLEXA_OPERATOR_MODE_ID } from '@voicechat/shared'
+import { requestLayout } from '../prompt/requestOrder.js'
+import { DEFAULT_BLOCK_ORDER, SISLEXA_OPERATOR_MODE_ID, type BlockOrder } from '@voicechat/shared'
 import { VoiceChatDb } from '../db/database.js'
 import { registerSharedModeRoutes } from './sharedModes.js'
 import { conversationOperatorAllowed } from '../sharedModes/access.js'
@@ -31,6 +32,57 @@ describe('shared mode routes', () => {
     registerSharedModeRoutes(app, db)
   })
   afterEach(async () => { await app?.close(); await db?.close(); rmSync(dir, { recursive: true, force: true }) })
+
+  it('validates order, guards all routes, and restores previous settings without editing capabilities', async () => {
+    const created = await app.inject({ method: 'POST', url: '/api/shared-modes', headers: headers('ann'),
+      payload: { name: 'Order', assistantMode: 'workspace', instructions: 'Keep', grants: [{ kind: 'user', userId: 'eve' }] } })
+    const { mode } = created.json()
+    const url = '/api/shared-modes/' + mode.id + '/block-order'
+    for (const [method, suffix] of [['GET', ''], ['GET', '/history'], ['PUT', ''], ['POST', '/rollback']] as const) {
+      expect((await app.inject({ method, url: url + suffix, headers: headers('eve') })).statusCode).toBe(404)
+    }
+    const save = (version: number, blockOrder: readonly string[]) =>
+      app.inject({ method: 'PUT', url, headers: headers('ann'), payload: { version, blockOrder } })
+    const rollback = (version: number, orderRevision?: string) =>
+      app.inject({ method: 'POST', url: url + '/rollback', headers: headers('ann'), payload: { version, orderRevision } })
+    const invalid = await save(1, [...DEFAULT_BLOCK_ORDER.slice(1), 'rules'])
+    expect(invalid.statusCode).toBe(422)
+    expect(invalid.json().issues[0]).toContain('rules')
+    expect((await save(1, DEFAULT_BLOCK_ORDER.slice(1))).statusCode).toBe(422)
+    const render = async () => {
+      const current = await db.settings.getSharedMode(mode.id)
+      const blockOrder: BlockOrder | undefined = current?.blockOrder
+      const base = 'Ask\n\nKB'
+      const prompt = base + '\n\nProject'
+      const end = prompt.length
+      return requestLayout({ prompt, conversation: 'Ask', marker: '', textOnly: false, history: '',
+        compiled: { blocks: [{ itemIds: ['project-binding'], title: 'Project', text: 'Project', chars: 7, approxTokens: 2 }],
+          offsets: [base.length + 2], text: prompt }, base, prefixEnd: 3, knowledgeStart: 3,
+        fixed: new Set<string>(), webRule: '', afterFiles: end, afterMakeRules: end, beforePlan: end,
+        afterPlan: end, afterPreflight: end, afterEnvironment: end, beforeTail: end, conversationEnd: 3,
+        order: blockOrder }).prompt
+    }
+    const original = await render()
+    const first = (await save(1, DEFAULT_BLOCK_ORDER)).json()
+    const firstPrompt = await render()
+    expect(first.version).toBe(2)
+    expect((await save(1, DEFAULT_BLOCK_ORDER)).statusCode).toBe(409)
+    const second = await save(2, ['rules', 'project', 'knowledge', ...DEFAULT_BLOCK_ORDER.slice(3)])
+    expect(second.statusCode).toBe(200)
+    expect(await render()).not.toBe(firstPrompt)
+    const restored = (await rollback(3)).json()
+    expect(await render()).toBe(firstPrompt)
+    expect(restored.blockOrder).toEqual(first.blockOrder)
+    expect(restored.orderRevision).not.toBe(first.orderRevision)
+    const history = await app.inject({ method: 'GET', url: url + '/history', headers: headers('ann') })
+    expect(history.json().history).toHaveLength(4)
+    expect((await rollback(4, 'legacy')).json().blockOrder).toBeNull()
+    const current = await db.settings.getSharedMode(mode.id)
+    expect(current?.instructions).toBe('Keep')
+    expect(current?.capabilities).toEqual(mode.capabilities)
+    expect(current?.blockOrder).toBeUndefined()
+    expect(await render()).toBe(original)
+  })
 
   it('lets any user create a mode and share it with users and projects', async () => {
     const created = await app.inject({ method: 'POST', url: '/api/shared-modes', headers: headers('ann'), payload: {

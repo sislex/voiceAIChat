@@ -172,11 +172,12 @@ export const DEFAULT_COLD_START_PROMPT_CHARS = 200_000
 export function buildConversationPromptWithin(
   messages: PromptMessage[],
   budget = DEFAULT_COLD_START_PROMPT_CHARS,
-  { summary, attachmentPaths = [], onRetained }: {
+  { summary, attachmentPaths = [], onRetained, onHistory }: {
     summary?: string
     attachmentPaths?: string[]
     /** Number of rendered messages including the newest one, before adding context blocks. */
     onRetained?: (count: number) => void
+    onHistory?: (history: string) => void
   } = {}
 ): string {
   const limit = Number.isSafeInteger(budget) && budget > 0 ? budget : DEFAULT_COLD_START_PROMPT_CHARS
@@ -216,6 +217,7 @@ export function buildConversationPromptWithin(
   onRetained?.(kept.length)
   if (omitted || truncated) blocks.push(`История разговора до этого места сокращена: ${omitted} ранних сообщений опущены.`)
   if (summary?.trim()) blocks.push(`[Сводка разговора]\n${summary.trim()}\n[/Сводка разговора]`)
+  onHistory?.([...blocks, ...kept.slice(1).reverse()].filter(Boolean).join('\n\n'))
   blocks.push(kept.reverse().join('\n\n'))
   return withAttachments(blocks.filter(Boolean).join('\n\n'), attachmentPaths)
 }

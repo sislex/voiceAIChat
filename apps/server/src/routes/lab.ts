@@ -1,3 +1,4 @@
+import { blockOrderIssues } from '@voicechat/shared'
 import { randomUUID } from 'node:crypto'
 import { redact } from '../operator/operatorMcp.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -79,6 +80,11 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
   // A draft of capabilities is checked like the mode editor checks it and stored clean.
   for (const variant of spec.variants) {
     if (variant.capabilities === undefined) continue
+    const order = variant.capabilities?.blockOrder
+    if (order !== undefined) {
+      const issues = blockOrderIssues(order)
+      if (issues.length) return { status: 422, error: { error: 'invalid_block_order', variantId: variant.id, issues } }
+    }
     const draft = parseModeCapabilities(variant.capabilities)
     if (!draft.ok) return { status: 400, error: { error: 'invalid_capabilities', variantId: variant.id, detail: draft.error } }
     variant.capabilities = draft.value
@@ -91,6 +97,7 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
     if (!mode || !sharedModeAvailable(mode, viewer!)) return { status: 400, error: { error: 'shared_mode_not_available', variantId: variant.id } }
     if (mode.assistantMode !== 'chat' && mode.assistantMode !== 'workspace' && mode.assistantMode !== 'operator')
       return { status: 400, error: { error: 'shared_mode_not_supported', variantId: variant.id } }
+    if (mode.blockOrder) variant.baseOrder = mode.blockOrder
     variant.assistantMode = mode.assistantMode
   }
   if (spec.variants.some(variant => variant.assistantMode === 'operator')) {
@@ -148,7 +155,10 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
       const variant = checked.spec.variants[0]!
       if (variant.capabilities) {
         const rendered = replayInput(snapshot, variant.capabilities)
-        if (typeof rendered !== 'string' && rendered.system === input.system && rendered.prompt === input.prompt) {
+        if (typeof rendered === 'string') return conflict(rendered)
+        if (input.blockOrder) variant.baseOrder = input.blockOrder
+        if (rendered.system === input.system && rendered.prompt === input.prompt &&
+            JSON.stringify(rendered.blockOrder) === JSON.stringify(input.blockOrder)) {
           delete variant.capabilities
         }
       }

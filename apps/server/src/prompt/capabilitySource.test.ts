@@ -1,3 +1,4 @@
+import { DEFAULT_BLOCK_ORDER } from '@voicechat/shared'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EMPTY_CAPABILITIES, SISLEXA_OPERATOR_MODE_ID, type ModeCapabilities, type SharedMode } from '@voicechat/shared'
 import { mergeCapabilities, setCapabilityDraft, turnMode } from './capabilitySource.js'
@@ -47,4 +48,13 @@ describe('capabilities of a turn', () => {
     expect(merged?.skills.some(item => item.id === 'extra')).toBe(true)
     expect(merged?.scenarios.length).toBeGreaterThan(5)
   })
+})
+
+it('inherits the original capabilities for an order-only draft', () => {
+  const saved = mode(caps({ skills: [skill('one')] }))
+  const conversation = { id: 'order-test', assistantMode: 'chat' as const }
+  setCapabilityDraft(conversation.id, { ...EMPTY_CAPABILITIES, blockOrder: DEFAULT_BLOCK_ORDER })
+  try {
+    expect(turnMode(conversation, saved)).toMatchObject({ blockOrder: DEFAULT_BLOCK_ORDER, capabilities: saved.capabilities })
+  } finally { setCapabilityDraft(conversation.id, null) }
 })
