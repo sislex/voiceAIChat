@@ -9,7 +9,8 @@ import type { ModeCapabilities } from './capabilities'
  */
 
 /** A check of one finished run. Tool names are compared without the `mcp__server__` prefix. */
-export type LabCheck =
+export type LabCheck = LabAssertion | import('./labCoverage').LabStudioCheck
+export type LabAssertion =
   | { kind: 'claims' }
   | { kind: 'contains'; values: string[] }
   | { kind: 'not_contains'; values: string[] }
@@ -145,7 +146,7 @@ export interface LabRunResult {
   model?: string
   answer?: string
   toolCalls?: LabToolCall[]
-  checks?: Array<{ kind: string; passed: boolean; detail: string }>
+  checks?: import('./labCoverage').LabCheckOutcome[]
   /** Context items the turn actually had. */
   contextItems?: string[]
   error?: string
@@ -285,6 +286,12 @@ export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Arra
     ? [...checks, { kind: 'claims' }] : checks
   const results = required.map(check => {
     let missing: string[] = []
+    // The server supplies probe outcomes and structured parameter evidence.
+    if (check.kind === 'technical' || check.kind === 'behavioral') {
+      if (check.kind === 'behavioral' && check.expected.kind !== 'tool_parameters')
+        return runLabChecks([check.expected], answer, toolCalls, claimCheck).results[0]!
+      return { kind: check.kind, passed: false, detail: 'Missing server evidence' }
+    }
     switch (check.kind) {
       case 'claims':
         return { kind: check.kind, passed: labClaimsPass(claimCheck),

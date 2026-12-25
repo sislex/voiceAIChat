@@ -1,3 +1,4 @@
+import { technicalOnly } from './technical.js'
 import { estimateCostUsd, labLane, type LabEstimate, type LabExperimentSpec } from '@voicechat/shared'
 
 interface LabCostSample { provider: string; model: string; mode: string; shared: string; cost: number }
@@ -16,6 +17,7 @@ export function estimateLab(spec: LabExperimentSpec, history: readonly LabCostSa
   const repeats = spec.repeats ?? 1
   let low = 0, expected = 0, high = 0
   for (const task of spec.tasks) {
+    if (technicalOnly(task)) continue
     const chars = task.prompt.length + (task.history ?? []).reduce((n, m) => n + m.text.length + 8, 0)
     for (const variant of spec.variants) {
       const lane = labLane(variant)

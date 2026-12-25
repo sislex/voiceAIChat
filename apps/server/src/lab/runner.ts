@@ -1,10 +1,13 @@
 import {
-  LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks, sharedModeAvailable,
-  type LabExperiment, type LabExperimentSpec, type LabQueue, type LabWaitReason, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant,
+  LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, sharedModeAvailable,
+  type LabExperiment, type LabExperimentSpec, type LabQueue, type LabWaitReason, type LabLane, type LabRun, type LabRunResult, type LabMcpServer, type LabVariant,
   type StageReplaySource, type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { runTechnical } from './technical.js'
+import { collectChecks } from './behavioral.js'
+import { checkCatalog } from './checkCatalog.js'
 import { LabEffects, labEffects } from './effects.js'
 import { redact } from '../operator/operatorMcp.js'
 import { finishLabCalls, watchLabCalls } from './rehearsal.js'
@@ -16,6 +19,7 @@ import type { TurnManager } from '../turns.js'
 
 export interface LabDeps {
   db: VoiceChatDb
+  probeMcp?: (server: LabMcpServer) => Promise<boolean>
   turns: Pick<TurnManager, 'start' | 'cancel'>
   /** Machine of operator variants that name none (`VC_OPERATOR_PROD_AGENT_ID`). */
   prodAgentId?: string
@@ -197,6 +201,7 @@ export function createLab(deps: LabDeps): Lab {
   /** Run id → conversation that holds a capabilities draft. */
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
+    result.checks ??= run.result.checks
     const state = experiments.get(run.experimentId)
     const effects = run.conversationId && labEffects(run.conversationId)
     if (effects) {
@@ -295,6 +300,8 @@ export function createLab(deps: LabDeps): Lab {
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
     if (replay) bindReplay(conversation.id, message.id, replay)
     if (state.cancelled) return finish(run, 'cancelled', {})
+    const catalog = task.checks.length ? await checkCatalog(deps.db, userId) : new Map()
+    if (state.cancelled) return finish(run, 'cancelled', {})
     watchLabCalls(conversation.id)
     const onLimitReached = () => markLimit(run, labLane(variant))
     watched.set(conversation.id, onLimitReached)
@@ -331,13 +338,12 @@ export function createLab(deps: LabDeps): Lab {
       if (reply && reply.role === 'ai' && (reply.meta?.durationMs != null || reply.meta?.interrupted || reply.meta?.stopped)) {
         // Tool activity is stored beside the message, not in its history row.
         const service = await deps.db.chat.messageServiceData(userId, conversation.id, reply.id)
-        const activity: LabToolCall[] = (service?.activity ?? reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
-          .map(entry => ({ tool: entry.tool || entry.summary.slice(0, 80), summary: entry.summary.slice(0, 300) }))
         // The deployment answers with another model when the requested one is not allowed there; such a
         // reply says nothing about the variant, so it is an error, not a result.
         const fallback = /^⚠️ Модель «[^»]+» недоступна; выбрана «([^»]+)»/.exec(reply.text)
-        const toolCalls = finishLabCalls(conversation.id, activity)
-        const checks = runLabChecks(task.checks, reply.text, toolCalls, claimCheck, !!run.source)
+        const checks = await collectChecks(deps.db, userId, run, task.checks, sharedMode, catalog,
+          reply.text, service?.activity ?? reply.meta?.activity ?? [], claimCheck)
+        const { toolCalls } = checks
         const model = fallback?.[1] || reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null && reply.meta?.claudeSessionCostUsd == null &&
@@ -376,7 +382,11 @@ export function createLab(deps: LabDeps): Lab {
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
         for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt })
       const experiment = await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
-      const pending = await deps.db.chat.listLabRuns(experiment.id)
+      const pending = await runTechnical(deps, experiment, await deps.db.chat.listLabRuns(experiment.id), now)
+      if (!pending.length) {
+        await deps.db.chat.setLabExperimentStatus(experiment.id, 'finished')
+        return { ...experiment, status: 'finished', finishedAt: now() }
+      }
       const localPending = new Map<string, number>()
       for (const run of pending) {
         if (laneOf(spec, run) === 'gemma') localPending.set(run.taskId, (localPending.get(run.taskId) ?? 0) + 1)

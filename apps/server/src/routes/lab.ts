@@ -1,3 +1,6 @@
+import { studioChecks } from '../lab/checkSchema.js'
+import { checkCatalog } from '../lab/checkCatalog.js'
+import { registerCoverage } from '../lab/coverage.js'
 import { blockOrderIssues } from '@voicechat/shared'
 import { taskFromConversation } from '../turnActions.js'
 import { redact } from '../operator/operatorMcp.js'
@@ -36,7 +39,7 @@ export const labSpecSchema = z.object({
     history: z.array(z.object({
       role: z.enum(['user', 'ai']), text: z.string().min(1).max(LAB_LIMITS.historyMessageChars)
     }).strict()).max(LAB_LIMITS.historyMessages).optional(),
-    checks: z.array(check).max(12), timeoutSeconds: z.number().int().min(10).max(3600).optional(), writes: z.boolean().optional()
+    checks: z.array(studioChecks(check)).max(12), timeoutSeconds: z.number().int().min(10).max(3600).optional(), writes: z.boolean().optional()
   }).strict()).min(1).max(LAB_LIMITS.tasks),
   variants: z.array(z.object({
     id, title: z.string().trim().max(80).optional(), provider: z.enum(['claude', 'codex']), model: z.string().trim().min(1).max(120),
@@ -105,6 +108,11 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
     if ((await db.identity.getUser(userId))?.role !== 'admin') return { status: 403, error: { error: 'operator_mode_admin_only' } }
     if (!spec.projectId) return { status: 400, error: { error: 'operator_mode_needs_project' } }
   }
+  const targets = spec.tasks.flatMap(t => t.checks.flatMap(c => 'itemId' in c ? [c.itemId, ...c.dependencies ?? []] : []))
+  if (targets.length) {
+    const catalog = await checkCatalog(db, userId)
+    if (targets.some(id => !catalog.has(id))) return { status: 400, error: { error: 'unknown_check_item' } }
+  }
   const history = spec.variants.some(variant => labLane(variant) !== 'gemma')
     ? await db.chat.recentLabCosts(userId) : []
   const estimate = estimateLab(spec, history)
@@ -116,6 +124,7 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
 export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
   billingSession?: (req: FastifyRequest) => LlmBillingSession | undefined): void {
   registerLabAcceptanceRoutes(app, db)
+  registerCoverage(app, db)
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   type Params = { id: string; turnId: string; stageId: string }

@@ -2730,6 +2730,41 @@ still be replayed as saved. An order override needs grouped ranges and refuses o
 `orderChanged` counts as a capabilities difference, comparable on the same model.
 
 
+**Check coverage (9.1–9.2, SISL-1021).** The Core contract lives in
+`packages/shared/src/labCoverage.ts`. A task check can name an `itemId` and optional
+`dependencies`. Builtins use registry IDs and revision numbers, visible shared modes
+use their ID and version, and mode capabilities use `<modeId>:<snapshotItemId>`
+with the same content hashes as turn snapshots. Scenarios have their own scope.
+Stage IDs are `stage:dispatcher`, `stage:assembly`, `stage:model`, `stage:tool` and
+`stage:summary`. Legacy checks target the shared mode or the model stage.
+
+`kind: technical` runs before lane admission in `lab/technical.ts`. A technical-only
+task creates no conversation, calls no model and contributes zero estimated and
+actual cost. Mixed tasks save technical outcomes before the model queue. The
+`probe.type` selects JSON Schema validation of a supplied tool input schema,
+MCP initialization (Core history, remote or console), agent permission for the
+caller, item byte size and optional maximum age (unknown timestamp fails),
+a substring condition on input, or conflicting allow/deny rules for the same
+condition and action. `kind: behavioral` wraps an existing assertion in `expected`
+or uses `tool_parameters` for JSON argument equality. It uses the normal budget
+and lane. `lab/behavioral.ts` correlates tool results by call ID and reads Codex
+completion evidence. The report distinguishes `tool_defect`, `wrong_tool_choice`
+and `false_trigger`. Raw parameters are used in memory for comparison.
+
+Each outcome in `lab_runs.result_json` retains its index and revision map.
+Behavioral checks use the turn snapshot and shared mode by default. Explicit
+dependencies restrict this set, always including the target. Technical checks
+use the catalog at execution. `lab/checkStatus.ts` treats missing or changed
+revisions as stale, including legacy results without revision evidence.
+GET `/api/lab/coverage?scope=item|mode|stage|scenario&limit=10` returns current
+counts by target, items, missing IDs and per-run check counts newest first
+(limit 1–100). The latest verdict per project, task input, variant, check index
+and definition counts. A current failure takes precedence over stale, then passed.
+GET `/api/lab/coverage/:itemId` includes expectations and latest verdicts.
+POST `/api/lab/coverage/affected` takes `itemId`, `fromRevision` and `toRevision`
+and lists only latest checks recording the old revision for that ID when
+the revisions differ. All three views filter experiments by owner in SQL.
+
 **Experiment budgets and queue (9.7).** POST `/api/lab/experiments/validate` accepts the
 experiment spec and returns `estimate` with run counts by lane, paidRuns, minCostUsd, costUsd
 and maxCostUsd. For each paid variant, ChatRepo.recentLabCosts takes the last 20 positive

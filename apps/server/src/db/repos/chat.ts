@@ -1795,6 +1795,29 @@ export class ChatRepo extends BaseRepo {
     return rows.map(row => this.labExperimentOf(row))
   }
 
+  async labCoverageRuns(userId: string) {
+    // Read each potentially large spec once. Keep model replies and tool arguments out of coverage.
+    const experiments = await this.sql.all<{ id: string; spec_json: string }>(
+      'SELECT id, spec_json FROM lab_experiments WHERE user_id = ?', [userId])
+    const specs = new Map(experiments.map(row => [row.id, JSON.parse(row.spec_json) as LabExperimentSpec]))
+    const checks = this.sql.engine === 'postgres'
+      ? "r.result_json::jsonb->>'checks'" : "json_extract(r.result_json, '$.checks')"
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT r.id, r.experiment_id, r.task_id,
+      r.variant_id, r.status, r.finished_at, ${checks} AS checks_json FROM lab_runs r
+      JOIN lab_experiments e ON e.id = r.experiment_id WHERE e.user_id = ?
+      ORDER BY COALESCE(r.finished_at, e.created_at) DESC, e.created_at DESC, r.attempt DESC, r.id DESC`, [userId])
+    return rows.flatMap(row => {
+      const spec = specs.get(String(row.experiment_id))
+      if (!spec || !row.checks_json) return []
+      const outcomes = parseJsonValue<NonNullable<LabRunResult['checks']>>(String(row.checks_json), [])
+      return outcomes.length ? [{ spec, checks: outcomes, run: {
+        id: String(row.id), experimentId: String(row.experiment_id), taskId: String(row.task_id),
+        variantId: String(row.variant_id), status: String(row.status),
+        finishedAt: row.finished_at == null ? null : Number(row.finished_at)
+      } }] : []
+    })
+  }
+
   async listRunningLabExperiments(): Promise<LabExperiment[]> {
     return (await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE status = 'running'`)).map(row => this.labExperimentOf(row))
   }
