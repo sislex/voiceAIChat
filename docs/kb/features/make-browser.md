@@ -55,6 +55,10 @@ Chromium, иначе `panel`. Движок меняется переключен
 
 ## Model API stand restriction
 
+In isolated Lab turns, Core skips the staged Make flow and uses the
+sandbox working directory. Before dispatch the Lab gateway removes
+`makeSources`. Stage replays also remove the Make MCP endpoint.
+
 On a model API stand, Core can still edit Make files through its own configured
 Make MCP endpoint. `makeTextFilesContext` reads a bounded file snapshot into
 the user prompt and places the `<make-file>`/`<make-delete>` output protocol

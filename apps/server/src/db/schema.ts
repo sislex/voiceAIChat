@@ -570,6 +570,16 @@ CREATE TABLE IF NOT EXISTS lab_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_lab_runs_experiment ON lab_runs(experiment_id);
 CREATE INDEX IF NOT EXISTS idx_lab_runs_conversation ON lab_runs(conversation_id, experiment_id);
+CREATE TABLE IF NOT EXISTS turn_diagnosis_confirmations (
+  turn_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  replay_id TEXT NOT NULL REFERENCES lab_runs(id) ON DELETE CASCADE,
+  PRIMARY KEY (turn_id, stage_id, attempt, code, item_id),
+  FOREIGN KEY (turn_id, stage_id, attempt) REFERENCES turn_stages(turn_id, stage_id, attempt) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS shared_modes (
   id TEXT PRIMARY KEY,
   created_by TEXT NOT NULL,

@@ -22,6 +22,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
+import { registerTurnDiagnosis } from './turnDiagnosis.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { registerFreshness } from '../studio/freshnessRoutes.js'
 import { uid } from "@sislexa/identity/server/users/auth"
@@ -1333,6 +1334,8 @@ export async function registerRest(
       if (!snapshot) return reply.code(404).send({ error: 'Not found' })
       return { snapshot } satisfies import('@voicechat/shared').TurnStageSnapshotResponse
     })
+
+  registerTurnDiagnosis(app, db)
 
   app.post<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/dispatch/recheck', async (req, reply) => {
     const { id, turnId } = req.params

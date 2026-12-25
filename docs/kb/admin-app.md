@@ -50,6 +50,10 @@ and response assembly live in
 For execution and persistence, see
 [Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
 
+For a paid experiment, Core checks `confirmedBudgetUsd` against the upper
+bound returned by POST `/api/lab/experiments/validate`. The run ID also
+identifies a control when confirming a [turn diagnosis](protocol.md#laboratory-experiments).
+
 In run results, `toolCalls[].rehearsed: true` identifies simulated actions. A simulated
 shell call includes the command in `summary` and does not indicate execution on the agent.
 The screen, navigation and DOM tests belong to `sislex/sislexa-core-ui`;

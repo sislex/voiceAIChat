@@ -2776,6 +2776,26 @@ reads the draft after checking mode edit access again. Draft text and sourceRef 
 mode until an editor explicitly incorporates the reviewed content through the normal mode save.
 Snapshot and import text use the operator redactor.
 
+**Turn diagnosis (12.2).** GET `/api/conversations/:id/turns/:turnId/diagnosis` returns the
+owner's list of findings for individual stages and attempts. The contract is in
+`packages/shared/src/turnDiagnosis.ts`. The pure classifier in `apps/server/src/turnDiagnosis.ts`
+keeps transport `errorReason` intact. Evidence contains normalized signals, counts and check
+indices only. Text from claims, prompts, tool calls, errors and checks stays out of the response.
+The attempt records required mode instruction IDs for comparison with the sent block manifest.
+An attached item alone does not prove delivery. Storage truncation is independent of actual
+cold history truncation. The latter confirms context overload, while input at 90% of the
+model window suggests it. A failed tool alone does not imply a wrong choice. Explicit
+forbidden-tool checks identify rejected calls. An unmatched action class suggests a wrong tool.
+
+POST `/api/conversations/:id/turns/:turnId/diagnosis/:code/confirm` accepts `{ replayId }`
+(the Lab run ID). A passed, owned replay must match the source conversation, turn, model stage
+and attempt. A later control for the same task of the same experiment can also qualify for
+the original Lab turn. The server requires evidence specific to the finding, such as a
+restored required block or measured input below the threshold. Unsubstantiated controls
+return 409. `turn_diagnosis_confirmations` links the source stage, code and item to the run.
+GET computes findings from available records and adds confirmed experiment and replay links.
+Findings that depend on snapshot data may disappear after snapshot expiry.
+
 **Request block order (4.4).** The owner (`createdBy`) reads or updates
 `/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and
 `blockOrder`. GET `…/history` lists revisions. POST `…/rollback` takes `version` and optionally

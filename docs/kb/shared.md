@@ -42,6 +42,13 @@ of hashes could be compared. `RequestDiffReason` constrains the reasons for
 missing sources, revision changes and gaps. `toolsBasis` distinguishes live,
 last observed and unavailable schemas.
 
+The Shared barrel exports `turnDiagnosis.ts`. Its nine `TURN_DIAGNOSIS_CODES`
+describe findings independently of the transport reasons in `turnStages.ts`.
+`TurnDiagnosisResponse` is an array. Each finding includes a stage ID and
+attempt, a normalized signal and optional numeric measurements. Confidence
+is either `hypothesis` or `confirmed`. `ConfirmTurnDiagnosisRequest` takes the
+ID of a Lab run. Core checks that run against the original turn.
+
 ## Deployment application release metadata
 
 `DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields

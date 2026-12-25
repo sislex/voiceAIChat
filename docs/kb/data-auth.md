@@ -1274,6 +1274,14 @@ filters by `user_id` for non-admins before returning a single experiment or a pa
 of 50 ordered by creation time and ID. History checks the saved task hash before
 loading runs. The ordinary experiment list defaults to 50 and caps the limit at 200.
 
+The chat repository owns `turn_diagnosis_confirmations`. Its key combines
+turn, stage, attempt, diagnosis code and item ID (empty for a finding without
+an item). Foreign keys cascade deletion from the source `turn_stages` row
+and the corrective `lab_runs` row. Only the replay ID is stored with that
+key. The owner-scoped query joins the conversation and experiment and
+requires a passed run. The server reconstructs evidence from available
+records on each request. See [turn diagnosis](server-internals.md#instruction-laboratory-2026-12-23).
+
 В `conversations` добавлен `preview_engine TEXT NOT NULL DEFAULT 'proxy'`:
 миграция сохраняет прежние разговоры в быстром режиме. Выбор Chromium принимается
 REST preview-url только для собственного web-recorder; обычный URL-save сохраняет
