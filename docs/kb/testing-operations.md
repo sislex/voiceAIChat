@@ -1,9 +1,10 @@
 ---
-updated: 2026-12-24
-checked: 25e3a13b
+updated: 2026-12-25
+checked: 15ff8ab0
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
+  - core:testing-operations.md#minimal-stand-regression-checks-2
   - release-regression-base
 areas:
   - scripts
@@ -295,6 +296,31 @@ checks `--allow-remote=all` for a component without `.npmrc` and lock-stamp reus
 of private prompts, credentials and arbitrary exception text. Native Windows process/port
 smoke checks do not establish that the complete multi-service stand is ready.
 
+Native minimal dev resolves `--instance NAME` before `MINIMAL_INSTANCE`. The unnamed
+configuration retains `.public/dev` and Core/UI/Identity/Billing/Storage/node ports
+29787/29273/29798/29800/29899/29895. A named configuration uses `.public/dev-NAME`
+and adds 1000 to every port unless `--port-offset N` is supplied. Tests assert that
+PID files, logs, SQLite databases and seeded Identity users follow the selected state,
+that named stop/status do not inspect Docker or affect the unnamed supervisor, and that
+port-conflict errors name the instance. They also verify that changing an offset rewrites
+generated peer URLs plus saved public and Storage URLs without replacing credentials.
+Run `node --test scripts/minimal.test.mjs scripts/public-build.test.mjs` for this coverage.
+
+`scripts/minimal.test.mjs` also covers workspace selection, dev-branch synchronization
+without discarding local changes, lockfile installation stamps and thin-client
+model API defaults. Workspace tests use temporary home directories to verify the
+shared `scripts/sislexa-paths.mjs` resolver: trimmed `SISLEXA_HOME`, the default
+`~/.sislexa/dev`, both explicit `--workspace` forms, and discovery of an existing
+`~/sislexa-dev` only when the preferred workspace is absent. They assert one legacy
+warning, preference for an existing new directory, and no directory creation during
+path selection. These are resolver/unit checks and do not create or start an actual
+local stand. See [minimal build paths](deploy.md#public-minimal-build-sislexa-by).
+
+Credential cases cover project `.env` precedence over saved state, prompts and
+missing-token refusal. `scripts/public-build.test.mjs` covers model API settings and
+the generated Identity test-user setup; these tests do not establish live provider
+access or a production database migration.
+
 ## Local model CLI authentication checks
 
 `node --test scripts/model-login.test.mjs` covers the standalone login command
@@ -426,31 +452,6 @@ release metadata preserves the selected target and forwards the previous commit.
 Run these focused checks with `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest
 discover -s scripts/prod -p 'test_owner_image_switches.py'` and the same command
 with `test_release_manager_profiles.py`. They use fixtures, not production Docker.
-
-## Minimal stand regression checks
-
-`scripts/minimal.test.mjs` covers workspace selection, dev-branch synchronization
-without discarding local changes, lockfile installation stamps and thin-client
-model API defaults. Workspace tests use temporary home directories to verify the
-shared `scripts/sislexa-paths.mjs` resolver: trimmed `SISLEXA_HOME`, the default
-`~/.sislexa/dev`, both explicit `--workspace` forms, and discovery of an existing
-`~/sislexa-dev` only when the preferred workspace is absent. They assert one legacy
-warning, preference for an existing new directory, and no directory creation during
-path selection. The focused command is `node --test scripts/minimal.test.mjs`; these are
-resolver/unit checks and do not create or start an actual local stand. See
-[minimal build paths](deploy.md#public-minimal-build-sislexa-by) for the shared
-minimal/public-build/local-stand path convention.
-
-The credential tests also cover project `.env` precedence over a previously saved
-token, prompting only for missing Core URL/token values, hiding the token from
-output, preserving unrelated env lines, retaining a saved token on an empty
-answer, rejecting a missing token, and skipping prompts without a console or
-when explicit model API options/environment variables are supplied.
-
-`scripts/public-build.test.mjs` covers model API token/URL
-configuration and the generated Identity test-user setup script. These checks do
-not establish live model-provider access or a production database migration.
-The owner archive pin updates retain the existing artifact verification contract.
 
 ## Browser temporary paths and release verification
 

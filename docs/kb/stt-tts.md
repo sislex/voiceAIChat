@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-25
+checked: 034a3ef36
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -21,7 +21,12 @@ Module details: `voice:README.md`
 
 Браузер по-прежнему отдаёт Int16 PCM бинарными кадрами публичного `/ws`; его контракт не менялся. `apps/server/src/stt/sttSession.ts` через `RemoteSttClient` открывает защищённый внутренний WS `STT Runner /v1/transcribe`, передаёт управляющий JSON и исходные PCM-чанки. Разрыв браузерной сессии вызывает cancel связанного remote run. The internal schemaVersion=1 wire contract belongs to `@voicechat/voice-contracts/stt`; Core preserves the public `stt.partial` / `stt.final` frames.
 
-Озвучка также вынесена из сервера: `apps/server/src/tts/ttsSession.ts` создаёт ресурсный запуск через `TtsClient`, получает готовый WAV отдельным запросом и сохраняет публичный WS-кадр `tts.audio`. Текст чистится через `packages/shared/src/textPrep.ts`, режется на фразы `sentences.ts`.
+Core's `ttsSession.ts` prepares text with `prepareTtsText`, splits mixed Latin and
+Cyrillic phrases and can shorten the first sentence at a clause boundary.
+It synthesizes ahead (default 3) and delivers audio in order. The remote client
+long-polls run status with `waitMs`. The session requests compressed audio
+(`?format=m4a`) for the public `tts.audio` frame even though the synthesis
+request specifies WAV.
 
 ## Где лежат бинари и модели
 
@@ -89,6 +94,11 @@ then validates the original request's models/full scope, verified tenant and
 speech tariff inside Core. This compatibility mapping does not grant access to
 other Core APIs.
 
+For browser WebSockets under the speech API prefix, offer a plain protocol
+first and `sislexa-bearer.<token>` second. When Authorization is absent,
+`auth/modelTokens.ts` extracts the token from the offered protocols and
+uses it as the Bearer credential.
+
 The proxy accepts the configured runner address as is, over `http:` or `https:` (no loopback-only rule): it is the operator's own setting, the same one Core's speech clients use, and production reaches its runners over plain HTTP inside the private network. An HTTPS-or-loopback check here made production answer `runner_unavailable` and hide `speechProxy` (0.1.649).
 
 The proxy defaults to deny before opening an upstream connection. Allowed
@@ -135,6 +145,10 @@ Minimal dev and Docker startup discover this capability when
 `PUBLIC_CHAT_MODEL_API=true`, using the configured CA if present. Discovery
 is optional and failure does not stop startup. Explicit speech URL or token
 keys in the state `.env`, including empty values, take precedence.
+Native dev reads these settings from the selected state. For example,
+`--instance accept` selects `.public/dev-accept/.env` by default. The port
+offset changes local service addresses and leaves configured speech runner
+URLs unchanged.
 See [minimal deployment](deploy.md#public-minimal-build-sislexa-by).
 
 ## Доступность функций
