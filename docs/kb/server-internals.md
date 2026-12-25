@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 565858f2a
+checked: 1cfc3ffce
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,24 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+**Request block order (4.4).** The owner (`createdBy`) reads or updates
+`/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and
+`blockOrder`. GET `…/history` lists revisions. POST `…/rollback` takes `version` and optionally
+`orderRevision`, appending a new revision of the previous or selected order. A conflict returns 409.
+Order history lives in `shared_modes.mode_json` separately from capability text. A null order
+selects the original assembly, including its original separators. The suggested explicit order
+is `DEFAULT_BLOCK_ORDER` in `packages/shared/src/blockOrder.ts`. All groups occur once, with
+`rules` first. Invalid orders return 422 with `issues`.
+
+An experiment uses `variants[].capabilities.blockOrder` and a stage replay uses `draft.blockOrder`.
+An order-only override keeps the original capabilities. `prompt/requestOrder.ts` orders ranges
+within each transport field, keeping system and user fields separate. The cold-start builder
+reports the retained history boundary before attachments. Model snapshots carry `orderRevision`,
+the explicit order if present, and groups on the UTF-8 ranges in `blocks`. Legacy snapshots can
+still be replayed as saved. An order override needs grouped ranges and refuses opaque input.
+`orderChanged` counts as a capabilities difference, comparable on the same model.
+
 
 **Experiment budgets and queue (9.7).** POST `/api/lab/experiments/validate` accepts the
 experiment spec and returns `estimate` with run counts by lane, paidRuns, minCostUsd, costUsd

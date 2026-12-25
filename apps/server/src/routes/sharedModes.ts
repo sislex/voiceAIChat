@@ -1,3 +1,4 @@
+import { blockOrderIssues, DEFAULT_BLOCK_ORDER, type BlockOrder } from '@voicechat/shared'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
@@ -14,12 +15,45 @@ import { sharedModeViewer } from '../sharedModes/access.js'
  * mode hands out operator tools.
  */
 export function registerSharedModeRoutes(app: FastifyInstance, db: VoiceChatDb): void {
+  function editableMode(mode: SharedMode, viewerId: string) {
+    const { blockOrder: _order, orderRevision: _revision, orderHistory: _history, ...rest } = mode
+    return mode.createdBy === viewerId ? { ...mode, editable: true } : { ...rest, editable: true }
+  }
+  const path = '/api/shared-modes/:id/block-order'
+  for (const [method, suffix] of [['GET', ''], ['GET', '/history'], ['PUT', ''], ['POST', '/rollback']] as const) {
+    app.route<{ Params: { id: string }; Body: { version?: number; blockOrder?: unknown; orderRevision?: string } }>({
+      method, url: path + suffix,
+      async handler(req, reply) {
+        const viewer = await sharedModeViewer(db, uid(req))
+        const mode = await db.settings.getSharedMode(req.params.id)
+        if (!viewer.active || !mode || mode.createdBy !== viewer.userId) return reply.code(404).send({ error: 'not found' })
+        const head = mode.orderHistory?.at(-1) ?? { blockOrder: mode.blockOrder ?? null,
+          orderRevision: mode.orderRevision ?? 'legacy', at: mode.updatedAt }
+        const history = mode.orderHistory ?? [head]
+        if (method === 'GET') return suffix ? { version: mode.version, history }
+          : { version: mode.version, ...head, defaultOrder: DEFAULT_BLOCK_ORDER }
+        if (req.body?.version !== mode.version) return reply.code(409).send({ error: 'version_conflict' })
+        const previous = req.body.orderRevision === undefined ? history.at(-2)
+          : history.find(entry => entry.orderRevision === req.body.orderRevision)
+        if (suffix && !previous) return reply.code(404).send({ error: 'revision_not_found' })
+        const value = suffix ? previous!.blockOrder : req.body.blockOrder
+        const issues = suffix && value === null ? [] : blockOrderIssues(value)
+        if (issues.length) return reply.code(422).send({ error: 'invalid_block_order', issues })
+        const entry = { blockOrder: value as BlockOrder | null, orderRevision: randomUUID(), at: Date.now() }
+        const next = { ...mode, version: mode.version + 1, updatedAt: entry.at, blockOrder: entry.blockOrder ?? undefined,
+          orderRevision: entry.orderRevision, orderHistory: [...history, entry] }
+        if (!await db.settings.saveSharedMode(next, mode.version)) return reply.code(409).send({ error: 'version_conflict' })
+        return { version: next.version, ...entry }
+      }
+    })
+  }
+
   app.get('/api/shared-modes', async (req) => {
     const viewer = await sharedModeViewer(db, uid(req))
     const modes = (await db.settings.listSharedModes()).filter(mode => sharedModeAvailable(mode, viewer))
     return {
       modes: modes.map(mode => sharedModeEditable(mode, viewer)
-        ? { ...mode, editable: true }
+        ? editableMode(mode, viewer.userId)
         : { ...sharedModeSummary(mode, viewer), instructions: mode.instructions, disabled: mode.disabled })
     }
   })
@@ -57,7 +91,7 @@ export function registerSharedModeRoutes(app: FastifyInstance, db: VoiceChatDb):
       options: { ...current.options, ...options }, version: current.version + 1, updatedAt: Date.now()
     }
     if (!await db.settings.saveSharedMode(mode, current.version)) return reply.code(409).send({ error: 'Мод изменён. Откройте актуальную версию.' })
-    return { mode: { ...mode, editable: true } }
+    return { mode: editableMode(mode, viewer.userId) }
   })
 
   app.delete<{ Params: { id: string } }>('/api/shared-modes/:id', async (req, reply) => {

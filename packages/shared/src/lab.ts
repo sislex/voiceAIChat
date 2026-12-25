@@ -56,6 +56,8 @@ export interface LabVariant {
    * tune a skill or a scenario and compare it with the saved one before the mode is changed.
    */
   capabilities?: ModeCapabilities
+  /** Server-resolved baseline for order comparisons. */
+  baseOrder?: import('./blockOrder').BlockOrder
 }
 
 export interface LabEstimate {
@@ -140,6 +142,7 @@ export interface LabComparison {
   difference: LabDifference
   comparable: boolean
   capabilitiesChanged: boolean
+  orderChanged?: boolean
 }
 
 export interface StageComparisonRow extends LabComparison {
@@ -299,9 +302,10 @@ export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Arra
   return { passed: results.every(result => result.passed), results }
 }
 
-export function labDifference(modelChanged: boolean, capabilitiesChanged: boolean): LabComparison {
+export function labDifference(modelChanged: boolean, capabilitiesChanged: boolean, orderChanged = false): LabComparison {
+  capabilitiesChanged ||= orderChanged
   const difference = modelChanged ? (capabilitiesChanged ? 'both' : 'model') : (capabilitiesChanged ? 'capabilities' : 'none')
-  return { difference, capabilitiesChanged, comparable: difference !== 'both' }
+  return { difference, capabilitiesChanged, orderChanged, comparable: difference !== 'both' }
 }
 
 /** Ignore property insertion order but preserve the order of instructions. */
@@ -466,7 +470,9 @@ export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: 
     const baseline = local && local.id !== variant.id ? local : anchor ?? variant
     return { variantId: variant.id, baselineId: baseline.id,
       ...labDifference(variant.provider !== baseline.provider || variant.model !== baseline.model,
-        labCapabilityKey(variant) !== labCapabilityKey(baseline)) }
+        labCapabilityKey(variant) !== labCapabilityKey(baseline),
+        JSON.stringify(variant.capabilities?.blockOrder ?? variant.baseOrder) !==
+          JSON.stringify(baseline.capabilities?.blockOrder ?? baseline.baseOrder)) }
   })
   return { referenceId: reference?.id ?? null, ablation, gaps, transfer, comparisons }
 }

@@ -36,6 +36,7 @@ import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesContext, makeTo
 import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
+import { requestLayout } from './prompt/requestOrder.js'
 import { turnMode } from './prompt/capabilitySource.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
@@ -1166,6 +1167,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let basePrompt = textOnlyTurn && webEnabled
       ? 'Используй только предоставленные инструменты. Shell и локальные файлы недоступны.'
       : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt.trim() ? `${USER_MESSAGE_MARK}\n\n${conversationPrompt}` : conversationPrompt
+    const prefixEnd = basePrompt.length
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
     const effectiveSkills = workspaceMode ? enabledContextSkills(conv?.skillNames ?? [], disabledContext) : []
@@ -1184,6 +1186,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (historyEnabled && (conv?.messageCount ?? 0) > 200) {
       basePrompt += '\n\nЭтот разговор длинный. Если для ответа нужны прежние детали, используй mcp__history__history_search и затем mcp__history__history_get вместо догадок.'
     }
+    const knowledgeStart = basePrompt.length
     if (workspaceMode && !req.delegation && deps.kb && kbMode === 'auto') {
       const kbQuery = req.segments.map((segment) => segment.text).join(' ').trim()
       if (kbQuery) {
@@ -1297,6 +1300,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       : undefined
     const makeTextContext = makeText ? await prepare('файлы Make', makeTextFilesContext(makeText.call, makeText.readOnly)) : null
     const makeTextBlock = makeTextContext?.instructions ?? ''
+    const conversationEnd = conversationPrompt.length
     if (makeTextContext) conversationPrompt += `\n\n${makeTextContext.files}`
     // A Make turn with tools starts from the same file snapshot, so the model edits at once instead of
     // spending model calls (each a full context round trip) on listing and reading the project.
@@ -1330,13 +1334,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       projectId:includeProject ? conv?.projectId ?? null : null,
       taskContext:taskBlock, makeContext:makeContextBlock, now:new Date()
     }, {base:basePrompt, board:boardBlock, hasConversationPrompt:!!(textOnlyTurn && conversationPrompt.trim())})
-    const promptBase = compiled.text + (webEnabled ? '\n\n' + WEB_RULE : '') + (makeToolFiles ? `\n\n${makeToolFiles}` : '') + (makeTextBlock ? `\n\n${makeTextBlock}` : '') + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
+    const webRule = webEnabled ? '\n\n' + WEB_RULE : ''
+    const filesBase = compiled.text + webRule + (makeToolFiles ? `\n\n${makeToolFiles}` : '')
+    const makeRulesBase = filesBase + (makeTextBlock ? `\n\n${makeTextBlock}` : '')
+    const promptBase = makeRulesBase + (!staged && makeBrowserBlock ? `\n\n${makeBrowserBlock}` : '') + (studioContextBlock ? `\n\n${studioContextBlock}` : '')
     // Режим вопроса (roadmap-4 п.4): пользователь сам выбрал «План» для Make-чата — ему нужен ответ, а не план.
     const makeQuestion = !testOnly && workspaceMode && conv?.assistantKind === 'make' && permissionMode === 'plan' && !makeAutoPlan
     const promptQ = makeQuestion ? `${promptBase}\n\n## Режим вопроса\nФайлы проекта менять нельзя (инструменты записи недоступны). Прочитай нужные файлы make_read_file и ответь по существу, коротко и конкретно; если для ответа нужна правка — опиши её, но не расписывай план на много пунктов.` : promptBase
     let prompt = workspaceMode && makeAutoPlan
       ? `${promptBase}\n\n## Режим плана (большая переделка)\nЗапрос затрагивает весь проект. Сначала изучи файлы (make_list_files/make_read_file) и ответь планом: какие файлы создашь/изменишь и что в них будет, 5–12 пунктов. Файлы в этом ходе менять нельзя. Закончи вопросом, подтверждает ли пользователь план — после «да» он пришлёт следующий запрос, и ты выполнишь его целиком.`
       : promptQ
+    const afterPlan = prompt.length
     // Make uses only an explicitly configured machine; project/default machines are not inherited.
     // The remote endpoint confines its operations to workdir; project writes use the Make API.
     const makeChat = conv?.assistantKind === 'make'
@@ -1454,6 +1462,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     broadcast({ t: 'claude.start', conversationId, provider, model, execTarget: requestedTarget }, userId)
     // Инструменты БЗ — ВНЕ ветки `remote`: база знаний read-only и нужна модели
     // и в ходе без машины (там она вообще единственный источник контекста).
+    const afterPreflight = prompt.length
     const kbToolAvailable = async (): Promise<boolean> => {
       if (!deps.kb || !deps.kbMcpBaseUrl || kbMode === 'off' || deps.kbToolEnabled === false) return false
       try {
@@ -1529,6 +1538,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия
     // выполняет браузер пользователя, машина-агент для них не нужна. Токен подписан
     // секретом MCP и снимать его не нужно (см. `reader/turnToken.ts`).
+    const afterEnvironment = prompt.length
     let previewMcpUrl: string | undefined
     let previewSurface: 'panel' | 'chromium' | 'make-preview' | undefined
     // External Web Reader (web-reader=https://…) serves `/mcp/preview` with a core MCP token for the conversation.
@@ -1678,9 +1688,27 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       && (!req.messageId || historySummary.lastMessageId === req.messageId)
     if (requestTitle) prompt += '\n\n' + CHAT_TITLE_INSTRUCTION
     // History before the rules: say once more, as the last words of the prompt, which message is the task.
+    const beforeTail = prompt.length
     if (!textOnlyTurn && coldHistory && coldHistory.count > 1) {
       const tail = currentMessageTail(dispatchText, dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId)?.title)
       if (tail) prompt += '\n\n' + tail
+    }
+    const fixed = new Set<string>(requiredContext)
+    for (const item of instructions) {
+      if (item.kind || item.id === 'operator-mode' || item.id === 'make-ui-qa') fixed.add(instructionContextId(item.id))
+    }
+    for (const item of dispatchCapabilitiesOf?.instructions ?? []) {
+      if (item.required) fixed.add(instructionContextId('mode-instruction-' + item.id))
+    }
+    const layout = replay || req.delegation ? undefined : requestLayout({
+      prompt, conversation: conversationPrompt, textOnly: !!textOnlyTurn, marker: USER_MESSAGE_MARK,
+      history: useSegments ? '' : coldHistory?.history ?? '', conversationEnd, base: basePrompt, prefixEnd,
+      knowledgeStart, compiled, fixed, webRule, afterFiles: filesBase.length,
+      afterMakeRules: makeRulesBase.length, beforePlan: promptBase.length, afterPlan, afterPreflight, afterEnvironment, beforeTail, order: turnSharedMode?.blockOrder
+    })
+    if (layout && turnSharedMode?.blockOrder) {
+      prompt = textOnlyTurn ? layout.system : layout.prompt
+      if (textOnlyTurn) conversationPrompt = layout.prompt
     }
     // A resumed model may repeat the service prefix even after the first turn.
     const titleStream = ordinaryChat ? chatTitleStream() : undefined
@@ -1858,7 +1886,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               [...new Set(stages.map(item => item.resultRevision).filter(Boolean))].sort()
             )
           },
-          reviews:deps.db.reviewRuns(userId,conversationId,conv?.projectId), policy:JSON.stringify([provider,permissionMode,[...disabledContext].sort(),[...requiredContext].sort()]), sources:compiled.blocks, required:requiredContext })
+          reviews:deps.db.reviewRuns(userId,conversationId,conv?.projectId), policy:JSON.stringify([provider,permissionMode,[...disabledContext].sort(),[...requiredContext].sort()]), sources:layout?.blocks ?? compiled.blocks, required:requiredContext })
       : client
     let webCost = 0
     const webClient = webEnabled && deps.webGrant && accountedTurn ? deps.accounting!.wrap(deps.claude, {
@@ -1944,8 +1972,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // Only the ordinary client receives this prompt unchanged. A staged run
     // can rewrite it independently for each node.
-    if (!replay && !staged && !req.delegation && (outbound.systemPrompt ?? outbound.prompt).startsWith(compiled.text)) {
-      requestInfo.contextManifest = compiled.blocks.map(({ itemIds, title, revision }) => ({
+    if (!replay && !staged && !req.delegation && (turnSharedMode?.blockOrder || (outbound.systemPrompt ?? outbound.prompt).startsWith(compiled.text))) {
+      requestInfo.contextManifest = (layout?.blocks ?? compiled.blocks).map(({ itemIds, title, revision }) => ({
         itemIds, title, revision: revision!
       }))
     }
@@ -2336,6 +2364,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     modelStage.snapshot.system = outbound.systemPrompt ?? ''
     modelStage.snapshot.input = outbound.prompt
     modelStage.snapshot.composite = Boolean(staged)
+    modelStage.snapshot.blockOrder = replay?.blockOrder ?? turnSharedMode?.blockOrder
+    modelStage.snapshot.orderRevision = replay?.orderRevision ?? turnSharedMode?.orderRevision ?? 'legacy'
     try {
       const selectedScenario = dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId)
       const skillBytes = selectedScenario?.skills.map(id => {
@@ -2343,7 +2373,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return skill ? Buffer.byteLength(skillText(skill)) : 0
       })
       modelStage.snapshot.blocks = replay?.blocks ?? requestBlocks(outbound.systemPrompt ?? '', outbound.prompt, compiled,
-        selectedScenario && { ...selectedScenario, skillBytes })
+        selectedScenario && { ...selectedScenario, skillBytes }, layout?.parts)
     } catch { modelStage.snapshot.composite = true }
     if (blockedCall()) return
     turn.limitTimer = setTimeout(() => interrupt('limit_reached'), Math.max(0, budget.remaining))

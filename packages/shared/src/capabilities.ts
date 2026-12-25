@@ -1,3 +1,4 @@
+import { blockOrderIssues } from './blockOrder'
 import type { ChatInstruction } from './types'
 
 /**
@@ -56,6 +57,8 @@ export interface ModeDispatcher {
 }
 
 export interface ModeCapabilities {
+  /** Laboratory override. Stored modes keep the order separately. */
+  blockOrder?: import('./blockOrder').BlockOrder
   instructions: ModeInstruction[]
   skills: ModeSkill[]
   scenarios: ModeScenario[]
@@ -150,6 +153,11 @@ export function parseModeCapabilities(raw: unknown): { ok: true; value: ModeCapa
   const model = line(dispatcher.model, 120)
   if (model && !MODEL.test(model)) return { ok: false, error: 'Модель диспетчера указывается как provider:model' }
   out.dispatcher = { enabled: dispatcher.enabled === true, model }
+  if (value.blockOrder !== undefined) {
+    const issues = blockOrderIssues(value.blockOrder)
+    if (issues.length) return { ok: false, error: issues.join(', ') }
+    out.blockOrder = value.blockOrder as import('./blockOrder').BlockOrder
+  }
   return { ok: true, value: out }
 }
 

@@ -11,18 +11,20 @@ export interface SnapshotDraft {
   tools?: string[]
   blocks?: SnapshotBlock[]
   composite?: boolean
+  orderRevision?: string
+  blockOrder?: import('@voicechat/shared').BlockOrder
 }
 
 /** Use the offsets from compilation. Never search for instruction text in user input. */
 export function requestBlocks(system: string, prompt: string, compiled: {
   blocks: ContextPromptBlock[]; offsets: number[]
-}, scenario?: { id: string; skills: readonly string[]; skillBytes?: number[] }): SnapshotBlock[] {
+}, scenario?: { id: string; skills: readonly string[]; skillBytes?: number[] }, parts?: import('./prompt/requestOrder.js').RequestPart[]): SnapshotBlock[] {
   const result: SnapshotBlock[] = []
   for (const field of ['system', 'prompt'] as const) {
     const source = field === 'system' ? system : prompt
     let cursor = 0
     let offset = 0
-    function append(end: number, block?: ContextPromptBlock) {
+    function append(end: number, block?: ContextPromptBlock, group?: SnapshotBlock['group']) {
       if (end <= cursor) return
       const bytes = Buffer.byteLength(source.slice(cursor, end))
       const itemIds = [...(block?.itemIds ?? [])]
@@ -34,12 +36,18 @@ export function requestBlocks(system: string, prompt: string, compiled: {
         }
         for (const id of scenario.skills) itemIds.push(instructionContextId('mode-skill-' + id))
       }
-      result.push({ field, offset, bytes, itemIds, ...(itemBytes ? { itemBytes } : {}), title: block?.title ?? field,
+      result.push({ field, offset, bytes, itemIds, ...(group ? { group } : {}), ...(itemBytes ? { itemBytes } : {}), title: block?.title ?? field,
         ...(block?.revision ? { revision: block.revision } : {}) })
       cursor = end
       offset += bytes
     }
-    if (field === (system ? 'system' : 'prompt')) {
+    if (parts) {
+      for (const part of parts.filter(p => p.field === field).sort((a, b) => a.offset - b.offset)) {
+        if (part.offset < cursor || !source.startsWith(part.text, part.offset)) throw new Error('Invalid request span')
+        append(part.offset)
+        append(part.offset + part.text.length, part.block, part.group)
+      }
+    } else if (field === (system ? 'system' : 'prompt')) {
       compiled.blocks.forEach((block, i) => {
         const start = compiled.offsets[i]
         if (start === undefined || start < cursor || !source.startsWith(block.text, start)) return
@@ -100,6 +108,8 @@ export function buildStageSnapshot(row: TurnStage, draft: SnapshotDraft,
   switch (row.kind) {
     case 'model':
       content = { kind: row.kind, system: field(draft.system ?? ''), prompt: input,
+        ...(draft.orderRevision ? { orderRevision: draft.orderRevision } : {}),
+        ...(draft.blockOrder ? { blockOrder: draft.blockOrder } : {}),
         blocks: field(draft.blocks ?? []), tools: field(draft.tools ?? null), response: output }
       break
     case 'tool':

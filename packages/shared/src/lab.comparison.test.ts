@@ -1,3 +1,4 @@
+import { DEFAULT_BLOCK_ORDER } from './blockOrder'
 import { expect, it } from 'vitest'
 import { EMPTY_CAPABILITIES } from './capabilities'
 import { analyzeLabRuns, summarizeLabRuns, type LabRun, type LabVariant } from './lab'
@@ -23,4 +24,12 @@ it('counts priced errors and repeated attempts, then breaks equal costs by time'
     run('a', 0.1, 1), run('a', 0.2, 1, 'error'), run('a', 0.1, 1, 'failed'), run('b', 0.3, 10), run('c', 0.3, 5)
   ])
   expect(summary.map(v => [v.rank, v.totalCostUsd])).toEqual([[3, 0.4], [2, 0.3], [1, 0.3]])
+})
+
+it('compares permutations under the same model', () => {
+  const variants = [DEFAULT_BLOCK_ORDER, ['rules', 'project', 'knowledge', ...DEFAULT_BLOCK_ORDER.slice(3)] as const]
+    .map((blockOrder, i) => ({ ...base, id: String(i), capabilities: { ...EMPTY_CAPABILITIES, blockOrder } }))
+  expect(analyzeLabRuns({ variants }, []).comparisons).toContainEqual(expect.objectContaining({
+    orderChanged: true, capabilitiesChanged: true, comparable: true, difference: 'capabilities'
+  }))
 })

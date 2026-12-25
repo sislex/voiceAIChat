@@ -1,11 +1,49 @@
 import {
-  compareLabScores, labClaimsPass, labCapabilityKey, labDifference, labTotalCost,
+  blockOrderIssues, modeHasCapabilities, type BlockOrder, compareLabScores, labClaimsPass, labCapabilityKey, labDifference, labTotalCost,
   type LabRun, type LabVariant, type StageComparisonResponse, type StageComparisonRow, type TurnStage,
   capabilityInstructions, chatInstructionHintEntries, instructionContextId,
   type SnapshotBlock, type ModeCapabilities, type StageReplayReason, type TurnStageSnapshot
 } from '@voicechat/shared'
 
-export type ReplayInput = { system: string; prompt: string; blocks?: SnapshotBlock[] }
+import { contextGroup } from '../prompt/requestOrder.js'
+import { promptBlock } from '../prompt/contextBlocks.js'
+
+export type ReplayInput = { blockOrder?: BlockOrder; orderRevision?: string; system: string; prompt: string; blocks?: SnapshotBlock[] }
+
+/** Rebuild only from recorded UTF-8 ranges. Older opaque ranges cannot be reordered safely. */
+function reorderReplay(input: ReplayInput, order: BlockOrder): ReplayInput | 'missing' {
+  if (blockOrderIssues(order).length) return 'missing'
+  const result: ReplayInput = { system: '', prompt: '', blockOrder: order, orderRevision: 'draft:' + order.join('.') }
+  const blocks: SnapshotBlock[] = []
+  for (const field of ['system', 'prompt'] as const) {
+    const source = Buffer.from(input[field])
+    const parts: Array<{ block: SnapshotBlock; data: Buffer }> = []
+    let end = 0
+    for (const block of input.blocks ?? []) {
+      if (block.field !== field) continue
+      if (block.offset < end || block.offset + block.bytes > source.length ||
+          source.subarray(end, block.offset).toString().trim()) return 'missing'
+      end = block.offset + block.bytes
+      const data = source.subarray(block.offset, end)
+      if (block.group) parts.push({ block, data })
+      else if (data.toString().trim()) return 'missing'
+    }
+    if (source.subarray(end).toString().trim()) return 'missing'
+    parts.sort((a, b) => order.indexOf(a.block.group!) - order.indexOf(b.block.group!))
+    let offset = 0
+    for (const { block, data } of parts) {
+      if (offset) {
+        blocks.push({ field, offset, bytes: 2, itemIds: [], title: field })
+        result[field] += '\n\n'
+        offset += 2
+      }
+      blocks.push({ ...block, offset })
+      result[field] += data.toString()
+      offset += data.length
+    }
+  }
+  return { ...result, blocks }
+}
 
 export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draft?: ModeCapabilities): ReplayInput | StageReplayReason {
   if (!snapshot) return 'missing'
@@ -14,7 +52,14 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
   if (snapshot.redacted) return 'redacted'
   if (snapshot.truncated) return 'truncated'
   if (!snapshot.replayable) return 'missing'
-  const input = { system: snapshot.system.value, prompt: snapshot.prompt.value }
+  const input = { system: snapshot.system.value, prompt: snapshot.prompt.value,
+    ...(snapshot.blockOrder ? { blockOrder: snapshot.blockOrder } : {}),
+    ...(snapshot.orderRevision ? { orderRevision: snapshot.orderRevision } : {}) }
+  const orderOverride = draft?.blockOrder
+  if (orderOverride && !draft?.dispatcher.enabled && !modeHasCapabilities(draft)) {
+    const original = { ...input, blocks: snapshot.blocks.value }
+    return JSON.stringify(orderOverride) === JSON.stringify(input.blockOrder) ? original : reorderReplay(original, orderOverride)
+  }
   if (!draft) return { ...input, blocks: snapshot.blocks.value }
 
   // Keep the original dispatch decision. A scenario renders its own linked skills.
@@ -28,6 +73,8 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
   const entries = chatInstructionHintEntries(capabilityInstructions(draft, 'Lab', { scenarioId, skillIds, instructionsOff: [] }))
   const replacements = new Map(entries.map(e => [instructionContextId(e.instructionIds[0]!), e]))
   const additions = entries.filter(e => !selected.has(instructionContextId(e.instructionIds[0]!)))
+  const fixed = new Set(draft.instructions.filter(item => item.required).map(item => instructionContextId('mode-instruction-' + item.id)))
+  for (const block of slots) if (block.group === 'rules') for (const id of block.itemIds) fixed.add(id)
   const manifest: SnapshotBlock[] = []
   for (const field of ['system', 'prompt'] as const) {
     const bytes = Buffer.from(input[field])
@@ -42,10 +89,12 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
       for (const [index, entry] of parts.entries()) {
         if (index) append(Buffer.from('\n\n'))
         const itemIds = entry.instructionIds.map(instructionContextId)
+        const revision = promptBlock(itemIds, 'Lab capability', entry.text).revision
         const scenario = draft?.scenarios.find(s => itemIds.includes(instructionContextId('mode-scenario-' + s.id)))
         for (const skill of scenario?.skills ?? []) itemIds.push(instructionContextId('mode-skill-' + skill))
         const data = Buffer.from(entry.text)
-        manifest.push({ field, offset: size, bytes: data.length, itemIds, title: 'Lab capability' })
+        manifest.push({ field, offset: size, bytes: data.length, itemIds, title: 'Lab capability',
+          group: contextGroup(itemIds, fixed), revision })
         append(data)
       }
     }
@@ -56,6 +105,11 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
       if (slots.includes(block)) {
         if (!block.itemIds.every(isCapability)) return 'missing'
         const replacement = replacements.get(block.itemIds[0]!)
+        if (block.group === 'rules' && !replacement) {
+          manifest.push({ ...block, offset: size })
+          append(bytes.subarray(block.offset, end))
+          if (block === slots.at(-1) && additions.length) append(Buffer.from('\n\n'))
+        }
         render([...(replacement ? [replacement] : []), ...(block === slots.at(-1) ? additions : [])])
       } else {
         manifest.push({ ...block, offset: size })
@@ -70,7 +124,12 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
     }
     input[field] = Buffer.concat(chunks).toString()
   }
-  return { ...input, blocks: manifest }
+  const rendered = { ...input, blocks: manifest }
+  const order = draft.blockOrder ?? input.blockOrder
+  if (!order) return rendered
+  const sorted = reorderReplay(rendered, order)
+  if (typeof sorted !== 'string' && !draft.blockOrder) sorted.orderRevision = input.orderRevision
+  return sorted
 }
 
 // Keep the prepared input out of public turn payloads and persisted queue entries.
@@ -111,7 +170,8 @@ export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabR
     const model = result.model || variant.model
     const passed = run.status === 'passed' && labClaimsPass(result.claimCheck) && !result.checks?.some(check => !check.passed)
     const status = run.status === 'passed' && !passed ? 'failed' : run.status
-    const difference = labDifference(variant.provider !== stage.provider || model !== stage.model, !!variant.capabilities)
+    const difference = labDifference(variant.provider !== stage.provider || model !== stage.model, !!variant.capabilities,
+      !!variant.capabilities?.blockOrder && JSON.stringify(variant.capabilities.blockOrder) !== JSON.stringify(variant.baseOrder))
     // A different source attempt can have a different input. Keep it visible outside this ranking.
     const sameInput = source.attempt === stage.attempt
     replays.push({

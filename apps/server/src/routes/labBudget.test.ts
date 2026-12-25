@@ -21,6 +21,10 @@ it('requires the current upper estimate before creating paid experiments', async
     variants: [{ id: 'a', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }] }
   try {
     await db.identity.createUser('ann', '', 'developer')
+    const bad = await app.inject({ method: 'POST', url: url + '/validate',
+      payload: { ...spec, variants: [{ ...spec.variants[0], capabilities: { blockOrder: ['history', 'rules'] } }] } })
+    expect(bad.statusCode).toBe(422)
+    expect(bad.json().issues.length).toBeGreaterThan(1)
     const preview = await app.inject({ method: 'POST', url: url + '/validate', payload: spec })
     expect(preview.statusCode).toBe(200)
     const { estimate } = preview.json()

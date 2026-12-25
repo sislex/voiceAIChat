@@ -1,3 +1,4 @@
+import { DEFAULT_BLOCK_ORDER } from '@voicechat/shared'
 import { expect, it } from 'vitest'
 import { runLabChecks, EMPTY_CAPABILITIES, instructionContextId, type LabRun, type LabVariant, type TurnStage } from '@voicechat/shared'
 import { buildStageSnapshot } from '../turnStageSnapshots.js'
@@ -76,4 +77,11 @@ it('requires claims once on replay and normalizes legacy passed rows', () => {
     expect(view.replays[0]).toMatchObject({ passed: expected, status: expected ? 'passed' : 'failed' })
   }
   expect(runLabChecks([], 'same', [], 'failed').passed).toBe(true)
+})
+
+it('marks a different order as a comparable change on the original model', () => {
+  const entry = replay('ordered', 'sonnet', {})
+  entry.variant.capabilities = { ...EMPTY_CAPABILITIES, blockOrder: DEFAULT_BLOCK_ORDER }
+  const view = compareStageReplays(stage, [entry])
+  expect(view.replays[0]).toMatchObject({ difference: 'capabilities', orderChanged: true, comparable: true })
 })
