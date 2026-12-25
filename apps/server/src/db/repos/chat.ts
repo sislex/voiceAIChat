@@ -245,8 +245,8 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,
       duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name,
-      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, error_message, recovery, limits_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, error_message, recovery, limits_json, decision_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`, [
       turnStartedAt, stage.conversationId, stage.turnId, stage.stageId, stage.attempt, stage.ordinal,
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
@@ -255,7 +255,8 @@ export class ChatRepo extends BaseRepo {
       stage.kind === 'assembly' && stage.attachedItemIds ? JSON.stringify(stage.attachedItemIds) : null,
       stage.kind === 'model' ? stage.cacheReadTokens ?? null : null,
       stage.kind === 'model' ? stage.cacheCreationTokens ?? null : null,
-      stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null
+      stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null,
+      stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null
     ])
   }
 
@@ -551,7 +552,7 @@ export class ChatRepo extends BaseRepo {
       'SELECT turn_id FROM turn_stages WHERE conversation_id = ? ORDER BY turn_started_at DESC, turn_id DESC LIMIT 1',
       [conversationId]))?.turn_id
     if (!turnId) return { turnId: null, stages: [] }
-    const rows = await this.sql.all<TurnStage & { limitsJson: string | null; checkValue: TurnStage['claimCheck'] | null; claimsJson: string | null; attachedJson: string | null }>(`SELECT
+    const rows = await this.sql.all<TurnStage & { decisionJson: string | null; limitsJson: string | null; checkValue: TurnStage['claimCheck'] | null; claimsJson: string | null; attachedJson: string | null }>(`SELECT
       conversation_id AS "conversationId",
       turn_id AS "turnId",
       stage_id AS "stageId",
@@ -563,7 +564,7 @@ export class ChatRepo extends BaseRepo {
       provider,
       model,
       status,
-      error_reason AS "errorReason", recovery, limits_json AS "limitsJson",
+      error_reason AS "errorReason", recovery, limits_json AS "limitsJson", decision_json AS "decisionJson",
       input_tokens AS "inputTokens",
       cache_read_tokens AS "cacheReadTokens",
       cache_creation_tokens AS "cacheCreationTokens",
@@ -573,7 +574,11 @@ export class ChatRepo extends BaseRepo {
       tool_name AS "toolName", claim_check AS "checkValue", claims_json AS "claimsJson", attached_item_ids_json AS "attachedJson"
       FROM turn_stages WHERE conversation_id = ? AND turn_id = ? ORDER BY ordinal, attempt`, [conversationId, turnId])
     let limits: TurnLimits | null = null
-    const stages = rows.map(({ checkValue, claimsJson, attachedJson, limitsJson, ...stage }) => {
+    const stages = rows.map(({ checkValue, claimsJson, attachedJson, limitsJson, decisionJson, ...stage }) => {
+      if (stage.kind === 'dispatcher' && decisionJson) {
+        const decision = parseJsonValue<TurnStage['decision'] | null>(decisionJson, null)
+        if (decision && Array.isArray(decision.candidates)) stage.decision = decision
+      }
       if (limitsJson) {
         const sample = parseJsonValue<TurnLimits | null>(limitsJson, null)
         if (sample && (!limits || sample.used.durationMs >= limits.used.durationMs)) limits = sample

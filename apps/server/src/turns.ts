@@ -38,7 +38,7 @@ import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
 import { requestLayout } from './prompt/requestOrder.js'
 import { turnMode } from './prompt/capabilitySource.js'
-import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL } from './prompt/dispatcher.js'
+import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
 import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
@@ -345,6 +345,9 @@ async function loadAttachment(
 }
 
 export interface StartTurnRequest {
+  dispatch?: import('@voicechat/shared').DispatchRecheckRequest
+  /** Internal origin marker for skipped dispatch diagnostics only. */
+  labRun?: boolean
   /** Prior messages in the dispatched cold prompt, excluding the current user request. */
   onHistorySent?: (count: number) => void
   /** Internal lab observer, called before the final message becomes visible. */
@@ -597,7 +600,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // for explicit recovery, without replacing its original grant reference.
         if (req.messageId) {
           await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-            segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+            ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
             execTarget: req.execTarget, assistantContext: req.assistantContext,
             delegation: req.delegation, billingSession: req.billingSession
           }, false)
@@ -713,7 +716,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (req.queueOnly && req.messageId && !req.fromQueue && !turns.has(conversationId)
         && !starting.has(conversationId) && !saving.has(conversationId) && !queueStarting.has(conversationId)) {
       await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-        segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+        ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget, assistantContext: req.assistantContext,
         delegation: req.delegation, billingSession: req.billingSession
       }, true, true)
@@ -736,7 +739,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // edit or a retry) in the paused queue; it starts once the previous answer is accounted.
       if (req.messageId && entitlements.userId) {
         await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-          segments: req.segments,
+          ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments,
           attachments: req.attachments,
           verbose: req.verbose, thin: req.thin,
           execTarget: req.execTarget,
@@ -765,7 +768,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return
       }
       await deps.db.chat.enqueueTurn(userId, conversationId, messageId, {
-        segments: req.segments,
+        ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments,
         attachments: req.attachments,
         verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget,
@@ -962,7 +965,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         dispatchStage.row.provider = pairProvider
         dispatchStage.row.model = pairModel
         capabilitySelection = await prepare('диспетчер', dispatchCapabilities(pairProvider === 'codex' ? deps.codex! : deps.claude,
-          pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, Math.min(25_000, Math.max(0, deadline - Date.now())), dispatchStage, budget.cancellation.signal))
+          pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, Math.min(25_000, Math.max(0, deadline - Date.now())), dispatchStage, budget.cancellation.signal, req.dispatch))
       }
       if (capabilitySelection?.model) {
         const { pairProvider, pairModel } = pairOf(capabilitySelection.model)
@@ -973,6 +976,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!dispatchStage.row.provider) {
       dispatchStage.snapshot.input = dispatchText
       dispatchStage.snapshot.output = 'null'
+      dispatchStage.row.decision = dispatchSkipDecision(dispatchCapabilitiesOf, dispatchText, {
+        lab: !!replay || !!req.labRun, followUp: !!resume || !!req.delegation, hasConversation: !!conv
+      })
       dispatchStage.finish('skipped')
     }
     const assemblyStage = stages.main('assembly')
@@ -2275,7 +2281,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             if (pendingAdmission && req.fromQueue) await restoreQueuedTurn(req)
             else {
               await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-                segments: req.segments,
+                ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments,
                 attachments: req.attachments,
                 verbose: req.verbose, thin: req.thin,
                 execTarget: req.execTarget,
@@ -2449,7 +2455,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   async function restoreQueuedTurn(req: StartTurnRequest): Promise<void> {
     if (!req.messageId) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+      ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       ...(req.resumeTurn ? { resumeTurn: req.resumeTurn } : {}),
       delegation: req.delegation, billingSession: req.billingSession
@@ -2462,7 +2468,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!req.fromQueue || !req.messageId ||
         !await deps.db.chat.hasMessage(req.userId, req.conversationId, req.messageId)) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+      ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       delegation: req.delegation, billingSession: req.billingSession
     }, false)

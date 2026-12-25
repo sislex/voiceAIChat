@@ -1,3 +1,4 @@
+import { recheckDispatch, validDispatchRequest } from '../prompt/dispatchRanking.js'
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from '../chatModelPolicy.js'
 import { CONVERSATION_GONE } from '../accountAccess.js'
 import { effectiveCapabilities } from '../deploymentApplications.js'
@@ -1317,6 +1318,17 @@ export async function registerRest(
       if (!snapshot) return reply.code(404).send({ error: 'Not found' })
       return { snapshot } satisfies import('@voicechat/shared').TurnStageSnapshotResponse
     })
+
+  app.post<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/dispatch/recheck', async (req, reply) => {
+    const { id, turnId } = req.params
+    const turn = await db.chat.turnStages(uid(req), id, turnId)
+    if (!turn?.stages.length) return reply.code(404).send({ error: 'Not found' })
+    const options = req.body === undefined ? {} : req.body
+    if (!validDispatchRequest(options)) return reply.code(422).send({ error: 'invalid_dispatch_options' })
+    const original = turn.stages.find(stage => stage.kind === 'dispatcher')?.decision
+    if (!original || original.method === 'skipped') return reply.code(409).send({ error: 'dispatch_unavailable' })
+    return { original, recalculated: recheckDispatch(original, options) } satisfies import('@voicechat/shared').DispatchRecheckResponse
+  })
 
   app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/stages', async (req, reply) => {
     const { id, turnId } = req.params

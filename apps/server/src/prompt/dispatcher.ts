@@ -1,3 +1,4 @@
+import { modelDecision, skippedDispatch } from './dispatchRanking.js'
 import { redact } from '../operator/operatorMcp.js'
 import { errorReason } from '../turnRecovery.js'
 import type { TurnErrorReason } from '@voicechat/shared'
@@ -18,13 +19,26 @@ export function dispatcherApplies(capabilities: ModeCapabilities | null | undefi
     && capabilities.skills.length + capabilities.scenarios.length + capabilities.instructions.filter(item => !item.required).length > 0
 }
 
+/** Classify a skipped stage without changing dispatch eligibility. */
+export function dispatchSkipDecision(mode: ModeCapabilities | null | undefined, request: string,
+  context: { lab: boolean; followUp: boolean; hasConversation: boolean }) {
+  return skippedDispatch(request.length,
+    context.lab ? 'lab_run'
+      : context.followUp ? 'follow_up'
+      : !context.hasConversation ? 'error'
+      : !mode?.dispatcher.enabled ? 'disabled_in_mode'
+      : request.trim().length < DISPATCHER_MIN_REQUEST ? 'follow_up'
+      : !dispatcherApplies(mode, request) ? 'no_scenarios' : 'error')
+}
+
 /**
  * Asks the dispatcher model. Null on a timeout, an error or an unreadable answer: the turn then
  * runs with every instruction and the whole catalog, so a broken dispatcher never blocks a turn.
  */
 export function dispatchCapabilities(client: LlmClient, model: string, capabilities: ModeCapabilities, request: string,
   userId: string, allowed: (model: string) => boolean, timeoutMs = TIMEOUT_MS,
-  observation?: ReturnType<import('../turnStages.js').TurnStages['begin']>, signal?: AbortSignal): Promise<CapabilitySelection | null> {
+  observation?: ReturnType<import('../turnStages.js').TurnStages['begin']>, signal?: AbortSignal,
+  diagnostics?: import('@voicechat/shared').DispatchRecheckRequest): Promise<CapabilitySelection | null> {
   return new Promise((resolve) => {
     let text = ''
     let settled = false
@@ -33,7 +47,12 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
       settled = true
       signal?.removeEventListener('abort', abort)
       clearTimeout(timer)
-      if (observation) observation.snapshot.output = JSON.stringify(value)
+      if (observation) {
+        observation.snapshot.output = JSON.stringify(value)
+        try {
+          observation.row.decision = modelDecision(capabilities, request, value, diagnostics)
+        } catch { /* Diagnostics cannot prevent the turn from settling. */ }
+      }
       observation?.finish(value ? 'completed' : failure === 'cancelled' ? 'cancelled' : 'error', value ? undefined : failure)
       resolve(value)
     }
