@@ -43,7 +43,7 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 37 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ⚠ 18 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 17 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 9a504bf68 feat(turns): record what each attempt started from and what it produced (#1307) … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-25 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2099. Последние:
+Всего записей: 2100. Последние:
 
 - [2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md](log/2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md) — watchdog-oneoff-containers
 - [2026-12-25-alexeys-macbook-air-2-turn-stages.md](log/2026-12-25-alexeys-macbook-air-2-turn-stages.md) — turn-stages
@@ -75,8 +75,8 @@
 - [2026-12-25-alexeys-macbook-air-2-studio-usage.md](log/2026-12-25-alexeys-macbook-air-2-studio-usage.md) — studio-usage
 - [2026-12-25-alexeys-macbook-air-2-studio-usage-value.md](log/2026-12-25-alexeys-macbook-air-2-studio-usage-value.md) — studio-usage-value
 - [2026-12-25-alexeys-macbook-air-2-studio-usage-periods.md](log/2026-12-25-alexeys-macbook-air-2-studio-usage-periods.md) — studio-usage-periods
+- [2026-12-25-alexeys-macbook-air-2-studio-items-catalog.md](log/2026-12-25-alexeys-macbook-air-2-studio-items-catalog.md) — studio-items-catalog
 - [2026-12-25-alexeys-macbook-air-2-studio-acceptance-fixes.md](log/2026-12-25-alexeys-macbook-air-2-studio-acceptance-fixes.md) — studio-acceptance-fixes
-- [2026-12-25-alexeys-macbook-air-2-stage-replay.md](log/2026-12-25-alexeys-macbook-air-2-stage-replay.md) — stage-replay
 
 ## Исторические планы
 
