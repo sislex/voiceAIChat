@@ -423,3 +423,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     deployApiSocket: env.VC_DEPLOY_API_SOCKET
   }
 }
+
+export function stageSnapshotLimits(env: NodeJS.ProcessEnv = process.env) {
+  function limit(raw: string | undefined, fallback: number) {
+    const n = Number(raw)
+    return Number.isSafeInteger(n) && n > 0 ? n : fallback
+  }
+  return {
+    fieldBytes: limit(env.VC_STAGE_SNAPSHOT_FIELD_BYTES, 256 * 1024),
+    conversationBytes: limit(env.VC_STAGE_SNAPSHOT_CONVERSATION_BYTES, 10 * 1024 * 1024),
+    ttlMs: limit(env.VC_STAGE_SNAPSHOT_TTL_MS, 7 * 86400_000)
+  }
+}

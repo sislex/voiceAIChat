@@ -1743,6 +1743,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const accountsTimer = setInterval(accountsSweep, 24 * 60 * 60 * 1000)
     accountsTimer.unref()
     app.addHook('onClose', async () => clearInterval(accountsTimer))
+    const pruneSnapshots = () => db.chat.pruneStageSnapshots().catch(() => {
+      app.log.warn('Stage snapshot cleanup failed')
+    })
+    void pruneSnapshots()
+    const snapshotTimer = setInterval(pruneSnapshots, 60 * 60_000)
+    snapshotTimer.unref()
+    app.addHook('onClose', async () => clearInterval(snapshotTimer))
     const cleanupTimer = setInterval(() => { void generatedCleanup.run() }, 6 * 60 * 60 * 1000)
     cleanupTimer.unref()
     app.addHook('onClose', async () => clearInterval(cleanupTimer))

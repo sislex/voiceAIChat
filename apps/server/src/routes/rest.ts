@@ -1305,6 +1305,19 @@ export async function registerRest(
     return await db.chat.conversationOwner(conversationId)
   }
 
+  app.get<{ Params: { id: string; turnId: string; stageId: string }; Querystring: { attempt?: string } }>(
+    '/api/conversations/:id/turns/:turnId/stages/:stageId/snapshot', async (req, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      const { id, turnId, stageId } = req.params
+      const attempt = req.query.attempt === undefined ? undefined : Number(req.query.attempt)
+      if (attempt !== undefined && (!Number.isSafeInteger(attempt) || attempt < 1)) {
+        return reply.code(400).send({ error: 'Invalid attempt' })
+      }
+      const snapshot = await db.chat.stageSnapshot(uid(req), id, turnId, stageId, attempt)
+      if (!snapshot) return reply.code(404).send({ error: 'Not found' })
+      return { snapshot } satisfies import('@voicechat/shared').TurnStageSnapshotResponse
+    })
+
   app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/stages', async (req, reply) => {
     const { id, turnId } = req.params
     const result = await db.chat.turnStages(uid(req), id, turnId === 'latest' ? undefined : turnId)

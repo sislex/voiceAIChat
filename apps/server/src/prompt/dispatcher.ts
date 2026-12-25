@@ -29,6 +29,7 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
       if (settled) return
       settled = true
       clearTimeout(timer)
+      if (observation) observation.snapshot.output = JSON.stringify(value)
       observation?.finish(value ? 'completed' : 'error', value ? undefined : failure)
       resolve(value)
     }
@@ -40,7 +41,10 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
     let handle: ReturnType<LlmClient['send']> | undefined
     try {
       const prompt = dispatcherPrompt(capabilities, request)
-      if (observation) observation.row.inputBytes = Buffer.byteLength(prompt)
+      if (observation) {
+        observation.snapshot.input = prompt
+        observation.row.inputBytes = Buffer.byteLength(prompt)
+      }
       handle = client.send(
         { prompt, sessionId: null, model, permissionMode: 'plan', executionDisabled: true, userId },
         {

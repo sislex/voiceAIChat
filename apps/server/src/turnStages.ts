@@ -1,3 +1,4 @@
+import { toolPayload, type SnapshotDraft } from './turnStageSnapshots.js'
 import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnUsage } from '@voicechat/shared'
 
 export const bytes = (value?: string | null): number | null =>
@@ -17,7 +18,7 @@ export class TurnStages {
   constructor(
     private readonly conversationId: string,
     private readonly turnId: string,
-    private readonly save: (stage: TurnStage, turnStartedAt: number) => Promise<void>,
+    private readonly save: (stage: TurnStage, turnStartedAt: number, draft: SnapshotDraft) => Promise<void>,
     private readonly track: (write: Promise<void>) => void,
     private readonly now: () => number = Date.now,
     private readonly providerOf: (client: LlmClient) => string | null = () => null
@@ -32,12 +33,13 @@ export class TurnStages {
       model: null, provider: null, status: 'completed', errorReason: null,
       inputBytes: null, outputBytes: null, inputTokens: null, outputTokens: null, toolName: null
     }
+    const snapshot: SnapshotDraft = {}
     let finished = false
     const usage = (data?: TurnUsage & { model?: string; resolvedModel?: string }) => {
       if (finished || !data) return
       row.inputTokens = data.inputTokens ?? row.inputTokens
       row.outputTokens = data.outputTokens ?? row.outputTokens
-      row.model = data.resolvedModel || data.model || row.model
+      row.model = data.resolvedModel || (data.model === 'default' && row.model ? row.model : data.model) || row.model
     }
     const finish = (status: TurnStageStatus, reason?: Failure, timed = true) => {
       if (finished) return
@@ -45,12 +47,11 @@ export class TurnStages {
       row.status = status
       row.errorReason = reason ?? null
       row.durationMs = timed ? Math.max(0, this.now() - row.startedAt) : null
-      // Only fixed metadata crosses the persistence boundary.
       try {
-        this.track(this.save({ ...row }, this.startedAt).catch(() => {}))
+        this.track(this.save({ ...row }, this.startedAt, snapshot).catch(() => {}))
       } catch { /* A missing or unavailable storage adapter must not affect the turn. */ }
     }
-    return { row, usage, finish }
+    return { row, usage, finish, snapshot }
   }
 
   main(kind: 'dispatcher' | 'assembly' | 'model') {
@@ -73,6 +74,7 @@ export class TurnStages {
     if (entry.kind === 'tool_use') {
       const observation = this.begin('tool', 'tool-' + (this.ordinal + 1))
       const { row } = observation
+      observation.snapshot.input = toolPayload(entry)
       row.toolName = entry.tool ?? null
       row.inputBytes = bytes(entry.detail)
       row.provider = this.current?.row.provider ?? null
@@ -83,6 +85,12 @@ export class TurnStages {
           const event = JSON.parse(entry.raw)
           if (event?.type === 'item.completed') {
             const item = event.item
+            observation.snapshot.input = typeof item?.command === 'string'
+              ? item.command : JSON.stringify(item?.arguments ?? item?.changes)
+            observation.snapshot.output = typeof item?.aggregated_output === 'string'
+              ? item.aggregated_output : JSON.stringify(item?.result ?? item?.error)
+            row.inputBytes = bytes(observation.snapshot.input)
+            row.outputBytes = bytes(observation.snapshot.output)
             if (item?.status === 'failed' || item?.error || item?.result?.isError ||
                 (typeof item?.exit_code === 'number' && item.exit_code !== 0)) {
               observation.finish('error', 'tool_error', false)
@@ -97,6 +105,7 @@ export class TurnStages {
       if (matches.length !== 1) return
       const { observation } = matches[0]!
       this.pending.delete(observation.row.ordinal)
+      observation.snapshot.output = toolPayload(entry)
       observation.row.outputBytes = bytes(entry.detail)
       let failed = false
       try {
@@ -113,6 +122,7 @@ export class TurnStages {
 
   close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnUsage & { model?: string; resolvedModel?: string }, reason?: Failure) {
     if (this.current) {
+      if (this.current.row.kind === 'model') this.current.snapshot.output = output
       this.current.row.outputBytes = bytes(output)
       this.current.usage(usage)
       this.current.finish(status, reason)
