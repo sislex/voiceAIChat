@@ -1,5 +1,8 @@
 # AI Studio browser acceptance
 
+The private [Demo] Library mode includes three idle skills and a scenario
+referencing the second one. See [library maintenance](acceptance/studio-q3-20-server.md).
+
 > As admin, open the account menu and select **[Demo] Studio** in the team
 > switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 

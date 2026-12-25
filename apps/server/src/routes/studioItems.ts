@@ -1,3 +1,4 @@
+import { registerStudioLibrary } from './studioLibrary.js'
 import { studioSafetyRoute } from './studioSafety.js'
 import { studioTrustRoute } from './studioTrust.js'
 import { registerStudioScenarios } from './studioScenarios.js'
@@ -32,12 +33,13 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
     if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
   }
   const missing = (reply: FastifyReply) => reply.code(404).send({ error: 'item_not_found' })
+  const library = registerStudioLibrary(app, db, opts, preHandler)
   registerStudioScenarios(app, db, opts, preHandler)
   app.get(root + '/inventory', { preHandler }, async (req, reply) => {
     const query = detailQuery.safeParse(req.query)
     if (!query.success) return reply.code(400).send({ error: 'invalid_filters' })
     const catalog = await collectItems(db, uid(req), req.user?.account?.tenantId, query.data.mode, opts)
-    return catalog?.inventory() ?? missing(reply)
+    return catalog ? (await library(req, catalog)).inventory() : missing(reply)
   })
   app.get(root, { preHandler }, async (req, reply) => {
     const query = filters.safeParse(req.query)
@@ -47,6 +49,7 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
     const enrich = (rows: ReturnType<typeof catalog.scenarios>) =>
       summarizeScenarios(db, uid(req), req.user?.account?.tenantId, catalog, rows)
     if (query.data.scenarioView) await enrich(catalog.scenarios())
+    await library(req, catalog, !!query.data.q && !query.data.mode)
     const page = catalog.list(query.data)
     if (!query.data.scenarioView) await enrich(page.items)
     return page
@@ -73,6 +76,7 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
     const userId = uid(req)
     const catalog = await collectItems(db, userId, req.user?.account?.tenantId, query.data.mode, opts)
     if (!catalog) return missing(reply)
+    await library(req, catalog)
     const detail = await catalog.detail(req.params['*'], async (itemId): Promise<UsageCounters | null> => {
       const now = Date.now()
       const report = await db.chat.studioUsageReport(userId, {
