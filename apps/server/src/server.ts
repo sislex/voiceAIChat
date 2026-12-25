@@ -61,6 +61,7 @@ import { VoiceChatDb } from './db/database.js'
 import { readFile as readSnapshotFile } from 'node:fs/promises'
 import { fileInfo } from './turnSnapshots.js'
 import { registerRest } from './routes/rest.js'
+import { registerStudioGraph } from './routes/studioGraph.js'
 import { createConversationSummaryService, type ConversationSummaryService } from './conversationSummary.js'
 import { registerAdminRoutes } from './routes/admin.js'
 import { registerTestPlanRoute } from './routes/testPlan.js'
@@ -1085,6 +1086,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     (opts.config.llmRunnerCodexUrl
       ? runner('codex', opts.config.llmRunnerCodexUrl)
       : unconfiguredLlmClient()))
+  registerStudioGraph(app, db, {
+    claude, codex, deployment, runnerFs: runnerFs ?? undefined,
+    chatModels: opts.config.chatModels, chatTextOnly: opts.config.chatTextOnly,
+    browserMcpEnabled: opts.config.readerMode !== 'off',
+    webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
+    isAgentOnline: id => agentRegistry.isOnline(id)
+  })
   // Auxiliary model calls have no Billing admission; public chat keeps only accounted turns.
   conversationSummary = opts.config.chatTextOnly === true ? undefined : createConversationSummaryService({
     db,
