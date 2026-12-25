@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 229987a2d
+checked: 2bf7d67de
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2941,3 +2941,10 @@ dispatcher (default model `claude:haiku`) picks the scenario and skills before t
 tasks: legacy text 42 on qwen-3.6; the set with the dispatcher 47 on qwen-3.6, 48 on haiku and
 gpt-6.2-sol. Change an entry only together with a laboratory rerun of the operator tasks: pass the
 edited set as the `capabilities` draft of a variant and compare with a variant without it.
+
+The set the operator actually uses is stored in the system shared mode `shared:sislexa-operator`
+(table `shared_modes`): once that mode holds capabilities they are the whole operator set, and the
+constant in `operatorCapabilities.ts` is only the seed for an empty mode and the base for other
+operator modes. An instruction, a skill or a scenario is therefore changed in the Studio editor of
+the mode, or by `PUT /api/shared-modes/shared:sislexa-operator`, and applies to the next turn —
+no release. Check a change in the laboratory first with the `capabilities` draft of a variant.
