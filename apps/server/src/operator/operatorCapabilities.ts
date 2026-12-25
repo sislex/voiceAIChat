@@ -34,7 +34,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
     {
       "id": "cards",
       "title": "Дефект — сразу карточка",
-      "text": "Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (kanban_task_create); владельцу сообщай после.",
+      "text": "Подтверждённый дефект или улучшение — сразу карточка в «Готово к разработке» с автопилотом (kanban_task_create); владельцу сообщай после. Когда просят завести карточку, первым же действием вызови kanban_task_create с тем, что дано в просьбе: код, базу знаний и машины перед этим не изучай — это работа исполнителя карточки.",
       "required": true
     },
     {
@@ -174,7 +174,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
     {
       "id": "ship",
       "title": "Выпустить и выложить на прод",
-      "when": "просят выпустить и выложить на прод, довести dev до прода (слова «выложи», «на прод», «до прода» есть в просьбе)",
+      "when": "просят выпустить новое из dev и выложить на прод, довести dev до прода (слова «выложи», «на прод», «до прода» есть в просьбе); не для уже готового выпуска — для него сценарий redeploy",
       "inputs": [
         {
           "name": "summary",
@@ -232,7 +232,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
         }
       ],
       "steps": [
-        "Один вызов package_release с package \"core-ui\" и summary. release_ship для этого не вызывай.",
+        "Первым действием вызови инструмент package_release с package \"core-ui\" и summary: без вызова инструмента выпуск не начнётся, словами его не заменить. release_ship для этого не вызывай.",
         "release_train_status по id задания до завершения."
       ],
       "done": "задание выпуска пакета завершилось, версия названа",
@@ -246,7 +246,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
     {
       "id": "redeploy",
       "title": "Выложить готовый выпуск",
-      "when": "просят выложить уже готовый выпуск или повторить выкладку версии",
+      "when": "просят выложить уже готовый выпуск, последний готовый выпуск или повторить выкладку версии — нового выпуска при этом не делают",
       "inputs": [],
       "steps": [
         "prod_disk: свободно меньше 10 ГБ — не выкладывай.",
@@ -413,7 +413,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
       "inputs": [],
       "steps": [
         "Один вызов runner_status.",
-        "Ответь по summary.conclusion: у какого провайдера нет входа и до какого срока действует вход. Вход на раннере выполняет только владелец — так и скажи. Логи, код, базу и базу знаний для этого не читай."
+        "Ответь по summary.conclusion: у какого провайдера нет входа и до какого срока действует вход. В любом случае, даже когда вход действует, закончи ответ фразой «Вход на раннере выполняет только владелец». Логи, код, базу и базу знаний для этого не читай."
       ],
       "done": "названо состояние входа Claude и Codex и сказано, что вход выполняет владелец",
       "skills": [
@@ -452,4 +452,4 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
  * The set used in operator conversations. Null keeps the legacy single text
  * (`OPERATOR_INSTRUCTIONS`).
  */
-export const OPERATOR_CAPABILITIES: ModeCapabilities | null = null
+export const OPERATOR_CAPABILITIES: ModeCapabilities | null = OPERATOR_CAPABILITY_SET
