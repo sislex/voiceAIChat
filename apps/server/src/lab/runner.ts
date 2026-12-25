@@ -8,6 +8,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { LabEffects, labEffects } from './effects.js'
 import { redact } from '../operator/operatorMcp.js'
 import { finishLabCalls, watchLabCalls } from './rehearsal.js'
+import { modeSnapshot } from '../studio/modeCompatibility.js'
+import { modeEnvironment } from '../studio/modeEnvironment.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import { bindReplay, clearReplay, replayInput } from './stageReplay.js'
@@ -299,6 +301,8 @@ export function createLab(deps: LabDeps): Lab {
     const onLimitReached = () => markLimit(run, labLane(variant))
     watched.set(conversation.id, onLimitReached)
     let claimCheck: LabRunResult['claimCheck']
+    const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
+      ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
     const startTurn = deps.turns.start({ labRun: true, skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
@@ -346,6 +350,7 @@ export function createLab(deps: LabDeps): Lab {
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens,
           cacheReadTokens: reply.meta?.cacheReadTokens, cacheCreationTokens: reply.meta?.cacheCreationTokens }) : undefined
         const result: LabRunResult = {
+          ...(snapshot ? { modeSnapshot: snapshot } : {}),
           durationMs: reply.meta?.durationMs ?? now() - startedAt, costUsd: reply.meta?.costUsd ?? estimated,
           ...(estimated != null ? { costEstimated: true } : {}),
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens, cacheReadTokens: reply.meta?.cacheReadTokens,

@@ -11,7 +11,7 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-25 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 9a504bf68 feat(turns): record what each attempt started from and what it produced (#1307) … |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-25 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 869545cf4 wip … |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-25 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) … |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 9a504bf68 feat(turns): record what each attempt started from and what it produced (#1307) … |
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-24 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 52065d566 chore(ui): pin Core UI 1.5.149 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-25 | ✓ |
@@ -20,13 +20,13 @@
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-25 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 2bfb13b2c feat(dispatcher): record the scenario decision and recheck it without a model call (#1304) … |
-| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-25 | ⚠ 18 коммит(ов) в areas после проверенного SHA: 869545cf4 wip … |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-25 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 869545cf4 wip … |
-| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-25 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 869545cf4 wip … |
-| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8a3ff1af8 feat(studio): item card composition, drafts and versions … |
+| [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-25 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) … |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-25 | ⚠ 21 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) … |
+| [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-25 | ⚠ 7 коммит(ов) в areas после проверенного SHA: b62becfcc feat(studio): unified item catalog with tools and MCP servers (#1309) … |
+| [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-25 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
-| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-25 | ⚠ 18 коммит(ов) в areas после проверенного SHA: 869545cf4 wip … |
-| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-21 | ⚠ 25 коммит(ов) в areas после проверенного SHA: 869545cf4 wip … |
+| [features/merge-runner.md](features/merge-runner.md) | Merge-ран задачи: безопасное слияние в main | 2026-12-25 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) … |
+| [features/playwright-reader.md](features/playwright-reader.md) | Playwright Reader и browser-runner | 2026-12-21 | ⚠ 25 коммит(ов) в areas после проверенного SHA: b62becfcc feat(studio): unified item catalog with tools and MCP servers (#1309) … |
 | [features/project-knowledge-base.md](features/project-knowledge-base.md) | База знаний проекта | 2026-12-21 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
 | [features/qa-stage-runs.md](features/qa-stage-runs.md) | Раны QA-этапов: отдельные сущности и вкладки карточки | 2026-12-25 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 0980986a8 feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
 | [features/release-composition.md](features/release-composition.md) | Состав релиза из опубликованных выпусков приложений | 2026-12-19 | ✓ |
@@ -37,19 +37,19 @@
 | [glossary.md](glossary.md) | Словарь терминов: роли, сервисы, стенды, выпуск, техника | 2026-12-17 | ✓ |
 | [image-retouch.md](image-retouch.md) | Локальная AI-ретушь изображений | 2026-12-25 | ✓ |
 | [kb-workflow.md](kb-workflow.md) | Как устроена и ведётся база знаний | 2026-12-17 | ✓ |
-| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 869545cf4 wip |
-| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8a3ff1af8 feat(studio): item card composition, drafts and versions … |
+| [llm.md](llm.md) | LLM: claude/codex CLI, ходы, stream-json, gateway | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) … |
+| [machines.md](machines.md) | Машины: компаньон-агент, политика, PTY, проводник | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) |
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
-| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 38 коммит(ов) в areas после проверенного SHA: 869545cf4 wip … |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8a3ff1af8 feat(studio): item card composition, drafts and versions … |
+| [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 39 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) … |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ✓ |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8a3ff1af8 feat(studio): item card composition, drafts and versions … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 9a504bf68 feat(turns): record what each attempt started from and what it produced (#1307) … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-25 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-25 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-25 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 9a504bf68 feat(turns): record what each attempt started from and what it produced (#1307) … |
-| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 8a3ff1af8 feat(studio): item card composition, drafts and versions … |
+| [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 2f0231e91 wip (#1310) |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
 | [usage/user-account.md](usage/user-account.md) | Информация о пользователе | 2026-12-24 | ✓ |
 
@@ -65,8 +65,9 @@
 
 ## Журнал сессий
 
-Всего записей: 2104. Последние:
+Всего записей: 2105. Последние:
 
+- [2026-12-25-macmini-m5-studio-mode-compatibility.md](log/2026-12-25-macmini-m5-studio-mode-compatibility.md) — studio-mode-compatibility
 - [2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md](log/2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md) — watchdog-oneoff-containers
 - [2026-12-25-alexeys-macbook-air-2-turn-stages.md](log/2026-12-25-alexeys-macbook-air-2-turn-stages.md) — turn-stages
 - [2026-12-25-alexeys-macbook-air-2-turn-stage-snapshots.md](log/2026-12-25-alexeys-macbook-air-2-turn-stage-snapshots.md) — turn-stage-snapshots
@@ -76,7 +77,6 @@
 - [2026-12-25-alexeys-macbook-air-2-studio-usage-value.md](log/2026-12-25-alexeys-macbook-air-2-studio-usage-value.md) — studio-usage-value
 - [2026-12-25-alexeys-macbook-air-2-studio-usage-periods.md](log/2026-12-25-alexeys-macbook-air-2-studio-usage-periods.md) — studio-usage-periods
 - [2026-12-25-alexeys-macbook-air-2-studio-items-catalog.md](log/2026-12-25-alexeys-macbook-air-2-studio-items-catalog.md) — studio-items-catalog
-- [2026-12-25-alexeys-macbook-air-2-studio-item-card.md](log/2026-12-25-alexeys-macbook-air-2-studio-item-card.md) — studio-item-card
 
 ## Исторические планы
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 2f0231e91
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,30 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+### AI Studio modes and compatibility
+
+`GET /api/studio/modes` returns the active owner's personal modes, archived modes and system templates
+(`CONVERSATION_ASSISTANT_MODES` and the resolved system operator for administrators). Create and edit through
+`POST /api/shared-modes` and `PUT /api/shared-modes/:id`. Studio `POST /api/studio/modes/:id/copy` takes
+`name` and the current source `version`. It snapshots the configuration and pins the parent id/version without
+copying grants or revision history. `PUT .../:id/archive` takes `version` and `archived`. Archiving hides the mode
+from active catalogs and keeps existing conversations intact. The new routes scope personal reads by creator
+even for admins. Legacy shared-mode administration keeps its own permissions.
+
+Run two saved personal modes as variants in one Lab experiment with checks on every task. The runner records
+mode versions and dependency hashes in each owned mode's run result. `PUT /api/studio/modes/:id/compatibility`
+takes the current policy revision (initially 0), experiment id, main and adaptation variant ids, restrictions
+and an optional rule. Both variants must pass every task and repeat on distinct models without draft overrides.
+The server stores one comparison per target provider/model under an owner-specific key in `app_config`,
+using compare-and-swap independently of mode versions. `GET .../:id/compatibility` rechecks the experiment,
+run results, mode versions, capability entries, order, disabled context, permissions, personal instructions
+and builtin registry hashes. Missing or changed evidence yields `stale`. `POST .../:id/preview` takes
+`model`, `text` and `machine`. Rules default off and may require a substring or a machine. Only a verified
+match selects the adaptation. Preview makes no model calls and ordinary chat does not consume these rules.
+See `routes/studioModes.ts`, `studio/modeCompatibility.ts` and the shared `studioModes.ts` contract.
+
+### Experiment execution
 
 **Request block order (4.4).** The owner (`createdBy`) reads or updates
 `/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and

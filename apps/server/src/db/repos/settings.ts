@@ -227,6 +227,20 @@ export class SettingsRepo extends BaseRepo {
     return id === SISLEXA_OPERATOR_MODE_ID ? builtinOperatorMode(0) : null
   }
 
+  async personalModes(userId: string, id?: string): Promise<SharedMode[]> {
+    const rows = await this.sql.all<{ mode_json: string }>(
+      'SELECT mode_json FROM shared_modes WHERE created_by = ?' + (id ? ' AND id = ?' : '') + ' ORDER BY updated_at DESC',
+      id ? [userId, id] : [userId])
+    return rows.map(row => JSON.parse(row.mode_json) as SharedMode).filter(mode => !mode.builtin)
+  }
+
+  async saveModeCompatibility(key: string, previous: string | null, value: string) {
+    const result = previous === null
+      ? await this.sql.run('INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, value])
+      : await this.sql.run('UPDATE app_config SET value = ? WHERE key = ? AND value = ?', [value, key, previous])
+    return result.changes === 1
+  }
+
   async countSharedModes(userId: string): Promise<number> {
     return Number((await this.sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM shared_modes WHERE created_by = ?`, [userId]))?.n ?? 0)
   }

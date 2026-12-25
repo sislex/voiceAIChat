@@ -127,6 +127,7 @@ export interface LabIsolation {
 }
 
 export interface LabRunResult {
+  modeSnapshot?: import('./studioModes').StudioModePin & { dependencies: Record<string, string> }
   isolation?: LabIsolation
   reason?: 'budget_exhausted' | 'limit_reached'
   /** Prior messages retained in the model request, excluding the current prompt. */
