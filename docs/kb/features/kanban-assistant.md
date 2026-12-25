@@ -30,6 +30,12 @@ attaching either local or external Kanban MCP. Disabling the surface also remove
 its tool prompt and widget-context registration; the existing proposal fallback
 remains. Workspace-style modes still apply the normal authority checks.
 
+The initial board context in `turns.ts` uses the versioned instruction
+`builtin.mode.kanban` followed by the serialized assistant context. In laboratory
+runs, `lab/effects.ts` forwards only the listed Kanban read operations.
+Other board calls are blocked or simulated in rehearsal. Stage replays receive
+no Kanban MCP grant.
+
 ## Model API stand restriction
 
 Reconnect restores queued/failed turns for Kanban conversations as well as ordinary

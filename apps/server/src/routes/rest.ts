@@ -10,6 +10,7 @@ import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileSto
 import { conversationHistory } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
+import { requestDiff } from '../requestDiff.js'
 import { activeSchemas, digest, diffAttempt, snapshotItems } from '../turnSnapshots.js'
 import { turnMode } from '../prompt/capabilitySource.js'
 import { clientMessages, loadsServiceData } from '../serviceData.js'
@@ -1344,9 +1345,9 @@ export async function registerRest(
     return { original, recalculated: recheckDispatch(original, options) } satisfies import('@voicechat/shared').DispatchRecheckResponse
   })
 
-  for (const diff of [false, true]) {
+  for (const route of ['snapshot', 'snapshot/diff', 'request-diff']) {
     app.get<{ Params: { id: string; turnId: string }; Querystring: { attempt?: string } }>(
-      '/api/conversations/:id/turns/:turnId/snapshot' + (diff ? '/diff' : ''), async (req, reply) => {
+      '/api/conversations/:id/turns/:turnId/' + route, async (req, reply) => {
         const { id, turnId } = req.params
         const owner = uid(req)
         if (!await db.chat.ownsConversation(owner, id)) return reply.code(404).send({ error: 'Not found' })
@@ -1356,11 +1357,12 @@ export async function registerRest(
         const saved = await db.chat.turnSnapshot(owner, id, turnId, raw === undefined ? undefined : Number(raw))
         if (!saved) return reply.code(404).send({ error: 'snapshot_not_recorded' })
         reply.header('Cache-Control', 'private, no-store')
-        if (!diff) return saved
+        if (route === 'snapshot') return saved
         const conv = await db.chat.getConversation(owner, id)
         if (!conv) return reply.code(404).send({ error: 'Not found' })
         const builtins = await loadBuiltins(db)
-        const mode = turnMode(conv, await activeSharedMode(db, owner, conv), builtins)
+        const sharedMode = await activeSharedMode(db, owner, conv)
+        const mode = turnMode(conv, sharedMode, builtins)
         const settings = await db.settings.getSettings(owner)
         const instructions = instructionsForMakeTesting(settings.chatInstructions, conv, mode,
           await operatorUnavailableReason(db, owner, conv), null, builtins.text)
@@ -1369,7 +1371,7 @@ export async function registerRest(
           makeContext: conv.assistantKind === 'make' ? await opts.makeContext?.(id).catch(() => '') : null })
         if (!current) return reply.code(404).send({ error: 'Not found' })
         const items = snapshotItems(instructions, mode?.capabilities)
-        for (const item of saved.before.items) {
+        for (const item of saved.before.items ?? []) {
           if (item.source === 'builtin' && builtins.has(item.id)) items.set(item.id, builtins.item(item.id))
         }
         for (const block of current.promptPreview.blocks) {
@@ -1383,14 +1385,19 @@ export async function registerRest(
             skill.description === 'Инструкция навыка' ? '' : skill.description])
           items.set(key, { id: key, source: 'skill', text, revision: digest(text), hash: digest(text) })
         }
+        const live = await activeSchemas(owner, id).catch(() => undefined)
+        const latest = live ?? await db.chat.latestSnapshotSchemas(owner, id)
+        if (route === 'request-diff') return requestDiff(saved, current, {
+          accessRevoked: !!(conv.sharedModeId && !sharedMode && await db.settings.getSharedMode(conv.sharedModeId)),
+          items, mode, instructions, required: settings.requiredContextItems ?? [], disabled: conv.disabledContext ?? [],
+          tools: latest, toolsBasis: live ? 'live' : latest ? 'last_observed' : 'unavailable'
+        })
         const files = new Map<string, import('@voicechat/shared').SnapshotFile | null>()
         for (const file of saved.before.files) {
           if (!opts.snapshotFile) continue
           try { files.set(file.id, await opts.snapshotFile(owner, id, file.id)) }
           catch { /* Leave unavailable files distinct from deletions. */ }
         }
-        const live = await activeSchemas(owner, id).catch(() => undefined)
-        const latest = live ?? await db.chat.latestSnapshotSchemas(owner, id)
         const result = diffAttempt(saved.attempt, saved.before, { items, files,
           provider: current.summary.provider, model: current.summary.model,
           tools: saved.before.parameters.catalogComplete === false ? undefined : latest,

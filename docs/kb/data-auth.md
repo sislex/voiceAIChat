@@ -47,6 +47,18 @@ This adds no credential, internal artifact URL, database column or authorization
 grant. Existing enabled/location/openUrl fields, ticket redemption and shared-service
 RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
 
+## Turn snapshot ownership and retention
+
+`db/repos/chat.ts` loads a saved attempt through a join to the owner's
+conversation and filters expired records before selecting the highest matching
+attempt. Project membership alone grants no access. Missing or expired attempts
+return HTTP 404 `snapshot_not_recorded` to the owner.
+
+The chat repository stores attempts in `turn_snapshots` and stage snapshots in
+`turn_stage_snapshots`. Both share content in `snapshot_blobs`. Cleanup removes a
+blob only after both `snapshot_refs` and `stage_snapshot_refs` release it.
+All five tables appear in `scripts/prod/snapshot-exclude.txt`.
+
 ## Operator journal
 
 `SettingsRepo.trainMachine(projectId, trainId)` searches successful

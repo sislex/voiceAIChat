@@ -900,6 +900,13 @@ writes. The registration itself does not dispatch a write to the agent.
 Both shell tools require the selected and requested agent to match an explicit
 non-production variant target.
 
+In isolated laboratory runs, `lab/effects.ts` routes remote `read`, `grep`,
+`write` and `edit` to the run sandbox. Stage replay removes the remote grant.
+Only ordinary lab runs with an explicit target can forward `bash` or
+`operator_machine_exec` to that machine. Rehearsals cannot forward those
+commands. The remote bridge registers `write` for lab and rehearsal contexts.
+Tool descriptions can come from versioned `builtin.tool.remote.*` entries.
+
 Remote-MCP кроме `bash` предоставляет модели специализированные файловые
 инструменты, привязанные к `cwd` хода:
 

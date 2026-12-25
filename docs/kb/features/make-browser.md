@@ -76,6 +76,11 @@ tools. This does not change the stored browser binding or its HTTP management co
 
 ## Scoped Make execution
 
+Laboratory isolation in `turns.ts` disables the regular Make flow.
+`lab/effects.ts` treats preview tools as external effects. Browser actions
+cannot reach the live Make session through that grant. Stage replays run
+text-only without MCP grants.
+
 Temporary Make stages in `turns.ts` clear the previous CLI/Claude session and
 start without a resume ID. UI and parallel test flows bypass automatic Make
 planning. Core supplies the UI testing instruction to `makeFlowClient` unless

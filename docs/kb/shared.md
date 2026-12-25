@@ -31,6 +31,17 @@ and keep instructions about presentation, style and response format enabled.
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
 
+## Turn inspection contracts
+
+The barrel exports `turnStages.ts`, `turnStageSnapshot.ts`, `turnSnapshot.ts`
+and `requestDiff.ts`. `TurnSnapshotBefore` carries the recorded request metadata.
+`RequestDiffBlock.source` lists the ordered item IDs used for matching.
+The block revision hashes those IDs and the text. Positions and byte sizes
+are separate from the hash comparison. A null `changed` means that no pair
+of hashes could be compared. `RequestDiffReason` constrains the reasons for
+missing sources, revision changes and gaps. `toolsBasis` distinguishes live,
+last observed and unavailable schemas.
+
 ## Deployment application release metadata
 
 `DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields

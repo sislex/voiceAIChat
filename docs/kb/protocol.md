@@ -63,6 +63,25 @@ the shared mode when resending the same assistant mode.
 `PUT /api/settings` applies supplied fields to the locked current record.
 Omitting personalization or generated file retention preserves concurrent edits.
 
+## Turn and request inspection
+
+Under `/api/conversations/:id/turns/:turnId`, GET `stages` lists stages and
+available attempts. GET `snapshot`, `snapshot/diff` and `request-diff` require
+conversation ownership. The optional `attempt` query selects a positive integer
+(default latest). Invalid input returns 400. A foreign conversation returns 404
+before lookup. An absent or expired attempt returns 404 `snapshot_not_recorded`.
+
+`request-diff` returns the Shared `RequestDiff` object directly. It compares
+the saved request with the current conversation preview. It returns names,
+source IDs, hashes, byte sizes, positions and item revisions without block text
+or tool definitions. Check `gaps` and `toolsBasis` before interpreting equality.
+A missing historical value yields `not_recorded` and prevents `identical: true`.
+
+Under `stages/:stageId`, GET `snapshot` reads a stage, POST `replay` starts a
+laboratory replay, and GET `comparison` and `replays` expose the comparison
+and replay list. POST `dispatch/recheck` at turn scope rechecks the dispatcher
+decision.
+
 ## Laboratory experiments
 
 Each task accepts an optional `history` array of up to 30 messages in chronological
@@ -75,8 +94,11 @@ A variant may supply a `capabilities` draft. Core validates and normalizes it
 with Shared's `parseModeCapabilities`. Invalid drafts return HTTP 400
 `invalid_capabilities` with `variantId` and `detail`.
 
-POST to `/api/lab/experiments` validates project access and shared modes,
-then starts a run under the caller's billing session and returns 201.
+POST to `/api/lab/experiments/validate` previews the estimate. POST to
+`/api/lab/experiments` validates project access and shared modes. For paid
+runs, `confirmedBudgetUsd` must cover `estimate.maxCostUsd` or the server
+returns 409 `budget_not_confirmed`. A successful start uses the caller's
+billing session and returns 201.
 GET lists the caller's experiments. Under `/api/lab/experiments/:id`, GET
 returns details, POST to `cancel` cancels the experiment and GET on
 `runs/:runId/log` returns the run log.

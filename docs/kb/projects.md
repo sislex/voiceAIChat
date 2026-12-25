@@ -122,6 +122,12 @@ implementation moved back into Core.
 
 ## Operator assistant model
 
+For conversations using operator mode, `turns.ts` checks
+`conversationOperatorAllowed` before execution. Shared mode availability
+includes current project memberships through `sharedModeViewer`.
+The owner-only request comparison can report `access_revoked` for a missing
+mode source when the linked mode still exists but is no longer shared.
+
 In project conversations, `turns.ts` applies the shared 90-second preparation
 budget to project model settings, engine resolution and project and task context
 reads. A timeout ends the chat turn before dispatch.
