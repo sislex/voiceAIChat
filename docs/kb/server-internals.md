@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 4aaf6fa0b
+checked: 442deffe8
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -752,8 +752,11 @@ fixture.
 Core keeps explicit personalization in the owner's `app:<userId>` settings.
 `answerPreferences` merges it with chat preferences for prompt assembly.
 Project knowledge uses the Markdown index and scoped sources described below.
-Neither stores versioned user facts. The shared contract is in
-`packages/shared/src/userMemory.ts`. Core owns `user_memory_facts` through
+Neither stores versioned user facts. The public `userMemory` contract is in
+`packages/shared/src/userMemory.ts`; `apps/server/src/routes/userMemory.ts`
+registers the REST surface, `apps/server/src/db/repos/memory.ts` implements the
+`db.memory` store, and `apps/server/src/userMemory.ts` connects selection and
+background analysis to request assembly. Core owns `user_memory_facts` through
 `db.memory` and excludes the table from environment snapshots.
 
 `/api/memory/facts` supports owner-only GET (scope, category, q) and POST.
@@ -786,14 +789,20 @@ before inserting a project fact in the same transaction. DELETE `/:id`
 cancels pending work or marks a publication `review_required`, withdrawing
 the copy and descendants from selection. GET `/:id` returns the status.
 
-`selectMemory` checks current membership, conversation ownership and task
-bindings before returning active, unexpired rows. Only project facts are
-shared with other members in the same project. Task facts require a null
-`tasks.done_at`. Organization and method are reserved owner-managed scopes
-without automatic selection. Set `VC_USER_MEMORY=1` to append selected
-context at model dispatch, after snapshot recording. Default turns, replay,
-delegation, isolated lab runs and turns with personalization disabled do
-not receive the supplement.
+`MemoryRepo.selectMemory` is the single turn-selection query. It checks the
+caller's `useMemory` setting and excluded categories, then enforces current
+project membership, conversation ownership and task bindings before returning
+active facts whose `expiresAt` is strictly later than the injected clock. It
+updates `lastUsedAt` transactionally only for rows that remain active. Only
+project facts are shared with other members in the same project. Task facts
+require a null `tasks.done_at`. Organization and method are reserved
+owner-managed scopes without automatic selection.
+
+Set `VC_USER_MEMORY=1` to let `withUserMemory` append the selected scope,
+category and text to a copy of the outgoing prompt after snapshot recording.
+With the flag off, ordinary request assembly is unchanged and does not read
+memory settings or facts. Replay, delegation, isolated lab runs and turns with
+personalization disabled do not receive the supplement.
 
 ### Knowledge module lifecycle
 

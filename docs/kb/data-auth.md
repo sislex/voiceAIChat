@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 4aaf6fa0b
+checked: 442deffe8
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -101,11 +101,19 @@ The settings repository owns `operator_journal`. `listOperatorJournal` filters b
 
 ## User memory persistence
 
-The separate [user memory store](server-internals.md#user-memory) has its own
-owner domain, `memory`. Its primary key is `(id, revision)`. A partial unique
-index permits one active revision per ID. Membership is checked in the SQL
-that reads content, including for the author after leaving a project.
-Environment snapshots exclude `user_memory_facts`, `user_memory_consents` (memory domain) and `user_memory_settings` (settings domain).
+The separate [user memory store](server-internals.md#user-memory) persists
+revisioned content in `user_memory_facts`. Its primary key is `(id, revision)`;
+a partial unique index permits one active revision per ID. `db.memory` owns that
+table and `user_memory_consents`, while `db.settings` owns the key/value
+`user_memory_settings` table. The consent row is the pending publication job
+and retains the selected revision, recipient, fields, deadline and publication
+status.
+
+Fact reads put owner and scope authorization in SQL before returning content.
+Project membership is rechecked there, including for an author who has left the
+project; inaccessible IDs therefore remain indistinguishable as 404. Selection
+also rejects inactive or expired rows before background cleanup. All three
+memory tables are sensitive and excluded from environment snapshots.
 
 ## Queue control persistence
 

@@ -3,7 +3,7 @@ title: Интерактивная подготовка задачи и Developme
 aliases:
   - task-preparation
 updated: 2026-12-25
-checked: 3390c7566
+checked: 442deffe8
 
 
 areas:
