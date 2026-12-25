@@ -26,6 +26,10 @@ const sharing = z.union([
 const proposal = z.object({ knowledgeId: id, version, method, experimentId: id.optional(), sharing: sharing.optional() }).strict()
 const recurrence = z.object({ observations: z.array(z.object({ conversationId: id, turnId: id, method }).strict()).min(1).max(100) }).strict()
 const action = z.object({ expectedVersion: version, reason: z.string().trim().min(1).max(512) }).strict()
+const cubeDecision = z.discriminatedUnion('action', [
+  action.extend({ action: z.literal('approve'), reason: action.shape.reason.default('pilot_approved') }),
+  action.extend({ action: z.literal('reject') })
+])
 const moderation = z.union([
   action.extend({ action: z.literal('verify'), experimentId: id }),
   action.extend({ action: z.enum(['publish', 'reject']) }),
@@ -144,19 +148,28 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
   const authorizeDecision = async (req: TransferRequest, reply: FastifyReply) => {
     const [row] = await reviews(req.params.id)
     if (!row?.cube || row.owner === uid(req)) return missing(reply)
-    const input = action.extend({ action: z.enum(['approve', 'reject']) }).safeParse(req.body)
-    if (!input.success) return invalid(reply)
-    if (row.state !== 'checking' || row.version !== input.data.expectedVersion) return conflict(reply)
+    const input = cubeDecision.safeParse(req.body)
+    if (!input.success) return reply.code(400).send({
+      error: 'invalid_request',
+      message: 'Use approve or reject with the numeric review expectedVersion. Rejection requires a reason.',
+      issues: input.error.issues.map(({ path, message }) => ({ field: path.join('.') || 'body', message }))
+    })
+    if (row.state !== 'checking' || row.version !== input.data.expectedVersion) {
+      return reply.code(409).send({ error: 'revision_conflict', message: 'Refresh the checking review in the moderator queue.' })
+    }
     if (input.data.action === 'approve') {
       const [source] = await db.kb.studioSkills('private', [row.tenant], row.owner, row.origin!.id)
-      if (!source || source.version !== row.origin!.version || !await currentSources(source) ||
-          !compareCube(row.cube.draft).eligible) return conflict(reply)
+      if (!source || source.version !== row.origin!.version || !await currentSources(source)) {
+        return reply.code(409).send({ error: 'revision_conflict', message: 'The private skill or its knowledge changed. Submit a new proposal.' })
+      }
+      if (!compareCube(row.cube.draft).eligible) return reply.code(409).send({ error: 'cube_check_failed' })
     }
+    req.body = input.data
     req.candidate = row
   }
   app.post<Params>(root + '/admin/:id/cube', { preHandler: [moderator, authorizeDecision] }, async (req: TransferRequest, reply) => {
     const row = req.candidate!
-    const { action: decision, reason } = req.body as { action: string; reason: string }
+    const { action: decision, reason } = req.body as z.infer<typeof cubeDecision>
     const next = { ...row, version: row.version + 1, actor: uid(req), createdAt: now(), reason }
     if (decision === 'reject') return save({ ...next, state: 'rejected' }, reply)
     const report = { version: next.version, runs: 0, invalidInputs: 0, errors: 0, steps: 0 }
@@ -322,6 +335,9 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
   })
 
   app.post<Params>(root + '/admin/:id', { preHandler: moderator }, async (req, reply) => {
+    if (cubeDecision.safeParse(req.body).data?.action === 'approve') {
+      return reply.code(400).send({ error: 'invalid_request', message: 'Approve a pilot at /api/studio/skills/admin/:id/cube.' })
+    }
     const parsed = moderation.safeParse(req.body)
     if (!parsed.success) return invalid(reply)
     const input: StudioSkillModeration = parsed.data

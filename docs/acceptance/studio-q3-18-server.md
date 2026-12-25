@@ -4,6 +4,24 @@ Run Core in the native demo mode documented in `docs/studio-demo.md`, sign in, a
 
 The API is `/api/studio/autonomy`. `PUT` replaces the user policy. `GET` returns the policy, operations, completed steps, pending reconciliation and decision journal. Project policies use `?projectId=<owned-project-id>`; only a project owner may update them.
 
+## Cross-user check
+
+Start with --studio-dev=true --studio-demo=knowledge. Use separate sessions
+for demo-moderator and demo-outsider (stand password, default 123), both
+on [Demo] Studio. Send each session's own authorization and tenant headers.
+
+1. As demo-moderator GET /api/studio/autonomy and copy the seeded tea search
+   operationId. Use a fresh instance for a goal within its 24-hour lifetime.
+2. As demo-outsider GET the same URL. The ID is absent. POST the following
+   command with that ID and expect 404. The moderator's completed list stays empty.
+
+   ```json
+   {"operationId":"<ID>","action":"step","index":0,"step":"search","terms":{"store":"demo","productId":"tea","quantity":1,"amountCents":300}}
+   ```
+
+3. As demo-moderator POST the identical command. Expect one completed step.
+   Confirm that the outsider's GET still omits the operation and its decisions.
+
 ## 18.1 — five autonomy levels
 
 For each level 0–4, send `PUT /api/studio/autonomy` with `{"level":N}`. Start an operation with a goal whose exact terms are `{"store":"demo","productId":"tea","quantity":1,"amountCents":300}`, a future `expiresAt`, sufficient `budgetCents`, and `requestedAdd:true`. Use these cases:

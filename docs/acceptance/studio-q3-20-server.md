@@ -1,16 +1,17 @@
 # Studio library server acceptance
 
-Use a fresh [Studio demo](../studio-demo.md) in base mode. Sign in as admin,
+Use a fresh [Studio demo](../studio-demo.md) with --studio-dev=true --studio-demo=knowledge. Sign in as admin,
 select [Demo] Studio, and use the same Bearer token as the browser's items
 request. Run the following in DevTools on the Core origin. Do not copy tokens
 into reports. Run the sections in order because the merge changes the list.
 
 ```js
 const token = prompt('Bearer token without prefix')
+const tenant = prompt('x-sislexa-tenant-id for [Demo] Studio')
 const call = async (data, path = 'library') => {
   const r = await fetch('/api/studio/' + path, {
     method: data ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    headers: { 'x-sislexa-tenant-id': tenant, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   })
   return [r.status, await r.json()]
@@ -33,7 +34,11 @@ await call(null, 'items/' + encodeURIComponent(a.id))
 Expect three matches initially, an allowed preview with both access descriptions
 and a redirect, then two matches (one canonical pair plus free). The old URL
 returns second with first in origins. Repeat the old URL under demo-outsider
-using its own token. Expect 404. Switch back to admin.
+using its own token. Expect 404. In separate sessions run the helper with
+demo-moderator and demo-outsider (stand password, default 123). Both see
+zero LibraryReplica matches. Run `await call(null, 'items?q=ModeratorOnly')`
+and expect one item for demo-moderator and none for demo-outsider.
+Switch back to admin.
 
 ## 20.2 Archive
 
@@ -77,13 +82,29 @@ await call({action:'start',limit:1})
 await search()
 await call({action:'cancel'})
 await search()
-await call({action:'start'})
-await call({action:'step',limit:5000})
+await call({action:'start',limit:1})
 ```
 
 The active generation stays unchanged during the partial build and cancellation.
-Both searches return two rows. Repeat step until lag reaches zero and active
-equals the candidate generation. Use the test command below for the 250,000-row
+Both searches return two rows. The last start is a controlled interruption
+point. Save active, building and copied (1), check lag > 0 and close the tab.
+As demo-outsider GET /api/studio/library and expect index.building null.
+Reconnect as admin on the same tenant and initialize the helper again.
+Keep Core running. GET the checkpoint before issuing another command.
+
+```js
+const [,state] = await call()
+console.log(state.index)
+await search()
+await call({action:'step',limit:5000})
+```
+
+Expect the saved generations and copied count, and two search results.
+Repeat step until lag reaches zero, building is null and active equals the
+saved candidate generation. Search still returns two rows. A new start
+discards the partial build. If Core itself restarts, its in-memory index
+is reconstructed from the catalog and a new start is required.
+Use the test command below for the 250,000-row
 case. It removes two rows, checks revoked content and changes against both
 FTS5 generations, injects a candidate write failure and searches the old index.
 

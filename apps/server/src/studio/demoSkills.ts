@@ -21,7 +21,7 @@ async function controls(db: VoiceChatDb, user: string, text: string, name: strin
     tasks.flatMap(task => variants.map(v => ({ taskId: task.id, variantId: v.id, attempt: 1 }))))
   for (const run of await db.chat.listLabRuns(lab.id)) {
     const checks = runLabChecks(tasks[0]!.checks, '42', [], 'none')
-    const conversation = name === '[Demo] table' ? await db.chat.createConversation(user, name) : null
+    const conversation = name.endsWith(' table') ? await db.chat.createConversation(user, name) : null
     if (conversation) {
       await db.chat.recordTurnStage({ conversationId: conversation.id, turnId: run.id, stageId: 'model',
         attempt: 1, ordinal: 1, kind: 'model', startedAt: Date.now(), durationMs: 1,
