@@ -17,6 +17,7 @@ import type { TasksRepo } from './tasks.js'
 import type { CiRepo } from './ci.js'
 import type { QaRepo } from './qa.js'
 import type { ReleasesRepo } from './releases.js'
+import type { MemoryRepo } from './memory.js'
 import type { KbRepo } from './kb.js'
 
 /** Все доменные репозитории одной БД; соседи доступны через this.repos, чтобы кросс-доменные обращения были видны глазами и гейту. */
@@ -33,6 +34,7 @@ export interface Repos {
   readonly ci: CiRepo
   readonly qa: QaRepo
   readonly releases: ReleasesRepo
+  readonly memory: MemoryRepo
   readonly kb: KbRepo
 }
 

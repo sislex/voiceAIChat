@@ -27,6 +27,7 @@ import { TasksRepo } from './repos/tasks.js'
 import { CiRepo } from './repos/ci.js'
 import { QaRepo } from './repos/qa.js'
 import { ReleasesRepo } from './repos/releases.js'
+import { MemoryRepo } from './repos/memory.js'
 import { KbRepo } from './repos/kb.js'
 import { asyncPort, type AsyncPort, type Ports, type RepoContext, type Repos } from './repos/base.js'
 import { TASK_COMMIT_COMMAND_NAME, TASK_COMMIT_COMMAND_SCRIPT, RANK_STEP, type DbDeps } from './repos/support.js'
@@ -106,6 +107,7 @@ export class VoiceChatDb {
   readonly ci: AsyncPort<CiRepo>
   readonly qa: AsyncPort<QaRepo>
   readonly releases: AsyncPort<ReleasesRepo>
+  readonly memory: AsyncPort<MemoryRepo>
   readonly kb: AsyncPort<KbRepo>
   /** Close-события WebSocket могут прийти после teardown; закрытую БД больше не трогаем. */
   private get closed(): boolean { return this.ctx.closed }
@@ -152,6 +154,7 @@ export class VoiceChatDb {
       ci: new CiRepo(this.ctx),
       qa: new QaRepo(this.ctx),
       releases: new ReleasesRepo(this.ctx),
+      memory: new MemoryRepo(this.ctx),
       kb: new KbRepo(this.ctx)
     }
     // Порты по умолчанию — репозитории за ожиданием готовности и полосой SQLite (методы по одному,
@@ -168,7 +171,7 @@ export class VoiceChatDb {
     const ports: Ports = {
       github: gate('github'),
       identity: gate('identity'), settings: gate('settings'), llm: gate('llm'), chat: gate('chat'), machines: gate('machines'),
-      projects: gate('projects'), environments: gate('environments'), tasks: gate('tasks'), ci: gate('ci'), qa: gate('qa'), releases: gate('releases'), kb: gate('kb')
+      projects: gate('projects'), environments: gate('environments'), tasks: gate('tasks'), ci: gate('ci'), qa: gate('qa'), releases: gate('releases'), kb: gate('kb'), memory: gate('memory')
     }
     for (const key of Object.keys(deps.ports ?? {}) as Array<keyof Ports>) {
       const factory = deps.ports?.[key]
@@ -191,6 +194,7 @@ export class VoiceChatDb {
     this.ci = ports.ci
     this.qa = ports.qa
     this.releases = ports.releases
+    this.memory = ports.memory
     this.kb = ports.kb
     this.ready = this.init()
     void this.ready.then(() => { readyDone = true }, () => {})

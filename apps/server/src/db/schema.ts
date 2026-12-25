@@ -107,6 +107,30 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_memory_facts (
+  id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  owner_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  project_id TEXT,
+  conversation_id TEXT,
+  task_id TEXT,
+  category TEXT NOT NULL,
+  fact_text TEXT NOT NULL,
+  source_json TEXT NOT NULL,
+  derived_from_id TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  last_used_at INTEGER,
+  status TEXT NOT NULL CHECK (status IN ('active', 'superseded', 'forgotten')),
+  PRIMARY KEY (id, revision)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_active ON user_memory_facts(id) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_memory_owner ON user_memory_facts(owner_id, status, scope);
+CREATE INDEX IF NOT EXISTS idx_memory_project ON user_memory_facts(project_id, scope, status);
+CREATE INDEX IF NOT EXISTS idx_memory_parent ON user_memory_facts(derived_from_id);
+
 CREATE TABLE IF NOT EXISTS turn_stages (
   turn_started_at INTEGER NOT NULL,
   conversation_id TEXT NOT NULL,

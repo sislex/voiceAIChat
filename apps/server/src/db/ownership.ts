@@ -6,9 +6,10 @@
 //
 // Меняешь схему — сначала впиши таблицу сюда, иначе гейт не пропустит.
 
-export type RepoDomain = 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb'
+export type RepoDomain = 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb' | 'memory'
 
 export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
+  memory: ['user_memory_facts'],
   github: ['github_users', 'github_projects', 'github_audit', 'github_make_projects', 'github_make_audit'],
   storage: ['storage_uploads', 'storage_lock', 'storage_spaces', 'storage_space_refs', 'storage_entries', 'storage_shares', 'storage_acceptances'],
   environments: ['environments', 'environment_configurations', 'environment_operations', 'environment_settings', 'environment_links'],
@@ -34,6 +35,7 @@ export const SNAPSHOT_SENSITIVE_TABLES = {
   environmentSettings: ['environment_settings'],
   integrationTokens: ['integration_tokens', 'public_client_access', 'public_client_refresh', 'public_client_codes'],
   mailCodesAndQueues: ['email_verifications', 'password_reset_tokens', 'login_device_emails'],
+  userMemory: ['user_memory_facts'],
   turnSnapshots: ['snapshot_blobs', 'snapshot_refs', 'stage_snapshot_refs', 'turn_snapshots', 'turn_stage_snapshots'],
   conversationQueues: ['review_runs', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences'],
 } as const
@@ -62,5 +64,6 @@ export const CROSS_READ_BUDGET: Record<RepoDomain, number> = {
   ci: 7,
   qa: 4,
   releases: 1,
+  memory: 3, // Live access predicates on project_members, tasks and conversations.
   kb: 3
 }
