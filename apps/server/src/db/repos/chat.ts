@@ -533,6 +533,12 @@ export class ChatRepo extends BaseRepo {
     return lab ? 'lab' : 'work'
   }
 
+  async studioActiveModes(userId: string) {
+    const rows = await this.sql.all<{ id: string }>(
+      'SELECT DISTINCT shared_mode_id AS id FROM conversations WHERE user_id = ? AND shared_mode_id IS NOT NULL', [userId])
+    return new Set(rows.map(row => row.id))
+  }
+
   async studioUsageReport(userId: string, filters: Parameters<typeof usageWindow>[0], now: number) {
     // Recover uncheckpointed turns after interrupted writes.
     await this.backfillStudioUsage(userId, now)

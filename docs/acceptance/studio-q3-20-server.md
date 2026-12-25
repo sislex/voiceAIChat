@@ -1,0 +1,109 @@
+# Studio library server acceptance
+
+Use a fresh [Studio demo](../studio-demo.md) in base mode. Sign in as admin,
+select [Demo] Studio, and use the same Bearer token as the browser's items
+request. Run the following in DevTools on the Core origin. Do not copy tokens
+into reports. Run the sections in order because the merge changes the list.
+
+```js
+const token = prompt('Bearer token without prefix')
+const call = async (data, path = 'library') => {
+  const r = await fetch('/api/studio/' + path, {
+    method: data ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  })
+  return [r.status, await r.json()]
+}
+const ref = key => ({id:'skill:mode:shared%3Ademo-library:' + key, version:'1'})
+const a = ref('first'), b = ref('second'), free = ref('free')
+const search = () => call(null, 'items?q=LibraryReplica')
+```
+
+## 20.1 Duplicate heads
+
+```js
+await search()
+await call({action:'preview', source:a, target:b})
+await call({action:'merge', source:a, target:b})
+await search()
+await call(null, 'items/' + encodeURIComponent(a.id))
+```
+
+Expect three matches initially, an allowed preview with both access descriptions
+and a redirect, then two matches (one canonical pair plus free). The old URL
+returns second with first in origins. Repeat the old URL under demo-outsider
+using its own token. Expect 404. Switch back to admin.
+
+## 20.2 Archive
+
+```js
+await call({action:'protect', id:a.id, critical:true, pinned:false})
+await call()
+await call({action:'archive', item:b})
+await call({action:'archive', item:free})
+await search()
+await call({action:'restore', item:free})
+```
+
+In archive, first is critical, second has a scenario dependency and only free
+is eligible among these three. Archiving second returns 409. Archiving free
+leaves one match. Restore makes it visible again. Archive affects library
+visibility only. The original mode and its execution history remain intact.
+
+## 20.3 Dependencies
+
+```js
+const links = (id,...targets) => call({action:'links', id, links:targets.map(target=>({target,type:'skill'}))})
+await links(a.id,b,ref('lost'),{...free,version:'0'})
+await links(b.id,a)
+await links(b.id)
+await links(a.id,ref('lost'))
+await call({action:'replace',id:a.id,previous:ref('lost').id,target:free})
+await call({action:'check',remove:free.id})
+await links(a.id)
+await call({action:'check',remove:free.id})
+```
+
+The second update reports missing, cycle and incompatible. Replacement checks
+the declared type and current version. Check before removal reports in_use.
+After clearing the link both update and check return empty issues. Links are
+library dependencies layered over the native mode and scenario graph.
+
+## 20.4 Search
+
+```js
+await call({action:'start',limit:1})
+await search()
+await call({action:'cancel'})
+await search()
+await call({action:'start'})
+await call({action:'step',limit:5000})
+```
+
+The active generation stays unchanged during the partial build and cancellation.
+Both searches return two rows. Repeat step until lag reaches zero and active
+equals the candidate generation. Use the test command below for the 250,000-row
+case. It removes two rows, checks revoked content and changes against both
+FTS5 generations, injects a candidate write failure and searches the old index.
+
+## 20.5 Quota and retry
+
+```js
+const job = {action:'measure',scope:'personal',quota:1,cursor:null}
+const [,first] = await call(job)
+await call(job)
+await call({...job,cursor:first.cursor})
+await call()
+```
+
+Expect one unit and a nonzero UTF-8 byte count for the first serialized record.
+Retry returns the same checkpoint. The next batch raises chargedUnits to two.
+GET jobs retains this cursor and quota. Repeat with the returned cursor until
+done. Each request handles at most 5,000 records. Units measure work per record.
+
+## Automated checks
+
+```sh
+npm run test:files -- apps/server/src/routes/studioLibrary.test.ts
+```
