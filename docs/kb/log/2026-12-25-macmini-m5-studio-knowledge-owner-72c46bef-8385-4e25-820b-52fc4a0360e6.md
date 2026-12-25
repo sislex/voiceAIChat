@@ -21,3 +21,12 @@ local deletion cleanup without requiring a local account.
 ## Documentation
 
 - docs/kb/server-internals.md (Studio knowledge with remote Identity)
+- docs/kb/data-auth.md (remote owners and local cleanup)
+- docs/kb/protocol.md (personal write context and integrity errors)
+
+## Strict review after the implementation commit
+
+Compared the 23 flagged topics with their source areas. The branch changed
+shared schema and migration files tracked by multiple topics, plus the Studio
+route. Five topics had changes only in the base history. Recorded the reviews
+against 9bad9f959 and verified the strict check without exclusions.
