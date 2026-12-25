@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: d4e97570b
+checked: fb199259f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2733,6 +2733,24 @@ caller's experiments, `GET /api/lab/experiments/:id` returns runs and the rankin
 user who started it and spends that user's model budget. Operator variants need an administrator and a project and
 default to the production machine (`VC_OPERATOR_PROD_AGENT_ID`); other variants default to no machine. Tables
 `lab_experiments` and `lab_runs` belong to the chat domain.
+
+#### Replaying a model stage (8.2)
+
+`routes/lab.ts` registers POST `/api/conversations/:id/turns/:turnId/stages/:stageId/replay` and GET
+`…/replays`. Both require the conversation owner. POST selects the highest attempt unless a positive
+`?attempt=` is supplied. Optional fields are `provider`, `model` and `draft` (the laboratory capabilities
+format). A rejected source returns 409 with `code` equal to `not_model`, `expired`, `redacted`,
+`truncated` or `missing` (including incomplete or composite inputs). TTL cleanup retains the expired
+deadline on the stage so a removed payload can still be distinguished from eviction.
+
+The experiment has one chat variant, rehearsal enabled, no project or machine, and uses the existing
+laboratory lanes. The four source columns on `lab_runs` identify the original attempt independently
+of the run conversation. The runner reads the snapshot again after lane admission. The persisted
+task uses a placeholder. `lab/stageReplay.ts` binds the prepared input to the run conversation and
+message until completion. Without a draft the two strings are unchanged. Drafts render the original
+scenario and skill selection through `capabilityInstructions` and replace mode blocks at UTF-8 byte
+offsets. `turns.ts` sends a fresh text-only request with execution disabled and no MCP endpoints.
+GET returns the run results and the owner's laboratory log URLs.
 
 #### Status probes of the operator
 

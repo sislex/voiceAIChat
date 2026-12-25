@@ -237,10 +237,20 @@ export class VoiceChatDb {
       // эту колонку. Поднять совместимую форму таблицы нужно до выполнения схемы.
       await this.migrateModelPriceTiers()
       await this.sql.exec(SCHEMA_SQL)
+      for (const [table, columns] of Object.entries({
+        lab_runs: { source_conversation_id: 'TEXT', source_turn_id: 'TEXT', source_stage_id: 'TEXT', source_attempt: 'INTEGER' },
+        turn_stages: { snapshot_expires_at: 'INTEGER' }
+      })) {
+        const existing = await this.sql.all<{ name: string }>(`PRAGMA table_info(${table})`)
+        for (const [name, type] of Object.entries(columns)) {
+          if (!existing.some(row => row.name === name)) await this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+        }
+      }
       await this.migrate()
       await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_history_page ON messages(conversation_id, state, history_position, id)`)
       await initializePersonalTenants(this.sql, this.now, this.newId)
     }
+    await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_lab_runs_source ON lab_runs(source_conversation_id, source_turn_id, source_stage_id, source_attempt)`)
     await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_branch ON messages(conversation_id, parent_message_id, role, history_position, id)`)
     await this.sql.exec("UPDATE environment_links SET address = 'host.docker.internal:' || listener_port WHERE address = ''")
     // Both SQL backends seed missing models above. Only replace the untouched old tariff.

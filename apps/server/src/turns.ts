@@ -1,3 +1,4 @@
+import { pendingReplay } from './lab/stageReplay.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
 import { TurnStages, bytes } from './turnStages.js'
@@ -836,7 +837,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Only the user's own first segment can invoke a temporary mode.
     const first = req.segments[0]
     const input = first?.text.trim() ?? ''
-    const direct = !req.delegation && !req.assistantContext && !req.answerQuestionId
+    const replay = pendingReplay(conversationId, req.messageId)
+    const direct = !replay && !req.delegation && !req.assistantContext && !req.answerQuestionId
     const explicit = direct && /^\/mode(?:\s|$)/i.test(input)
     const tag = direct && !explicit && conv && !conv.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
       && (conv.permissionMode ?? settings.permissionMode) !== 'plan'
@@ -896,7 +898,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // A shared mode with a dispatcher: one tool-free call picks the scenario, the skills, the optional
     // instructions to leave out and the model of this turn. Any failure keeps the full set.
-    const turnSharedMode = req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)))
+    const turnSharedMode = replay || req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)))
     let capabilitySelection: CapabilitySelection | null = null
     const dispatchText = req.segments.map((segment) => segment.text).join(' ')
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities
@@ -996,14 +998,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // prompt from the stored history instead. Codex keeps its thread in the profile and resumes.
     const textOnlyClaude = provider === 'claude' && !req.delegation
       && (modelApiNoTools || !!deps.chatTextOnly || !isWorkspaceAssistantMode(conv?.assistantMode))
-    const flow = conv?.assistantKind === 'make' && conv.assistantMode === 'make' &&
+    const flow = !replay && conv?.assistantKind === 'make' && conv.assistantMode === 'make' &&
       !req.delegation &&
       !conv.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
       ? makeFlow(req.segments.map(segment => segment.text).join('\n'), !!conv.disabledContext?.includes('make-ui-test'))
       : undefined
     // A temporary tool profile cannot reuse an earlier CLI session or leave one behind.
     if (!command && flow && conv?.claudeSessionId) await deps.db.chat.setClaudeSession(userId, conversationId, null)
-    const sessionId = textOnlyClaude || flow || command ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
+    const sessionId = replay || textOnlyClaude || flow || command ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
     // Reasoning settings are snapshotted before the turn starts; later UI changes affect only the next turn.
     const reasoningEffort = conv?.reasoningEffort ?? settings.reasoningEffort ?? 'medium'
     const deepThinking = conv?.deepThinking ?? settings.deepThinking ?? false
@@ -1023,7 +1025,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Локальный `cwd` для CLI теперь не валидируем на сервере: исполнитель сам
     // решает, существует ли каталог и можно ли в него перейти.
     const desiredCwd = settings.workdir ?? undefined
-    const chatFilesCandidate = conv?.assistantKind !== 'make' && !req.delegation
+    const chatFilesCandidate = !replay && conv?.assistantKind !== 'make' && !req.delegation
       && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
       && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
     const storedChatFiles = chatFilesCandidate
@@ -1079,7 +1081,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // ```image — созданная картинка показывается прямо в сообщении.
     let knowledgeRevision: string | undefined
     let kbContext: TurnRequestInfo['kbContext']
-    const coldHistory = command || (sessionId && !chatFilesEnabled) ? null
+    const coldHistory = replay || command || (sessionId && !chatFilesEnabled) ? null
       : await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
           conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))
     // Direct turns can start before the first message is published. Attachment labels
@@ -1111,10 +1113,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (!requiredContext.has(itemId)) disabledContext.add(itemId)
       }
     }
-    const workspaceMode = !(deps.webGrant && deps.chatTextOnly) && !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
+    const workspaceMode = !replay && !(deps.webGrant && deps.chatTextOnly) && !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
-    const webEnabled = !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
+    const webEnabled = !replay && !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
     let basePrompt = textOnlyTurn && webEnabled
       ? 'Используй только предоставленные инструменты. Shell и локальные файлы недоступны.'
       : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : TOOL_FREE_TURN_HINT) : conversationPrompt.trim() ? `${USER_MESSAGE_MARK}\n\n${conversationPrompt}` : conversationPrompt
@@ -1234,7 +1236,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection), disabledContext),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection), disabledContext),
       conv,
       kanbanTurn
     )
@@ -1275,7 +1277,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? await prepare('сеанс Make', makeBrowserSession(deps.db, userId, conv, entitlements.capabilities))
       : null
     let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser) : ''
-    const compiled = compileContext({
+    const compiled = replay ? { blocks: [], offsets: [], text: '' } : compileContext({
       personalization: !req.delegation && !disabledContext.has('personalization')
         ? answerPreferences(settings.personalization, workspaceMode, chatPreferences) : null,
       instructions, project:includeProject ? projectContext : null,
@@ -1623,7 +1625,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Store history references, never duplicate the transcript in every reply.
     const historySummary = await prepare('история беседы', deps.db.chat.historySummary(userId, conversationId))
     const initialTitle = conv.title
-    const ordinaryChat = !req.delegation && !conv.assistantKind && conv.scope !== 'kanban' && !conv.taskId
+    const ordinaryChat = !replay && !req.delegation && !conv.assistantKind && conv.scope !== 'kanban' && !conv.taskId
     const requestTitle = ordinaryChat && initialTitle.trim().toLowerCase() === 'новый разговор'
       && historySummary.messageCount > 0 && historySummary.messageCount <= Math.max(1, req.segments.length)
       && (!req.messageId || historySummary.lastMessageId === req.messageId)
@@ -1643,8 +1645,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       sourceVersions,
       provider,
       model,
-      prompt: textOnlyTurn ? conversationPrompt + prompt : prompt,
-      promptChars: prompt.length + (textOnlyTurn ? conversationPrompt.length : 0),
+      prompt: replay ? replay.prompt + replay.system : textOnlyTurn ? conversationPrompt + prompt : prompt,
+      promptChars: replay ? replay.prompt.length + replay.system.length : prompt.length + (textOnlyTurn ? conversationPrompt.length : 0),
       resumed: Boolean(sessionId),
       reasoningEffort,
       deepThinking,
@@ -1769,7 +1771,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const index = disallowedTools.indexOf('WebSearch')
       if (index >= 0) disallowedTools.splice(index, 1)
     }
-    const outbound: Parameters<typeof stageClient.send>[0] = {
+    // Allow only the tool-free lab transport. Never inherit MCP URLs, files, sessions or a working directory.
+    const outbound: Parameters<typeof stageClient.send>[0] = replay ? {
+      userId, model, reasoningEffort, deepThinking, prompt: replay.prompt, systemPrompt: replay.system,
+      ...(provider === 'claude' ? { systemPromptMode: 'replace' as const } : {}),
+      sessionId: null, textOnly: true, executionDisabled: true, permissionMode: 'plan'
+    } : {
         ...(req.delegation ? { application: deps.delegation!.attribution(req.delegation), ...(ticketDelegated ? {} : { textOnly: true }) } : {}),
         ...(web ? { webMcpUrl: web.webMcpUrl, nativeWebSearch: web.nativeWebSearch } :
           webEnabled && deps.modelApiWeb ? { webConversationId: conversationId } : {}),
@@ -1822,7 +1829,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // Only the ordinary client receives this prompt unchanged. A staged run
     // can rewrite it independently for each node.
-    if (!staged && !req.delegation && (outbound.systemPrompt ?? outbound.prompt).startsWith(compiled.text)) {
+    if (!replay && !staged && !req.delegation && (outbound.systemPrompt ?? outbound.prompt).startsWith(compiled.text)) {
       requestInfo.contextManifest = compiled.blocks.map(({ itemIds, title, revision }) => ({
         itemIds, title, revision: revision!
       }))
@@ -1836,7 +1843,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         onSession: async (sid) => {
           if (turn.done) return
           started()
-          if (flow || command) return
+          if (replay || flow || command) return
           codexThreadId = sid
           if (conv?.claudeSessionId && conv.claudeSessionId !== `${provider}:${sid}`) {
             await deps.db.chat.setConversationContextUsage(userId, conversationId, null)
@@ -2024,7 +2031,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           pendingSaves.add(finalize)
 
           const prepared = (async (): Promise<string> => {
-            if (chatFilesEnabled || !hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
+            if (replay || chatFilesEnabled || !hasImagesToRelocate(taskLaunch.text)) return taskLaunch.text
             const a = deps.agents
             // Чат без привязки к хранилищу: перед первой записью файла привязываем его к Sislexa машины по умолчанию.
             const binding = await deps.db.machines.getChatStorageBinding(userId, conversationId)

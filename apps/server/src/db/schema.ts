@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   input_bytes INTEGER,
   output_bytes INTEGER,
   tool_name TEXT,
+  snapshot_expires_at INTEGER,
   PRIMARY KEY (turn_id, stage_id, attempt),
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
@@ -410,6 +411,10 @@ CREATE TABLE IF NOT EXISTS lab_experiments (
 );
 CREATE INDEX IF NOT EXISTS idx_lab_experiments_user ON lab_experiments(user_id, created_at);
 CREATE TABLE IF NOT EXISTS lab_runs (
+  source_conversation_id TEXT,
+  source_turn_id TEXT,
+  source_stage_id TEXT,
+  source_attempt INTEGER,
   id TEXT PRIMARY KEY,
   experiment_id TEXT NOT NULL,
   task_id TEXT NOT NULL,
