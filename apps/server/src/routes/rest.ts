@@ -1,3 +1,4 @@
+import { registerStudioPlan } from './studioPlan.js'
 import { registerStudioItems } from './studioItems.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
@@ -970,6 +971,7 @@ export async function registerRest(
   } = {}
 ): Promise<void> {
   registerBuiltinItems(app, db)
+  registerStudioPlan(app, db)
   registerStudioItems(app, db, opts)
   const runnerFs = opts.runnerFs
   /**

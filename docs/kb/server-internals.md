@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 2f0231e91
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2682,6 +2682,28 @@ again.
 A question sent while a stopped public answer is still being settled (`hasPendingUser`) is no longer
 rejected with `ACCOUNTING_PENDING_MESSAGE`: a stored message (new, edited or retried) goes into the
 conversation queue, which is paused with `pauseReason: 'accounting'` and resumes after settlement.
+
+## Studio plan and remarks
+
+Core exposes one installation-wide plan under `/api/studio/plan`. Administrators can read and write,
+developers can read. Other roles and developer writes receive 404 before plan lookup.
+See `packages/shared/src/studioPlan.ts`, `apps/server/src/routes/studioPlan.ts` and `studio/plan.ts`.
+
+- GET returns the current plan (empty version 0 before import). GET `/versions` returns
+  `{versions}` with complete plan revisions, newest first, including author and updatedAt (epoch ms).
+- POST `/import` accepts `{sections, expectedVersion?}`. Each section has a positive integer number,
+  title and tasks. Supply explicit task numbers such as `"1.5"` alongside title, status, server, ui,
+  check and evidence. Reordering preserves identity. Omitted tasks retire their numbers.
+  POST `{restoreVersion, expectedVersion}` to the same endpoint to restore archived sections
+  as a new revision, reviving their original numbers and retaining current remarks.
+- PUT `/tasks/:number` requires expectedVersion and at least one of status or evidence.
+  Stale versions and competing writes return 409. Reload before retrying.
+- GET `/tasks/:number/remarks` returns `{remarks}`. POST `{text}` creates an open remark.
+  PATCH `/tasks/:number/remarks/:id` edits text or status (`open`, `resolved`).
+  Both return the remark and advance the plan version.
+- SettingsRepo stores immutable JSON snapshots (plan, retired numbers and remarks) in
+  `app_config` under `studio.plan.v1.` plus the zero-padded revision. A unique key insert
+  commits each change atomically. No UI source file or model call is required.
 
 ## Studio live Workspace evidence (2026-12-20)
 
