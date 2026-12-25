@@ -64,6 +64,16 @@ async function mode(db: VoiceChatDb, id: string, name: string) {
     capabilities: { ...EMPTY_CAPABILITIES, skills: id === modeId ? [{
       id: 'review', title: '[Demo] Review', text: 'Read the source file.', when: 'On request', tools: []
     }] : [] } }
+  if (id === 'shared:demo-library') {
+    value.grants = []
+    value.createdAt = value.updatedAt = Date.now() - 60 * 86400000
+    value.capabilities = { ...EMPTY_CAPABILITIES,
+      skills: ['first', 'second', 'free'].map(id => ({
+        id, title: '[Library] ' + id, text: 'LibraryReplica', when: 'On request', tools: []
+      })),
+      scenarios: [{ id: 'uses', title: 'Library dependency', when: 'On request', inputs: [],
+        steps: ['Review'], done: 'Reviewed', skills: ['second'], tools: [], models: [] }] }
+  }
   if (id === 'shared:demo-cart') {
     value.instructions = 'Use the demo preview only. Never call tools or place an order.'
     value.capabilities = {
@@ -153,6 +163,7 @@ export async function seedStudioDemo(db: VoiceChatDb, change: boolean, password?
   const tenant = await team(db)
   const source = await mode(db, dependencyId, '[Demo] Source')
   await mode(db, 'shared:demo-cart', '[Demo] Cart')
+  await mode(db, 'shared:demo-library', '[Demo] Library')
   const target = await mode(db, modeId, '[Demo] Review mode')
   const service = new StudioFreshnessService(db)
   if (!(await db.freshness.versions(target.id)).length) {

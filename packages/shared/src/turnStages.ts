@@ -23,6 +23,8 @@ export interface TurnStage {
   kind: TurnStageKind
   startedAt: number
   durationMs: number | null
+  /** Recorded model attempt cost, when available. */
+  costUsd?: number | null
   provider: string | null
   model: string | null
   status: TurnStageStatus
@@ -41,7 +43,21 @@ export interface TurnStage {
   claims?: ActionClaim[]
 }
 
+export interface ModelCallMetrics {
+  calls: number
+  durationMs: number | null
+  costUsd: number | null
+}
+
+/** Model work only. Nested tools do not add another model call or elapsed time. */
+export interface ModelAttemptMetrics {
+  firstAttempt: ModelCallMetrics
+  repeats: ModelCallMetrics
+  total: ModelCallMetrics
+}
+
 export interface TurnStagesResponse {
+  metrics?: ModelAttemptMetrics
   turnId: string | null
   stages: TurnStage[]
   attempts?: Array<{ attempt: number; hasSnapshot: boolean }>

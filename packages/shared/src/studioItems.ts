@@ -97,7 +97,53 @@ export interface StudioItemsPage {
   total: number
 }
 export type StudioItemLink = Pick<StudioItem, 'id' | 'type' | 'name'> & { href: string }
+export interface StudioLibraryRef { id: string; version: string }
+export interface StudioLibraryLink {
+  from: string
+  target: StudioLibraryRef
+  type: StudioItemType
+}
+export interface StudioLibraryIssue {
+  kind: 'missing' | 'cycle' | 'incompatible' | 'in_use'
+  from: string
+  to: string
+  replacements?: StudioLibraryRef[]
+}
+export interface StudioArchiveReview extends StudioLibraryRef {
+  critical: boolean
+  pinned: boolean
+  idleDays: number | null
+  dependencies: string[]
+  eligible: boolean
+  archived: boolean
+}
+export interface StudioIndexStatus {
+  active: number
+  total: number
+  building: number | null
+  copied: number
+  lag: number
+}
+export interface StudioStorageJob {
+  scope: string
+  cursor: string | null
+  bytes: number
+  chargedUnits: number
+  quota: number
+  done: boolean
+}
+export type StudioLibraryAction =
+  | { action: 'preview' | 'merge'; source: StudioLibraryRef; target: StudioLibraryRef }
+  | { action: 'protect'; id: string; critical: boolean; pinned: boolean }
+  | { action: 'archive' | 'restore'; item: StudioLibraryRef }
+  | { action: 'links'; id: string; links: Omit<StudioLibraryLink, 'from'>[] }
+  | { action: 'replace'; id: string; previous: string; target: StudioLibraryRef }
+  | { action: 'check'; remove?: string }
+  | { action: 'start' | 'step' | 'cancel'; limit?: number }
+  | { action: 'measure'; scope: string; cursor: string | null; quota: number }
+
 export interface StudioItemDetail extends StudioItem {
+  origins?: StudioLibraryRef[]
   text: string | null
   dependencies: StudioItemLink[]
   usedBy: StudioItemLink[]

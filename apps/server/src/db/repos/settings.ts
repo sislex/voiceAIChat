@@ -21,6 +21,19 @@ const memoryDefaults: MemorySettings = {
 }
 
 export class SettingsRepo extends BaseRepo {
+  async studioLibrary(scope: string) {
+    const row = await this.sql.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', ['studio-library:' + scope])
+    return row?.value ?? null
+  }
+
+  async saveStudioLibrary(scope: string, previous: string | null, next: string) {
+    const key = 'studio-library:' + scope
+    const result = previous === null
+      ? await this.sql.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, next])
+      : await this.sql.run('UPDATE settings SET value = ? WHERE key = ? AND value = ?', [next, key, previous])
+    return result.changes === 1
+  }
+
   private async memoryValue<T>(key: string, fallback: T, lock: boolean): Promise<T> {
     if (lock) {
       await this.sql.run(`INSERT INTO user_memory_settings (key, value) VALUES (?, ?)

@@ -533,6 +533,12 @@ export class ChatRepo extends BaseRepo {
     return lab ? 'lab' : 'work'
   }
 
+  async studioActiveModes(userId: string) {
+    const rows = await this.sql.all<{ id: string }>(
+      'SELECT DISTINCT shared_mode_id AS id FROM conversations WHERE user_id = ? AND shared_mode_id IS NOT NULL', [userId])
+    return new Set(rows.map(row => row.id))
+  }
+
   async studioUsageReport(userId: string, filters: Parameters<typeof usageWindow>[0], now: number) {
     // Recover uncheckpointed turns after interrupted writes.
     await this.backfillStudioUsage(userId, now)
@@ -861,10 +867,17 @@ export class ChatRepo extends BaseRepo {
         ? { ...stage, claimCheck: checkValue, claims: parseJsonValue<NonNullable<TurnStage['claims']>>(claimsJson ?? '[]', []) }
         : stage
     })
-    const stored = await this.sql.all<{ attempt: number }>(
-      'SELECT attempt FROM turn_snapshots WHERE conversation_id = ? AND turn_id = ? AND expires_at > ?',
+    const cost = this.sql.engine === 'postgres'
+      ? "(after_json::jsonb #>> '{metrics,costUsd}')::double precision"
+      : "json_extract(after_json, '$.metrics.costUsd')"
+    const stored = await this.sql.all<{ attempt: number; cost: number | null }>(
+      `SELECT attempt, ${cost} AS cost FROM turn_snapshots WHERE conversation_id = ? AND turn_id = ? AND expires_at > ?`,
       [conversationId, turnId, Date.now()])
     const recorded = new Set(stored.map(row => Number(row.attempt)))
+    for (const row of stored) {
+      const models = stages.filter(s => s.kind === 'model' && s.attempt === Number(row.attempt))
+      if (models.length === 1 && row.cost != null) models[0]!.costUsd = row.cost
+    }
     const numbers = new Set(stages.filter(s => s.kind !== 'summary' && s.kind !== 'tool').map(s => s.attempt))
     for (const n of recorded) numbers.add(n)
     const attempts = [...numbers].sort((a, b) => a - b).map(attempt => ({ attempt, hasSnapshot: recorded.has(attempt) }))
@@ -2035,6 +2048,23 @@ export class ChatRepo extends BaseRepo {
       attempt: Number(row.attempt), status, conversationId: row.conversation_id == null ? null : String(row.conversation_id),
       startedAt: row.started_at == null ? null : Number(row.started_at), finishedAt: row.finished_at == null ? null : Number(row.finished_at),
       result }
+  }
+
+  /** Project only measurements. The inspector does not need Lab answers or experiment specs. */
+  async turnReplayMetrics(userId: string, conversationId: string, turnId: string) {
+    const value = (key: string) => this.sql.engine === 'postgres'
+      ? `(r.result_json::jsonb->>'${key}')::double precision`
+      : `json_extract(r.result_json, '$.${key}')`
+    return this.sql.all<{ durationMs: number | null; costUsd: number | null }>(`
+      SELECT ${value('durationMs')} AS "durationMs", ${value('costUsd')} AS "costUsd"
+      FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+      JOIN conversations c ON c.id = r.source_conversation_id
+      JOIN turn_stages s ON s.conversation_id = c.id AND s.turn_id = r.source_turn_id
+        AND s.stage_id = r.source_stage_id AND s.attempt = r.source_attempt AND s.kind = 'model'
+      WHERE c.user_id = ? AND e.user_id = ? AND c.id = ? AND r.source_turn_id = ?
+        AND (r.status IN ('passed', 'failed', 'error') OR
+          (r.status = 'cancelled' AND (${value('durationMs')} IS NOT NULL OR ${value('costUsd')} IS NOT NULL)))`,
+      [userId, userId, conversationId, turnId])
   }
 
   async stageReplayRuns(userId: string, conversationId: string, turnId: string, stageId: string) {

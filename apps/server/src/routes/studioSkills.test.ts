@@ -174,6 +174,87 @@ async function propose(key: string, prompt: string, user = 'alice', answer = '42
   return result.json()
 }
 
+const cubePermission = { expectedVersion: 1, consent: true, materialRights: true }
+const offerCube = () => ({ ...cubePermission, audience: 'pilot', text })
+const decision = { expectedVersion: 1, action: 'approve', reason: 'checked' }
+
+it('21.3 derives isolated examples only from current authorized material', async () => {
+  const skill = await propose('Secret', 'private')
+  const path = '/' + skill.id + '/cube/draft'
+  const response = await call(path, cubePermission)
+  expect(response.json()).toMatchObject({ workData: false, isolated: true, method, version: 1,
+    examples: [{ kind: 'positive' }, { kind: 'error' }, { kind: 'boundary' }] })
+  expect(response.body).not.toContain('Secret')
+  expect((await call(path, cubePermission, 'bob')).statusCode).toBe(404)
+  expect((await call(path, { ...cubePermission, consent: false })).statusCode).toBe(403)
+  expect((await call('/library')).json().items).toEqual([])
+  await propose('Second', 'another')
+  expect((await call(path, cubePermission)).statusCode).toBe(409)
+})
+
+it('21.4 blocks a cheaper method requiring external access even when answers pass', async () => {
+  const source = await propose('Offline', 'private')
+  const [ref] = (await call('/' + source.id + '/history')).json().items[0].sources
+  const unsafe = (await call('', { ...ref, method: { ...method, tools: ['browser'] } })).json()
+  const path = '/' + unsafe.id + '/cube/'
+  const comparison = (await call(path + 'compare', cubePermission)).json()
+  expect(comparison).toMatchObject({ budgetPerTask: 200, independentPassed: true, isolationPassed: false,
+    eligible: false, newErrors: [] })
+  expect(comparison.savedSteps).toBeGreaterThan(0)
+  expect((await call(path + 'propose', { ...offerCube(), text: unsafe.text })).statusCode).toBe(409)
+  expect((await admin('')).json().queue).toEqual([])
+})
+
+it('21.4 reports a regression when deduplication drops equal line items', async () => {
+  const source = await propose('Offline', 'private')
+  const [ref] = (await call('/' + source.id + '/history')).json().items[0].sources
+  const changed = (await call('', { ...ref, method: { ...method, algorithm: ['read', 'deduplicate', 'sum'] } })).json()
+  const path = '/' + changed.id + '/cube/'
+  expect((await call(path + 'compare', cubePermission)).json()).toMatchObject({
+    independentPassed: false, newErrors: [5], isolationPassed: true, eligible: false
+  })
+  expect((await call(path + 'propose', { ...offerCube(), text: changed.text })).statusCode).toBe(409)
+})
+
+it('21.5 refuses approval after the owner disables the source', async () => {
+  const source = await propose('Offline', 'private')
+  const [ref] = (await call('/' + source.id + '/history')).json().items[0].sources
+  const path = '/' + source.id + '/cube/propose'
+  const review = (await call(path, offerCube())).json()
+  const [knowledge] = (await h.db.kb.studioKnowledge('alice', null, ref.knowledgeId))!
+  await h.db.kb.appendStudioKnowledge({ ...knowledge, enabled: false, version: 2 })
+  expect((await call(path, offerCube())).statusCode).toBe(409)
+  expect((await admin('/' + review.id + '/cube', decision)).statusCode).toBe(409)
+})
+
+it.each(['reject', 'approve'])('21.5 keeps pilot metrics scoped to the approved version (%s)', async action => {
+  const source = await propose('Secret', 'private')
+  const path = '/' + source.id + '/cube/propose'
+  expect((await call(path, { ...offerCube(), materialRights: false })).statusCode).toBe(403)
+  expect((await call(path, { ...offerCube(), text: 'private' })).statusCode).toBe(409)
+  const review = (await call(path, offerCube())).json()
+  const queue = await admin('')
+  expect(queue.json().queue[0]).toMatchObject({ id: review.id, cube: { audience: 'pilot', comparison: { eligible: true } } })
+  expect(queue.body).not.toMatch(/alice|Secret|private|@example/)
+  const pilot = '/' + review.id + '/cube/pilot'
+  expect((await call(pilot)).statusCode).toBe(404)
+  expect((await call('/admin/' + review.id + '/cube', decision)).statusCode).toBe(404)
+  const result = await admin('/' + review.id + '/cube', { ...decision, action })
+  expect(result.statusCode, result.body).toBe(200)
+  expect((await call('/library')).json().items).toEqual([])
+  expect((await call(pilot, undefined, 'bob')).statusCode).toBe(404)
+  expect((await admin('')).json().queue).toEqual([])
+  if (action === 'reject') {
+    expect((await call(pilot)).statusCode).toBe(404)
+    return
+  }
+  expect((await call(pilot, { expectedVersion: 1, values: [] })).statusCode).toBe(409)
+  for (const { values, expected } of review.cube.draft.examples) {
+    expect((await call(pilot, { expectedVersion: 2, values })).json().result).toBe(expected)
+  }
+  expect((await call(pilot)).json().report).toMatchObject({ runs: 3, version: 2, invalidInputs: 1, errors: 0 })
+})
+
 const consent = () => ({ text, expectedVersion: 1, audience: 'everyone', materialRights: true, consent: true, aggregates: true })
 
 it('merges renamed methods, extends test coverage and independently rechecks contradictory controls', async () => {

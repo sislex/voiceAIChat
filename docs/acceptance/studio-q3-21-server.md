@@ -83,3 +83,49 @@ Check type and a nonempty reason for each.
 If a control run lacks its conversation, automatic sharing returns HTTP 409
 `missing_run_conversation`. Restart the same demo instance to repair table
 links and reload R before repeating the request.
+
+## 21.3 Isolated draft
+
+Start again from the fresh team and table skill T above, before 11.6. Use
+authenticated JSON under /api/studio/skills. As admin POST /{T.id}/cube/draft
+with P = {"expectedVersion":1,"consent":true,"materialRights":true}.
+Expect the table total method, offline conditions, calculator permission,
+isolated true, workData false and positive, error and boundary examples.
+GET /library must omit this draft. Another user gets 404 for the draft.
+Setting consent to false gives 403.
+
+## 21.4 Equal-budget comparison
+
+POST /{T.id}/cube/compare with P. Expect six held-out tasks with the same
+200-element-visit budget per implementation per task, positive savedSteps,
+no newErrors, independentPassed and isolationPassed both true.
+For the unsafe case POST to the base path with the following body.
+
+```js
+const body = { knowledgeId: 'demo-table', version: 1,
+  method: { ...T.method, tools: ['browser'] } }
+```
+
+Save the response as U. Repeat compare with U.id and P. Expect savings
+and correct answers but isolationPassed and eligible false. POST
+/{U.id}/cube/propose with { ...P, text: U.text, audience: 'pilot' }.
+Expect 409 cube_check_failed and no new entry in GET /admin.
+Use algorithm ['read','deduplicate','sum'] and T.method.tools for another
+new method. Compare it to see newErrors [5] and independentPassed false.
+
+## 21.5 Moderation and actual pilot usage
+
+1. POST /{T.id}/cube/propose with { ...P, text: T.text, audience: 'pilot' }.
+   First set materialRights false and expect 403. With both flags true save
+   the response id as Q. GET /{Q}/cube/pilot returns 404 before approval.
+2. As demo-moderator inspect GET /admin. Q contains the draft, pilot audience
+   and comparison without owner, knowledge IDs or chat text. POST /admin/{Q}/cube
+   with {"action":"reject","expectedVersion":1,"reason":"reviewed"}.
+   Q disappears from the queue and remains absent from /library.
+   GET /{Q}/cube/pilot still returns 404.
+3. On a fresh instance repeat steps 1–2 using approve instead of reject.
+   As admin POST /{Q}/cube/pilot with {"expectedVersion":2,"values":[12,30]}
+   and expect result 42. Repeat with [12,"30"] and expect invalid.
+   GET /{Q}/cube/pilot returns report.version 2, runs 2, invalidInputs 1,
+   errors 0 and steps 4. A different tenant gets 404. The pilot is limited
+   to the originating team and does not enter the general library.

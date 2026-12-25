@@ -164,7 +164,56 @@ export interface StudioSkillSubmission {
   materialRights: boolean
   aggregates: boolean
 }
+export interface StudioCubeRequest {
+  expectedVersion: number
+  consent: boolean
+  materialRights: boolean
+}
+export interface StudioCubeProposal extends StudioCubeRequest {
+  audience: 'pilot'
+  text: string
+}
+export interface StudioCubeRun { values: unknown[] }
+export type StudioCubeResult = number | 'invalid'
+export interface StudioCubeDraft {
+  version: number
+  method: StudioSkillMethod
+  text: string
+  isolated: true
+  workData: false
+  permissions: StudioSkillMethod['tools']
+  examples: Array<StudioCubeRun & {
+    kind: 'positive' | 'error' | 'boundary'
+    expected: StudioCubeResult
+  }>
+}
+export interface StudioCubeComparison {
+  budgetPerTask: number
+  tasks: number
+  baselineSteps: number
+  candidateSteps: number
+  savedSteps: number
+  newErrors: number[]
+  independentPassed: boolean
+  isolationPassed: boolean
+  eligible: boolean
+}
+export interface StudioCubeReport {
+  version: number
+  runs: number
+  invalidInputs: number
+  errors: number
+  steps: number
+}
+export interface StudioCubeReview {
+  audience: 'pilot'
+  draft: StudioCubeDraft
+  comparison: StudioCubeComparison
+  report?: StudioCubeReport
+}
+
 export interface StudioSkillRevision {
+  cube?: StudioCubeReview
   sharingMode?: StudioSkillSharing['mode']
   transfer?: { audience: 'everyone'; text: string; status: 'suggested' | 'submitted'; reviewId?: string }
   id: string

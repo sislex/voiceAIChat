@@ -3861,3 +3861,28 @@ earlier request or described a release and a file edit it never made (`numTurns:
 history has more than one message, `turns.ts` appends `currentMessageTail`: the mark `CURRENT_MESSAGE_TAIL`,
 the text of the message (up to 4,000 characters) and, when the dispatcher chose a scenario, one line telling
 the model to follow its steps from the first one.
+
+### Studio autonomy
+
+`routes/studioAutonomy.ts` exposes authenticated policy and operation commands at
+`/api/studio/autonomy`. Its route-local `preHandler` validates project membership
+and owner-only project policy updates after authentication. `studio/autonomy.ts`
+intersects user, project, scenario and operation limits with deny precedence; checks
+goal, expiry, budget and stop before every step; and requires separate exact-term
+confirmation for order and payment. Outstanding executor keys are reconciled by
+receipt and are never replayed. Operations retain completed steps and a decision
+journal keyed by operation and policy version. Strict command schemas and normalized
+executor failures keep credentials and provider error text out of persistence.
+`registerStudioCart` installs this router and applies the same add restriction before
+executing the existing cart stage.
+
+#### Native AI Studio cart acceptance
+
+The current server acceptance procedure is `docs/acceptance/studio-q3-18-server.md`,
+linked from the native demo guide. The demo commerce adapter in
+`studio/demoShop.ts` keeps receipts separately from cart quantities, so an
+interrupted add is checked through `CartProvider.commerce.verified` and is not
+replayed. The observable result is the authenticated demo-shop state at
+`GET /api/studio/demo/shop`. The older numbered `native-ai-studio-cart-acceptance-2`
+anchor is not a route or a current section; use the section 18 acceptance document
+for autonomy checks and the native demo guide for setup.

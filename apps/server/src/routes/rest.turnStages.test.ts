@@ -45,6 +45,11 @@ it('returns both model attempts and the final budget without provider detail', a
   }
   const response = await inj({ method: 'GET', url: '/api/conversations/' + id + '/turns/attempts/stages' })
   expect(response.json()).toMatchObject({
+    metrics: {
+      firstAttempt: { calls: 1, durationMs: 1 },
+      repeats: { calls: 1, durationMs: 1 },
+      total: { calls: 2, durationMs: 2 }
+    },
     limits: { configured: { maxAttempts: 2 }, used: { attempts: 2 } },
     stages: [{ attempt: 1, errorReason: 'timeout', recovery: 'retry' }, { attempt: 2, recovery: 'stop' }]
   })

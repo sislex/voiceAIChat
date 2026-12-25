@@ -2,6 +2,7 @@ import { registerStudioExperience } from './studioExperience.js'
 import { registerStudioSkills } from './studioSkills.js'
 import { registerStudioKnowledge } from './studioKnowledge.js'
 import { studioDispatch } from '../studio/routing.js'
+import { modelAttemptMetrics } from '../lab/stageReplay.js'
 import { labEffects } from '../lab/effects.js'
 import { applyRequiredOnly, compileModeContext, fixedSources, previewAssembly, routeSelection, studioDefaults } from '../prompt/modeAssembly.js'
 import { registerStudioModePreview } from './studioModePreview.js'
@@ -1471,6 +1472,11 @@ export async function registerRest(
     const { id, turnId } = req.params
     const result = await db.chat.turnStages(uid(req), id, turnId === 'latest' ? undefined : turnId)
     if (!result || (turnId !== 'latest' && !result.stages.length && !result.attempts?.length)) return reply.code(404).send({ error: 'Not found' })
+    const models = result.stages.filter(s => s.kind === 'model' && s.status !== 'skipped')
+    if (result.turnId && models.length) {
+      const replays = await db.chat.turnReplayMetrics(uid(req), id, result.turnId)
+      result.metrics = modelAttemptMetrics(models, replays)
+    }
     return result
   })
 
