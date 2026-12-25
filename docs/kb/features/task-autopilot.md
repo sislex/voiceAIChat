@@ -1,7 +1,7 @@
 ---
 title: Автопроход задачи по QA-конвейеру
 updated: 2026-12-25
-checked: bb06900b7
+checked: a7cbda58d
 
 areas:
   - packages/shared/src/projects.ts

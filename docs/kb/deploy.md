@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 15ff8ab0
+checked: a7cbda58d
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -670,6 +670,9 @@ by C01's sandbox worker (deployment is prohibited in that task).
 # Деплой: Docker, HTTPS, прод-сервер, env
 
 ## Turn diagnostic limits
+
+Core reads positive integer Lab concurrency limits from `VC_LAB_CLAUDE_PARALLEL`,
+`VC_LAB_CODEX_PARALLEL`, `VC_LAB_GEMMA_PARALLEL` and `VC_LAB_MACHINE_PARALLEL`.
 
 Core reads `VC_STAGE_SNAPSHOT_FIELD_BYTES` (262144),
 `VC_STAGE_SNAPSHOT_CONVERSATION_BYTES` (10485760) and
@@ -1480,8 +1483,14 @@ perform DNS changes or commission production automatically.
 
 ## Production database snapshots for stands
 
-The exclusion list includes `user_memory_facts`. This keeps all revisions,
-including superseded text and source metadata, out of stand data.
+The exclusion list includes `user_memory_facts` and `memory_turn_refs`.
+This keeps revisions, source metadata and fact-to-turn links out of stand data.
+
+For a database restore, retain the latest [memory deletion journal](server-internals.md#user-memory)
+independently of the backup. The default path is the database filename with
+`.memory-deletions` appended. Set `VC_MEMORY_JOURNAL` to an existing journal
+when mounting it separately. All processes using the same database must see
+the same journal. A missing registered file or mismatched UUID prevents startup.
 
 `scripts/prod/environment-snapshot.sh <directory>` runs only in the production checkout and
 creates a mode `0600` PostgreSQL custom archive in the explicitly supplied directory. It emits

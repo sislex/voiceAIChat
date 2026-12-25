@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 059295cb3
+checked: a7cbda58d
 title: Frontend-модуль Administration: граница, store и подключение
 areas:
   - packages/shared/src/lab.ts
@@ -80,7 +80,7 @@ leaking the identifier.
 `GET /api/lab/experiments` returns the caller's experiments as list projections:
 name, status, timestamps, task count and variant IDs. These rows are not complete
 specifications. `GET /api/lab/experiments/:id` returns `experiment`, `runs`,
-`summary` and `analysis`. The editable/repeatable specification is
+`quality`, `summary` and `analysis`. The editable/repeatable specification is
 `experiment.spec`, not fields on the experiment itself. Per-run metrics, answer,
 ordered tool calls, check outcomes and error are nested in `runs[].result`.
 Experiment states are `running`, `finished` and `cancelled`; individual runs also
@@ -124,9 +124,11 @@ both an administrator and a project; this is distinct from making every laborato
 API route administrator-only. Validation limits and supported checks are defined
 in the linked sources rather than duplicated here.
 
-`summary` is computed by `summarizeLabRuns`: rank is by passed-run count, then
-lower total cost, then shorter average duration. Metrics use passed/failed runs;
-errors have a separate count. `analysis` is computed by `analyzeLabRuns`.
+`summarizeLabRuns` ranks variants by solved rate, then lower total cost and
+shorter average duration. `labQuality` divides solved runs by the sum of solved
+and failed solutions. The rate is null without evaluated answers. Infrastructure
+errors have a separate count. `analyzeLabRuns` pairs repetitions by task ID
+and attempt for comparisons.
 `ablation` compares disabled context with a baseline of the same provider, model,
 mode and execution target and reports needed/not_needed/harmful with token/time
 savings. `gaps` compares failed tasks with a successful reference and reports
