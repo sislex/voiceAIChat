@@ -1697,6 +1697,17 @@ export class ChatRepo extends BaseRepo {
   }
 
   // Instruction laboratory: experiments and their runs. Run logs stay in the run conversations.
+  async createStudioTrial(userId: string, spec: LabExperimentSpec,
+    runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>>,
+    reservation: { key: string; previous: string; next: (id: string) => string }) {
+    return await this.sql.transaction(async () => {
+      const experiment = await this.createLabExperiment(userId, spec, runs)
+      if (!await this.repos.settings.compareStudioExperiment(reservation.key, reservation.previous, reservation.next(experiment.id)))
+        throw Error('studio_trial_conflict')
+      return experiment
+    })
+  }
+
   async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>>): Promise<LabExperiment> {
     const experiment: LabExperiment = { id: this.newId(), userId, status: 'running', createdAt: this.now(), finishedAt: null, spec }
     await this.sql.run(`INSERT INTO lab_experiments (id, user_id, status, spec_json, created_at, finished_at) VALUES (?, ?, ?, ?, ?, NULL)`,

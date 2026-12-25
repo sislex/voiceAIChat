@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 2f0231e91
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,31 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+**AI Studio experiments and stage optimization (10.1–10.2).** Import examples with
+`POST /api/lab/tasks/from-conversation`, add checks and run one chat variant through Lab.
+`POST /api/studio/experiments` binds a finished personal Lab experiment (`baselineId`, no
+project, live shared mode or replay, checks on every task) to one immutable policy per user
+and tenant. Use inline capabilities to pin mode content. The policy sets `goal`, `minQuality`
+(0–1), `maxAttempts` and `budgetUsd`. GET lists baseline IDs. GET `/:id` returns the
+baseline, diagnoses, trials, deltas and remaining limits. The journal in `app_config`
+references separate Lab experiments. An atomic conditional update and Lab insertion
+reserve one attempt per batch. Only one batch can run at a time.
+
+`POST /api/studio/experiments/:id/trials` always requires `confirmedBudgetUsd`.
+Phase `manual` takes a Lab variant and reuses the saved tasks, checks, history and repeats.
+Phase `stage` takes a diagnosis's `runId` and `source` plus a variant with one model or
+capability edit. It uses Lab snapshot replay. Phase `dependents` takes the passing stage
+trial's `previousId` (Lab experiment ID), reruns its task once and checks downstream
+stages in order by kind and tool. Phase `full` takes the verified dependent trial ID
+and runs the original suite with that variant. No phase starts automatically.
+Admission uses Lab's upper estimate. Actual cost replaces the reservation on completion
+when available. Provider calls already in flight can exceed that estimate.
+
+Deltas are trial minus baseline over the corresponding scope. Quality is the fraction
+of passing runs, stability the fraction of repeated tasks passing every repeat.
+Unknown metrics remain null. See `packages/shared/src/studioExperiments.ts` and
+`apps/server/src/routes/studioExperiments.ts`.
 
 **Request block order (4.4).** The owner (`createdBy`) reads or updates
 `/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and

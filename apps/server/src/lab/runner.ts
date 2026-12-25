@@ -26,9 +26,15 @@ export interface LabDeps {
   now?: () => number
 }
 
+export interface TrialReservation {
+  key: string
+  previous: string
+  next: (id: string) => string
+}
+
 export interface Lab {
   /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
-  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource): Promise<LabExperiment>
+  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource, reservation?: TrialReservation): Promise<LabExperiment>
   queue(userId: string): LabQueue
   cancel(userId: string, experimentId: string): Promise<boolean>
   /** A turn of a run ended with a runner error instead of a reply. */
@@ -369,13 +375,15 @@ export function createLab(deps: LabDeps): Lab {
 
   return {
     queue,
-    async start(userId, spec, billingSession, source) {
+    async start(userId, spec, billingSession, source, reservation) {
       if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
         v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
       const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>> = []
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
         for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt })
-      const experiment = await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
+      const experiment = reservation
+        ? await deps.db.chat.createStudioTrial(userId, redact(spec), planned, reservation)
+        : await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
       const pending = await deps.db.chat.listLabRuns(experiment.id)
       const localPending = new Map<string, number>()
       for (const run of pending) {

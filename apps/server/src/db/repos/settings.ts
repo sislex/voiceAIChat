@@ -268,6 +268,18 @@ export class SettingsRepo extends BaseRepo {
     return await this.getAppConfig(this.modeArchivePrefix(id) + 'author')
   }
 
+  async compareStudioExperiment(key: string, previous: string | null, next: string) {
+    const result = previous === null
+      ? await this.sql.run('INSERT INTO app_config (key,value) VALUES (?,?) ON CONFLICT(key) DO NOTHING', [key, next])
+      : await this.sql.run('UPDATE app_config SET value=? WHERE key=? AND value=?', [next, key, previous])
+    return result.changes === 1
+  }
+
+  async studioExperimentKeys(prefix: string) {
+    const rows = await this.sql.all<{ key: string }>('SELECT key FROM app_config WHERE key LIKE ?', [prefix + '%'])
+    return rows.map(row => row.key.slice(prefix.length))
+  }
+
   async clearStudioDraft(key: string, value: string) {
     await this.sql.run('DELETE FROM app_config WHERE key = ? AND value = ?', [key, value])
   }

@@ -9,6 +9,7 @@ import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
 import { estimateLab } from '../lab/estimate.js'
+import { registerStudioExperiments } from './studioExperiments.js'
 import { registerLabAcceptanceRoutes } from './labAcceptance.js'
 import type { Lab } from '../lab/runner.js'
 
@@ -116,6 +117,7 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
 export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
   billingSession?: (req: FastifyRequest) => LlmBillingSession | undefined): void {
   registerLabAcceptanceRoutes(app, db)
+  registerStudioExperiments(app, db, lab, billingSession, checkLabSpec)
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   type Params = { id: string; turnId: string; stageId: string }
