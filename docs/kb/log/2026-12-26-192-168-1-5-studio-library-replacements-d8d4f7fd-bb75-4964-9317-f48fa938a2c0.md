@@ -21,4 +21,6 @@ and checks the persisted graph.
 ## Documentation
 
 - docs/kb/protocol.md (Studio library maintenance)
+- docs/kb/server-internals.md (Studio library graph checks)
+- docs/kb/shared.md (StudioLibraryIssue replacement reasons)
 - docs/acceptance/studio-q3-20-server.md (20.3)
