@@ -14,6 +14,7 @@ import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
 import { registerLabJournal } from '../lab/journal.js'
 import { labQuality } from '@voicechat/shared'
 import { estimateLab } from '../lab/estimate.js'
+import { registerStudioExperiments } from './studioExperiments.js'
 import { registerLabAcceptanceRoutes } from './labAcceptance.js'
 import type { Lab } from '../lab/runner.js'
 
@@ -128,6 +129,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
   registerLabAcceptanceRoutes(app, db)
   registerCoverage(app, db)
   registerLabJournal(app, db, lab)
+  registerStudioExperiments(app, db, lab, billingSession, checkLabSpec)
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   type Params = { id: string; turnId: string; stageId: string }

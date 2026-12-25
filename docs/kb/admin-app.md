@@ -44,6 +44,12 @@ estimate's `maxCostUsd`. A missing or insufficient confirmation returns
 HTTP 409 with `budget_not_confirmed` and the estimate.
 The queue is available at GET `/api/lab/queue`.
 
+Core registers [Studio experiments](protocol.md#laboratory-experiments) alongside
+the Lab routes. A client can use the ID of a finished single-variant Lab
+experiment to freeze its tasks and checks. Studio trials have separate Lab IDs
+for inspecting runs and logs. These endpoints do not establish which controls
+are available in the published administration client.
+
 The Core contract for the instruction laboratory lives in
 [`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation
 and response assembly live in

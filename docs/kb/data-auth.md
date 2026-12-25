@@ -2092,6 +2092,15 @@ Missing external pins or unresolved links yield `recording: not_recorded`.
 Current tool access still applies. The original composition route continues
 to resolve against the active catalog.
 
+**Studio experiment ownership.** The Studio journal uses an `app_config`
+key under `studio.experiments.v1.` with a hash of the user and tenant plus
+the Lab baseline ID. Each Lab experiment lookup checks the caller's user ID
+before loading runs. The journal pins the original turn IDs. It holds the policy
+and trial references while Lab retains the task and result data.
+`ChatRepo.createStudioTrial` inserts the Lab experiment and its runs in the
+same transaction as the conditional journal update. A concurrent change
+rolls back the insert. See [Studio experiments](protocol.md#laboratory-experiments).
+
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard
 in `routes/studioItems.ts` forwards subpaths to `studio/itemCardRoutes.ts`.
