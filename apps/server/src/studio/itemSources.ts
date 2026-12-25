@@ -51,7 +51,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
       catalog.add({ id: itemId('builtinText', def.id), type: 'builtinText', name: def.id,
         source: 'builtin', scope: 'admin', description: def.kind + ' · ' + def.file,
         text: builtins.item(def.id).text, usageId: def.id, author: row?.author ?? null,
-        updatedAt: row?.createdAt ?? null, editable: def.editable, version: String(revision), versionCount: revision + 1 })
+        updatedAt: row?.createdAt ?? null, editSource: { builtin: def }, version: String(revision), versionCount: revision + 1 })
     }
   }
 
@@ -77,7 +77,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     const builtin = rule.kind && !rule.text?.trim() ? 'builtin.chat.' + rule.kind : undefined
     const id = catalog.add({ id: itemId('instruction', 'personal', userId, rule.id), type: 'instruction',
       source: 'personal', owner: userId, author: builtin ? null : userId, name: rule.title, description: rule.description,
-      editable: true, inherited: !!builtin, usageId: instructionContextId(rule.id),
+      inherited: !!builtin, usageId: instructionContextId(rule.id),
       text: builtin && builtins.has(builtin) ? builtins.item(builtin).text : instructionText(rule) })
     if (builtin) catalog.uses(id, itemId('builtinText', builtin))
     if (rule.enabled) catalog.uses(itemId('contextBlock', 'instructions'), id)
@@ -127,7 +127,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     const source: StudioItemSource = m.builtin ? 'system' : own ? 'personal' : direct ? 'shared' : 'project'
     const meta = { source, scope: own && m.grants.length ? 'shared' : source,
       owner: m.createdBy, author: m.createdBy, version: String(m.version), versionCount: Math.max(1, m.version),
-      createdAt: m.createdAt || null, updatedAt: m.updatedAt || null, editable: sharedModeEditable(m, viewer), inherited: !own }
+      createdAt: m.createdAt || null, updatedAt: m.updatedAt || null, editSource: { modeEditable: sharedModeEditable(m, viewer) }, inherited: !own }
     const parent = catalog.add({ ...meta, id: itemId('mode', 'shared', m.id), type: 'mode', name: m.name,
       description: m.description, text: m.instructions })
     catalog.uses(parent, itemId('mode', 'builtin', m.assistantMode))
@@ -143,7 +143,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     catalog.modeSources.set(m.id, { mode: m, set })
     if (own) {
       const order = catalog.add({ ...meta, type: 'contextBlock', id: itemId('contextBlock', 'order', m.id),
-        inherited: !m.blockOrder, dynamic: false, immutable: !meta.editable,
+        inherited: !m.blockOrder, dynamic: false, immutable: !meta.editSource.modeEditable,
         name: m.name + ' · Block order', description: 'Prompt block order', version: m.orderRevision ?? 'legacy',
         versionCount: m.orderHistory?.length || 1, text: JSON.stringify(m.blockOrder ?? DEFAULT_BLOCK_ORDER) })
       catalog.uses(parent, order)
@@ -151,20 +151,21 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     if (!set) continue
     const key = (type: string, id: string) => itemId(type, 'mode', m.id, id)
     for (const [type, entries] of [['instruction', set.instructions], ['skill', set.skills], ['scenario', set.scenarios]] as const) {
+      const stored = type === 'skill' ? m.capabilities?.skills :
+        type === 'instruction' ? m.capabilities?.instructions : m.capabilities?.scenarios
+      const localIds = new Set(stored?.map(entry => entry.id))
       for (const entry of entries) {
+        const inheritedCapability = !localIds.has(entry.id)
         const id = catalog.add({ ...meta, id: key(type, entry.id), type, name: entry.title,
+          inherited: meta.inherited || inheritedCapability, editSource: { ...meta.editSource, inheritedCapability },
           ...('stageTemplate' in entry && entry.stageTemplate ? { stageTemplate: true } : {}),
           description: 'when' in entry ? entry.when : entry.title,
           text: 'steps' in entry ? JSON.stringify(entry) : entry.text,
           usageId: instructionContextId('mode-' + type + '-' + entry.id) })
         catalog.uses(parent, id)
-        if (m.assistantMode === 'operator') {
-          const ownEntries = type === 'skill' ? m.capabilities?.skills :
-            type === 'instruction' ? m.capabilities?.instructions : m.capabilities?.scenarios
-          if (!ownEntries?.some(x => x.id === entry.id)) {
-            const prefix = type === 'instruction' ? 'operator' : type
-            catalog.uses(id, itemId('builtinText', 'builtin.' + prefix + '.' + entry.id))
-          }
+        if (m.assistantMode === 'operator' && inheritedCapability) {
+          const prefix = type === 'instruction' ? 'operator' : type
+          catalog.uses(id, itemId('builtinText', 'builtin.' + prefix + '.' + entry.id))
         }
         if ('skills' in entry) for (const skill of entry.skills) catalog.uses(id, key('skill', skill))
         if ('tools' in entry) for (const name of entry.tools) {
