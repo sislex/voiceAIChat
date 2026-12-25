@@ -14,6 +14,8 @@ areas:
 attempt number. Both the summary and review carry `StudioOrigin[]`,
 `trust: 'reference'` and `canPromoteToSystem: false`, even for confirmed results.
 
+`studioReleases.ts` exports `STUDIO_RELEASES` and the public plan, stage, result, command, job, and release-state contracts for shared-mode change management. The plan carries the ordered candidate audience, control group, stage sizes, minimum sample, regression limits, and rollback-or-close policy. Jobs retain their assigned group, version, stage, and cycle; release state exposes stops, affected job IDs, restored versions, and Lab verification checks. `StudioCartDecision` in `studioCart.ts` optionally reports the pinned `releaseVersion`. Both modules are re-exported by `index.ts`.
+
 `studioExperiments.ts` exports the Studio policy, trial requests and results,
 diagnoses and experiment view. `StudioTrialRequest` reuses `LabVariant` and
 `StageReplaySource`. `STUDIO_GOALS` lists quality, stability, costUsd,
