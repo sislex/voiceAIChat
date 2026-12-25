@@ -34,5 +34,6 @@ export type StudioCartDecision = {
   stages: StudioCartStage[]
   before?: number
   after?: number | null
+  releaseVersion?: number
 }
 export const STUDIO_CART_PATH = '/api/studio/stages/add-to-cart'
