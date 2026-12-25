@@ -39,6 +39,29 @@ areas:
 
 # Данные и доступ: SQLite, пользователи, роли
 
+## Turn diagnostics and ownership
+
+The chat repository checks conversation ownership before reading `turn_stages`.
+Stage snapshots use `turn_stage_snapshots` and `stage_snapshot_refs`. Attempt
+snapshots use `turn_snapshots` and `snapshot_refs`. Both reference content in
+`snapshot_blobs`. All five snapshot tables are excluded by
+`scripts/prod/snapshot-exclude.txt`. The context report reads retained evidence
+and the owner's Studio counters in the work or lab scope. Studio summaries in
+`studio_usage_turns` and `studio_usage_daily` are independent of snapshot expiry.
+
+## Studio learning records
+
+The KB repository owns `studio_knowledge`, keyed by ID and version. Deleting
+the owning user or linked project cascades to its records. Personal reads
+match the authenticated owner. Project reads require active membership and
+writes require project ownership. Only admins write system records.
+The chat repository owns `studio_corrections`, keyed by turn, attempt and
+message ID. Deleting the message removes its links. Both tables are in
+`SNAPSHOT_SENSITIVE_TABLES.studioLearning` and the production snapshot
+exclusion list. Experience reads require conversation ownership even for
+admins. The separate Lab acceptance query allows admins to inspect other
+owners' experiments.
+
 ## Application manifest metadata boundary
 
 `DeploymentApplication` includes optional version, commit and releasedAt strings.
@@ -46,6 +69,18 @@ The server projects only those release fields from pinned owner manifests.
 This adds no credential, internal artifact URL, database column or authorization
 grant. Existing enabled/location/openUrl fields, ticket redemption and shared-service
 RPC authority remain unchanged. See [manifest sources](deploy.md#application-manifest-release-metadata).
+
+## Turn snapshot ownership and retention
+
+`db/repos/chat.ts` loads a saved attempt through a join to the owner's
+conversation and filters expired records before selecting the highest matching
+attempt. Project membership alone grants no access. Missing or expired attempts
+return HTTP 404 `snapshot_not_recorded` to the owner.
+
+The chat repository stores attempts in `turn_snapshots` and stage snapshots in
+`turn_stage_snapshots`. Both share content in `snapshot_blobs`. Cleanup removes a
+blob only after both `snapshot_refs` and `stage_snapshot_refs` release it.
+All five tables appear in `scripts/prod/snapshot-exclude.txt`.
 
 ## Operator journal
 
@@ -1251,16 +1286,39 @@ Task preview settings reuse the CI browser-settings JSON record; no schema migra
 
 ## Схема
 
+`ChatRepo.labAcceptanceExperiments` scopes both ID lookup and paged reads to the user unless the caller has admin access. Pages contain up to 50 experiments ordered by creation time and ID.
+
 The chat repository owns `turn_stages`, `builtin_revisions`, `studio_usage_turns`
 and `studio_usage_daily`. The sensitive snapshot list and production snapshot
 exclusions cover `turn_snapshots`, `turn_stage_snapshots`, `snapshot_blobs`,
 `snapshot_refs` and `stage_snapshot_refs`.
+
+Studio learning reads an owned conversation and checks its tenant and project
+membership before loading a snapshot. `ChatRepo.studioLabEvidence` joins the
+run to an experiment owned by the caller and filters by conversation ID.
+This lookup has no administrator override.
+
+Studio trust consent uses `app_config` keys under `studio.trust.` scoped by
+tenant, item ID, version, content hash, environment and user. An enabled entry
+stores the contributor's user ID. Disabling consent writes an empty value
+which `studioTrustContributors` excludes. The route checks catalog visibility
+before reading evidence and rechecks other contributors' active mode access
+and tenant membership. `ChatRepo.studioTrustAttempts` restricts snapshots by
+conversation owner and tenant. Neither consent nor trust levels change grants.
 
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`
 filters by `user_id` for non-admins before returning a single experiment or a page
 of 50 ordered by creation time and ID. History checks the saved task hash before
 loading runs. The ordinary experiment list defaults to 50 and caps the limit at 200.
+
+The chat repository owns `turn_diagnosis_confirmations`. Its key combines
+turn, stage, attempt, diagnosis code and item ID (empty for a finding without
+an item). Foreign keys cascade deletion from the source `turn_stages` row
+and the corrective `lab_runs` row. Only the replay ID is stored with that
+key. The owner-scoped query joins the conversation and experiment and
+requires a passed run. The server reconstructs evidence from available
+records on each request. See [turn diagnosis](server-internals.md#instruction-laboratory-2026-12-23).
 
 В `conversations` добавлен `preview_engine TEXT NOT NULL DEFAULT 'proxy'`:
 миграция сохраняет прежние разговоры в быстром режиме. Выбор Chromium принимается
@@ -2043,6 +2101,57 @@ child from that document. Historical reads require current edit rights.
 Missing external pins or unresolved links yield `recording: not_recorded`.
 Current tool access still applies. The original composition route continues
 to resolve against the active catalog.
+
+**Studio experiment ownership.** The Studio journal uses an `app_config`
+key under `studio.experiments.v1.` with a hash of the user and tenant plus
+the Lab baseline ID. Each Lab experiment lookup checks the caller's user ID
+before loading runs. The journal pins the original turn IDs. It holds the policy
+and trial references while Lab retains the task and result data.
+`ChatRepo.createStudioTrial` inserts the Lab experiment and its runs in the
+same transaction as the conditional journal update. A concurrent change
+rolls back the insert. See [Studio experiments](protocol.md#laboratory-experiments).
+
+Studio's personal catalog queries `shared_modes.created_by` with the active caller's ID.
+A project grant or administrator role does not grant access to another owner's private
+Studio routes. System templates are separate, with the system operator restricted to
+administrators. A copy stores the source ID and version in `parent` and starts with
+empty grants. The reversible `archived` flag hides modes from active catalogs without
+revoking existing conversation bindings.
+
+Compatibility policies use `app_config` keys prefixed by `studio.compatibility.` and
+the hex-encoded JSON pair of owner and main mode IDs. Conditional inserts and updates
+protect concurrent edits independently of the shared mode version. Studio checks
+experiment ownership before loading runs. The separate `labAcceptanceExperiments`
+query allows admins to include other owners and pages results by creation time and ID
+in batches of 50.
+
+**Studio mode preview.** `routes/studioModePreview.ts` looks up a conversation
+by caller and ID and checks its tenant before rendering. The viewer must be
+active. A saved mode must be both available and editable by the viewer.
+An operator draft requires a system administrator. Access failures return
+404. Preview does not persist the draft or change the conversation.
+
+**Private Studio scenarios.** Core resolves the item through the viewer's
+catalog before reading its library. Unknown and inaccessible scenarios return
+404. The settings repository stores favorites, examples and run snapshots in
+`app_config` under `studio.scenario.v1.` plus a hash of the user, tenant,
+item ID, owner and creation time. Conditional writes return a conflict on
+concurrent changes. The key survives revisions, while the latest result is
+selected by the current revision. These records grant no shared-mode access.
+
+Local routing preview checks the active caller and mode ownership before
+loading any usage counters. Shared access alone does not grant preview.
+For tied scenarios, `ChatRepo.routingUsage` filters daily work counters by
+the caller's user ID, scenario item keys and UTC day. Matching item IDs
+are aggregated across that user's projects. Lab counters are excluded.
+
+**Studio plan access.** The installation-wide plan uses immutable `app_config`
+rows under `studio.plan.v1.`. The pre-handler in `routes/studioPlan.ts` checks
+the session before reading SettingsRepo. Administrators can read and write.
+Developers can read the document, revisions and remarks. Unauthorized roles
+and developer writes receive 404. Missing sessions and accounts requiring a
+password change receive 401. The server derives authors from the authenticated user.
+See [plan revisions](server-internals.md#studio-plan-and-remarks).
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard

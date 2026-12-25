@@ -2,6 +2,7 @@
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
 import { estimateKbTokens, type KbDocumentKind, type KbScope, type KbFreshness, type KbMatchType, type KbProjectUsageReport, type KbUsageQuery, type KbUsageReport, type KbUsageSectionAggregate, type KbUsageSectionRef, type KbUsageSource, type KbUsageStatus, type KbRunUsageReport, type KbTaskUsageReport, type KbUsageTotals } from '@voicechat/shared'
+import { sourceRevision } from '../../llm/catalogSize.js'
 import { BaseRepo } from './base.js'
 import { parseStringArray } from './support.js'
 
@@ -144,6 +145,31 @@ export function projectKbSkeleton(name: string, description: string): string {
 }
 
 export class KbRepo extends BaseRepo {
+  // Scope the SQL before loading any content, including historical revisions.
+  async studioKnowledge(user: string, project: string | null, id?: string, history = false) {
+    if (project && !await this.repos.projects.isActiveProjectMember(user, project)) return null
+    type Revision = import('@voicechat/shared').StudioKnowledgeRevision
+    const rows = await this.sql.all<Pick<Revision, 'id' | 'version' | 'scope' | 'projectId' | 'owner' | 'author' | 'createdAt'> & { content: string }>(
+      `SELECT id, version, scope, project_id AS "projectId", owner, author, created_at AS "createdAt", content_json AS content
+       FROM studio_knowledge k
+       WHERE (scope = 'system' OR (scope = 'personal' AND owner = ?) OR (scope = 'project' AND project_id = ?))
+       ${id ? 'AND id = ?' : ''}
+       ${history ? '' : 'AND version = (SELECT MAX(version) FROM studio_knowledge r WHERE r.id = k.id)'}
+       ORDER BY created_at DESC, version DESC, id`, [user, project, ...(id ? [id] : [])])
+    return rows.map(({ content, ...meta }): Revision => ({ ...JSON.parse(content), ...meta }))
+  }
+
+  async appendStudioKnowledge(row: import('@voicechat/shared').StudioKnowledgeRevision) {
+    const { id, version, scope, projectId, owner, author, createdAt, ...content } = row
+    const result = await this.sql.run(
+      `INSERT INTO studio_knowledge (id, version, scope, project_id, owner, author, created_at, content_json)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE
+       (SELECT COALESCE(MAX(version), 0) FROM studio_knowledge WHERE id = ?) = ?
+       ON CONFLICT (id, version) DO NOTHING`,
+      [id, version, scope, projectId, owner, author, createdAt, JSON.stringify(content), id, version - 1])
+    return result.changes === 1
+  }
+
   /**
    * Вопросы рана, на которые база знаний не ответила вовсе (`empty`/`error`) —
    * объективная половина пробелов: она есть даже тогда, когда модель забыла
@@ -544,11 +570,14 @@ export class KbRepo extends BaseRepo {
       await this.sql.run(`INSERT INTO kb_documents (id, scope, owner_id, project_id, title, kind, tags, areas, body, checked_on, created_by, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, args.scope, args.ownerId ?? null, args.projectId ?? null, args.title, args.kind ?? 'subsystem', JSON.stringify(args.tags ?? []), JSON.stringify(args.areas ?? []), args.body, args.checkedOn ?? null, args.createdBy ?? args.ownerId ?? '', ts, ts])
     }
+    if (existing?.body !== args.body) await this.repos.freshness.changed('document', id, sourceRevision(args.body))
     return (await this.kbDocumentById(id)) as KbStoredDocument
   }
 
   async deleteKbDocument(id: string): Promise<boolean> {
-    return (await this.sql.run(`DELETE FROM kb_documents WHERE id = ?`, [id])).changes > 0
+    const removed = await this.sql.run(`DELETE FROM kb_documents WHERE id = ?`, [id])
+    if (removed.changes) await this.repos.freshness.changed('document', id, null)
+    return removed.changes > 0
   }
 
   /** Обзорная статья-заготовка нового проекта; зовётся из projects.createProject внутри его транзакции. */

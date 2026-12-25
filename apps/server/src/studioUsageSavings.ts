@@ -11,7 +11,7 @@ function difference(on: LabVariant, off: LabVariant) {
 }
 
 /** Mean signed per-run deltas. Only compare matching tasks and repetitions. */
-export function labSavings(variants: LabVariant[], runs: LabRun[]) {
+export function labSavings(variants: LabVariant[], runs: LabRun[], enabledRunId?: string) {
   const values = new Map<string, UsageSavings>()
   const done = runs.filter(r => (r.status === 'passed' || r.status === 'failed') && !r.result.error)
   const key = (r: LabRun, variant: string) => JSON.stringify([r.experimentId, r.taskId, r.attempt, r.source, variant])
@@ -20,7 +20,7 @@ export function labSavings(variants: LabVariant[], runs: LabRun[]) {
     const id = difference(on, off)
     if (!id || id === '_unattributed') continue
     for (const run of done) {
-      if (run.variantId !== on.id) continue
+      if (run.variantId !== on.id || (enabledRunId !== undefined && run.id !== enabledRunId)) continue
       const other = index.get(key(run, off.id))
       if (!other) continue
       const a = run.result, b = other.result

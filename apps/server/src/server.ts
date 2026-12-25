@@ -129,6 +129,7 @@ import { registerMachinesInternalApi } from './machines/internalApi.js'
 import { registerServiceProxy } from './makeBridge/proxy.js'
 import type { MachinesService } from './machines/service.js'
 import { registerRemoteBashMcp, RemoteFileBroker, REMOTE_BASH_MCP_PATH } from './mcp/remoteBashMcp.js'
+import { labMcpProbe } from './lab/mcpProbe.js'
 import { registerConsoleMcp, CONSOLE_MCP_PATH } from './mcp/consoleMcp.js'
 import { createImageStudioModule, IMAGE_STUDIO_MCP_PATH } from '@sislexa/image-studio/image-studio/index'
 import { LocalImageStudioCore } from './imageStudioBridge/localCore.js'
@@ -244,6 +245,8 @@ import { registerFileStorageRoutes, storageError } from './fileStorage/routes.js
 import type { StorageNodeClient } from '../../../packages/file-storage/src/client.js'
 
 export interface BuildOptions {
+  studioRechecks?: import('./studio/freshness.js').RecheckOptions
+  studioCart?: import('./studio/cartExecution.js').CartProvider
   makeDesktop?: MakeDesktopOptions
   storageNodes?: StorageNodeClient[]
   /** Trusted existing-run authority and commissioned journal source; absent means fail closed. */
@@ -949,6 +952,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
   await registerRest(app, db, opts.config.dataDir, {
+    studioRechecks: opts.studioRechecks,
+    studioCart: opts.studioCart,
     webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
     snapshotFile: async (owner, conversationId, id) => {
       const upload = uploads.get(id)
@@ -2370,7 +2375,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // всё через тот же exec/fs машины-агента, что у CI и проводника.
   registerIntegrationTokenRoutes(app, db)
   registerLabMcp(app)
-  const lab = createLab({ db, turns: turnManager, sandboxRetentionMs: opts.config.labSandboxRetentionMs, cooldownMs: opts.config.labCooldownMs, isOnline: agentId => agentRegistry.isOnline(agentId),
+  const lab = createLab({ db, limits: opts.config.labLimits, probeMcp: labMcpProbe(app, mcpSecret), turns: turnManager, sandboxRetentionMs: opts.config.labSandboxRetentionMs, cooldownMs: opts.config.labCooldownMs, isOnline: agentId => agentRegistry.isOnline(agentId),
     ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
   labTurnFailed = (conversationId, message) => lab.turnFailed(conversationId, message)
   labStart = (userId, spec) => lab.start(userId, spec)

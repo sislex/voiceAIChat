@@ -26,6 +26,14 @@ areas:
 
 # Проекты и канбан-доска
 
+## Studio project rules
+
+A project member can search project rules by supplying that project's ID.
+The server checks active membership on each request. Only project owners
+can edit those rules or publish their own personal revision into the project.
+The published copy has its own ID and starts at version one. Joining a
+project does not grant access to another member's personal preferences.
+
 ## Make GitHub repository bindings
 
 For a user stand, `merge_dev` accepts an optional `projectRef`. Core verifies
@@ -82,11 +90,29 @@ own workspace policy.
 Project bindings and board APIs remain stored and available independently.
 See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
 
+## Project conversation modes
+
+A shared mode granted to a project is available through membership. Applying it
+via conversation context configuration checks the conversation owner's access
+and the supplied mode version. Project membership leaves the author's private
+Studio copies, archive and comparison policies under the author's control.
+See [shared modes](data-auth.md#shared-modes).
+
 ## Project conversation files
+
+In `turns.ts`, isolated lab turns and stand turns skip the
+`ensureProjectMainCurrent` step for the project's main checkout.
 
 Project and task conversations share the `projects/<projectId>/chats/<conversationId>`
 layout for new default machine bindings and Storage files. Task workspaces
 keep their own directory structure. See [shared paths](shared.md#filestorage-contract).
+
+## Project synchronization during isolated turns
+
+In `apps/server/src/turns.ts`, an active `labEffects(conversationId)` skips
+`ensureProjectMainCurrent`. This keeps laboratory turns from synchronizing the
+shared project checkout. Stand, Make and task workspace turns also skip this
+preflight.
 
 ## Kanban implementation ownership
 
@@ -121,6 +147,12 @@ returned; do not search for a local `kanban:README.md` file or infer that Kanban
 implementation moved back into Core.
 
 ## Operator assistant model
+
+For conversations using operator mode, `turns.ts` checks
+`conversationOperatorAllowed` before execution. Shared mode availability
+includes current project memberships through `sharedModeViewer`.
+The owner-only request comparison can report `access_revoked` for a missing
+mode source when the linked mode still exists but is no longer shared.
 
 In project conversations, `turns.ts` applies the shared 90-second preparation
 budget to project model settings, engine resolution and project and task context

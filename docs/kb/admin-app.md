@@ -42,6 +42,13 @@ revocation.
 For a start with paid runs, Core compares `confirmedBudgetUsd` with the
 estimate's `maxCostUsd`. A missing or insufficient confirmation returns
 HTTP 409 with `budget_not_confirmed` and the estimate.
+The queue is available at GET `/api/lab/queue`.
+
+Core registers [Studio experiments](protocol.md#laboratory-experiments) alongside
+the Lab routes. A client can use the ID of a finished single-variant Lab
+experiment to freeze its tasks and checks. Studio trials have separate Lab IDs
+for inspecting runs and logs. These endpoints do not establish which controls
+are available in the published administration client.
 
 The Core contract for the instruction laboratory lives in
 [`packages/shared/src/lab.ts`](../../packages/shared/src/lab.ts); HTTP validation
@@ -49,6 +56,16 @@ and response assembly live in
 [`apps/server/src/routes/lab.ts`](../../apps/server/src/routes/lab.ts).
 For execution and persistence, see
 [Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
+
+For a paid experiment, Core checks `confirmedBudgetUsd` against the upper
+bound returned by POST `/api/lab/experiments/validate`. The run ID also
+identifies a control when confirming a [turn diagnosis](protocol.md#laboratory-experiments).
+
+For a run under the caller's own active shared mode, Core records the mode ID,
+version and dependency hashes in `LabRunResult.modeSnapshot`. Older runs and
+runs without this evidence remain readable. A snapshot alone does not confirm
+an adaptation. [Studio compatibility](server-internals.md#ai-studio-modes-and-compatibility)
+checks both variants and every repeat.
 
 In run results, `toolCalls[].rehearsed: true` identifies simulated actions. A simulated
 shell call includes the command in `summary` and does not indicate execution on the agent.

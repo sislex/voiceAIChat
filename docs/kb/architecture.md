@@ -21,6 +21,10 @@ areas:
 
 # Архитектура: кто с кем разговаривает
 
+Turn diagnostics belong to Core. The owner-only context quality route reads
+model stages and retained snapshots through the chat repository. It does not
+contact the runner or start another turn. See [server internals](server-internals.md).
+
 ## Make Desktop distribution boundary
 
 Core owns the authenticated release adapter and Shared wire contract for
@@ -203,11 +207,19 @@ personalization disabled. The dispatch path reads the user's memory
 settings first. With use and recording paused, neither dispatch nor the
 background extraction helper accesses the fact repository.
 
+`session.ts` forwards a validated optional dispatch recheck from the turn request. Studio cart planning uses its own REST handler and does not add a dispatcher call to a chat turn.
+
 Core creates the laboratory after the turn manager. Operator tools validate
 the experiment specification before starting it. The turn manager reports
 failed turns to the laboratory by conversation ID. For rehearsal conversations,
 it appends `rehearsal=1` to the Kanban MCP URL. Core registers the laboratory
 routes and starts recovery during server initialization.
+
+Before dispatch, `lab/effects.ts` replaces tool URLs with run-scoped grants,
+uses a private working directory and clears the model session. Stage replays
+run in text-only mode with tool endpoints removed. The turn diagnosis routes
+read stored observations and Lab results. Confirming a finding references
+an existing control run and never starts another model call.
 
 With managed billing, text-only chat and the model API enabled together,
 Core meters local usage per user. Before starting a turn it checks daily,
@@ -231,7 +243,10 @@ Operator mode checks the user's access to the conversation's mode.
 For chat image edits, the turn manager passes the original source bytes and
 any available visual preview to the image generator.
 
-`turns.ts` applies required-only context selection to personalization,
+The turn and the context inspector use `prompt/modeAssembly.ts` to classify
+fixed rules and order blocks. The editor reuses the inspector's snapshot
+without starting a model call. The same module applies required-only
+context selection to personalization,
 knowledge mode, MCP surfaces and custom instructions. Disabled browser, console,
 Make and Kanban surfaces are not connected or advertised; individual KB tools
 are passed as disabled tools. A selected embedded Make stand takes precedence

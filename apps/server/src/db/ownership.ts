@@ -6,9 +6,10 @@
 //
 // Меняешь схему — сначала впиши таблицу сюда, иначе гейт не пропустит.
 
-export type RepoDomain = 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb' | 'memory'
+export type RepoDomain = 'freshness' | 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb' | 'memory'
 
 export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
+  freshness: ['studio_fingerprints', 'studio_dependencies', 'studio_schema_hashes', 'studio_rechecks'],
   memory: ['user_memory_facts', 'user_memory_consents'],
   github: ['github_users', 'github_projects', 'github_audit', 'github_make_projects', 'github_make_audit'],
   storage: ['storage_uploads', 'storage_lock', 'storage_spaces', 'storage_space_refs', 'storage_entries', 'storage_shares', 'storage_acceptances'],
@@ -16,14 +17,14 @@ export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
   identity: ['identity_sign_in_tickets', 'users', 'identity_subjects', 'sessions', 'session_revocations', 'security_events', 'invites', 'email_verifications', 'password_reset_tokens', 'login_device_emails', 'user_llm_access', 'tenants', 'tenant_memberships', 'tariff_plans', 'tenant_tariffs', 'team_tenants', 'team_tenant_memberships', 'team_tenant_tariffs', 'team_tenant_invitations', 'applications', 'application_grants', 'application_audit', 'public_client_access', 'public_client_codes', 'public_client_families', 'public_client_redirects', 'public_client_refresh'],
   settings: ['user_memory_settings', 'settings', 'app_config', 'schema_migrations', 'operator_journal', 'shared_modes'],
   llm: ['llm_engines', 'model_prices', 'model_token_grants', 'web_daily_usage'],
-  chat: ['builtin_revisions', 'conversations', 'turn_stages', 'turn_stage_snapshots', 'turn_snapshots', 'snapshot_refs', 'snapshot_blobs', 'stage_snapshot_refs', 'studio_usage_turns', 'studio_usage_daily', 'review_runs', 'messages', 'message_service_data', 'messages_fts', 'fts_state', 'speakers', 'conversation_context_events', 'conversation_draft_requests', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences', 'chat_uploads', 'conversation_workspaces', 'conversation_groups', 'conversation_group_memberships', 'lab_experiments', 'lab_runs'],
+  chat: ['studio_corrections', 'builtin_revisions', 'conversations', 'turn_stages', 'turn_stage_snapshots', 'turn_snapshots', 'snapshot_refs', 'snapshot_blobs', 'stage_snapshot_refs', 'studio_usage_turns', 'studio_usage_daily', 'review_runs', 'messages', 'message_service_data', 'messages_fts', 'fts_state', 'speakers', 'conversation_context_events', 'conversation_draft_requests', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences', 'chat_uploads', 'conversation_workspaces', 'conversation_groups', 'conversation_group_memberships', 'lab_tasks', 'mode_capability_drafts', 'lab_experiments', 'lab_runs', 'turn_diagnosis_confirmations'],
   machines: ['machine_vpn_networks', 'agents', 'machine_commands', 'machine_events', 'machine_storages', 'pending_storage_moves', 'chat_storage_bindings', 'generated_cleanup_retry', 'login_enrollments', 'machine_project_shares', 'machine_project_share_audit', 'project_machines', 'user_project_machine_defaults', 'user_project_release_machines', 'git_workspace_locks'],
   projects: ['integration_tokens', 'projects', 'project_members', 'project_member_role_audit', 'project_invitations', 'project_types', 'project_type_review_audit', 'kanban_columns', 'board_views', 'project_stand_previews'],
   tasks: ['tasks', 'task_comments', 'task_worklog', 'task_history', 'task_designs', 'task_creation_requests', 'task_creation_audit', 'task_improvements', 'task_rework_cycles', 'task_rework_attachments', 'task_attachments', 'task_repositories', 'task_launch_results', 'task_preparation_runs', 'task_preparation_events', 'task_preparation_steps', 'task_preparation_questions', 'task_preparation_notification_dismissals', 'assistant_orchestrations', 'assistant_orchestration_items'],
   ci: ['ci_commands', 'ci_slot_commands', 'ci_command_suggestions', 'ci_events', 'ci_fix_attempts', 'ci_gate_results', 'ci_interactions', 'ci_llm_configs', 'ci_stage_llm_configs', 'ci_run_kb_gaps', 'ci_run_kb_metrics', 'ci_run_logs', 'ci_run_steps', 'ci_run_tool_calls', 'ci_run_tool_responses', 'ci_run_usage', 'ci_runs', 'ci_settings', 'ci_stage_runs', 'ci_task_browser_checks', 'ci_task_process_stages', 'ci_test_events', 'ci_test_fix_cycles', 'ci_test_fix_decisions', 'ci_test_fix_targeted_runs', 'ci_test_fix_task_state', 'ci_test_group_configs', 'ci_test_group_runs', 'ci_test_runs', 'ci_test_targeted_runs', 'ci_workspaces', 'merge_runs', 'integration_test_runs', 'component_qa_runs'],
   qa: ['qa_sessions', 'qa_stage_runs', 'qa_preparation_runs', 'qa_criterion_results', 'qa_issues', 'qa_attachments', 'qa_audit', 'acceptance_criteria', 'acceptance_criterion_versions'],
   releases: ['project_releases', 'project_release_steps', 'project_release_events', 'release_notifications', 'application_releases', 'application_environments', 'application_deployments', 'browser_ui_release_operations'],
-  kb: ['kb_documents', 'kb_usage_queries', 'kb_usage_sections', 'kb_usage_views']
+  kb: ['studio_knowledge', 'kb_documents', 'kb_usage_queries', 'kb_usage_sections', 'kb_usage_views']
 }
 
 /** Data which must never be copied from production into an environment snapshot. */
@@ -36,6 +37,7 @@ export const SNAPSHOT_SENSITIVE_TABLES = {
   integrationTokens: ['integration_tokens', 'public_client_access', 'public_client_refresh', 'public_client_codes'],
   mailCodesAndQueues: ['email_verifications', 'password_reset_tokens', 'login_device_emails'],
   userMemory: ['user_memory_consents', 'user_memory_facts', 'user_memory_settings'],
+  studioLearning: ['studio_knowledge', 'studio_corrections'],
   turnSnapshots: ['snapshot_blobs', 'snapshot_refs', 'stage_snapshot_refs', 'turn_snapshots', 'turn_stage_snapshots'],
   conversationQueues: ['review_runs', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences'],
 } as const
@@ -51,6 +53,7 @@ export const SNAPSHOT_EXCLUDED_TABLES = Object.freeze(
 
 /** Сколько чужих таблиц репозиторий читает напрямую. Верхняя планка; снижать можно, повышать — с обоснованием в PR. */
 export const CROSS_READ_BUDGET: Record<RepoDomain, number> = {
+  freshness: 0,
   github: 0,
   storage: 0,
   environments: 0,

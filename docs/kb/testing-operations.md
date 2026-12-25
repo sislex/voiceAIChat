@@ -33,6 +33,19 @@ areas:
 
 # Разработка, тестирование, диагностика и эксплуатация
 
+The production watchdog sources the production environment to preserve exported
+Compose settings. It filters service containers by the Compose one-off label
+and rechecks before recovery. `scripts/prod/watchdog.test.mjs` covers the
+selection. The production snapshot exclusions also cover turn and stage
+snapshot payloads, references and blobs.
+
+
+## Studio mode preview regression
+
+`npm run test:files -- apps/server/src/routes/studioModePreview.test.ts`
+compares the preview with a captured model request and its saved manifest.
+It checks merged instruction IDs, ordered revisions, unchanged legacy prompt
+text after a read-only preview, and rejection of invalid or inaccessible inputs.
 
 ## Development gate: `npm run gate:fast`
 
@@ -175,6 +188,14 @@ The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed 
 ## TypeScript runner platform pin
 
 The root `package-lock.json` resolves `tsx` to 4.23.0. That package requests `esbuild ~0.28.0`; its nested `esbuild` and the optional `@esbuild/darwin-arm64` binary are both locked to 0.28.1. The Darwin package is restricted to `cpu: arm64` and `os: darwin`, so diagnostics for an Apple Silicon runner must compare this nested platform package rather than an unrelated top-level esbuild installation.
+
+## Production watchdog checks
+
+`scripts/prod/watchdog.test.mjs` covers the service container selection in
+`watchdog.sh`. The watchdog filters by Compose project, service and
+`oneoff=False`, then rechecks the same container and state after five
+seconds by default. Recovery uses `--no-build --no-recreate --no-deps`
+for the voicechat service.
 
 ## Production disk checks
 

@@ -296,7 +296,7 @@ describe('instruction laboratory runner', () => {
     const session = { sid: 's1', userId: 'u1', tenantId: 't1' }
     await accounted.start('ann', spec(), session)
     await accounted.idle()
-    expect(seen).toEqual([session])
+    expect(seen).toEqual([session, session])
   })
 
 

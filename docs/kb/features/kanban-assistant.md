@@ -23,12 +23,31 @@ areas:
 
 # Канбан-ассистент
 
+## Kanban prompt and laboratory rehearsals
+
+Core `turns.ts` reads the Kanban instructions from `builtin.mode.kanban` and
+appends the serialized assistant context. When `labRehearsalConversation` confirms
+a rehearsal, Core adds `rehearsal=1` to the Kanban MCP URL. Explicit plan mode
+also passes `ro=1`.
+
 ## Assistant tool configuration
+
+Core loads the Kanban assistant prompt from `builtin.mode.kanban`.
+It appends the serialized `assistantContext` separately so that the
+versioned instruction text stays independent of the current widget state.
+When the conversation belongs to a laboratory rehearsal, the Kanban MCP URL
+carries `rehearsal=1`.
 
 `turns.ts` checks `mcp-kanban-board` in the effective disabled context before
 attaching either local or external Kanban MCP. Disabling the surface also removes
 its tool prompt and widget-context registration; the existing proposal fallback
 remains. Workspace-style modes still apply the normal authority checks.
+
+The initial board context in `turns.ts` uses the versioned instruction
+`builtin.mode.kanban` followed by the serialized assistant context. In laboratory
+runs, `lab/effects.ts` forwards only the listed Kanban read operations.
+Other board calls are blocked or simulated in rehearsal. Stage replays receive
+no Kanban MCP grant.
 
 ## Model API stand restriction
 

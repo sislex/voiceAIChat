@@ -53,7 +53,48 @@ GET `/:id` reads one consent, POST `/:id/publish` attempts publication and
 DELETE `/:id` revokes consent. The response distinguishes cancelled work
 from published copies requiring review.
 
+## Studio knowledge and experience
+
+POST `/api/studio/knowledge/search` accepts optional `projectId`, `q`, `task`
+and `explicitKeys`. Omit `task` to browse current revisions, including
+disabled entries. GET `/api/studio/knowledge/:id` returns the revision list.
+Include the project ID in the query for project entries. POST
+`/api/studio/knowledge` uses `expectedVersion: 0` for creation and the ID
+plus current version for edits. POST `/api/studio/knowledge/:id/transfer`
+publishes a personal revision to a project or system scope. Conflicts return
+409 and inaccessible entries return 404.
+
+GET `/api/studio/experience/:conversationId` returns counts, examples and
+analysis candidates. POST `/api/studio/experience/corrections` takes
+`conversationId`, `turnId`, `attempt` and `messageId`. Duplicate links are
+idempotent. See [server internals](server-internals.md) for evidence rules.
+
+## AI Studio scenario REST
+
+`GET /api/studio/items?type=scenario` supports `scenarioView=favorites` and
+`scenarioView=mine`. Filtering precedes pagination. The latter includes owned
+items and items with a saved personal example.
+
+`GET /api/studio/scenarios/<encoded item id>` returns examples, runs and an
+optional cart plan. POST accepts `favorite`, `save`, `draft` or `run`.
+Save and run require the card's `scenario.revision`. A stale revision or
+nonempty draft returns 409. Run evidence is either a temporary conversation
+ID and marker or a sequence of cart observations. See the
+[server checks](server-internals.md#ai-studio-scenarios).
+
+## Studio plan REST API
+
+GET `/api/studio/plan` returns the current document. GET `/api/studio/plan/versions`
+returns full revisions newest first. Under the same root, POST `/import` replaces
+sections or restores a saved revision. PUT `/tasks/:number` accepts status or evidence
+with a required expectedVersion. A stale write returns 409. GET and POST
+`/tasks/:number/remarks` list and create remarks. PATCH `/tasks/:number/remarks/:id`
+edits text or status. Remark writes advance the document version.
+See [storage and restoration](server-internals.md#studio-plan-and-remarks).
+
 ## Conversation assistant mode
+
+`POST /api/studio/stages/add-to-cart` accepts `StudioCartRequest` and returns `StudioCartDecision`. Without `operationId` it plans only. Ambiguity returns `clarify` with an empty stage list. A UUID requests execution, which requires a configured provider. Inaccessible modes and projects return 404. See [server behavior](server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).
 
 An admin can save `{ "assistantMode": "operator" }` with
 `PATCH /api/conversations/:id`. Reloading `GET /api/conversations` returns the
@@ -64,6 +105,15 @@ with a previously issued admin token. The regression in
 `routes/rest.conversationSettings.test.ts` checks both denials and reads back
 the unchanged mode. This setting is independent of the project's
 `operatorAssistant` policy.
+
+`GET /api/shared-modes` lists unarchived modes available to the caller. POST creates a
+
+An active mode owner can preview local rules with `POST /api/shared-modes/:id/routing`
+and a JSON body `{ "text": "..." }`. The response is a `DispatchDecision` with
+`routing` even when live fast routing is off. A missing mode, missing capabilities
+or a different owner returns 404. Blank, non-string or over-32000-character
+input returns 422. Live decisions appear in the dispatcher stage of
+`GET /api/conversations/:id/turns/:turnId/stages`.
 
 `GET /api/shared-modes` lists modes available to the caller. POST creates a
 mode and PUT on `/api/shared-modes/:id` checks its version. To apply one,
@@ -76,7 +126,100 @@ the shared mode when resending the same assistant mode.
 `PUT /api/settings` applies supplied fields to the locked current record.
 Omitting personalization or generated file retention preserves concurrent edits.
 
+## Turn and request inspection
+
+Under `/api/conversations/:id/turns/:turnId`, GET `stages` lists stages and
+available attempts. GET `snapshot`, `snapshot/diff` and `request-diff` require
+conversation ownership. The optional `attempt` query selects a positive integer
+(default latest). Invalid input returns 400. A foreign conversation returns 404
+before lookup. An absent or expired attempt returns 404 `snapshot_not_recorded`.
+
+`request-diff` returns the Shared `RequestDiff` object directly. It compares
+the saved request with the current conversation preview. It returns names,
+source IDs, hashes, byte sizes, positions and item revisions without block text
+or tool definitions. Check `gaps` and `toolsBasis` before interpreting equality.
+A missing historical value yields `not_recorded` and prevents `identical: true`.
+
+Under `stages/:stageId`, GET `snapshot` reads a stage, POST `replay` starts a
+laboratory replay, and GET `comparison` and `replays` expose the comparison
+and replay list. POST `dispatch/recheck` at turn scope rechecks the dispatcher
+decision.
+
+## Turn context quality
+
+GET `/api/conversations/:id/turns/:turnId/context-quality` returns
+`ContextQualityResponse` to the conversation owner. A missing turn, wrong
+conversation or different owner returns 404.
+
+- `perCall` reports uncached input, cache reads and writes, output, window
+  occupancy and reserve. The basis is `stream`, `child` or `stage`. A stage
+  fallback represents aggregate usage when the provider breakdown is missing.
+- Blocks are sorted by byte size. History is separate. Shares use fractions,
+  with the remaining fraction in `unattributed`. Byte estimates round up at
+  four bytes per token. The response omits prompts, block titles and hashes.
+- `task` sums reported usage across attempts. Its composition counts matching
+  content once in `uniqueEstimatedTokens` and every appearance in
+  `repeatedEstimatedTokens`. Unknown `costUsd` is null with `costReason`
+  set to `missing_baseline` or `provider_not_reported`.
+- Suggestions identify the call and item and provide estimated savings.
+  See [server internals](server-internals.md) for thresholds and retention.
+
+## Studio learning evidence
+
+GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources` returns
+`StudioLearningSummary`. Replace the last segment with `review` to get
+`StudioLearningReview` with the decision, claim verdict, matched journal
+stage IDs and individual lab checks. Both responses use `private, no-store`.
+An inaccessible conversation or missing attempt returns 404.
+
+## AI Studio modes
+
+`GET /api/studio/modes` returns `mine`, `archived` and `system` cards with permissions.
+Under `/api/studio/modes/:id`, POST `copy` accepts `name` and `version` and returns
+a new private card (201). PUT `archive` accepts `version` and the boolean `archived`.
+Unavailable sources and other owners' private modes return 404. Stale versions return 409.
+
+GET `compatibility` returns the main pin, policy revision and adaptations marked
+`verified` or `stale`. PUT takes `revision` (initially 0), `experimentId`,
+`mainVariantId`, `adaptationVariantId`, optional `restrictions` and `rule`.
+An unverified comparison returns 422, a revision conflict returns 409. POST
+`preview` takes `model` (provider:model), `text` and boolean `machine`, and returns
+the selected pin and reason. Rules default off and apply only to preview.
+See [comparison requirements](server-internals.md#ai-studio-modes-and-compatibility).
+
 ## Laboratory experiments
+
+GET `/api/conversations/:id/turns/:turnId/diagnosis` returns an array of
+`TurnDiagnosis` for the conversation owner. Each finding identifies its stage,
+attempt, code, confidence and evidence. Item, experiment and replay IDs are optional.
+POST to the same path plus `/:code/confirm` takes `{ replayId }` and returns
+the confirmed finding. An unknown code or missing run ID returns 400.
+An inaccessible or empty turn returns 404. A control that cannot establish
+the correction returns 409. See [turn diagnosis](server-internals.md#instruction-laboratory-2026-12-23).
+
+POST `/api/lab/experiments/validate` returns the cost estimate. Starting an
+experiment with paid runs requires `confirmedBudgetUsd` at least equal to
+`estimate.maxCostUsd`. Otherwise Core returns 409 `budget_not_confirmed` with
+the estimate.
+
+**Studio experiments.** POST `/api/studio/experiments` accepts
+`{ baselineId, goal, minQuality, maxAttempts, budgetUsd }` and returns the
+policy with HTTP 201. The baseline must be a finished personal chat experiment
+with one variant, checks on every task and no project, live shared mode or
+stage replay. Replacing a frozen policy returns 409. GET on the collection
+returns `{ baselineIds }`. GET `/:id` returns the policy, baseline, diagnoses,
+trials and remaining limits. The ID is the baseline Lab ID. An inaccessible
+experiment returns 404.
+
+POST `/:id/trials` requires `phase` and `confirmedBudgetUsd`. Send a Lab
+`variant` for `manual`. For `stage`, also send the diagnosis's `runId` and
+`source` and change just one model or capability field. For `dependents`
+and `full`, send the preceding trial's `experimentId` as `previousId`.
+HTTP 201 returns a trial reference. Read the experiment again for results.
+The server rejects overlapping trials, exhausted limits and unmet verification
+requirements with HTTP 409. See [execution and accounting](server-internals.md#instruction-laboratory-2026-12-23).
+
+**Lab task inputs.**
 
 Each task accepts an optional `history` array of up to 30 messages in chronological
 order. Each object has exactly two fields, `role` (`user` or `ai`) and `text`
@@ -88,8 +231,11 @@ A variant may supply a `capabilities` draft. Core validates and normalizes it
 with Shared's `parseModeCapabilities`. Invalid drafts return HTTP 400
 `invalid_capabilities` with `variantId` and `detail`.
 
-POST to `/api/lab/experiments` validates project access and shared modes,
-then starts a run under the caller's billing session and returns 201.
+POST to `/api/lab/experiments/validate` previews the estimate. POST to
+`/api/lab/experiments` validates project access and shared modes. For paid
+runs, `confirmedBudgetUsd` must cover `estimate.maxCostUsd` or the server
+returns 409 `budget_not_confirmed`. A successful start uses the caller's
+billing session and returns 201.
 GET lists the caller's experiments. Under `/api/lab/experiments/:id`, GET
 returns details, POST to `cancel` cancels the experiment and GET on
 `runs/:runId/log` returns the run log.
@@ -107,6 +253,15 @@ ordered by creation time and ID. Supply the 64 lowercase hexadecimal characters
 from the detail response. Missing or invalid hashes return 400 `invalid_spec_hash`.
 Both endpoints restrict results to the caller's experiments unless the caller
 is an administrator. See [metric and hash definitions](server-internals.md#acceptance-metrics).
+
+POST `/api/studio/mode-preview` renders a shared mode draft without applying it.
+Pass a `draft` with name and assistantMode or an editable `sharedModeId` and
+optional draft overrides. Omit `conversationId` to use account defaults.
+Omit `blockOrder` for the stored order, pass null for legacy order, or send
+each group once with rules first. The response is a conversation context
+snapshot. Its `promptPreview` includes ordered blocks, text and orderRevision.
+Invalid orders, disabled mandatory mode rules and unavailable models return
+422. Inaccessible modes and conversations return 404.
 
 `GET /api/conversations/:id/context-snapshot` accepts a preview mode without
 saving it. In Make, the `make-ui-test` marker in `disabledContext` includes
@@ -1143,6 +1298,19 @@ first-turn baseline, deltas and reset recommendation for the active session.
 Conversation settings include `threadReset: off | hint | auto` (default `hint`).
 See [session cost and reset](llm.md#session-cost-and-summary-reset).
 
+### Studio item trust
+
+`GET /api/studio/items/:id/trust` returns `StudioItemTrust` for the current
+catalog version. Encode the entire item ID as one path segment. Both methods
+accept optional `mode` and `environment` (`work` by default, or `lab`).
+Missing and inaccessible items return 404. The response includes the caller's
+report and a nullable community report.
+
+For mode capabilities, `PUT` on the same path accepts `{version, enabled}`
+and returns the updated report. A stale version returns 409. This changes
+only the caller's participation in aggregate statistics. See
+[Studio evidence and thresholds](server-internals.md).
+
 ### Studio Workspace
 
 `POST /api/studio/workspace` accepts three actions.
@@ -1693,6 +1861,15 @@ WS-сообщений у панели нет: состояние перечит�
 `git_locked`, `nothing_to_commit`, `command_denied`, `git_busy`, `git_timeout`.
 
 ## Make (2026-08-26)
+
+**Ревью в Сценариях.** GET `/api/conversations/:id/review-runs/:runId`
+возвращает `{runs}` с одной записью либо пустым массивом. Маршрут проверяет
+доступ к Make и принадлежность разговора пользователю и тенанту. Проект
+определяется по разговору. В `ReviewRuns.recent(runId)` фильтр по ID применяется
+до LIMIT 20, с теми же user_id, conversation_id, project_key и сроком хранения
+семь дней. Ответ содержит шаги, попытки, события и canResume. Чтение не
+захватывает запуск и не меняет снимок. Подготовка продолжения в Студии
+открывает черновик исходного разговора Make.
 
 REST: `REST.makeState/makeFile/makeRename/makeSnapshots/makeRestore/makeReset/makePreview/makeExport`
 (`protocol.ts`), мост `window.api['make:*']` (`ipc.ts`, `httpApi.ts`), WS `make.changed

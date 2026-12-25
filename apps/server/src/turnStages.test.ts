@@ -20,6 +20,16 @@ it('matches concurrent calls by id and records no raw content', async () => {
   expect(JSON.stringify(rows)).not.toContain('private')
 })
 
+it('attributes a tool result to the active model retry', () => {
+  const rows: TurnStage[] = []
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {})
+  stages.main('model').row.attempt = 2
+  stages.activity({ kind: 'tool_use', tool: 'read', toolUseId: 'r', summary: '', raw: '' })
+  stages.activity({ kind: 'tool_result', toolUseId: 'r', summary: '', raw: '', detail: 'done' })
+  stages.close('completed')
+  expect(rows.map(row => row.attempt)).toEqual([2, 2])
+})
+
 it('isolates synchronous and asynchronous persistence failures', async () => {
   const pending: Promise<void>[] = []
   const save = vi.fn(async () => { throw Error('offline') })

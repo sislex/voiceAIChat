@@ -29,6 +29,11 @@ areas:
 
 # Машины: компаньон-агент, политика, PTY, проводник
 
+Remote MCP registrations resolve tool descriptions through the attempt's
+`builtinSet` when present. The tool schemas and handlers stay in Core. A lab
+conversation with isolated effects advertises the write schema while the lab
+gateway handles the private file operation.
+
 ## GitHub access and git.run
 
 Core's GitHub service accepts an owned Make conversation ID or a legacy Core
@@ -899,6 +904,13 @@ and conversations with lab effects. The lab gateway handles private sandbox
 writes. The registration itself does not dispatch a write to the agent.
 Both shell tools require the selected and requested agent to match an explicit
 non-production variant target.
+
+In isolated laboratory runs, `lab/effects.ts` routes remote `read`, `grep`,
+`write` and `edit` to the run sandbox. Stage replay removes the remote grant.
+Only ordinary lab runs with an explicit target can forward `bash` or
+`operator_machine_exec` to that machine. Rehearsals cannot forward those
+commands. The remote bridge registers `write` for lab and rehearsal contexts.
+Tool descriptions can come from versioned `builtin.tool.remote.*` entries.
 
 Remote-MCP кроме `bash` предоставляет модели специализированные файловые
 инструменты, привязанные к `cwd` хода:

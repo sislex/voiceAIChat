@@ -53,7 +53,28 @@ related:
 
 # База знаний проекта
 
+The stand agent recognizes the minimal stand recorded in
+`run/minimal-stand.json` when its absolute workspace exists and both ports
+are valid. It queries Core health for the running version and commit.
+For release deployment, `release_not_ready` can include `readyReleaseId`
+when a recent ready record exists for the same version.
+
+## Studio and shared mode boundaries
+
+`kb/kbMcp.ts` can expose `capability_load` when the resolved conversation
+mode offers skills or scenarios. It resolves IDs against that mode's
+capabilities. Studio knowledge has its own versioned storage and access
+checks outside the document index. Project rules require an explicit
+project context and active membership on each lookup. Publishing a personal
+revision creates a new entry without copying private history.
+
 ## Source ownership and freshness
+
+Core supplies `registerKbTools` with a description resolver for search,
+document and topics. It reads the turn's built-in text overrides via
+`descriptionFor`. Without a resolver the knowledge package keeps its
+default descriptions. Tool names, schemas and the usage tracker are separate
+from the description resolver.
 
 The indexing/search implementation lives in `packages/knowledge/src`; Core's
 `apps/server/src/kb` supplies filesystem, Git, persistence and authorization
@@ -85,9 +106,11 @@ descriptions. Machine stand tools resolve their descriptions through
 `make_stands`. The Markdown index is independent of
 [user memory](../server-internals.md#user-memory).
 
+If a deployment ID is ineligible, `release_deploy` checks the latest 20 project releases for another ready record of the same version. It can return `readyReleaseId` with `release_not_ready`. It does not deploy that alternative automatically.
+
 On turns with a conversation ID, database and machine service, the KB MCP
 registers [machine stand tools](../server-internals.md#machine-stands-in-chat)
-outside the operator check. The tools use the turn owner's identity and are
+outside the operator check. The `machine_stands` tool accepts a machine name or ID. The tools use the turn owner's identity and are
 excluded from Core read-only sessions.
 
 In `kbMcp.ts`, a resolved operator context with injected operator dependencies

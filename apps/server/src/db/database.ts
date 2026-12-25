@@ -20,6 +20,7 @@ import { SCHEMA_SQL } from './schema.js'
 import { IdentityRepo } from "@sislexa/identity/server/store/identity"
 import { SettingsRepo } from './repos/settings.js'
 import { LlmRepo } from './repos/llm.js'
+import { FreshnessRepo } from './repos/freshness.js'
 import { ChatRepo } from './repos/chat.js'
 import { MachinesRepo } from './repos/machines.js'
 import { ProjectsRepo } from './repos/projects.js'
@@ -99,6 +100,7 @@ export class VoiceChatDb {
   reviewRuns(userId:string,conversationId:string,projectId?:string|null) {
     return new ReviewRuns(this.sql,userId,conversationId,projectId ?? '')
   }
+  readonly freshness: AsyncPort<FreshnessRepo>
   readonly chat: AsyncPort<ChatRepo>
   readonly machines: AsyncPort<MachinesRepo>
   readonly projects: AsyncPort<ProjectsRepo>
@@ -146,6 +148,7 @@ export class VoiceChatDb {
       identity: new IdentityRepo(this.ctx),
       settings: new SettingsRepo(this.ctx),
       llm: new LlmRepo(this.ctx),
+      freshness: new FreshnessRepo(this.ctx),
       chat: new ChatRepo(this.ctx),
       machines: new MachinesRepo(this.ctx),
       projects: new ProjectsRepo(this.ctx),
@@ -169,6 +172,7 @@ export class VoiceChatDb {
     const portOptions = { ready: () => (readyDone ? undefined : this.ready), ...(this.lane ? { lane: this.lane } : {}) }
     const gate = <K extends keyof Repos>(key: K): AsyncPort<Repos[K]> => asyncPort(this.ctx.repos[key], portOptions)
     const ports: Ports = {
+      freshness: gate('freshness'),
       github: gate('github'),
       identity: gate('identity'), settings: gate('settings'), llm: gate('llm'), chat: gate('chat'), machines: gate('machines'),
       projects: gate('projects'), environments: gate('environments'), tasks: gate('tasks'), ci: gate('ci'), qa: gate('qa'), releases: gate('releases'), kb: gate('kb'), memory: gate('memory')
@@ -186,6 +190,7 @@ export class VoiceChatDb {
     this.identity = ports.identity
     this.settings = ports.settings
     this.llm = ports.llm
+    this.freshness = ports.freshness
     this.chat = ports.chat
     this.machines = ports.machines
     this.projects = ports.projects

@@ -46,6 +46,32 @@ areas:
 
 # LLM: claude/codex CLI, ходы, stream-json, gateway
 
+## Call context and turn spend
+
+Core preserves Claude's cumulative result in `claudeSessionCostUsd`. On resume,
+`claudeTurnCost` subtracts the previous value for that session. An unusable
+baseline leaves the turn cost unknown. Codex input is already net of cache
+reads after `codexTurnUsage`. The latest `contextInputTokens` can be smaller
+than cumulative input. The [context report](protocol.md#turn-context-quality)
+uses the latest observation for window fill when only a stage total survives.
+
+`ContextCalls` groups output updates with the current input and checks cumulative
+deltas against the final counters. Make flow children have separate observations.
+The cold-start message count excludes the current message. A byte estimate for
+the rendered history can also include a summary.
+
+## Studio context in workspace turns
+
+`VC_STUDIO_KNOWLEDGE=1` enables optional defaults when the effective KB
+mode is automatic. Replay, Lab isolation, delegation and assistant context
+skip this lookup. Disabling project binding removes the project from the
+lookup. Selection matches the goal and all condition phrases in the request,
+then keeps up to five defaults, preferring personal over project over system
+for a given key. Explicit key assignments suppress the corresponding default.
+`turns.ts` folds the selected content into the snapshot knowledge revision.
+Tool observations inherit the active model attempt so retry evidence stays
+with the correct attempt.
+
 ## Local CLI authentication: subscription or Sislexa Core
 
 `scripts/model-login.mjs` is a standalone Node 22+ script (no npm dependencies).
@@ -961,9 +987,18 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 
 ## Ход модели (`turns.ts`)
 
+`prompt/builtinItems.ts` pins the selected built-in tool descriptions for the attempt. MCP registration resolves `builtinSet` against that in-memory set. Missing sets and revision zero use the original tool description.
+
 **Запись этапов хода.** Контракт — `packages/shared/src/turnStages.ts`.
 В `apps/server/src/turns.ts` сборщик `TurnStages` наблюдает за существующим ходом.
-Диспетчер получает `skipped`, если вызова не было. Сборка измеряет размер
+The dispatcher stage is `skipped` when neither selection path runs.
+With `dispatcher.enabled` and `dispatcher.fastRouting` both true, local rules
+complete the stage with `method: keyword` and no dispatcher model call.
+`decision.routing.next` distinguishes a direct answer, scenario execution,
+clarification and planning. Clarification and planning add instructions to
+the answer prompt. The model dispatcher remains the default for eligible requests.
+
+Сборка измеряет размер
 текста запроса и системной инструкции в байтах UTF-8. Инструменты учитываются
 по событиям `onActivity`, пары связываются по `toolUseId`. Если сопоставить
 результат нельзя и нет события завершения, при обычном завершении хода этап получает
@@ -1037,6 +1072,15 @@ Defaults are 262144 bytes per field (`VC_STAGE_SNAPSHOT_FIELD_BYTES`),
 oldest first eviction), and 604800000 ms (`VC_STAGE_SNAPSHOT_TTL_MS`).
 Expiry cleanup runs during reads and writes, at server startup and hourly.
 These limits apply to the snapshot table, independently of message history.
+
+**Turn diagnosis (Studio 12.2).** Tool observations inherit the active model
+attempt. The snapshot records required mode instruction IDs in
+`before.parameters.requiredItemIds`. The classifier compares them with the
+block manifest sent to the model. The context inspector can list additional
+items. Cold-start assembly reports dropped history or an oversized newest
+message via `onTruncated`. The attempt records this as `historyTruncated`.
+The storage flags `before.truncated` and `after.truncated` alone cannot
+establish context overload. See [diagnosis and control runs](server-internals.md#instruction-laboratory-2026-12-23).
 
 **Attempt snapshots (Studio 8.1).** `packages/shared/src/turnSnapshot.ts` defines
 the contract. `GET /api/conversations/:id/turns/:turnId/snapshot?attempt=N`
@@ -1478,10 +1522,10 @@ tools, thinking, prompt caching, SSE и beta-заголовки. Backend — л�
 
 ## Проброс Bash на машину пользователя
 
-In a laboratory rehearsal, Core resolves `machine` before dispatch. The selected and
-requested agent must both match the variant’s explicit `execTarget`, and production is
-excluded. Otherwise `bash` returns «команда не выполнена: репетиция» before the agent
-receives the command. See [Laboratory rehearsal](server-internals.md#laboratory-rehearsal-репетиция-rehearsal-true).
+In a Lab rehearsal the gateway simulates shell calls even when the variant
+names a machine. An ordinary Lab run can forward a shell call only with an
+explicit matching target. A stage replay receives no remote endpoint.
+See [Lab isolation](server-internals.md#instruction-laboratory-2026-12-23).
 
 For a project with accessible machines, the `machines` tool includes the
 number of accepted reconnects in the last ten minutes and any duplicate
@@ -1626,9 +1670,17 @@ and source builtin in snapshot and usage. Snapshot diff resolves those IDs
 against current heads. A disabled or missing catalog can leave tool metadata
 incomplete. The replay path uses its original request.
 
-For ordinary non-delegated turns, turns.ts records contextManifest immediately
-before stageClient.send if the outgoing system prompt (or user prompt without
-one) starts with the compiled text. Entries preserve order, grouped itemIds,
+The inspector and Studio mode preview apply the same Required exclusions and
+fixed source classification as the turn in `prompt/modeAssembly.ts`. After
+`compileContext`, an explicit order sorts groups stably within each transport
+field. A merged console and explorer hint stays in one block with both IDs.
+Without an explicit order the turn keeps its original separators. Static
+preview excludes the current message and message-dependent dispatcher choices.
+
+For ordinary non-delegated turns outside replay, turns.ts records contextManifest
+before stageClient.send when an explicit order applies or the outgoing system
+prompt (or user prompt without one) starts with the compiled text. With an
+explicit order the manifest follows the final layout. Entries preserve order, grouped itemIds,
 title and the SHA-256 revision of JSON.stringify([itemIds,text]). They omit
 block bodies. This covers compileContext blocks at the Core client boundary.
 For staged Make calls, makeFlowClient records contextStages before each

@@ -9,6 +9,27 @@ areas:
 
 # Общий пакет: типы, контракты и чистая логика
 
+`studioItemCard.ts` exports composition, version, diff and draft types.
+`studioLearning.ts` identifies an attempt by conversation ID, turn ID and
+attempt number. Both the summary and review carry `StudioOrigin[]`,
+`trust: 'reference'` and `canPromoteToSystem: false`, even for confirmed results.
+
+`studioExperiments.ts` exports the Studio policy, trial requests and results,
+diagnoses and experiment view. `StudioTrialRequest` reuses `LabVariant` and
+`StageReplaySource`. `STUDIO_GOALS` lists quality, stability, costUsd,
+durationMs, tokens, turns and tools. Missing measurements and deltas are null.
+See the [HTTP contract](protocol.md#laboratory-experiments).
+
+`studioItemCard.ts` defines item composition, dependency status, conflicts,
+block previews, version history, drafts and version diffs. The package entry
+point exports both Studio contracts.
+
+`studioModePreview.ts` exports the POST path `STUDIO_MODE_PREVIEW`,
+`StudioModePreviewRequest` and `StudioModePreviewResponse`. The response reuses
+`ConversationContextSnapshot`. Its optional `promptPreview.orderRevision`
+identifies the order separately from each block's content revision. A null
+request order selects legacy assembly. An omitted order preserves the saved one.
+
 `labAcceptance.ts` exports `LabAcceptance`, `LabAcceptanceHistory` and two pure
 functions taking `{ tasks }`. Each task carries a `taskId` and its attempts.
 `localShare` divides distinct IDs with a non-escalated Gemma-lane pass by all
@@ -18,18 +39,85 @@ and divides by distinct IDs with any pass. A missing price makes the total
 and value null. The reason is `no_successes` if no task passed, otherwise
 `incomplete_cost` for an unknown total. An explicit zero price is valid.
 
+The barrel exports `ContextQualityResponse` from `contextQuality.ts`.
+`ContextCall.basis` distinguishes stream deltas, Make child calls and a stage
+fallback. Input excludes cache reads and writes. `task.composition` separates
+unique source size from repeated estimates, while `task.totalTokens` includes
+output. `TurnSnapshotAfter.context` is optional so earlier snapshots remain
+readable. See the [REST contract](protocol.md#turn-context-quality).
+
 `LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
 messages in chronological order. The current request stays in `prompt`.
 `LAB_LIMITS.historyMessages` (30) and `LAB_LIMITS.historyMessageChars` (4000)
 bound the history independently of the prompt.
 
+The Shared barrel exports `studioItemCard.ts` for composition, dependencies,
+drafts, revisions and diffs, and `studioModes.ts` for the Studio catalog,
+permissions, copies, archive, comparisons and selection preview. `SharedMode.parent`
+pins the source ID and version. `SharedMode.archived` and `LabRunResult.modeSnapshot`
+are optional for existing records. `StudioModeEvidence` carries both mode pins,
+requested and resolved models, run IDs, comparison and dependency hashes, restrictions
+and the selection rule. The policy revision is independent of the mode version.
+
+Shared exports `studioItemCard.ts` for item dependencies, composition, drafts and version comparisons. `studioCart.ts` exports `STUDIO_CART_PATH`, structured context evidence, ordered stage item IDs and the clarification, planning and verification outcomes.
+
 Shared exports `capabilities.ts` for mode and laboratory variant drafts.
+`ModeDispatcher.fastRouting` is an optional boolean. Local routing requires
+both this flag and `enabled`. In `dispatchDecision.ts`, `StudioRoutingRequest`
+carries preview text and optional `DispatchDecision.routing` carries the mode,
+scenario, skills, tools, complexity, missing inputs, next action and reason.
+Older decisions can omit this field.
 Its `dispatcherPrompt` asks the dispatcher to select a scenario only for a
 request to perform the whole task, leave simple questions without a scenario
 and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+## Turn inspection contracts
+
+The barrel exports `turnStages.ts`, `turnStageSnapshot.ts`, `turnSnapshot.ts`
+and `requestDiff.ts`. `TurnSnapshotBefore` carries the recorded request metadata.
+`RequestDiffBlock.source` lists the ordered item IDs used for matching.
+The block revision hashes those IDs and the text. Positions and byte sizes
+are separate from the hash comparison. A null `changed` means that no pair
+of hashes could be compared. `RequestDiffReason` constrains the reasons for
+missing sources, revision changes and gaps. `toolsBasis` distinguishes live,
+last observed and unavailable schemas.
+
+The Shared barrel exports `turnDiagnosis.ts`. Its nine `TURN_DIAGNOSIS_CODES`
+describe findings independently of the transport reasons in `turnStages.ts`.
+`TurnDiagnosisResponse` is an array. Each finding includes a stage ID and
+attempt, a normalized signal and optional numeric measurements. Confidence
+is either `hypothesis` or `confirmed`. `ConfirmTurnDiagnosisRequest` takes the
+ID of a Lab run. Core checks that run against the original turn.
+
+## Studio contracts
+
+The package entry point exports `studioItemCard.ts` for item dependencies,
+composition, previews, drafts and version comparisons. `studioLearning.ts`
+defines the personal, project and system knowledge scopes, revision metadata,
+publication and search requests, correction links and attempt reports.
+`StudioExperienceReport.analysis` contains turn and attempt references.
+The corresponding examples distinguish journal evidence, independent checks
+and missing verification.
+
+## AI Studio item and scenario contracts
+
+The package entry point exports `studioItemCard.ts` for composition, versions,
+diffs and drafts, and `studioScenarios.ts` for `ScenarioSummary`,
+`ScenarioLibrary` and `StudioScenarioAction`. A `ScenarioRun` captures the
+example and revision used for the check. `executeStudioCart` opens one
+caller-provided session, performs each action without its expected state,
+copies observations and disposes the session even if presentation stops.
+
+## Studio contracts
+
+The barrel exports `studioItemCard.ts` for composition, dependencies, drafts and version
+diffs. `studioPlan.ts` defines the separate `StudioPlan` document, import and update
+requests, and remarks. Section numbers are positive integers. Task numbers are strings
+such as `"1.10"` so they remain distinct from `"1.1"`. Use `STUDIO_PLAN_STATUSES` for
+tasks and `STUDIO_REMARK_STATUSES` for remarks.
 
 ## Deployment application release metadata
 
@@ -577,6 +665,16 @@ or returns null when none remain. `CODEX_MODELS` starts with `gpt-6.2-sol` and
 excludes `gpt-5.5`; `gpt-6.3-astra` is second. See [the catalog and fallback rules](llm.md#модель-вызывается-как-cli-а-не-по-api).
 `contextUsage.ts` assigns 500,000 tokens to GPT-6.2 Sol, GPT-6.1 Terra and
 GPT-6.1 Sol, and 272,000 to the other GPT-6/GPT-5.6 models.
+
+## Studio item contracts
+
+The Shared barrel exports `studioItemCard.ts` for composition, revisions,
+drafts and diffs, and `studioTrust.ts` for the trust query, consent and
+response. `StudioItemTrust.accessScope` describes catalog visibility.
+Each `StudioConfirmations.level` describes evidence quality independently.
+A null `community` covers both missing and suppressed groups. A null
+`tokensSaved` means no publishable measurement. See the
+[REST contract](protocol.md#studio-item-trust).
 
 ## REST и WebSocket
 

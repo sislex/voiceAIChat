@@ -1,21 +1,30 @@
 import {
-  LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks, sharedModeAvailable,
-  type LabExperiment, type LabExperimentSpec, type LabQueue, type LabWaitReason, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant,
+  estimateCostUsd, isContextToggleable, labLane, sharedModeAvailable,
+  type LabExperiment, type LabExperimentSpec, type LabQueue, type LabWaitReason, type LabLane, type LabRun, type LabRunResult, type LabMcpServer, type LabVariant,
   type StageReplaySource, type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { runTechnical } from './technical.js'
+import { collectChecks } from './behavioral.js'
+import { checkCatalog } from './checkCatalog.js'
 import { LabEffects, labEffects } from './effects.js'
 import { redact } from '../operator/operatorMcp.js'
 import { finishLabCalls, watchLabCalls } from './rehearsal.js'
+import { confirmLabSources } from '../studio/labFreshness.js'
+import { modeSnapshot } from '../studio/modeCompatibility.js'
+import { modeEnvironment } from '../studio/modeEnvironment.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import { bindReplay, clearReplay, replayInput } from './stageReplay.js'
 import { errorReason } from '../turnRecovery.js'
 import type { TurnManager } from '../turns.js'
+import { Hardware, LabBudget, retryRun, type LabLimits } from './admission.js'
 
 export interface LabDeps {
+  limits?: LabLimits
   db: VoiceChatDb
+  probeMcp?: (server: LabMcpServer) => Promise<boolean>
   turns: Pick<TurnManager, 'start' | 'cancel'>
   /** Machine of operator variants that name none (`VC_OPERATOR_PROD_AGENT_ID`). */
   prodAgentId?: string
@@ -26,9 +35,15 @@ export interface LabDeps {
   now?: () => number
 }
 
+export interface TrialReservation {
+  key: string
+  previous: string
+  next: (id: string) => string
+}
+
 export interface Lab {
   /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
-  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource): Promise<LabExperiment>
+  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource, reservation?: TrialReservation): Promise<LabExperiment>
   queue(userId: string): LabQueue
   cancel(userId: string, experimentId: string): Promise<boolean>
   /** A turn of a run ended with a runner error instead of a reply. */
@@ -56,6 +71,7 @@ export function createLab(deps: LabDeps): Lab {
   const now = deps.now ?? Date.now
   const pollMs = deps.pollMs ?? 2000
   const busy: Record<LabLane, number> = { claude: 0, codex: 0, gemma: 0 }
+  const hardware = new Hardware(deps.limits)
   const writers = new Set<string>()
   // Conversations of active runs, and the runner errors reported for them.
   const watched = new Map<string, () => void>()
@@ -65,7 +81,7 @@ export function createLab(deps: LabDeps): Lab {
     queue: LabRun[]
     active: Map<string, string | null>
     localPending: Map<string, number>
-    spentUsd: number
+    budget: LabBudget
     cancelled: boolean
     billingSession?: LlmBillingSession
   }
@@ -101,27 +117,28 @@ export function createLab(deps: LabDeps): Lab {
 
   function blocked(state: State, run: LabRun, lane: LabLane): LabWaitReason | undefined {
     const spec = state.experiment.spec
-    if (lane !== 'gemma' && spec.budgetUsd != null && state.spentUsd >= spec.budgetUsd) return 'budget_exhausted'
+    const budget = lane !== 'gemma' && state.budget.blocked(run)
+    if (budget) return budget
     if (cooldown[lane] > now()) return 'account_limit'
     if (lane !== 'gemma' && spec.localFirst && state.localPending.has(run.taskId)) return 'local_first'
-    const limit = lane === 'gemma' ? spec.localParallel ?? LAB_PARALLEL.gemma : LAB_PARALLEL[lane]
-    if (busy[lane] >= limit) return 'lane_busy'
-    if (spec.tasks.find(t => t.id === run.taskId)?.writes &&
-        writers.has(machineOf(spec.variants.find(v => v.id === run.variantId)!))) return 'lane_busy'
+    if (busy[lane] >= hardware.lane(lane, spec)) return 'lane_busy'
+    const machine = machineOf(spec.variants.find(v => v.id === run.variantId)!)
+    if (hardware.busy(machine)) return 'machine_busy'
+    if (spec.tasks.find(t => t.id === run.taskId)?.writes && writers.has(machine)) return 'lane_busy'
     return undefined
   }
 
   function queue(userId: string): LabQueue {
     const info = (lane: LabLane): LabQueue['lanes'][LabLane] => ({
-      busy: busy[lane], limit: LAB_PARALLEL[lane], queued: [],
+      busy: busy[lane], limit: hardware.lane(lane), queued: [],
       cooldownUntil: cooldown[lane] > now() ? cooldown[lane] : null
     })
     const snapshot: LabQueue = { lanes: { claude: info('claude'), codex: info('codex'), gemma: info('gemma') }, experiments: [] }
     for (const state of experiments.values()) {
       if (state.experiment.userId !== userId || state.cancelled) continue
       const { spec, id } = state.experiment
-      snapshot.experiments.push({ experimentId: id, spentUsd: state.spentUsd,
-        remainingUsd: spec.budgetUsd == null ? null : Math.max(0, spec.budgetUsd - state.spentUsd) })
+      snapshot.experiments.push({ experimentId: id, spentUsd: state.budget.spent,
+        remainingUsd: spec.budgetUsd == null ? null : Math.max(0, spec.budgetUsd - state.budget.spent - state.budget.reserved) })
       for (const run of state.queue) {
         const lane = laneOf(spec, run)
         snapshot.lanes[lane].queued.push({ experimentId: id, runId: run.id, taskId: run.taskId,
@@ -149,6 +166,8 @@ export function createLab(deps: LabDeps): Lab {
         state.queue.splice(state.queue.indexOf(run), 1)
         if (!skip) {
           busy[lane]++
+          hardware.change(machine, 1)
+          if (lane !== 'gemma') state.budget.reserve(run)
           if (task.writes) writers.add(machine)
         }
         state.active.set(run.id, null)
@@ -165,9 +184,21 @@ export function createLab(deps: LabDeps): Lab {
           if (run.conversationId) await labEffects(run.conversationId)?.close(0, async () => {})
           if (!skip) {
             busy[lane]--
+            hardware.change(machine, -1)
             if (task.writes) writers.delete(machine)
           }
-          if (lane === 'gemma') {
+          let retry = false
+          if (!state.cancelled && run.status === 'error' && !run.result.retryOf &&
+              (lane === 'gemma' || state.budget.blocked(run) !== 'budget_exhausted')) {
+            const next = retryRun(run, now())
+            // A failed insert must not strand the original run in the active set.
+            next.id = await deps.db.chat.enqueueLabRun(run.experimentId, next).catch(() => '')
+            if (next.id) {
+              if (state.cancelled) await finish(next, 'cancelled', {})
+              else { state.queue.push(next); retry = true }
+            }
+          }
+          if (lane === 'gemma' && !retry) {
             const left = state.localPending.get(run.taskId)! - 1
             if (left) state.localPending.set(run.taskId, left)
             else state.localPending.delete(run.taskId)
@@ -197,10 +228,13 @@ export function createLab(deps: LabDeps): Lab {
   /** Run id → conversation that holds a capabilities draft. */
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
+    result.checks ??= run.result.checks
     const state = experiments.get(run.experimentId)
+    const { machineId, queuedAt, retryOf } = run.result
+    Object.assign(result, { machineId, queuedAt, retryOf })
+    if (state?.cancelled) status = 'cancelled'
     const effects = run.conversationId && labEffects(run.conversationId)
     if (effects) {
-      if (state?.cancelled) status = 'cancelled'
       const immediate = status === 'cancelled' || status === 'error'
       if (immediate && !effects.abort.signal.aborted) {
         effects.stop()
@@ -226,10 +260,9 @@ export function createLab(deps: LabDeps): Lab {
       if (status !== 'cancelled') status = 'error'
     }
     // TurnManager has already converted cumulative Claude usage to a per-turn delta.
-    if (state && result.costUsd != null && Number.isFinite(result.costUsd) && result.costUsd > 0 &&
-        laneOf(state.experiment.spec, run) !== 'gemma') {
-      state.spentUsd = Math.round((state.spentUsd + result.costUsd) * 1e12) / 1e12
-    }
+    state?.budget.settle(run, result.costUsd)
+    if (state?.cancelled) status = 'cancelled'
+    run.status = status
     if (run.result.historyMessages !== undefined) {
       result.historyMessages = run.result.historyMessages
       result.historyTruncated = run.result.historyTruncated
@@ -295,10 +328,14 @@ export function createLab(deps: LabDeps): Lab {
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
     if (replay) bindReplay(conversation.id, message.id, replay)
     if (state.cancelled) return finish(run, 'cancelled', {})
+    const catalog = task.checks.length ? await checkCatalog(deps.db, userId) : new Map()
+    if (state.cancelled) return finish(run, 'cancelled', {})
     watchLabCalls(conversation.id)
     const onLimitReached = () => markLimit(run, labLane(variant))
     watched.set(conversation.id, onLimitReached)
     let claimCheck: LabRunResult['claimCheck']
+    const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
+      ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
     const startTurn = deps.turns.start({ labRun: true, skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
@@ -306,11 +343,15 @@ export function createLab(deps: LabDeps): Lab {
     const signal = sandbox.abort.signal
     let wake!: () => void
     const cancelled = new Promise<void>(resolve => { wake = resolve })
+    const timeout = new AbortController()
     signal.addEventListener('abort', wake, { once: true })
     try {
       if (signal.aborted) wake()
-      await Promise.race([startTurn, cancelled])
+      const admission = await Promise.race([startTurn.then(() => 'started'), cancelled,
+        sleep((task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000, 'timeout', { signal: timeout.signal }).catch(() => undefined)])
+      if (admission === 'timeout') return finish(run, 'error', { error: 'Истекло время ожидания модели' })
     } finally {
+      timeout.abort()
       signal.removeEventListener('abort', wake)
     }
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
@@ -331,13 +372,12 @@ export function createLab(deps: LabDeps): Lab {
       if (reply && reply.role === 'ai' && (reply.meta?.durationMs != null || reply.meta?.interrupted || reply.meta?.stopped)) {
         // Tool activity is stored beside the message, not in its history row.
         const service = await deps.db.chat.messageServiceData(userId, conversation.id, reply.id)
-        const activity: LabToolCall[] = (service?.activity ?? reply.meta?.activity ?? []).filter(entry => entry.kind === 'tool_use')
-          .map(entry => ({ tool: entry.tool || entry.summary.slice(0, 80), summary: entry.summary.slice(0, 300) }))
         // The deployment answers with another model when the requested one is not allowed there; such a
         // reply says nothing about the variant, so it is an error, not a result.
         const fallback = /^⚠️ Модель «[^»]+» недоступна; выбрана «([^»]+)»/.exec(reply.text)
-        const toolCalls = finishLabCalls(conversation.id, activity)
-        const checks = runLabChecks(task.checks, reply.text, toolCalls, claimCheck, !!run.source)
+        const checks = await collectChecks(deps.db, userId, run, task.checks, sharedMode, catalog,
+          reply.text, service?.activity ?? reply.meta?.activity ?? [], claimCheck)
+        const { toolCalls } = checks
         const model = fallback?.[1] || reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null && reply.meta?.claudeSessionCostUsd == null &&
@@ -346,6 +386,7 @@ export function createLab(deps: LabDeps): Lab {
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens,
           cacheReadTokens: reply.meta?.cacheReadTokens, cacheCreationTokens: reply.meta?.cacheCreationTokens }) : undefined
         const result: LabRunResult = {
+          ...(snapshot ? { modeSnapshot: snapshot } : {}),
           durationMs: reply.meta?.durationMs ?? now() - startedAt, costUsd: reply.meta?.costUsd ?? estimated,
           ...(estimated != null ? { costEstimated: true } : {}),
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens, cacheReadTokens: reply.meta?.cacheReadTokens,
@@ -354,6 +395,9 @@ export function createLab(deps: LabDeps): Lab {
         }
         if (fallback) result.error = `Модель ${variant.model} здесь недоступна; ответила ${fallback[1]}`
         await finish(run, result.error ? 'error' : checks.passed ? 'passed' : 'failed', result)
+        if (!result.error && !state.cancelled && !run.source && !variant.capabilities && checks.passed && checks.results.length) {
+          await confirmLabSources(deps.db, userId, conversation.id, sharedMode, result.costUsd ?? 0).catch(() => undefined)
+        }
         break
       }
       if (now() > deadline) {
@@ -369,19 +413,26 @@ export function createLab(deps: LabDeps): Lab {
 
   return {
     queue,
-    async start(userId, spec, billingSession, source) {
+    async start(userId, spec, billingSession, source, reservation) {
       if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
         v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
-      const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>> = []
+      const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source' | 'result'>> = []
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
-        for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt })
-      const experiment = await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
-      const pending = await deps.db.chat.listLabRuns(experiment.id)
+        for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt, result: { machineId: machineOf(variant) } })
+      const budget = new LabBudget(spec, spec.budgetUsd == null ? [] : await deps.db.chat.recentLabCosts(userId))
+      const experiment = reservation
+        ? await deps.db.chat.createStudioTrial(userId, redact(spec), planned, reservation)
+        : await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
+      const pending = await runTechnical(deps, experiment, await deps.db.chat.listLabRuns(experiment.id), now)
+      if (!pending.length) {
+        await deps.db.chat.setLabExperimentStatus(experiment.id, 'finished')
+        return { ...experiment, status: 'finished', finishedAt: now() }
+      }
       const localPending = new Map<string, number>()
       for (const run of pending) {
         if (laneOf(spec, run) === 'gemma') localPending.set(run.taskId, (localPending.get(run.taskId) ?? 0) + 1)
       }
-      experiments.set(experiment.id, { experiment, queue: pending, localPending, spentUsd: 0, active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
+      experiments.set(experiment.id, { experiment, queue: pending, localPending, budget, active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
       schedule()
       return experiment
     },
@@ -407,7 +458,7 @@ export function createLab(deps: LabDeps): Lab {
         // Active runs notice the flag on their next poll; queued ones are closed here.
         const active = new Set(state.active.keys())
         for (const run of await deps.db.chat.listLabRuns(experimentId))
-          if (run.status === 'queued' && !active.has(run.id)) await deps.db.chat.updateLabRun(run.id, { status: 'cancelled', finishedAt: now(), result: { error: 'Опыт остановлен', isolation: { sandbox: true, blockedEffects: [], cleaned: true } } })
+          if (run.status === 'queued' && !active.has(run.id)) await deps.db.chat.updateLabRun(run.id, { status: 'cancelled', finishedAt: now(), result: { ...run.result, error: 'Опыт остановлен', isolation: { sandbox: true, blockedEffects: [], cleaned: true } } })
       }
       return true
     },
