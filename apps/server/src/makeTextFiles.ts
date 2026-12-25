@@ -14,13 +14,15 @@ export interface MakeToolResult { text: string; isError: boolean }
 export type MakeToolCall = (name: string, args: Record<string, unknown>) => Promise<MakeToolResult>
 
 /** One stateless JSON-RPC `tools/call` against the Make MCP endpoint. */
-export function makeToolCaller(url: string, fetchImpl: typeof fetch = fetch): MakeToolCall {
+export function makeToolCaller(url: string, fetchImpl: typeof fetch = fetch, signal?: AbortSignal): MakeToolCall {
   return async (name, args) => {
+    signal?.throwIfAborted()
+    const timeout = AbortSignal.timeout(CALL_TIMEOUT_MS)
     const response = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS)
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     })
     const body = await response.json().catch(() => null) as
       { result?: { content?: { type: string; text?: string }[]; isError?: boolean }; error?: unknown } | null

@@ -2072,7 +2072,15 @@ describe('turns: MCP-инструменты базы знаний и режим�
         expect(send).toHaveBeenCalledOnce()
         await turns.cancel(conv.id)
       } else if (mode !== 'long answer') {
-        expect(cancel).toHaveBeenCalledOnce()
+        expect(cancel).toHaveBeenCalledTimes(mode === 'silent runner' ? 2 : 1)
+        if (mode === 'silent runner') {
+          expect(send).toHaveBeenCalledTimes(2)
+          const report = await db.chat.turnStages(U, conv.id)
+          expect(report?.stages.filter(row => row.kind === 'model')).toMatchObject([
+            { stageId: 'model', attempt: 1, status: 'error', errorReason: 'timeout', recovery: 'retry' },
+            { stageId: 'model', attempt: 2, status: 'error', errorReason: 'timeout', recovery: 'stop' }
+          ])
+        }
         await stream!.onError('late')
         expect(errors).not.toContain('late')
       }
@@ -2430,6 +2438,150 @@ describe('turns: управляемая персистентная очеред�
   }
 
 
+
+  it('retries an unavailable runner only up to the configured attempt count', async () => {
+    const db = await freshDb()
+    vi.stubEnv('TURN_MAX_ATTEMPTS', '3')
+    try {
+      const { id } = await db.chat.createConversation(U, 'Retry')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      for (let i = 0; i < 3; i++) {
+        expect(llm.requests).toHaveLength(i + 1)
+        await llm.handlers[i]!.onError('runner unavailable')
+        await llm.handlers[i]!.onError('late duplicate')
+        await turns.idle()
+      }
+      expect(llm.requests).toHaveLength(3)
+      const report = await db.chat.turnStages(U, id)
+      expect(report?.limits?.used.attempts).toBe(3)
+      expect(report?.limits?.stopReason).toBe('limit_reached')
+      expect(report?.stages.filter(row => row.kind === 'model')).toMatchObject([1, 2, 3].map(attempt => ({
+        turnId: report!.turnId, stageId: 'model', attempt, status: 'error',
+        errorReason: 'runner_unavailable', recovery: attempt === 3 ? 'stop' : 'retry'
+      })))
+      expect(await db.chat.listQueuedTurns(U, id)).toMatchObject([{ status: 'failed' }])
+    } finally { vi.unstubAllEnvs(); await db.close() }
+  })
+
+  it.each(['pending', 'completed', 'cancel', 'limit'])('never repeats a tool-bearing attempt (%s)', async mode => {
+    const db = await freshDb()
+    if (mode === 'limit') vi.stubEnv('TURN_MAX_TOOL_CALLS', '1')
+    try {
+      const { id } = await db.chat.createConversation(U, 'Tools')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      const stream = llm.handlers[0]!
+      stream.onActivity?.({ kind: 'tool_use', tool: 'write', toolUseId: 'a', summary: '', raw: '{}' })
+      if (mode === 'completed') stream.onActivity?.({ kind: 'tool_result', toolUseId: 'a', summary: '', detail: 'done', raw: '{}' })
+      if (mode === 'cancel') await turns.cancel(id)
+      await stream.onError('runner unavailable')
+      stream.onActivity?.({ kind: 'tool_use', tool: 'late', summary: '', raw: '{}' })
+      await turns.idle()
+      const report = await db.chat.turnStages(U, id)
+      expect(report?.stages.filter(row => row.kind === 'tool')).toMatchObject([
+        { toolName: 'write', status: mode === 'completed' ? 'completed' : 'cancelled' }
+      ])
+      expect(report?.stages.find(row => row.kind === 'model')).toMatchObject({
+        recovery: 'stop', errorReason: mode === 'limit' ? 'limit_reached' : mode === 'cancel' ? 'cancelled' : 'runner_unavailable'
+      })
+      expect(report?.limits?.used.toolCalls).toBe(1)
+      expect(llm.requests).toHaveLength(1)
+    } finally { vi.unstubAllEnvs(); await db.close() }
+  })
+
+  it('does not recover a lost session after a completed tool call', async () => {
+    const db = await freshDb()
+    try {
+      await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex' })
+      const { id } = await db.chat.createConversation(U, 'Tools')
+      await db.chat.setClaudeSession(U, id, 'codex:01a0423d-0b8d-7931-ba8f-c7282aa63583')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client, codex: llm.client })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      expect(llm.requests[0]?.sessionId).toBeTruthy()
+      const stream = llm.handlers[0]!
+      stream.onActivity?.({ kind: 'tool_use', tool: 'write', toolUseId: 'w', summary: '', raw: '{}' })
+      stream.onActivity?.({ kind: 'tool_result', toolUseId: 'w', detail: 'done', summary: '', raw: '{}' })
+      await stream.onError('thread/resume failed: no rollout found for thread id x')
+      await turns.idle()
+      expect(llm.requests).toHaveLength(1)
+      expect((await db.chat.turnStages(U, id))?.stages.find(row => row.kind === 'model')).toMatchObject({
+        status: 'error', attempt: 1, recovery: 'stop'
+      })
+      expect(await db.chat.listQueuedTurns(U, id)).toMatchObject([{ status: 'failed' }])
+    } finally { await db.close() }
+  })
+
+  it('stops at the turn deadline even after receiving the first event', async () => {
+    const db = await freshDb()
+    const { id } = await db.chat.createConversation(U, 'Deadline')
+    vi.stubEnv('TURN_MAX_DURATION_MS', '5000')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text: 'Run' }] })
+      llm.handlers[0]!.onDelta('started')
+      await vi.advanceTimersByTimeAsync(5001)
+      await turns.idle()
+      expect(llm.cancels()).toBe(1)
+      expect(llm.requests).toHaveLength(1)
+      expect((await db.chat.turnStages(U, id))?.stages.find(row => row.kind === 'model'))
+        .toMatchObject({ errorReason: 'limit_reached', recovery: 'stop' })
+    } finally { vi.useRealTimers(); vi.unstubAllEnvs(); await db.close() }
+  })
+
+  it('carries spend to the next attempt and stops on a cumulative budget boundary', async () => {
+    const db = await freshDb()
+    vi.stubEnv('TURN_MAX_COST_USD', '1')
+    vi.stubEnv('TURN_MAX_ATTEMPTS', '4')
+    try {
+      const { id } = await db.chat.createConversation(U, 'Budget')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      const usage = { costUsd: 0.5, inputTokens: 10 }
+      llm.handlers[0]!.onUsage?.(usage)
+      llm.handlers[0]!.onUsage?.(usage)
+      await llm.handlers[0]!.onError('runner unavailable')
+      await turns.idle()
+      expect(llm.requests).toHaveLength(2)
+      llm.handlers[1]!.onUsage?.(usage)
+      await llm.handlers[1]!.onError('runner unavailable')
+      await turns.idle()
+      expect(llm.requests).toHaveLength(2)
+      expect(llm.cancels()).toBe(1)
+      const report = await db.chat.turnStages(U, id)
+      expect(report?.limits?.used).toMatchObject({ costUsd: 1, attempts: 2 })
+      expect(report?.stages.filter(row => row.kind === 'model')).toMatchObject([
+        { attempt: 1, recovery: 'retry' }, { attempt: 2, recovery: 'stop', errorReason: 'budget_exhausted' }
+      ])
+    } finally { vi.unstubAllEnvs(); await db.close() }
+  })
+
+  it('rejects a zero budget before sending anything', async () => {
+    const db = await freshDb()
+    vi.stubEnv('TURN_MAX_COST_USD', '0')
+    try {
+      const { id } = await db.chat.createConversation(U, 'Budget')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text: 'Run' }] })
+      await turns.idle()
+      expect(llm.requests).toHaveLength(0)
+      expect(await db.chat.turnStages(U, id)).toMatchObject({
+        stages: [{ errorReason: 'budget_exhausted', recovery: 'stop' }],
+        limits: { configured: { maxCostUsd: 0 }, used: { attempts: 0 } }
+      })
+    } finally { vi.unstubAllEnvs(); await db.close() }
+  })
 
   it.each(['denied', 'exception'] as const)('retains a dequeued request after admission %s', async (failure) => {
     const db = await freshDb()
@@ -3050,6 +3202,10 @@ describe('turns: управляемая персистентная очеред�
 
     await llm.handlers[1]!.onError('thread/resume failed: no rollout found for thread id x')
     await turns.idle()
+    expect((await db.chat.turnStages(U, conversation.id))?.stages.filter(row => row.kind === 'model')).toMatchObject([
+      { stageId: 'model', attempt: 1, recovery: 'retry' },
+      { stageId: 'model', attempt: 2, recovery: 'stop' }
+    ])
     expect(llm.handlers).toHaveLength(2)
     expect(errors).toHaveLength(1)
     db.close()

@@ -25,7 +25,9 @@ export interface TurnStage {
   provider: string | null
   model: string | null
   status: TurnStageStatus
-  errorReason: string | null
+  errorReason: TurnErrorReason | null
+  errorMessage?: string | null
+  recovery?: RecoveryDecision | null
   inputTokens: number | null
   cacheReadTokens?: number | null
   cacheCreationTokens?: number | null
@@ -41,4 +43,18 @@ export interface TurnStage {
 export interface TurnStagesResponse {
   turnId: string | null
   stages: TurnStage[]
+  limits?: TurnLimits | null
+}
+
+export const TURN_ERROR_REASONS = [
+  'timeout', 'runner_unavailable', 'connection_lost', 'budget_exhausted',
+  'limit_reached', 'cancelled', 'tool_failed', 'unknown'
+] as const
+export type TurnErrorReason = typeof TURN_ERROR_REASONS[number]
+export type RecoveryDecision = 'retry' | 'switch_model' | 'stop'
+
+export interface TurnLimits {
+  stopReason?: 'limit_reached' | 'budget_exhausted'
+  configured: { maxAttempts: number; maxDurationMs: number; maxToolCalls: number; maxCostUsd: number }
+  used: { attempts: number; durationMs: number; toolCalls: number; costUsd: number }
 }

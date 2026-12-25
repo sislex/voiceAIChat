@@ -39,7 +39,7 @@ it('does not infer success from the model when a tool result is missing', () => 
   stages.activity({ kind: 'tool_use', tool: 'read', raw: '', summary: '' })
   stages.activity({ kind: 'tool_use', tool: 'list', raw: '{"type":"item.completed","item":{"status":"completed"}}', summary: '' })
   stages.close('completed')
-  expect(rows.find(row => row.toolName === 'read')).toMatchObject({ status: 'error', errorReason: 'missing_result', durationMs: null })
+  expect(rows.find(row => row.toolName === 'read')).toMatchObject({ status: 'error', errorReason: 'tool_failed', durationMs: null })
   expect(rows.find(row => row.toolName === 'list')).toMatchObject({ status: 'completed', durationMs: null })
 })
 
@@ -87,4 +87,14 @@ it('records both cache counters on the model stage, retaining explicit zero', as
   stages.close('completed', 'ok', { inputTokens: 2, cacheReadTokens: 2046, cacheCreationTokens: 0 })
   await Promise.all(pending)
   expect(rows[0]).toMatchObject({ kind: 'model', inputTokens: 2, cacheReadTokens: 2046, cacheCreationTokens: 0 })
+})
+
+it('stores a normalized failure separately from the redacted runner detail', () => {
+  const rows: TurnStage[] = []
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {})
+  stages.main('model')
+  stages.close('error', '', undefined, 'runner_unavailable', undefined, 'retry',
+    'runner unavailable Bearer abcdefghijklmnopqrstuvwxyz')
+  expect(rows).toMatchObject([{ errorReason: 'runner_unavailable', recovery: 'retry',
+    errorMessage: 'runner unavailable <hidden>' }])
 })

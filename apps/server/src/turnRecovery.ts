@@ -1,0 +1,85 @@
+import { TURN_ERROR_REASONS, estimateCostUsd, type RecoveryDecision, type TurnErrorReason,
+  type TurnLimits, type CapabilitySelection, type TurnMeta } from '@voicechat/shared'
+import { turnLimits } from './config.js'
+
+export function errorReason(message: string): TurnErrorReason {
+  const value = message.trim().toLowerCase()
+  const exact = TURN_ERROR_REASONS.find(reason => reason === value)
+  if (exact) return exact
+  if (/cancelled|canceled|aborted|отменен|отменён/.test(value)) return 'cancelled'
+  if (/budget.exhausted|insufficient.credit|бюджет.*исчерпан/.test(value)) return 'budget_exhausted'
+  if (/limit.reached|limit.exceeded|rate.limit|лимит.*исчерпан|слишком много одновременных ходов|ошибку 429/.test(value)) return 'limit_reached'
+  if (/timeout|timed out|etimedout|тайм-аут/.test(value)) return 'timeout'
+  if (/runner_error|runner.*(unavailable|offline|not available|not connected)|no available runner|econnrefused|исполнитель.*(?:недоступен|не настроен|вернул ошибку 50[234])|нет доступного исполнителя|адрес исполнителя.*не разрешается|не удалось связаться с исполнителем|канал инструментов.*недоступен/.test(value)) return 'runner_unavailable'
+  if (/disconnect|connection.*(lost|closed|reset)|econnreset|socket hang up|соединение.*(потеряно|разорвано|оборвалось)/.test(value)) return 'connection_lost'
+  if (/tool_error|missing_result|tool.failed/.test(value)) return 'tool_failed'
+  return 'unknown'
+}
+
+type Exhaustion = 'budget_exhausted' | 'limit_reached'
+export function exhausted({ configured: c, used: u }: TurnLimits): Exhaustion | null {
+  if (u.costUsd >= c.maxCostUsd) return 'budget_exhausted'
+  if (u.durationMs >= c.maxDurationMs || u.toolCalls >= c.maxToolCalls) return 'limit_reached'
+  return null
+}
+
+export function recoveryDecision(reason: TurnErrorReason, attempt: number, limits: TurnLimits): RecoveryDecision {
+  if (exhausted(limits) || attempt >= limits.configured.maxAttempts || limits.used.toolCalls > 0) return 'stop'
+  if (reason === 'runner_unavailable' || reason === 'timeout') return 'retry'
+  if (reason === 'unknown') return 'switch_model'
+  // An interrupted stream may already have executed operations at the provider.
+  return 'stop'
+}
+
+export interface ResumeTurn {
+  selection: CapabilitySelection | null
+  turnId: string
+  startedAt: number
+  limits: TurnLimits
+}
+
+/** Only tool-free attempts can be resumed, so their accumulated tool count is zero. */
+export class TurnBudget {
+  readonly startedAt: number
+  readonly attempt: number
+  private readonly configured: TurnLimits['configured']
+  private readonly prior: number
+  private readonly costs = new Map<string, number>()
+  private tools = 0
+  private sawToolResult = false
+  private attempts: number
+  readonly cancellation = new AbortController()
+  get stopped() { return this.cancellation.signal.aborted }
+
+  constructor(resume?: ResumeTurn) {
+    this.startedAt = resume?.startedAt ?? Date.now()
+    this.configured = resume?.limits.configured ?? turnLimits()
+    this.prior = resume?.limits.used.costUsd ?? 0
+    this.attempts = resume?.limits.used.attempts ?? 0
+    this.attempt = this.attempts + 1
+    this.tools = resume?.limits.used.toolCalls ?? 0
+  }
+
+  get remaining() { return this.configured.maxDurationMs - (Date.now() - this.startedAt) }
+
+  snapshot(): TurnLimits {
+    return { configured: this.configured, used: {
+      durationMs: Math.max(0, Date.now() - this.startedAt), attempts: this.attempts,
+      toolCalls: this.tools, costUsd: [...this.costs.values()].reduce((a, b) => a + b, this.prior)
+    } }
+  }
+
+  record(key: string, usage?: TurnMeta, model?: string | null) {
+    if (!usage) return
+    if (usage.costUsd == null && usage.inputTokens == null && usage.outputTokens == null &&
+        usage.cacheReadTokens == null && usage.cacheCreationTokens == null) return
+    const cost = usage.costUsd ?? estimateCostUsd(usage.resolvedModel || model || usage.model, usage)
+    if (cost != null && Number.isFinite(cost) && cost >= 0) this.costs.set(key, cost)
+  }
+
+  beginModel() { this.attempts = this.attempt }
+  tool() { this.tools++ }
+  result() { this.sawToolResult = true }
+  get hasTools() { return this.sawToolResult || this.tools > 0 }
+  limit(): Exhaustion | null { return this.attempt > this.configured.maxAttempts ? 'limit_reached' : exhausted(this.snapshot()) }
+}

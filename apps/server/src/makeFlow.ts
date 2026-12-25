@@ -386,7 +386,7 @@ function readOnly(url?: string) {
   return /[?&]ro=1(?:&|$)/.test(url) ? url : url + (url.includes('?') ? '&' : '?') + 'ro=1'
 }
 
-export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, plan: boolean, hints: { onDispatch?: (stage: NonNullable<import('@voicechat/shared').TurnRequestInfo['contextStages']>[number]) => void; comparisonImageError?:string; comparisonImage?:NonNullable<LlmRequest['attachments']>[number]; conversationId?:string; browser?: string; remote?: string; idleMs?: number; retryMs?: number; deadlineMs?: number; runId?: string; catalog?:string[]; selectModel?:(id:string)=>string|undefined; fileCall?:MakeToolCall; browserCall?:MakeToolCall; reviews?:ReviewRuns; policy?:string; required?: ReadonlySet<string>; sources?: import("@voicechat/shared").ContextPromptBlock[] } = {}): LlmClient {
+export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, plan: boolean, hints: { beforeTool?: () => boolean; canRetry?: () => boolean; onDispatch?: (stage: NonNullable<import('@voicechat/shared').TurnRequestInfo['contextStages']>[number]) => void; comparisonImageError?:string; comparisonImage?:NonNullable<LlmRequest['attachments']>[number]; conversationId?:string; browser?: string; remote?: string; idleMs?: number; retryMs?: number; deadlineMs?: number; runId?: string; catalog?:string[]; selectModel?:(id:string)=>string|undefined; fileCall?:MakeToolCall; browserCall?:MakeToolCall; reviews?:ReviewRuns; policy?:string; required?: ReadonlySet<string>; sources?: import("@voicechat/shared").ContextPromptBlock[] } = {}): LlmClient {
   return {
     send(base, output) {
       const running = new Set<LlmHandle>()
@@ -411,6 +411,13 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
       const usage = new Map<string, TurnMeta>()
       const started = Date.now()
       let stopped = false
+      const tool = (url: string, override?: MakeToolCall): MakeToolCall => {
+        const call = override ?? makeToolCaller(url, undefined, control.signal)
+        return async (name, args) => {
+          if (stopped || control.signal.aborted || hints.beforeTool?.() === false) throw Error('Turn stopped')
+          return call(name, args)
+        }
+      }
       let transcript = ''
       const emit = (s: string) => {
         if (stopped || !s) return
@@ -591,6 +598,8 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
           let ended = false
           let buffer = ''
           let active = false
+          let usedTool = false
+          const canRetry = () => !usedTool && (hints.canRetry?.() ?? true)
           let timer: ReturnType<typeof setTimeout>
           let deadline: ReturnType<typeof setTimeout>
           const close = () => {
@@ -602,12 +611,18 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
           }
           const abort = () => { close(); resolve('') }
           const enoughTime=()=>Date.now()-started+(hints.retryMs ?? 1500)<(hints.deadlineMs ?? 60*60_000)
-          const mayRetrySilent=()=>stage==='review' && attempt===1 && !active && !usage.has(key) &&
+          const mayRetrySilent=()=>canRetry() && stage==='review' && attempt===1 && !active && !usage.has(key) &&
             currentGraph?.budgetUsd===undefined && enoughTime() && !stopped && !lost && !control.signal.aborted
           const scheduleRetry = (nextTask:string) => {
               const cancelRetry = () => { clearTimeout(retry); resolve('') }
               const retry = setTimeout(() => {
                 control.signal.removeEventListener('abort', cancelRetry)
+                if (stopped || lost || control.signal.aborted || !canRetry()) {
+                  if (nodeId) failedNodes.add(nodeId)
+                  else incomplete.add(stage)
+                  resolve('')
+                  return
+                }
                 if (lease && nodeId) {
                   lease.data.attempts[nodeId]=(lease.data.attempts[nodeId] ?? 0)+1
                   void persist().then(()=>resolve(run(stage, nextTask, prior, attempt+1, nodeId)))
@@ -713,7 +728,7 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
               const report=definition?.write ? draft?.report : reviewVerdict(answer || buffer,assigned)
               if (draft) proposals.set(nodeId,draft.file)
               const price=usage.get(key)?.costUsd
-              if (!report && attempt===1 && enoughTime() && (currentGraph?.repair || currentGraph?.recover) &&
+              if (!report && attempt===1 && canRetry() && enoughTime() && (currentGraph?.repair || currentGraph?.recover) &&
                 (currentGraph.budgetUsd===undefined || (price!==undefined && Number.isFinite(price) && price>=0 &&
                   previousSpend+(totals().costUsd ?? 0)<currentGraph.budgetUsd))) {
                 mark('error',(answer || buffer).trim()?'повтор после ошибки формата':'повтор после пустого ответа')
@@ -786,6 +801,7 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
               },
               onActivity(entry) {
                 if (stopped || ended) return
+                if (entry.kind === 'tool_use' || entry.kind === 'tool_result') usedTool = true
                 pulse()
                 active = true
                 if (feedback && entry?.kind==='tool_use' && (!entry.toolUseId || !toolIds.has(entry.toolUseId))) {
@@ -832,7 +848,7 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
             graph.resume || flow.onlyNode || !base.makeMcpUrl || new URL(base.makeMcpUrl).searchParams.getAll('ro').includes('1')))
           return emit('Запись недоступна. Запустите новый сценарий с --apply вне режима «План».')
         const browser=graph.runtime && !flow.estimateOnly && base.previewMcpUrl
-          ? hints.browserCall ?? makeToolCaller(base.previewMcpUrl) : undefined
+          ? tool(base.previewMcpUrl, hints.browserCall) : undefined
         if (graph.runtime && !flow.estimateOnly) {
           try {
             if (!browser) throw Error()
@@ -864,7 +880,7 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
           const endpoint=readOnly(base.makeMcpUrl)
           if (!endpoint || base.textOnly) return emit('Нет доступа к файлам Make.')
           try {
-            scopedFiles=await assignedSources(hints.fileCall ?? makeToolCaller(endpoint),graph.nodes.flatMap(n=>n.files ?? []),control.signal)
+            scopedFiles=await assignedSources(tool(endpoint, hints.fileCall),graph.nodes.flatMap(n=>n.files ?? []),control.signal)
           } catch { return emit('Проверьте пути и размеры файлов. Снимок не получен, модель не запущена.') }
           if (stopped) return
         }
@@ -1039,18 +1055,18 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
               if (files.some(file=>!file) || files.reduce((total,file)=>total+Buffer.byteLength(file.content),0)>150000)
                 rejectBatch('Неполный пакет или превышен лимит 150000 байт.')
               else {
-                const latest=await assignedSources(hints.fileCall ?? makeToolCaller(readOnly(base.makeMcpUrl)!),
+                const latest=await assignedSources(tool(readOnly(base.makeMcpUrl)!, hints.fileCall),
                   [...scopedFiles.keys()],control.signal)
                 const stale=[...scopedFiles.keys()].find(path=>latest.get(path)!==scopedFiles.get(path))
                 if (stale) rejectBatch('Конфликт записи. Изменился файл '+stale)
                 else if (!lost && !stopped && !control.signal.aborted) {
-                  const result=await (hints.fileCall ?? makeToolCaller(base.makeMcpUrl!))('make_apply_changes',{files})
+                  const result=await tool(base.makeMcpUrl!, hints.fileCall)('make_apply_changes',{files})
                   if (result.isError || !result.text.startsWith('Записано файлов: '+files.length+'.'))
                     rejectBatch('Запись не подтверждена. Проверьте проект перед повтором.')
                   else {
                     emit('Сохранены файлы · '+files.map(file=>file.path).join(', ')+'\n\n')
                     if (graph.acceptance && !stopped && !lost) {
-                      const read=hints.fileCall ?? makeToolCaller(readOnly(base.makeMcpUrl)!)
+                      const read=tool(readOnly(base.makeMcpUrl)!, hints.fileCall)
                       let detail='Статическая проверка Make не подтвердила результат.'
                       try {
                         const check=await read('make_check',{})
@@ -1131,8 +1147,8 @@ export function makeFlowClient(client: LlmClient, flow: MakeFlow, qa: string, pl
           if (!flow.verify) emit('Укажите ожидаемый текст и необязательный путь API. Пример /parallel --verify {"text":"Каталог","api":"api/products"}')
           else if (!base.makeMcpUrl || !base.previewMcpUrl) emit('Для проверки нужны Make и браузер превью.')
           else {
-            const read=hints.fileCall ?? makeToolCaller(readOnly(base.makeMcpUrl)!)
-            const browser=hints.browserCall ?? makeToolCaller(base.previewMcpUrl)
+            const read=tool(readOnly(base.makeMcpUrl)!, hints.fileCall)
+            const browser=tool(base.previewMcpUrl, hints.browserCall)
             const failure=await verifyRuntime(browser,read,flow.verify,control.signal,hints.conversationId)
             emit(failure ? 'Проверка превью не пройдена. '+failure :
               'Превью проверено. Текст виден, ошибок страницы не обнаружено.'+

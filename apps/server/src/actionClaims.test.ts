@@ -8,7 +8,7 @@ const write: ClaimTool = {
 
 it('requires a completed matching action for each claim', () => {
   expect(checkActionClaims('Добавил', []).claimCheck).toBe('unconfirmed')
-  expect(checkActionClaims('Добавил', [{ ...write, status: 'error', errorReason: 'tool_error' }]).claimCheck).toBe('failed')
+  expect(checkActionClaims('Добавил', [{ ...write, status: 'error', errorReason: 'tool_failed' }]).claimCheck).toBe('failed')
   expect(checkActionClaims('Добавил art.ts', [write]).claimCheck).toBe('unconfirmed')
   expect(checkActionClaims('Файл wrong.ts обновил', [write]).claimCheck).toBe('unconfirmed')
   expect(checkActionClaims('Added cart.ts', [{ ...write, args: '{"path":"other.ts","content":"cart.ts"}' }]).claimCheck).toBe('unconfirmed')
@@ -33,7 +33,7 @@ it('matches normalized tool names and whole identifiers', () => {
 })
 
 it('preserves failures in a mixed response', () => {
-  const send: ClaimTool = { ...write, toolName: 'mcp__mail__send_message', status: 'error', errorReason: 'missing_result' }
+  const send: ClaimTool = { ...write, toolName: 'mcp__mail__send_message', status: 'error', errorReason: 'tool_failed' }
   const answer = 'Создала cart.ts и отправила письмо. Выпустила релиз.'
   expect(checkActionClaims(answer, [write]).claimCheck).toBe('unconfirmed')
   expect(checkActionClaims(answer, [write, send])).toMatchObject({

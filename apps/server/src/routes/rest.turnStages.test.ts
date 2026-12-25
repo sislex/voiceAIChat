@@ -28,3 +28,25 @@ it('scopes both stage lookups to the owner and the requested conversation', asyn
   expect((await inj({ method: 'GET', url: base + 't1/stages' })).statusCode).toBe(404)
   expect((await inj({ method: 'GET', url: base + 'latest/stages' })).json()).toEqual({ turnId: null, stages: [] })
 })
+
+it('returns both model attempts and the final budget without provider detail', async () => {
+  const { db, U, inj } = harness
+  const { id } = await db.chat.createConversation(U, 'Attempts')
+  for (const attempt of [1, 2]) {
+    await db.chat.recordTurnStage({
+      conversationId: id, turnId: 'attempts', stageId: 'model', kind: 'model', ordinal: 3,
+      attempt, startedAt: attempt, durationMs: 1, status: 'error', toolName: null,
+      model: null, provider: null, errorReason: 'timeout', recovery: attempt === 1 ? 'retry' : 'stop',
+      errorMessage: 'provider detail', inputTokens: null, outputTokens: null, inputBytes: null, outputBytes: null
+    }, 1, {
+      configured: { maxAttempts: 2, maxDurationMs: 500, maxToolCalls: 2, maxCostUsd: 1 },
+      used: { attempts: attempt, durationMs: attempt, toolCalls: 0, costUsd: 0 }
+    })
+  }
+  const response = await inj({ method: 'GET', url: '/api/conversations/' + id + '/turns/attempts/stages' })
+  expect(response.json()).toMatchObject({
+    limits: { configured: { maxAttempts: 2 }, used: { attempts: 2 } },
+    stages: [{ attempt: 1, errorReason: 'timeout', recovery: 'retry' }, { attempt: 2, recovery: 'stop' }]
+  })
+  expect(JSON.stringify(response.json())).not.toContain('provider detail')
+})
