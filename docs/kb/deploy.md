@@ -1,9 +1,10 @@
 ---
 updated: 2026-12-25
-checked: 034a3ef36
+checked: 15ff8ab0
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
+  - core:deploy.md#public-minimal-build-sislexaby
 areas:
   - apps/server/src/github/service.ts
   - scripts/minimal.mjs
@@ -4424,6 +4425,10 @@ supervisor. Use the same name for both commands. The discovery record is
 health probes and the UI proxy. It defaults to 1000 for named stands (UI
 `http://localhost:30273` for accept) and zero otherwise. Changing the offset
 updates the saved public and Storage URLs and component dependency addresses.
+The unnamed stand retains Core/UI/Identity/Billing/Storage/node ports
+29787/29273/29798/29800/29899/29895 and `.public/dev`; an unnamed stop does not
+target named supervisors. Port and state resolution is centralized in `devConfig`
+in `scripts/public-build.mjs` and is shared by start, status and stop.
 
 `npm run minimal:stop:all` is the dev-only recovery command. It first stops the
 supervisor, then terminates remaining TCP listeners on the six `DEV_PORTS` from

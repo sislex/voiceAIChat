@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-24 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 52065d56 chore(ui): pin Core UI 1.5.149 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-25 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-25 | ✓ |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-25 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 0980986a feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-25 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-25 | ⚠ 13 коммит(ов) в areas после проверенного SHA: 0980986a feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ⚠ 8 коммит(ов) в areas после проверенного SHA: 2bfb13b2 feat(dispatcher): record the scenario decision and recheck it without a model call (#1304) … |
@@ -46,8 +46,8 @@
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ✓ |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 9a504bf6 feat(turns): record what each attempt started from and what it produced (#1307) … |
-| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 0980986a feat(studio): built-in prompt texts and tool descriptions as versioned data (#1308) … |
+| [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-25 | ✓ |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-25 | ✓ |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-25 | ⚠ 6 коммит(ов) в areas после проверенного SHA: 9a504bf6 feat(turns): record what each attempt started from and what it produced (#1307) … |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-25 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2100. Последние:
+Всего записей: 2103. Последние:
 
 - [2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md](log/2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md) — watchdog-oneoff-containers
 - [2026-12-25-alexeys-macbook-air-2-turn-stages.md](log/2026-12-25-alexeys-macbook-air-2-turn-stages.md) — turn-stages
