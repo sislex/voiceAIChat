@@ -24,6 +24,8 @@ export interface LabTask {
   title: string
   /** Previous messages in chronological order, before the current prompt. */
   history?: Array<{ role: 'user' | 'ai'; text: string }>
+  /** Earlier content was dropped when importing the conversation. */
+  truncated?: boolean
   /** The user message, identical for every variant. */
   prompt: string
   checks: LabCheck[]
@@ -87,6 +89,9 @@ export interface LabToolCall {
 }
 
 export interface LabRunResult {
+  /** Prior messages retained in the model request, excluding the current prompt. */
+  historyMessages?: number
+  historyTruncated?: boolean
   claimCheck?: ClaimCheck
   durationMs?: number
   costUsd?: number

@@ -1,9 +1,10 @@
 import { buildConversationPromptWithin, type Conversation, type PromptMessage } from '@voicechat/shared'
 
 /** Shared by turn execution and the context inspector, including retry cold starts. */
-export function coldStartPrompt(messages: PromptMessage[], attachmentPaths: string[] = [], summary?: string): string {
+export function coldStartPrompt(messages: PromptMessage[], attachmentPaths: string[] = [], summary?: string,
+  onRetained?: (count: number) => void): string {
   // An answer stopped before its first text is stored empty for its note; it is not a reply.
-  return buildConversationPromptWithin(messages.filter(message => message.text.trim() !== ''), Number(process.env.VC_COLD_START_PROMPT_CHARS), { attachmentPaths, summary })
+  return buildConversationPromptWithin(messages.filter(message => message.text.trim() !== ''), Number(process.env.VC_COLD_START_PROMPT_CHARS), { attachmentPaths, summary, onRetained })
 }
 
 /** Use published messages, stop notes and the same summary boundary for both paths. */
@@ -17,5 +18,7 @@ export async function conversationHistory(
   const since=conversation?.assistantKind==='make' && summary
     ? {afterMessageId:summary.coversUntilMessageId,minMessages:4} : undefined
   const messages=await repo.historyText(userId,conversationId,untilMessageId,since)
-  return {count:messages.length,text:coldStartPrompt(messages,attachmentPaths,summary?.text)}
+  let retained = 0
+  const text = coldStartPrompt(messages, attachmentPaths, summary?.text, count => { retained = count })
+  return { count: messages.length, text, retained }
 }

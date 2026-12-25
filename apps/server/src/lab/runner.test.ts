@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LAB_PARALLEL, type LabExperimentSpec, type SharedMode, type TurnStage } from '@voicechat/shared'
 import { createTurnManager, CURRENT_MESSAGE_TAIL } from '../turns.js'
 import { VoiceChatDb } from '../db/database.js'
@@ -91,6 +91,87 @@ describe('instruction laboratory runner', () => {
     await runner.idle()
     expect(prompt).toMatch(/Назови первую букву.*Буква А.*Назови вторую букву.*Буква Б.*Назови третью букву/s)
     expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'passed', result: { answer: 'Буква В' } }])
+  })
+
+  it.each([2, 30])('sends identical histories of %i messages and checks the final request in both snapshots', async size => {
+    const snapshots = vi.spyOn(db.chat, 'recordStageSnapshot')
+    const current = 'What is the final marker?'
+    const history = Array.from({ length: size }, (_, i) => ({
+      role: i % 2 ? 'ai' as const : 'user' as const,
+      text: i === size - 1 ? 'Добавил cart.ts' : 'prior-' + i + '-end'
+    }))
+    const turns = createTurnManager({ db, claude: {
+      send(req, handlers) {
+        void handlers.onDone(req.prompt.endsWith(`${CURRENT_MESSAGE_TAIL}\n${current}`) ? 'final-marker' : 'wrong turn')
+        return { cancel() {} }
+      }
+    } })
+    const runner = createLab({ db, turns, pollMs: 5 })
+    const experiment = await runner.start('ann', spec({
+      tasks: [{ id: 'dialog', title: 'Dialog', prompt: current, history, truncated: size === 30,
+        checks: [{ kind: 'contains', values: ['final-marker'] }, { kind: 'claims' }] }],
+      variants: ['a', 'b'].map(id => ({ id, provider: 'claude' as const, model: 'sonnet', assistantMode: 'workspace' as const }))
+    }))
+    await runner.idle()
+    const runs = await db.chat.listLabRuns(experiment.id)
+    expect(runs).toHaveLength(2)
+    expect(new Set(runs.map(run => run.conversationId)).size).toBe(2)
+    for (const run of runs) {
+      expect(run).toMatchObject({ status: 'passed', result: { answer: 'final-marker', claimCheck: 'none',
+        historyMessages: size, historyTruncated: size === 30 } })
+      const rows = await db.chat.listMessages('ann', run.conversationId!)
+      expect(rows.slice(0, -1).map(({ role, text }) => ({ role: role === 'ai' ? 'ai' : 'user', text })))
+        .toEqual([...history, { role: 'user', text: current }])
+      await vi.waitFor(() => {
+        const snapshot = snapshots.mock.calls.map(([value]) => value)
+          .find(value => value.conversationId === run.conversationId && value.kind === 'model')
+        const prompt = snapshot?.kind === 'model' ? snapshot.prompt.value : ''
+        expect(prompt).toContain(current)
+        expect(prompt).toContain([...history, { role: 'user', text: current }]
+          .map(m => (m.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + m.text).join('\n\n'))
+      })
+    }
+  })
+
+  it('counts only retained history and never uses prior tool reports as evidence', async () => {
+    vi.stubEnv('VC_COLD_START_PROMPT_CHARS', '120')
+    try {
+      const turns = createTurnManager({ db, claude: {
+        send(req, handlers) {
+          void handlers.onDone(req.prompt.includes('tool_use: write cart.ts') && !req.prompt.includes('discard-me')
+            ? 'Добавил cart.ts' : 'wrong context')
+          return { cancel() {} }
+        }
+      } })
+      const runner = createLab({ db, turns, pollMs: 5 })
+      const experiment = await runner.start('ann', spec({
+        tasks: [{ id: 'report', title: 'Report', prompt: 'Add cart.ts', checks: [{ kind: 'claims' }],
+          history: [{ role: 'user', text: 'discard-me'.repeat(30) }, { role: 'ai', text: 'tool_use: write cart.ts' }] }],
+        variants: [{ id: 'a', provider: 'claude', model: 'sonnet', assistantMode: 'workspace' }]
+      }))
+      await runner.idle()
+      expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'failed',
+        result: { historyMessages: 1, historyTruncated: true, claimCheck: 'unconfirmed', toolCalls: [] } }])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps the original single-message chat prompt', async () => {
+    let sent = ''
+    const turns = createTurnManager({ db, claude: {
+      send(req, handlers) {
+        sent = req.prompt
+        void handlers.onDone('готово')
+        return { cancel() {} }
+      }
+    } })
+    const runner = createLab({ db, turns, pollMs: 5 })
+    const experiment = await runner.start('ann', spec({}))
+    await runner.idle()
+    expect(sent).toBe('Сделай')
+    expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'passed',
+      result: { historyMessages: 0, historyTruncated: false } }])
   })
 
   async function replaySource() {
