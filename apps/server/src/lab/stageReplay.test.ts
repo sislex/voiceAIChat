@@ -34,7 +34,7 @@ function replay(id: string, model: string, result: LabRun['result'], status: Lab
   const variant: LabVariant = { id: 'replay', provider: 'claude', model, assistantMode: 'chat',
     ...(draft ? { capabilities: EMPTY_CAPABILITIES } : {}) }
   const run: LabRun = { id, experimentId: id, variantId: variant.id, taskId: 'replay', attempt: 1, status,
-    source: stage, conversationId: null, startedAt: null, finishedAt: null, result: { claimCheck: 'none', ...result } }
+    source: stage, conversationId: null, startedAt: null, finishedAt: null, result: { claimCheck: 'none', answer: 'reply', ...result } }
   return { run, variant }
 }
 
@@ -49,7 +49,7 @@ it('ranks comparable replays using all charges and flags failed claims', () => {
     replay('pending', 'c', {}, 'running'),
     replay('unknown', 'd', {})
   ])
-  expect(view.ranking).toEqual(['draft', 'cheap', 'fast', 'unknown', 'claim', 'error'])
+  expect(view.ranking).toEqual(['draft', 'cheap', 'fast', 'unknown', 'claim'])
   expect(view.replays[0]).toMatchObject({ difference: 'model', totalCostUsd: 0.4, costUsd: 0.1 })
   expect(view.replays[3]).toMatchObject({ difference: 'capabilities', rank: 1 })
   expect(view.replays[4]).toMatchObject({ difference: 'both', comparable: false, rank: null })
@@ -57,11 +57,38 @@ it('ranks comparable replays using all charges and flags failed claims', () => {
   expect(view.replays[6]).toMatchObject({ regression: false, rank: null })
 })
 
+it('scores only answers but includes measured failed calls in the parent totals', () => {
+  const view = compareStageReplays({ ...stage, costUsd: 0.25, claimCheck: 'none' }, [
+    replay('empty', 'a', { answer: '  ', durationMs: 2, costUsd: 0 }, 'failed'),
+    replay('missing', 'a', { answer: undefined, durationMs: 3, costUsd: 0 }),
+    replay('provider', 'a', { error: 'offline', durationMs: 4, costUsd: 0.25 }, 'error'),
+    replay('wrong', 'a', { durationMs: 5, costUsd: 0.5 }, 'failed'),
+    replay('cancel', 'a', {}, 'cancelled'),
+    replay('skip', 'a', {}, 'skipped'),
+    replay('queue', 'a', {}, 'queued')
+  ])
+  expect(view.ranking).toEqual(['wrong'])
+  expect(view.replays.map(row => row.outcome)).toEqual([
+    'unavailable', 'unavailable', 'unavailable', 'failed', 'cancelled', 'skipped', 'pending'
+  ])
+  for (const row of view.replays) {
+    if (row.id === 'wrong') expect(row).toMatchObject({ rank: 1, regression: true })
+    else expect(row).toMatchObject({ rank: null, regression: false, comparable: false })
+  }
+  expect(view.metrics).toEqual({
+    firstAttempt: { calls: 1, durationMs: 1, costUsd: 0.25 },
+    repeats: { calls: 4, durationMs: 14, costUsd: 0.75 },
+    total: { calls: 5, durationMs: 15, costUsd: 1 }
+  })
+})
+
 it('keeps other source attempts out of totals and never infers a successful original', () => {
   const earlier = replay('earlier', 'a', { costUsd: 1 })
   earlier.run.source = { ...stage, attempt: 2 }
   const view = compareStageReplays(stage, [earlier, replay('current', 'a', { costUsd: 0.1 }, 'failed')])
   expect(view.ranking).toEqual(['current'])
+  expect(view.metrics.repeats).toEqual({ calls: 1, durationMs: null, costUsd: 0.1 })
+  expect(view.metrics.total.costUsd).toBeNull()
   expect(view.replays[1]).toMatchObject({ regression: false, totalCostUsd: 0.1 })
 })
 

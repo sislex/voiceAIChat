@@ -119,8 +119,14 @@ it('follows selected blocks through chat, replay, comparison, skill verification
   const comparison = await api(stage + '/comparison?attempt=' + attempt)
   expect(comparison).toMatchObject({
     original: { id: stageId, attempt, status: 'completed', inputTokens: 32, outputTokens: 8 },
-    replays: [{ id: run.id, answer, ...usage, capabilitiesChanged: false }]
+    replays: [{ id: run.id, answer, ...usage, capabilitiesChanged: false, outcome: 'passed' }],
+    metrics: {
+      firstAttempt: { calls: 1, durationMs: original.model.durationMs, costUsd: usage.costUsd },
+      repeats: { calls: 1, durationMs: run.result.durationMs, costUsd: usage.costUsd },
+      total: { calls: 2, durationMs: original.model.durationMs! + run.result.durationMs, costUsd: usage.costUsd * 2 }
+    }
   })
+  expect((await api(turn + '/stages')).metrics).toEqual(comparison.metrics)
   expect(await db.chat.listMessages(U, id)).toEqual(messages)
   await counts('work', 1)
   await counts('lab', 1)

@@ -53,6 +53,45 @@ it('crosses verified by consent and queues one dependency change across restarts
   } finally { await app.close(); await db.close(); await identity.close() }
 }, 20000)
 
+it('excludes a provider outage from the demo stage ranking over HTTP', async () => {
+  const identity = new VoiceChatDb(':memory:')
+  const db = new VoiceChatDb(':memory:', { ports: { identity: () => identity.identity } })
+  const app = Fastify()
+  try {
+    await db.identity.ensureAdmin('test')
+    const { tenant } = await seedStudioDemo(db, false)
+    const access = await db.identity.getAccountAccess('admin', tenant)
+    app.addHook('onRequest', async req => {
+      req.user = { name: 'admin', role: 'admin', account: accountContext(access!) }
+    })
+    const turns = createTurnManager({ db,
+      onTurnError: (_, id, message) => lab.turnFailed(id, message),
+      claude: { send(_, handlers) {
+        queueMicrotask(() => handlers.onError('Provider unavailable'))
+        return { cancel() {} }
+      } }
+    })
+    const lab = createLab({ db, turns, pollMs: 5 })
+    registerLabRoutes(app, db, lab, () => ({ sid: 'test', userId: 'admin', tenantId: tenant }))
+    const origin = await app.listen({ host: '127.0.0.1', port: 0 })
+    const conversations = await db.chat.listConversations('admin', { tenantId: tenant })
+    const { id } = conversations.find(c => c.title === '[Demo] Review')!
+    const { turnId } = (await db.chat.turnStages('admin', id))!
+    const url = origin + '/api/conversations/' + id + '/turns/' + turnId + '/stages/model/'
+    const response = await fetch(url + 'replay', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'haiku' }) })
+    expect(response.status, await response.text()).toBe(201)
+    await lab.idle()
+    await turns.idle()
+    const comparison = await fetch(url + 'comparison')
+    expect(await comparison.json()).toMatchObject({
+      original: { passed: true }, ranking: [],
+      replays: Array(2).fill({ status: 'error', outcome: 'unavailable', regression: false, rank: null }),
+      metrics: { firstAttempt: { calls: 1, durationMs: 20 }, repeats: { calls: 2 }, total: { calls: 3 } }
+    })
+  } finally { await app.close(); await db.close(); await identity.close() }
+}, 20000)
+
 it('runs the seeded stage, its isolated read and the full task with Haiku', async () => {
   const identity = new VoiceChatDb(':memory:')
   const db = new VoiceChatDb(':memory:', { ports: { identity: () => identity.identity } })

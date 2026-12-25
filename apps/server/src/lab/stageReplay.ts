@@ -1,6 +1,6 @@
 import {
   blockOrderIssues, modeHasCapabilities, type BlockOrder, compareLabScores, labClaimsPass, labCapabilityKey, labDifference, labTotalCost,
-  type LabRun, type LabVariant, type StageComparisonResponse, type StageComparisonRow, type TurnStage,
+  type ModelAttemptMetrics, type ModelCallMetrics, type LabRun, type LabVariant, type StageComparisonResponse, type StageComparisonRow, type TurnStage,
   capabilityInstructions, chatInstructionHintEntries, instructionContextId,
   type SnapshotBlock, type ModeCapabilities, type StageReplayReason, type TurnStageSnapshot
 } from '@voicechat/shared'
@@ -145,12 +145,45 @@ export function pendingReplay(conversationId: string, messageId?: string) {
   return item && item.messageId === messageId ? item.input : undefined
 }
 
+function replayOutcome(run: LabRun): StageComparisonRow['outcome'] {
+  const { status, result } = run
+  if (status === 'queued' || status === 'running') return 'pending'
+  if (status === 'skipped' || status === 'cancelled') return status
+  if (status === 'error' || result.error || !result.answer?.trim()) return 'unavailable'
+  return status === 'passed' && labClaimsPass(result.claimCheck) && !result.checks?.some(check => !check.passed)
+    ? 'passed' : 'failed'
+}
+
+type Measurement = { durationMs?: number | null; costUsd?: number | null }
+
+function sumCalls(values: Measurement[]): ModelCallMetrics {
+  const sum = (key: keyof Measurement) => {
+    let total = 0
+    for (const value of values) {
+      const n = value[key]
+      if (n == null) return null
+      total += n
+    }
+    return total
+  }
+  return { calls: values.length, durationMs: sum('durationMs'), costUsd: sum('costUsd') }
+}
+
+export function modelAttemptMetrics(models: TurnStage[], replays: Measurement[]): ModelAttemptMetrics {
+  const first = Math.min(...models.map(stage => stage.attempt))
+  const initial = models.filter(stage => stage.attempt === first)
+  const repeats = [...models.filter(stage => stage.attempt !== first), ...replays]
+  return { firstAttempt: sumCalls(initial), repeats: sumCalls(repeats), total: sumCalls([...initial, ...repeats]) }
+}
+
 export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabRun; variant: LabVariant }>): StageComparisonResponse {
+  const answered = stage.status === 'completed' && stage.outputBytes !== 0
   const original: StageComparisonRow = {
+    outcome: answered ? (labClaimsPass(stage.claimCheck) ? 'passed' : 'failed') : 'unavailable',
     id: stage.stageId, experimentId: null, attempt: stage.attempt, provider: stage.provider, model: stage.model,
     status: stage.status, durationMs: stage.durationMs, inputTokens: stage.inputTokens, outputTokens: stage.outputTokens,
-    costUsd: null, totalCostUsd: null, claimCheck: stage.claimCheck ?? null, answer: null,
-    passed: stage.status === 'completed' && labClaimsPass(stage.claimCheck),
+    costUsd: stage.costUsd ?? null, totalCostUsd: null, claimCheck: stage.claimCheck ?? null, answer: null,
+    passed: answered && labClaimsPass(stage.claimCheck),
     regression: false, rank: null, ...labDifference(false, false)
   }
   // Each replay experiment calls its variant "replay". Group by the requested configuration across experiments.
@@ -168,8 +201,9 @@ export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabR
     keys.set(run.id, key)
     const { result } = run
     const model = result.model || variant.model
-    const passed = run.status === 'passed' && labClaimsPass(result.claimCheck) && !result.checks?.some(check => !check.passed)
-    const status = run.status === 'passed' && !passed ? 'failed' : run.status
+    const outcome = replayOutcome(run)
+    const evaluated = outcome === 'passed' || outcome === 'failed'
+    const status = outcome === 'failed' ? 'failed' : run.status
     const difference = labDifference(variant.provider !== stage.provider || model !== stage.model, !!variant.capabilities,
       !!variant.capabilities?.blockOrder && JSON.stringify(variant.capabilities.blockOrder) !== JSON.stringify(variant.baseOrder))
     // A different source attempt can have a different input. Keep it visible outside this ranking.
@@ -179,8 +213,8 @@ export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabR
       id: run.id, experimentId: run.experimentId, attempt: source.attempt, provider: variant.provider, model, status,
       durationMs: result.durationMs ?? null, inputTokens: result.inputTokens ?? null, outputTokens: result.outputTokens ?? null,
       costUsd: result.costUsd ?? null, totalCostUsd: null, claimCheck: result.claimCheck ?? null, answer: result.answer ?? null,
-      passed, regression: sameInput && original.passed && !passed && status !== 'queued' && status !== 'running', rank: null,
-      ...difference, comparable: sameInput && difference.comparable
+      outcome, passed: outcome === 'passed', regression: sameInput && original.passed && outcome === 'failed', rank: null,
+      ...difference, comparable: evaluated && sameInput && difference.comparable
     })
   }
   const totals = new Map([...groups].map(([key, runs]) => [key, labTotalCost(runs)] as const))
@@ -188,8 +222,11 @@ export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabR
   const score = (row: StageComparisonRow) => ({
     passed: Number(row.passed), totalCostUsd: row.totalCostUsd, avgDurationMs: row.durationMs
   })
-  const ranked = replays.filter(row => row.comparable && row.status !== 'queued' && row.status !== 'running')
+  const ranked = replays.filter(row => row.comparable)
     .sort((a, b) => compareLabScores(score(a), score(b)))
   ranked.forEach((row, index) => { row.rank = index + 1 })
-  return { original, replays, ranking: ranked.map(row => row.id) }
+  const metrics = modelAttemptMetrics([stage], replays.filter(row => row.attempt === stage.attempt &&
+    row.outcome !== 'pending' && row.outcome !== 'skipped' &&
+    (row.outcome !== 'cancelled' || row.durationMs != null || row.costUsd != null)))
+  return { original, replays, metrics, ranking: ranked.map(row => row.id) }
 }
