@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
+import { isDeepStrictEqual } from 'node:util'
 import { basename, dirname, join, relative } from 'node:path'
 
 import { loadConfig, packageDirectories } from './config.mjs'
@@ -434,10 +435,12 @@ function migrate() {
     const { updated, checked, verified } = data
     if (!updated && !checked && !verified) continue
     // A previous import may have written the baseline before the header was cleaned.
-    const records = persistedReviews(topic.path)
-    if (!records.some(r => r.updated === updated && r.checked === checked && r.verified === verified)) {
+    const review = { updated, checked, verified }
+    const imported = persistedReviews(topic.path).some(({ updated, checked, verified }) =>
+      isDeepStrictEqual({ updated, checked, verified }, review))
+    if (!imported) {
       const hasBaseline = existsSync(join(reviewDir(topic.path), 'baseline.json'))
-      saveReview(topic, { updated, checked, verified }, hasBaseline ? undefined : 'baseline')
+      saveReview(topic, review, hasBaseline ? undefined : 'baseline')
     }
     const header = topic.original.slice(0, topic.original.length - body.length)
     writeFileSync(topic.path, header.replace(/^(updated|checked|verified):.*\r?\n/gm, '') + body)

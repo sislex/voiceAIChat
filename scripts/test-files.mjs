@@ -27,7 +27,8 @@ export function mapTestFiles(files, repository = root) {
       throw Error(`Invalid test file: ${input}`)
     repositoryFile(realpathSync(resolve(repository, file)), repository)
     const workspace = workspaces.find(item => file.startsWith(item.path + '/'))
-    const path = workspace?.path ?? (file.startsWith('scripts/') ? '.' : file.startsWith('e2e/') ? 'e2e' : null)
+    const nodeTest = file.startsWith('scripts/') || file.startsWith('packages/kb-tools/')
+    const path = workspace?.path ?? (nodeTest ? '.' : file.startsWith('e2e/') ? 'e2e' : null)
     if (!path) throw Error(`No test runner owns ${file}`)
     if (workspace && !workspace.scripts?.test?.includes('vitest')) throw Error(`Unsupported runner: ${workspace.name}`)
     const group = groups.get(path) ?? { path, runner: path === '.' ? 'node' : 'vitest', files: [] }

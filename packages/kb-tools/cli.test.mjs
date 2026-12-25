@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { loadConfig, packageDirectories } from './config.mjs'
@@ -52,6 +52,48 @@ test('gate renders the KB index without dirtying the checkout or replacing manua
   assert.equal(git('show', ':' + index), 'staged\n')
   assert.equal(readFileSync(join(root, index), 'utf8'), 'manual\n')
   assert.equal(readFileSync(join(root, 'source.txt'), 'utf8'), 'user work')
+})
+
+test('migrate resumes after writing a review and preserves earlier baselines', t => {
+  const root = temp(t)
+  const path = 'docs/kb/widget.md'
+  const dir = join(root, 'docs/kb/reviews/widget.md')
+  const baseline = join(dir, 'baseline.json')
+  const migrate = () => run(root, process.execPath, [cli, 'migrate'])
+  const legacy = topic.replace('areas:', 'checked: \nareas:')
+  write(root, path, legacy)
+  migrate()
+  const original = readFileSync(baseline, 'utf8')
+  // Simulate interruption between saving the baseline and cleaning the header.
+  write(root, path, legacy)
+  migrate()
+  assert.deepEqual(readdirSync(dir), ['baseline.json'])
+  assert.equal(readFileSync(join(root, path), 'utf8'), topic.replace('updated: 2000-01-01\n', ''))
+
+  const later = topic.replace('areas:', 'checked: abc1234\nareas:')
+  write(root, path, later)
+  migrate()
+  const files = readdirSync(dir)
+  assert.equal(files.length, 2)
+  const extra = files.find(name => name !== 'baseline.json')
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, extra), 'utf8')), { updated: '2000-01-01', checked: 'abc1234' })
+  write(root, path, later)
+  migrate()
+  migrate()
+  assert.deepEqual(readdirSync(dir), files)
+  assert.equal(readFileSync(baseline, 'utf8'), original)
+  assert.equal(readFileSync(join(root, path), 'utf8'), topic.replace('updated: 2000-01-01\n', ''))
+})
+
+test('check creates the ignored Core index in a clean repository', t => {
+  const root = temp(t)
+  write(root, '.gitignore', '/docs/kb/README.md\n')
+  write(root, 'docs/kb/widget.md', topic)
+  run(root, 'git', ['init', '-q'])
+  run(root, 'git', ['add', '.'])
+  run(root, process.execPath, [cli, 'check'])
+  assert.match(readFileSync(join(root, 'docs/kb/README.md'), 'utf8'), /Widget/)
+  assert.equal(run(root, 'git', ['ls-files', '--others', '--exclude-standard']), '')
 })
 
 for (const defaults of [false, true]) test(`every subcommand: ${defaults ? 'Core without config' : 'configured module'}`, t => {

@@ -10,6 +10,9 @@ test('maps and deduplicates test paths to their actual runners', () => {
     { path: '.', runner: 'node', files: ['scripts/long-run.test.mjs'] },
     { path: 'packages/shared', runner: 'vitest', files: ['packages/shared/src/environmentV4.test.ts'] }
   ])
+  assert.deepEqual(mapTestFiles(['packages/kb-tools/cli.test.mjs']), [
+    { path: '.', runner: 'node', files: ['packages/kb-tools/cli.test.mjs'] }
+  ])
   for (const files of [[], ['../outside.test.ts'], ['/outside.test.ts'], ['package.json'], ['scripts/missing.test.mjs']])
     assert.throws(() => mapTestFiles(files))
 })
