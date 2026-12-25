@@ -114,7 +114,18 @@ export interface LabToolCall {
   isError?: boolean
 }
 
+export type LabToolEffect = 'read' | 'sandbox' | 'external'
+export interface BlockedEffect { tool: string; effect: LabToolEffect; count: number }
+export interface AllowedMachineEffect { tool: string; effect: 'machine'; count: number }
+export interface LabIsolation {
+  sandbox: true
+  blockedEffects: BlockedEffect[]
+  allowedEffects?: AllowedMachineEffect[]
+  cleaned: boolean
+}
+
 export interface LabRunResult {
+  isolation?: LabIsolation
   reason?: 'budget_exhausted' | 'limit_reached'
   /** Prior messages retained in the model request, excluding the current prompt. */
   historyMessages?: number
@@ -146,6 +157,7 @@ export interface LabComparison {
 }
 
 export interface StageComparisonRow extends LabComparison {
+  isolation?: LabIsolation
   id: string
   experimentId: string | null
   attempt: number
@@ -196,7 +208,7 @@ export interface StageReplaysResponse {
 }
 
 export interface StageReplayResult extends Pick<LabRun, 'id' | 'experimentId' | 'status' | 'startedAt' | 'finishedAt'>,
-  Pick<LabRunResult, 'durationMs' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'answer' | 'error'> {
+  Pick<LabRunResult, 'durationMs' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'answer' | 'error' | 'isolation'> {
   source: StageReplaySource
   provider: LabVariant['provider']
   model: string

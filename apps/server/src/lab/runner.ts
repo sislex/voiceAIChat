@@ -4,6 +4,9 @@ import {
   type StageReplaySource, type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { LabEffects, labEffects } from './effects.js'
+import { redact } from '../operator/operatorMcp.js'
 import { finishLabCalls, watchLabCalls } from './rehearsal.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
@@ -18,6 +21,7 @@ export interface LabDeps {
   prodAgentId?: string
   isOnline?: (agentId: string) => boolean
   cooldownMs?: number
+  sandboxRetentionMs?: number
   pollMs?: number
   now?: () => number
 }
@@ -157,6 +161,8 @@ export function createLab(deps: LabDeps): Lab {
               return finish(run, 'error', { error: message })
             })
         void work.finally(async () => {
+          // Last-resort cleanup if finalization itself failed.
+          if (run.conversationId) await labEffects(run.conversationId)?.close(0, async () => {})
           if (!skip) {
             busy[lane]--
             if (task.writes) writers.delete(machine)
@@ -192,6 +198,18 @@ export function createLab(deps: LabDeps): Lab {
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
     const state = experiments.get(run.experimentId)
+    const effects = run.conversationId && labEffects(run.conversationId)
+    if (effects) {
+      if (state?.cancelled) status = 'cancelled'
+      const immediate = status === 'cancelled' || status === 'error'
+      if (immediate && !effects.abort.signal.aborted) {
+        effects.stop()
+        await deps.turns.cancel(effects.id).catch(() => undefined)
+      }
+      result.isolation = await effects.close(immediate ? 0 : deps.sandboxRetentionMs ?? 0, async () => {
+        await deps.db.chat.updateLabRun(run.id, { status, result: redact(result) })
+      })
+    }
     if (state && run.conversationId && (status === 'error' || status === 'cancelled')) {
       // A refused or interrupted turn may have usage but no completed reply.
       const history = await deps.db.chat.turnStages(state.experiment.userId, run.conversationId).catch(() => null)
@@ -216,7 +234,7 @@ export function createLab(deps: LabDeps): Lab {
       result.historyMessages = run.result.historyMessages
       result.historyTruncated = run.result.historyTruncated
     }
-    if (run.source && run.conversationId) clearReplay(run.conversationId)
+    if (run.conversationId && run.source) clearReplay(run.conversationId)
     if (run.conversationId && !result.toolCalls) {
       const calls = finishLabCalls(run.conversationId, [])
       if (calls.length) result.toolCalls = calls
@@ -224,7 +242,8 @@ export function createLab(deps: LabDeps): Lab {
     // The draft of the variant lived for this run only.
     const drafted = drafts.get(run.id)
     if (drafted) { setCapabilityDraft(drafted, null); drafts.delete(run.id) }
-    await deps.db.chat.updateLabRun(run.id, { status, finishedAt: now(), result }).catch(() => undefined)
+    result.isolation ??= { sandbox: true, blockedEffects: [], cleaned: !run.conversationId }
+    await deps.db.chat.updateLabRun(run.id, { status, finishedAt: now(), result: redact(result) }).catch(() => undefined)
   }
 
   async function execute(state: { experiment: LabExperiment; active: Map<string, string | null>; cancelled: boolean; billingSession?: LlmBillingSession }, run: LabRun): Promise<void> {
@@ -253,6 +272,8 @@ export function createLab(deps: LabDeps): Lab {
     const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId)
     run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
+    const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget)
+    if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
     await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, undefined, undefined, variant.provider, variant.model)
@@ -264,27 +285,38 @@ export function createLab(deps: LabDeps): Lab {
     const disabled = [...new Set([...(sharedMode?.disabled ?? []), ...(variant.disabledContext ?? [])])].filter(isContextToggleable)
     if (disabled.length) await deps.db.chat.replaceConversationDisabledContext(userId, conversation.id, disabled, userId)
     if (!replay && variant.capabilities) { setCapabilityDraft(conversation.id, variant.capabilities); drafts.set(run.id, conversation.id) }
-    const prompt = variant.extraInstructions ? `${variant.extraInstructions.trim()}\n\n${task.prompt}` : task.prompt
+    const prompt = redact(variant.extraInstructions ? `${variant.extraInstructions.trim()}\n\n${task.prompt}` : task.prompt)
     // The turn reads its prompt from the stored message, as with a message typed in the chat.
     const clock = new Date(startedAt)
     const time = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`
     for (const { role, text } of task.history ?? []) {
-      await deps.db.chat.addMessage(userId, conversation.id, role === 'user' ? 'u0' : 'ai', text, time)
+      await deps.db.chat.addMessage(userId, conversation.id, role === 'user' ? 'u0' : 'ai', redact(text), time)
     }
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
     if (replay) bindReplay(conversation.id, message.id, replay)
-    if (spec.rehearsal) watchLabCalls(conversation.id)
+    if (state.cancelled) return finish(run, 'cancelled', {})
+    watchLabCalls(conversation.id)
     const onLimitReached = () => markLimit(run, labLane(variant))
     watched.set(conversation.id, onLimitReached)
     let claimCheck: LabRunResult['claimCheck']
-    await deps.turns.start({ labRun: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
+    const startTurn = deps.turns.start({ labRun: true, skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
+    // Cancellation must also release a lane while runner admission is pending.
+    const signal = sandbox.abort.signal
+    let wake!: () => void
+    const cancelled = new Promise<void>(resolve => { wake = resolve })
+    signal.addEventListener('abort', wake, { once: true })
+    try {
+      if (signal.aborted) wake()
+      await Promise.race([startTurn, cancelled])
+    } finally {
+      signal.removeEventListener('abort', wake)
+    }
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
     for (;;) {
-      await new Promise(resolve => setTimeout(resolve, pollMs))
+      await sleep(pollMs, undefined, { signal: sandbox.abort.signal }).catch(() => undefined)
       if (state.cancelled) {
-        await deps.turns.cancel(conversation.id).catch(() => undefined)
         return finish(run, 'cancelled', { error: 'Опыт остановлен' })
       }
       // A turn the runner refused saves no reply: report its error instead of waiting for the deadline.
@@ -325,7 +357,6 @@ export function createLab(deps: LabDeps): Lab {
         break
       }
       if (now() > deadline) {
-        await deps.turns.cancel(conversation.id).catch(() => undefined)
         await finish(run, 'error', { durationMs: now() - startedAt, error: 'Истекло время ожидания модели' })
         break
       }
@@ -344,7 +375,7 @@ export function createLab(deps: LabDeps): Lab {
       const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>> = []
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
         for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt })
-      const experiment = await deps.db.chat.createLabExperiment(userId, spec, planned)
+      const experiment = await deps.db.chat.createLabExperiment(userId, redact(spec), planned)
       const pending = await deps.db.chat.listLabRuns(experiment.id)
       const localPending = new Map<string, number>()
       for (const run of pending) {
@@ -358,7 +389,15 @@ export function createLab(deps: LabDeps): Lab {
       const experiment = await deps.db.chat.getLabExperiment(userId, experimentId)
       if (!experiment) return false
       const state = experiments.get(experimentId)
-      if (state) { state.cancelled = true; state.queue.length = 0 }
+      if (state) {
+        state.cancelled = true
+        state.queue.length = 0
+        await Promise.all([...state.active.values()].map(async id => {
+          if (!id) return
+          labEffects(id)?.stop()
+          await deps.turns.cancel(id).catch(() => undefined)
+        }))
+      }
       await deps.db.chat.setLabExperimentStatus(experimentId, 'cancelled')
       if (!state?.active.size) {
         experiments.delete(experimentId)
@@ -368,7 +407,7 @@ export function createLab(deps: LabDeps): Lab {
         // Active runs notice the flag on their next poll; queued ones are closed here.
         const active = new Set(state.active.keys())
         for (const run of await deps.db.chat.listLabRuns(experimentId))
-          if (run.status === 'queued' && !active.has(run.id)) await deps.db.chat.updateLabRun(run.id, { status: 'cancelled', finishedAt: now(), result: { error: 'Опыт остановлен' } })
+          if (run.status === 'queued' && !active.has(run.id)) await deps.db.chat.updateLabRun(run.id, { status: 'cancelled', finishedAt: now(), result: { error: 'Опыт остановлен', isolation: { sandbox: true, blockedEffects: [], cleaned: true } } })
       }
       return true
     },

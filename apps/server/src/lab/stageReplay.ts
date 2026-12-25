@@ -175,6 +175,7 @@ export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabR
     // A different source attempt can have a different input. Keep it visible outside this ranking.
     const sameInput = source.attempt === stage.attempt
     replays.push({
+      ...(result.isolation ? { isolation: result.isolation } : {}),
       id: run.id, experimentId: run.experimentId, attempt: source.attempt, provider: variant.provider, model, status,
       durationMs: result.durationMs ?? null, inputTokens: result.inputTokens ?? null, outputTokens: result.outputTokens ?? null,
       costUsd: result.costUsd ?? null, totalCostUsd: null, claimCheck: result.claimCheck ?? null, answer: result.answer ?? null,

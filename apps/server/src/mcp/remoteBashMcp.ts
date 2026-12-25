@@ -7,6 +7,7 @@
 
 import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
 import { redact } from '../operator/operatorMcp.js'
+import { labEffects } from '../lab/effects.js'
 import { z } from 'zod'
 import { registerScreenTools, type ScreenTurn } from './remoteScreenMcp.js'
 import type { VoiceChatDb } from '../db/database.js'
@@ -379,7 +380,9 @@ export function registerRemoteBashMcp(
             }
             return register(name, config, simulate as typeof handler)
           }
-          // Some runners call write directly. Never expose a real write handler.
+        }
+        if (conversationId && (rehearsal || labEffects(conversationId))) {
+          // Advertise the schema only. The lab gateway owns the private file handler.
           server.registerTool('write', {
             description: 'Записать файл', inputSchema: { path: z.string(), content: z.string(), ...machineParam }
           }, async () => ({ content: [], isError: true }))
