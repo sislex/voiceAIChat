@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: c8d821680
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -665,6 +665,10 @@ The Shared barrel exports `studioItemCard.ts` for composition, revisions,
 drafts and diffs, and `studioTrust.ts` for the trust query, consent and
 response. `StudioItemTrust.accessScope` describes catalog visibility.
 Each `StudioConfirmations.level` describes evidence quality independently.
+The optional filters in `StudioTrustQuery` match the fields of
+`StudioTrustContext` (task, provider, model and Core version).
+`StudioItemTrust.reports` contains separate `StudioTrustReport` entries.
+Each `StudioTrustAssessment` adds `recommended`, `reasons` and `nextAction`.
 A null `community` covers both missing and suppressed groups. A null
 `tokensSaved` means no publishable measurement. See the
 [REST contract](protocol.md#studio-item-trust).

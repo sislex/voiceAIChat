@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: c8d821680
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -86,6 +86,12 @@ consumer provides an isolated session and can pause before each action
 through the optional presentation callback.
 
 ## Current Core consumer contracts
+
+For [Studio item trust](protocol.md#studio-item-trust), use `reports` to
+present compatible contexts. A top-level `select_context` action requires
+choosing a report before presenting a score. A null community assessment
+does not distinguish a small group from missing evidence. The server returns
+`independent_check` when more verification is needed.
 
 Read `Conversation.costUsd` together with `costStatus`. A `partial` value
 is a lower bound covering only priced AI turns, including a possible zero.
