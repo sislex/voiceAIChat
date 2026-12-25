@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 3390c7566
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -39,6 +39,19 @@ and a literal case-insensitive text query `q`. POST returns 201. For
 `expectedRevision` (409 on conflict), and DELETE returns `affected` pairs
 of ID and revision. All operations use the authenticated owner. Inaccessible
 IDs return 404 even when the caller can use a project fact during a turn.
+
+GET and PATCH `/api/memory/settings` read and update the caller's switches,
+excluded categories and category durations. Omitted fields survive PATCH.
+GET and PUT `/api/admin/memory/retention` require an admin and use
+`{ maxRetentionMs: number | null }`. Expired facts disappear from searches
+and return 404 by ID.
+
+POST `/api/memory/consents` takes `factId`, `revision`, `recipientProjectId`,
+`fields` (text and optionally category) and `expiresAt`. It returns 201 with a
+pending consent. GET lists the caller's consents. Under the same path,
+GET `/:id` reads one consent, POST `/:id/publish` attempts publication and
+DELETE `/:id` revokes consent. The response distinguishes cancelled work
+from published copies requiring review.
 
 ## Conversation assistant mode
 

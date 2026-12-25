@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 3390c7566
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -199,7 +199,9 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 When `VC_USER_MEMORY=1`, Core selects authorized facts at dispatch after
 recording the request snapshot. The [memory rules](server-internals.md#user-memory)
 exclude delegation, replay, isolated laboratory runs and turns with
-personalization disabled.
+personalization disabled. The dispatch path reads the user's memory
+settings first. With use and recording paused, neither dispatch nor the
+background extraction helper accesses the fact repository.
 
 Core creates the laboratory after the turn manager. Operator tools validate
 the experiment specification before starting it. The turn manager reports
