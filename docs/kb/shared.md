@@ -9,6 +9,11 @@ areas:
 
 # Общий пакет: типы, контракты и чистая логика
 
+`studioItemCard.ts` exports composition, version, diff and draft types.
+`studioLearning.ts` identifies an attempt by conversation ID, turn ID and
+attempt number. Both the summary and review carry `StudioOrigin[]`,
+`trust: 'reference'` and `canPromoteToSystem: false`, even for confirmed results.
+
 `labAcceptance.ts` exports `LabAcceptance`, `LabAcceptanceHistory` and two pure
 functions taking `{ tasks }`. Each task carries a `taskId` and its attempts.
 `localShare` divides distinct IDs with a non-escalated Gemma-lane pass by all

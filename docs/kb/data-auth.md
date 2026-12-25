@@ -1278,6 +1278,11 @@ and `studio_usage_daily`. The sensitive snapshot list and production snapshot
 exclusions cover `turn_snapshots`, `turn_stage_snapshots`, `snapshot_blobs`,
 `snapshot_refs` and `stage_snapshot_refs`.
 
+Studio learning reads an owned conversation and checks its tenant and project
+membership before loading a snapshot. `ChatRepo.studioLabEvidence` joins the
+run to an experiment owned by the caller and filters by conversation ID.
+This lookup has no administrator override.
+
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`
 filters by `user_id` for non-admins before returning a single experiment or a page

@@ -84,6 +84,9 @@ See [stand restrictions](features/kanban-assistant.md#model-api-stand-restrictio
 
 ## Project conversation files
 
+In `turns.ts`, isolated lab turns and stand turns skip the
+`ensureProjectMainCurrent` step for the project's main checkout.
+
 Project and task conversations share the `projects/<projectId>/chats/<conversationId>`
 layout for new default machine bindings and Storage files. Task workspaces
 keep their own directory structure. See [shared paths](shared.md#filestorage-contract).

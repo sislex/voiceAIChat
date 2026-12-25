@@ -101,6 +101,14 @@ conversation or different owner returns 404.
 - Suggestions identify the call and item and provide estimated savings.
   See [server internals](server-internals.md) for thresholds and retention.
 
+## Studio learning evidence
+
+GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources` returns
+`StudioLearningSummary`. Replace the last segment with `review` to get
+`StudioLearningReview` with the decision, claim verdict, matched journal
+stage IDs and individual lab checks. Both responses use `private, no-store`.
+An inaccessible conversation or missing attempt returns 404.
+
 ## Laboratory experiments
 
 GET `/api/conversations/:id/turns/:turnId/diagnosis` returns an array of

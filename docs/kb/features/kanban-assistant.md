@@ -28,6 +28,8 @@ areas:
 Core loads the Kanban assistant prompt from `builtin.mode.kanban`.
 It appends the serialized `assistantContext` separately so that the
 versioned instruction text stays independent of the current widget state.
+When the conversation belongs to a laboratory rehearsal, the Kanban MCP URL
+carries `rehearsal=1`.
 
 `turns.ts` checks `mcp-kanban-board` in the effective disabled context before
 attaching either local or external Kanban MCP. Disabling the surface also removes

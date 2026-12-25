@@ -2881,6 +2881,23 @@ The in-memory scheduler in `lab/runner.ts` suspends a lane across all starts inc
 replays on limit_reached or provider quota errors (VC_LAB_COOLDOWN_MS, default 900000).
 A timer resumes queued work without retrying the failed run. Other lanes continue.
 
+**Studio learning evidence.** GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources`
+projects the retained attempt snapshot into a short answer extract and its input lineage.
+File IDs and hashes, tool stage IDs and result hashes, observed web origins, knowledge
+revision, history hash and model stage stay attached. URLs in clipped tool arguments
+or results may be incomplete. The extract is always reference data. Neither endpoint
+writes drafts, grants, capabilities or system instructions.
+
+GET on the same path ending in `/review` adds a decision and the lab criteria with
+their individual outcomes. A logged action requires confirmed claims linked to completed
+tool results in the attempt. A lab task can independently confirm an answer through a
+positive `contains` check specified before the run and rechecked against the saved answer.
+Missing or negative claim verdicts, empty answers, incomplete evidence, rehearsals and
+conflicting checks keep the candidate pending. A confirmed result does not publish a skill.
+Both routes check conversation ownership, tenant and project access before reading evidence.
+Inaccessible or expired attempts return 404. The snapshot and lab run are the backing
+records. Reading them starts no turn and incurs no model cost.
+
 **Studio item catalog.** Authenticated GET `/api/studio/items` returns
 `{ items, total, page, pageSize }`. Query fields are `q` (name, description,
 body), `type`, `source`, `owner`, `scope`, `editable`, `mode`, `sort`

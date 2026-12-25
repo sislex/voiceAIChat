@@ -1902,6 +1902,17 @@ export class ChatRepo extends BaseRepo {
     return rows.map(row => this.labRunOf(row))
   }
 
+  async studioLabEvidence(userId: string, conversationId: string) {
+    const row = await this.sql.get<Record<string, unknown>>(`SELECT r.*, e.spec_json FROM lab_runs r
+      JOIN lab_experiments e ON e.id = r.experiment_id
+      WHERE e.user_id = ? AND r.conversation_id = ? LIMIT 1`, [userId, conversationId])
+    if (!row) return null
+    const run = this.labRunOf(row)
+    const spec = JSON.parse(String(row.spec_json)) as LabExperimentSpec
+    const task = spec.tasks.find(item => item.id === run.taskId)
+    return { run, checks: task?.checks ?? [], rehearsal: !!spec.rehearsal }
+  }
+
   private labRunOf(row: Record<string, unknown>): LabRun {
     const status = row.status as LabRunStatus
     const result = parseJsonValue<LabRunResult>(String(row.result_json), {})
