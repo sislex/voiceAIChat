@@ -1,4 +1,4 @@
-import type { SharedMode, StudioDependency } from '@voicechat/shared'
+import type { SharedMode, StudioFreshnessDependency } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { sourceRevision } from '../llm/catalogSize.js'
 import { modelHash, schemaDependencies, StudioFreshnessService } from './freshness.js'
@@ -11,7 +11,7 @@ export async function confirmLabSources(db: VoiceChatDb, userId: string, convers
   const before = await db.chat.latestSnapshotBefore(userId, conversationId)
   if (!before || before.truncated || before.parameters.catalogComplete === false) return
   const model = before.provider + ':' + before.model
-  const dependencies: StudioDependency[] = [
+  const dependencies: StudioFreshnessDependency[] = [
     { kind: 'model', id: model, hash: modelHash(model) },
     ...schemaDependencies(before.tools)
   ]

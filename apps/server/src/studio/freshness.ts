@@ -1,5 +1,5 @@
 import {
-  CLAUDE_MODELS, CODEX_MODELS, type SnapshotToolSchema, type StudioDependency,
+  CLAUDE_MODELS, CODEX_MODELS, type SnapshotToolSchema, type StudioFreshnessDependency,
   type StudioFingerprint, type StudioFreshness, type StudioRecheckReport, type StudioVersionFreshness
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -18,7 +18,7 @@ export interface RecheckOptions {
   execute?: (target: StudioFingerprint, maxCostUsd: number) => Promise<Outcome | 'budget_exhausted'>
 }
 
-export function schemaDependencies(tools: SnapshotToolSchema[]): StudioDependency[] {
+export function schemaDependencies(tools: SnapshotToolSchema[]): StudioFreshnessDependency[] {
   const groups = new Map<string, Set<string>>()
   for (const { name, inputSchema, outputSchema } of tools) {
     const hashes = groups.get(name) ?? new Set<string>()
@@ -39,7 +39,7 @@ export async function itemRevision(db: VoiceChatDb, id: string) {
   return mode ? String(mode.version) : null
 }
 
-async function resolve(db: VoiceChatDb, { kind, id }: StudioDependency) {
+async function resolve(db: VoiceChatDb, { kind, id }: StudioFreshnessDependency) {
   switch (kind) {
     case 'model': return modelHash(id)
     case 'tool_schema': return await db.freshness.schemaHash(id) ?? null
@@ -69,7 +69,7 @@ export class StudioFreshnessService {
   private async compare(row: Version) {
     const dependencies = await this.db.freshness.dependencies(row.item_id, row.revision)
     const changed: StudioVersionFreshness['changed'] = []
-    const current: StudioDependency[] = []
+    const current: StudioFreshnessDependency[] = []
     for (const dep of dependencies) {
       const currentHash = await resolve(this.db, dep)
       if (currentHash !== dep.hash) changed.push({ ...dep, currentHash })

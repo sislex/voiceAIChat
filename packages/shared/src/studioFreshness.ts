@@ -1,7 +1,7 @@
 export const STUDIO_FRESHNESS = '/api/studio/freshness'
 export const STUDIO_FRESHNESS_REPORTS = '/api/studio/freshness/reports'
 
-export interface StudioDependency {
+export interface StudioFreshnessDependency {
   kind: 'tool_schema' | 'model' | 'document' | 'item'
   id: string
   hash: string
@@ -10,13 +10,13 @@ export interface StudioDependency {
 export interface StudioFingerprint {
   itemId: string
   revision: string
-  dependencies: StudioDependency[]
+  dependencies: StudioFreshnessDependency[]
 }
 
 export interface StudioVersionFreshness {
   revision: string
   state: 'fresh' | 'needs_recheck' | 'failed' | 'unknown'
-  changed: Array<StudioDependency & { currentHash: string | null }>
+  changed: Array<StudioFreshnessDependency & { currentHash: string | null }>
   recommended: boolean
   pending?: { trigger: 'change' | 'schedule'; reason?: 'budget_exhausted' }
 }

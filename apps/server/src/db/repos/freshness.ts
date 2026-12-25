@@ -1,4 +1,4 @@
-import type { StudioDependency, StudioFingerprint, StudioRecheckReport } from '@voicechat/shared'
+import type { StudioFreshnessDependency, StudioFingerprint, StudioRecheckReport } from '@voicechat/shared'
 import { BaseRepo } from './base.js'
 
 interface Version {
@@ -19,7 +19,7 @@ export class FreshnessRepo extends BaseRepo {
   }
 
   async dependencies(itemId: string, revision: string) {
-    return await this.sql.all<StudioDependency>(
+    return await this.sql.all<StudioFreshnessDependency>(
       'SELECT kind, source_id AS id, hash FROM studio_dependencies WHERE item_id = ? AND revision = ? ORDER BY kind, source_id',
       [itemId, revision])
   }
@@ -28,7 +28,7 @@ export class FreshnessRepo extends BaseRepo {
     return (await this.sql.get<{ hash: string }>('SELECT hash FROM studio_schema_hashes WHERE name = ?', [id]))?.hash
   }
 
-  async observeSchemas(schemas: StudioDependency[]) {
+  async observeSchemas(schemas: StudioFreshnessDependency[]) {
     if (!schemas.length) return
     const known = new Map((await this.sql.all<{ name: string; hash: string }>(
       'SELECT name, hash FROM studio_schema_hashes')).map(row => [row.name, row.hash]))
@@ -43,7 +43,7 @@ export class FreshnessRepo extends BaseRepo {
     })
   }
 
-  async changed(kind: StudioDependency['kind'], id: string, hash: string | null) {
+  async changed(kind: StudioFreshnessDependency['kind'], id: string, hash: string | null) {
     await this.sql.run(`UPDATE studio_fingerprints SET pending = 'change', last_change = ?
       WHERE (item_id, revision) IN (SELECT item_id, revision FROM studio_dependencies
         WHERE kind = ? AND source_id = ? AND hash <> ?)`, [this.newId(), kind, id, hash ?? ''])
