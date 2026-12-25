@@ -37,11 +37,13 @@ it('compares required instructions to sent blocks and treats a reported conflict
 
 it.each([
   ['ECONNREFUSED', 'connection_failure'], ['Invalid params -32602', 'bad_arguments'],
-  ['EACCES', 'permission_denied']
+  ['EACCES', 'permission_denied'], ['file not found', 'file_missing'],
+  ['tool not available', 'tool_unavailable'], ['rate limit exceeded', 'limit_reached']
 ])('attributes a failed tool to %s without inferring wrong selection', (message, code) => {
   const rows = diagnoseTurn([{ ...model, claims: [{ text: secret, actionClass: 'update', verdict: 'failed',
     stageId: tool.stageId }] }, { ...tool, status: 'error', errorReason: 'tool_failed' }], snapshot(message + secret))
-  expect(rows).toMatchObject([{ code, stageId: tool.stageId, confidence: 'confirmed' }])
+  expect(rows).toMatchObject([{ code, stageId: tool.stageId, confidence: 'confirmed',
+    recommendation: expect.stringMatching(/\S/) }])
   expect(JSON.stringify(rows)).not.toContain(secret)
 })
 

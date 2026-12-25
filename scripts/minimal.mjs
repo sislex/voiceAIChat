@@ -251,6 +251,9 @@ export async function main(argv = process.argv.slice(2)) {
     console.error('Usage: node scripts/minimal.mjs dev|prod|stop|status [public-build options]')
     return 2
   }
+  if (mode === 'prod' && args.some(arg => arg.split('=')[0] === '--studio-demo')) {
+    throw Error('--studio-demo is only available in native dev')
+  }
   // Recovery and inspection must work even when node_modules is missing or damaged.
   const config = mode === 'prod' ? null : devConfig(options(args))
   if (mode === 'stop' || mode === 'status') {
