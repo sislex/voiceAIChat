@@ -1,3 +1,4 @@
+import { splitChatTitle } from '../chatTitle.js'
 import { existsSync } from 'node:fs'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
@@ -66,7 +67,11 @@ export function registerDemoShop(app: FastifyInstance, db: VoiceChatDb,
       const model = history?.stages.filter(s => s.kind === 'model' && s.status === 'completed').at(-1)
       if (!model) return reply.code(409).send({ error: 'missing_model_turn' })
       const snapshot = await db.chat.turnSnapshot(userId, conversationId, model.turnId, model.attempt)
-      const match = snapshot?.after?.response?.trim().match(/^ADD (book|pen) PREVIEW$/)
+      const body = splitChatTitle(snapshot?.after?.response ?? '').body.trim()
+      // Ignore announcements, but never choose between multiple cart commands.
+      const lines = body.split(/\r?\n/)
+      const match = lines.filter(line => /^ADD\b/.test(line.trim())).length === 1
+        && lines.at(-1)?.trim().match(/^ADD (book|pen) PREVIEW$/)
       if (!match || snapshot?.after?.truncated) return reply.code(409).send({ error: 'invalid_model_answer' })
       return { operationId: model.turnId, dialogue: { target: 'preview', productId: match[1] } }
     }

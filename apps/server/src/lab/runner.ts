@@ -1,5 +1,5 @@
 import {
-  estimateCostUsd, isContextToggleable, labLane, sharedModeAvailable,
+  estimateCostUsd, normalizeClaudeModel, isContextToggleable, labLane, sharedModeAvailable,
   type LabExperiment, type LabExperimentSpec, type LabQueue, type LabWaitReason, type LabLane, type LabRun, type LabRunResult, type LabMcpServer, type LabVariant,
   type StageReplaySource, type LlmBillingSession
 } from '@voicechat/shared'
@@ -74,6 +74,8 @@ export function createLab(deps: LabDeps): Lab {
   const busy: Record<LabLane, number> = { claude: 0, codex: 0, gemma: 0 }
   const hardware = new Hardware(deps.limits)
   const writers = new Set<string>()
+  // Repeating a model substitution or a stalled stage would spend the budget twice.
+  const terminal = new WeakSet<LabRun>()
   // Conversations of active runs, and the runner errors reported for them.
   const watched = new Map<string, () => void>()
   const failures = new Map<string, string>()
@@ -190,7 +192,7 @@ export function createLab(deps: LabDeps): Lab {
             if (task.writes) writers.delete(machine)
           }
           let retry = false
-          if (!state.cancelled && run.status === 'error' && !run.result.retryOf &&
+          if (!state.cancelled && run.status === 'error' && !terminal.has(run) && !run.result.retryOf &&
               (lane === 'gemma' || state.budget.blocked(run) !== 'budget_exhausted')) {
             const next = retryRun(run, now())
             // A failed insert must not strand the original run in the active set.
@@ -304,12 +306,20 @@ export function createLab(deps: LabDeps): Lab {
     if (typeof replay === 'string') return finish(run, 'error', { error: replay })
     if (state.cancelled) return finish(run, 'cancelled', {})
     const title = `Лаборатория · ${spec.name} · ${task.title} · ${variant.title ?? variant.id}`.slice(0, 120)
-    const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId)
+    const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId, undefined, state.billingSession?.tenantId)
     run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
     const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget, state.demoSource)
     if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
+    const taskSeconds = task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS
+    const stage = replay ? 'model' : state.demoSource ? 'read demo.txt' : undefined
+    const deadline = startedAt + Math.min(taskSeconds, stage ? 60 : taskSeconds) * 1000
+    const timedOut = () => {
+      if (stage) terminal.add(run)
+      return finish(run, 'error', { durationMs: now() - startedAt,
+        error: stage ? `Истекло время ожидания этапа ${stage}` : 'Истекло время ожидания модели' })
+    }
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
     await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, undefined, undefined, variant.provider, variant.model)
     // The mode is read again: it may have been changed or withdrawn since the experiment was created.
@@ -350,13 +360,12 @@ export function createLab(deps: LabDeps): Lab {
     try {
       if (signal.aborted) wake()
       const admission = await Promise.race([startTurn.then(() => 'started'), cancelled,
-        sleep((task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000, 'timeout', { signal: timeout.signal }).catch(() => undefined)])
-      if (admission === 'timeout') return finish(run, 'error', { error: 'Истекло время ожидания модели' })
+        sleep(Math.max(0, deadline - now()), 'timeout', { signal: timeout.signal }).catch(() => undefined)])
+      if (admission === 'timeout') return timedOut()
     } finally {
       timeout.abort()
       signal.removeEventListener('abort', wake)
     }
-    const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
     for (;;) {
       await sleep(pollMs, undefined, { signal: sandbox.abort.signal }).catch(() => undefined)
       if (state.cancelled) {
@@ -380,7 +389,9 @@ export function createLab(deps: LabDeps): Lab {
         const checks = await collectChecks(deps.db, userId, run, task.checks, sharedMode, catalog,
           reply.text, service?.activity ?? reply.meta?.activity ?? [], claimCheck)
         const { toolCalls } = checks
-        const model = fallback?.[1] || reply.meta?.resolvedModel || reply.meta?.model
+        const model = reply.meta?.resolvedModel || fallback?.[1] || reply.meta?.model
+        const mismatch = model && model !== variant.model && !(variant.provider === 'claude' &&
+          (variant.model === 'default' || variant.model === normalizeClaudeModel(model)))
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null && reply.meta?.claudeSessionCostUsd == null &&
           (reply.meta?.inputTokens != null || reply.meta?.outputTokens != null || reply.meta?.cacheReadTokens != null ||
@@ -395,7 +406,10 @@ export function createLab(deps: LabDeps): Lab {
           model, answer: reply.text.slice(0, ANSWER_LIMIT), toolCalls, checks: checks.results, ...(claimCheck ? { claimCheck } : {}),
           ...(reply.meta?.interrupted || reply.meta?.stopped ? { error: 'Ход прерван' } : {})
         }
-        if (fallback) result.error = `Модель ${variant.model} здесь недоступна; ответила ${fallback[1]}`
+        if (fallback || mismatch) {
+          terminal.add(run)
+          result.error = `Модель ${variant.model} здесь недоступна; ответила ${model}`
+        }
         await finish(run, result.error ? 'error' : checks.passed ? 'passed' : 'failed', result)
         if (!result.error && !state.cancelled && !run.source && !variant.capabilities && checks.passed && checks.results.length) {
           await confirmLabSources(deps.db, userId, conversation.id, sharedMode, result.costUsd ?? 0).catch(() => undefined)
@@ -403,7 +417,7 @@ export function createLab(deps: LabDeps): Lab {
         break
       }
       if (now() > deadline) {
-        await finish(run, 'error', { durationMs: now() - startedAt, error: 'Истекло время ожидания модели' })
+        await timedOut()
         break
       }
     }

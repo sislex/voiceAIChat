@@ -1,5 +1,8 @@
 # AI Studio browser acceptance
 
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
+
 Run from the Core checkout with the native minimal dependencies available.
 Use a fresh private instance and an unused port offset. Keep the current branch.
 
@@ -26,7 +29,11 @@ inside a disposable stand. They do not execute models, tools or real checks.
 3. Open **[Demo] Dependent stages** in experiments. The baseline has a
    model stage and a dependent read tool. GET
    `/api/studio/experiments/<baselineId>` returns `diagnoses[0].dependents`
-   containing `read`. No paid replay is needed.
+   containing `read`. For live 10.2 acceptance, enable Model API tool transit,
+   change the model to Haiku, confirm the estimate and replay the model stage.
+   Expect `Read` without tools. Run dependents, then the full task. Check the
+   completed `read` of `demo.txt`, final `Read sample 742`, Haiku and actual
+   spend in each run. Each phase has a 60-second limit.
 4. Open **[Demo] Access denied** and inspect turn execution in Diagnostics.
    In Network inspect GET
    `/api/conversations/<conversationId>/turns/<turnId>/diagnosis`.
@@ -48,6 +55,9 @@ conversations remain unique. The fixture never resets a changed dependency
 or the admin's sharing choice. Use a new instance for a clean run.
 
 ## Knowledge, memory and protection
+
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 
 Use a separate fresh instance. The native fixture extends base. The knowledge
 alias starts the same data. Run the sections in order, before changing the
@@ -73,6 +83,9 @@ accounts get 404 on the demo diagnostics and actions.
 
 ### 11.1 Project access
 
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
+
 1. Open project selection and inspect GET `/api/projects`. Admin and user
    see **[Demo] Alpha** (projectId) and **[Demo] Beta** (second).
    demo-outsider sees an empty list. Project writes remain disabled.
@@ -86,6 +99,9 @@ accounts get 404 on the demo diagnostics and actions.
    Expect 404. Admin can publish this entry and user can find it in Alpha.
 
 ### 14.1 Scope and 14.4 consent
+
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 
 1. As admin open memory. GET `/api/studio/demo` shows a non-null doneAt
    for **[Demo] Invoice**. The alpha and beta arrays are live memory
@@ -105,6 +121,9 @@ accounts get 404 on the demo diagnostics and actions.
 
 ### 15.4 Restore an archived fact
 
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
+
 1. GET `/api/studio/memory` as admin. Find **[Demo] Display totals in EUR**
    (archived). POST `/api/studio/memory/<archived>` with
    `{"action":"restore","expectedRevision":1}`. Expect 409, reason failed,
@@ -118,6 +137,9 @@ accounts get 404 on the demo diagnostics and actions.
 
 ### 17.3 Duplicate confirmations
 
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
+
 1. As admin inspect Review's GET /trust as in the base walkthrough.
    With admin sharing off, community shows four applications and four
    confirmed users.
@@ -127,6 +149,9 @@ accounts get 404 on the demo diagnostics and actions.
    successes remain four. Repeating the command reuses attempts 2–101.
 
 ### 17.4 Quarantine
+
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 
 1. As admin GET `/api/studio/freshness?itemId=shared%3Ademo-middle` and
    repeat for shared:demo-output. Both have pending.trigger schedule.
@@ -144,6 +169,9 @@ accounts get 404 on the demo diagnostics and actions.
    quarantine. Both queued modes execute and lose their pending flags.
 
 ### 11.4 Moderation and 11.5 dependency history
+
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 
 1. As demo-moderator open the moderation queue. GET
    `/api/studio/skills/admin` shows one checking order proposal.
@@ -171,6 +199,9 @@ npm run minimal:dev -- --keep-branches --instance knowledgeqa --port-offset 200 
 
 ### 15.3 Replay the deletion journal
 
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
+
 1. Before restore, GET `/api/studio/demo` as admin. backup contains the
    forgotten ID, restored false and matches 0. The fixture copied its
    isolated SQLite database with **[Demo] Forgotten code 412** still
@@ -188,8 +219,12 @@ npm run minimal:dev -- --keep-branches --instance knowledgeqa --port-offset 200 
    restart leaves the other exercises intact.
 ## Local shop and stage context (13.11)
 
-Use the base command above. Native `--studio-dev=true` alone enables the
-shop. Adding `--studio-demo=base` also creates the team and the editable
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
+
+Use the knowledge command above. The Projects app is disabled in the
+minimal build. Do not create a project. Use **[Demo] Alpha** or **[Demo] Beta**
+from GET `/api/studio/demo` (`projectId` or `second`). The fixture includes the editable
 **[Demo] Cart** workspace mode used below. Use the same signed-in browser
 and origin as Studio. Never enter payment details or open an external site.
 
@@ -219,9 +254,9 @@ and origin as Studio. Never enter payment details or open an external site.
 5. Select **book**, **edit**, **Add one** without a project. Expect
    `clarify` with missing `project`.
 6. For project checks start with `--studio-dev=true --studio-demo=knowledge`
-   and test users. Sign in as admin, select **[Demo] Studio**, and copy
-   Alpha's ID from GET `/api/projects` into **Project ID**. Refresh.
-   Select **book**, **preview**, **Plan**. Expect `planned` and three
+   and test users. Sign in as admin, select **[Demo] Studio**, and copy the
+   existing **[Demo] Alpha** ID from GET `/api/projects` into **Project ID**.
+   Refresh. Select **book**, **preview**, **Plan**. Expect `planned` and three
    preview stages. **Add one** returns `verified`, 0 → 1 on a fresh stand.
    Choose **edit**, **Add one**. Expect `editCode` on project followed by
    inspect, addOne and verifyQuantity on preview, 1 → 2, patchedProduct
@@ -243,6 +278,9 @@ DOM. There is no checkout. Carts and operation IDs live until Core stops.
 Accounts, teams, store and project previews have separate carts.
 
 ## Routing and a live chat through rollback (6.1 and 12.4)
+
+> As admin, open the account menu and select **[Demo] Studio** in the team
+> switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 
 Use a fresh base instance for the counts here. Keep the **[Demo] Studio**
 team selected. This section requires a working Model API and available
@@ -266,7 +304,8 @@ The fixture supplies no model replies for this exercise.
    **Apply latest model answer to preview**. Expect a saved-turn lookup
    followed by the stage POST with the turn ID as operationId. Expect
    `verified`, 0 → 1 and preview 1250. Press again. It stays at 1250.
-   This explicit confirmation accepts only exact book or pen commands.
+   A service title or announcement before the single final book or pen
+   command is ignored. Compare the raw snapshot with the chat text.
    Other answers give 409, inaccessible conversations give 404.
 4. Replay the original model stage once in Lab. Open comparison.
    Expect one separate run linked to the original conversation, turn,

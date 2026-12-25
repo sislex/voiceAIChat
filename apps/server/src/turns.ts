@@ -536,6 +536,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   const now = deps.now ?? (() => Date.now())
 
   function broadcast(m: ServerMessage, ownerUserId: string): void {
+    // Admission failures have no assistant message for Lab to poll.
+    if (m.t === 'claude.error' && m.conversationId && labEffects(m.conversationId))
+      deps.onTurnError?.(ownerUserId, m.conversationId, m.message)
     for (const l of listeners) l(m, ownerUserId)
   }
 
@@ -934,6 +937,21 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
 
     const settings = await prepare('настройки', deps.db.settings.getSettings(userId))
     const access = deploymentModelAccess(await prepare('доступ к модели', deps.db.identity.getUserLlmAccess(userId)), deps.chatModels)
+    // Lab trials compare a fixed model, even when a mode proposes a different one.
+    if (isolation) {
+      const provider = conv.llmProvider
+      const model = conv.llmModel
+      const requested = provider === 'claude' && model ? normalizeClaudeModel(model) : model
+      if (!provider || !requested || (provider === 'codex' && !deps.codex) ||
+          !isProviderAllowed(access, provider) ||
+          (requested === 'default' && model !== 'default') ||
+          deploymentModel(access, provider, requested, deps.chatModels) !== requested) {
+        starting.delete(conversationId)
+        stages.close('error', undefined, undefined, 'runner_unavailable')
+        broadcast({ t: 'claude.error', conversationId, message: `Модель ${provider}:${model} недоступна` }, userId)
+        return
+      }
+    }
     // Only the user's own first segment can invoke a temporary mode.
     const first = req.segments[0]
     const input = first?.text.trim() ?? ''
@@ -1034,6 +1052,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         capabilitySelection = await prepare('диспетчер', dispatchCapabilities(pairProvider === 'codex' ? deps.codex! : deps.claude,
           pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, Math.min(25_000, Math.max(0, deadline - Date.now())), dispatchStage, budget.cancellation.signal, req.dispatch, builtins.text))
       }
+      if (isolation && capabilitySelection?.model) delete capabilitySelection.model
       if (capabilitySelection?.model) {
         const { pairProvider, pairModel } = pairOf(capabilitySelection.model)
         conv = { ...conv, llmProvider: pairProvider as 'claude' | 'codex', llmModel: pairModel }
@@ -1092,7 +1111,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       stages.close('error', undefined, undefined, 'unknown')
       return
     }
-    const model = provider === 'claude' ? claudeModelAlias(permittedModel) : permittedModel
+    // A replay can carry a concrete runner ID from the source stage.
+    const model = isolation && selectedModel ? selectedModel
+      : provider === 'claude' ? claudeModelAlias(permittedModel) : permittedModel
     assemblyStage.row.provider = provider
     assemblyStage.row.model = model
     // Account defaults are already projected by /api/settings under an explicit deployment policy.
@@ -1110,6 +1131,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // A stand configured as text-only stays tool-free even when the provider offers the transit:
     // otherwise Make would lose both its tools and the text file protocol.
     const modelApiTransit = !deps.chatModelApi || !!deps.modelApiTools?.()
+    if (isolation?.demo && !replay && !modelApiTransit) {
+      starting.delete(conversationId)
+      stages.close('error', undefined, undefined, 'runner_unavailable')
+      broadcast({ t: 'claude.error', conversationId, message: 'Инструмент read недоступен через API моделей' }, userId)
+      return
+    }
     const modelApiNoTools = !!deps.chatModelApi && (!modelApiTransit || !!deps.chatTextOnly)
     // session-id хранится с префиксом провайдера ("claude:…"/"codex:…"); при
     // смене движка чужой resume-id игнорируем (свежий ход).
@@ -1842,7 +1869,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // native plan rejects every MCP call («Cannot call mcp__web__web_fetch while in plan mode»).
     // A Studio project turn works only through studio_read / studio_submit of the history server.
     const studioProjectTurn = Boolean(workspaceFor(deps.db, userId, conversationId))
-    const toolOnlyTurn = chatFilesEnabled || (webEnabled && textOnlyTurn) || studioProjectTurn
+    const toolOnlyTurn = chatFilesEnabled || (webEnabled && textOnlyTurn) || studioProjectTurn || !!isolation?.demo
     const executionPermissionMode = readOnlyRemote || kanbanMcpOnly ? 'default'
       : toolOnlyPermissionMode(permissionMode, toolOnlyTurn, (conv?.permissionMode ?? settings.permissionMode) === 'plan')
     const executionRemote = readOnlyRemote && remote
@@ -2131,6 +2158,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         onDone: async (text, rawMeta) => {
           if (turn.done) return
           const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
+          if (isolation && meta?.resolvedModel) modelStage.row.model = meta.resolvedModel
           if (!staged && meta) {
             turn.usage = { ...turn.usage, ...meta }
             recordModelSpend(meta)
@@ -2369,7 +2397,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             undefined, recovery, message)
           finish()
           deps.onAuthError?.(userId, provider, message)
-          if (!retry) deps.onTurnError?.(userId, conversationId, message)
+          if (!retry && !isolation) deps.onTurnError?.(userId, conversationId, message)
           // A conversation deleted while its turn was failing rejects every queue write below. This
           // handler is called without an awaiting caller, so an escaping rejection would terminate
           // the whole server process: report the failure and keep the other conversations running.

@@ -260,6 +260,12 @@ export class RemoteLlmClient implements LlmClient {
     const transit = this.opts.transit
     let declared = transit?.prepare(req) ?? null
     const run = async (): Promise<void> => {
+      // Transit can disconnect between tool selection and send. Never forward a
+      // private MCP grant to the model API or silently run without the tool.
+      if (transit && req.toolOnly && req.remote && !declared) {
+        sink.fail(TOOL_TRANSIT_UNAVAILABLE_MESSAGE)
+        return
+      }
       const first = await this.pump(runId, declared?.req ?? req, sink, abort, web, Boolean(declared && transit?.reconnected))
       if (first !== 'transit_refused') return
       // The provider refused the run before starting it (it no longer knows this connection), so
