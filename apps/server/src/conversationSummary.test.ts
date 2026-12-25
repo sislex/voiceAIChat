@@ -1,3 +1,4 @@
+import { TurnStages } from './turnStages.js'
 import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest, LlmStreamHandlers } from '@voicechat/shared'
 import { VoiceChatDb } from './db/database.js'
@@ -152,4 +153,26 @@ describe('rolling conversation summary', () => {
     expect(runner.requests).toHaveLength(2)
     await db.close()
   })
+})
+
+it('records only actual summary calls and keeps fallback attempts together', async () => {
+  const { db, conversation } = await seeded(2)
+  try {
+    const primary = fakeRunner([new Error('unavailable')])
+    const backup = fakeRunner(['summary'])
+    const service = createConversationSummaryService({
+      db, client: primary.client, model: 'first', logError: () => {},
+      fallback: { client: backup.client, model: 'second' }
+    })
+    const pending: Promise<void>[] = []
+    const stages = new TurnStages(conversation.id, 't1',
+      (row, start) => db.chat.recordTurnStage(row, start), p => pending.push(p))
+    await service.refresh('alice', conversation.id, stages)
+    await service.refresh('alice', conversation.id, stages)
+    await Promise.all(pending)
+    expect((await db.chat.turnStages('alice', conversation.id))?.stages).toMatchObject([
+      { stageId: 'summary-1', attempt: 1, model: 'first', status: 'error' },
+      { stageId: 'summary-1', attempt: 2, model: 'second', status: 'completed' }
+    ])
+  } finally { await db.close() }
 })

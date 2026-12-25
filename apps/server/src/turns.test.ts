@@ -1,3 +1,4 @@
+import { setCapabilityDraft } from './prompt/capabilitySource.js'
 import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, it, expect, vi } from 'vitest'
@@ -3883,4 +3884,74 @@ it.each(['daily','weekly','monthly'])('blocks %s quota before calling the shared
     expect(checked).toBe(true)
     expect(rec.last()).toBeNull()
   } finally { db.close() }
+})
+
+describe('existing turn stage recording', () => {
+  it.each(['dispatch', 'skip', 'error', 'cancel'] as const)('records %s without extra sends', async mode => {
+    const db = await freshDb()
+    const { id } = await db.chat.createConversation(U, 'Stages')
+    const dispatch = mode === 'dispatch'
+    setCapabilityDraft(id, {
+      dispatcher: { enabled: true, model: 'claude:haiku' },
+      scenarios: [{ id: 'check', title: 'Check', when: 'always', inputs: [], steps: ['Check'],
+        done: 'checked', skills: [], tools: [], models: [] }],
+      instructions: [], skills: []
+    })
+    let calls = 0
+    let completion: Promise<void> | undefined
+    const client: LlmClient = {
+      send(_, handlers) {
+        calls++
+        if (dispatch && calls === 1) {
+          handlers.onDone('{"scenario":"check"}', { inputTokens: 7, outputTokens: 3 })
+        } else if (mode === 'error') {
+          completion = Promise.resolve(handlers.onError('private-error-body'))
+        } else if (mode !== 'cancel') {
+          if (dispatch) {
+            handlers.onActivity?.({ kind: 'tool_use', tool: 'read', toolUseId: 'a', detail: 'private-input', raw: '', summary: '' })
+            handlers.onActivity?.({ kind: 'tool_result', toolUseId: 'a', detail: 'private-result', raw: '', summary: '' })
+          }
+          completion = Promise.resolve(handlers.onDone('private-answer', { inputTokens: 19, outputTokens: 4 }))
+        }
+        return { cancel() {} }
+      }
+    }
+    try {
+      const turns = createTurnManager({ db, claude: client })
+      await turns.start({ userId: U, conversationId: id,
+        segments: [{ speakerId: 1, text: dispatch ? 'private-request for checking' : 'OK' }] })
+      if (mode === 'cancel') await turns.cancel(id)
+      await completion
+      await turns.idle()
+      expect(calls).toBe(dispatch ? 2 : 1)
+      const rows = (await db.chat.turnStages(U, id))!.stages
+      expect(rows.map(row => row.kind)).toEqual(dispatch
+        ? ['dispatcher', 'assembly', 'model', 'tool'] : ['dispatcher', 'assembly', 'model'])
+      expect(rows[0]?.status).toBe(dispatch ? 'completed' : 'skipped')
+      expect(rows[1]?.status).toBe('completed')
+      expect(rows[2]?.status).toBe(mode === 'cancel' ? 'cancelled' : mode === 'error' ? 'error' : 'completed')
+      if (dispatch) {
+        expect(rows[0]).toMatchObject({ inputTokens: 7, outputTokens: 3 })
+        expect(rows[2]).toMatchObject({ inputTokens: 19, outputTokens: 4 })
+        expect(rows[3]).toMatchObject({ toolName: 'read', status: 'completed', ordinal: 4, outputBytes: 14 })
+      }
+      expect(JSON.stringify(rows)).not.toContain('private-')
+    } finally {
+      setCapabilityDraft(id, null)
+      await db.close()
+    }
+  })
+})
+
+it('persists the assistant answer even when every stage write fails', async () => {
+  const db = await freshDb()
+  try {
+    const { id } = await db.chat.createConversation(U, 'Offline metrics')
+    const save = vi.spyOn(db.chat, 'recordTurnStage').mockRejectedValue(new Error('offline'))
+    const turns = createTurnManager({ db, claude: recorder().client })
+    await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text: 'Hello' }] })
+    await turns.idle()
+    expect(save).toHaveBeenCalled()
+    expect((await db.chat.listMessages(U, id)).at(-1)?.text).toBe('ок')
+  } finally { await db.close() }
 })

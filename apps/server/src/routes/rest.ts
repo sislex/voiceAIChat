@@ -1305,6 +1305,13 @@ export async function registerRest(
     return await db.chat.conversationOwner(conversationId)
   }
 
+  app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/stages', async (req, reply) => {
+    const { id, turnId } = req.params
+    const result = await db.chat.turnStages(uid(req), id, turnId === 'latest' ? undefined : turnId)
+    if (!result || (turnId !== 'latest' && !result.stages.length)) return reply.code(404).send({ error: 'Not found' })
+    return result
+  })
+
   app.get<{ Params: { id: string }; Querystring: { assistantMode?: string; disabledContext?: string } }>('/api/conversations/:id/context-snapshot', async (req, reply) => {
     // Список MCP-серверов спрашиваем у самого движка: он показывает, что видит
     // CLI, а не что подключает приложение. Ошибка или отсутствие движка не

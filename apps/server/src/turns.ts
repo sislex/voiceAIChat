@@ -1,3 +1,4 @@
+import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed } from './sharedModes/access.js'
 import { operatorUnavailableReason } from './operator/operatorMcp.js'
@@ -128,7 +129,7 @@ export interface TurnManagerDeps {
   claude: LlmClient
   /** Альтернативный движок Codex (используется при settings.llmProvider='codex'). */
   codex?: LlmClient
-  conversationSummary?: { consider(userId: string, conversationId: string): void; refresh?(userId: string, conversationId: string): Promise<Conversation | null> }
+  conversationSummary?: { consider(userId: string, conversationId: string, stages?: TurnStages): void; refresh?(userId: string, conversationId: string, stages?: TurnStages): Promise<Conversation | null> }
   /** Клиент конкретного исполнителя из реестра. */
   engineClient?: (engine: { id: string; kind: 'claude' | 'codex'; baseUrl: string; token: string }) => LlmClient
   /** Поиск компактного контекста проекта перед ходом. */
@@ -462,6 +463,7 @@ interface TurnState {
   requestInfo: TurnRequestInfo
   execTarget: string | null
   /** id хода: связывает обращения к БЗ с сохранённым сообщением и usage. */
+  stages: TurnStages
   turnId: string
   /** Токен MCP-инструмента БЗ этого хода (снимается при завершении/отмене). */
   kbToolToken: string | null
@@ -533,9 +535,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
   }
 
-  async function performThreadReset(userId: string, conversationId: string, summarize: boolean, note?: string): Promise<Conversation | null> {
+  async function performThreadReset(userId: string, conversationId: string, summarize: boolean, note?: string, stages?: TurnStages): Promise<Conversation | null> {
     const refresh = deps.conversationSummary?.refresh
-    const conversation = await resetConversationThread(deps.db, refresh ? { refresh } : undefined, userId, conversationId, summarize, note)
+    const conversation = await resetConversationThread(deps.db, refresh ? { refresh: (owner: string, id: string) => refresh(owner, id, stages) } : undefined, userId, conversationId, summarize, note)
     if (conversation) {
       const page = await deps.db.chat.pageMessages(userId, conversationId, 1)
       const note = page?.messages.at(-1)
@@ -637,13 +639,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return
       }
     }
+    // Delegated requests may trigger a summary before ordinary turn preparation.
+    const turnId = randomUUID()
+    const stages = new TurnStages(conversationId, turnId,
+      (row, start) => deps.db.chat.recordTurnStage(row, start), track, Date.now,
+      client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null)
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
     if (req.delegation && !req.messageId) {
       const message = await deps.db.chat.addMessage(userId, conversationId, 'u0',
         req.segments.map(segment => segment.text).join('\n'), timeHHMM())
       req.messageId = message.id
-      deps.conversationSummary?.consider(userId, conversationId)
+      deps.conversationSummary?.consider(userId, conversationId, stages)
     }
     // A client-chosen queue key must name a stored message of this conversation: the queue row
     // references it, and a failed insert in a later model callback would stop the process.
@@ -754,7 +761,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       starting.delete(conversationId)
       throw error
     }
-    const turnId = randomUUID()
+
     let kbToolToken: string | null = null
     let historyToolGrantId: string | null = null
     let remoteFileToken: string | null = null
@@ -784,12 +791,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (chatSettings?.conversation.threadReset === 'auto' && conv.claudeSessionId) {
         const cost = await prepare('стоимость треда', conversationThreadCost(deps.db, userId, conv))
         if (cost.recommendation === 'reset') {
-          conv = await performThreadReset(userId, conversationId, true) ?? conv
+          conv = await performThreadReset(userId, conversationId, true, undefined, stages) ?? conv
         }
       }
       const rolloverTokens = makeThreadRolloverTokens()
       if (conv && makeThreadRolloverDue(conv, rolloverTokens)) {
-        conv = await performThreadReset(userId, conversationId, true, makeThreadRolloverNote(rolloverTokens)) ?? conv
+        conv = await performThreadReset(userId, conversationId, true, makeThreadRolloverNote(rolloverTokens), stages) ?? conv
       }
     } catch (error) {
       if (error instanceof TurnStartTimeout) throw error
@@ -874,6 +881,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let capabilitySelection: CapabilitySelection | null = null
     const dispatchText = req.segments.map((segment) => segment.text).join(' ')
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities
+    const dispatchStage = stages.main('dispatcher')
     if (conv && dispatcherApplies(dispatchCapabilitiesOf, dispatchText)) {
       const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
       const usable = (value: string) => {
@@ -884,14 +892,19 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const dispatcherPair = [dispatchCapabilitiesOf.dispatcher.model, DISPATCHER_DEFAULT_MODEL].find((value) => value && usable(value))
       if (dispatcherPair) {
         const { pairProvider, pairModel } = pairOf(dispatcherPair)
+        dispatchStage.row.provider = pairProvider
+        dispatchStage.row.model = pairModel
         capabilitySelection = await prepare('диспетчер', dispatchCapabilities(pairProvider === 'codex' ? deps.codex! : deps.claude,
-          pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable))
+          pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, undefined, dispatchStage))
       }
       if (capabilitySelection?.model) {
         const { pairProvider, pairModel } = pairOf(capabilitySelection.model)
         conv = { ...conv, llmProvider: pairProvider as 'claude' | 'codex', llmModel: pairModel }
       }
     }
+    if (!dispatchStage.row.provider) dispatchStage.finish('skipped')
+    const assemblyStage = stages.main('assembly')
+    assemblyStage.row.inputBytes = bytes(dispatchText)
     // Связанный с проектом чат всегда работает на паре проекта (или на
     // пользовательском дефолте проекта). Для непривязанного чата остаётся
     // обычное переопределение разговора → пользователь.
@@ -903,6 +916,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!fallbackProvider) {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: 'WARNING: Доступных движков и моделей для этого пользователя нет.' }, userId)
+      stages.close('error', undefined, undefined, 'preparation_failed')
       return
     }
     const permittedProvider = isProviderAllowed(access, wantProvider) ? wantProvider : fallbackProvider
@@ -930,9 +944,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!permittedModel) {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: 'WARNING: Для выбранного движка нет доступных моделей.' }, userId)
+      stages.close('error', undefined, undefined, 'preparation_failed')
       return
     }
     const model = provider === 'claude' ? claudeModelAlias(permittedModel) : permittedModel
+    assemblyStage.row.provider = provider
+    assemblyStage.row.model = model
     // Account defaults are already projected by /api/settings under an explicit deployment policy.
     // Keep warnings for conversation/project choices and for ordinary unrestricted deployments.
     const reportProviderFallback = deps.chatModels === undefined || conv?.llmProvider != null || projectLlm?.provider != null
@@ -1264,11 +1281,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!stand && machine?.error === 'unavailable') {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: 'Выбранная машина больше недоступна для этого чата' }, userId)
+      stages.close('error', undefined, undefined, 'preparation_failed')
       return
     }
     if (!stand && machine?.error === 'offline' && machine.agentId) {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: `Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline` }, userId)
+      stages.close('error', undefined, undefined, 'preparation_failed')
       return
     }
     const target = executionDisabled ? null : machine?.agentId ?? null
@@ -1278,6 +1297,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!makeChat && !executionDisabled && !target && conv?.projectId && (await prepare('список машин', deps.db.machines.listUsableAgents(userId, conv.projectId))).length > 0) {
       starting.delete(conversationId)
       broadcast({ t: 'claude.error', conversationId, message: 'Нет доступной online-машины: запуск чата заблокирован' }, userId)
+      stages.close('error', undefined, undefined, 'preparation_failed')
       return
     }
     if (!makeChat && !executionDisabled && !target && role !== 'admin') {
@@ -1349,6 +1369,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
                   ].join('\n')
                 }
           }, userId)
+          stages.close('error', undefined, undefined, 'preparation_failed')
           return
         }
       }
@@ -1518,6 +1539,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (!deps.agents.isOnline(target)) {
         starting.delete(conversationId)
         broadcast({ t: 'claude.error', conversationId, message: `Выбранная машина «${deps.agents.nameOf(target) ?? target}» offline` }, userId)
+        stages.close('error', undefined, undefined, 'preparation_failed')
         return
       }
       const policy = deps.agents.policyOf(target)
@@ -1624,6 +1646,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       startedAt,
       requestInfo,
       execTarget: requestedTarget,
+      stages,
       turnId,
       kbToolToken,
       historyToolGrantId,
@@ -1674,6 +1697,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       catch (error) {
         if (turn.done) return
         if (error instanceof TurnStartTimeout) throw error
+        stages.close('error', undefined, undefined, 'preparation_failed')
         finish()
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
         broadcast({ t: 'claude.error', conversationId, message: 'delegation_denied' }, userId)
@@ -1798,6 +1822,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           started()
           initInfo = info
           if (info.model) turn.resolvedModel = info.model
+          if (info.model) modelStage.row.model = info.model
         },
         onDelta: async (delta) => {
           if (turn.done) return
@@ -1815,15 +1840,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           started()
           const usage = asTurnSpend(rawUsage)
           turn.usage = usage
+          modelStage.usage(usage)
           broadcast({ t: 'claude.usage', conversationId, usage }, userId)
         },
         onDone: async (text, rawMeta) => {
           if (turn.done) return
+          const originalText = text
           saving.add(conversationId)
           finish()
           const parsedTitle = titleStream?.finish(text)
           if (parsedTitle) text = parsedTitle.body
           const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
+          stages.close('completed', originalText, meta)
           // Итоговая модель: из потока CLI → из настроек → у Codex с пустой
           // настройкой модель берётся из его config.toml и наружу не видна.
           const resolvedModel =
@@ -1935,7 +1963,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               promptChars: requestInfo.promptChars,
               turnInputTokens: turnInputTokens(merged)
             })
-            deps.conversationSummary?.consider(userId, conversationId)
+            deps.conversationSummary?.consider(userId, conversationId, stages)
             return message
           }
           // Чат студии картинок: всё нарисованное в ходе попадает в галерею.
@@ -2016,6 +2044,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         },
         onError: async (message) => {
           if (turn.done) return
+          stages.close('error', turn.partial, turn.usage, 'runner_error')
           if (turn.startupTimer) {
             console.warn('[turns] startup failed', JSON.stringify({
               conversationId, turnId, provider, model, stage: 'runner', elapsedMs: now() - startedAt
@@ -2071,6 +2100,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           // применяет токены и лог в том же порядке, поэтому по `at` UI чередует
           // действия с абзацами (и в живом потоке, и в сохранённом сообщении).
           const stamped: ClaudeLogEntry = { ...entry, at: turn.partial.length, ts: now() }
+          stages.activity(stamped)
           turn.activity.push(stamped)
           if (turn.activity.length > ACTIVITY_CAP) turn.activity.shift()
           if (req.verbose) broadcast({ t: 'claude.log', conversationId, entry: stamped }, userId)
@@ -2083,16 +2113,26 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         conversationId, turnId, provider, model, stage: 'first_model_event', timeoutMs: TURN_START_TIMEOUT_MS
       }))
       started()
+      stages.close('error', turn.partial, turn.usage, 'timeout')
       // Finish before cancellation so even a synchronous cancel callback is ignored.
       track(Promise.resolve(handlers.onError(`Исполнитель не прислал первое событие модели за ${TURN_START_TIMEOUT_MS / 1000} с. Повторите запрос.`)))
       turn.handle.cancel()
     }, TURN_START_TIMEOUT_MS)
     turn.startupTimer?.unref?.()
+    const requestBytes = Buffer.byteLength(outbound.prompt) + (bytes(outbound.systemPrompt) ?? 0)
+    assemblyStage.row.outputBytes = requestBytes
+    assemblyStage.finish('completed')
+    const modelStage = stages.main('model')
+    modelStage.row.inputBytes = requestBytes
+    modelStage.row.provider = provider
+    modelStage.row.model = model
     turn.handle = stageClient.send(outbound, handlers)
     // Мгновенно завершившийся ход (мок/ошибка спавна) уже убран из реестра.
     if (turn.done) turn.handle = { cancel: () => {} }
     } catch (error) {
       if (activeTurn?.done) return
+      stages.close('error', activeTurn?.partial, activeTurn?.usage,
+        error instanceof TurnStartTimeout ? 'timeout' : activeTurn?.startupTimer ? 'runner_error' : 'preparation_failed')
       if (activeTurn) {
         activeTurn.done = true
         releaseTurnTools(activeTurn)
@@ -2235,6 +2275,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const turn = turns.get(conversationId)
     if (!turn) return undefined
     turns.delete(conversationId)
+    turn.stages.close('cancelled', turn.partial, turn.usage)
     turn.done = true
     releaseTurnTools(turn)
     turn.handle.cancel()
@@ -2259,7 +2300,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // nothing while it reasons, and a CLI needs seconds to start. The stopped answer is kept even
     // when empty, otherwise the question stays in the conversation with no trace of the turn.
     const message = await deps.db.chat.addMessage(turn.userId, conversationId, 'ai', turn.partial.trim() ? turn.partial : '', timeHHMM(), turn.provider, meta, turn.execTarget)
-    if (message && turn.partial.trim()) deps.conversationSummary?.consider(turn.userId, conversationId)
+    if (message && turn.partial.trim()) deps.conversationSummary?.consider(turn.userId, conversationId, turn.stages)
     if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, message.id, turn.handle.outcome.bind(turn.handle))
     if (notify) broadcast(await clientEvent(deps.db, turn.userId, { t: 'claude.done', conversationId, text: turn.partial, meta, engine: turn.provider, ...(message ? { message } : {}) }), turn.userId)
     await dispatchNext(turn.userId, conversationId)
@@ -2393,6 +2434,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Замена текущего запроса: partial намеренно не сохраняем как ответ. Старые
     // callbacks обезвреживает done, а новый ход стартует с объединённым payload.
     turns.delete(conversationId)
+    turn.stages.close('cancelled', turn.partial, turn.usage)
     turn.done = true
     releaseTurnTools(turn)
     try {
@@ -2469,6 +2511,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     for (const [conversationId, turn] of [...turns]) {
       turns.delete(conversationId)
+      turn.stages.close('cancelled', turn.partial, turn.usage)
       turn.done = true
       releaseTurnTools(turn)
       turn.handle.cancel()

@@ -1,0 +1,126 @@
+import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnUsage } from '@voicechat/shared'
+
+export const bytes = (value?: string | null): number | null =>
+  typeof value === 'string' ? Buffer.byteLength(value) : null
+
+type Observation = ReturnType<TurnStages['begin']>
+type Failure = 'timeout' | 'invalid_response' | 'missing_result' | 'runner_error' | 'preparation_failed' | 'tool_error'
+
+/** One recorder per admitted turn. Completion order may differ from start order. */
+export class TurnStages {
+  private ordinal = 0
+  private readonly startedAt: number
+  private readonly pending = new Map<number, { id?: string; observation: Observation }>()
+  private current?: Observation
+  private summaryCount = 0
+
+  constructor(
+    private readonly conversationId: string,
+    private readonly turnId: string,
+    private readonly save: (stage: TurnStage, turnStartedAt: number) => Promise<void>,
+    private readonly track: (write: Promise<void>) => void,
+    private readonly now: () => number = Date.now,
+    private readonly providerOf: (client: LlmClient) => string | null = () => null
+  ) {
+    this.startedAt = now()
+  }
+
+  begin(kind: TurnStageKind, stageId: string = kind, attempt = 1) {
+    const row: TurnStage = {
+      conversationId: this.conversationId, turnId: this.turnId, stageId, attempt,
+      ordinal: ++this.ordinal, kind, startedAt: this.now(), durationMs: null,
+      model: null, provider: null, status: 'completed', errorReason: null,
+      inputBytes: null, outputBytes: null, inputTokens: null, outputTokens: null, toolName: null
+    }
+    let finished = false
+    const usage = (data?: TurnUsage & { model?: string; resolvedModel?: string }) => {
+      if (finished || !data) return
+      row.inputTokens = data.inputTokens ?? row.inputTokens
+      row.outputTokens = data.outputTokens ?? row.outputTokens
+      row.model = data.resolvedModel || data.model || row.model
+    }
+    const finish = (status: TurnStageStatus, reason?: Failure, timed = true) => {
+      if (finished) return
+      finished = true
+      row.status = status
+      row.errorReason = reason ?? null
+      row.durationMs = timed ? Math.max(0, this.now() - row.startedAt) : null
+      // Only fixed metadata crosses the persistence boundary.
+      try {
+        this.track(this.save({ ...row }, this.startedAt).catch(() => {}))
+      } catch { /* A missing or unavailable storage adapter must not affect the turn. */ }
+    }
+    return { row, usage, finish }
+  }
+
+  main(kind: 'dispatcher' | 'assembly' | 'model') {
+    this.current = this.begin(kind)
+    return this.current
+  }
+
+  summaryBatch() {
+    const id = 'summary-' + ++this.summaryCount
+    let attempt = 0
+    return (client: LlmClient, model: string) => {
+      const observation = this.begin('summary', id, ++attempt)
+      observation.row.provider = this.providerOf(client)
+      observation.row.model = model
+      return observation
+    }
+  }
+
+  activity(entry: ClaudeLogEntry) {
+    if (entry.kind === 'tool_use') {
+      const observation = this.begin('tool', 'tool-' + (this.ordinal + 1))
+      const { row } = observation
+      row.toolName = entry.tool ?? null
+      row.inputBytes = bytes(entry.detail)
+      row.provider = this.current?.row.provider ?? null
+      row.model = this.current?.row.model ?? null
+      // Codex can report a completed item without a separate result event.
+      if (!entry.toolUseId) {
+        try {
+          const event = JSON.parse(entry.raw)
+          if (event?.type === 'item.completed') {
+            const item = event.item
+            if (item?.status === 'failed' || item?.error || item?.result?.isError ||
+                (typeof item?.exit_code === 'number' && item.exit_code !== 0)) {
+              observation.finish('error', 'tool_error', false)
+            } else observation.finish('completed', undefined, false)
+            return
+          }
+        } catch { /* Wait for the result event. */ }
+      }
+      this.pending.set(row.ordinal, { id: entry.toolUseId, observation })
+    } else if (entry.kind === 'tool_result') {
+      const matches = [...this.pending.values()].filter(item => item.id === entry.toolUseId)
+      if (matches.length !== 1) return
+      const { observation } = matches[0]!
+      this.pending.delete(observation.row.ordinal)
+      observation.row.outputBytes = bytes(entry.detail)
+      let failed = false
+      try {
+        const data = JSON.parse(entry.raw)
+        failed = data?.is_error === true || data?.isError === true ||
+          (Array.isArray(data?.message?.content) && data.message.content.some(
+            (block: { tool_use_id?: string; is_error?: boolean }) =>
+              block?.tool_use_id === entry.toolUseId && block?.is_error === true))
+      } catch { /* Some clients send only a display string. */ }
+      if (failed) observation.finish('error', 'tool_error')
+      else observation.finish('completed')
+    }
+  }
+
+  close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnUsage & { model?: string; resolvedModel?: string }, reason?: Failure) {
+    if (this.current) {
+      this.current.row.outputBytes = bytes(output)
+      this.current.usage(usage)
+      this.current.finish(status, reason)
+    }
+    for (const { observation } of this.pending.values()) {
+      if (status === 'cancelled') observation.finish('cancelled')
+      else observation.finish('error', 'missing_result', false)
+    }
+    this.pending.clear()
+  }
+}
