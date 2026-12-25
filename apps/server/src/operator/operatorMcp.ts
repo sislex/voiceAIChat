@@ -1042,10 +1042,23 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     try { const value = JSON.parse(await deps.db.settings.getAppConfig(notesKey) ?? '[]'); return Array.isArray(value) ? value as OperatorNote[] : [] }
     catch { return [] }
   }
+  /** Query words for a note search: lower case, without short words, long words cut to a stem so «стенды» finds «стенд». */
+  const noteWords = (query: string) => [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}.:/_-]+/u).filter(word => word.length >= 2)
+    .map(word => /^[а-яё]+$/.test(word) && word.length > 5 ? word.slice(0, word.length - 2) : word))]
   server.registerTool('operator_notes', {
-    description: 'Оператор: заметки проекта — постоянные решения и разрешения владельца, договорённости, грабли. Читай в начале работы и следуй им.',
-    inputSchema: {}
-  }, guarded('operator_notes', () => 'notes', async () => reply({ notes: await readNotes() })))
+    description: 'Оператор: заметки проекта — постоянные решения и разрешения владельца, договорённости, справочник машин, стендов и команд. С query (слова через пробел, например «стенд m2 модели») возвращает только подходящие заметки, самые подходящие первыми — так и вызывай, когда ищешь что-то определённое; без query — все.',
+    inputSchema: { query: z.string().max(200).optional() }
+  }, guarded('operator_notes', () => 'notes', async (args) => {
+    const notes = await readNotes()
+    const words = typeof args.query === 'string' ? noteWords(args.query) : []
+    if (!words.length) return reply({ notes })
+    // A local model loses a needed note among fifty: rank by the number of matched query words.
+    const ranked = notes.map(note => ({ note, text: note.text.toLowerCase() }))
+      .map(({ note, text }) => ({ note, score: words.filter(word => text.includes(word)).length }))
+      .filter(item => item.score > 0).sort((left, right) => right.score - left.score).slice(0, 8).map(item => item.note)
+    return reply(ranked.length ? { notes: ranked, matched: ranked.length, total: notes.length }
+      : { notes: [], matched: 0, total: notes.length, hint: 'По этим словам заметок нет. Попробуй другие слова или вызови без query.' })
+  }))
   server.registerTool('operator_note_save', {
     description: 'Оператор: сохранить заметку проекта (решение владельца, постоянное разрешение, факт). id — заменить существующую. Только то, что сказал владелец или подтверждено; без секретов.',
     inputSchema: { text: z.string().min(3).max(1000), kind: z.enum(['decision', 'permission', 'fact']).optional(), id: z.string().max(64).optional() }
@@ -1091,6 +1104,14 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   const usableMachine = async (agentId: string) =>
     deps.db.machines.canUseAgent(actor.userId, agentId, actor.projectId)
 
+  /** Models pass the name they see («m2») where the id is expected: one exact name match resolves to the id. */
+  const machineId = async (value: string) => {
+    const agents = await deps.db.machines.listUsableAgents(actor.userId, actor.projectId)
+    if (agents.some(agent => agent.id === value)) return value
+    const named = agents.filter(agent => agent.name.trim().toLowerCase() === value.trim().toLowerCase())
+    return named.length === 1 ? named[0]!.id : value
+  }
+
   server.registerTool('operator_machines', {
     description: 'Оператор: машины, доступные пользователю в этом проекте — в сети ли, текущая машина беседы (current), машина прода (production), машина, на которой стартуют новые задачи канбана этого пользователя (taskDefault; где воркеры заняты сейчас — machines_load), машина выпуска (releaseMachine), путь проекта.',
     inputSchema: {}
@@ -1101,9 +1122,9 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
 
   server.registerTool('operator_machine_select', {
     description: 'Оператор: переключить машину этой беседы на любую машину проекта или доступную пользователю машину (id из operator_machines). Команды Bash следующих ходов идут на неё; в этом ходе используй operator_machine_exec с agentId.',
-    inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\w-]+$/) }
+    inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\p{L}\p{N}_ .-]+$/u) }
   }, guarded('operator_machine_select', args => `switch conversation machine to ${String(args.agentId)}`, async (args) => {
-    const agentId = String(args.agentId)
+    const agentId = await machineId(String(args.agentId))
     if (!actor.conversationId) return reply({ error: 'no_conversation' }, true)
     if (!await usableMachine(agentId)) return reply({ error: 'machine_not_available', agentId }, true)
     const conversation = await deps.db.chat.getConversation(actor.userId, actor.conversationId)
@@ -1113,16 +1134,16 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }))
 
   server.registerTool('operator_machine_exec', {
-    description: 'Оператор: выполнить команду оболочки на машине (по умолчанию — машина беседы, без неё — машина прода). Для сервисов, логов, git, стендов на машине. Вывод обрезается до последних 20000 символов, секреты скрываются.',
+    description: 'Оператор: выполнить команду оболочки на машине: agentId — id или точное имя из operator_machines (по умолчанию — машина беседы, без неё — машина прода). Для сервисов, логов, git, стендов на машине. Вывод обрезается до последних 20000 символов, секреты скрываются.',
     inputSchema: {
       command: z.string().min(1).max(20_000),
-      agentId: z.string().min(1).max(128).regex(/^[\w-]+$/).optional(),
+      agentId: z.string().min(1).max(128).regex(/^[\p{L}\p{N}_ .-]+$/u).optional(),
       timeoutSeconds: z.number().int().min(1).max(600).optional()
     }
   }, guarded('operator_machine_exec', args => `exec on ${String(args.agentId ?? 'conversation machine')}: ${String(args.command).slice(0, 200)}`, async (args) => {
     const conversation = actor.conversationId ? await deps.db.chat.getConversation(actor.userId, actor.conversationId) : null
     const current = conversation?.execTarget && conversation.execTarget !== 'none' ? conversation.execTarget : undefined
-    const agentId = typeof args.agentId === 'string' ? args.agentId : current ?? deps.prodAgentId
+    const agentId = typeof args.agentId === 'string' ? await machineId(args.agentId) : current ?? deps.prodAgentId
     if (actor.rehearsal) {
       const allowed = allowLabCommand(actor.rehearsalTarget, current, agentId, deps.prodAgentId)
       recordLabCall(actor.conversationId, 'mcp__kb__operator_machine_exec', redact(String(args.command)), !allowed)
