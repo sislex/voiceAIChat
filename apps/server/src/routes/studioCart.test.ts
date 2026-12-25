@@ -48,6 +48,81 @@ beforeEach(async () => {
 })
 afterEach(async () => { vi.unstubAllEnvs(); await app.close() })
 
+const search = { query: 'add cart', tabId: 'tab-a' }
+const preview = { page: 'preview', selection, search, operationId: undefined }
+async function searchMode(empty = false) {
+  const scenario = (id: string, tools: string[]) => ({ id, title: id, when: 'add cart',
+    skills: ['check'], inputs: [], steps: ['step'], tools, models: [], done: 'done' })
+  const created = await h.inj({ method: 'POST', url: '/api/shared-modes', payload: {
+    name: 'Choices', assistantMode: 'workspace', instructions: 'Check the cart',
+    grants: empty ? [] : [{ kind: 'user', userId: 'reader' }],
+    capabilities: { ...EMPTY_CAPABILITIES,
+      skills: [{ id: 'check', when: 'check', title: 'Check', text: 'Selected skill', tools: [] }],
+      scenarios: empty ? [] : [scenario('live', []), scenario('first', ['preview_click']), scenario('second', ['preview_read'])] }
+  } })
+  expect(created.statusCode, created.body).toBe(201)
+  return created.json().mode.id as string
+}
+
+it('13.12 binds a versioned stage to the current tab, project, product and account before writing', async () => {
+  const { id: projectId } = await h.db.projects.createProject(h.U, { name: 'shop' })
+  const { search: stage } = (await post(preview)).json()
+  expect(stage.contextBytes).toBe(Buffer.byteLength(JSON.stringify(stage.components)))
+  expect(stage.components).toContainEqual(expect.objectContaining({ id: 'scenario:builtin:cart', version: expect.any(String) }))
+  const run = { ...preview, operationId: randomUUID(), search: { ...search, selectionId: stage.selectionId } }
+  for (const change of [{ projectId }, { search: { ...run.search, tabId: 'tab-b' } }, { page: 'store' }]) {
+    const response = await post({ ...run, ...change })
+    expect(response.statusCode).toBe(409)
+    expect(response.json().error).toBe('stale_selection')
+  }
+  await h.db.identity.createUser('reader', 'password', 'developer')
+  expect((await post(run, signToken({ name: 'reader', role: 'developer' }, h.SECRET))).statusCode).toBe(409)
+  expect((await post({ ...run, selection: { productId: 'unknown' } })).json().missing).toBe('product')
+  expect(sandbox.addOne).not.toHaveBeenCalled()
+  expect(store.addOne).not.toHaveBeenCalled()
+  expect((await post(run)).json().status).toBe('verified')
+  expect(sandbox.addOne).toHaveBeenCalledOnce()
+})
+
+it('13.14 separates missing evidence, access denial and a deduplicated applicable gap', async () => {
+  const mode = await searchMode(true)
+  const request = { ...preview, mode }
+  const write = vi.spyOn(h.db.settings, 'compareStudioConfig')
+  expect((await post({ ...request, selection: undefined })).json().missing).toBe('product')
+  expect((await post({ ...request, goal: { target: 'edit' }, projectId: 'private' })).statusCode).toBe(403)
+  expect((await post({ ...preview, mode: 'chat' })).statusCode).toBe(403)
+  expect(write).not.toHaveBeenCalled()
+  const gap = (await post(request)).json()
+  expect(gap.status).toBe('catalog_gap')
+  expect((await post(request)).json().gapId).toBe(gap.gapId)
+  expect(await h.db.settings.getAppConfig('studio.cart.gap.' + gap.gapId)).toBeTruthy()
+  expect(sandbox.addOne).not.toHaveBeenCalled()
+  write.mockRestore()
+})
+
+it('13.15 validates paired labels, isolates corrections, loads dependencies and rolls back', async () => {
+  await h.db.identity.createUser('reader', 'password', 'developer')
+  const mode = await searchMode()
+  const request = { ...preview, mode }
+  const feedback = (value: object) => post({ ...request, search: { ...search, feedback: value } })
+  expect((await feedback({ version: 0, labels: { store: 'first', preview: 'second' } })).statusCode).toBe(422)
+  const labels = { store: 'live', preview: 'second' }
+  const updated = (await feedback({ version: 0, labels })).json().search
+  expect(updated.comparison).toMatchObject([
+    { environment: 'store', before: 'live', after: 'live' },
+    { environment: 'preview', before: 'first', after: 'second' }
+  ])
+  expect(updated.components.map((c: { text: string }) => c.text)).toContain('Selected skill')
+  expect(JSON.stringify(updated.components)).not.toContain('scenario:mode:' + encodeURIComponent(mode) + ':first')
+  expect((await feedback({ version: 0, labels })).statusCode).toBe(409)
+  expect((await post(request)).json().search.correction).toBe('second')
+  const { id: projectId } = await h.db.projects.createProject(h.U, { name: 'other' })
+  expect((await post({ ...request, projectId })).json().search.version).toBe(0)
+  const reader = signToken({ name: 'reader', role: 'developer' }, h.SECRET)
+  expect((await post(request, reader)).json().search.version).toBe(0)
+  expect((await feedback({ version: 1, rollback: true })).json().search).toMatchObject({ version: 2, correction: null })
+})
+
 it('adds exactly one selected product, including on retry, and never checks out', async () => {
   const request = { page: 'store', selection, operationId: randomUUID() }
   for (const response of await Promise.all([post(request), post(request)])) {
@@ -56,6 +131,30 @@ it('adds exactly one selected product, including on retry, and never checks out'
   expect(store.addOne.mock.calls).toEqual([['tea']])
   expect(store.checkout).not.toHaveBeenCalled()
   expect(sandbox.addOne).not.toHaveBeenCalled()
+})
+
+it('22.4 pins cart planning to the restored revision and never replays an operation', async () => {
+  const mode = { ...builtinOperatorMode(100), version: 1, builtin: false, id: 'release',
+    assistantMode: 'workspace' as const, createdBy: h.U, grants: [], disabled: [] }
+  await h.db.settings.saveSharedMode(mode, null)
+  await h.db.settings.saveSharedMode({ ...mode, version: 2, disabled: ['instructions'] }, 1)
+  const release = (path: string, payload: object) => app.inject({ method: 'POST',
+    url: '/api/studio/releases/release' + path, headers: { authorization: 'Bearer ' + h.token }, payload })
+  expect((await release('', { version: 2, previousVersion: 1, audience: [h.U], control: ['control'],
+    internalCount: 1, pilotCount: 1, minSample: 1, disable: 'rollback',
+    limits: { durationMs: 1, costUsd: 1, errorRate: 0 } })).statusCode).toBe(201)
+  const request = { mode: mode.id, page: 'store', selection, operationId: randomUUID() }
+  const first = (await post(request)).json()
+  expect(first.releaseVersion).toBe(2)
+  expect(first.stages[0].itemIds).not.toContain('contextBlock:instructions')
+  expect((await release('/actions', { action: 'rollback' })).json().status).toBe('restored')
+  expect((await post(request)).statusCode).toBe(409)
+  expect(store.addOne).toHaveBeenCalledTimes(1)
+  const next = (await post({ ...request, operationId: randomUUID() })).json()
+  expect(next.releaseVersion).toBe(1)
+  expect(next.stages[0].itemIds).toContain('contextBlock:instructions')
+  expect(store.addOne).toHaveBeenCalledTimes(2)
+  expect(store.checkout).not.toHaveBeenCalled()
 })
 
 it('uses only the sandbox for preview and reports an incorrect delta without retry', async () => {

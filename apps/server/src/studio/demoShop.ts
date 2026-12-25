@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
 import type { StudioCartDecision, StudioCartState } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
-import type { CartProvider } from './cartExecution.js'
+import { executeCart, type CartProvider } from './cartExecution.js'
 import { shopPage } from './demoShopPage.js'
 
 export const shopPath = '/api/studio/demo/shop'
@@ -100,8 +100,32 @@ export function registerDemoShop(app: FastifyInstance, db: VoiceChatDb,
   type Result = Promise<StudioCartDecision | null>
   const results = new Map<string, { plan: string; result: Result }>()
   const queues = new Map<string, Promise<void>>()
-  return {
+  // Receipts belong to the simulated executor. Core cannot infer success from
+  // a cart quantity that another operation could have changed.
+  const receipts = new Set<string>()
+  const provider: CartProvider = {
     demoProjects,
+    commerce: {
+      accepts(goal) {
+        return goal.store === 'demo' && products.has(goal.productId)
+      },
+      async execute(scope, goal, step) {
+        const receipt = key(scope, scope.operationId)
+        if (receipts.has(receipt)) return true
+        const price = products.get(goal.productId)
+        if (!price || price * goal.quantity !== goal.amountCents) return false
+        if (step === 'add') {
+          const result = await executeCart(provider, scope, {
+            status: 'planned', target: 'store', productId: goal.productId, expectedDelta: 1, stages: []
+          })
+          if (result?.status !== 'verified') return false
+        }
+        // A simulated order or payment consists solely of its receipt.
+        receipts.add(receipt)
+        return true
+      },
+      async verified(scope) { return receipts.has(key(scope, scope.operationId)) }
+    },
     once(scope, plan, run) {
       const operation = key(scope, scope.operationId)
       const signature = JSON.stringify([plan.target, plan.projectId, plan.productId])
@@ -127,4 +151,5 @@ export function registerDemoShop(app: FastifyInstance, db: VoiceChatDb,
       }
     }
   }
+  return provider
 }

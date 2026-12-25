@@ -25,7 +25,7 @@ export interface CatalogOptions {
 }
 
 export async function collectItems(db: VoiceChatDb, userId: string, tenantId: string | undefined,
-  requested: string | undefined, opts: CatalogOptions) {
+  requested: string | undefined, opts: CatalogOptions, pinned?: SharedMode) {
   const viewer = await sharedModeViewer(db, userId)
   if (!viewer.active) return null
   if (opts.searchProject !== undefined) {
@@ -40,7 +40,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
   for (const mode of await db.settings.listSharedModes()) {
     if (mode.archived || !sharedModeAvailable(mode, viewer)) continue
     if (mode.assistantMode === 'operator' && !await operatorModeAllowed(db, mode, viewer)) continue
-    modes.push(mode)
+    modes.push(pinned?.id === mode.id ? { ...pinned, grants: mode.grants } : mode)
   }
   const selected = modes.find(m => m.id === requested)
   const base = CONVERSATION_ASSISTANT_MODES.find(m => m.id === (requested ?? 'workspace'))

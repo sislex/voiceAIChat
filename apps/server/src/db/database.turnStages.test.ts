@@ -60,6 +60,9 @@ it('requires both experiment and source ownership when loading replay costs', as
     await db.identity.createUser('bob', '', 'developer')
     const { id } = await db.chat.createConversation('alice', 'Source')
     const source = { conversationId: id, turnId: 'original', stageId: 'model', attempt: 1 }
+    await db.chat.recordTurnStage({ ...source, kind: 'model', ordinal: 1, startedAt: 1, durationMs: 2,
+      status: 'completed', errorReason: null, model: 'sonnet', provider: 'claude', toolName: null,
+      inputBytes: 3, outputBytes: 2, inputTokens: 1, outputTokens: 1 }, 1)
     for (const owner of ['alice', 'bob']) {
       const experiment = await db.chat.createLabExperiment(owner, {
         name: 'Replay', projectId: null, rehearsal: true,
@@ -69,6 +72,8 @@ it('requires both experiment and source ownership when loading replay costs', as
       const [run] = await db.chat.listLabRuns(experiment.id)
       await db.chat.updateLabRun(run!.id, { status: 'error', result: { costUsd: 0.2, claimCheck: 'failed', answer: owner } })
     }
+    expect(await db.chat.turnReplayMetrics('bob', id, 'original')).toEqual([])
+    expect(await db.chat.turnReplayMetrics('alice', id, 'original')).toEqual([{ costUsd: 0.2, durationMs: null }])
     expect(await db.chat.stageReplayRuns('bob', id, 'original', 'model')).toEqual([])
     expect(await db.chat.stageReplayRuns('alice', id, 'original', 'model')).toMatchObject([
       { run: { status: 'error', result: { costUsd: 0.2, claimCheck: 'failed', answer: 'alice' } }, variant: { model: 'sonnet' } }

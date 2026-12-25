@@ -190,6 +190,8 @@ export interface LabComparison {
 }
 
 export interface StageComparisonRow extends LabComparison {
+  /** Only passed and failed represent evaluated answers. */
+  outcome: 'passed' | 'failed' | 'unavailable' | 'pending' | 'cancelled' | 'skipped'
   isolation?: LabIsolation
   id: string
   experimentId: string | null
@@ -212,7 +214,8 @@ export interface StageComparisonRow extends LabComparison {
 export interface StageComparisonResponse {
   original: StageComparisonRow
   replays: StageComparisonRow[]
-  /** Comparable terminal replay IDs in rank order. */
+  metrics: import('./turnStages').ModelAttemptMetrics
+  /** Comparable evaluated replay IDs in rank order. */
   ranking: string[]
 }
 

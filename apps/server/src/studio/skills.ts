@@ -104,16 +104,16 @@ export function analogues(method: StudioSkillMethod, data: StudioSkillMetrics, r
       a.scores.algorithm - a.scores.tools - a.scores.conditions)
 }
 
-export async function journalPassed(db: VoiceChatDb, user: string, experiment: string) {
+export async function journalError(db: VoiceChatDb, user: string, experiment: string) {
   const runs = await db.chat.listLabRuns(experiment)
   for (const run of runs) {
-    if (!run.conversationId) return false
+    if (!run.conversationId) return 'missing_run_conversation'
     const data = await db.chat.studioObservations(user, run.conversationId)
-    if (!data) return false
+    if (!data) return 'missing_run_conversation'
     const result = experience(run.conversationId, data.rows, data.corrections, 0, run)
-    if (result.examples.at(-1)?.outcome !== 'success') return false
+    if (result.examples.at(-1)?.outcome !== 'success') return 'unsuccessful_run_journal'
   }
-  return runs.length > 0
+  return runs.length ? null : 'missing_run_conversation'
 }
 
 export async function recurring(db: VoiceChatDb, user: string, observations: StudioRecurringRequest['observations'],
@@ -122,6 +122,7 @@ export async function recurring(db: VoiceChatDb, user: string, observations: Stu
   const seen = new Set<string>()
   const conversations = new Map<string, Awaited<ReturnType<typeof db.chat.studioObservations>>>()
   for (const { conversationId, turnId, method } of observations) {
+    if (!conversationId) continue
     const turn = JSON.stringify([conversationId, turnId])
     if (seen.has(turn)) continue
     seen.add(turn)

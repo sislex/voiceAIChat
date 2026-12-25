@@ -1,3 +1,4 @@
+import { cubeDraft, compareCube, runCube } from '../studio/skillCube.js'
 import { studioConstraint } from './studioConstraint.js'
 import { createHash, randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
@@ -7,7 +8,7 @@ import { studioComponentChoices, studioSkillTerms as terms, type StudioLibrarySk
   type StudioSkillModeration } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { recommendStudioSkills } from '../studio/routing.js'
-import { recurring, journalPassed, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
+import { recurring, journalError, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
 
 const id = z.string().trim().min(1).max(128)
 const version = z.number().int().positive().max(2147483646)
@@ -23,7 +24,7 @@ const sharing = z.union([
   submission.omit({ expectedVersion: true }).extend({ mode: z.literal('automatic') })
 ])
 const proposal = z.object({ knowledgeId: id, version, method, experimentId: id.optional(), sharing: sharing.optional() }).strict()
-const recurrence = z.object({ observations: z.array(z.object({ conversationId: id, turnId: id, method }).strict()).min(1).max(100) }).strict()
+const recurrence = z.object({ observations: z.array(z.object({ conversationId: id.nullish(), turnId: id, method }).strict()).min(1).max(100) }).strict()
 const action = z.object({ expectedVersion: version, reason: z.string().trim().min(1).max(512) }).strict()
 const moderation = z.union([
   action.extend({ action: z.literal('verify'), experimentId: id }),
@@ -46,7 +47,7 @@ function publicSkill({ id, version, method, text, dependency }: Skill): StudioLi
 }
 function revision(row: Skill): StudioSkillRevision {
   const { state, decision, reason, createdAt, matches, confirmations, metrics } = row
-  return { ...publicSkill(row), sharingMode: row.sharingMode, transfer: row.transfer, state, decision, reason, createdAt, matches, confirmations, metrics }
+  return { ...publicSkill(row), cube: row.cube, sharingMode: row.sharingMode, transfer: row.transfer, state, decision, reason, createdAt, matches, confirmations, metrics }
 }
 
 export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now = Date.now) {
@@ -92,6 +93,100 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     }
   }
 
+  const permission = submission.pick({ expectedVersion: true, consent: true, materialRights: true })
+  const offer = permission.extend({ audience: z.literal('pilot'), text: z.string().max(1024) })
+  async function currentSources(row: Skill) {
+    if (!row.sources.length) return false
+    for (const source of row.sources) {
+      const current = (await db.kb.studioKnowledge(row.owner, null, source.knowledgeId))?.[0]
+      if (!current?.enabled || current.scope !== 'personal' || current.owner !== row.owner ||
+          current.version !== source.version) return false
+    }
+    return true
+  }
+
+  for (const operation of ['draft', 'compare', 'propose'] as const) {
+    const proposing = operation === 'propose'
+    const authorize = async (req: TransferRequest, reply: FastifyReply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      const parsed = (proposing ? offer : permission).safeParse(req.body)
+      if (!parsed.success) return invalid(reply)
+      const [row] = await own(req, req.params.id)
+      if (!row) return missing(reply)
+      const input = parsed.data
+      if (!input.consent || !input.materialRights || (proposing && !allowed(row.tenant))) {
+        return reply.code(403).send({ error: 'permission_required' })
+      }
+      if (row.version !== input.expectedVersion || !['observation', 'candidate'].includes(row.state) ||
+          ('text' in input && input.text !== row.text) || !await currentSources(row)) return conflict(reply)
+      req.candidate = row
+    }
+    app.post<Params>(root + '/:id/cube/' + operation, { preHandler: authorize }, async (req: TransferRequest, reply) => {
+      const row = req.candidate!
+      const draft = cubeDraft(row)
+      if (!draft) return reply.code(422).send({ error: 'unsupported_method' })
+      if (operation === 'draft') return draft
+      const comparison = compareCube(draft)
+      if (operation === 'compare') return comparison
+      if (!comparison.eligible) return reply.code(409).send({ error: 'cube_check_failed', comparison })
+      return save({
+        id: createHash('sha256').update('cube:' + row.id + ':' + row.version).digest('hex'),
+        version: 1, kind: 'review', actor: row.owner, owner: row.owner, tenant: row.tenant,
+        origin: { id: row.id, version: row.version }, method: draft.method, text: draft.text,
+        dependency: row.dependency, createdAt: now(), decision: row.decision, state: 'checking',
+        reason: 'cube_proposal', confirmations: ['owner_reviewed', 'material_rights', 'pilot'],
+        sources: [], trials: [], excludedTasks: [], matches: [], aggregates: false, metrics: metrics([]),
+        cube: { audience: 'pilot', draft, comparison }
+      }, reply)
+    })
+  }
+
+  const authorizeDecision = async (req: TransferRequest, reply: FastifyReply) => {
+    const [row] = await reviews(req.params.id)
+    if (!row?.cube || row.owner === uid(req)) return missing(reply)
+    const input = action.extend({ action: z.enum(['approve', 'reject']) }).safeParse(req.body)
+    if (!input.success) return invalid(reply)
+    if (row.state !== 'checking' || row.version !== input.data.expectedVersion) return conflict(reply)
+    if (input.data.action === 'approve') {
+      const [source] = await db.kb.studioSkills('private', [row.tenant], row.owner, row.origin!.id)
+      if (!source || source.version !== row.origin!.version || !await currentSources(source) ||
+          !compareCube(row.cube.draft).eligible) return conflict(reply)
+    }
+    req.candidate = row
+  }
+  app.post<Params>(root + '/admin/:id/cube', { preHandler: [moderator, authorizeDecision] }, async (req: TransferRequest, reply) => {
+    const row = req.candidate!
+    const { action: decision, reason } = req.body as { action: string; reason: string }
+    const next = { ...row, version: row.version + 1, actor: uid(req), createdAt: now(), reason }
+    if (decision === 'reject') return save({ ...next, state: 'rejected' }, reply)
+    const report = { version: next.version, runs: 0, invalidInputs: 0, errors: 0, steps: 0 }
+    return save({ ...next, state: 'confirmed', cube: { ...row.cube!, report } }, reply)
+  })
+
+  const pilot = async (req: TransferRequest, reply: FastifyReply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!allowed(tenant(req))) return missing(reply)
+    const [row] = await db.kb.studioSkills('review', [tenant(req)], null, req.params.id)
+    if (row?.state !== 'confirmed' || !row.cube?.report) return missing(reply)
+    req.candidate = row
+  }
+  app.get<Params>(root + '/:id/cube/pilot', { preHandler: pilot }, async (req: TransferRequest) => req.candidate!.cube)
+  app.post<Params>(root + '/:id/cube/pilot', { preHandler: pilot }, async (req: TransferRequest, reply) => {
+    const input = z.object({ expectedVersion: version, values: z.array(z.unknown()).max(100) }).strict().safeParse(req.body)
+    if (!input.success) return invalid(reply)
+    const row = req.candidate!
+    const report = { ...row.cube!.report! }
+    if (input.data.expectedVersion !== report.version) return conflict(reply)
+    const { values } = input.data
+    const { result, steps } = runCube(values, row.cube!.draft)
+    report.runs++
+    report.steps += steps
+    if (result === 'invalid') report.invalidInputs++
+    if (result !== runCube(values).result) report.errors++
+    if (!await db.kb.updateCubeReport(row, report)) return conflict(reply)
+    return { result, report }
+  })
+
   app.post(root + '/component', async (req, reply) => {
     const input = z.object({ need: z.string() }).strict().safeParse(req.body)
     if (!input.success || !Object.hasOwn(studioComponentChoices, input.data.need)) return invalid(reply)
@@ -127,8 +222,11 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     const incoming = experimentId ? await evidence(db, owner, experimentId, text) : []
     if (!incoming) return missing(reply)
     if (experimentId && !incoming.length) return invalid(reply)
-    if (sharing?.mode === 'automatic' && (sharing.text !== text || !experimentId ||
-        !incoming.every(t => t.passed) || !await journalPassed(db, owner, experimentId))) return conflict(reply)
+    if (sharing?.mode === 'automatic') {
+      if (sharing.text !== text || !experimentId || !incoming.every(t => t.passed)) return conflict(reply)
+      const error = await journalError(db, owner, experimentId)
+      if (error) return reply.code(409).send({ error })
+    }
     const published = allowed(tenant(req)) ? await library() : []
     const existing = published.find(row => instructions(row.method) === text)
     if (existing) return reply.code(409).send({ error: 'existing_skill', skillId: existing.id })
@@ -233,7 +331,7 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     const history = await reviews(req.params.id)
     const [row] = history
     const actor = uid(req)
-    if (!row || row.owner === actor) return missing(reply)
+    if (!row || row.cube || row.owner === actor) return missing(reply)
     if (row.version !== input.expectedVersion) return conflict(reply)
     const next = { ...row, actor, version: row.version + 1, reason: input.reason, createdAt: now() }
     if (input.action === 'reject') return save({ ...next, state: 'rejected' }, reply)
@@ -307,7 +405,7 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       }
     }
     return reply.header('Cache-Control', 'private, no-store').send({
-      queue: rows.filter(row => ['checking', 'confirmed', 'stale'].includes(row.state)).map(revision),
+      queue: rows.filter(row => (!row.cube || row.state === 'checking') && ['checking', 'confirmed', 'stale'].includes(row.state)).map(revision),
       suggestions, errors: errors.sort((a, b) => b.failures - a.failures),
       expensiveStages: expensiveStages.sort((a, b) => b.costUsd - a.costUsd)
     })

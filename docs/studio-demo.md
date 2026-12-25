@@ -1,5 +1,8 @@
 # AI Studio browser acceptance
 
+The private [Demo] Library mode includes three idle skills and a scenario
+referencing the second one. See [library maintenance](acceptance/studio-q3-20-server.md).
+
 > As admin, open the account menu and select **[Demo] Studio** in the team
 > switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 
@@ -88,6 +91,15 @@ For JSON writes use Content-Type application/json. Unless stated otherwise,
 expect HTTP 200. GET `/api/studio/demo` as admin returns the IDs below.
 The startup log also prints the published and pending review IDs. Other
 accounts get 404 on the demo diagnostics and actions.
+
+### Review search, repeated tasks and automatic sharing
+
+The knowledge and base fixtures include two project Review skills for
+user and a private Review for demo-outsider. Follow [13.2 and 13.4](acceptance/studio-q3-13-server.md).
+Before 11.4 use [21.1 and 11.6](acceptance/studio-q3-21-server.md) on a
+separate fresh instance. Admin's four **[Demo] table** runs have saved
+team conversations. Admin and user have each submitted an order proposal
+with aggregate consent.
 
 ### 11.1 Project access
 
@@ -182,17 +194,17 @@ accounts get 404 on the demo diagnostics and actions.
 > switcher. Without this active team, `/api/studio/demo*` diagnostics return 404.
 
 1. As demo-moderator open the moderation queue. GET
-   `/api/studio/skills/admin` shows one checking order proposal.
+   `/api/studio/skills/admin` shows two checking order proposals.
    GET `/api/studio/skills/library` shows the published cart method at
    version 3, dependency 1. Methods use fixed vocabulary. Their personal
    sources and lab records carry the [Demo] prefix.
 2. As admin open personal skills. The table method is an unsent candidate.
    Confirm material rights and sharing with everyone and submit it.
-   Expect a second checking proposal in the moderator queue.
+   Expect a third checking proposal in the moderator queue.
    Admin cannot moderate their own submissions (404). As demo-moderator,
    POST `/api/studio/skills/admin/<pending>` with
    `{"action":"reject","reason":"[Demo] Review","expectedVersion":1}`.
-   Expect rejected version 2 and the order proposal leaves the queue.
+   Expect rejected version 2 and only user's order proposal remains alongside table.
 3. Stop and restart with the same instance.
 
 ```sh
@@ -225,6 +237,27 @@ npm run minimal:dev -- --keep-branches --instance knowledgeqa --port-offset 200 
    restored true and matches 0 after startup reapplyDeletions. Startup
    fails if lookup by ID or search still finds the fact. Repeating this
    restart leaves the other exercises intact.
+
+## First request without a provider (23.1)
+
+Use a fresh private instance with the native workspace dependencies installed
+and the Identity UI built. The minimal wrapper requires Model API credentials.
+Run its native supervisor directly with empty runner and Model API settings.
+Leave both Studio flags off to omit the simulated cart executor.
+
+```sh
+node --import tsx scripts/public-build.mjs dev --instance manualqa --port-offset 300 --test-users=true --runner-url= --model-api-token= --model-api-token-file= --model-api-url= --model-api-ca=
+```
+
+Sign in as user (default password 123) on the printed URL. In Network copy
+an authenticated API request as fetch, retain its session headers, set
+Content-Type application/json and POST `{"firstTask":true}` to
+`/api/studio/stages/add-to-cart`. Expect HTTP 200, status clarify, missing
+target, empty stages and guidance.execution manual. No demo team is needed.
+For [23.1–23.4](acceptance/studio-q3-23-server.md) with the simulated shop
+use the knowledge command instead. The shop supplies provider execution
+independently of model availability.
+
 ## Local shop and stage context (13.11)
 
 > As admin, open the account menu and select **[Demo] Studio** in the team
@@ -342,3 +375,14 @@ The fixture supplies no model replies for this exercise.
    Expect the original ADD line, the version 1 block selection and a
    different turn ID. The original snapshot remains readable. Without
    another shop confirmation the preview still contains one book.
+
+## Autonomy policy and decision journal (18.1–18.5)
+
+Use the local shop from section 13.11. Its in-process commerce adapter supports
+the autonomy API without external checkout or payment. Follow
+[the section 18 acceptance](acceptance/studio-q3-18-server.md) with authenticated
+requests to `/api/studio/autonomy`. User policies work in the base demo.
+Project-policy checks use the owned Alpha or Beta project from the knowledge
+fixture. The demo adapter retains executor receipts and cart quantities until
+Core stops, so retry and reconciliation checks are observable through
+`/api/studio/demo/shop`.

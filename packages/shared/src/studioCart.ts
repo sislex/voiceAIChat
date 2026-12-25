@@ -4,7 +4,40 @@ export interface StudioCartContext {
   target?: StudioCartTarget
   productId?: string
 }
+export interface StudioCartSearch {
+  tabId: string
+  query: string
+  /** Required with operationId. Obtained by planning in the same context. */
+  selectionId?: string
+  feedback?: {
+    version: number
+    /** Local scenario IDs for the same query in both environments. */
+    labels: { store: string; preview: string }
+  } | { version: number; rollback: true }
+}
+
+export interface StudioCartComparison {
+  environment: 'store' | 'preview'
+  expected: string
+  before: string | null
+  after: string | null
+}
+
+export interface StudioCartSelection {
+  status: 'selected' | 'catalog_gap'
+  target: StudioCartTarget
+  version: number
+  correction: string | null
+  comparison?: StudioCartComparison[]
+  gapId?: string
+  selectionId?: string
+  action: StudioCartStage['action']
+  components: Array<{ id: string; version: string; text: string | null }>
+  contextBytes: number
+}
+
 export interface StudioCartRequest {
+  search?: StudioCartSearch
   goal?: StudioCartContext
   task?: StudioCartContext
   dialogue?: StudioCartContext
@@ -34,10 +67,12 @@ export type StudioCartDecision = {
   target: StudioCartTarget
   productId: string
   projectId?: string
+  search?: StudioCartSelection
   expectedDelta: 1
   stages: StudioCartStage[]
   before?: number
   after?: number | null
+  releaseVersion?: number
 }
 export const STUDIO_CART_PATH = '/api/studio/stages/add-to-cart'
 
