@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 22480861b
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -108,6 +108,10 @@ reported to the caller. This retry applies to a refused run, not to an already
 executing model turn or system-prompt capability negotiation.
 
 ## Public Core adapter
+
+Core's catalog measurement can pass tool input and output schemas to
+the attempt recorder. The Claude sink preserves the raw session cost in
+`claudeSessionCostUsd` before Core accounts for the individual turn.
 
 Model health also advertises healthy, tariff-allowed speech kinds in
 `capabilities.speechProxy` when the separate speech flag is enabled. Speech

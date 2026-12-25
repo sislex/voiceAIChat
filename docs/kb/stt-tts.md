@@ -1,7 +1,7 @@
 ---
 title: Речь: Whisper (STT) и Piper/say (TTS)
-updated: 2026-12-20
-checked: c4b1ae94a
+updated: 2026-12-25
+checked: 22480861b
 areas:
   - apps/server/src/stt
   - apps/server/src/stt/client.ts
@@ -18,6 +18,11 @@ areas:
 Module details: `voice:README.md`
 
 ## Путь звука
+
+Core's `ttsSession.ts` splits prepared text at transitions between Latin and
+Cyrillic words. The first phrase can be split again to start playback sooner.
+In mixed text a phrase with just one or two Latin letters gets an explicit
+English language hint. The session prepares up to three items ahead by default.
 
 Браузер по-прежнему отдаёт Int16 PCM бинарными кадрами публичного `/ws`; его контракт не менялся. `apps/server/src/stt/sttSession.ts` через `RemoteSttClient` открывает защищённый внутренний WS `STT Runner /v1/transcribe`, передаёт управляющий JSON и исходные PCM-чанки. Разрыв браузерной сессии вызывает cancel связанного remote run. The internal schemaVersion=1 wire contract belongs to `@voicechat/voice-contracts/stt`; Core preserves the public `stt.partial` / `stt.final` frames.
 

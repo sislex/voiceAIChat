@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 22480861b
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
@@ -24,6 +24,10 @@ areas:
 # Канбан-ассистент
 
 ## Assistant tool configuration
+
+Core loads the Kanban assistant prompt from `builtin.mode.kanban`.
+It appends the serialized `assistantContext` separately so that the
+versioned instruction text stays independent of the current widget state.
 
 `turns.ts` checks `mcp-kanban-board` in the effective disabled context before
 attaching either local or external Kanban MCP. Disabling the surface also removes

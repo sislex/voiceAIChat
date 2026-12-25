@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: f08c46c1
+checked: 22480861b
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -45,6 +45,10 @@ and response assembly live in
 [`apps/server/src/routes/lab.ts`](../../apps/server/src/routes/lab.ts).
 For execution and persistence, see
 [Instruction laboratory](server-internals.md#instruction-laboratory-2026-12-23).
+
+For a paid experiment, Core checks `confirmedBudgetUsd` against the upper
+bound returned by POST `/api/lab/experiments/validate`. The run ID also
+identifies a control when confirming a [turn diagnosis](protocol.md#laboratory-experiments).
 
 In run results, `toolCalls[].rehearsed: true` identifies simulated actions. A simulated
 shell call includes the command in `summary` and does not indicate execution on the agent.

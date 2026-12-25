@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-24
-checked: 25e3a13b
+updated: 2026-12-25
+checked: 22480861b
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -174,6 +174,14 @@ The root `.npmrc` applies to `npm ci` and other npm fetches: npm retries failed 
 ## TypeScript runner platform pin
 
 The root `package-lock.json` resolves `tsx` to 4.23.0. That package requests `esbuild ~0.28.0`; its nested `esbuild` and the optional `@esbuild/darwin-arm64` binary are both locked to 0.28.1. The Darwin package is restricted to `cpu: arm64` and `os: darwin`, so diagnostics for an Apple Silicon runner must compare this nested platform package rather than an unrelated top-level esbuild installation.
+
+## Production watchdog checks
+
+`scripts/prod/watchdog.test.mjs` covers the service container selection in
+`watchdog.sh`. The watchdog filters by Compose project, service and
+`oneoff=False`, then rechecks the same container and state after five
+seconds by default. Recovery uses `--no-build --no-recreate --no-deps`
+for the voicechat service.
 
 ## Production disk checks
 

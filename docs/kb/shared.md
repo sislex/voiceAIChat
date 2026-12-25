@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: 22480861b
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -21,6 +21,13 @@ and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+The Shared barrel exports `turnDiagnosis.ts`. Its nine `TURN_DIAGNOSIS_CODES`
+describe findings independently of the transport reasons in `turnStages.ts`.
+`TurnDiagnosisResponse` is an array. Each finding includes a stage ID and
+attempt, a normalized signal and optional numeric measurements. Confidence
+is either `hypothesis` or `confirmed`. `ConfirmTurnDiagnosisRequest` takes the
+ID of a Lab run. Core checks that run against the original turn.
 
 ## Deployment application release metadata
 

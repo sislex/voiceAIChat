@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 27191f2c
+updated: 2026-12-25
+checked: 22480861b
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -81,7 +81,7 @@ reconciliation separately before its stale-source fixture and checks the
 
 On turns with a conversation ID, database and machine service, the KB MCP
 registers [machine stand tools](../server-internals.md#machine-stands-in-chat)
-outside the operator check. The tools use the turn owner's identity and are
+outside the operator check. The `machine_stands` tool accepts a machine name or ID. The tools use the turn owner's identity and are
 excluded from Core read-only sessions.
 
 In `kbMcp.ts`, a resolved operator context with injected operator dependencies

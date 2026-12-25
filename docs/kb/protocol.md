@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: 22480861b
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -54,6 +54,19 @@ the shared mode when resending the same assistant mode.
 Omitting personalization or generated file retention preserves concurrent edits.
 
 ## Laboratory experiments
+
+GET `/api/conversations/:id/turns/:turnId/diagnosis` returns an array of
+`TurnDiagnosis` for the conversation owner. Each finding identifies its stage,
+attempt, code, confidence and evidence. Item, experiment and replay IDs are optional.
+POST to the same path plus `/:code/confirm` takes `{ replayId }` and returns
+the confirmed finding. An unknown code or missing run ID returns 400.
+An inaccessible or empty turn returns 404. A control that cannot establish
+the correction returns 409. See [turn diagnosis](server-internals.md#instruction-laboratory-2026-12-23).
+
+POST `/api/lab/experiments/validate` returns the cost estimate. Starting an
+experiment with paid runs requires `confirmedBudgetUsd` at least equal to
+`estimate.maxCostUsd`. Otherwise Core returns 409 `budget_not_confirmed` with
+the estimate.
 
 Each task accepts an optional `history` array of up to 30 messages in chronological
 order. Each object has exactly two fields, `role` (`user` or `ai`) and `text`
