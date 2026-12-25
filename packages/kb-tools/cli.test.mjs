@@ -180,6 +180,43 @@ test('strict stale-topic list preserves the workflow parser footer delimiter', t
   assert.match(plain, /source change/)
 })
 
+test('scoped gate can overlay one migrated topic without masking other stale topics', t => {
+  const root = temp(t)
+  const git = (...args) => run(root, 'git', args)
+  const check = [cli, 'check', '--strict']
+  git('init', '-q')
+  const commit = message => {
+    git('add', '.')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', message)
+  }
+  write(root, 'source.txt', 'before')
+  commit('base')
+  const reviewed = git('rev-parse', 'HEAD').trim()
+  for (const name of ['widget', 'other'])
+    write(root, 'docs/kb/' + name + '.md', topic.replace('areas:', 'checked: ' + reviewed + '\nareas:'))
+  run(root, process.execPath, [cli, 'migrate'])
+  commit('migrate')
+  write(root, 'source.txt', 'after')
+  commit('source change')
+  const path = join(root, 'docs/kb/widget.md')
+  const original = readFileSync(path, 'utf8')
+  assert.doesNotMatch(original, /^checked:/m)
+  assert.match(run(root, process.execPath, check, 1), /widget\.md —/)
+  const masked = original.replace(/^---\n/, '---\nchecked: ' + git('rev-parse', 'HEAD').trim() + '\n')
+  write(root, 'overlay.cjs', `
+    const fs = require('node:fs')
+    const read = fs.readFileSync
+    fs.readFileSync = (file, ...args) => file === fs.realpathSync(${JSON.stringify(path)})
+      ? ${JSON.stringify(masked)} : read(file, ...args)
+    require('node:module').syncBuiltinESMExports()
+  `)
+  const output = run(root, process.execPath, ['--require', './overlay.cjs', ...check], 1)
+  assert.match(output, /other\.md —/)
+  assert.doesNotMatch(output, /widget\.md —/)
+  assert.equal(readFileSync(path, 'utf8'), original)
+  assert.match(run(root, process.execPath, check, 1), /widget\.md —/)
+})
+
 test('owner archive runs outside Core with no runtime dependencies', t => {
   const output = temp(t)
   run(core, process.execPath, ['scripts/kb-tools-release.mjs', output])

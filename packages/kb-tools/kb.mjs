@@ -80,7 +80,9 @@ function reviewDir(path) {
 
 function reviewsFor(path, data) {
   const records = entries(reviewDir(path), '.json').map(p => JSON.parse(readFileSync(p, 'utf8')))
-  if (!records.length) records.push(data)
+  // During migration the scoped gate supplies a temporary checked SHA through
+  // a read overlay. Include it alongside persisted reviews without writing it.
+  if (!records.length || typeof data.checked === 'string') records.push(data)
   return records
 }
 
