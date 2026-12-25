@@ -3,18 +3,22 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MEMORY_FACTS_PATH as path, type MemoryFact } from '@voicechat/shared'
 import { VoiceChatDb } from '../db/database.js'
 import { addMember } from '../test/seed.js'
-import { withUserMemory } from '../userMemory.js'
+import { analyzeUserMemory, withUserMemory } from '../userMemory.js'
 import { registerUserMemoryRoutes } from './userMemory.js'
 
 let db: VoiceChatDb
 let app: FastifyInstance
 let actor: string
+let now: number
+let role: string
 beforeEach(async () => {
-  db = new VoiceChatDb(':memory:')
+  now = Date.now()
+  role = 'developer'
+  db = new VoiceChatDb(':memory:', { now: () => now })
   actor = 'alice'
   for (const name of ['alice', 'bob']) await db.identity.createUser(name, '', 'developer')
   app = Fastify()
-  app.addHook('onRequest', async req => { Object.assign(req, { user: { name: actor, role: 'developer' } }) })
+  app.addHook('onRequest', async req => { Object.assign(req, { user: { name: actor, role } }) })
   registerUserMemoryRoutes(app, db)
 })
 afterEach(async () => {
@@ -107,4 +111,103 @@ it('preserves both request strings by default and adds context only on opt-in', 
   vi.stubEnv('VC_USER_MEMORY', '1')
   expect((await withUserMemory(original, db, context)).prompt).toContain('concise')
   expect(original.prompt).toBe('hello\n')
+})
+
+const patch = (payload: object) => app.inject({ method: 'PATCH', url: '/api/memory/settings', payload })
+
+it('skips all fact repository access for two paused turns and preserves exclusions on resume', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  await create('hidden')
+  await create('visible', { category: 'language' })
+  await patch({ excludedCategories: ['format'] })
+  await patch({ useMemory: false, recordMemory: false })
+  let calls = 0
+  const guarded = new Proxy(db, {
+    get(target, key) {
+      if (key === 'memory') calls++
+      return Reflect.get(target, key)
+    }
+  })
+  const analyze = vi.fn(async () => ({ text: 'new' }))
+  const request = { prompt: 'hello' }
+  for (let turn = 0; turn < 2; turn++) {
+    expect(await withUserMemory(request, guarded, { userId: actor })).toBe(request)
+    await analyzeUserMemory(guarded, actor, 'language', analyze)
+  }
+  expect(calls).toBe(0)
+  expect(analyze).not.toHaveBeenCalled()
+  expect((await app.inject(path + '?q=visible')).json()).toEqual([])
+  expect((await patch({ useMemory: true })).json().excludedCategories).toEqual(['format'])
+  expect((await withUserMemory(request, db, { userId: actor })).prompt).toContain('visible')
+  expect((await db.memory.selectMemory({ userId: actor })).map(f => f.text)).toEqual(['visible'])
+  expect((await app.inject(path + '?q=hidden')).json()).toEqual([])
+  await analyzeUserMemory(db, actor, 'language', analyze)
+  await patch({ useMemory: false, recordMemory: true })
+  await analyzeUserMemory(db, actor, 'format', analyze)
+  expect(analyze).not.toHaveBeenCalled()
+  expect(await analyzeUserMemory(db, actor, 'language', analyze)).toMatchObject({ text: 'new' })
+  expect(await db.memory.selectMemory({ userId: actor })).toEqual([])
+})
+
+it('cancels queued transfers and flags published material for review on revocation', async () => {
+  const project = await db.projects.createProject(actor, { name: 'Team' })
+  await addMember(db, actor, project.id, 'bob')
+  const fact = await create('preference')
+  const url = '/api/memory/consents'
+  const queue = async () => {
+    const response = await app.inject({ method: 'POST', url, payload: {
+      factId: fact.id, revision: 1, recipientProjectId: project.id, fields: ['text'], expiresAt: now + 100
+    } })
+    expect(response.statusCode).toBe(201)
+    return url + '/' + response.json().id
+  }
+  const publish = (item: string) => app.inject({ method: 'POST', url: item + '/publish' })
+  const revoke = (item: string) => app.inject({ method: 'DELETE', url: item })
+  const select = () => db.memory.selectMemory({ userId: 'bob', projectId: project.id })
+  const pending = await queue()
+  actor = 'bob'
+  expect((await app.inject(pending)).statusCode).toBe(404)
+  expect((await revoke(pending)).statusCode).toBe(404)
+  expect((await publish(pending)).statusCode).toBe(404)
+  actor = 'alice'
+  await revoke(pending)
+  expect((await publish(pending)).json().status).toBe('cancelled')
+  expect(await select()).toEqual([])
+  const live = await queue()
+  expect((await publish(live)).json().status).toBe('published')
+  const [copy] = await select()
+  expect(copy).toMatchObject({ text: fact.text, category: 'shared' })
+  await revoke(live)
+  expect((await app.inject(live)).json()).toMatchObject({
+    status: 'review_required', publishedFactId: copy.id, revokedAt: now
+  })
+  expect(await select()).toEqual([])
+  const late = await queue()
+  now += 100
+  expect((await publish(late)).json().status).toBe('cancelled')
+  expect(await select()).toEqual([])
+})
+
+it('enforces the shortest deadline at the exact boundary without cleanup', async () => {
+  const early = await create('explicit', { expiresAt: now + 5 })
+  const category = await create('category', { expiresAt: now + 50 })
+  await patch({ categoryRetentionMs: { format: 10 } })
+  const admin = () => app.inject({ method: 'PUT', url: '/api/admin/memory/retention', payload: { maxRetentionMs: 20 } })
+  expect((await admin()).statusCode).toBe(403)
+  role = 'admin'
+  expect((await admin()).statusCode).toBe(200)
+  const capped = await create('organization', { category: 'other' })
+  expect(capped.expiresAt).toBe(now + 20)
+  expect((await db.memory.get(actor, category.id))?.expiresAt).toBe(now + 10)
+  const count = async () => (await db.memory.selectMemory({ userId: actor })).length
+  now += 4
+  expect(await count()).toBe(3)
+  now++
+  expect((await app.inject(path + '/' + early.id)).statusCode).toBe(404)
+  expect(await count()).toBe(2)
+  now += 5
+  expect(await count()).toBe(1)
+  expect((await app.inject(path + '?q=category')).json()).toEqual([])
+  now += 10
+  expect(await count()).toBe(0)
 })

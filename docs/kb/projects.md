@@ -1,4 +1,6 @@
 ---
+updated: 2026-12-25
+checked: 442deffe8
 title: Проекты и канбан-доска
 
 
@@ -473,6 +475,14 @@ Make-проект хранится в `task_designs`; актуальный ко�
 **Удаление пользователя закрывает его живые приглашения** (`deleteUserData`) — и
 адресованные по логину, и по подтверждённому адресу. Иначе при повторной
 регистрации того же логина они снова к нему привязывались бы.
+
+## Project memory publication
+
+Core checks the owner's current project membership both when granting
+[transfer consent](protocol.md#user-memory-rest-api) and when publishing
+the selected revision. Members can receive the project copy in context
+without access to the owner's private fact or consent. Revocation removes
+the copy and its descendants from selection and flags it for review.
 
 ## Приглашения участников
 

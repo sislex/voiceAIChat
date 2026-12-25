@@ -1,4 +1,6 @@
 ---
+updated: 2026-12-25
+checked: 442deffe8
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -201,7 +203,9 @@ release artifacts. The affected-package planner ignores `.stand/` paths. See
 When `VC_USER_MEMORY=1`, Core selects authorized facts at dispatch after
 recording the request snapshot. The [memory rules](server-internals.md#user-memory)
 exclude delegation, replay, isolated laboratory runs and turns with
-personalization disabled.
+personalization disabled. The dispatch path reads the user's memory
+settings first. With use and recording paused, neither dispatch nor the
+background extraction helper accesses the fact repository.
 
 `session.ts` forwards a validated optional dispatch recheck from the turn request. Studio cart planning uses its own REST handler and does not add a dispatcher call to a chat turn.
 

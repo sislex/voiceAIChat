@@ -1478,7 +1478,7 @@ perform DNS changes or commission production automatically.
 
 ## Production database snapshots for stands
 
-The exclusion list includes `user_memory_facts`. This keeps all revisions,
+The exclusion list includes `user_memory_facts`, `user_memory_consents` and `user_memory_settings`. This keeps all revisions,
 including superseded text and source metadata, out of stand data.
 
 `scripts/prod/environment-snapshot.sh <directory>` runs only in the production checkout and

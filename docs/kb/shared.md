@@ -1,4 +1,6 @@
 ---
+updated: 2026-12-25
+checked: 442deffe8
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -132,6 +134,13 @@ from `userMemory.ts`. `CreateMemoryFact` omits server-assigned ownership,
 revision and status. Derived facts use `derivedFromId` to identify their
 parent. `MemoryFactHistory` includes the revision list, while
 `ForgetMemoryResult` contains affected identifiers without text.
+
+`MemorySettings` separates `useMemory` from `recordMemory` and includes
+`excludedCategories` and `categoryRetentionMs`. `MemoryRetentionPolicy`
+defines the admin cap. `MemoryFact.expiresAt` reports the effective deadline.
+`GrantMemoryConsent` binds a revision, recipient project, field list and
+expiry. `MemoryConsent` adds the ID, publication status and optional
+`publishedFactId` and `revokedAt`.
 
 ## Queue control contracts
 

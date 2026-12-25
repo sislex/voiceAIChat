@@ -1,4 +1,6 @@
 ---
+updated: 2026-12-25
+checked: 442deffe8
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1055,6 +1057,9 @@ represents the outer call and cannot replay its child calls.
 before the optional [user memory supplement](server-internals.md#user-memory).
 Core appends that supplement to a copy of the outgoing prompt. Stage replay
 does not select new facts or recover them from the recorded prompt.
+When memory is enabled, `withUserMemory` checks `useMemory` before selection.
+The selection query filters excluded categories and facts whose effective
+deadline has arrived. Turning off recording alone still permits selection.
 
 `GET /api/conversations/:id/turns/:turnId/stages/:stageId/snapshot` returns
 `{ snapshot }` for the owner, selecting the newest stored attempt unless
