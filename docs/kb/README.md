@@ -11,9 +11,9 @@
 |---|---|---|---|
 | [admin-app.md](admin-app.md) | Frontend-модуль Administration: граница, store и подключение | 2026-12-25 | ✓ |
 | [agent-api-access.md](agent-api-access.md) | External agent access through API tokens | 2026-12-25 | ✓ |
-| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-25 | ✓ |
+| [architecture.md](architecture.md) | Архитектура: кто с кем разговаривает | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 52065d56 chore(ui): pin Core UI 1.5.149 |
 | [clients.md](clients.md) | Клиенты и упаковка: web, desktop и agent-tray | 2026-12-25 | ✓ |
-| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: e0daade1 chore(ui): pin Core UI 1.5.148 … |
+| [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-24 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 52065d56 chore(ui): pin Core UI 1.5.149 … |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-25 | ✓ |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-25 | ✓ |
 | [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-25 | ✓ |
@@ -21,7 +21,7 @@
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-21 | ⚠ 1 коммит(ов) в areas после проверенного SHA: cee7657b feat(modes): shared modes with user and project shares, «Sislexa: оператор» (#1239) |
 | [features/kanban-assistant.md](features/kanban-assistant.md) | Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач | 2026-12-25 | ✓ |
-| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-25 | ✓ |
+| [features/kb-usage.md](features/kb-usage.md) | Использование базы знаний (телеметрия и панель) | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 653f3c5e feat(operator): search operator notes by words, accept a machine name for exec … |
 | [features/llm-runners.md](features/llm-runners.md) | Исполнители LLM: контейнеры с claude/codex CLI | 2026-12-25 | ✓ |
 | [features/make-browser.md](features/make-browser.md) | Make: браузер ассистента | 2026-12-25 | ✓ |
 | [features/manual-qa.md](features/manual-qa.md) | Структурированное ручное QA | 2026-12-25 | ✓ |
@@ -43,11 +43,11 @@
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 20 коммит(ов) в areas после проверенного SHA: 1c6968f6 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 1c6968f6 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
-| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ✓ |
+| [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: a2d977f2 test(operator): compare the first two call arguments … |
 | [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 9e5b51d4 fix(dispatcher): a plain question is not a scenario, style instructions stay |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac Apply period budgets and chat personalization across Core … |
-| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 4 коммит(ов) в areas после проверенного SHA: e0daade1 chore(ui): pin Core UI 1.5.148 … |
+| [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 52065d56 chore(ui): pin Core UI 1.5.149 … |
 | [tts-runner.md](tts-runner.md) | TTS Runner: ресурсный API, движки и жизненный цикл WAV | 2026-12-25 | ✓ |
 | [ui.md](ui.md) | Интерфейс: React, store, remote-мосты и голосовой UX | 2026-12-25 | ✓ |
 | [usage/chatai-basics.md](usage/chatai-basics.md) | Как пользоваться sislexa | 2026-10-20 | ✓ |
@@ -65,7 +65,7 @@
 
 ## Журнал сессий
 
-Всего записей: 2074. Последние:
+Всего записей: 2075. Последние:
 
 - [2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md](log/2026-12-25-alexeys-macbook-air-2-watchdog-oneoff-containers.md) — watchdog-oneoff-containers
 - [2026-12-25-alexeys-macbook-air-2-operator-capability-set.md](log/2026-12-25-alexeys-macbook-air-2-operator-capability-set.md) — operator-capability-set
@@ -75,8 +75,8 @@
 - [2026-12-25-192-168-1-5-release-train-a8dca4c2-2958-4b68-837d-4e819d8c2804.md](log/2026-12-25-192-168-1-5-release-train-a8dca4c2-2958-4b68-837d-4e819d8c2804.md) — release-train-a8dca4c2-2958-4b68-837d-4e819d8c2804
 - [2026-12-25-192-168-1-5-release-train-929c211f-0597-421c-88f3-d295a6eb0e79.md](log/2026-12-25-192-168-1-5-release-train-929c211f-0597-421c-88f3-d295a6eb0e79.md) — release-train-929c211f-0597-421c-88f3-d295a6eb0e79
 - [2026-12-25-192-168-1-5-release-train-6b3c227b-3058-4c39-b9c4-7dc7a64c5aa0.md](log/2026-12-25-192-168-1-5-release-train-6b3c227b-3058-4c39-b9c4-7dc7a64c5aa0.md) — release-train-6b3c227b-3058-4c39-b9c4-7dc7a64c5aa0
+- [2026-12-25-192-168-1-5-release-train-5cbbd811-6f42-43cf-9c9b-c1f82125eb48.md](log/2026-12-25-192-168-1-5-release-train-5cbbd811-6f42-43cf-9c9b-c1f82125eb48.md) — release-train-5cbbd811-6f42-43cf-9c9b-c1f82125eb48
 - [2026-12-25-192-168-1-5-lab-rehearsal-machine-guard.md](log/2026-12-25-192-168-1-5-lab-rehearsal-machine-guard.md) — lab-rehearsal-machine-guard
-- [2026-12-25-192-168-1-5-lab-machine-rehearsal.md](log/2026-12-25-192-168-1-5-lab-machine-rehearsal.md) — lab-machine-rehearsal
 
 ## Исторические планы
 
