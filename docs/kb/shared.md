@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 4c5cecaed
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -30,6 +30,15 @@ and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.
+
+## AI Studio item and scenario contracts
+
+The package entry point exports `studioItemCard.ts` for composition, versions,
+diffs and drafts, and `studioScenarios.ts` for `ScenarioSummary`,
+`ScenarioLibrary` and `StudioScenarioAction`. A `ScenarioRun` captures the
+example and revision used for the check. `executeStudioCart` opens one
+caller-provided session, performs each action without its expected state,
+copies observations and disposes the session even if presentation stops.
 
 ## Deployment application release metadata
 

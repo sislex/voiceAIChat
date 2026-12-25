@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: 4c5cecaed
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -74,6 +74,16 @@ conversation selections to the first allowed catalog model before dispatch.
 The renderer consumes the separately published Shared artifact; this Core
 change does not build or pin that artifact in Core UI.
 See [model selection](llm.md#модель-вызывается-как-cli-а-не-по-api).
+
+## AI Studio scenario consumer contract
+
+The [scenario API](protocol.md#ai-studio-scenario-rest) supplies a compact
+`scenario` summary on catalog items. A null `latest` means there is no run
+for this revision. Older runs remain available in the library. Pass the
+current composer text as `currentDraft` when preparing a draft. The response
+contains editable text and does not send a message. For cart playback the
+consumer provides an isolated session and can pause before each action
+through the optional presentation callback.
 
 ## Current Core consumer contracts
 

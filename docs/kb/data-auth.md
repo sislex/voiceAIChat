@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: 4c5cecaed
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1995,6 +1995,14 @@ no schema migration or cache invalidation is required. Conversation ownership an
 tenant filtering remain on the enclosing conversation query.
 
 ## Shared modes
+
+**Private Studio scenarios.** Core resolves the item through the viewer's
+catalog before reading its library. Unknown and inaccessible scenarios return
+404. The settings repository stores favorites, examples and run snapshots in
+`app_config` under `studio.scenario.v1.` plus a hash of the user, tenant,
+item ID, owner and creation time. Conditional writes return a conflict on
+concurrent changes. The key survives revisions, while the latest result is
+selected by the current revision. These records grant no shared-mode access.
 
 **Studio item cards (2026-12-25).** Routes under `/api/studio/items/:id`
 use the catalog's escaped ID as one URL-encoded path component. The wildcard
