@@ -1,3 +1,5 @@
+import type { TurnBudget } from './turnRecovery.js'
+import type { TurnErrorReason, RecoveryDecision } from '@voicechat/shared'
 import { checkActionClaims, type ClaimTool } from './actionClaims.js'
 import { redact } from './operator/operatorMcp.js'
 import { buildStageSnapshot, toolPayload, type SnapshotDraft } from './turnStageSnapshots.js'
@@ -7,7 +9,7 @@ export const bytes = (value?: string | null): number | null =>
   typeof value === 'string' ? Buffer.byteLength(value) : null
 
 type Observation = ReturnType<TurnStages['begin']>
-type Failure = 'timeout' | 'invalid_response' | 'missing_result' | 'runner_error' | 'preparation_failed' | 'tool_error'
+type Failure = TurnErrorReason
 
 /** One recorder per admitted turn. Completion order may differ from start order. */
 export class TurnStages {
@@ -28,9 +30,10 @@ export class TurnStages {
     private readonly track: (write: Promise<void>) => void,
     private readonly now: () => number = Date.now,
     private readonly providerOf: (client: LlmClient) => string | null = () => null,
-    private readonly checkpoint?: (usage?: TurnMeta) => Promise<void>
+    private readonly checkpoint?: (usage?: TurnMeta) => Promise<void>,
+    readonly budget?: TurnBudget
   ) {
-    this.startedAt = now()
+    this.startedAt = budget?.startedAt ?? now()
   }
 
   begin(kind: TurnStageKind, stageId: string = kind, attempt = 1) {
@@ -44,6 +47,7 @@ export class TurnStages {
     let finished = false
     const usage = (data?: TurnUsage & { model?: string; resolvedModel?: string }) => {
       if (finished || !data) return
+      if (kind === 'dispatcher' || kind === 'summary') this.budget?.record(stageId + ':' + attempt, data, row.model)
       row.inputTokens = data.inputTokens ?? row.inputTokens
       if (kind === 'model') {
         if (data.cacheReadTokens != null) row.cacheReadTokens = data.cacheReadTokens
@@ -56,7 +60,8 @@ export class TurnStages {
       if (finished) return
       finished = true
       row.status = status
-      row.errorReason = reason ?? null
+      row.errorReason = status === 'cancelled' ? 'cancelled' : reason ?? (status === 'error' ? 'unknown' : null)
+      row.recovery ??= row.errorReason ? 'stop' : null
       row.durationMs = timed ? Math.max(0, this.now() - row.startedAt) : null
       let toolSnapshot: ReturnType<typeof buildStageSnapshot> | undefined
       if (kind === 'tool') {
@@ -84,12 +89,16 @@ export class TurnStages {
   }
 
   main(kind: 'dispatcher' | 'assembly' | 'model') {
-    this.current = this.begin(kind)
+    this.current = this.begin(kind, kind, this.budget?.attempt ?? 1)
     return this.current
   }
 
+  ensureCurrent() {
+    if (!this.current) this.main('assembly')
+  }
+
   summaryBatch() {
-    const id = 'summary-' + ++this.summaryCount
+    const id = 'summary-' + (this.budget && this.budget.attempt > 1 ? this.budget.attempt + '-' : '') + ++this.summaryCount
     let attempt = 0
     return (client: LlmClient, model: string) => {
       const observation = this.begin('summary', id, ++attempt)
@@ -100,7 +109,9 @@ export class TurnStages {
   }
 
   activity(entry: ClaudeLogEntry) {
+    if (this.closed) return
     if (entry.kind === 'tool_use') {
+      this.budget?.tool()
       const observation = this.begin('tool', 'tool-' + (this.ordinal + 1))
       const { row } = observation
       observation.snapshot.input = toolPayload(entry)
@@ -122,9 +133,9 @@ export class TurnStages {
             row.outputBytes = bytes(observation.snapshot.output)
             if (item?.status === 'failed' || item?.error || item?.result?.isError ||
                 (typeof item?.exit_code === 'number' && item.exit_code !== 0)) {
-              observation.finish('error', 'tool_error', false)
+              observation.finish('error', 'tool_failed', false)
             } else if (item?.status !== 'completed' && item?.exit_code !== 0 && item?.result == null) {
-              observation.finish('error', 'missing_result', false)
+              observation.finish('error', 'tool_failed', false)
             } else observation.finish('completed', undefined, false)
             return
           }
@@ -132,6 +143,7 @@ export class TurnStages {
       }
       this.pending.set(row.ordinal, { id: entry.toolUseId, observation })
     } else if (entry.kind === 'tool_result') {
+      this.budget?.result()
       const matches = [...this.pending.values()].filter(item => item.id === entry.toolUseId)
       if (matches.length !== 1) return
       const { observation } = matches[0]!
@@ -146,16 +158,19 @@ export class TurnStages {
             (block: { tool_use_id?: string; is_error?: boolean }) =>
               block?.tool_use_id === entry.toolUseId && block?.is_error === true))
       } catch { /* Some clients send only a display string. */ }
-      if (failed) observation.finish('error', 'tool_error')
-      else if (!observation.snapshot.output?.trim() || /^(null|\[\])$/.test(observation.snapshot.output.trim())) observation.finish('error', 'missing_result', false)
+      if (failed) observation.finish('error', 'tool_failed')
+      else if (!observation.snapshot.output?.trim() || /^(null|\[\])$/.test(observation.snapshot.output.trim())) observation.finish('error', 'tool_failed', false)
       else observation.finish('completed')
     }
   }
 
-  close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnMeta, reason?: Failure, answer = output) {
+  close(status: 'completed' | 'error' | 'cancelled', output?: string, usage?: TurnMeta, reason?: Failure, answer = output,
+    recovery?: RecoveryDecision, message?: string) {
+    if (this.closed) return
+    if (this.budget && status !== 'completed') this.budget.cancellation.abort()
     for (const { observation } of this.pending.values()) {
-      if (status === 'cancelled') observation.finish('cancelled')
-      else observation.finish('error', 'missing_result', false)
+      if (status !== 'completed') observation.finish('cancelled')
+      else observation.finish('error', 'tool_failed', false)
     }
     this.pending.clear()
     if (this.current) {
@@ -171,6 +186,8 @@ export class TurnStages {
         }
         this.calls.length = 0
       }
+      if (message) row.errorMessage = redact(message).slice(0, 2048)
+      if (recovery) row.recovery = recovery
       row.outputBytes = bytes(output)
       this.current.usage(usage)
       this.current.finish(status, reason)

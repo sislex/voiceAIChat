@@ -435,3 +435,17 @@ export function stageSnapshotLimits(env: NodeJS.ProcessEnv = process.env) {
     ttlMs: limit(env.VC_STAGE_SNAPSHOT_TTL_MS, 7 * 86400_000)
   }
 }
+
+export function turnLimits(env: NodeJS.ProcessEnv = process.env) {
+  function read(key: string, fallback: number, integer = true) {
+    const raw = env[key]?.trim()
+    const value = Number(raw)
+    return raw && Number.isFinite(value) && value >= 0 && (!integer || Number.isSafeInteger(value)) ? value : fallback
+  }
+  return {
+    maxAttempts: Math.max(1, read('TURN_MAX_ATTEMPTS', 2)),
+    maxDurationMs: Math.min(2147483647, read('TURN_MAX_DURATION_MS', 3_600_000)),
+    maxToolCalls: read('TURN_MAX_TOOL_CALLS', 500),
+    maxCostUsd: read('TURN_MAX_COST_USD', 100, false)
+  }
+}

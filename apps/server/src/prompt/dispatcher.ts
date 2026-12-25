@@ -1,3 +1,6 @@
+import { redact } from '../operator/operatorMcp.js'
+import { errorReason } from '../turnRecovery.js'
+import type { TurnErrorReason } from '@voicechat/shared'
 // The dispatcher of a shared mode: one tool-free model call before the turn that chooses the
 // scenario, the skills, the optional instructions to leave out and (through the scenario) the model.
 // Like the prompt suggester it keeps no session and never touches the conversation history.
@@ -21,24 +24,31 @@ export function dispatcherApplies(capabilities: ModeCapabilities | null | undefi
  */
 export function dispatchCapabilities(client: LlmClient, model: string, capabilities: ModeCapabilities, request: string,
   userId: string, allowed: (model: string) => boolean, timeoutMs = TIMEOUT_MS,
-  observation?: ReturnType<import('../turnStages.js').TurnStages['begin']>): Promise<CapabilitySelection | null> {
+  observation?: ReturnType<import('../turnStages.js').TurnStages['begin']>, signal?: AbortSignal): Promise<CapabilitySelection | null> {
   return new Promise((resolve) => {
     let text = ''
     let settled = false
-    const finish = (value: CapabilitySelection | null, failure: 'timeout' | 'runner_error' | 'invalid_response' = 'invalid_response') => {
+    const finish = (value: CapabilitySelection | null, failure: TurnErrorReason = 'unknown') => {
       if (settled) return
       settled = true
+      signal?.removeEventListener('abort', abort)
       clearTimeout(timer)
       if (observation) observation.snapshot.output = JSON.stringify(value)
-      observation?.finish(value ? 'completed' : 'error', value ? undefined : failure)
+      observation?.finish(value ? 'completed' : failure === 'cancelled' ? 'cancelled' : 'error', value ? undefined : failure)
       resolve(value)
     }
     const timer = setTimeout(() => {
-      try { handle?.cancel() } catch { /* The call already ended. */ }
       finish(null, 'timeout')
+      try { handle?.cancel() } catch { /* The call already ended. */ }
     }, timeoutMs)
     timer.unref?.()
     let handle: ReturnType<LlmClient['send']> | undefined
+    const abort = () => {
+      finish(null, 'cancelled')
+      try { handle?.cancel() } catch { /* Already closed. */ }
+    }
+    if (signal?.aborted) return abort()
+    signal?.addEventListener('abort', abort, { once: true })
     try {
       const prompt = dispatcherPrompt(capabilities, request)
       if (observation) {
@@ -58,9 +68,15 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
             }
             finish(parseDispatcherAnswer(capabilities, final || text, allowed))
           },
-          onError: async () => { finish(null, 'runner_error') }
+          onError: async message => {
+            if (!settled && observation) observation.row.errorMessage = redact(message).slice(0, 2048)
+            finish(null, errorReason(message))
+          }
         })
-    } catch { finish(null, 'runner_error') }
+    } catch (error) {
+      if (observation) observation.row.errorMessage = redact(String(error)).slice(0, 2048)
+      finish(null, 'runner_unavailable')
+    }
   })
 }
 

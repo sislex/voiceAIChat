@@ -30,7 +30,7 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     await db.chat.recordTurnStage(row, 100)
     const retry: TurnStage = { ...row, attempt: 2, ordinal: 2, status: 'completed', errorReason: null }
     await db.chat.recordTurnStage(retry, 100)
-    expect(await db.chat.turnStages('alice', id, 'old')).toEqual({ turnId: 'old', stages: [row, retry] })
+    expect(await db.chat.turnStages('alice', id, 'old')).toEqual({ turnId: 'old', limits: null, stages: [{ ...row, recovery: null }, { ...retry, recovery: null }] })
     expect((await db.chat.turnStages('alice', id))?.turnId).toBe('new')
     expect(await db.chat.turnStages('bob', id)).toBeNull()
     const model: TurnStage = {
@@ -42,14 +42,14 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
       attachedItemIds: ['mcp-kb-search', 'skill-test'] }
     await db.chat.recordTurnStage(assembly, 100)
     await db.chat.recordTurnStage({ ...assembly, attachedItemIds: [] }, 100)
-    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual(assembly)
+    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual({ ...assembly, recovery: null })
     const query = { scope: 'work', from: 100, to: 200 } as const
     expect(await db.chat.studioUsageStages('bob', query, 400)).toEqual([])
     const records = await db.chat.studioUsageStages('alice', query, 400)
     expect(records.map(stage => stage.turnId)).toEqual(['old', 'old', 'old'])
     expect(records.find(stage => stage.kind === 'assembly')?.attachedJson).toBe(JSON.stringify(assembly.attachedItemIds))
     await db.chat.recordTurnStage(model, 100)
-    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual(model)
+    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual({ ...model, recovery: null })
   } finally { await db.close() }
 })
 

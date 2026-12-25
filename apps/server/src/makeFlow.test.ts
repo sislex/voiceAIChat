@@ -456,10 +456,12 @@ describe('blind evaluation',()=>{
 })
 
 it('repairs malformed evidence once without hiding actual defects or exceeding admission limits',async()=>{
-  for (const reason of ['format','defect','budget','unknown','question']) {
+  for (const reason of ['format','defect','budget','unknown','question','tool','attempt-limit']) {
     const cmd='/parallel --graph '+JSON.stringify({concurrency:1,budgetUsd:1,repair:true,nodes:[{id:'one',task:'audit',files:['app.ts']}]})
-    const t=start(cmd,{},false,{retryMs:2,fileCall:async name=>({isError:false,text:name==='make_list_files'?'app.ts (4 байт)':'code'})})
+    const t=start(cmd,{},false,{retryMs:2,canRetry:()=>reason!=='attempt-limit',
+      fileCall:async name=>({isError:false,text:name==='make_list_files'?'app.ts (4 байт)':'code'})})
     await vi.waitFor(()=>expect(t.calls).toHaveLength(1))
+    if (reason==='tool') t.calls[0].handlers.onActivity?.({kind:'tool_use',tool:'write',summary:'',raw:'{}'})
     t.calls[0].handlers.onDone(reason==='defect'?JSON.stringify({verdict:'fail',summary:'bug',files:['app.ts']}):
       reason==='question'?'\x60\x60\x60questions\n[{"q":"Какой?","options":["A","B"]}]\n\x60\x60\x60':'bad evidence',
       {costUsd:reason==='budget'?1:reason==='unknown'?undefined:0.1})
@@ -1073,4 +1075,15 @@ describe('scoped Make writes',()=>{
     if(mode==='stale') expect(result).toContain('Конфликт записи')
     if(second) expect(second.done.mock.calls[0]![0]).toContain('Конфликт записи')
   })
+})
+
+it('does not start a second server tool or a model once the turn stops', async () => {
+  const cmd = '/parallel --graph ' + JSON.stringify({
+    concurrency: 1, nodes: [{ id: 'one', task: 'audit', files: ['app.ts'] }]
+  })
+  const fileCall = vi.fn(async () => ({ isError: false, text: 'app.ts (4 байт)' }))
+  const turn = start(cmd, {}, false, { beforeTool: () => !fileCall.mock.calls.length, fileCall })
+  await vi.waitFor(() => expect(turn.done).toHaveBeenCalledOnce())
+  expect(fileCall).toHaveBeenCalledTimes(1)
+  expect(turn.calls).toHaveLength(0)
 })

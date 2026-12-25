@@ -1,3 +1,5 @@
+import { redact } from './operator/operatorMcp.js'
+import { errorReason } from './turnRecovery.js'
 import type { TurnStages } from './turnStages.js'
 import type { Conversation, LlmClient, Message } from '@voicechat/shared'
 import type { VoiceChatDb } from './db/database.js'
@@ -105,18 +107,29 @@ export function createConversationSummaryService(deps: {
         const prompt = summaryPrompt(previous, batch).slice(0, SUMMARY_PROMPT_CHARS)
         let succeeded = false
         const observe = stages?.summaryBatch()
+        let attempt = 0
+        const budget = stages?.budget
         for (const runner of [deps, ...(deps.fallback ? [deps.fallback] : [])]) {
+          if (budget && (budget.stopped || budget.limit() || ++attempt > budget.snapshot().configured.maxAttempts)) break
           const observation = observe?.(runner.client, runner.model)
           if (observation) observation.row.inputBytes = Buffer.byteLength(prompt) + Buffer.byteLength(SUMMARY_INSTRUCTIONS)
           try {
             const text = await new Promise<string>((resolve, reject) => {
               let handle: ReturnType<LlmClient['send']> | undefined
+              const signal = budget?.cancellation.signal
+              const abort = () => {
+                clearTimeout(timer)
+                reject(new Error('cancelled'))
+                try { handle?.cancel() } catch { /* Already closed. */ }
+              }
               const timer = setTimeout(() => {
+                signal?.removeEventListener('abort', abort)
                 const error = new Error('summary runner timed out')
                 error.name = 'SummaryTimeout'
                 reject(error)
                 try { handle?.cancel() } catch { /* Timeout already rejected the attempt. */ }
-              }, 30_000)
+              }, Math.min(30_000, budget?.remaining ?? 30_000))
+              signal?.addEventListener('abort', abort, { once: true })
               try {
                 handle = runner.client.send({
                   userId, prompt, sessionId: null, model: runner.model,
@@ -126,14 +139,16 @@ export function createConversationSummaryService(deps: {
                   onDelta: () => {}, onSession: () => {},
                   onUsage: observation?.usage,
                   onDone: (text, meta) => {
+                    signal?.removeEventListener('abort', abort)
                     clearTimeout(timer)
                     observation?.usage(meta)
                     if (observation) observation.row.outputBytes = Buffer.byteLength(text)
                     resolve(text)
                   },
-                  onError: (message) => { clearTimeout(timer); reject(new Error(message)) }
+                  onError: (message) => { signal?.removeEventListener('abort', abort); clearTimeout(timer); reject(new Error(message)) }
                 })
               } catch (error) {
+                signal?.removeEventListener('abort', abort)
                 clearTimeout(timer)
                 reject(error)
               }
@@ -144,12 +159,15 @@ export function createConversationSummaryService(deps: {
             succeeded = true
             break
           } catch (error) {
-            observation?.finish('error', error instanceof Error && error.name === 'SummaryTimeout' ? 'timeout' : 'runner_error')
+            const message = redact(error instanceof Error ? error.message : String(error))
+            if (observation) observation.row.errorMessage = message.slice(0, 2048)
+            const reason = budget?.limit() ?? (error instanceof Error && error.name === 'SummaryTimeout' ? 'timeout' : errorReason(message))
+            observation?.finish(budget?.stopped ? 'cancelled' : 'error', reason)
             const logFailure = deps.logError ?? logSummaryFailure
             logFailure({
               event: 'conversation_summary_failed', conversationId, model: runner.model,
               reason: error instanceof Error ? error.name : 'runner_error',
-              error: error instanceof Error ? error.message : String(error),
+              error: message,
               messageCount: batch.length, promptChars: prompt.length
             })
           }
