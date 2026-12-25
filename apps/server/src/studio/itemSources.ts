@@ -41,6 +41,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
   const catalog = new Catalog(requested)
   const heads = await db.chat.builtinRevisions()
   const builtins = new Builtins(heads)
+  catalog.builtinText = builtins.text
   if (admin) {
     const versions = new Map(heads.map(row => [row.id, row]))
     for (const def of registry.values()) {
@@ -132,6 +133,13 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
       catalog.uses(parent, rule)
     }
     const set = turnMode({ id: '', assistantMode: m.assistantMode }, m, builtins)?.capabilities
+    catalog.modeSources.set(m.id, { mode: m, set })
+    if (own) {
+      const order = catalog.add({ ...meta, type: 'contextBlock', id: itemId('contextBlock', 'order', m.id),
+        name: m.name + ' · Block order', description: 'Prompt block order', version: m.orderRevision ?? 'legacy',
+        versionCount: m.orderHistory?.length || 1, text: JSON.stringify(m.blockOrder ?? DEFAULT_BLOCK_ORDER) })
+      catalog.uses(parent, order)
+    }
     if (!set) continue
     const key = (type: string, id: string) => itemId(type, 'mode', m.id, id)
     for (const [type, entries] of [['instruction', set.instructions], ['skill', set.skills], ['scenario', set.scenarios]] as const) {
