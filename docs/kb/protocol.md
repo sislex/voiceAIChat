@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: 059295cb3
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -70,6 +70,20 @@ then starts a run under the caller's billing session and returns 201.
 GET lists the caller's experiments. Under `/api/lab/experiments/:id`, GET
 returns details, POST to `cancel` cancels the experiment and GET on
 `runs/:runId/log` returns the run log.
+
+POST to `/api/lab/experiments/validate` returns the estimate without starting runs.
+For paid runs, creation requires `confirmedBudgetUsd` covering the estimate's
+`maxCostUsd`. Otherwise the response is HTTP 409 with `budget_not_confirmed` and
+the estimate. The separate `budgetUsd` limits spending during execution.
+
+`GET /api/lab/experiments/:id/acceptance` returns `LabAcceptance` with `experimentId`,
+`models`, `date` (creation time in Unix milliseconds), `specHash`, `localShare`
+and `costPerSolvedTask`. Missing or inaccessible experiments return 404.
+`GET /api/lab/acceptance/history?specHash=…` returns `{ history: LabAcceptance[] }`
+ordered by creation time and ID. Supply the 64 lowercase hexadecimal characters
+from the detail response. Missing or invalid hashes return 400 `invalid_spec_hash`.
+Both endpoints restrict results to the caller's experiments unless the caller
+is an administrator. See [metric and hash definitions](server-internals.md#acceptance-metrics).
 
 `GET /api/conversations/:id/context-snapshot` accepts a preview mode without
 saving it. In Make, the `make-ui-test` marker in `disabledContext` includes

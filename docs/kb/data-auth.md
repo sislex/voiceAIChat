@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 059295cb3
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1242,6 +1242,17 @@ Core preview initializes its normal SQLite schema in `/preview-data`. The defaul
 Task preview settings reuse the CI browser-settings JSON record; no schema migration or production database copy is performed. Browser settings updates preserve the preview configuration.
 
 ## Схема
+
+The chat repository owns `turn_stages`, `builtin_revisions`, `studio_usage_turns`
+and `studio_usage_daily`. The sensitive snapshot list and production snapshot
+exclusions cover `turn_snapshots`, `turn_stage_snapshots`, `snapshot_blobs`,
+`snapshot_refs` and `stage_snapshot_refs`.
+
+Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
+The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`
+filters by `user_id` for non-admins before returning a single experiment or a page
+of 50 ordered by creation time and ID. History checks the saved task hash before
+loading runs. The ordinary experiment list defaults to 50 and caps the limit at 200.
 
 В `conversations` добавлен `preview_engine TEXT NOT NULL DEFAULT 'proxy'`:
 миграция сохраняет прежние разговоры в быстром режиме. Выбор Chromium принимается

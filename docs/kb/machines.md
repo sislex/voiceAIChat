@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 059295cb3
 title: Машины: компаньон-агент, политика, PTY, проводник
 areas:
   - apps/server/src/agents
@@ -894,7 +894,9 @@ PATCH `/api/projects/:id {commandPolicy}`), `RoleCommandPolicies` (app_config `c
 модель режет себе длинные прогоны (`npm test` пакета UI идёт ~4 минуты).
 
 In laboratory rehearsals, remote mutations such as `edit`, `write` and file transfers
-return simulated success on every agent. The bridge registers `write` only for simulation.
+return simulated success on every agent. The bridge advertises `write` for rehearsals
+and conversations with lab effects. The lab gateway handles private sandbox
+writes. The registration itself does not dispatch a write to the agent.
 Both shell tools require the selected and requested agent to match an explicit
 non-production variant target.
 

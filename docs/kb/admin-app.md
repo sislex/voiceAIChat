@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: f08c46c1
+checked: 059295cb3
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -75,7 +75,10 @@ specifications. `GET /api/lab/experiments/:id` returns `experiment`, `runs`,
 `experiment.spec`, not fields on the experiment itself. Per-run metrics, answer,
 ordered tool calls, check outcomes and error are nested in `runs[].result`.
 Experiment states are `running`, `finished` and `cancelled`; individual runs also
-have queued, passed, failed and error states. Cancelling via
+include queued, running, passed, failed, error, skipped and cancelled states.
+A budget cutoff can skip a paid run. The separate acceptance endpoints allow an
+administrator or the owner to read metrics and matching history. See the
+[API contract](protocol.md#laboratory-experiments). Cancelling via
 `POST /api/lab/experiments/:id/cancel` returns the refreshed detail response.
 
 `GET /api/lab/experiments/:id/runs/:runId/log` returns `{ run, messages }`.
@@ -101,8 +104,10 @@ does not expose a task-history editor. Therefore the labels, JSON parsing, clear
 and repeat-form restoration of a newer owner checkout must be verified in that Core UI source;
 they are not part of the server-side guarantee documented here.
 
-`POST /api/lab/experiments` accepts `LabExperimentSpec` directly and returns
-HTTP 201 with the detail response. Schema failures return HTTP 400
+POST to `/api/lab/experiments` accepts `LabStartRequest` and returns HTTP 201
+with the detail response. For paid runs, first request an estimate at
+`/api/lab/experiments/validate` and include `confirmedBudgetUsd` covering
+`estimate.maxCostUsd` to avoid HTTP 409 `budget_not_confirmed`. Schema failures return HTTP 400
 `invalid_experiment` with up to five path-qualified strings in `detail[]`.
 Duplicate task/variant IDs and excessive run counts have separate error codes.
 A non-null project must be available to the caller. Operator-mode variants require
