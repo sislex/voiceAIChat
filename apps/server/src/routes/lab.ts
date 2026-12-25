@@ -4,7 +4,7 @@ import { uid } from '@sislexa/identity/server/users/auth'
 import { LAB_LIMITS, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
-import { replayInput } from '../lab/stageReplay.js'
+import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
 import type { Lab } from '../lab/runner.js'
 
 const id = z.string().trim().min(1).max(60).regex(/^[\w.:-]+$/)
@@ -134,11 +134,37 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
           assistantMode: 'chat', capabilities: draft }]
       })
       if ('error' in checked) return reply.code(checked.status).send(checked.error)
+      // A draft that leaves both rendered fields intact is the original configuration.
+      const variant = checked.spec.variants[0]!
+      if (variant.capabilities) {
+        const rendered = replayInput(snapshot, variant.capabilities)
+        if (typeof rendered !== 'string' && rendered.system === input.system && rendered.prompt === input.prompt) {
+          delete variant.capabilities
+        }
+      }
       const experiment = await lab.start(userId, checked.spec, billingSession?.(req), source)
       const [run] = await db.chat.listLabRuns(experiment.id)
       if (!run) throw Error('missing_replay_run')
       return reply.code(201).send({ experimentId: experiment.id, run } satisfies import('@voicechat/shared').StageReplayResponse)
     })
+
+  app.get<{ Params: Params; Querystring: { attempt?: string } }>(stagePath + '/comparison', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    const userId = uid(req)
+    const { id, turnId, stageId } = req.params
+    const history = await db.chat.turnStages(userId, id, turnId)
+    if (!history) return reply.code(404).send({ error: 'not_found' })
+    const attempt = req.query.attempt === undefined ? undefined : Number(req.query.attempt)
+    if (attempt !== undefined && (!Number.isSafeInteger(attempt) || attempt < 1)) {
+      return reply.code(400).send({ error: 'invalid_attempt' })
+    }
+    const stage = history.stages.filter(s => s.stageId === stageId && (attempt === undefined || s.attempt === attempt))
+      .sort((a, b) => b.attempt - a.attempt)[0]
+    if (!stage) return reply.code(404).send({ error: 'not_found' })
+    if (stage.kind !== 'model') return reply.code(409).send({ error: 'not_model' })
+    const entries = await db.chat.stageReplayRuns(userId, id, turnId, stageId)
+    return compareStageReplays(stage, attempt === undefined ? entries : entries.filter(e => e.run.source?.attempt === attempt))
+  })
 
   app.get<{ Params: Params }>(stagePath + '/replays', async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store')

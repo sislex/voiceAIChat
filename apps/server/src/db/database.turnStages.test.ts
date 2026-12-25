@@ -36,3 +36,28 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual(model)
   } finally { await db.close() }
 })
+
+it('requires both experiment and source ownership when loading replay costs', async () => {
+  const db = new VoiceChatDb(':memory:')
+  try {
+    await db.identity.createUser('alice', '', 'admin')
+    await db.identity.createUser('bob', '', 'developer')
+    const { id } = await db.chat.createConversation('alice', 'Source')
+    const source = { conversationId: id, turnId: 'original', stageId: 'model', attempt: 1 }
+    for (const owner of ['alice', 'bob']) {
+      const experiment = await db.chat.createLabExperiment(owner, {
+        name: 'Replay', projectId: null, rehearsal: true,
+        tasks: [{ id: 't', title: 'Task', prompt: 'Replay', checks: [] }],
+        variants: [{ id: 'v', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }]
+      }, [{ taskId: 't', variantId: 'v', attempt: 1, source }])
+      const [run] = await db.chat.listLabRuns(experiment.id)
+      await db.chat.updateLabRun(run!.id, { status: 'error', result: { costUsd: 0.2, claimCheck: 'failed', answer: owner } })
+    }
+    expect(await db.chat.stageReplayRuns('bob', id, 'original', 'model')).toEqual([])
+    expect(await db.chat.stageReplayRuns('alice', id, 'original', 'model')).toMatchObject([
+      { run: { status: 'error', result: { costUsd: 0.2, claimCheck: 'failed', answer: 'alice' } }, variant: { model: 'sonnet' } }
+    ])
+  } finally {
+    db.close()
+  }
+})

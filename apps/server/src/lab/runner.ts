@@ -170,14 +170,9 @@ export function createLab(deps: LabDeps): Lab {
         // The deployment answers with another model when the requested one is not allowed there; such a
         // reply says nothing about the variant, so it is an error, not a result.
         const fallback = /^⚠️ Модель «[^»]+» недоступна; выбрана «([^»]+)»/.exec(reply.text)
-        if (fallback) {
-          await finish(run, 'error', { durationMs: reply.meta?.durationMs ?? now() - startedAt, model: fallback[1],
-            error: `Модель ${variant.model} здесь недоступна; ответила ${fallback[1]}` })
-          break
-        }
         const toolCalls = finishLabCalls(conversation.id, activity)
         const checks = runLabChecks(task.checks, reply.text, toolCalls, claimCheck)
-        const model = reply.meta?.resolvedModel || reply.meta?.model
+        const model = fallback?.[1] || reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null ? estimateCostUsd(model, {
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens,
@@ -189,6 +184,7 @@ export function createLab(deps: LabDeps): Lab {
           model, answer: reply.text.slice(0, ANSWER_LIMIT), toolCalls, checks: checks.results, ...(claimCheck ? { claimCheck } : {}),
           ...(reply.meta?.interrupted || reply.meta?.stopped ? { error: 'Ход прерван' } : {})
         }
+        if (fallback) result.error = `Модель ${variant.model} здесь недоступна; ответила ${fallback[1]}`
         await finish(run, result.error ? 'error' : checks.passed ? 'passed' : 'failed', result)
         break
       }

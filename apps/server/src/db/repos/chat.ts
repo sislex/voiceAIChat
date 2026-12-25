@@ -1332,14 +1332,22 @@ export class ChatRepo extends BaseRepo {
       result: parseJsonValue<LabRunResult>(String(row.result_json), {}) }
   }
 
-  async stageReplays(userId: string, conversationId: string, turnId: string, stageId: string): Promise<StageReplayResult[]> {
+  async stageReplayRuns(userId: string, conversationId: string, turnId: string, stageId: string) {
     const rows = await this.sql.all<Record<string, unknown>>(`SELECT r.*, e.spec_json FROM lab_runs r
       JOIN lab_experiments e ON e.id = r.experiment_id JOIN conversations c ON c.id = r.source_conversation_id
       WHERE c.user_id = ? AND e.user_id = ? AND c.id = ? AND r.source_turn_id = ? AND r.source_stage_id = ?
       ORDER BY e.created_at DESC, r.id DESC`, [userId, userId, conversationId, turnId, stageId])
     return rows.map(row => {
-      const { id, experimentId, variantId, source, status, startedAt, finishedAt, result } = this.labRunOf(row)
-      const variant = (JSON.parse(String(row.spec_json)) as LabExperimentSpec).variants.find(v => v.id === variantId)!
+      const run = this.labRunOf(row)
+      const variant = (JSON.parse(String(row.spec_json)) as LabExperimentSpec).variants.find(v => v.id === run.variantId)!
+      return { run, variant }
+    })
+  }
+
+  async stageReplays(userId: string, conversationId: string, turnId: string, stageId: string): Promise<StageReplayResult[]> {
+    const rows = await this.stageReplayRuns(userId, conversationId, turnId, stageId)
+    return rows.map(({ run, variant }) => {
+      const { id, experimentId, source, status, startedAt, finishedAt, result } = run
       const { durationMs, inputTokens, outputTokens, cacheReadTokens, answer, error } = result
       return { id, experimentId, source: source!, status, startedAt, finishedAt, durationMs, inputTokens, outputTokens,
         cacheReadTokens, answer, error, provider: variant.provider, model: result.model ?? variant.model,

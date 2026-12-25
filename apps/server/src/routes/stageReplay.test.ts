@@ -93,6 +93,29 @@ describe('stage replay through the laboratory', () => {
     expect(log.json().run.conversationId).not.toBe(source.conversationId)
   })
 
+  it('serves comparison only to the owner and keeps a no-op draft in the original group', async () => {
+    source.claimCheck = 'none'
+    await seed()
+    const comparison = url.replace(/replay$/, 'comparison')
+    const response = await app.inject({ method: 'POST', url, payload: {
+      draft: { instructions: [{ id: 'rule', title: 'Rule', text: 'old' }] }
+    } })
+    expect(response.statusCode).toBe(201)
+    await lab.idle()
+    await turns.idle()
+    const guest = await app.inject({ method: 'GET', url: comparison, headers: { 'x-test-user': 'guest' } })
+    expect(guest.statusCode).toBe(404)
+    const result = await app.inject({ method: 'GET', url: comparison })
+    expect(result.statusCode).toBe(200)
+    expect(result.headers['cache-control']).toBe('private, no-store')
+    expect(result.json()).toMatchObject({
+      original: { attempt: 2, model: 'sonnet', claimCheck: 'none', passed: true, inputTokens: 7, durationMs: 42 },
+      replays: [{ id: response.json().run.id, capabilitiesChanged: false, answer: 'Replay answer', inputTokens: 12 }],
+      ranking: [response.json().run.id]
+    })
+    expect((await app.inject({ method: 'GET', url: comparison + '?attempt=1' })).statusCode).toBe(404)
+  })
+
   it.each(['missing', 'not_model', 'expired', 'redacted', 'truncated'])('rejects %s before scheduling', async code => {
     await seed(code)
     const response = await app.inject({ method: 'POST', url, payload: {} })

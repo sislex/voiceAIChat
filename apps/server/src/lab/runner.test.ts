@@ -207,7 +207,7 @@ describe('instruction laboratory runner', () => {
     const experiment = await lab.start('ann', spec({ variants: [{ id: 'mini', provider: 'codex', model: 'gpt-mini', assistantMode: 'chat' }] }))
     await lab.idle()
     const [run] = await db.chat.listLabRuns(experiment.id)
-    expect(run).toMatchObject({ status: 'error', result: { model: 'gpt-big', error: 'Модель gpt-mini здесь недоступна; ответила gpt-big' } })
+    expect(run).toMatchObject({ status: 'error', result: { model: 'gpt-big', costUsd: 0.01, error: 'Модель gpt-mini здесь недоступна; ответила gpt-big' } })
   })
 
 

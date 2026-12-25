@@ -1,4 +1,6 @@
 import {
+  compareLabScores, labCapabilityKey, labDifference, labTotalCost,
+  type LabRun, type LabVariant, type StageComparisonResponse, type StageComparisonRow, type TurnStage,
   capabilityInstructions, chatInstructionHintEntries, instructionContextId,
   type ModeCapabilities, type StageReplayReason, type TurnStageSnapshot
 } from '@voicechat/shared'
@@ -58,4 +60,51 @@ export function clearReplay(conversationId: string) {
 export function pendingReplay(conversationId: string, messageId?: string) {
   const item = pending.get(conversationId)
   return item && item.messageId === messageId ? item.input : undefined
+}
+
+export function compareStageReplays(stage: TurnStage, entries: Array<{ run: LabRun; variant: LabVariant }>): StageComparisonResponse {
+  const claimsPass = (value: TurnStage['claimCheck']) => value === 'none' || value === 'confirmed'
+  const original: StageComparisonRow = {
+    id: stage.stageId, experimentId: null, attempt: stage.attempt, provider: stage.provider, model: stage.model,
+    status: stage.status, durationMs: stage.durationMs, inputTokens: stage.inputTokens, outputTokens: stage.outputTokens,
+    costUsd: null, totalCostUsd: null, claimCheck: stage.claimCheck ?? null, answer: null,
+    passed: stage.status === 'completed' && claimsPass(stage.claimCheck),
+    regression: false, rank: null, ...labDifference(false, false)
+  }
+  // Each replay experiment calls its variant "replay". Group by the requested configuration across experiments.
+  const groups = new Map<string, LabRun[]>()
+  const replays: StageComparisonRow[] = []
+  const keys = new Map<string, string>()
+  for (const { run, variant } of entries) {
+    const source = run.source
+    if (!source || source.conversationId !== stage.conversationId || source.turnId !== stage.turnId ||
+        source.stageId !== stage.stageId) continue
+    const key = JSON.stringify([source.attempt, variant.provider, variant.model, labCapabilityKey(variant)])
+    const group = groups.get(key) ?? []
+    group.push(run)
+    groups.set(key, group)
+    keys.set(run.id, key)
+    const { result, status } = run
+    const model = result.model || variant.model
+    const passed = status === 'passed' && claimsPass(result.claimCheck) && !result.checks?.some(check => !check.passed)
+    const difference = labDifference(variant.provider !== stage.provider || model !== stage.model, !!variant.capabilities)
+    // A different source attempt can have a different input. Keep it visible outside this ranking.
+    const sameInput = source.attempt === stage.attempt
+    replays.push({
+      id: run.id, experimentId: run.experimentId, attempt: source.attempt, provider: variant.provider, model, status,
+      durationMs: result.durationMs ?? null, inputTokens: result.inputTokens ?? null, outputTokens: result.outputTokens ?? null,
+      costUsd: result.costUsd ?? null, totalCostUsd: null, claimCheck: result.claimCheck ?? null, answer: result.answer ?? null,
+      passed, regression: sameInput && original.passed && !passed && status !== 'queued' && status !== 'running', rank: null,
+      ...difference, comparable: sameInput && difference.comparable
+    })
+  }
+  const totals = new Map([...groups].map(([key, runs]) => [key, labTotalCost(runs)] as const))
+  for (const row of replays) row.totalCostUsd = totals.get(keys.get(row.id)!) ?? null
+  const score = (row: StageComparisonRow) => ({
+    passed: Number(row.passed), totalCostUsd: row.totalCostUsd, avgDurationMs: row.durationMs
+  })
+  const ranked = replays.filter(row => row.comparable && row.status !== 'queued' && row.status !== 'running')
+    .sort((a, b) => compareLabScores(score(a), score(b)))
+  ranked.forEach((row, index) => { row.rank = index + 1 })
+  return { original, replays, ranking: ranked.map(row => row.id) }
 }
