@@ -390,6 +390,22 @@ export class MemoryRepo extends BaseRepo {
     })
   }
 
+  // Resolve only the exact, still visible revisions used at dispatch. Inspection is not a use.
+  async forTurn(userId: string, conversationId: string, turnId: string): Promise<MemoryFact[]> {
+    const access = await this.readFilter(userId)
+    if (!access) return []
+    const rows = await this.sql.all<Row>(`SELECT f.* FROM memory_turn_refs r
+      JOIN user_memory_facts f ON f.id = r.fact_id AND f.revision = r.revision
+      JOIN conversations c ON c.id = r.conversation_id
+      WHERE c.user_id = ? AND r.conversation_id = ? AND r.turn_id = ?
+        AND (f.owner_id = ? OR (f.scope = 'project' AND f.project_id = c.project_id))
+        AND f.status = 'active' AND (f.expires_at IS NULL OR f.expires_at > ?)
+        AND ${accessible}${access.clause}
+      ORDER BY f.updated_at DESC, f.id`,
+    [userId, conversationId, turnId, userId, this.now(), userId, ...access.excludedCategories])
+    return rows.map(fact)
+  }
+
   async selectMemory({ userId, projectId, conversationId, taskId, turnId }: Context): Promise<MemoryFact[]> {
     const access = await this.readFilter(userId)
     if (!access) return []

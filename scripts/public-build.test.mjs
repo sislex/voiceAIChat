@@ -192,6 +192,9 @@ test('named dev installation and service environments agree across offset change
     if (key !== 'ui') assert.equal(service(key === 'node' ? 'storage-node' : key).PORT, String(port))
   }
   assert.equal(service('core').VC_DATA_DIR, join(state, 'data', 'core'))
+  assert.equal(service('core').VC_USER_MEMORY, process.env.VC_USER_MEMORY ?? '1')
+  const disabled = devServices(opts, config, { storage: root }, { ...env, VC_USER_MEMORY: '0' })
+  assert.equal(disabled.services.find(item => item.name === 'core').env.VC_USER_MEMORY, '0')
   assert.equal(service('identity').IDENTITY_DATA_DIR, join(state, 'data', 'identity'))
   assert.equal(service('billing').BILLING_DATA_DIR, join(state, 'data', 'billing'))
   assert.equal(service('storage').STORAGE_DB_URL, 'sqlite:' + join(state, 'data', 'storage.sqlite'))

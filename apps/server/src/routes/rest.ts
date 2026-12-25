@@ -49,13 +49,15 @@ import { kbViewOf } from '../kb/access.js'
 import { MAKE_ONLY_DISALLOWED_TOOLS, makeBrowserSession } from '../turns.js'
 import { InvalidChatSettings } from '../chatSettingsValidation.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
+import { stageSnapshotLimits } from '../config.js'
+import { memorySupplement, userMemoryEnabled } from '../userMemory.js'
 import { registerUserMemoryRoutes } from './userMemory.js'
 import { registerChatSettingsRoutes } from './chatSettings.js'
 import { registerTurnActionRoutes } from './turnActions.js'
 import { registerStudioModeRoutes } from './studioModes.js'
 import { registerSharedModeRoutes } from './sharedModes.js'
 import { activeSharedMode, conversationOperatorAllowed, operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
-import { operatorUnavailableReason } from '../operator/operatorMcp.js'
+import { operatorUnavailableReason, redact } from '../operator/operatorMcp.js'
 
 /**
  * Порог замечания о размере постоянной части промпта (в приблизительных
@@ -1368,6 +1370,18 @@ export async function registerRest(
       }
       const snapshot = await db.chat.stageSnapshot(uid(req), id, turnId, stageId, attempt)
       if (!snapshot) return reply.code(404).send({ error: 'Not found' })
+      // Enrich only the owner's inspector response. Keep the supplement out of replay input.
+      if (snapshot.kind === 'model' && userMemoryEnabled() && !snapshot.prompt.truncated) {
+        const facts = await db.memory.forTurn(uid(req), id, turnId)
+        if (facts.length) {
+          const supplement = memorySupplement(facts)
+          const safe = redact(supplement)
+          const prompt = snapshot.prompt.value + safe
+          if (Buffer.byteLength(prompt) <= stageSnapshotLimits().fieldBytes) snapshot.prompt.value = prompt
+          else snapshot.truncated = snapshot.prompt.truncated = true
+          if (safe !== supplement) snapshot.redacted = snapshot.prompt.redacted = true
+        }
+      }
       return { snapshot } satisfies import('@voicechat/shared').TurnStageSnapshotResponse
     })
 
