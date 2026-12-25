@@ -173,6 +173,17 @@ export class KbRepo extends BaseRepo {
     return rows.map(row => JSON.parse(row.data) as import('../../studio/skills.js').Skill)
   }
 
+  // Keep the approved revision stable. Compare the entire previous snapshot to avoid lost increments.
+  async updateCubeReport(row: import('../../studio/skills.js').Skill, report: import('@voicechat/shared').StudioCubeReport) {
+    if (!row.cube?.report || row.version !== report.version) return false
+    const next = { ...row, cube: { ...row.cube, report } }
+    const result = await this.sql.run(
+      `UPDATE studio_skills SET content_json = ?
+       WHERE id = ? AND version = ? AND tenant = ? AND kind = 'review' AND state = 'confirmed' AND content_json = ?`,
+      [JSON.stringify(next), row.id, row.version, row.tenant, JSON.stringify(row)])
+    return result.changes === 1
+  }
+
   async appendStudioSkillPair(candidate: import('../../studio/skills.js').Skill, review: import('../../studio/skills.js').Skill) {
     const conflict = new Error('skill_revision_conflict')
     try {
