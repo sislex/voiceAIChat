@@ -8,9 +8,12 @@ interface Cart {
   addOne(productId: string): Promise<void>
 }
 
+export interface DemoProjects { tenant: string; ids: readonly string[] }
+
 /** Providers authorize the surface before lookup and deduplicate by account + operation ID,
  * including concurrent retries. Null means the surface is inaccessible. */
 export interface CartProvider {
+  demoProjects?: DemoProjects
   once(scope: Scope, plan: Plan, run: () => Promise<StudioCartDecision | null>): Promise<StudioCartDecision | null>
   store(scope: Scope): Promise<Cart | null>
   sandbox(scope: Scope, projectId?: string): Promise<Cart | null>

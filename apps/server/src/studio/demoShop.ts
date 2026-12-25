@@ -47,7 +47,7 @@ function shopService() {
 }
 
 export function registerDemoShop(app: FastifyInstance, db: VoiceChatDb,
-  config: { host: string; publicUrl: string | null }): CartProvider | undefined {
+  config: { host: string; publicUrl: string | null }, demoProjects?: CartProvider['demoProjects']): CartProvider | undefined {
   if (!nativeShopAllowed(config.host, config.publicUrl)) return
   const shop = shopService()
   app.addHook('onClose', () => shop.close())
@@ -70,7 +70,10 @@ export function registerDemoShop(app: FastifyInstance, db: VoiceChatDb,
       if (!match || snapshot?.after?.truncated) return reply.code(409).send({ error: 'invalid_model_answer' })
       return { operationId: model.turnId, dialogue: { target: 'preview', productId: match[1] } }
     }
-    if (projectId && !await db.projects.isProjectMember(userId, projectId)) return reply.code(404).send()
+    if (projectId && ((demoProjects?.ids.includes(projectId) && tenantId !== demoProjects.tenant)
+      || !await db.projects.isProjectMember(userId, projectId))) {
+      return reply.code(403).send({ error: 'cart_project_unavailable' })
+    }
     return { tenantId, products: Object.fromEntries(products),
       store: await shop.request(key(scope, 'store')), preview: await shop.request(key(scope, 'preview', projectId)) }
   })
@@ -93,6 +96,7 @@ export function registerDemoShop(app: FastifyInstance, db: VoiceChatDb,
   const results = new Map<string, { plan: string; result: Result }>()
   const queues = new Map<string, Promise<void>>()
   return {
+    demoProjects,
     once(scope, plan, run) {
       const operation = key(scope, scope.operationId)
       const signature = JSON.stringify([plan.target, plan.projectId, plan.productId])

@@ -84,7 +84,7 @@ it('requires explicit development intent and checks the edited project in previe
   expect(store.quantity).not.toHaveBeenCalled()
   await h.db.identity.createUser('outsider', 'password', 'developer')
   const other = signToken({ name: 'outsider', role: 'developer' }, h.SECRET)
-  expect((await post(request, other)).statusCode).toBe(404)
+  expect((await post(request, other)).json()).toEqual({ error: 'cart_project_unavailable' })
   expect(edit).toHaveBeenCalledOnce()
 })
 
@@ -115,7 +115,7 @@ it('selects accessible scenarios and skills per stage and excludes code changes 
   ]))
   expect(result.json().stages[2].itemIds).toContain('scenario:mode:shop:verify')
   expect(result.body).not.toContain('scenario:mode:shop:edit')
-  expect((await post({ mode: 'missing' })).statusCode).toBe(404)
+  expect((await post({ mode: 'missing' })).json()).toEqual({ error: 'cart_mode_unavailable' })
 })
 
 it('defaults to planning without a provider and leaves ordinary model requests byte-identical', async () => {

@@ -960,7 +960,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let studioCart = opts.studioCart
   if (!studioCart && opts.studioDevShop) {
     const { registerDemoShop } = await import('./studio/demoShop.js')
-    studioCart = registerDemoShop(app, db, opts.config)
+    studioCart = registerDemoShop(app, db, opts.config, demoChecks?.demoProjects)
   }
   await registerRest(app, db, opts.config.dataDir, {
     studioRechecks: demoChecks ?? opts.studioRechecks,

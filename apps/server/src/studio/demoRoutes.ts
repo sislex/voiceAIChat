@@ -5,8 +5,10 @@ import { repeatConfirmations } from './demo.js'
 import { demoSkillPolicy } from './demoSkills.js'
 import { chain, demoKey, repaired, type DemoState } from './demoKnowledge.js'
 import { StudioFreshnessService, type RecheckOptions } from './freshness.js'
+import type { DemoProjects } from './cartExecution.js'
 
-export async function registerDemoRoutes(app: FastifyInstance, db: VoiceChatDb): Promise<RecheckOptions> {
+export async function registerDemoRoutes(app: FastifyInstance, db: VoiceChatDb):
+  Promise<RecheckOptions & { demoProjects: DemoProjects }> {
   const raw = await db.settings.getAppConfig(demoKey)
   if (!raw) throw Error('Missing native demo')
   const state: DemoState = JSON.parse(raw)
@@ -47,7 +49,7 @@ export async function registerDemoRoutes(app: FastifyInstance, db: VoiceChatDb):
       return { executed, queue: await Promise.all(chain.map(id => worker.status(id))) }
     })
   })
-  return { dailyBudgetUsd: 1, async memoryCheck(target, _budget, fact) {
+  return { demoProjects: { tenant, ids: [projectId, second] }, dailyBudgetUsd: 1, async memoryCheck(target, _budget, fact) {
     const parent = await db.memory.get('admin', state.parent)
     const passed = fact?.id === state.archived && fact.derivedFromId === state.parent &&
       parent?.text === repaired && target.dependencies[0]?.hash === String(parent.revision)

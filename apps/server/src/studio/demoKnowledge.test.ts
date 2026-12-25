@@ -1,3 +1,8 @@
+import { randomUUID } from 'node:crypto'
+import { parseApplications, STUDIO_CART_PATH } from '@voicechat/shared'
+import { effectiveUser } from '../deploymentApplications.js'
+import { registerStudioCart } from '../routes/studioCart.js'
+import { registerDemoShop, shopPath } from './demoShop.js'
 import { expect, it, vi } from 'vitest'
 import Fastify from 'fastify'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -41,21 +46,41 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
     const demo = await seedStudioDemo(db, false, 'test')
     const data = demo.knowledge!
     expect((await seedStudioDemo(db, false, 'test')).knowledge).toEqual(data)
-    app.addHook('onRequest', async req => {
+    const deployment = { coreId: 'demo', applications: parseApplications('chat,identity') }
+    app.addHook('preHandler', async req => {
       const name = String(req.headers.user ?? 'admin')
       const access = await db.identity.getAccountAccess(name, demo.tenant)
-      req.user = { name, role: access!.systemRole, account: accountContext(access!) }
+      req.user = effectiveUser({ name, role: access!.systemRole, account: accountContext(access!) }, deployment)
     })
     registerUserMemoryRoutes(app, db)
     registerStudioItems(app, db)
     registerStudioKnowledge(app, db)
     registerStudioSkills(app, db)
-    registerFreshness(app, db, await registerDemoRoutes(app, db))
+    const checks = await registerDemoRoutes(app, db)
+    registerFreshness(app, db, checks)
+    const studioCart = registerDemoShop(app, db, { host: '127.0.0.1', publicUrl: 'http://localhost:29273' }, checks.demoProjects)
+    registerStudioCart(app, db, { studioCart, deployment })
     const get = async (url: string, user = 'admin') => (await app.inject({ url, headers: { user } })).json()
     const post = (url: string, payload = {}, user = 'admin') =>
       app.inject({ method: 'POST', url, payload, headers: { user } })
     for (const user of ['admin', 'user']) expect(await get('/api/projects', user)).toHaveLength(2)
     expect(await get('/api/projects', 'demo-outsider')).toEqual([])
+    const cart = (projectId: string, target: string, user = 'admin') =>
+      post(STUDIO_CART_PATH, { projectId, goal: { target, productId: 'book' }, operationId: randomUUID() }, user)
+    for (const projectId of [data.projectId, data.second]) {
+      expect((await cart(projectId, 'preview')).json()).toMatchObject({ status: 'verified', before: 0, after: 1 })
+      expect((await cart(projectId, 'edit')).json()).toMatchObject({ status: 'verified', before: 1, after: 2 })
+      const state = await app.inject({ url: shopPath + '?projectId=' + projectId, headers: { accept: 'application/json' } })
+      expect(state.json().preview).toMatchObject({ patchedProduct: 'book', totalCents: 2500 })
+      expect((await cart(projectId, 'preview', 'user')).json()).toMatchObject({ status: 'verified', before: 0 })
+      const refused = await cart(projectId, 'edit', 'user')
+      expect(refused.statusCode).toBe(403)
+      expect(refused.json()).toEqual({ error: 'cart_edit_requires_owner' })
+      expect((await cart(projectId, 'preview', 'demo-outsider')).json()).toEqual({ error: 'cart_project_unavailable' })
+    }
+    const other = await db.projects.createProject('admin', { name: 'Other', tenantId: demo.tenant, tenantKind: 'team' })
+    expect((await cart(other.id, 'preview')).json()).toEqual({ error: 'cart_projects_disabled' })
+    expect((await cart(other.id, 'store')).json()).toMatchObject({ status: 'verified', target: 'store', before: 0 })
     const query = { projectId: data.projectId }
     const search = '/api/studio/knowledge/search'
     expect((await post(search, query, 'user')).body).toContain('[Demo] Alpha')

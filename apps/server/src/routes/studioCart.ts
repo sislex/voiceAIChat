@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { hasProductCapability } from '@sislexa/identity/contracts/accountAccess'
 import { STUDIO_CART_PATH, type StudioCartRequest } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
@@ -30,20 +29,30 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
     const input: StudioCartRequest = parsed.data
     const userId = uid(req)
     const tenantId = req.user.account?.tenantId
-    const missing = () => reply.code(404).send({ error: 'not_found' })
-    if (input.projectId) {
-      if (!hasProductCapability(req.user.account, 'projects.use')
-        || !await db.projects.isProjectMember(userId, input.projectId)) return missing()
-      if (input.goal?.target === 'edit' && (!hasProductCapability(req.user.account, 'make.use')
-        || !await db.projects.isProjectOwner(userId, input.projectId))) return missing()
-    }
+    const denied = (error: string) => reply.code(403).send({ error })
     const catalog = await collectItems(db, userId, tenantId, input.mode, opts)
-    if (!catalog) return missing()
+    if (!catalog) return denied('cart_mode_unavailable')
     const plan = planCart(input, catalog)
-    if (plan.status === 'clarify' || !input.operationId) return plan
+    if (plan.status === 'clarify') return plan
+    if (plan.projectId) {
+      const demo = opts.studioCart?.demoProjects
+      const simulated = demo?.ids.includes(plan.projectId) ? demo : undefined
+      if ((simulated && tenantId !== simulated.tenant) || !await db.projects.isProjectMember(userId, plan.projectId))
+        return denied('cart_project_unavailable')
+      // The minimal deployment filters disabled apps from the session. Only the
+      // seeded shop simulations can use the team's original Identity grants.
+      const account = simulated ? await db.identity.getAccountAccess(userId, tenantId) : req.user.account
+      if (!account?.capabilities.includes('projects.use')) return denied('cart_projects_disabled')
+      if (plan.target === 'edit') {
+        if (!account.capabilities.includes('make.use')) return denied('cart_edit_disabled')
+        if (!await db.projects.isProjectOwner(userId, plan.projectId)) return denied('cart_edit_requires_owner')
+      }
+    }
+    if (!input.operationId) return plan
     const mode = catalog.modeSources.get(input.mode ?? '')?.mode.assistantMode ?? input.mode
-    if (mode === 'chat' || opts.chatTextOnly) return missing()
+    if (mode === 'chat' || opts.chatTextOnly) return denied('cart_text_only')
     if (!opts.studioCart) return reply.code(503).send({ error: 'cart_execution_disabled' })
-    return await executeCart(opts.studioCart, { userId, tenantId, operationId: input.operationId }, plan) ?? missing()
+    return await executeCart(opts.studioCart, { userId, tenantId, operationId: input.operationId }, plan)
+      ?? denied('cart_context_unavailable')
   })
 }

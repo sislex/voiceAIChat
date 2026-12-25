@@ -214,14 +214,26 @@ and origin as Studio. Never enter payment details or open an external site.
    goal. Expect `verified`, 0 → 1, store 175 and preview 2500.
    Select **conflict** and press **Add one**. The store goal conflicts
    with the preview page. Expect `clarify`, missing `target`, empty stages.
-   Repeat with **forbidden**. Execution in text-only chat returns 404
-   `not_found`. Refresh. Both totals are unchanged.
+   Repeat with **forbidden**. Execution in text-only chat returns 403
+   `cart_text_only`. Refresh. Both totals are unchanged.
 5. Select **book**, **edit**, **Add one** without a project. Expect
-   `clarify` with missing `project`. Create a disposable **[Demo] Shop**
-   project as owner, enter its ID and try again. Expect `editCode` on
-   project followed by the three preview stages, `verified`, 0 → 1,
-   patchedProduct book and project preview total 1250. A nonexistent
-   project ID yields 404. Clear the ID and refresh to see 2500 again.
+   `clarify` with missing `project`.
+6. For project checks start with `--studio-dev=true --studio-demo=knowledge`
+   and test users. Sign in as admin, select **[Demo] Studio**, and copy
+   Alpha's ID from GET `/api/projects` into **Project ID**. Refresh.
+   Select **book**, **preview**, **Plan**. Expect `planned` and three
+   preview stages. **Add one** returns `verified`, 0 → 1 on a fresh stand.
+   Choose **edit**, **Add one**. Expect `editCode` on project followed by
+   inspect, addOne and verifyQuantity on preview, 1 → 2, patchedProduct
+   book and preview total 2500. Repeat for Beta starting at zero.
+7. With Beta still selected, add a pen to **store**. The store is shared
+   across the two project views for this account. Switching to Alpha
+   leaves both project previews unchanged. Clear the ID to inspect the
+   separate project-free sandbox.
+8. As **user** on the same team, preview succeeds in a separate cart.
+   Edit returns 403 `cart_edit_requires_owner`. An unknown project ID
+   returns 403 `cart_project_unavailable` for preview. Confirm that
+   rejected actions leave quantities unchanged.
 
 The minimal stand uses an in-process Fastify HTTP executor. It checks the
 quantity and the change in total against the unit price on a second read.

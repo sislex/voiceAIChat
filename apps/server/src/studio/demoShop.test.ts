@@ -38,9 +38,9 @@ it('plans, serializes independent adds, binds retries and isolates project edits
   const add = { ...preview, operationId: randomUUID() }
   const results = await Promise.all([post(add), post(add), post({ ...add, operationId: randomUUID() })])
   expect(results.map(r => r.json().after).sort()).toEqual([1, 1, 2])
-  expect((await post({ ...add, page: 'store' })).statusCode).toBe(404)
+  expect((await post({ ...add, page: 'store' })).json()).toEqual({ error: 'cart_context_unavailable' })
   const pen = { goal: { target: 'store', productId: 'pen' }, operationId: randomUUID() }
-  expect((await post({ ...pen, mode: 'chat' })).statusCode).toBe(404)
+  expect((await post({ ...pen, mode: 'chat' })).json()).toEqual({ error: 'cart_text_only' })
   expect((await post({ ...pen, page: 'preview' })).json().status).toBe('clarify')
   expect((await post(pen)).json()).toMatchObject({ status: 'verified', before: 0, after: 1 })
   expect((await post({ ...preview, selection: { productId: 'unknown' }, operationId: randomUUID() })).json().missing).toBe('product')
