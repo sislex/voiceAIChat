@@ -25,6 +25,7 @@ interface Sample {
   offerUntil?: number
   decisionId?: string
   productHash?: string
+  expiresAt?: number
 }
 
 function metrics(rows: Sample[]): StudioCartMetrics {
@@ -38,9 +39,34 @@ function metrics(rows: Sample[]): StudioCartMetrics {
     avgModelCostUsd: count ? 0 : null }
 }
 
+export function cartRights(capabilities: readonly string[], version?: number) {
+  return builtinHash(JSON.stringify([[...capabilities].sort(), version]))
+}
+
+function cohortKey(target: StudioCartTarget, input: StudioCartRequest, rights: string) {
+  return builtinHash(JSON.stringify([target, input.projectId, input.mode ?? 'workspace', cartSteps, rights]))
+}
+
+export async function cartHistory(db: VoiceChatDb, user: string, tenant: string | undefined,
+  target: StudioCartTarget, input: StudioCartRequest, rights: string) {
+  const settings = userMemoryEnabled() && await db.settings.memorySettings(user)
+  if (!settings || !settings.useMemory || settings.excludedCategories.includes(category)) return
+  const key = 'studio.firstCart.' + builtinHash(JSON.stringify([user, tenant]))
+  const rows: Sample[] = JSON.parse(await db.settings.getAppConfig(key) ?? '[]')
+  const cohort = cohortKey(target, input, rights)
+  const now = Date.now()
+  const matching = rows.filter(r => r.cohort === cohort && r.expiresAt && r.expiresAt > now)
+  const fact = matching.some(r => r.success) && (await db.memory.list(user, { category, scope: 'user' }))[0]
+  const preference = fact && fact.text === choices[target] && fact.expiresAt && fact.expiresAt > now
+    ? { target, expiresAt: fact.expiresAt } : undefined
+  return { preference, attempts: matching.length, verified: matching.filter(r => r.success).length,
+    lastUsedAt: matching.length ? Math.max(...matching.map(r => r.started)) : null,
+    latencyMs: metrics(matching).avgDurationMs, costUsd: 0 }
+}
+
 export async function firstCart(db: VoiceChatDb, user: string, tenant: string | undefined,
   input: StudioCartRequest, result: StudioCartDecision, provider: boolean,
-  started: number): Promise<StudioFirstCartResult | null> {
+  started: number, rights: string): Promise<StudioFirstCartResult | null> {
   const guidance: StudioCartGuidance = {
     source: cartId,
     method: ['Check the selected product and its quantity.',
@@ -62,7 +88,7 @@ export async function firstCart(db: VoiceChatDb, user: string, tenant: string | 
   if (!settings.recordMemory) return deciding ? null : response
 
   const key = 'studio.firstCart.' + builtinHash(JSON.stringify([user, tenant]))
-  const cohort = plan && builtinHash(JSON.stringify([plan.target, plan.projectId, input.mode ?? 'workspace', cartSteps]))
+  const cohort = plan && cohortKey(plan.target, input, rights)
   const productHash = plan && builtinHash(JSON.stringify([user, tenant, input.operationId, plan.productId]))
   const id = input.operationId
   const retention = await db.settings.memoryRetention()
@@ -94,6 +120,7 @@ export async function firstCart(db: VoiceChatDb, user: string, tenant: string | 
         if (!row.questions.includes(result.missing)) row.questions.push(result.missing)
       } else {
         row.cohort = cohort
+        row.expiresAt = now + ttl
         row.productHash = productHash
         row.duration = Math.max(0, now - row.started)
         row.personalized = !!guidance.preference

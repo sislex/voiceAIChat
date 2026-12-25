@@ -3,7 +3,7 @@ import { DEFAULT_BLOCK_ORDER, type StudioCartDecision, type StudioCartRequest,
 import { modelDecision, recheckDispatch } from '../prompt/dispatchRanking.js'
 import { itemId, type Catalog } from './items.js'
 
-const questions = {
+export const questions = {
   target: 'Положить товар в корзину магазина, проверить добавление в превью или изменить код проекта?',
   product: 'Какой товар добавить в корзину?',
   project: 'Какой проект изменить?'

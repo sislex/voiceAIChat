@@ -35,7 +35,7 @@ const missing = (r: FastifyReply) => r.code(404).send({ error: 'not_found' })
 const invalid = (r: FastifyReply) => r.code(400).send({ error: 'invalid_request' })
 const conflict = (r: FastifyReply) => r.code(409).send({ error: 'revision_conflict' })
 const tenant = (req: FastifyRequest) => req.user?.account?.tenantId ?? ''
-const organizations = () => (process.env.VC_STUDIO_SKILL_TENANTS ?? '').split(',').map(s => s.trim()).filter(Boolean)
+export const organizations = () => (process.env.VC_STUDIO_SKILL_TENANTS ?? '').split(',').map(s => s.trim()).filter(Boolean)
 const allowed = (org: string) => organizations().includes(org)
 const admin = (req: FastifyRequest) => req.user?.role === 'admin'
 const weak = (model: string) => (process.env.VC_STUDIO_WEAK_MODELS ?? '').toLowerCase().split(',').map(s => s.trim()).includes(model)

@@ -13,6 +13,9 @@ import { addTools } from './itemTools.js'
 import { Catalog, itemId } from './items.js'
 
 export interface CatalogOptions {
+  searchProject?: string | null
+  /** Optional local scorer. Scores correspond to the authorized descriptions in order. */
+  semanticScores?: (q: string, descriptions: string[]) => Promise<number[]>
   runnerFs?: { listMcpServers(userId: string): Promise<McpServer[]> }
   deployment?: DeploymentManifest
   chatTextOnly?: boolean
@@ -25,6 +28,10 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
   requested: string | undefined, opts: CatalogOptions) {
   const viewer = await sharedModeViewer(db, userId)
   if (!viewer.active) return null
+  if (opts.searchProject !== undefined) {
+    if (opts.searchProject && !viewer.projectIds.has(opts.searchProject)) return null
+    viewer.projectIds = new Set(opts.searchProject ? [opts.searchProject] : [])
+  }
   const admin = viewer.systemAdmin
   const account = await db.identity.getAccountAccess(userId, tenantId)
   const grants = account?.capabilities ?? []
@@ -176,6 +183,6 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
       }
     }
   }
-  if (!requested) addTemplates(catalog)
+  if (!requested || opts.searchProject !== undefined) addTemplates(catalog)
   return catalog
 }

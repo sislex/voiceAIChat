@@ -5,7 +5,7 @@ import { STUDIO_CART_PATH, type StudioCartRequest } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
 import { planCart } from '../studio/cartPlan.js'
-import { firstCart } from '../studio/firstCart.js'
+import { cartRights, firstCart } from '../studio/firstCart.js'
 import { executeCart, type CartProvider } from '../studio/cartExecution.js'
 
 const id = z.string().trim().min(1).max(256)
@@ -23,7 +23,7 @@ const request = z.object({
 
 export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
   opts: CatalogOptions & { studioCart?: CartProvider }) {
-  type Context = { input: StudioCartRequest; plan: ReturnType<typeof planCart>; provider: boolean; started: number }
+  type Context = { input: StudioCartRequest; plan: ReturnType<typeof planCart>; provider: boolean; started: number; rights: string }
   const contexts = new WeakMap<FastifyRequest, Context>()
   async function preHandler(req: FastifyRequest, reply: FastifyReply) {
     const started = Date.now()
@@ -56,11 +56,12 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
     const textOnly = mode === 'chat' || !!opts.chatTextOnly
     if (input.operationId && input.remember === undefined && plan.status !== 'clarify' && textOnly)
       return denied('cart_text_only')
-    contexts.set(req, { input, plan, provider: !textOnly && !!opts.studioCart, started })
+    const rights = cartRights(req.user.account?.capabilities ?? [], catalog.modeSources.get(input.mode ?? '')?.mode.version)
+    contexts.set(req, { input, plan, rights, provider: !textOnly && !!opts.studioCart, started })
   }
 
   app.post(STUDIO_CART_PATH, { bodyLimit: 8192, preHandler }, async (req, reply) => {
-    const { input, plan, provider, started } = contexts.get(req)!
+    const { input, plan, provider, started, rights } = contexts.get(req)!
     const userId = uid(req)
     const tenantId = req.user?.account?.tenantId
     let result = plan
@@ -71,7 +72,7 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
       result = executed
     }
     if (!input.firstTask) return result
-    return await firstCart(db, userId, tenantId, input, result, provider, started)
+    return await firstCart(db, userId, tenantId, input, result, provider, started, rights)
       ?? reply.code(409).send({ error: 'cart_offer_unavailable' })
   })
 }

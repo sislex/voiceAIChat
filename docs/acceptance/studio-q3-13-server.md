@@ -56,3 +56,96 @@ Shopping cart, ecommerce and scenario:builtin:cart. Expect scenario:builtin:cart
 in each result and nonempty matchedTerms for highlighting as plain text.
 The full ID selects the specific record. Search for a private skill after
 revoking its grant and expect no match for its unique text.
+
+## Search requests for 13.5–13.10
+
+Use the same BASE and TOKEN as above. These helpers only read the catalog.
+
+```sh
+studio_search() {
+  curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    "$BASE/api/studio/search$1" --data "$2"
+}
+studio_lookup() {
+  studio_search /mcp "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
+}
+```
+
+For isolated checks including revoked grants, a failed scorer, cyclic links and
+verified personal history, run
+`npm run test:files -- apps/server/src/routes/studioSearch.test.ts apps/server/src/routes/studioCart.test.ts`.
+
+## 13.5 Semantic and text search
+
+```sh
+studio_search '' '{"q":"Положить товар в корзину"}'
+studio_search '' '{"q":"Реализовать кнопку Положить товар в корзину"}'
+studio_search '' '{"q":"basket"}'
+```
+
+Expect store and development goals respectively. Compare the effect and
+reasons of scenario:builtin:cart. Basket still finds the text match with no model.
+
+## 13.6 Dependencies and versions
+
+```sh
+studio_lookup dependencies '{"id":"scenario:builtin:cart","environment":"preview"}'
+studio_lookup compatibility '{"id":"scenario:builtin:cart","environment":"preview","version":"old"}'
+```
+
+Read result.content[0].text as JSON. Expect preview browser, test product,
+preview URL and a sandbox quantity check without file access. The second
+result reports version_mismatch. Repeat with the returned current version
+and expect compatible true. The cycle fixture checks a two-node loop.
+
+## 13.7 Personal experience
+
+Run one request per account, changing TOKEN between calls.
+
+```sh
+studio_search '' '{"q":"закинь в тележку","storeId":"one","productId":"tea"}'
+studio_search '' '{"q":"закинь в тележку","storeId":"two","productId":"coffee"}'
+studio_search '' '{"q":"закинь в тележку","mode":"make"}'
+```
+
+Both store cards check a quantity increase by one. Each parameters object
+contains only that buyer's selection. The third response asks for a product
+and offers a sandbox check without either store. With memory enabled the
+13.7 cart test verifies one previous success, zero for another account or
+surface, and zero after pausing memory. No previous product is reused.
+
+## 13.8 Filters and short cards
+
+```sh
+studio_search '' '{"q":"cart","environment":"store","type":"scenario","maxCostUsd":0}'
+studio_search '' '{"q":"cart","environment":"preview","type":"scenario","maxCostUsd":0}'
+studio_search '' '{"q":"cart","environment":"preview","model":"test:small","minQuality":1}'
+```
+
+Compare goal, conditions and effect. Preview says Sandbox only. The cart stays
+unchanged. On a fresh account the quality threshold excludes the untested
+cart. A scenario with a nonempty model list must include the selected model.
+
+## 13.9 Read-only model access
+
+```sh
+studio_search /mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+studio_lookup search '{"q":"cart","limit":20}'
+studio_lookup examples '{"id":"scenario:builtin:cart","environment":"store"}'
+studio_lookup describe '{"id":"skill:mode:private:check"}'
+studio_lookup access '{"id":"missing"}'
+```
+
+Expect six tools, at most five brief matches, one store example and the
+same item_not_found error for private (13.2 reader) and unknown IDs.
+Repeat after revocation. No body, credentials or execution result is returned.
+
+## 13.10 Eligibility before ranking
+
+```sh
+studio_search '' '{"q":"cart code review","environment":"store"}'
+```
+
+Expect the store cart without Code review or project edits. Inspect stats
+and reasons. The ranking test compares one success with 95 of 100 successes
+and checks that extra latency and cost lower an otherwise equal score.
