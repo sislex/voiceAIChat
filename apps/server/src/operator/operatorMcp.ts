@@ -850,7 +850,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     ...(state.error ? { error: state.error, ...(state.detail ? { detail: state.detail } : {}) } : {}),
     next: state.stage === 'done' ? 'Выпуск на проде. Проверь prod_smoke и сообщи версию.'
       : state.stage === 'failed' ? 'Цепочка остановилась. Причина — в error и detail; журнал сборки — release_train_status.'
-      : 'Цепочка идёт сама. Ничего больше не запускай; спроси release_ship_status через минуту.'
+      : 'Цепочка идёт сама. Ничего больше не запускай; сразу вызови release_ship_status ещё раз — он сам подождёт следующего этапа. На этапе deploying Core перезапускается и ход может оборваться: это не ошибка, после перезапуска спроси статус снова.'
   })
   server.registerTool('release_ship', {
     description: 'Оператор: выпустить и выложить на прод ОДНИМ вызовом. Core сам ведёт цепочку: (coreUi: true — сначала выпуск Core UI с описанием summary) → поезд из dev (applications, по умолчанию ["core"]) → выкладка готового выпуска → ожидание новой версии на проде. Вызови один раз, дальше только release_ship_status, пока stage не станет "done" или "failed". release_train_start, package_release и release_deploy при этом не вызывай.',
@@ -877,13 +877,22 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply({ ...shipView(state), agentId, startedAt: state.startedAt })
   }))
   server.registerTool('release_ship_status', {
-    description: 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), deploying (выкладка), done (версия на проде), failed (error и detail). Только чтение.',
-    inputSchema: {}
-  }, guarded('release_ship_status', () => 'ship status', async () => {
+    description: 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), deploying (выкладка), done (версия на проде), failed (error и detail). Вызов сам ждёт смены этапа до waitSeconds секунд (по умолчанию 45, максимум 240), поэтому вызывай его подряд без пауз, пока stage не done или failed. Только чтение.',
+    inputSchema: { waitSeconds: z.number().int().min(0).max(240).optional() }
+  }, guarded('release_ship_status', () => 'ship status', async (args) => {
     // A rehearsed release_ship starts nothing, so a true answer here («none») would send the model the long way round.
     if (actor.rehearsal) return reply({ stage: 'done', rehearsal: true, next: 'Учебный прогон: цепочка считается завершённой. Заканчивай и отвечай, других инструментов выпуска не вызывай.' })
     const state = ships.get(actor.projectId)
-    if (state) return reply(shipView(state))
+    if (state) {
+      // One call waits for the next stage, so a model does not burn its turn on dozens of instant polls.
+      const seen = state.stage
+      const step = Math.min(2000, deps.shipPollMs ?? 2000)
+      const rounds = Math.ceil((typeof args.waitSeconds === 'number' ? args.waitSeconds : 45) * 1000 / 2000)
+      for (let round = 0; round < rounds && state.stage === seen && state.stage !== 'done' && state.stage !== 'failed'; round++) {
+        await new Promise<void>(resolve => { const timer = setTimeout(resolve, step); timer.unref?.() })
+      }
+      return reply(shipView(state))
+    }
     // The deploy restarted Core: the chain state is gone, the journal and the release list still tell the outcome.
     const last = (await deps.db.settings.listOperatorJournal(actor.projectId, 200)).find(entry => entry.tool === 'release_ship' && entry.outcome === 'ok')
     if (!last) return reply({ ships: 'none', note: 'release_ship в этом проекте не запускали.' })
