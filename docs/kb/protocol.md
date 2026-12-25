@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 4aaf6fa0b
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -1742,6 +1742,15 @@ WS-сообщений у панели нет: состояние перечит�
 `git_locked`, `nothing_to_commit`, `command_denied`, `git_busy`, `git_timeout`.
 
 ## Make (2026-08-26)
+
+**Ревью в Сценариях.** GET `/api/conversations/:id/review-runs/:runId`
+возвращает `{runs}` с одной записью либо пустым массивом. Маршрут проверяет
+доступ к Make и принадлежность разговора пользователю и тенанту. Проект
+определяется по разговору. В `ReviewRuns.recent(runId)` фильтр по ID применяется
+до LIMIT 20, с теми же user_id, conversation_id, project_key и сроком хранения
+семь дней. Ответ содержит шаги, попытки, события и canResume. Чтение не
+захватывает запуск и не меняет снимок. Подготовка продолжения в Студии
+открывает черновик исходного разговора Make.
 
 REST: `REST.makeState/makeFile/makeRename/makeSnapshots/makeRestore/makeReset/makePreview/makeExport`
 (`protocol.ts`), мост `window.api['make:*']` (`ipc.ts`, `httpApi.ts`), WS `make.changed

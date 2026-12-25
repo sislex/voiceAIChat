@@ -1897,6 +1897,17 @@ export async function registerRest(
     }
   )
 
+  // A bookmarked run may no longer be among the 20 most recent entries.
+  app.get<{ Params: { id: string; runId: string } }>('/api/conversations/:id/review-runs/:runId', async (req, reply) => {
+    const userId = uid(req)
+    const account = req.user?.account
+    if (account && !account.capabilities.includes('make.use')) return reply.code(403).send({ error: 'forbidden' })
+    const conversation = await db.chat.getConversation(userId, req.params.id, { tenantId: account?.tenantId, scope: 'make' })
+    if (!conversation || conversation.assistantKind !== 'make') return reply.code(404).send({ error: 'not found' })
+    const runs = await db.reviewRuns(userId, conversation.id, conversation.projectId).recent(req.params.runId)
+    return { runs }
+  })
+
   // Make: which browser the assistant uses. The session is one of the same user's Web
   // Reader or Playwright Reader conversations; its engine decides where pages open.
   app.get<{ Params: { id: string } }>(
