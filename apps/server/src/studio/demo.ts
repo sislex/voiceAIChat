@@ -50,20 +50,26 @@ async function team(db: VoiceChatDb) {
   return tenant.id
 }
 
-async function mode(db: VoiceChatDb, id: string, name: string) {
+async function mode(db: VoiceChatDb, id: string, name: string, creator = owner) {
   const saved = await db.settings.getSharedMode(id)
   if (saved) {
-    if (saved.createdBy !== owner || saved.name !== name) throw Error('Demo mode ID conflict')
+    if (saved.createdBy !== creator || saved.name !== name) throw Error('Demo mode ID conflict')
     return saved
   }
   const value: SharedMode = { ...builtinOperatorMode(Date.now()), builtin: false, id, name,
 
-    description: '[Demo] Studio acceptance', createdBy: owner, assistantMode: 'workspace',
+    description: '[Demo] Studio acceptance', createdBy: creator, assistantMode: 'workspace',
     options: { confirmations: true, requireMachine: false },
     grants: reviewers.map(userId => ({ kind: 'user', userId })),
     capabilities: { ...EMPTY_CAPABILITIES, skills: id === modeId ? [{
       id: 'review', title: '[Demo] Review', text: 'Read the source file.', when: 'On request', tools: []
     }] : [] } }
+  if (id === 'shared:demo-moderator') {
+    value.grants = []
+    value.capabilities = { ...EMPTY_CAPABILITIES, skills: [
+      { id: 'private', title: 'ModeratorOnly', text: 'ModeratorOnly', when: 'On request', tools: [] }
+    ] }
+  }
   if (id === 'shared:demo-library') {
     value.grants = []
     value.createdAt = value.updatedAt = Date.now() - 60 * 86400000
@@ -208,6 +214,7 @@ export async function seedStudioDemo(db: VoiceChatDb, change: boolean, password?
     const trust = await app.inject({ method: 'GET', url: trustUrl, headers })
     if (trust.statusCode !== 200) throw Error(trust.body)
     const knowledge = password ? await seedKnowledge(app, db, tenant, password, change) : undefined
+    if (knowledge) await mode(db, 'shared:demo-moderator', '[Demo] Moderator', 'demo-moderator')
     return { tenant, baselineId, diagnosis, freshness, knowledge, community: trust.json().community }
   } finally { await app.close() }
 }

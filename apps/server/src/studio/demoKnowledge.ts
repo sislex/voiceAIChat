@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { builtinOperatorMode, EMPTY_CAPABILITIES, type CreateMemoryFact } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
+import { autonomyState } from './autonomy.js'
 import { demoSkills, moderator } from './demoSkills.js'
 import { StudioFreshnessService } from './freshness.js'
 import { itemId } from './items.js'
@@ -86,6 +87,15 @@ export type DemoState = Awaited<ReturnType<typeof setup>>
 
 export async function seedKnowledge(app: FastifyInstance, db: VoiceChatDb, tenant: string, password: string, change: boolean) {
   await members(db, tenant, password)
+  const { state: journal, save } = await autonomyState(db, { userId: moderator, tenantId: tenant })
+  if (!journal.operations.length) {
+    journal.operations.push({
+      operationId: randomUUID(), completed: [], spentCents: 0, stopped: false, decisions: [],
+      goal: { store: 'demo', productId: 'tea', quantity: 1, amountCents: 300, trigger: 'request',
+        steps: ['search'], requestedAdd: false, expiresAt: Date.now() + 86400000, budgetCents: 300 }
+    })
+    if (!await save()) throw Error('Demo operation conflict')
+  }
   const existing = await db.settings.getAppConfig(demoKey)
   const state: DemoState = existing ? JSON.parse(existing) : await setup(db, tenant)
   if (state.tenant !== tenant) throw Error('Demo team conflict')

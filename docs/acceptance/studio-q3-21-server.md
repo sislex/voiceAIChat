@@ -1,6 +1,10 @@
-# Studio server acceptance for 21.1, 21.2 and 11.6
+# Studio server acceptance for 21.1–21.5 and 11.6
 
-Start a fresh `--studio-dev=true --studio-demo=knowledge` instance following [Studio demo](../studio-demo.md).
+Start a fresh `--studio-dev=true --studio-demo=knowledge` instance following
+[Studio demo](../studio-demo.md#knowledge-memory-and-protection). Use separate
+browser profiles for admin, demo-moderator and demo-outsider with the stand
+password (default 123). For each request use that profile's own Bearer token
+and x-sislexa-tenant-id from its Studio request. Keep IDs across profiles.
 Use authenticated JSON requests from the active [Demo] Studio team. Start as
 admin. The base path below is /api/studio/skills. Use a fresh instance before
 the manual submission in demo step 11.4.
@@ -29,7 +33,10 @@ unlinked observations and expect HTTP 200 with an empty groups array.
 Replace all four methods with T.method. Expect frequency 4, component.type
 function, decision reuse and skillId T.id. Change conditions to ["tax"] on
 all four and expect extend. GET /mine still has one table item.
-A different account submitting the same references gets 404.
+As demo-moderator repeat the same POST with admin's R and expect 404.
+Use the four runs of [Demo] Independent table for a positive control on a
+fresh seed. Replace R with those runs and expect two groups. As demo-outsider
+repeat with the moderator's references and expect 404.
 
 ## 21.2 Component selection
 
@@ -86,12 +93,21 @@ links and reload R before repeating the request.
 
 ## 21.3 Isolated draft
 
-Start again from the fresh team and table skill T above, before 11.6. Use
-authenticated JSON under /api/studio/skills. As admin POST /{T.id}/cube/draft
-with P = {"expectedVersion":1,"consent":true,"materialRights":true}.
+As admin GET /mine again. Select T from items by method.input === 'table'
+and tools including calculator, before creating unsafe variants. Use a fresh
+team if this revision already has a cube proposal. Saving the method again
+advances the private revision, including during 11.6. Build this JSON from
+the response and POST P to /{T.id}/cube/draft.
+
+```js
+const permission = skill => ({expectedVersion: skill.version, consent: true, materialRights: true})
+const P = permission(T)
+```
+
+With a stale number expect 409 revision_conflict. Refresh T and rebuild P.
 Expect the table total method, offline conditions, calculator permission,
 isolated true, workData false and positive, error and boundary examples.
-GET /library must omit this draft. Another user gets 404 for the draft.
+GET /library must omit this draft. As demo-moderator and demo-outsider repeat this POST with T.id and P and expect 404.
 Setting consent to false gives 403.
 
 ## 21.4 Equal-budget comparison
@@ -106,26 +122,39 @@ const body = { knowledgeId: 'demo-table', version: 1,
   method: { ...T.method, tools: ['browser'] } }
 ```
 
-Save the response as U. Repeat compare with U.id and P. Expect savings
+Save the response as U. Repeat compare with U.id and permission(U). Expect savings
 and correct answers but isolationPassed and eligible false. POST
-/{U.id}/cube/propose with { ...P, text: U.text, audience: 'pilot' }.
+/{U.id}/cube/propose with { ...permission(U), text: U.text, audience: 'pilot' }.
 Expect 409 cube_check_failed and no new entry in GET /admin.
 Use algorithm ['read','deduplicate','sum'] and T.method.tools for another
-new method. Compare it to see newErrors [5] and independentPassed false.
+new method. Use its own ID and permission(response) to compare and see newErrors [5] and independentPassed false.
 
 ## 21.5 Moderation and actual pilot usage
 
 1. POST /{T.id}/cube/propose with { ...P, text: T.text, audience: 'pilot' }.
    First set materialRights false and expect 403. With both flags true save
-   the response id as Q. GET /{Q}/cube/pilot returns 404 before approval.
-2. As demo-moderator inspect GET /admin. Q contains the draft, pilot audience
-   and comparison without owner, knowledge IDs or chat text. POST /admin/{Q}/cube
-   with {"action":"reject","expectedVersion":1,"reason":"reviewed"}.
-   Q disappears from the queue and remains absent from /library.
-   GET /{Q}/cube/pilot still returns 404.
-3. On a fresh instance repeat steps 1–2 using approve instead of reject.
-   As admin POST /{Q}/cube/pilot with {"expectedVersion":2,"values":[12,30]}
-   and expect result 42. Repeat with [12,"30"] and expect invalid.
-   GET /{Q}/cube/pilot returns report.version 2, runs 2, invalidInputs 1,
-   errors 0 and steps 4. A different tenant gets 404. The pilot is limited
-   to the originating team and does not enter the general library.
+   the response object as Q. GET /{Q.id}/cube/pilot returns 404 before approval.
+2. As demo-moderator GET /admin. Find V in queue by V.id === Q.id. Expect
+   the draft, pilot audience and comparison without owner, knowledge IDs or
+   chat text. As demo-outsider try the approval below and expect 404.
+3. As demo-moderator POST to /admin/{Q.id}/cube using the following JSON.
+   Use the numeric version of V. The plain /admin/{Q.id} endpoint handles
+   general library submissions.
+
+   ```js
+   const approval = {action: 'approve', expectedVersion: V.version, reason: 'reviewed'}
+   ```
+
+   First send expectedVersion as a string. Expect 400 with issues naming
+   expectedVersion. Send approval with the number. Expect confirmed and save
+   the response as A. Omitting reason on approval records pilot_approved.
+4. As admin POST /{Q.id}/cube/pilot with
+   `{expectedVersion: A.cube.report.version, values: [12,30]}` and expect
+   result 42. Repeat with [12,"30"] and expect invalid. GET /{Q.id}/cube/pilot
+   returns report.version equal to A.version, runs 2, invalidInputs 1,
+   errors 0 and steps 4. As demo-outsider on the demo team expect GET 200.
+   Switch to the personal tenant (omit the team header with a Bearer token)
+   and expect 404. The pilot stays out of /library.
+5. On a fresh instance repeat steps 1–3 with action reject and reason reviewed.
+   Expect rejected, removal from the queue and 404 for the pilot. Rejection
+   requires a nonempty reason. A decision consumes the checking revision.

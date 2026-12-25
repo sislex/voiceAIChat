@@ -109,6 +109,26 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
     expect((await post(held, restore)).json().reason).toBe('failed')
     await db.memory.correct('admin', data.parent, { expectedRevision: 1, text: repaired })
     expect((await post(held, restore)).json().state).toBe('active')
+    const autonomy = '/api/studio/autonomy'
+    const [operation] = (await get(autonomy, 'demo-moderator')).operations
+    expect((await get(autonomy, 'demo-outsider')).operations).toEqual([])
+    const terms = { store: 'demo', productId: 'tea', quantity: 1, amountCents: 300 }
+    const step = { operationId: operation.operationId, action: 'step', step: 'search', index: 0, terms }
+    expect((await post(autonomy, step, 'demo-outsider')).statusCode).toBe(404)
+    expect((await post(autonomy, step, 'demo-moderator')).json().completed).toHaveLength(1)
+
+    const searchModerator = '/api/studio/items?q=ModeratorOnly'
+    expect((await get(searchModerator, 'demo-moderator')).items).toHaveLength(1)
+    expect((await get(searchModerator, 'demo-outsider')).items).toEqual([])
+    const library = '/api/studio/library'
+    const partial = (await post(library, { action: 'start', limit: 1 })).json()
+    expect(partial.lag).toBeGreaterThan(0)
+    expect((await get(library, 'demo-outsider')).index.building).toBeNull()
+    expect((await get('/api/studio/items?q=LibraryReplica')).items).toHaveLength(3)
+    expect((await get(library)).index).toEqual(partial)
+    expect((await post(library, { action: 'step', limit: 5000 })).json())
+      .toMatchObject({ active: partial.building, building: null, lag: 0 })
+
     const skills = '/api/studio/skills'
     const mod = 'demo-moderator'
     const queue = await get(skills + '/admin', mod)
@@ -133,22 +153,53 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
     const { runs } = (await labExperimentView(db, 'admin', experiment.id))!
     expect(runs).toHaveLength(4)
     expect(new Set(runs.map(r => r.conversationId)).size).toBe(4)
-    const observations = runs.map(run => ({ conversationId: run.conversationId, turnId: run.id, method: table.method }))
-    const missing = [{ turnId: 'old', method: table.method }, { ...observations[0], conversationId: null }]
+    const adminObservations = runs.map(run => ({
+      conversationId: run.conversationId, turnId: run.id, method: table.method
+    }))
+    const missing = [{ turnId: 'old', method: table.method }, { ...adminObservations[0], conversationId: null }]
     expect((await post(skills + '/recurring', { observations: missing })).json()).toEqual({ groups: [] })
-    const recurring = await post(skills + '/recurring', { observations: [...observations, ...missing, observations[0]] })
+    const recurring = await post(skills + '/recurring', {
+      observations: [...adminObservations, ...missing, adminObservations[0]]
+    })
+    expect(recurring.statusCode, recurring.body).toBe(200)
     expect(recurring.json().groups).toMatchObject([{ frequency: 4, decision: 'reuse', skillId: table.id }])
-    expect((await post(skills + '/recurring', { observations }, 'user')).statusCode).toBe(404)
+    expect((await post(skills + '/recurring', { observations: adminObservations }, 'user')).statusCode).toBe(404)
     await db.chat.deleteConversation('admin', runs[0]!.conversationId!)
     await seedStudioDemo(db, false, 'test')
     const repairedRuns = await db.chat.listLabRuns(experiment.id)
     expect(repairedRuns[0]!.conversationId).not.toBe(runs[0]!.conversationId)
     expect(repairedRuns.slice(1)).toEqual(runs.slice(1))
+
+    const repeated = (await post(skills, { method: table.method, knowledgeId: 'demo-table', version: 1 })).json()
+    expect(repeated.version).toBeGreaterThan(table.version)
+    const permission = { expectedVersion: repeated.version, consent: true, materialRights: true }
+    const cube = skills + '/' + table.id + '/cube/'
+    expect((await post(cube + 'draft', { ...permission, expectedVersion: table.version })).statusCode).toBe(409)
+    expect((await post(cube + 'draft', permission)).statusCode).toBe(200)
+    expect((await post(cube + 'draft', permission, mod)).statusCode).toBe(404)
+    const review = (await post(cube + 'propose', { ...permission, audience: 'pilot', text: table.text })).json()
+    const decisionPath = skills + '/admin/' + review.id + '/cube'
+    const decision = { action: 'approve', expectedVersion: review.version }
+    expect((await post(decisionPath, decision, 'demo-outsider')).statusCode).toBe(404)
+    const invalid = await post(decisionPath, { ...decision, expectedVersion: '1' }, mod)
+    expect(invalid.statusCode).toBe(400)
+    expect(invalid.json()).toMatchObject({ error: 'invalid_request', issues: [{ field: 'expectedVersion' }] })
+    expect((await post(decisionPath, { ...decision, action: 'reject' }, mod)).statusCode).toBe(400)
+    expect((await post(decisionPath, { ...decision, expectedVersion: repeated.version }, mod)).statusCode).toBe(409)
+    const approved = (await post(decisionPath, decision, mod)).json()
+    expect(approved).toMatchObject({ state: 'confirmed', reason: 'pilot_approved' })
+    const pilot = skills + '/' + review.id + '/cube/pilot'
+    expect((await post(pilot, { expectedVersion: approved.cube.report.version, values: [12, 30] })).json().result).toBe(42)
     const auto = await post(skills, { method: table.method, knowledgeId: 'demo-table', version: 1,
       experimentId: experiment.id, sharing: { mode: 'automatic', text: table.text, audience: 'everyone',
         materialRights: true, consent: true, aggregates: false } })
     expect(auto.json().transfer.status).toBe('submitted')
     const independent = (await db.chat.listLabExperiments(mod)).find(e => e.spec.name === '[Demo] Independent table')!
+    const observations = (await db.chat.listLabRuns(independent.id)).map(run => ({
+      conversationId: run.conversationId, turnId: run.id, method: table.method
+    }))
+    expect((await post(skills + '/recurring', { observations }, mod)).json().groups).toHaveLength(1)
+    expect((await post(skills + '/recurring', { observations }, 'demo-outsider')).statusCode).toBe(404)
     const checked = await post(skills + '/admin/' + auto.json().transfer.reviewId,
       { action: 'verify', reason: 'Independent', expectedVersion: 1, experimentId: independent.id }, mod)
     expect(checked.json().state).toBe('confirmed')
