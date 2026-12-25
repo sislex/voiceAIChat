@@ -475,6 +475,16 @@ CREATE TABLE IF NOT EXISTS app_config (
   value TEXT NOT NULL
 );
 -- Operator mode actions: who called which operator tool, with arguments without secrets.
+CREATE TABLE IF NOT EXISTS lab_tasks (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  task_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mode_capability_drafts (
+  id TEXT PRIMARY KEY,
+  mode_id TEXT NOT NULL,
+  draft_json TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lab_experiments (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

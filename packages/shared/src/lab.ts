@@ -28,6 +28,8 @@ export interface LabTask {
   truncated?: boolean
   /** The user message, identical for every variant. */
   prompt: string
+  /** Reference answer for review, never included in the prompt. */
+  expectedResult?: string
   checks: LabCheck[]
   /** Deadline of one run. */
   timeoutSeconds?: number

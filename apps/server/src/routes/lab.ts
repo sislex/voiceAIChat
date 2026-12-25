@@ -1,10 +1,10 @@
 import { blockOrderIssues } from '@voicechat/shared'
-import { randomUUID } from 'node:crypto'
+import { taskFromConversation } from '../turnActions.js'
 import { redact } from '../operator/operatorMcp.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabTask, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
+import { LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
@@ -31,7 +31,7 @@ export const labSpecSchema = z.object({
   projectId: z.string().min(1).max(200).nullable(),
   tasks: z.array(z.object({
     id, title: z.string().trim().min(1).max(120), prompt: z.string().min(1).max(LAB_LIMITS.promptChars),
-    truncated: z.boolean().optional(),
+    truncated: z.boolean().optional(), expectedResult: z.string().optional(),
     history: z.array(z.object({
       role: z.enum(['user', 'ai']), text: z.string().min(1).max(LAB_LIMITS.historyMessageChars)
     }).strict()).max(LAB_LIMITS.historyMessages).optional(),
@@ -202,31 +202,9 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
     const parsed = taskSource.safeParse(req.body)
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_source' })
     const { conversationId, messageId } = parsed.data
-    // listMessages checks ownership and returns published rows in conversation order.
-    const messages = await db.chat.listMessages(uid(req), conversationId)
-    const index = messages.findIndex(message => message.id === messageId)
-    const current = messages[index]
-    if (!current) return reply.code(404).send({ error: 'not_found' })
-    if (current.role === 'ai' || !current.text.trim()) return reply.code(400).send({ error: 'invalid_user_message' })
-    const prompt = redact(current.text)
-    if (prompt.length > LAB_LIMITS.promptChars) return reply.code(400).send({ error: 'prompt_too_long' })
-
-    const history: NonNullable<LabTask['history']> = []
-    let truncated = false
-    for (let i = index - 1; i >= 0; i--) {
-      const message = messages[i]!
-      if (!message.text.trim()) continue
-      if (history.length === LAB_LIMITS.historyMessages) {
-        truncated = true
-        break
-      }
-      const clean = redact(message.text)
-      const text = clean.slice(-LAB_LIMITS.historyMessageChars).replace(/^[\uDC00-\uDFFF]/, '')
-      truncated ||= text.length < clean.length
-      if (text.trim()) history.push({ role: message.role === 'ai' ? 'ai' : 'user', text })
-    }
-    return { id: randomUUID(), title: prompt.trim().slice(0, 120), prompt,
-      history: history.reverse(), truncated, checks: [] } satisfies LabTask
+    const task = await taskFromConversation(db, uid(req), conversationId, messageId)
+    if (typeof task === 'string') return reply.code(task === 'not_found' ? 404 : 400).send({ error: task })
+    return task
   })
 
   app.get('/api/lab/queue', async (req, reply) => {
