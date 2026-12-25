@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: e62ab2c71
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -18,6 +18,14 @@ attempt number. Both the summary and review carry `StudioOrigin[]`,
 diagnoses and experiment view. `StudioTrialRequest` reuses `LabVariant` and
 `StageReplaySource`. `STUDIO_GOALS` lists quality, stability, costUsd,
 durationMs, tokens, turns and tools. Missing measurements and deltas are null.
+The same module exports `StudioTransfer` with structured `StudioSkillCall`
+steps and small/local instructions. `StudioComparisonRequest` covers launches,
+cancellation, publication and rollback. A trial with phase `comparison` carries
+`StudioComparisonBatch` metadata. The experiment view exposes `comparisons`,
+`published` and `previousEditions`. In `StudioCandidateScore`, `delta` and
+`deltaBytes` compare against the paired control. Optional `suiteDelta` and
+`suiteDeltaBytes` compare against the original baseline. Byte counts measure
+UTF-8 extra instructions. `winnerId` is null until a candidate qualifies.
 See the [HTTP contract](protocol.md#laboratory-experiments).
 
 `studioItemCard.ts` defines item composition, dependency status, conflicts,

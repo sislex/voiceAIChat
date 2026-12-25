@@ -20,6 +20,8 @@ Studio journal can reserve a comparison batch atomically through createStudioTri
 ## Documentation
 
 - docs/kb/server-internals.md, Instruction laboratory
+- docs/kb/protocol.md, Laboratory experiments
+- docs/kb/shared.md, Studio experiment types
 
 ## Scope
 

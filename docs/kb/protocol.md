@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 4aaf6fa0b
+checked: e62ab2c71
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -205,6 +205,24 @@ and `full`, send the preceding trial's `experimentId` as `previousId`.
 HTTP 201 returns a trial reference. Read the experiment again for results.
 The server rejects overlapping trials, exhausted limits and unmet verification
 requirements with HTTP 409. See [execution and accounting](server-internals.md#instruction-laboratory-2026-12-23).
+
+GET `/api/studio/experiments/:id/transfer/:run` returns a `StudioTransfer` draft
+from a verified baseline run. Missing or inaccessible sources return 404.
+Insufficient action evidence returns 409 `verified_actions_required`.
+
+POST `/api/studio/experiments/:id/comparisons` accepts a `StudioComparisonRequest`.
+Each launch requires `confirmedBudgetUsd` and returns a trial with HTTP 201.
+Use its `comparison.comparisonId` for subsequent actions.
+
+- `start` takes a plan with targets, examples, independent examples and
+  `dependentModeIds`. Supply a verified `runId` or instructions for every target.
+- `advance` launches the next check. Before the full suite, `recover` requires
+  a failed task, the verified source and explicit `confirmStrong: true`.
+- `cancel` stops the active batch. Read GET `/api/studio/experiments/:id`
+  for trials, comparison progress, candidate scores and the current edition.
+- `publish` takes the winning `variantId`. A changed dependent mode version
+  returns 409 `mode_changed`. Send only `{"action":"rollback"}` to restore
+  the preceding edition. Both operations affect this experiment only.
 
 **Lab task inputs.**
 
