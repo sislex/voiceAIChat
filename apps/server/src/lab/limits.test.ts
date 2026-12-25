@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LabExperimentSpec, LabVariant } from '@voicechat/shared'
 import { VoiceChatDb } from '../db/database.js'
+import { estimateLab } from './estimate.js'
 import { createLab } from './runner.js'
 
 let db: VoiceChatDb
@@ -71,21 +72,23 @@ it('waits for all local repeats of the same task before paid work', async () => 
 
 it('lets active runs finish but skips every remaining paid run at the budget', async () => {
   const { lab, calls, release } = heldRuns()
-  const exp = await lab.start('ann', spec([claude], { budgetUsd: 0.01, repeats: 5 }))
-  expect(lab.queue('ann').experiments[0]?.remainingUsd).toBe(0.01)
+  const budgetUsd = estimateLab(spec([claude])).costUsd
+  const exp = await lab.start('ann', spec([claude], { budgetUsd, repeats: 5 }))
+  expect(lab.queue('ann').experiments[0]?.remainingUsd).toBe(0)
+  expect(lab.queue('ann').lanes.claude.queued.every(q => q.reason === 'budget_reserved')).toBe(true)
   release()
   await lab.idle()
   const runs = await db.chat.listLabRuns(exp.id)
-  expect(calls).toHaveLength(3)
-  expect(runs.filter(r => r.status === 'passed')).toHaveLength(3)
+  expect(calls).toHaveLength(1)
+  expect(runs.filter(r => r.status === 'passed')).toHaveLength(1)
   expect(runs.filter(r => r.status === 'skipped').map(r => r.result.reason))
-    .toEqual(['budget_exhausted', 'budget_exhausted'])
+    .toEqual(Array(4).fill('budget_exhausted'))
   await lab.start('ann', spec([local, claude], { budgetUsd: 0 }))
   await lab.idle()
-  expect(calls.slice(3)).toEqual(['gemma'])
+  expect(calls.slice(1)).toEqual(['gemma'])
 })
 
-it.each(['limit_reached', 'HTTP 429: quota exceeded', 'stage'])('pauses the whole lane on %s without retrying', async signal => {
+it.each(['limit_reached', 'HTTP 429: quota exceeded', 'stage'])('pauses the whole lane on %s and retries once after cooldown', async signal => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   let calls = 0
   const lab = createLab({ db, pollMs: 2, cooldownMs: 1000, turns: {
@@ -105,13 +108,13 @@ it.each(['limit_reached', 'HTTP 429: quota exceeded', 'stage'])('pauses the whol
   expect(until).toBeGreaterThan(Date.now())
   await lab.start('bob', spec([claude, codex]))
   await vi.waitFor(() => expect(calls).toBe(2), { interval: 5 })
-  await vi.advanceTimersByTimeAsync(500)
+  // Sandbox cleanup and retry insertion use real I/O even when the cooldown clock is fake.
+  await vi.waitFor(() => expect(lab.queue('ann').lanes.claude.queued[0]?.reason).toBe('account_limit'), { interval: 5 })
   expect(calls).toBe(2)
   expect(lab.queue('bob').lanes.claude.queued[0]?.reason).toBe('account_limit')
-  expect(lab.queue('ann').lanes.claude.queued).toEqual([])
-  await vi.advanceTimersByTimeAsync(600)
+  await vi.advanceTimersByTimeAsync(until! - Date.now() + 1)
   await vi.waitFor(() => expect(lab.queue('bob').experiments).toHaveLength(0), { interval: 5 })
   await lab.idle()
-  expect(calls).toBe(3)
+  expect(calls).toBe(4)
   expect(lab.queue('bob').lanes.claude.cooldownUntil).toBeNull()
 })

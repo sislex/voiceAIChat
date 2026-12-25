@@ -11,6 +11,8 @@ import { LAB_LIMITS, labLane, analyzeLabRuns, parseModeCapabilities, sharedModeA
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compareStageReplays, replayInput } from '../lab/stageReplay.js'
+import { registerLabJournal } from '../lab/journal.js'
+import { labQuality } from '@voicechat/shared'
 import { estimateLab } from '../lab/estimate.js'
 import { registerLabAcceptanceRoutes } from './labAcceptance.js'
 import type { Lab } from '../lab/runner.js'
@@ -67,7 +69,7 @@ export async function labExperimentView(db: VoiceChatDb, userId: string, experim
   const experiment = await db.chat.getLabExperiment(userId, experimentId)
   if (!experiment) return null
   const runs = await db.chat.listLabRuns(experimentId)
-  return { experiment, runs, summary: summarizeLabRuns(experiment.spec.variants, runs), analysis: analyzeLabRuns(experiment.spec, runs) }
+  return { experiment, runs, quality: labQuality(runs), summary: summarizeLabRuns(experiment.spec.variants, runs), analysis: analyzeLabRuns(experiment.spec, runs) }
 }
 
 /** Checks a spec the way the REST route does; the operator tool starts experiments through the same rules. */
@@ -125,6 +127,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
   billingSession?: (req: FastifyRequest) => LlmBillingSession | undefined): void {
   registerLabAcceptanceRoutes(app, db)
   registerCoverage(app, db)
+  registerLabJournal(app, db, lab)
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   type Params = { id: string; turnId: string; stageId: string }

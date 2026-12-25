@@ -1,3 +1,4 @@
+import { labOutcome, labQuality, type LabOutcome } from './labJournal'
 import type { ClaimCheck, TurnStage } from './turnStages'
 import type { ConversationAssistantMode } from './types'
 import type { ModeCapabilities } from './capabilities'
@@ -73,7 +74,7 @@ export interface LabEstimate {
   maxCostUsd: number
 }
 
-export type LabWaitReason = 'lane_busy' | 'local_first' | 'budget_not_confirmed' | 'budget_exhausted' | 'account_limit'
+export type LabWaitReason = 'machine_busy' | 'budget_reserved' | 'lane_busy' | 'local_first' | 'budget_not_confirmed' | 'budget_exhausted' | 'account_limit'
 
 export interface LabQueue {
   lanes: Record<LabLane, {
@@ -130,6 +131,9 @@ export interface LabIsolation {
 }
 
 export interface LabRunResult {
+  retryOf?: string
+  queuedAt?: number
+  machineId?: string
   isolation?: LabIsolation
   reason?: 'budget_exhausted' | 'limit_reached'
   /** Prior messages retained in the model request, excluding the current prompt. */
@@ -221,6 +225,7 @@ export interface StageReplayResult extends Pick<LabRun, 'id' | 'experimentId' | 
 }
 
 export interface LabRun {
+  outcome?: LabOutcome | null
   source?: StageReplaySource
   id: string
   experimentId: string
@@ -234,7 +239,7 @@ export interface LabRun {
   result: LabRunResult
 }
 
-export interface LabVariantSummary {
+export interface LabVariantSummary extends ReturnType<typeof labQuality> {
   variantId: string
   runs: number
   passed: number
@@ -243,7 +248,7 @@ export interface LabVariantSummary {
   avgDurationMs: number | null
   totalCostUsd: number | null
   avgToolCalls: number | null
-  /** 1 is the best: most passed, then cheaper, then faster. */
+  /** 1 is the best: highest solved rate, then cheaper, then faster. */
   rank: number
 }
 
@@ -339,10 +344,11 @@ export function labCapabilityKey(variant: LabVariant): string {
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
 }
 
-type LabScore = Pick<LabVariantSummary, 'passed' | 'totalCostUsd' | 'avgDurationMs'>
+type LabScore = Pick<LabVariantSummary, 'passed' | 'totalCostUsd' | 'avgDurationMs'> & { solvedRate?: number | null }
 
 export function compareLabScores(a: LabScore, b: LabScore): number {
-  return b.passed - a.passed
+  const score = (row: LabScore) => row.solvedRate === undefined ? row.passed : row.solvedRate ?? -1
+  return score(b) - score(a)
     || (a.totalCostUsd ?? Infinity) - (b.totalCostUsd ?? Infinity)
     || (a.avgDurationMs ?? Infinity) - (b.avgDurationMs ?? Infinity) || 0
 }
@@ -352,18 +358,16 @@ export function labTotalCost(runs: LabRun[]): number | null {
   return priced.length ? Number(priced.reduce((sum, run) => sum + run.result.costUsd!, 0).toFixed(6)) : null
 }
 
-/** Ranks variants: most passed runs, then lower cost, then shorter time. */
+/** Ranks variants: highest solved rate, then lower cost, then shorter time. */
 export function summarizeLabRuns(variants: Array<Pick<LabVariant, 'id'>>, runs: LabRun[]): LabVariantSummary[] {
   const rows = variants.map(variant => {
     const own = runs.filter(run => run.variantId === variant.id)
     const done = own.filter(run => run.status === 'passed' || run.status === 'failed')
+    const quality = labQuality(own)
     const timed = done.filter(run => typeof run.result.durationMs === 'number')
     return {
       variantId: variant.id, runs: own.length,
-      passed: own.filter(run => run.status === 'passed' && run.result.claimCheck !== 'failed' &&
-        run.result.claimCheck !== 'unconfirmed' && !run.result.checks?.some(check => !check.passed)).length,
-      failed: own.filter(run => run.status === 'failed').length,
-      errors: own.filter(run => run.status === 'error').length,
+      ...quality, passed: quality.solved, failed: quality.failedSolution, errors: quality.infrastructure,
       avgDurationMs: timed.length ? Math.round(timed.reduce((sum, run) => sum + run.result.durationMs!, 0) / timed.length) : null,
       totalCostUsd: labTotalCost(own),
       avgToolCalls: done.length ? Number((done.reduce((sum, run) => sum + (run.result.toolCalls?.length ?? 0), 0) / done.length).toFixed(1)) : null,
@@ -414,7 +418,7 @@ export interface LabTransferFinding {
 
 export interface LabAnalysis {
   comparisons?: Array<LabComparison & { variantId: string; baselineId: string }>
-  /** The variant every other model is compared with: full context, most passed runs. */
+  /** The variant every other model is compared with: full context, highest solved rate. */
   referenceId: string | null
   ablation: LabAblationFinding[]
   gaps: LabGapFinding[]
@@ -429,8 +433,9 @@ export interface LabAnalysis {
  */
 export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: LabRun[]): LabAnalysis {
   const done = (id: string) => runs.filter(run => run.variantId === id && (run.status === 'passed' || run.status === 'failed'))
-  const passedTasks = (id: string) => new Set(done(id).filter(run => run.status === 'passed').map(run => run.taskId))
-  const passedCount = (id: string) => done(id).filter(run => run.status === 'passed').length
+  const solved = (rows: LabRun[]) => rows.filter(run => labOutcome(run) === 'solved')
+  const passedTasks = (rows: LabRun[]) => new Set(solved(rows).map(run => run.taskId))
+  const rate = (id: string) => labQuality(done(id)).solvedRate ?? -1
   const average = (id: string, pick: (result: LabRunResult) => number | undefined): number | null => {
     const values = done(id).map(run => pick(run.result)).filter((value): value is number => typeof value === 'number')
     return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
@@ -448,9 +453,18 @@ export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: 
   for (const variant of spec.variants) {
     const baseline = baselines.get(family(variant))
     if (!baseline || baseline.id === variant.id || !done(variant.id).length || !done(baseline.id).length) continue
-    const delta = passedCount(variant.id) - passedCount(baseline.id)
+    // Only compare repetitions with a model answer on both sides.
+    const paired = (left: string, right: string) => {
+      const other = done(right)
+      return done(left).filter(run => other.some(item => item.taskId === run.taskId && item.attempt === run.attempt))
+    }
+    const own = paired(variant.id, baseline.id)
+    if (!own.length) continue
+    const base = paired(baseline.id, variant.id)
+    const delta = solved(own).length - solved(base).length
     if (variant.extraInstructions?.trim()) {
-      const before = passedTasks(baseline.id); const after = passedTasks(variant.id)
+      const before = passedTasks(base)
+      const after = passedTasks(own)
       transfer.push({
         variantId: variant.id, baselineId: baseline.id, extraInstructions: variant.extraInstructions.trim().slice(0, 2000),
         verdict: delta > 0 ? 'helps' : delta < 0 ? 'hurts' : 'no_effect', passedDelta: delta,
@@ -467,14 +481,14 @@ export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: 
   }
 
   const candidates = [...baselines.values()].filter(variant => done(variant.id).length)
-  const reference = [...candidates].sort((a, b) => passedCount(b.id) - passedCount(a.id))[0] ?? null
+  const reference = [...candidates].sort((a, b) => rate(b.id) - rate(a.id))[0] ?? null
   const gaps: LabGapFinding[] = []
   if (reference) {
     const tools = (run: LabRun) => [...new Set((run.result.toolCalls ?? []).map(call => labToolName(call.tool)))]
     for (const variant of candidates) {
       if (variant.id === reference.id) continue
-      for (const run of done(variant.id).filter(item => item.status === 'failed')) {
-        const model = done(reference.id).find(item => item.taskId === run.taskId && item.status === 'passed')
+      for (const run of done(variant.id).filter(item => labOutcome(item) === 'failed_solution')) {
+        const model = done(reference.id).find(item => item.taskId === run.taskId && item.attempt === run.attempt && labOutcome(item) === 'solved')
         if (!model) continue
         const own = tools(run); const good = tools(model)
         gaps.push({

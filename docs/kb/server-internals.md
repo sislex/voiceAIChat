@@ -2954,8 +2954,28 @@ rules after it, and applies `currentMessageTail` immediately before the current 
 current message has no prompt. Checks and the saved `result.answer` concern only the newly generated reply,
 while the run log exposes the seeded messages as conversation history.
 
-Lanes limit concurrent runs per model family across all experiments (`LAB_PARALLEL`: Claude 3, Codex 3, Gemma 1; a
-Gemma model takes the Gemma lane whatever its provider). Runs of a task marked `writes` never overlap on one machine.
+Lanes limit concurrent runs per model family across all experiments. Defaults are Claude 3, Codex 3 and Gemma 1
+(including `-direct` models). Core settings `VC_LAB_CLAUDE_PARALLEL`, `VC_LAB_CODEX_PARALLEL` and
+`VC_LAB_GEMMA_PARALLEL` override these defaults. An explicit Gemma setting caps the experiment's
+`localParallel`. Named targets share `VC_LAB_MACHINE_PARALLEL` slots per machine across lanes (default one).
+Writing tasks still serialize with other writers on the same target. Untargeted local runs share the local lane.
+
+Paid starts reserve the expected per-task and variant price from `estimateLab` against `budgetUsd`. While other
+runs hold the balance, the queue reports `budget_reserved`. Actual charges release reservations. A balance below
+the quote even without reservations skips the run with `budget_exhausted`. Local runs are free. The server
+requeues an infrastructure error once in a new sandbox with the same repetition number and `result.retryOf`,
+subject to budget, cancellation and lane cooldown. Account limits pause the lane before the retry.
+
+`GET /api/lab/runs` reads the caller's runs from `lab_runs` and `lab_experiments`, newest enqueue time first,
+with an ID tie breaker. Filters are `experimentId`, `status`, `lane` and inclusive enqueue times `from` and `to`
+(epoch milliseconds or ISO timestamps with offset). The response contains `runs`, `total`, `page` (one-based)
+and `pageSize` (default 50, maximum 600). Only live wait reasons come from the scheduler. The original runs
+use experiment creation time, retries store their own enqueue time. Terminal outcomes are `solved`,
+`failed_solution`, `infrastructure`, `cancelled` and `skipped`. Pending outcomes are null.
+Experiment `quality` and per-variant summaries report infrastructure separately. Only solved and failed
+solutions count toward `evaluated` and `solvedRate` (null without answers). Context and instruction comparisons
+use matched tasks and repetitions with answers on both sides.
+
 A run ends when the reply is saved with its duration; at the task deadline (`timeoutSeconds`, default 300) the turn is
 cancelled and the run is an error. Experiments left running by a restart are closed by `recover()` at start.
 
@@ -2964,7 +2984,7 @@ figure, otherwise an estimate from tokens marked `costEstimated`), tokens, the r
 calls. Tool calls come from `messageServiceData`, not from the history row. Checks (`runLabChecks` in
 `packages/shared/src/lab.ts`) compare the answer (`contains`, `not_contains`, `regex`) and the tool calls
 (`tools_called`, `tools_ordered`, `tools_forbidden`, `max_tool_calls`); tool names are compared without the
-`mcp__server__` or `server:` prefix. `summarizeLabRuns` ranks variants by passed runs, then cost, then time.
+`mcp__server__` or `server:` prefix. `summarizeLabRuns` ranks variants by solved rate, then cost, then time.
 
 Routes (`routes/lab.ts`): `POST /api/lab/experiments` starts an experiment, `GET /api/lab/experiments` lists the
 caller's experiments, `GET /api/lab/experiments/:id` returns runs and the ranking, `POST …/:id/cancel` stops it, and
