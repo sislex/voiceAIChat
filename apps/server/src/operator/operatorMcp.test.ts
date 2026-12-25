@@ -633,6 +633,8 @@ describe('operator mode tools', () => {
     expect((await call('release_ship', { coreUi: true, agentId: 'm2' })).json).toMatchObject({ error: 'summary_required' })
     const started = await call('release_ship', { agentId: 'm2' })
     expect(started.json).toMatchObject({ stage: 'building', trainId: '20261215-221500-42', applications: ['core'] })
+    // One status call waits for the stage to change instead of answering «building» at once.
+    expect((await call('release_ship_status', { waitSeconds: 240 })).json).not.toMatchObject({ stage: 'building' })
     await vi.waitFor(async () => expect((await call('release_ship_status')).json).toMatchObject({ stage: 'done', version: '1.2.3' }))
     expect(send).toHaveBeenCalledTimes(1)
     expect(exec.mock.calls.filter(([, command]) => command.includes(' start '))).toHaveLength(1)
