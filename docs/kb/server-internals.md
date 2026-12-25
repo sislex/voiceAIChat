@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 0980986a8
+checked: 24ad403b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2942,6 +2942,25 @@ message until completion. Without a draft the two strings are unchanged. Drafts 
 scenario and skill selection through `capabilityInstructions` and replace mode blocks at UTF-8 byte
 offsets. `turns.ts` sends a fresh text-only request with execution disabled and no MCP endpoints.
 GET returns the run results and the owner's laboratory log URLs.
+
+#### Acceptance metrics
+
+`GET /api/lab/experiments/:id/acceptance` returns the experiment ID, configured models,
+creation date (Unix milliseconds), specHash, localShare and costPerSolvedTask. An owner
+can read their own experiments and an administrator can read all. Inaccessible IDs return
+404. `GET /api/lab/acceptance/history?specHash=…` returns `{ history }` in ascending creation
+order under the same access rules. Unlike `listLabExperiments`, which defaults to 50 rows and
+caps a requested limit at 200, the acceptance repository reads every accessible experiment in
+chronological pages of 50; the route retains only experiments whose computed `specHash` matches.
+The lowercase SHA-256 digest covers the saved tasks sorted by ID with recursively sorted object
+keys, including checks and history. Variants and repeat counts are outside the digest.
+
+Shared counts each task ID once. A passed Gemma-lane attempt (including `-direct`) counts
+as local unless the resolved model leaves that lane. Independent paid comparisons do
+not undo a local pass. Tasks without runs still count in the denominator. Cost includes
+every run, even errors, skips and repeats, divided by distinct tasks passing on any lane.
+A missing price makes the total and average null (`incomplete_cost`). Zero solved tasks
+take precedence (`no_successes`), retaining the total when known.
 
 #### Status probes of the operator
 
