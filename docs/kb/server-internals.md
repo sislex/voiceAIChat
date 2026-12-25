@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 1cfc3ffce
+checked: d192df2ea
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -3103,6 +3103,29 @@ Prompt assembly is one function for the turn and the context inspector — `inst
 full, then `mode-catalog` — one line per remaining skill and scenario. The model reads a full text with the tool
 `capability_load` (`mcp__kb__capability_load`, registered in `kb/kbMcp.ts` only when the conversation's mode has skills or
 scenarios); a scenario comes back together with its skills.
+
+**Dispatch diagnostics (13.13).** The dispatcher stage exposes an optional `decision` through
+`GET /api/conversations/:id/turns/:turnId/stages`. SQLite and PostgreSQL use nullable `turn_stages.decision_json`.
+Older stages omit this field. `method: model` records the parsed choice, including no selection. Candidate reasons
+`model_selected` and `model_not_selected` describe the outcome only. Failed model calls use candidate reason `error`.
+Skipped stages carry `no_scenarios`, `disabled_in_mode`, `lab_run`, `follow_up` or `error`. A lab origin only
+classifies a skip. It does not disable a dispatcher that would otherwise run.
+
+`prompt/dispatchRanking.ts` counts unique matching lowercase words of three or more letters or digits from
+each scenario's `when`. The keyword projection requires one match and resolves ties in catalogue order.
+The decision stores request length, matched description words, scenario identifiers, titles, derived tool flags
+and outcomes. Request text and free-form model reasons stay out of the decision. Stage snapshots remain separate.
+
+The optional `claude.send.dispatch` object accepts `excludedScenarioIds` and boolean `constraints.previewOnly`
+and `constraints.noCodeChanges`. It adds a diagnostic `decision.recalculated` without changing the model choice,
+notice, instructions or execution. Preview qualification requires declared preview tools only. Code changes are
+inferred from known write tools declared by the scenario and its skills. These hints do not enforce permissions.
+There is no parsing of natural-language corrections.
+
+Owner-only `POST /api/conversations/:id/turns/:turnId/dispatch/recheck` takes the same options directly.
+It returns `{ original, recalculated }` from stored candidate features and the supplied options without a model call,
+catalogue lookup or stage update. Missing or foreign turns return 404, skipped or legacy decisions return 409,
+and invalid options return 422.
 
 The dispatcher (`prompt/dispatcher.ts`) is one tool-free call before the turn (`executionDisabled`, no session), made from
 `turns.ts` right before the provider is resolved. It sees descriptions only (`dispatcherPrompt`) and answers JSON

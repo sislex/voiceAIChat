@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   error_message TEXT,
   recovery TEXT,
   limits_json TEXT,
+  decision_json TEXT,
   input_tokens INTEGER,
   output_tokens INTEGER,
   input_bytes INTEGER,

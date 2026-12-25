@@ -804,6 +804,7 @@ export interface QueueControlState {
 }
 
 export interface QueueTurnPayload {
+  dispatch?: import('./dispatchDecision').DispatchRecheckRequest
   thin?: true
   delegation?: import('./chatContract').ChatDelegationReference
   billingSession?: import('./llmAccounting').LlmBillingSession
@@ -862,6 +863,7 @@ export type ClientMessage =
       /** Assistant message whose question form was submitted. */
       answerQuestionId?: string
       queueOnly?: boolean
+      dispatch?: import('./dispatchDecision').DispatchRecheckRequest
       segments: SttSegmentWire[]
       /** id вложений (из POST /api/uploads), которые Claude должен учесть. */
       attachments?: string[]

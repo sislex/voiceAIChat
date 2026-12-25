@@ -14,6 +14,7 @@ export interface ActionClaim {
 /** One terminal observation. Times are milliseconds, sizes are UTF-8 bytes.
  * Ordinals follow start order. Unknown measurements stay null. */
 export interface TurnStage {
+  decision?: import('./dispatchDecision').DispatchDecision
   conversationId: string
   turnId: string
   stageId: string

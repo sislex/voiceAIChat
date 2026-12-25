@@ -1,3 +1,4 @@
+import { validDispatchRequest } from './prompt/dispatchRanking.js'
 // Per-connection сессия: маршрутизация WS-сообщений в сервисы (Claude, STT;
 // TTS — Ф6). Хранит per-connection состояние (микрофон, озвучка, подписки).
 // Сами ходы LLM живут в процесс-глобальном TurnManager и переживают обрыв
@@ -278,6 +279,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
             conversationId: msg.conversationId,
             messageId: msg.messageId,
             answerQuestionId: msg.answerQuestionId,
+            ...(validDispatchRequest(msg.dispatch) ? { dispatch: msg.dispatch } : {}),
             ...(msg.queueOnly === true ? { queueOnly: true } : {}),
             segments: msg.segments,
             attachments: msg.attachments,
