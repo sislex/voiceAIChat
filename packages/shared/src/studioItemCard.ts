@@ -1,4 +1,4 @@
-import type { StudioItemType } from './studioItems'
+import type { StudioItemEditability, StudioItemType } from './studioItems'
 
 export type StudioDependencyStatus = 'ok' | 'missing' | 'no_access' | 'disabled' | 'version_mismatch'
 export interface StudioDependency {
@@ -46,13 +46,11 @@ export interface StudioItemDraft {
   comment: string
   updatedAt: number
 }
-export interface StudioItemVersions {
+export interface StudioItemVersions extends StudioItemEditability {
   id: string
-  editable: boolean
-  reason?: string
   currentRevision: string
   versions: StudioItemVersion[]
-  draft: StudioItemDraft | null
+  draft: (StudioItemDraft & StudioItemEditability) | null
 }
 export interface StudioVersionDiff {
   from: StudioItemVersion
