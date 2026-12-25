@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: ff9489411
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1247,6 +1247,14 @@ The chat repository owns `turn_stages`, `builtin_revisions`, `studio_usage_turns
 and `studio_usage_daily`. The sensitive snapshot list and production snapshot
 exclusions cover `turn_snapshots`, `turn_stage_snapshots`, `snapshot_blobs`,
 `snapshot_refs` and `stage_snapshot_refs`.
+
+Studio trust consent uses `app_config` keys under `studio.trust.` scoped by
+tenant, item ID, version, content hash, environment and user. An enabled entry
+stores the contributor's user ID. Disabling consent writes an empty value
+which `studioTrustContributors` excludes. The route checks catalog visibility
+before reading evidence and rechecks other contributors' active mode access
+and tenant membership. `ChatRepo.studioTrustAttempts` restricts snapshots by
+conversation owner and tenant. Neither consent nor trust levels change grants.
 
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`

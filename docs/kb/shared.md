@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: ff9489411
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -562,6 +562,16 @@ or returns null when none remain. `CODEX_MODELS` starts with `gpt-6.2-sol` and
 excludes `gpt-5.5`; `gpt-6.3-astra` is second. See [the catalog and fallback rules](llm.md#модель-вызывается-как-cli-а-не-по-api).
 `contextUsage.ts` assigns 500,000 tokens to GPT-6.2 Sol, GPT-6.1 Terra and
 GPT-6.1 Sol, and 272,000 to the other GPT-6/GPT-5.6 models.
+
+## Studio item contracts
+
+The Shared barrel exports `studioItemCard.ts` for composition, revisions,
+drafts and diffs, and `studioTrust.ts` for the trust query, consent and
+response. `StudioItemTrust.accessScope` describes catalog visibility.
+Each `StudioConfirmations.level` describes evidence quality independently.
+A null `community` covers both missing and suppressed groups. A null
+`tokensSaved` means no publishable measurement. See the
+[REST contract](protocol.md#studio-item-trust).
 
 ## REST и WebSocket
 
