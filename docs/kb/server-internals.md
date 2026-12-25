@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: f5301fcb1
+checked: 0980986a8
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2748,6 +2748,34 @@ the other waits. Confirmation refusal and budget skips are terminal, outside the
 The in-memory scheduler in `lab/runner.ts` suspends a lane across all starts including
 replays on limit_reached or provider quota errors (VC_LAB_COOLDOWN_MS, default 900000).
 A timer resumes queued work without retrying the failed run. Other lanes continue.
+
+**Studio item catalog.** Authenticated GET `/api/studio/items` returns
+`{ items, total, page, pageSize }`. Query fields are `q` (name, description,
+body), `type`, `source`, `owner`, `scope`, `editable`, `mode`, `sort`
+(name, type, source, createdAt, updatedAt), `order` (asc/desc), `page`
+(one-based), and `pageSize` (default 50, maximum 200). Pass an assistant mode
+or an accessible shared mode ID to select the operation surface. Encode the
+entire catalog ID as one path component for GET `/api/studio/items/:id`.
+The shared contract lives in `packages/shared/src/studioItems.ts`.
+
+`studio/itemSources.ts` checks the active viewer, mode grants, operator
+authority and project membership before search, counting or graph traversal.
+Builtin text records require admin access. Hidden and missing IDs return
+the same 404. Keys use escaped source identifiers, independent of titles,
+versions and sort order. Detail includes links, version metadata and the
+caller's rolling 30-day work counters when the mapping is unambiguous.
+Context blocks are group definitions, without conversation payloads.
+
+`studio/itemTools.ts` combines registration defaults, account capabilities,
+machine policies, mode restrictions and lab effect classes. CLI discovery
+projects only the server name and connection state. CLI status alone does
+not supply tool definitions. Core observes existing turn tools/list calls
+without issuing new grants. Sanitized metadata is process-local (256 entries),
+scoped by user, tenant, mode and project. Recheck membership on read.
+A failed discovery preserves known operations with available=false.
+After five minutes the observed connection state becomes unknown.
+After restart dynamic definitions require another observed catalog.
+Keep offline shapes in `studio/itemSchemas.ts` aligned with registrations.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
