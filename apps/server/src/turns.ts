@@ -4,6 +4,7 @@ import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeT
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
 import { pendingReplay } from './lab/stageReplay.js'
+import { knowledgePrompt } from './studio/knowledge.js'
 import { registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileInfo, inventory, prepareAttempt, snapshotItems, workspaceChanges } from './turnSnapshots.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
@@ -1277,6 +1278,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           usage?.fail(err instanceof Error ? err.message : String(err))
           if (err instanceof TurnStartTimeout) throw err
         }
+      }
+    }
+    if (process.env.VC_STUDIO_KNOWLEDGE === '1' && kbMode === 'auto' && !isolation && !replay && !req.delegation && !req.assistantContext) {
+      const projectId = disabledContext.has('project-binding') ? null : conv?.projectId ?? null
+      const rows = await prepare('Studio knowledge', deps.db.kb.studioKnowledge(userId, projectId).catch(() => null))
+      const defaults = rows && knowledgePrompt(rows, dispatchText)
+      if (defaults) {
+        basePrompt += defaults
+        knowledgeRevision = sourceRevision([knowledgeRevision ?? null, defaults])
       }
     }
     // Контекст проекта — явная часть каждого хода связанного чата, даже если

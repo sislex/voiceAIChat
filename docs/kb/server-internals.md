@@ -2948,6 +2948,39 @@ work or lab scope. They flag blocks above 10% of input with zero recorded invoca
 history above 40% of the window (history group ID), and duplicate content within
 one call. Reuse across calls alone never triggers a duplicate suggestion.
 
+**Studio knowledge and experience.** Core exposes the contract in
+`packages/shared/src/studioLearning.ts`. POST `/api/studio/knowledge/search`
+searches current revisions. Supply `projectId` to include one project and
+`task` to select enabled defaults by goal and all condition phrases.
+`explicitKeys` and explicit key assignments override defaults. GET
+`/api/studio/knowledge/:id` returns history with the same project context.
+POST `/api/studio/knowledge` appends a revision with `expectedVersion` (zero
+for creation). A stale writer receives 409. Personal entries belong to the
+requester. Project readers must be active members and writers must be owners.
+Only admins publish system entries. POST `/api/studio/knowledge/:id/transfer`
+copies the owner's selected current personal revision into a writable scope,
+keeping earlier history private. KbRepo scopes the SQL before search and
+rechecks membership without a result cache. Inaccessible resources return 404.
+The append-only `studio_knowledge` records stay outside the general KB index.
+
+`VC_STUDIO_KNOWLEDGE=1` enables up to five optional defaults in automatic
+workspace context, excluding delegation, replay, assistant context and Lab
+isolation. Defaults do not change capabilities. The snapshot knowledge
+revision includes the selected data. Automatic use is off by default.
+
+GET `/api/studio/experience/:conversationId` projects the owner's persisted
+turn stages into counts and examples per turn and attempt. The journal's
+unique stage key deduplicates delivery. Project conversations require active
+membership. A confirmed model claim needs a completed tool in that attempt.
+A passed Lab run with an independent check can verify its final attempt
+in a single-turn conversation. Failures and unconfirmed claims veto success.
+POST `/api/studio/experience/corrections` links a later published user
+message in that conversation through `studio_corrections`. Retry links,
+stage IDs and correction IDs point back to evidence without copying message
+bodies. `VC_STUDIO_ANALYSIS_CASES` limits candidate references per report
+(default zero, maximum 100). Corrections and failures come first. Selection
+itself never calls a model.
+
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
 of 31 days for explicit bounds. Bounds override `period`. Named periods `today`, `7d`,

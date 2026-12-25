@@ -59,6 +59,15 @@ are valid. It queries Core health for the running version and commit.
 For release deployment, `release_not_ready` can include `readyReleaseId`
 when a recent ready record exists for the same version.
 
+## Studio and shared mode boundaries
+
+`kb/kbMcp.ts` can expose `capability_load` when the resolved conversation
+mode offers skills or scenarios. It resolves IDs against that mode's
+capabilities. Studio knowledge has its own versioned storage and access
+checks outside the document index. Project rules require an explicit
+project context and active membership on each lookup. Publishing a personal
+revision creates a new entry without copying private history.
+
 ## Source ownership and freshness
 
 The indexing/search implementation lives in `packages/knowledge/src`; Core's

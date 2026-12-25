@@ -61,6 +61,16 @@ attempt, a normalized signal and optional numeric measurements. Confidence
 is either `hypothesis` or `confirmed`. `ConfirmTurnDiagnosisRequest` takes the
 ID of a Lab run. Core checks that run against the original turn.
 
+## Studio contracts
+
+The package entry point exports `studioItemCard.ts` for item dependencies,
+composition, previews, drafts and version comparisons. `studioLearning.ts`
+defines the personal, project and system knowledge scopes, revision metadata,
+publication and search requests, correction links and attempt reports.
+`StudioExperienceReport.analysis` contains turn and attempt references.
+The corresponding examples distinguish journal evidence, independent checks
+and missing verification.
+
 ## Deployment application release metadata
 
 `DeploymentApplication` in `deploymentProfiles.ts` adds optional string fields

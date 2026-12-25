@@ -1,3 +1,5 @@
+import { registerStudioExperience } from './studioExperience.js'
+import { registerStudioKnowledge } from './studioKnowledge.js'
 import { registerStudioItems } from './studioItems.js'
 import { registerStudioLearning } from './studioLearning.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
@@ -981,6 +983,8 @@ export async function registerRest(
   registerStudioItems(app, db, opts)
   registerFreshness(app, db, opts.studioRechecks)
   registerStudioLearning(app, db)
+  registerStudioKnowledge(app, db)
+  registerStudioExperience(app, db)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять

@@ -85,6 +85,11 @@ counters for its unused-block rule.
 
 Панель использования БЗ открывается из вкладки «Общее» настроек активного разговора и сохраняет историческую статистику: какие разделы базы знаний получила модель, сколько раз, сколько это дало символов и токенов (оценка), а также агрегат по всем чатам проекта. Считается только то, что видела модель: авто-инъекция контекста сервером и вызовы инструментов `mcp__kb__*`. Ручной поиск человека на странице «База знаний» в телеметрию не попадает — иначе метрика «сколько раз модель обращалась» врала бы.
 
+The optional Studio defaults in `turns.ts` use `db.kb.studioKnowledge`
+after automatic KB lookup. They contribute to the attempt's knowledge
+revision without creating a KB usage query. Studio experience counts use
+the turn stage journal independently of article hits and injected tokens.
+
 ## Режим «Оператор»
 
 When [Web tools](../llm.md#web-tools-in-chat-turns) are enabled,

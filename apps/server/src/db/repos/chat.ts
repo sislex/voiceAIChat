@@ -248,6 +248,41 @@ function stoppedByUser(meta: unknown): boolean {
 }
 
 export class ChatRepo extends BaseRepo {
+  private async experienceAccess(user: string, conversationId: string) {
+    const row = await this.sql.get<{ project_id: string | null }>(
+      'SELECT project_id FROM conversations WHERE user_id = ? AND id = ?', [user, conversationId])
+    return !!row && (!row.project_id || await this.repos.projects.isActiveProjectMember(user, row.project_id))
+  }
+
+  async studioObservations(user: string, conversationId: string) {
+    if (!await this.experienceAccess(user, conversationId)) return null
+    const rows = await this.sql.all<import('../../studio/experience.js').Observation>(
+      `SELECT turn_id AS "turnId", stage_id AS "stageId", attempt, kind, status, recovery, claim_check AS "claimCheck"
+       FROM turn_stages WHERE conversation_id = ? AND kind <> 'summary'
+       ORDER BY turn_started_at DESC, turn_id, attempt, ordinal`, [conversationId])
+    const corrections = await this.sql.all<{ turnId: string; attempt: number; messageId: string }>(
+      `SELECT turn_id AS "turnId", attempt, message_id AS "messageId" FROM studio_corrections c
+       JOIN messages m ON m.id = c.message_id WHERE m.conversation_id = ? AND m.state = 'published'`, [conversationId])
+    const lab = await this.sql.get<{ status: LabRunStatus; result_json: string }>(
+      `SELECT r.status, r.result_json FROM lab_runs r JOIN lab_experiments e ON r.experiment_id = e.id
+       WHERE e.user_id = ? AND r.conversation_id = ?`, [user, conversationId])
+    return { rows, corrections, check: lab ? { status: lab.status, result: parseJsonValue<LabRunResult>(lab.result_json, {}) } : undefined }
+  }
+
+  async linkStudioCorrection(user: string, input: import('@voicechat/shared').StudioCorrection) {
+    const { conversationId, turnId, attempt, messageId } = input
+    if (!await this.experienceAccess(user, conversationId)) return false
+    const valid = await this.sql.get(
+      `SELECT 1 FROM turn_stages t JOIN messages m ON m.conversation_id = t.conversation_id
+       WHERE t.conversation_id = ? AND t.turn_id = ? AND t.attempt = ? AND m.id = ?
+       AND m.state = 'published' AND m.role = 'u0' AND m.created_at >= t.started_at + COALESCE(t.duration_ms, 0)
+       AND (t.kind = 'model' OR t.status = 'error')`, [conversationId, turnId, attempt, messageId])
+    if (!valid) return false
+    await this.sql.run(`INSERT INTO studio_corrections (turn_id, attempt, message_id)
+      VALUES (?, ?, ?) ON CONFLICT (turn_id, attempt, message_id) DO NOTHING`, [turnId, attempt, messageId])
+    return true
+  }
+
   async builtinRevisions(id?: string) {
     return await this.sql.all<import('@voicechat/shared').BuiltinRevision>(
       `SELECT item_id AS id, revision, author, created_at AS "createdAt", hash, comment, body AS text

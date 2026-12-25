@@ -26,6 +26,14 @@ areas:
 
 # Проекты и канбан-доска
 
+## Studio project rules
+
+A project member can search project rules by supplying that project's ID.
+The server checks active membership on each request. Only project owners
+can edit those rules or publish their own personal revision into the project.
+The published copy has its own ID and starts at version one. Joining a
+project does not grant access to another member's personal preferences.
+
 ## Make GitHub repository bindings
 
 For a user stand, `merge_dev` accepts an optional `projectRef`. Core verifies
