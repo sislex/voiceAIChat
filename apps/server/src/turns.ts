@@ -58,6 +58,7 @@ import type { KbUsageTracker } from './kb/usage.js'
 import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
+import { schemaDependencies } from './studio/freshness.js'
 import { catalogSize, sourceRevision } from './llm/catalogSize.js'
 import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
 
@@ -2029,6 +2030,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (!size) return
           const { chars, count, complete, methods, outputs } = size
           catalogComplete = complete
+          if (complete && schemas.length) {
+            void deps.db.freshness?.observeSchemas(schemaDependencies(redact(schemas))).catch(() => undefined)
+          }
           requestInfo.toolCatalog = { chars, count, complete }
           if (methods && outputs) {
             const slots = endpoints.map(Boolean)

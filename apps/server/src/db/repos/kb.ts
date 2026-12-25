@@ -2,6 +2,7 @@
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
 import { estimateKbTokens, type KbDocumentKind, type KbScope, type KbFreshness, type KbMatchType, type KbProjectUsageReport, type KbUsageQuery, type KbUsageReport, type KbUsageSectionAggregate, type KbUsageSectionRef, type KbUsageSource, type KbUsageStatus, type KbRunUsageReport, type KbTaskUsageReport, type KbUsageTotals } from '@voicechat/shared'
+import { sourceRevision } from '../../llm/catalogSize.js'
 import { BaseRepo } from './base.js'
 import { parseStringArray } from './support.js'
 
@@ -544,11 +545,14 @@ export class KbRepo extends BaseRepo {
       await this.sql.run(`INSERT INTO kb_documents (id, scope, owner_id, project_id, title, kind, tags, areas, body, checked_on, created_by, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, args.scope, args.ownerId ?? null, args.projectId ?? null, args.title, args.kind ?? 'subsystem', JSON.stringify(args.tags ?? []), JSON.stringify(args.areas ?? []), args.body, args.checkedOn ?? null, args.createdBy ?? args.ownerId ?? '', ts, ts])
     }
+    if (existing?.body !== args.body) await this.repos.freshness.changed('document', id, sourceRevision(args.body))
     return (await this.kbDocumentById(id)) as KbStoredDocument
   }
 
   async deleteKbDocument(id: string): Promise<boolean> {
-    return (await this.sql.run(`DELETE FROM kb_documents WHERE id = ?`, [id])).changes > 0
+    const removed = await this.sql.run(`DELETE FROM kb_documents WHERE id = ?`, [id])
+    if (removed.changes) await this.repos.freshness.changed('document', id, null)
+    return removed.changes > 0
   }
 
   /** Обзорная статья-заготовка нового проекта; зовётся из projects.createProject внутри его транзакции. */

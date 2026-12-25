@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { LabEffects, labEffects } from './effects.js'
 import { redact } from '../operator/operatorMcp.js'
 import { finishLabCalls, watchLabCalls } from './rehearsal.js'
+import { confirmLabSources } from '../studio/labFreshness.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import { bindReplay, clearReplay, replayInput } from './stageReplay.js'
@@ -354,6 +355,9 @@ export function createLab(deps: LabDeps): Lab {
         }
         if (fallback) result.error = `Модель ${variant.model} здесь недоступна; ответила ${fallback[1]}`
         await finish(run, result.error ? 'error' : checks.passed ? 'passed' : 'failed', result)
+        if (!result.error && !state.cancelled && !run.source && !variant.capabilities && checks.passed && checks.results.length) {
+          await confirmLabSources(deps.db, userId, conversation.id, sharedMode, result.costUsd ?? 0).catch(() => undefined)
+        }
         break
       }
       if (now() > deadline) {
