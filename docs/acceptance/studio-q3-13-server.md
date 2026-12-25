@@ -1,8 +1,9 @@
 # Studio Q3 section 13 server acceptance
 
-Use the base stand in [studio-demo](../studio-demo.md) or an authenticated
-Core instance. Send GET requests with the active user's Bearer token.
-For example, set BASE to the Core origin and TOKEN to the session token.
+Start the knowledge stand in [studio-demo](../studio-demo.md). Sign in as
+user (developer), select **[Demo] Studio** and reuse the authentication and
+team headers from a successful Studio request. For the curl examples set
+BASE to the Core origin and TOKEN to the active team session token.
 
 ```sh
 curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE/api/studio/items/inventory"
@@ -32,14 +33,14 @@ the exact 14 differences cannot be attributed to individual IDs.
 
 ## 13.2 Registry
 
-Use the 13.2 test fixture or grant a developer membership in two projects
-whose separate workspace modes each contain a skill named Review.
-Keep a third such mode private to another owner.
-GET `/api/studio/items?type=skill&source=project&q=Review` as the developer.
-Expect distinct IDs and projectIds, owner, project scope, source, version and
-editable false. In the test the IDs are skill:mode:first:check and
-skill:mode:second:check. GET `/api/studio/items/skill:mode:private:check`
-returns 404 and the private skill is absent from search.
+As user GET `/api/studio/items?type=skill&source=project&q=Review`.
+Expect exactly two Review items owned by admin with project scope, source
+project, version 1 and editable false. Compare their projectIds with
+GET `/api/projects`. Alpha has `skill:mode:demo-review-alpha:check` and
+Beta has `skill:mode:demo-review-beta:check`.
+GET `/api/studio/items/skill:mode:demo-review-private:check` returns 404.
+As demo-outsider in the same team the private GET succeeds, and the project
+query returns no items.
 
 ## 13.3 Intent examples
 
@@ -54,5 +55,7 @@ targets a customer cart. The other examples test persistence and change code.
 Repeat the curl search with cart, basket, положить в корзину, корзиной,
 Shopping cart, ecommerce and scenario:builtin:cart. Expect scenario:builtin:cart
 in each result and nonempty matchedTerms for highlighting as plain text.
-The full ID selects the specific record. Search for a private skill after
-revoking its grant and expect no match for its unique text.
+The full ID selects the specific record. As user search with
+`?type=skill&q=ReviewMarkeralpha` and expect only Alpha. Replace alpha
+with beta and expect only Beta. Search for ReviewMarkerprivate and expect
+no items. As demo-outsider that last search returns the private Review.

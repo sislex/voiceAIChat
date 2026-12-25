@@ -21,18 +21,27 @@ async function controls(db: VoiceChatDb, user: string, text: string, name: strin
     tasks.flatMap(task => variants.map(v => ({ taskId: task.id, variantId: v.id, attempt: 1 }))))
   for (const run of await db.chat.listLabRuns(lab.id)) {
     const checks = runLabChecks(tasks[0]!.checks, '42', [], 'none')
-    const conversation = name === '[Demo] table' ? await db.chat.createConversation(user, name) : null
-    if (conversation) {
-      await db.chat.recordTurnStage({ conversationId: conversation.id, turnId: run.id, stageId: 'model',
-        attempt: 1, ordinal: 1, kind: 'model', startedAt: Date.now(), durationMs: 1,
-        provider: 'claude', model: run.variantId, status: 'completed', errorReason: null,
-        inputTokens: null, outputTokens: null, inputBytes: 8, outputBytes: 2, toolName: null }, Date.now())
-    }
-    await db.chat.updateLabRun(run.id, { status: 'passed', conversationId: conversation?.id, finishedAt: Date.now(),
+    await db.chat.updateLabRun(run.id, { status: 'passed', finishedAt: Date.now(),
       result: { checks: checks.results, answer: '42', claimCheck: 'none', model: run.variantId, costUsd: 0 } })
   }
   await db.chat.setLabExperimentStatus(lab.id, 'finished')
   return lab.id
+}
+
+async function linkTableRuns(db: VoiceChatDb, tenant: string, experimentId: string) {
+  const lab = await db.chat.getLabExperiment('admin', experimentId)
+  if (lab?.spec.name !== '[Demo] table') return
+  for (const run of await db.chat.listLabRuns(experimentId)) {
+    if (run.conversationId && await db.chat.getConversation('admin', run.conversationId, { scope: 'chat', tenantId: tenant })) continue
+    const task = lab.spec.tasks.find(t => t.id === run.taskId)!
+    const { conversation } = await db.chat.createConversationDraft('admin', tenant + ':demo-table:' + run.id,
+      lab.spec.name, null, { role: 'u1', text: task.prompt, time: '12:00' }, tenant)
+    await db.chat.recordTurnStage({ conversationId: conversation.id, turnId: run.id, stageId: 'model',
+      attempt: 1, ordinal: 1, kind: 'model', startedAt: Date.now(), durationMs: 1,
+      provider: 'claude', model: run.variantId, status: 'completed', errorReason: null,
+      inputTokens: null, outputTokens: null, inputBytes: 8, outputBytes: 2, toolName: null }, Date.now())
+    await db.chat.updateLabRun(run.id, { status: run.status, conversationId: conversation.id })
+  }
 }
 
 export async function demoSkills(app: FastifyInstance, db: VoiceChatDb, tenant: string, change: boolean) {
@@ -43,30 +52,34 @@ export async function demoSkills(app: FastifyInstance, db: VoiceChatDb, tenant: 
     return res.json()
   }
   const ids: string[] = []
-  for (const input of ['cart', 'order', 'table'] as const) {
+  for (const [input, owner] of [
+    ['cart', 'admin'], ['order', 'admin'], ['order', 'user'], ['table', 'admin']
+  ] as const) {
     const method: StudioSkillMethod = { goal: 'verify', input, output: 'total',
       algorithm: ['read', 'sum', 'compare'], tools: ['calculator'], conditions: ['offline'] }
     const text = instructions(method)
     const name = '[Demo] ' + input
-    const knowledgeId = 'demo-' + input
-    if (!(await db.kb.studioKnowledge('admin', null, knowledgeId))?.length) {
+    const knowledgeId = 'demo-' + input + (owner === 'admin' ? '' : '-' + owner)
+    if (!(await db.kb.studioKnowledge(owner, null, knowledgeId))?.length) {
       await db.kb.appendStudioKnowledge({ id: knowledgeId, scope: 'personal', projectId: null,
-        version: 1, owner: 'admin', author: 'admin', createdAt: Date.now(), key: name, goal: name,
+        version: 1, owner, author: owner, createdAt: Date.now(), key: name, goal: name,
         text: name + ' total', source: name, evidence: [], enabled: true, conditions: [] })
     }
-    const own = (await db.kb.studioSkills('private', [tenant], 'admin')).find(s => s.text === text)
-      ?? await post('', { knowledgeId, version: 1, method, experimentId: await controls(db, 'admin', text, name) })
+    const saved = (await db.kb.studioSkills('private', [tenant], owner)).find(s => s.text === text)
+    const experimentId = saved ? saved.trials[0]?.experiment : await controls(db, owner, text, name)
+    const own = saved ?? await post('', { knowledgeId, version: 1, method, experimentId }, owner)
     if (input === 'table') {
+      if (experimentId) await linkTableRuns(db, tenant, experimentId)
       const independent = '[Demo] Independent table'
       if (!(await db.chat.listLabExperiments(moderator)).some(e => e.spec.name === independent)) {
         await controls(db, moderator, text, independent)
       }
       continue
     }
-    const row = (await db.kb.studioSkills('review', [tenant], 'admin')).find(s => s.origin?.id === own.id)
+    const row = (await db.kb.studioSkills('review', [tenant], owner)).find(s => s.origin?.id === own.id)
       ?? await post('/' + own.id + '/submit', { text, expectedVersion: 1, audience: 'everyone',
-        materialRights: true, consent: true, aggregates: true })
-    ids.push(row.id)
+        materialRights: true, consent: true, aggregates: true }, owner)
+    if (owner === 'admin') ids.push(row.id)
     if (input !== 'cart') continue
     const decide = (expectedVersion: number, decision: object) => post('/admin/' + row.id,
       { expectedVersion, reason: name, ...decision }, moderator)

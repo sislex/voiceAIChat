@@ -7,7 +7,7 @@ import { studioComponentChoices, studioSkillTerms as terms, type StudioLibrarySk
   type StudioSkillModeration } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { recommendStudioSkills } from '../studio/routing.js'
-import { recurring, journalPassed, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
+import { recurring, journalError, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
 
 const id = z.string().trim().min(1).max(128)
 const version = z.number().int().positive().max(2147483646)
@@ -23,7 +23,7 @@ const sharing = z.union([
   submission.omit({ expectedVersion: true }).extend({ mode: z.literal('automatic') })
 ])
 const proposal = z.object({ knowledgeId: id, version, method, experimentId: id.optional(), sharing: sharing.optional() }).strict()
-const recurrence = z.object({ observations: z.array(z.object({ conversationId: id, turnId: id, method }).strict()).min(1).max(100) }).strict()
+const recurrence = z.object({ observations: z.array(z.object({ conversationId: id.nullish(), turnId: id, method }).strict()).min(1).max(100) }).strict()
 const action = z.object({ expectedVersion: version, reason: z.string().trim().min(1).max(512) }).strict()
 const moderation = z.union([
   action.extend({ action: z.literal('verify'), experimentId: id }),
@@ -127,8 +127,11 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     const incoming = experimentId ? await evidence(db, owner, experimentId, text) : []
     if (!incoming) return missing(reply)
     if (experimentId && !incoming.length) return invalid(reply)
-    if (sharing?.mode === 'automatic' && (sharing.text !== text || !experimentId ||
-        !incoming.every(t => t.passed) || !await journalPassed(db, owner, experimentId))) return conflict(reply)
+    if (sharing?.mode === 'automatic') {
+      if (sharing.text !== text || !experimentId || !incoming.every(t => t.passed)) return conflict(reply)
+      const error = await journalError(db, owner, experimentId)
+      if (error) return reply.code(409).send({ error })
+    }
     const published = allowed(tenant(req)) ? await library() : []
     const existing = published.find(row => instructions(row.method) === text)
     if (existing) return reply.code(409).send({ error: 'existing_skill', skillId: existing.id })

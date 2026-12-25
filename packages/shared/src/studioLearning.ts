@@ -137,7 +137,8 @@ export const studioComponentChoices = {
 export type StudioComponentRequest = { need: keyof typeof studioComponentChoices }
 export type StudioComponentChoice = typeof studioComponentChoices[StudioComponentRequest['need']]
 export interface StudioRecurringRequest {
-  observations: Array<Pick<StudioAttempt, 'conversationId' | 'turnId'> & { method: StudioSkillMethod }>
+  /** Lab runs without a saved conversation are ignored. */
+  observations: Array<Pick<StudioAttempt, 'turnId'> & { conversationId?: string | null; method: StudioSkillMethod }>
 }
 export interface StudioRecurringGroup extends Pick<StudioSkillMethod, 'goal' | 'input' | 'output'> {
   frequency: number
