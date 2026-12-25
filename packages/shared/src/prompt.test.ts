@@ -177,6 +177,18 @@ describe('buildConversationPrompt (пересбор истории)', () => {
 })
 
 describe('bounded history', () => {
+  it('counts only rendered messages, excluding notices, summaries and attachments', () => {
+    const counts: number[] = []
+    const messages = [{ role: 'u1' as const, text: 'old' }, { role: 'ai' as const, text: '  ' },
+      { role: 'u1' as const, text: 'new' }]
+    for (const budget of [100, 3, 2]) {
+      buildConversationPromptWithin(messages, budget, {
+        summary: 'context', attachmentPaths: ['file'], onRetained: count => counts.push(count)
+      })
+    }
+    expect(counts).toEqual([2, 1, 1])
+  })
+
   it('preserves short history exactly', () => {
     const messages = [{ role: 'u1' as const, text: 'hello' }, { role: 'ai' as const, text: 'world' }]
     expect(buildConversationPromptWithin(messages)).toBe(buildConversationPrompt(messages))

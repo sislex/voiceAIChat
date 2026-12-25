@@ -344,6 +344,8 @@ async function loadAttachment(
 }
 
 export interface StartTurnRequest {
+  /** Prior messages in the dispatched cold prompt, excluding the current user request. */
+  onHistorySent?: (count: number) => void
   /** Internal lab observer, called before the final message becomes visible. */
   onClaimCheck?: (value: import('@voicechat/shared').ClaimCheck) => void
   thin?: true
@@ -2345,6 +2347,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     budget.beginModel()
     try {
       turn.handle = stageClient.send(outbound, handlers)
+      try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       if (errorReason(message) === 'unknown') forcedReason = 'runner_unavailable'

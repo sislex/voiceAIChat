@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 7ec026cb4
+checked: 26dffcf6f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2794,6 +2794,23 @@ requires an argument match. The model row stores `claim_check` and `claims_json`
 before the reply is saved, independently of asynchronous stage writes. Only `none` and `confirmed`
 pass the check. `failed` takes precedence over `unconfirmed`, and an unavailable verdict fails
 with detail `missing`. See `result.claimCheck` and `result.checks` on the run.
+
+**Conversation tasks (SISL-1013, 9.5).** `POST /api/lab/tasks/from-conversation` accepts
+`{ conversationId, messageId }` and returns a draft `LabTask` with empty checks. The authenticated
+owner's published messages are read in history order. A missing or foreign message returns 404.
+The selected message must be a nonempty user request. A request exceeding 20,000 characters
+after `redact()` returns 400. The history contains only earlier nonempty user and AI texts,
+redacted before keeping the last 30 messages and the last 4,000 characters per message.
+`truncated` records clipping at import. No tool activity or attachments are copied.
+
+Each variant writes the same history as separate messages in its own run conversation before
+storing the current prompt. As in a normal cold chat, `prompt/coldStart.ts` renders these rows
+into a single role-labelled string for the model transport. The request snapshot and usage
+accounting use the regular turn path. `historyMessages` in the run result excludes the current
+request, notices and attachments and reflects the messages retained after the cold prompt budget.
+`historyTruncated` includes import clipping and dropped history rows. These fields are optional
+for older results and stage replays. The claims check uses the final answer and tool activity
+of the current turn only.
 
 `lab/runner.ts` runs experiments on the server: the same tasks on several variants, where a variant is a provider, a
 model, an assistant mode, an optional machine, context items turned off (`disabledContext`) and optional

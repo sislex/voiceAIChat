@@ -89,6 +89,10 @@ export function createLab(deps: LabDeps): Lab {
   /** Run id → conversation that holds a capabilities draft. */
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
+    if (run.result.historyMessages !== undefined) {
+      result.historyMessages = run.result.historyMessages
+      result.historyTruncated = run.result.historyTruncated
+    }
     if (run.source && run.conversationId) clearReplay(run.conversationId)
     if (run.conversationId && !result.toolCalls) {
       const calls = finishLabCalls(run.conversationId, [])
@@ -105,6 +109,12 @@ export function createLab(deps: LabDeps): Lab {
     const { spec, userId } = experiment
     const variant = spec.variants.find(item => item.id === run.variantId)!
     const task = spec.tasks.find(item => item.id === run.taskId)!
+    const recordHistory = (count: number) => {
+      if (run.source) return
+      run.result.historyMessages = count
+      run.result.historyTruncated = Boolean(task.truncated || count < (task.history?.length ?? 0))
+    }
+    recordHistory(0)
     const machine = machineOf(variant)
     if (variant.assistantMode === 'operator' && (await deps.db.identity.getUser(userId))?.role !== 'admin')
       return finish(run, 'error', { error: 'Режим оператора доступен администратору' })
@@ -143,7 +153,7 @@ export function createLab(deps: LabDeps): Lab {
     if (spec.rehearsal) watchLabCalls(conversation.id)
     watched.add(conversation.id)
     let claimCheck: LabRunResult['claimCheck']
-    await deps.turns.start({ onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
+    await deps.turns.start({ onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
