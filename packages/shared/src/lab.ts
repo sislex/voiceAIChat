@@ -20,6 +20,8 @@ export type LabCheck =
 export interface LabTask {
   id: string
   title: string
+  /** Previous messages in chronological order, before the current prompt. */
+  history?: Array<{ role: 'user' | 'ai'; text: string }>
   /** The user message, identical for every variant. */
   prompt: string
   checks: LabCheck[]
@@ -144,7 +146,7 @@ export function labLane(variant: Pick<LabVariant, 'provider' | 'model'>): LabLan
   return /gemma|-direct$/i.test(variant.model) ? 'gemma' : variant.provider
 }
 
-export const LAB_LIMITS = { tasks: 60, variants: 12, repeats: 5, runs: 600, promptChars: 20_000 } as const
+export const LAB_LIMITS = { tasks: 60, variants: 12, repeats: 5, runs: 600, promptChars: 20_000, historyMessages: 30, historyMessageChars: 4000 } as const
 
 export function labToolName(tool: string): string {
   return tool.replace(/^mcp__.+?__/, '').replace(/^[a-z0-9_-]+:/, '')

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { LabExperimentSpec, SharedMode } from '@voicechat/shared'
+import { createTurnManager, CURRENT_MESSAGE_TAIL } from '../turns.js'
 import { VoiceChatDb } from '../db/database.js'
 import { createLab, type Lab } from './runner.js'
 
@@ -47,6 +48,29 @@ describe('instruction laboratory runner', () => {
     name: 'Проба', projectId: null,
     tasks: [{ id: 't1', title: 'Задание', prompt: 'Сделай', checks: [{ kind: 'contains', values: ['готово'] }] }],
     variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }], ...patch
+  })
+
+  it('sends two prior exchanges through a cold turn and checks only the third answer', async () => {
+    let prompt = ''
+    const current = 'Назови третью букву'
+    const turns = createTurnManager({ db, claude: {
+      send(req, handlers) {
+        prompt = req.prompt
+        void handlers.onDone(prompt.endsWith(`${CURRENT_MESSAGE_TAIL}\n${current}`) ? 'Буква В' : 'Буква Б')
+        return { cancel() {} }
+      }
+    } })
+    const runner = createLab({ db, turns, pollMs: 5 })
+    const experiment = await runner.start('ann', spec({
+      tasks: [{ id: 'letters', title: 'Буквы', prompt: current, timeoutSeconds: 2, history: [
+        { role: 'user', text: 'Назови первую букву' }, { role: 'ai', text: 'Буква А' },
+        { role: 'user', text: 'Назови вторую букву' }, { role: 'ai', text: 'Буква Б' }
+      ], checks: [{ kind: 'contains', values: ['Буква В'] }] }],
+      variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'workspace' }]
+    }))
+    await runner.idle()
+    expect(prompt).toMatch(/Назови первую букву.*Буква А.*Назови вторую букву.*Буква Б.*Назови третью букву/s)
+    expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'passed', result: { answer: 'Буква В' } }])
   })
 
   it('runs every task on every variant and records checks, cost and tool calls', async () => {

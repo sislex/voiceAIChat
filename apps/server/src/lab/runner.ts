@@ -128,8 +128,11 @@ export function createLab(deps: LabDeps): Lab {
     const prompt = variant.extraInstructions ? `${variant.extraInstructions.trim()}\n\n${task.prompt}` : task.prompt
     // The turn reads its prompt from the stored message, as with a message typed in the chat.
     const clock = new Date(startedAt)
-    const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt,
-      `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`, undefined, undefined, machine)
+    const time = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`
+    for (const { role, text } of task.history ?? []) {
+      await deps.db.chat.addMessage(userId, conversation.id, role === 'user' ? 'u0' : 'ai', text, time)
+    }
+    const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
     if (spec.rehearsal) watchLabCalls(conversation.id)
     watched.add(conversation.id)
     await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,

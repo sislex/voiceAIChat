@@ -25,6 +25,9 @@ export const labSpecSchema = z.object({
   projectId: z.string().min(1).max(200).nullable(),
   tasks: z.array(z.object({
     id, title: z.string().trim().min(1).max(120), prompt: z.string().min(1).max(LAB_LIMITS.promptChars),
+    history: z.array(z.object({
+      role: z.enum(['user', 'ai']), text: z.string().min(1).max(LAB_LIMITS.historyMessageChars)
+    }).strict()).max(LAB_LIMITS.historyMessages).optional(),
     checks: z.array(check).max(12), timeoutSeconds: z.number().int().min(10).max(3600).optional(), writes: z.boolean().optional()
   }).strict()).min(1).max(LAB_LIMITS.tasks),
   variants: z.array(z.object({

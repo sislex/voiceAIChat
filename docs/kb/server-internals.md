@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 4728b187b
+checked: f25dbe53f
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2703,7 +2703,10 @@ saved report as `answer`; the UI runs the scenario criteria on it.
 model, an assistant mode, an optional machine, context items turned off (`disabledContext`) and optional
 `extraInstructions` put before the task. Every run is an ordinary conversation turn in its own conversation
 (`Лаборатория · <experiment> · <task> · <variant>`), so the full log of a run is that conversation; a finished run
-conversation moves to the archive, or is deleted with `keepConversations: false`. The runner stores the task as a user
+conversation moves to the archive, or is deleted with `keepConversations: false`. Optional task `history` holds
+up to 30 previous messages (`role: user | ai`, `text` of 1–4000 characters). The runner stores them in order as
+`u0` and `ai` in each run conversation. The ordinary cold-start path in `turns.ts` then includes this history
+and applies `currentMessageTail` after the rules. The runner stores the current task as a user
 message and passes its id to `turns.start` — a turn without a stored message has no prompt.
 
 Lanes limit concurrent runs per model family across all experiments (`LAB_PARALLEL`: Claude 3, Codex 3, Gemma 1; a
