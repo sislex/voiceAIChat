@@ -85,7 +85,9 @@ export interface StudioItem extends StudioItemEditability {
   inherited: boolean
   dynamic: boolean
   immutable: boolean
+  /** True for skills that can be used as stage templates. */
   stageTemplate?: boolean
+  condition?: import('./capabilities').ItemCondition
   scenario?: import('./studioScenarios').ScenarioSummary
   tool?: StudioToolInfo
   mcpServer?: StudioMcpServerInfo

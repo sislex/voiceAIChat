@@ -79,6 +79,30 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
       expect(refused.json()).toEqual({ error: 'cart_edit_requires_owner' })
       expect((await cart(projectId, 'preview', 'demo-outsider')).json()).toEqual({ error: 'cart_project_unavailable' })
     }
+    const origin = await app.listen({ host: '127.0.0.1', port: 0 })
+    const accessPath = '/api/studio/demo/alpha-access'
+    const moderator = 'demo-moderator'
+    const gapRequest = { projectId: data.projectId, mode: 'demo-review-alpha', page: 'preview',
+      selection: { productId: 'book' }, search: { query: 'add cart', tabId: 'one' } }
+    const planGap = async (user: string) => fetch(origin + STUDIO_CART_PATH, {
+      method: 'POST', headers: { user, 'content-type': 'application/json' }, body: JSON.stringify(gapRequest)
+    })
+    expect(await (await planGap('admin')).json()).toMatchObject({ status: 'catalog_gap' })
+    expect((await planGap(moderator)).status).toBe(403)
+    expect((await post(accessPath, { enabled: true }, moderator)).statusCode).toBe(404)
+    expect((await post(accessPath, { enabled: true })).statusCode).toBe(200)
+    const gap = await (await planGap(moderator)).json() as { gapId: string }
+    expect(gap).toMatchObject({ status: 'catalog_gap', gapId: expect.any(String), components: [] })
+    expect((await post(STUDIO_CART_PATH, gapRequest, moderator)).json().gapId).toBe(gap.gapId)
+    const gapPath = STUDIO_CART_PATH + '/gaps/' + gap.gapId
+    expect(await get(gapPath, moderator)).toMatchObject({ gapId: gap.gapId })
+    expect((await app.inject(gapPath)).statusCode).toBe(404)
+    expect((await post(STUDIO_CART_PATH, { ...gapRequest, mode: 'chat' }, moderator)).json())
+      .toEqual({ error: 'cart_text_only' })
+    expect((await post(accessPath, { enabled: false })).statusCode).toBe(200)
+    expect((await app.inject({ url: gapPath, headers: { user: moderator } })).statusCode).toBe(404)
+    expect((await post(STUDIO_CART_PATH, gapRequest, moderator)).statusCode).toBe(403)
+
     const other = await db.projects.createProject('admin', { name: 'Other', tenantId: demo.tenant, tenantKind: 'team' })
     expect((await cart(other.id, 'preview')).json()).toEqual({ error: 'cart_projects_disabled' })
     expect((await cart(other.id, 'store')).json()).toMatchObject({ status: 'verified', target: 'store', before: 0 })
@@ -136,6 +160,21 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
     expect(queue.queue).toContainEqual(expect.objectContaining({ id: data.pending, state: 'checking' }))
     expect(queue.suggestions).toEqual([{ task: 'verify order total', owners: 2, state: 'observation' }])
     const registry = '/api/studio/items'
+    const card = (id: string) => registry + '/' + encodeURIComponent(id)
+    expect(await get(card(data.skill))).toMatchObject({ stageTemplate: true })
+    const rule = card('instruction:mode:shared%3Ademo-middle:invoice-rule')
+    expect(await get(rule)).toMatchObject({ condition: { variable: 'mode', value: 'workspace' } })
+    const block = card('contextBlock:project')
+    expect(await get(block)).toMatchObject({ condition: { variable: 'hasProject', value: true } })
+    for (const applies of [true, false]) {
+      const context = { mode: applies ? 'workspace' : 'chat', hasProject: applies }
+      for (const path of [rule, block]) {
+        expect((await post(path + '/condition/check', { context })).json()).toMatchObject({ applies })
+      }
+    }
+    const calls = await get(card('skill:mode:shared%3Ademo-review:review') + '/usage')
+    expect(calls.recentCalls).toEqual([{ conversationId: expect.any(String), turnId: expect.any(String),
+      stageId: 'model', attempt: 1, startedAt: expect.any(Number) }])
     const reviews = await get(registry + '?type=skill&source=project&q=Review', 'user')
     expect(reviews.items).toHaveLength(2)
     for (const [key, projectId] of [['alpha', data.projectId], ['beta', data.second]]) {

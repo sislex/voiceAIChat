@@ -1,9 +1,32 @@
 # AI Studio acceptance 43 — replay quality and parent metrics
 
+## Acceptance 50 on a fresh knowledge stand
+
+Sign in as admin and select **[Demo] Studio**. Reuse the tenant and
+authorization headers. For a catalog ID use
+`/api/studio/items/` + `encodeURIComponent(id)` as the card URL.
+
+- **2.2** Inspect the condition on **[Demo] Invoice totals** and
+  `contextBlock:project`. POST to each card's `/condition/check` with
+  `{"context":{"mode":"workspace","hasProject":true}}`. Expect applies
+  true on both. Change mode to chat and hasProject to false for two
+  mismatches. An empty context reports not_applicable.
+- **2.4** GET the skill ID from GET `/api/studio/demo` (field skill).
+  Check stageTemplate true on the **[Demo] Sum** list entry and detail.
+- **3.2** GET the **[Demo] Review** skill card's `/usage`. Read recentCalls
+  (up to ten, newest first, startedAt in epoch milliseconds). Open
+  `/api/conversations/<conversationId>/turns/<turnId>/stages` and match
+  stageId, attempt and startedAt. Expect the model stage in attempt 1.
+- **7.5** Open **[Demo] Parallel checks** and GET
+  `/api/conversations/<id>/turns/latest/stages`. total-a and total-b
+  start together and take 40 and 60 ms. Attempt 2 repeats total-b in
+  30 ms. Expect firstAttempt 2 calls / 100 ms, repeats 1 / 30 ms and
+  total 3 / 130 ms. Elapsed time is 90 ms. Prices are unknown (null).
+
 ## Reproduce with server tests
 
 ```sh
-npm run test:files -- apps/server/src/studio/demo.test.ts apps/server/src/routes/studioAcceptance.test.ts apps/server/src/lab/stageReplay.test.ts apps/server/src/routes/rest.turnStages.test.ts apps/server/src/db/database.turnStages.test.ts
+npm run test:files -- apps/server/src/studio/demoKnowledge.test.ts apps/server/src/studio/itemAnalytics.test.ts apps/server/src/studio/demo.test.ts apps/server/src/routes/studioAcceptance.test.ts apps/server/src/lab/stageReplay.test.ts apps/server/src/routes/rest.turnStages.test.ts apps/server/src/db/database.turnStages.test.ts
 ```
 
 The demo test starts a loopback Fastify listener with the base fixture and a

@@ -66,6 +66,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     const local = key === 'instructions' ? !!(selected?.instructions.trim() || selected?.capabilities?.instructions.length)
       : key === 'skills' && !!(selected?.capabilities?.skills.length || selected?.capabilities?.scenarios.length)
     catalog.add({ id: itemId('contextBlock', key), type: 'contextBlock', source: 'system',
+      ...(key === 'project' ? { condition: { variable: 'hasProject', operator: 'eq', value: true, action: 'include' } as const } : {}),
       name: key, scope: 'system', inherited: !!selected && !local,
       dynamic: key !== 'rules' || !!selected?.capabilities?.instructions.some(rule => rule.required && rule.condition),
       immutable: key === 'rules' || key === 'currentMessage' || key === 'history' ||
@@ -166,7 +167,8 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
         const inheritedCapability = !localIds.has(entry.id)
         const id = catalog.add({ ...meta, id: key(type, entry.id), type, name: entry.title,
           inherited: meta.inherited || inheritedCapability, editSource: { ...meta.editSource, inheritedCapability },
-          ...('stageTemplate' in entry && entry.stageTemplate ? { stageTemplate: true } : {}),
+          ...(type === 'skill' ? { stageTemplate: 'stageTemplate' in entry && entry.stageTemplate === true } : {}),
+          ...('condition' in entry && entry.condition ? { condition: entry.condition } : {}),
           description: 'when' in entry ? entry.when : entry.title,
           text: 'steps' in entry ? JSON.stringify(entry) : entry.text,
           usageId: instructionContextId('mode-' + type + '-' + entry.id) })
