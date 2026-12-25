@@ -347,6 +347,7 @@ export interface StartTurnRequest {
   /** Prior messages in the dispatched cold prompt, excluding the current user request. */
   onHistorySent?: (count: number) => void
   /** Internal lab observer, called before the final message becomes visible. */
+  onLimitReached?: () => void
   onClaimCheck?: (value: import('@voicechat/shared').ClaimCheck) => void
   thin?: true
   delegation?: import('@voicechat/shared').ChatDelegationReference
@@ -677,6 +678,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             (row.errorReason === 'runner_unavailable' || row.errorReason === 'timeout') &&
             row.attempt >= sample.configured.maxAttempts) {
           sample.stopReason = 'limit_reached'
+        }
+        if (sample.stopReason === 'limit_reached') {
+          try { req.onLimitReached?.() } catch { /* Optional observer. */ }
         }
         const write = deps.db.chat.recordTurnStage(row, start, sample)
         if (row.kind === 'assembly') assemblyWrite = write

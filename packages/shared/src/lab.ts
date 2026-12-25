@@ -58,7 +58,31 @@ export interface LabVariant {
   capabilities?: ModeCapabilities
 }
 
+export interface LabEstimate {
+  runs: Record<LabLane, number>
+  paidRuns: number
+  minCostUsd: number
+  costUsd: number
+  maxCostUsd: number
+}
+
+export type LabWaitReason = 'lane_busy' | 'local_first' | 'budget_not_confirmed' | 'budget_exhausted' | 'account_limit'
+
+export interface LabQueue {
+  lanes: Record<LabLane, {
+    busy: number
+    limit: number
+    cooldownUntil: number | null
+    queued: Array<{ experimentId: string; runId: string; taskId: string; variantId: string; reason: LabWaitReason }>
+  }>
+  experiments: Array<{ experimentId: string; spentUsd: number; remainingUsd: number | null }>
+}
+
+export type LabStartRequest = LabExperimentSpec & { confirmedBudgetUsd?: number }
+
 export interface LabExperimentSpec {
+  budgetUsd?: number
+  localFirst?: boolean
   name: string
   projectId: string | null
   tasks: LabTask[]
@@ -76,7 +100,7 @@ export interface LabExperimentSpec {
   rehearsal?: boolean
 }
 
-export type LabRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error' | 'cancelled'
+export type LabRunStatus = 'skipped' | 'queued' | 'running' | 'passed' | 'failed' | 'error' | 'cancelled'
 export type LabExperimentStatus = 'running' | 'finished' | 'cancelled'
 
 export interface LabToolCall {
@@ -89,6 +113,7 @@ export interface LabToolCall {
 }
 
 export interface LabRunResult {
+  reason?: 'budget_exhausted' | 'limit_reached'
   /** Prior messages retained in the model request, excluding the current prompt. */
   historyMessages?: number
   historyTruncated?: boolean
