@@ -70,15 +70,24 @@ export function registerStudioSearch(app: FastifyInstance, db: VoiceChatDb, opts
       const user = uid(req)
       const tenant = req.user.account?.tenantId
       const grants = req.user.account?.capabilities ?? []
-      if (input.projectId && (!grants.includes('projects.use') || !await db.projects.isProjectMember(user, input.projectId)))
-        return fail(404)
+      let projectGrants = grants
+      if (input.projectId) {
+        const demo = opts.studioCart?.demoProjects
+        if (demo?.ids.includes(input.projectId)) {
+          if (tenant !== demo.tenant) return fail(404)
+          // The minimal stand filters disabled apps out of the session.
+          projectGrants = (await db.identity.getAccountAccess(user, tenant))?.capabilities ?? []
+        }
+        if (!projectGrants.includes('projects.use') || !await db.projects.isProjectMember(user, input.projectId))
+          return fail(404)
+      }
       const environment = input.environment ?? (input.mode === 'make' ? 'preview'
         : 'q' in input ? searchEnvironment(input.q) : 'workspace')
       const mode = input.mode ?? 'workspace'
       const catalog = await collectItems(db, user, tenant, mode, { ...opts, searchProject: input.projectId ?? null })
       if (!catalog) return fail(404)
       const canReadEditHistory = environment !== 'development' || !!input.projectId &&
-        grants.includes('make.use') && await db.projects.isProjectOwner(user, input.projectId)
+        projectGrants.includes('make.use') && await db.projects.isProjectOwner(user, input.projectId)
       const selected = catalog.modeSources.get(mode)?.mode
       const orgs = organizations()
       const published = orgs.includes(tenant ?? '') ? await db.kb.studioSkills('library', orgs, null) : []

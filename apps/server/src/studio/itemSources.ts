@@ -13,6 +13,7 @@ import { addTools } from './itemTools.js'
 import { Catalog, itemId } from './items.js'
 
 export interface CatalogOptions {
+  studioCart?: import('./cartExecution.js').CartProvider
   searchProject?: string | null
   /** Optional local scorer. Scores correspond to the authorized descriptions in order. */
   semanticScores?: (q: string, descriptions: string[]) => Promise<number[]>

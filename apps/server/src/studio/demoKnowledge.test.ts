@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { parseApplications, STUDIO_CART_PATH } from '@voicechat/shared'
+import { parseApplications, STUDIO_CART_PATH, STUDIO_SEARCH_PATH } from '@voicechat/shared'
 import { effectiveUser } from '../deploymentApplications.js'
 import { labExperimentView } from '../routes/lab.js'
 import { registerStudioCart } from '../routes/studioCart.js'
@@ -32,6 +32,8 @@ it('restores a disposable pre-erasure backup repeatedly without losing the journ
 })
 
 it('exercises native knowledge, memory, sharing and protection with separate identity', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  vi.stubEnv('VC_APPLICATIONS', 'chat,identity')
   vi.stubEnv('VC_STUDIO_SKILL_TENANTS', '')
   vi.stubEnv('VC_STUDIO_WEAK_MODELS', '')
   const dir = await mkdtemp(join(tmpdir(), 'demo-core-'))
@@ -54,18 +56,40 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
       req.user = effectiveUser({ name, role: access!.systemRole, account: accountContext(access!) }, deployment)
     })
     registerUserMemoryRoutes(app, db)
-    registerStudioItems(app, db)
     registerStudioKnowledge(app, db)
     registerStudioSkills(app, db)
     const checks = await registerDemoRoutes(app, db)
     registerFreshness(app, db, checks)
     const studioCart = registerDemoShop(app, db, { host: '127.0.0.1', publicUrl: 'http://localhost:29273' }, checks.demoProjects)
+    registerStudioItems(app, db, { studioCart, deployment })
     registerStudioCart(app, db, { studioCart, deployment })
     const get = async (url: string, user = 'admin') => (await app.inject({ url, headers: { user } })).json()
     const post = (url: string, payload = {}, user = 'admin') =>
       app.inject({ method: 'POST', url, payload, headers: { user } })
     for (const user of ['admin', 'user']) expect(await get('/api/projects', user)).toHaveLength(2)
     expect(await get('/api/projects', 'demo-outsider')).toEqual([])
+    const basket = { q: 'cart', type: 'scenario', minQuality: 1 }
+    for (const user of ['user', 'admin']) {
+      for (const [projectId, verified] of [[undefined, 1], [data.projectId, 2], [data.second, 3]] as const) {
+        const response = await post(STUDIO_SEARCH_PATH, { ...basket, projectId }, user)
+        expect(response.statusCode).toBe(200)
+        expect(response.json().items[0]).toMatchObject({ id: 'scenario:builtin:cart', quality: 1,
+          stats: { attempts: verified, verified }, reasons: expect.arrayContaining(['personal checks: ' + verified]) })
+      }
+    }
+    const alpha = { projectId: data.projectId }
+    const reviewQuery = { q: 'skill:mode:demo-review-alpha:check', type: 'skill' }
+    const scoped = await post(STUDIO_SEARCH_PATH, { ...alpha, ...reviewQuery }, 'user')
+    expect(scoped.json().items[0]).toMatchObject({ id: reviewQuery.q, source: 'project', stats: { attempts: 0 } })
+    const beta = await post(STUDIO_SEARCH_PATH, { projectId: data.second, ...reviewQuery }, 'user')
+    expect(beta.json().items.map((item: { id: string }) => item.id)).not.toContain(reviewQuery.q)
+    const empty = await post(STUDIO_SEARCH_PATH, { ...alpha, q: 'zzzznomatch' }, 'user')
+    expect(empty.statusCode).toBe(200)
+    expect(empty.json().items).toEqual([])
+    const outsider = await post(STUDIO_SEARCH_PATH, { ...basket, ...alpha }, 'demo-outsider')
+    expect(outsider.statusCode).toBe(404)
+    expect(outsider.json()).toEqual({ error: 'item_not_found' })
+    expect((await post(STUDIO_SEARCH_PATH, basket, 'demo-outsider')).json().items).toEqual([])
     const cart = (projectId: string, target: string, user = 'admin') =>
       post(STUDIO_CART_PATH, { projectId, goal: { target, productId: 'book' }, operationId: randomUUID() }, user)
     for (const projectId of [data.projectId, data.second]) {

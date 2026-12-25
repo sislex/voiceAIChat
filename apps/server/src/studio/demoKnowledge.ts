@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
-import { builtinOperatorMode, EMPTY_CAPABILITIES, type CreateMemoryFact } from '@voicechat/shared'
+import { builtinOperatorMode, EMPTY_CAPABILITIES, parseApplications, type CreateMemoryFact } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
+import { effectiveCapabilities } from '../deploymentApplications.js'
+import { cartRights, firstCart } from './firstCart.js'
 import { autonomyState } from './autonomy.js'
 import { demoSkills, moderator } from './demoSkills.js'
 import { StudioFreshnessService } from './freshness.js'
@@ -87,6 +89,26 @@ async function setup(db: VoiceChatDb, tenant: string) {
 
 export type DemoState = Awaited<ReturnType<typeof setup>>
 
+async function seedSearchHistory(db: VoiceChatDb, { tenant, projectId, second }: DemoState) {
+  const deployment = { coreId: 'demo', applications: parseApplications(process.env.VC_APPLICATIONS ?? 'chat,identity') }
+  for (const user of ['user', 'admin']) {
+    const access = await db.identity.getAccountAccess(user, tenant)
+    if (!access) throw Error('Missing demo account: ' + user)
+    const rights = cartRights(effectiveCapabilities(access.capabilities, deployment))
+    // Stable operation IDs keep repeated demo preparation idempotent.
+    for (const [project, count] of [[undefined, 1], [projectId, 2], [second, 3]] as const) {
+      for (const target of ['store', 'preview'] as const) {
+        for (let i = 0; i < count; i++) {
+          const operationId = ['demo', project ?? 'personal', target, i].join('-')
+          await firstCart(db, user, tenant, { projectId: project, operationId, firstTask: true },
+            { status: 'verified', target, productId: 'book', expectedDelta: 1, stages: [], before: 0, after: 1 },
+            true, Date.now() - 150, rights)
+        }
+      }
+    }
+  }
+}
+
 export async function seedKnowledge(app: FastifyInstance, db: VoiceChatDb, tenant: string, password: string, change: boolean) {
   await members(db, tenant, password)
   const { state: journal, save } = await autonomyState(db, { userId: moderator, tenantId: tenant })
@@ -117,6 +139,7 @@ export async function seedKnowledge(app: FastifyInstance, db: VoiceChatDb, tenan
         text: 'Inspect changes for ReviewMarker' + key, when: 'Before approval', tools: [] }] }
     }, null)) throw Error('Cannot create ' + id)
   }
+  await seedSearchHistory(db, state)
   const skills = await demoSkills(app, db, tenant, change)
   return { ...state, ...skills }
 }

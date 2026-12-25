@@ -887,6 +887,7 @@ async function startDev(opts, config, children, stop) {
       PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'), IDENTITY_DATABASE_URL: '' }
   }), 'Identity database preparation')
   if (opts['studio-demo']) {
+    const { VC_APPLICATIONS, VC_USER_MEMORY } = services.find(service => service.name === 'core').env
     requireSuccess(spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
       import { openIdentityStore } from ${JSON.stringify(pathToFileURL(join(dirs.identity, 'apps/server/src/store/open.ts')).href)}
       import { VoiceChatDb } from './apps/server/src/db/database.ts'
@@ -907,7 +908,7 @@ async function startDev(opts, config, children, stop) {
       } finally { await identity.close() }
     `], { cwd: repository, stdio: 'inherit', windowsHide: true,
       env: { ...process.env, PUBLIC_TEST_USERS_PASSWORD: testUsersPassword(opts), PUBLIC_TEST_USERS_DB: join(data, 'identity', 'identity.db'),
-        PUBLIC_CORE_DB: join(data, 'core', 'voicechat.db'), IDENTITY_DATABASE_URL: '', VC_DB_URL: '' }
+        VC_APPLICATIONS, VC_USER_MEMORY, PUBLIC_CORE_DB: join(data, 'core', 'voicechat.db'), IDENTITY_DATABASE_URL: '', VC_DB_URL: '' }
     }), 'Studio demo preparation')
   }
   for (const service of services) {
