@@ -239,7 +239,10 @@ Operator mode checks the user's access to the conversation's mode.
 For chat image edits, the turn manager passes the original source bytes and
 any available visual preview to the image generator.
 
-`turns.ts` applies required-only context selection to personalization,
+The turn and the context inspector use `prompt/modeAssembly.ts` to classify
+fixed rules and order blocks. The editor reuses the inspector's snapshot
+without starting a model call. The same module applies required-only
+context selection to personalization,
 knowledge mode, MCP surfaces and custom instructions. Disabled browser, console,
 Make and Kanban surfaces are not connected or advertised; individual KB tools
 are passed as disabled tools. A selected embedded Make stand takes precedence

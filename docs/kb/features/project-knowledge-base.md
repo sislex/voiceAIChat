@@ -70,6 +70,12 @@ revision creates a new entry without copying private history.
 
 ## Source ownership and freshness
 
+Core supplies `registerKbTools` with a description resolver for search,
+document and topics. It reads the turn's built-in text overrides via
+`descriptionFor`. Without a resolver the knowledge package keeps its
+default descriptions. Tool names, schemas and the usage tracker are separate
+from the description resolver.
+
 The indexing/search implementation lives in `packages/knowledge/src`; Core's
 `apps/server/src/kb` supplies filesystem, Git, persistence and authorization
 adapters. The local maintenance/search CLI lives in `packages/kb-tools`.

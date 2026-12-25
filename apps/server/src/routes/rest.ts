@@ -1,5 +1,7 @@
 import { registerStudioExperience } from './studioExperience.js'
 import { registerStudioKnowledge } from './studioKnowledge.js'
+import { applyRequiredOnly, fixedSources, previewAssembly } from '../prompt/modeAssembly.js'
+import { registerStudioModePreview } from './studioModePreview.js'
 import { registerStudioItems } from './studioItems.js'
 import { registerStudioLearning } from './studioLearning.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
@@ -23,7 +25,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 import { join } from 'node:path'
 import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, compileContext, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
+import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import { registerTurnDiagnosis } from './turnDiagnosis.js'
@@ -128,6 +130,8 @@ const STUDIO_PREVIEW_ID = 'studio-preview'
 
 interface ContextSnapshotOptions {
   accountPreview?: boolean
+  editorMode?: SharedMode
+  editorModel?: { llmProvider: LlmProvider; llmModel: string }
   webEnabled?: boolean
   chatTextOnly?: boolean
   chatModels?: ChatModelPolicy
@@ -165,26 +169,20 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   } : await db.chat.getConversation(userId, conversationId)
   if (!storedConversation) return null
   const conversation = preview
-    ? { ...storedConversation, assistantMode: preview.assistantMode, assistantKind: preview.assistantKind, disabledContext: preview.disabledContext }
+    ? { ...storedConversation, ...options.editorModel, ...(options.editorMode ? { sharedModeId: options.editorMode.id } : {}), assistantMode: preview.assistantMode, assistantKind: preview.assistantKind, disabledContext: preview.disabledContext }
     : storedConversation
   const workspaceMode = isWorkspaceAssistantMode(conversation.assistantMode)
   const chatModeItemIds = new Set(['personalization', 'mcp-web', 'platform-instructions', 'application-instructions', 'assistant-mode', 'conversation-history', 'current-message'])
   // Тумблеры: пункт можно выключить (кроме безопасности/информации); выключенный
   // не считается включённым в следующий ход (includedInNextTurn=false).
-  const disabled = new Set(conversation.disabledContext ?? [])
   const settings = await db.settings.getSettings(userId)
   const builtins = await loadBuiltins(db)
-  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, turnMode({ id: storedConversation.id, assistantMode: conversation.assistantMode }, await activeSharedMode(db, userId, storedConversation), builtins), await operatorUnavailableReason(db, userId, conversation), null, builtins.text)
+  const mode = turnMode(conversation, options.editorMode ?? await activeSharedMode(db, userId, storedConversation), builtins)
+  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, mode, await operatorUnavailableReason(db, userId, conversation), null, builtins.text)
   const requiredContext = new Set(settings.requiredContextItems ?? [])
+  const disabled = effectiveDisabledContext(conversation.disabledContext ?? [], requiredContext)
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
-  // Список deny должен совпадать с ходом: маркер Required разворачивается в
-  // конкретные MCP id, кроме явно выбранных в базовом моде.
-  const disabledTools = effectiveDisabledContext(disabled, requiredContext)
-  if (requiredMode) {
-    for (const itemId of CONTEXT_MCP_ITEM_IDS) {
-      if (itemId !== 'mcp-web' && !requiredContext.has(itemId)) disabledTools.add(itemId)
-    }
-  }
+  applyRequiredOnly(disabled, requiredContext, settings.chatInstructions)
   /**
    * Что делает тумблер этого пункта. Считается по id — там же, где живёт само
    * правило выключения: инструменты уходят в `--disallowedTools`, навыки не
@@ -693,13 +691,15 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // Предпросмотр «что именно уйдёт»: тот же билдер, что у хода модели, поэтому
   // выключенный пункт исчезает и здесь. История и автоконтекст БЗ в него не
   // входят — им нужен текст ещё не отправленного сообщения.
-  const {blocks:previewBlocks, text:previewText} = compileContext({
+  const instructions = turnChatInstructions(effectiveChatInstructions(chatInstructions, disabled), conversation,
+    conversation.assistantKind === 'kanban' || conversation.assistantMode === 'operator')
+  const compiled = compileContext({
     builtin: builtins.text,
     personalization: disabled.has('personalization') || (requiredMode && !requiredContext.has('personalization')) ? null : p,
     // Фильтр по виду чата общий с ходом: в «Консоли с ассистентом» не уходит
     // подсказка про терминал, в Make — про терминал и заведение задачи, у
     // канбан-ассистента с «Автопилотом» — task-launch.
-    instructions: turnChatInstructions(effectiveChatInstructions(chatInstructions, disabled), conversation, conversation.assistantKind === 'kanban'),
+    instructions,
     project: !workspaceMode || disabled.has('project-binding') ? null : project,
     projectId: !workspaceMode || disabled.has('project-binding') ? null : conversation.projectId ?? null,
     taskContext: workspaceMode ? await taskContext : null,
@@ -707,6 +707,8 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     makeContext: !workspaceMode || disabled.has('make-context') ? null : makeContext,
     now
   })
+  const { blocks: previewBlocks, text: previewText } = previewAssembly(compiled.blocks,
+    fixedSources(requiredContext, instructions, mode?.capabilities), mode?.blockOrder)
   // Всё выключено: модель получит только историю и сообщение. Это законный
   // режим (отладка «а что она сама умеет»), но случайно в него попадают чаще.
   if (!previewBlocks.length && [...disabled].some((id) => isContextToggleable(id))) {
@@ -814,7 +816,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     changes: accountPreview ? [] : await db.chat.listConversationContextEvents(userId, conversationId, 20),
     // Тот же список, что уйдёт исполнителю (`turns.ts` → LlmRequest.disallowedTools).
     disallowedTools: [
-      ...[...disabledTools].map(toolNameForContextId).filter((tool): tool is string => tool !== null),
+      ...[...disabled].map(toolNameForContextId).filter((tool): tool is string => tool !== null),
       // Make: ход глушит встроенные инструменты вместо понижения режима —
       // значит модель их не получит, и список это обязан показывать.
       ...(makeChat ? MAKE_ONLY_DISALLOWED_TOOLS : [])
@@ -823,6 +825,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     warnings,
     promptPreview: {
       blocks: previewBlocks,
+      orderRevision: mode?.orderRevision ?? 'legacy',
       text: previewText,
       chars: previewText.length,
       approxTokens: promptBlock([], '', previewText).approxTokens,
@@ -1430,6 +1433,21 @@ export async function registerRest(
     const result = await db.chat.turnStages(uid(req), id, turnId === 'latest' ? undefined : turnId)
     if (!result || (turnId !== 'latest' && !result.stages.length && !result.attempts?.length)) return reply.code(404).send({ error: 'Not found' })
     return result
+  })
+
+  registerStudioModePreview(app, db, opts.chatModels, async (user, conversation, mode, editorModel) => {
+    const access = await db.identity.getAccountAccess(user, conversation?.tenantId)
+    const assistantMode = mode.assistantMode
+    const assistantKind = conversation ? conversation.assistantKind ?? null :
+      assistantMode === 'make' ? 'make' : assistantMode === 'console' ? 'console-reader' : null
+    return contextSnapshot(db, user, conversation?.id ?? STUDIO_PREVIEW_ID, {
+      accountPreview: !conversation, editorMode: mode, editorModel,
+      preview: { assistantMode, assistantKind, disabledContext: mode.disabled },
+      webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels,
+      isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), browserMcpEnabled: opts.browserMcpEnabled ?? false,
+      capabilities: access && opts.deployment ? effectiveCapabilities(access.capabilities, opts.deployment) : access?.capabilities ?? [],
+      makeContext: conversation && assistantKind === 'make' && opts.makeContext ? await opts.makeContext(conversation.id).catch(() => '') : null
+    })
   })
 
   app.get<{ Params: { id: string }; Querystring: { assistantMode?: string; disabledContext?: string } }>('/api/conversations/:id/context-snapshot', async (req, reply) => {
