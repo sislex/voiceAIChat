@@ -41,6 +41,8 @@ git --no-pager log --oneline -1`
 
 /** Инъектируемые зависимости — для детерминированных тестов. */
 export interface DbDeps {
+  /** Pre-existing durable ledger, independent of the database backup. */
+  memoryJournalPath?: string
   /** Генератор id (по умолчанию crypto.randomUUID). */
   newId?: () => string
   /** Источник текущего времени в мс (по умолчанию Date.now). */

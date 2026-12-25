@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 6bb0668cb
+checked: a7cbda58d
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -105,7 +105,12 @@ The separate [user memory store](server-internals.md#user-memory) has its own
 owner domain, `memory`. Its primary key is `(id, revision)`. A partial unique
 index permits one active revision per ID. Membership is checked in the SQL
 that reads content, including for the author after leaving a project.
-Environment snapshots exclude `user_memory_facts`.
+Environment snapshots exclude both `user_memory_facts` and `memory_turn_refs`.
+The latter links a fact revision to a conversation and turn. Archive and
+revocation use `disposition` on an inactive row. The archive token prevents a
+stale check from publishing a different archive. `app_config` stores the UUID
+of the external deletion journal under `memory.deletionJournal`. Database
+ports wait for journal verification and erasure replay before serving reads.
 
 ## Queue control persistence
 

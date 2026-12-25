@@ -15,7 +15,7 @@ export interface RecheckOptions {
   dailyBudgetUsd?: number
   now?: () => number
   /** The executor must enforce the supplied hard limit before incurring costs. */
-  execute?: (target: StudioFingerprint, maxCostUsd: number) => Promise<Outcome | 'budget_exhausted'>
+  execute?: (target: StudioFingerprint, maxCostUsd: number, archivedFact?: import('@voicechat/shared').MemoryFact) => Promise<Outcome | 'budget_exhausted'>
 }
 
 export function schemaDependencies(tools: SnapshotToolSchema[]): StudioFreshnessDependency[] {
@@ -52,6 +52,19 @@ async function resolve(db: VoiceChatDb, { kind, id }: StudioFreshnessDependency)
 }
 
 const workers = new WeakMap<VoiceChatDb, Promise<void>>()
+
+/** Serialize manual checks with the scheduled worker sharing its daily budget. */
+export async function exclusiveRecheck<T>(db: VoiceChatDb, check: () => Promise<T>): Promise<T> {
+  while (workers.has(db)) await workers.get(db)
+  const result = check()
+  const done = result.then(() => {}, () => {}).finally(() => workers.delete(db))
+  workers.set(db, done)
+  return await result
+}
+
+export function checkCost(cost: number, remaining: number) {
+  if (!Number.isFinite(cost) || cost < 0 || cost > remaining) throw Error('Invalid recheck cost')
+}
 
 export class StudioFreshnessService {
   constructor(private readonly db: VoiceChatDb, private readonly options: RecheckOptions = {}) {}
@@ -129,8 +142,7 @@ export class StudioFreshnessService {
         ? { result: 'failed' as const, costUsd: 0 }
         : await execute(target, remaining)
       if (outcome === 'budget_exhausted') return await repo.exhausted()
-      if (!Number.isFinite(outcome.costUsd) || outcome.costUsd < 0 || outcome.costUsd > remaining)
-        throw Error('Invalid recheck cost')
+      checkCost(outcome.costUsd, remaining)
       remaining -= outcome.costUsd
       await repo.record(target, {
         itemId: row.item_id, revision: row.revision, trigger: row.pending, checkedAt: this.now(), ...outcome

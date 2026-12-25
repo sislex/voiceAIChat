@@ -28,6 +28,7 @@ import { TasksRepo } from './repos/tasks.js'
 import { CiRepo } from './repos/ci.js'
 import { QaRepo } from './repos/qa.js'
 import { ReleasesRepo } from './repos/releases.js'
+import { MemoryJournal } from './memoryJournal.js'
 import { MemoryRepo } from './repos/memory.js'
 import { KbRepo } from './repos/kb.js'
 import { asyncPort, type AsyncPort, type Ports, type RepoContext, type Repos } from './repos/base.js'
@@ -143,6 +144,10 @@ export class VoiceChatDb {
     // Домены делят одно соединение; соседи достижимы через ctx.repos — так кросс-доменные
     // обращения остаются явными (см. ownership.ts и гейт ownership.test.ts).
     this.ctx = { sql: this.sql, newId: this.newId, now: this.now, closed: false, repos: undefined as unknown as Repos }
+    const persistent = !!filename && filename !== ':memory:'
+    const journal = deps.memoryJournalPath ?? (persistent ? process.env.VC_MEMORY_JOURNAL : undefined)
+    const memory = new MemoryRepo(this.ctx, new MemoryJournal(
+      journal || (persistent ? filename + '.memory-deletions' : undefined), !!journal))
     this.ctx.repos = {
       github: new GithubRepo(this.ctx),
       identity: new IdentityRepo(this.ctx),
@@ -157,7 +162,7 @@ export class VoiceChatDb {
       ci: new CiRepo(this.ctx),
       qa: new QaRepo(this.ctx),
       releases: new ReleasesRepo(this.ctx),
-      memory: new MemoryRepo(this.ctx),
+      memory,
       kb: new KbRepo(this.ctx)
     }
     // Порты по умолчанию — репозитории за ожиданием готовности и полосой SQLite (методы по одному,
@@ -201,7 +206,7 @@ export class VoiceChatDb {
     this.releases = ports.releases
     this.memory = ports.memory
     this.kb = ports.kb
-    this.ready = this.init()
+    this.ready = this.init().then(() => memory.reapplyDeletions())
     void this.ready.then(() => { readyDone = true }, () => {})
   }
 
@@ -247,6 +252,7 @@ export class VoiceChatDb {
       await this.migrateModelPriceTiers()
       await this.sql.exec(SCHEMA_SQL)
       for (const [table, columns] of Object.entries({
+        user_memory_facts: { disposition: 'TEXT', parent_revision: 'INTEGER', archive_token: 'TEXT' },
         lab_runs: { source_conversation_id: 'TEXT', source_turn_id: 'TEXT', source_stage_id: 'TEXT', source_attempt: 'INTEGER' },
         turn_stages: { decision_json: 'TEXT', error_message: 'TEXT', recovery: 'TEXT', limits_json: 'TEXT', snapshot_expires_at: 'INTEGER', claim_check: 'TEXT', claims_json: 'TEXT', attached_item_ids_json: 'TEXT',
           cache_read_tokens: 'INTEGER', cache_creation_tokens: 'INTEGER' }

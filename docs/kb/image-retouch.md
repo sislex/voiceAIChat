@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: d6107c0fe
+checked: a7cbda58d
 
 title: Локальная AI-ретушь изображений
 areas:

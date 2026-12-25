@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: a7cbda58d
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -1057,6 +1057,10 @@ represents the outer call and cannot replay its child calls.
 before the optional [user memory supplement](server-internals.md#user-memory).
 Core appends that supplement to a copy of the outgoing prompt. Stage replay
 does not select new facts or recover them from the recorded prompt.
+The model output can still repeat a fact. Selection records the turn ID
+with each used revision. Suspending or forgetting the fact removes the
+linked attempt and stage snapshots. Shared blobs survive while another
+snapshot references them.
 
 `GET /api/conversations/:id/turns/:turnId/stages/:stageId/snapshot` returns
 `{ snapshot }` for the owner, selecting the newest stored attempt unless

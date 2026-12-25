@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: a7cbda58d
 id: kb-usage
 title: Использование базы знаний (телеметрия и панель)
 kind: feature
@@ -80,6 +80,11 @@ attempt. The knowledge service receives a description resolver for search,
 document and topics. The existing usage tracker still records the calls.
 The [context report](../protocol.md#turn-context-quality) uses Studio invocation
 counters for its unused-block rule.
+
+Changes to a stored document body and successful deletions notify the
+[Studio freshness queue](../server-internals.md#studio-source-freshness-and-rechecks).
+The dependency key is the document ID. The comparison uses a revision of
+the body, so a title-only edit does not queue a document recheck.
 
 ## Назначение
 

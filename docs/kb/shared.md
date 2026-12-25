@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: 401762880
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -134,6 +134,9 @@ from `userMemory.ts`. `CreateMemoryFact` omits server-assigned ownership,
 revision and status. Derived facts use `derivedFromId` to identify their
 parent. `MemoryFactHistory` includes the revision list, while
 `ForgetMemoryResult` contains affected identifiers without text.
+`studioFreshness.ts` exports `STUDIO_MEMORY`, `StudioMemoryChange` and
+`StudioMemoryResult`. The owner can distinguish archived and revoked facts,
+inspect dependency changes and receive the fresh test report when restoring.
 
 ## Queue control contracts
 

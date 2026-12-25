@@ -119,12 +119,23 @@ CREATE TABLE IF NOT EXISTS user_memory_facts (
   fact_text TEXT NOT NULL,
   source_json TEXT NOT NULL,
   derived_from_id TEXT,
+  disposition TEXT,
+  parent_revision INTEGER,
+  archive_token TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   expires_at INTEGER,
   last_used_at INTEGER,
   status TEXT NOT NULL CHECK (status IN ('active', 'superseded', 'forgotten')),
   PRIMARY KEY (id, revision)
+);
+CREATE TABLE IF NOT EXISTS memory_turn_refs (
+  fact_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  turn_id TEXT NOT NULL,
+  PRIMARY KEY (fact_id, revision, conversation_id, turn_id),
+  FOREIGN KEY (fact_id, revision) REFERENCES user_memory_facts(id, revision) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_active ON user_memory_facts(id) WHERE status = 'active';
 CREATE INDEX IF NOT EXISTS idx_memory_owner ON user_memory_facts(owner_id, status, scope);

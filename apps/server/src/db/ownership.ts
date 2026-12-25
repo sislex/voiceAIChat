@@ -10,7 +10,7 @@ export type RepoDomain = 'freshness' | 'github' | 'storage' | 'environments' | '
 
 export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
   freshness: ['studio_fingerprints', 'studio_dependencies', 'studio_schema_hashes', 'studio_rechecks'],
-  memory: ['user_memory_facts'],
+  memory: ['user_memory_facts', 'memory_turn_refs'],
   github: ['github_users', 'github_projects', 'github_audit', 'github_make_projects', 'github_make_audit'],
   storage: ['storage_uploads', 'storage_lock', 'storage_spaces', 'storage_space_refs', 'storage_entries', 'storage_shares', 'storage_acceptances'],
   environments: ['environments', 'environment_configurations', 'environment_operations', 'environment_settings', 'environment_links'],
@@ -36,7 +36,7 @@ export const SNAPSHOT_SENSITIVE_TABLES = {
   environmentSettings: ['environment_settings'],
   integrationTokens: ['integration_tokens', 'public_client_access', 'public_client_refresh', 'public_client_codes'],
   mailCodesAndQueues: ['email_verifications', 'password_reset_tokens', 'login_device_emails'],
-  userMemory: ['user_memory_facts'],
+  userMemory: ['user_memory_facts', 'memory_turn_refs'],
   studioLearning: ['studio_knowledge', 'studio_corrections'],
   turnSnapshots: ['snapshot_blobs', 'snapshot_refs', 'stage_snapshot_refs', 'turn_snapshots', 'turn_stage_snapshots'],
   conversationQueues: ['review_runs', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences'],

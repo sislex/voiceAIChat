@@ -40,6 +40,16 @@ and a literal case-insensitive text query `q`. POST returns 201. For
 of ID and revision. All operations use the authenticated owner. Inaccessible
 IDs return 404 even when the caller can use a project fact during a turn.
 
+GET `/api/studio/memory` lists the owner's archived and revoked facts.
+POST `/api/studio/memory/:id` takes `action` (archive, revoke, delete or restore)
+and a positive integer `expectedRevision`. An invalid body returns 400.
+Only archived facts can be restored. An inaccessible or deleted fact returns
+404. A blocked restore returns 409 with a reason. The response includes
+parent revision changes in `changed` and a `report` when a test ran.
+
+GET `/api/studio/freshness` takes `itemId` and an optional `revision`.
+GET `/api/studio/freshness/reports` requires both. These routes allow
+administrators and creators of non-builtin shared modes.
 ## Studio knowledge and experience
 
 POST `/api/studio/knowledge/search` accepts optional `projectId`, `q`, `task`
@@ -175,6 +185,11 @@ the selected pin and reason. Rules default off and apply only to preview.
 See [comparison requirements](server-internals.md#ai-studio-modes-and-compatibility).
 
 ## Laboratory experiments
+
+GET `/api/lab/runs` returns the caller's run journal with `runs`, `total`,
+`page` and `pageSize`. Experiment detail includes the aggregate `quality`
+alongside per-variant summaries. Studio check targets and dependencies
+must exist in the caller's catalog or validation returns 400 `unknown_check_item`.
 
 GET `/api/conversations/:id/turns/:turnId/diagnosis` returns an array of
 `TurnDiagnosis` for the conversation owner. Each finding identifies its stage,
