@@ -42,6 +42,9 @@ import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
 import { requestLayout } from './prompt/requestOrder.js'
 import { turnMode } from './prompt/capabilitySource.js'
+import { parseDispatcherAnswer } from '@voicechat/shared'
+import { studioDispatch } from './studio/routing.js'
+import { routingInstruction } from './prompt/studioRouting.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
 import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, CONTEXT_MCP_ITEM_IDS, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
@@ -994,7 +997,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
     const dispatchStage = stages.main('dispatcher')
-    if (conv && dispatcherApplies(dispatchCapabilitiesOf, dispatchText)) {
+    const fastRouting = dispatchCapabilitiesOf?.dispatcher.enabled && dispatchCapabilitiesOf.dispatcher.fastRouting
+    if (conv && dispatchCapabilitiesOf && (fastRouting || dispatcherApplies(dispatchCapabilitiesOf, dispatchText))) {
       const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
       const usable = (value: string) => {
         const { pairProvider, pairModel } = pairOf(value)
@@ -1002,7 +1006,19 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           && deploymentModel(access, pairProvider, pairModel, deps.chatModels) === pairModel
       }
       const dispatcherPair = [dispatchCapabilitiesOf.dispatcher.model, DISPATCHER_DEFAULT_MODEL].find((value) => value && usable(value))
-      if (!resume && dispatcherPair && !budget.stopped && !budget.limit()) {
+      if (fastRouting && !resume && !budget.stopped && !budget.limit()) {
+        const decision = await prepare('routing', studioDispatch(deps.db, userId,
+          { id: conv.sharedModeId ?? null, name: turnSharedMode.name }, dispatchCapabilitiesOf, dispatchText, req.dispatch))
+        const route = decision.routing!
+        if (route.next === 'scenario' || route.skills.length && route.next === 'answer') {
+          capabilitySelection = parseDispatcherAnswer(dispatchCapabilitiesOf,
+            JSON.stringify({ scenario: route.scenario?.id, skills: route.skills.map(skill => skill.id) }), usable)
+        }
+        dispatchStage.row.decision = decision
+        dispatchStage.snapshot.input = dispatchText
+        dispatchStage.snapshot.output = JSON.stringify(capabilitySelection)
+        dispatchStage.finish('completed')
+      } else if (!resume && dispatcherPair && !budget.stopped && !budget.limit()) {
         const { pairProvider, pairModel } = pairOf(dispatcherPair)
         dispatchStage.row.provider = pairProvider
         dispatchStage.row.model = pairModel
@@ -1015,7 +1031,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
     }
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
-    if (!dispatchStage.row.provider) {
+    if (!dispatchStage.row.provider && !dispatchStage.row.decision) {
       dispatchStage.snapshot.input = dispatchText
       dispatchStage.snapshot.output = 'null'
       dispatchStage.row.decision = dispatchSkipDecision(dispatchCapabilitiesOf, dispatchText, {
@@ -1397,6 +1413,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let prompt = workspaceMode && makeAutoPlan
       ? `${promptBase}\n\n## Режим плана (большая переделка)\n${builtins.text('builtin.mode.plan')} Файлы в этом ходе менять нельзя. Закончи вопросом, подтверждает ли пользователь план — после «да» он пришлёт следующий запрос, и ты выполнишь его целиком.`
       : promptQ
+    prompt += routingInstruction(dispatchStage.row.decision?.routing)
     const afterPlan = prompt.length
     // Make uses only an explicitly configured machine; project/default machines are not inherited.
     // The remote endpoint confines its operations to workdir; project writes use the Make API.

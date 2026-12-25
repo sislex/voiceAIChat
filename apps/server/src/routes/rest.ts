@@ -1,3 +1,4 @@
+import { registerStudioRouting } from './studioRouting.js'
 import { registerStudioItems } from './studioItems.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
@@ -971,6 +972,7 @@ export async function registerRest(
 ): Promise<void> {
   registerBuiltinItems(app, db)
   registerStudioItems(app, db, opts)
+  registerStudioRouting(app, db)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять

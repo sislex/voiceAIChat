@@ -51,6 +51,8 @@ export interface ModeScenario {
 }
 
 export interface ModeDispatcher {
+  /** Opt in to local routing instead of the model dispatcher when enabled. */
+  fastRouting?: boolean
   enabled: boolean
   /** `provider:model` of the dispatcher call; empty uses the deployment default. */
   model: string
@@ -152,7 +154,11 @@ export function parseModeCapabilities(raw: unknown): { ok: true; value: ModeCapa
   const dispatcher = value.dispatcher && typeof value.dispatcher === 'object' ? value.dispatcher as Record<string, unknown> : {}
   const model = line(dispatcher.model, 120)
   if (model && !MODEL.test(model)) return { ok: false, error: 'Модель диспетчера указывается как provider:model' }
-  out.dispatcher = { enabled: dispatcher.enabled === true, model }
+  if (dispatcher.fastRouting !== undefined && typeof dispatcher.fastRouting !== 'boolean') {
+    return { ok: false, error: 'Invalid fastRouting flag' }
+  }
+  out.dispatcher = { enabled: dispatcher.enabled === true, model,
+    ...(dispatcher.fastRouting === undefined ? {} : { fastRouting: dispatcher.fastRouting }) }
   if (value.blockOrder !== undefined) {
     const issues = blockOrderIssues(value.blockOrder)
     if (issues.length) return { ok: false, error: issues.join(', ') }
