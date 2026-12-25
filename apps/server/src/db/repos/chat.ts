@@ -332,9 +332,16 @@ export class ChatRepo extends BaseRepo {
     const after = (path: string) => field('s.after_json', path)
     return await this.sql.all<{
       project: string | null; turn: string; attempt: number; at: number; model: string
+      provider: string; core: string; schemas: string; ordering: string; knowledge: string | null
+      kind: string | null; mode: string; modeversion: string | number | null
       blocks: string; events: string; status: string; experiment: string | null; run: string | null
     }>(`SELECT c.project_id AS project, s.turn_id AS turn, s.attempt, s.created_at AS at,
         COALESCE(${after('resolvedModel')}, ${before('model')}) AS model,
+        c.assistant_kind AS kind, c.assistant_mode AS mode,
+        ${before('provider')} AS provider, ${before('coreVersion')} AS core,
+        ${before('parameters.sharedModeVersion')} AS modeversion,
+        ${before('tools')} AS schemas, ${before('orderRevision')} AS ordering,
+        ${before('knowledgeRevision')} AS knowledge,
         ${before('blocks')} AS blocks, ${after('events')} AS events, ${after('status')} AS status,
         r.experiment_id AS experiment, r.id AS run
       FROM conversations c JOIN turn_snapshots s ON s.conversation_id = c.id

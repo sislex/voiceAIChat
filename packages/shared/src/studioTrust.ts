@@ -8,7 +8,29 @@ export interface StudioTrustThreshold {
   maxAgeDays: number
 }
 
-export interface StudioTrustQuery {
+export interface StudioTrustContext {
+  task: string
+  provider: string
+  model: string
+  coreVersion: string
+}
+
+export type StudioTrustReason = 'insufficient_data' | 'select_context' | 'dependency_changed' |
+  'failed_recheck' | 'recent_errors' | 'low_success_rate' | 'expired_confirmations'
+
+export interface StudioTrustAssessment extends StudioConfirmations {
+  reasons: StudioTrustReason[]
+  recommended: boolean
+  nextAction: 'select_context' | 'independent_check' | null
+}
+
+export interface StudioTrustReport {
+  context: StudioTrustContext
+  personal: StudioTrustAssessment
+  community: StudioTrustAssessment | null
+}
+
+export interface StudioTrustQuery extends Partial<StudioTrustContext> {
   mode?: string
   environment?: UsageScope
 }
@@ -43,7 +65,10 @@ export interface StudioItemTrust {
   sharingEnabled: boolean
   minimumGroupSize: number
   thresholds: readonly StudioTrustThreshold[]
-  personal: StudioConfirmations
+  /** Only contexts visible to the caller, after community suppression. */
+  reports: StudioTrustReport[]
+  context: StudioTrustContext | null
+  personal: StudioTrustAssessment
   /** Suppressed groups and absent data look identical. */
-  community: StudioConfirmations | null
+  community: StudioTrustAssessment | null
 }

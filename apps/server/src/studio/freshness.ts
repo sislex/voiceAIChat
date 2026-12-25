@@ -78,6 +78,17 @@ export class StudioFreshnessService {
     return { current, changed }
   }
 
+  /** Read-only assessment for trust reports. Never schedule work from a catalog read. */
+  async trustBaseline(itemId: string, revision: string) {
+    const row = (await this.db.freshness.versions(itemId)).find(v => v.revision === revision)
+    if (!row) return
+    if (row.failed) return { reason: 'failed_recheck' as const }
+    if (row.pending === 'change' || (await this.compare(row)).changed.length) {
+      return { reason: 'dependency_changed' as const }
+    }
+    if (row.last_change) return { since: Number(row.verified_at) }
+  }
+
   private async inspect(row: Version): Promise<StudioVersionFreshness> {
     const { changed } = await this.compare(row)
     if (changed.length && !row.pending && !row.failed) {

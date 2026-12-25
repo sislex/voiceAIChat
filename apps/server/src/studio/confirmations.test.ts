@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { confirmed, confirmations, type Application } from './confirmations.js'
+import { confirmed, confirmations, trustReports, type Application } from './confirmations.js'
 import { thresholds, trustLevel } from './trustLevels.js'
 
 const now = 100 * 86400000
@@ -47,3 +47,37 @@ for (const rule of thresholds) {
     expect(trustLevel(latest, rate, now)).not.toBe(rule.level)
   })
 }
+
+it('suspends a recommendation despite high historical success until another user verifies it', () => {
+  const history = Array.from({ length: 100 }, (_, i) => ({
+    ...row, user: String(i % 10), turn: String(i), at: now - 10
+  }))
+  const report = () => confirmations([...history].reverse(), now, true)
+  expect(report()).toMatchObject({ recommended: true, level: 'recommended' })
+  for (const i of [1, 2]) {
+    history.push({ ...row, turn: 'error' + i, at: now - 5 + i, success: false })
+  }
+  expect(report()).toMatchObject({ recommended: false, level: 'experimental',
+    reasons: ['recent_errors'], nextAction: 'independent_check' })
+  history.push({ ...row, turn: 'retry', at: now - 2 })
+  expect(report()?.recommended).toBe(false)
+  history.push({ ...row, user: '2', turn: 'independent', at: now - 1 })
+  expect(report()).toMatchObject({ recommended: true, reasons: [], nextAction: null })
+})
+
+it('isolates model and version groups, suppressing rare contexts and invalidating changed dependencies', () => {
+  const context = { task: 'make-order', provider: 'p', model: 'm', coreVersion: '1' }
+  const history = Array.from({ length: 10 }, (_, i) => ({
+    ...row, context, dependency: 'a', user: String(i), at: now - 1
+  }))
+  const reports = () => trustReports([], history, now)
+  history.push({ ...row, dependency: 'a', context: { ...context, model: 'other' } },
+    { ...row, dependency: 'a', context: { ...context, coreVersion: '2' } })
+  expect(reports().reports).toHaveLength(1)
+  expect(reports().community).toMatchObject({ recommended: true, applications: 10 })
+  history.push({ ...row, context, dependency: 'b' })
+  expect(reports().community).toBeNull()
+  expect(reports().reports).toEqual([])
+  history.push(...['a', 'b'].map(user => ({ ...row, context, dependency: 'b', user })))
+  expect(reports().community).toMatchObject({ recommended: false, applications: 3 })
+})

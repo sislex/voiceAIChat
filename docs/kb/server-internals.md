@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: a40908f90
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -3105,8 +3105,23 @@ community statistics. Consent defaults off and is keyed in app_config by
 tenant, item, version, content hash, environment and user. Recheck active
 mode access and tenant membership before reading contributors' attempts.
 Return null below three participating users. Token savings also require three
-measured users in community results. Only counts are returned for models and
-projects. No prompts, names or project IDs are returned.
+measured users in community results. Suppress each context separately before
+listing reports. No prompts, user names or project IDs are returned.
+
+Trust is scoped to the current item version, work/lab, task, provider, resolved
+model and Core version. Work uses the assistant mode and sorted action classes.
+Make preview tools, UI tests and Make browser evidence select `make-preview`
+before order tools can select `make-order`. Unclassified Make stays separate.
+Lab uses a digest of the saved task. A change to the packed tool schema hash,
+block order revision or knowledge revision starts a new evidence window.
+`StudioFreshnessService.trustBaseline` checks mode or builtin dependencies
+without enqueuing work. Failed checks and stale dependencies block promotion.
+
+Two consecutive unsuccessful final turns suspend promotion even above 95%.
+A later confirmed turn from outside the failing users clears this suspension
+in the same context. Normal thresholds still apply. The report offers an
+independent check for fewer than three confirmed users. All of this is
+computed from retained evidence on read.
 
 `studio/confirmations.ts` takes the last attempt per user and turn. A correction
 is a success after a failed attempt. Work requires confirmed action claims
