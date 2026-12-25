@@ -132,6 +132,30 @@ it('adds exactly one selected product, including on retry, and never checks out'
   expect(sandbox.addOne).not.toHaveBeenCalled()
 })
 
+it('22.4 pins cart planning to the restored revision and never replays an operation', async () => {
+  const mode = { ...builtinOperatorMode(100), version: 1, builtin: false, id: 'release',
+    assistantMode: 'workspace' as const, createdBy: h.U, grants: [], disabled: [] }
+  await h.db.settings.saveSharedMode(mode, null)
+  await h.db.settings.saveSharedMode({ ...mode, version: 2, disabled: ['instructions'] }, 1)
+  const release = (path: string, payload: object) => app.inject({ method: 'POST',
+    url: '/api/studio/releases/release' + path, headers: { authorization: 'Bearer ' + h.token }, payload })
+  expect((await release('', { version: 2, previousVersion: 1, audience: [h.U], control: ['control'],
+    internalCount: 1, pilotCount: 1, minSample: 1, disable: 'rollback',
+    limits: { durationMs: 1, costUsd: 1, errorRate: 0 } })).statusCode).toBe(201)
+  const request = { mode: mode.id, page: 'store', selection, operationId: randomUUID() }
+  const first = (await post(request)).json()
+  expect(first.releaseVersion).toBe(2)
+  expect(first.stages[0].itemIds).not.toContain('contextBlock:instructions')
+  expect((await release('/actions', { action: 'rollback' })).json().status).toBe('restored')
+  expect((await post(request)).statusCode).toBe(409)
+  expect(store.addOne).toHaveBeenCalledTimes(1)
+  const next = (await post({ ...request, operationId: randomUUID() })).json()
+  expect(next.releaseVersion).toBe(1)
+  expect(next.stages[0].itemIds).toContain('contextBlock:instructions')
+  expect(store.addOne).toHaveBeenCalledTimes(2)
+  expect(store.checkout).not.toHaveBeenCalled()
+})
+
 it('uses only the sandbox for preview and reports an incorrect delta without retry', async () => {
   sandbox.addOne.mockResolvedValue(undefined)
   const result = await post({ page: 'make', task: { target: 'preview' }, dialogue: selection })

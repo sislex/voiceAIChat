@@ -156,6 +156,12 @@ invalid filters/intervals return 400. Explicit from/to are epoch milliseconds.
 The route validates a maximum 31-day explicit interval; named periods are
 resolved by the report calendar. `studioRuns.ts` registers this route.
 
+## Studio shared-mode release API
+
+Under `/api/studio/releases/:modeId`, the system-administrator who owns a shared mode can create and read a release plan. `POST /jobs` assigns an accessible user to a version; `POST /actions` records a result or isolation breach and performs expansion, rollback, or resume. Plan and action validation errors are 400, forbidden management is 403, and conflicts such as duplicate jobs, insufficient samples, stopped releases, or incompatible revisions are 409. Management authorization runs in the route `preHandler`; job assignment uses the mode's normal access rules. The complete request and response types are defined in [`packages/shared/src/studioReleases.ts`](../../packages/shared/src/studioReleases.ts).
+
+A plan fixes the candidate and control users, staged audience sizes, minimum sample, regression limits, and rollback-or-close policy before launch. Expansion requires enough completed candidate and control results for the current stage. Isolation stops assignment immediately. Rollback restores a compatible previous revision or closes the release; resume requires a newer mode revision and a matching successful Lab run performed after the stop. See [server behavior](server-internals.md#studio-shared-mode-change-management).
+
 ## Conversation assistant mode
 
 `POST /api/studio/stages/add-to-cart` accepts `StudioCartRequest` and returns `StudioCartDecision`. Without `operationId` it plans only. Ambiguity returns `clarify` with an empty stage list. A UUID requests execution, which requires a configured provider. Unavailable modes and projects return HTTP 403 with an `error` code (`cart_mode_unavailable` or `cart_project_unavailable`). Missing project or edit grants return `cart_projects_disabled` or `cart_edit_disabled`. Only owners may edit (`cart_edit_requires_owner`). Text-only execution returns 403 `cart_text_only`. A provider declining the operation yields 403 `cart_context_unavailable`. A missing provider yields 503 `cart_execution_disabled`. An explicit store plan ignores the project selection. See [server behavior](server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).
@@ -235,6 +241,23 @@ GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources` returns
 `StudioLearningReview` with the decision, claim verdict, matched journal
 stage IDs and individual lab checks. Both responses use `private, no-store`.
 An inaccessible conversation or missing attempt returns 404.
+
+## Studio autonomy HTTP API
+
+`GET`, `PUT` and `POST /api/studio/autonomy` are the autonomy surface defined by
+`packages/shared/src/studioAutonomy.ts`. GET returns the selected policy revision
+and its `operations`; there is no separate `/api/studio/operations` route. PUT
+replaces a user policy, or an owned-project policy selected by `?projectId=`. POST
+accepts the strict `start`, `confirm`, `step` and `stop` command union. Order and
+payment confirmations are separate and become invalid when exact commerce terms,
+the current step or the policy version changes. A repeated `step` with a pending
+key requests an executor receipt instead of dispatching the write again.
+
+Project access and owner-only policy updates are checked in the route's
+`preHandler` after authentication. Policy denials remain HTTP 200 operation
+results with journal reasons; malformed commands return 400 and compare-and-swap
+conflicts return 409. The existing cart endpoint checks the same add restriction
+when an `operationId` is supplied and returns 403 before execution on denial.
 
 ## AI Studio modes
 

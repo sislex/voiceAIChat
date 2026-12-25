@@ -5,6 +5,10 @@ import { uid } from '@sislexa/identity/server/users/auth'
 import { STUDIO_CART_PATH, type StudioCartRequest } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
+import { registerStudioAutonomy } from './studioAutonomy.js'
+import { cartRestriction } from '../studio/autonomy.js'
+import { registerStudioReleases } from './studioReleases.js'
+import { assign, conflict, readRelease, revision, selection, transition } from '../studio/releases.js'
 import { clarify, planCart } from '../studio/cartPlan.js'
 import { firstCart } from '../studio/firstCart.js'
 import { executeCart, type CartProvider } from '../studio/cartExecution.js'
@@ -31,8 +35,12 @@ const request = z.object({
 
 export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
   opts: CatalogOptions & { studioCart?: CartProvider }) {
-  type Context = { input: StudioCartRequest; plan: ReturnType<typeof planCart>; provider: boolean; started: number }
+  type Context = { input: StudioCartRequest; plan: ReturnType<typeof planCart>; provider: boolean; started: number;
+    current: Awaited<ReturnType<VoiceChatDb['settings']['getSharedMode']>> }
   const contexts = new WeakMap<FastifyRequest, Context>()
+
+  registerStudioAutonomy(app, db, opts)
+  registerStudioReleases(app, db)
   async function preHandler(req: FastifyRequest, reply: FastifyReply) {
     const started = Date.now()
     reply.header('Cache-Control', 'private, no-store')
@@ -45,7 +53,15 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
     const userId = uid(req)
     const tenantId = req.user.account?.tenantId
     const denied = (error: string) => reply.code(403).send({ error })
-    const catalog = await collectItems(db, userId, tenantId, input.mode, opts)
+    if (input.operationId) {
+      const denial = await cartRestriction(db, { userId, tenantId }, input.projectId)
+      if (denial) return denied(denial)
+    }
+    const release = input.mode ? await readRelease(db, input.mode) : null
+    const current = release && input.mode ? await db.settings.getSharedMode(input.mode) : null
+    const pinned = current && release ? await revision(db, current, selection(release, userId).version) : null
+    if (release && !pinned) conflict('incompatible_version')
+    const catalog = await collectItems(db, userId, tenantId, input.mode, opts, pinned ?? undefined)
     if (!catalog) return denied('cart_mode_unavailable')
     const plan = planCart(input, catalog)
     const projectId = input.search ? input.projectId : plan.status !== 'clarify' ? plan.projectId : undefined
@@ -63,6 +79,7 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
         if (!await db.projects.isProjectOwner(userId, projectId)) return denied('cart_edit_requires_owner')
       }
     }
+    if (pinned && plan.status !== 'clarify') plan.releaseVersion = pinned.version
     const mode = catalog.modeSources.get(input.mode ?? '')?.mode.assistantMode ?? input.mode
     const textOnly = mode === 'chat' || !!opts.chatTextOnly
     if (textOnly && (input.search || (input.operationId && input.remember === undefined && plan.status !== 'clarify')))
@@ -89,21 +106,31 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
         plan.search = selected
       }
     }
-    contexts.set(req, { input, plan, provider: !textOnly && !!opts.studioCart, started })
+    contexts.set(req, { input, plan, provider: !textOnly && !!opts.studioCart, started, current })
   }
 
   app.post(STUDIO_CART_PATH, { bodyLimit: 8192, preHandler }, async (req, reply) => {
-    const { input, plan, provider, started } = contexts.get(req)!
+    const { input, plan, provider, started, current } = contexts.get(req)!
     const userId = uid(req)
     const tenantId = req.user?.account?.tenantId
     let result = plan
     if (input.operationId && input.remember === undefined && plan.status !== 'clarify') {
       if (!opts.studioCart) return reply.code(503).send({ error: 'cart_execution_disabled' })
-      // Keep component text out of provider retry caches.
-      const { search, ...action } = plan
-      const executed = await executeCart(opts.studioCart, { userId, tenantId, operationId: input.operationId }, action)
-      if (!executed) return reply.code(403).send({ error: 'cart_context_unavailable' })
-      result = search && executed.status !== 'clarify' ? { ...executed, stages: plan.stages, search } : executed
+      const jobId = input.operationId
+      if (current) await assign(db, current, userId, jobId, plan.releaseVersion)
+      let error = true
+      try {
+        // Keep component text out of provider retry caches.
+        const { search, ...action } = plan
+        const executed = await executeCart(opts.studioCart, { userId, tenantId, operationId: jobId }, action)
+        if (!executed) return reply.code(403).send({ error: 'cart_context_unavailable' })
+        error = executed.status !== 'verified'
+        result = search && executed.status !== 'clarify' ? { ...executed, stages: plan.stages, search } : executed
+      } finally {
+        // The cart provider has no metered model call. Never retry a side effect to record metrics.
+        if (current) await transition(db, current, { action: 'result', jobId,
+          result: { error, durationMs: Date.now() - started, costUsd: 0, isolationViolation: false } })
+      }
     }
     if (!input.firstTask) return result
     return await firstCart(db, userId, tenantId, input, result, provider, started)
