@@ -235,7 +235,44 @@ export class SettingsRepo extends BaseRepo {
    * Inserts a new mode (`expectedVersion` null) or replaces version `expectedVersion` with
    * `mode.version`. False when another edit won the race.
    */
-  async saveSharedMode(mode: SharedMode, expectedVersion: number | null): Promise<boolean> {
+  async saveSharedMode(mode: SharedMode, expectedVersion: number | null, author = mode.createdBy): Promise<boolean> {
+    return await this.sql.transaction(async () => {
+      const previous = expectedVersion === null ? null : await this.getSharedMode(mode.id)
+      if (!await this.writeSharedMode(mode, expectedVersion)) return false
+      const prefix = this.modeArchivePrefix(mode.id)
+      if (previous) {
+        const { orderHistory, grants, ...content } = previous
+        const editor = await this.getAppConfig(prefix + 'author')
+        await this.setAppConfig(prefix + 'v' + previous.version, JSON.stringify({
+          content, author: editor ?? (previous.version === 1 ? previous.createdBy : null)
+        }))
+      }
+      await this.setAppConfig(prefix + 'author', author)
+      return true
+    })
+  }
+
+  private modeArchivePrefix(id: string) {
+    return 'studio.mode.v1.' + Buffer.from(id).toString('hex') + '.'
+  }
+
+  async studioModeHistory(id: string) {
+    const prefix = this.modeArchivePrefix(id)
+    const rows = await this.sql.all<{ value: string }>('SELECT value FROM app_config WHERE key LIKE ?', [prefix + 'v%'])
+    return rows.map(row => JSON.parse(row.value) as {
+      content: Omit<SharedMode, 'grants' | 'orderHistory'>; author: string | null
+    })
+  }
+
+  async studioModeAuthor(id: string) {
+    return await this.getAppConfig(this.modeArchivePrefix(id) + 'author')
+  }
+
+  async clearStudioDraft(key: string, value: string) {
+    await this.sql.run('DELETE FROM app_config WHERE key = ? AND value = ?', [key, value])
+  }
+
+  private async writeSharedMode(mode: SharedMode, expectedVersion: number | null): Promise<boolean> {
     const json = JSON.stringify(mode)
     if (expectedVersion === null || (mode.builtin && expectedVersion === 1 && !await this.sql.get(`SELECT 1 FROM shared_modes WHERE id = ?`, [mode.id]))) {
       const result = await this.sql.run(`INSERT INTO shared_modes (id, created_by, mode_json, version, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,

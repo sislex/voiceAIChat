@@ -1,9 +1,10 @@
 ---
 updated: 2026-12-25
-checked: bb06900b7
+checked: 15ff8ab0
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
+  - core:deploy.md#public-minimal-build-sislexaby
 areas:
   - apps/server/src/github/service.ts
   - scripts/minimal.mjs
@@ -4410,10 +4411,27 @@ Core and existing component working copies.
 `minimal:stop` and `minimal:status` return before Git checks, synchronization or
 installation. They invoke `public-build.mjs` with plain Node, without the `tsx`
 loader, so missing or damaged `node_modules` does not prevent recovery. Status
-checks the dev supervisor PID and, when Docker is available, Compose `ps`.
+checks the selected dev supervisor PID. Only the unnamed command also checks
+Compose `ps` when Docker is available.
 Dev startup calls `assertDevAvailable` before Git or `npm ci`; a live supervisor
 or occupied port refuses startup with instructions to stop the existing stand.
 Use the same `--state` for startup, status and stop.
+
+For a second stand, run `node scripts/minimal.mjs dev --instance accept --workspace /path/to/dev-clones`.
+The flag overrides `MINIMAL_INSTANCE`. Without explicit `--state`, the name selects
+`.public/dev-accept` instead of `.public/dev`, isolating databases, test accounts,
+credentials, logs and PID. Named status and stop skip Docker and target only this
+supervisor. Use the same name for both commands. The discovery record is
+`~/.sislexa/run/minimal-stand-accept.json`.
+
+`--port-offset N` shifts all six native ports, including availability checks,
+health probes and the UI proxy. It defaults to 1000 for named stands (UI
+`http://localhost:30273` for accept) and zero otherwise. Changing the offset
+updates the saved public and Storage URLs and component dependency addresses.
+The unnamed stand retains Core/UI/Identity/Billing/Storage/node ports
+29787/29273/29798/29800/29899/29895 and `.public/dev`; an unnamed stop does not
+target named supervisors. Port and state resolution is centralized in `devConfig`
+in `scripts/public-build.mjs` and is shared by start, status and stop.
 
 `npm run minimal:stop:all` is the dev-only recovery command. It first stops the
 supervisor, then terminates remaining TCP listeners on the six `DEV_PORTS` from
@@ -4469,7 +4487,7 @@ copy to `dev` (`--keep-branches` skips), installs dependencies and runs `npm run
 @sislexa/thin-client` with the values in the process environment (port 5273).
 Both minimal modes pass `--require-model-api`: missing credentials stop startup with token setup
 instructions instead of silently selecting an ordinary runner. `applyModelApi` reuses the saved
-API token and URL when no replacement token is supplied, retaining the saved certificate. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `.public/dev/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
+API token and URL when no replacement token is supplied, retaining the saved certificate. `minimal` also passes `--test-users`: after start `testUsersScript` runs inside Identity (dev: `node --import tsx` in the working copy on `<state>/data/identity/identity.db`; Docker: `compose exec identity` on its Postgres) and ensures `admin` and `user` (role developer) with password `123` (`--test-users-password`). Stands use their own databases, never production. Models can use a production
 full-access token instead of an LLM runner: `--model-api-token-file` (bare token or a thin client `.env`
 with `SISLEXA_TOKEN`/`SISLEXA_CORE_URL`) and `--model-api-ca` make `applyModelApi` write
 `PUBLIC_RUNNER_URL=<Core>/api/model-runner`, `PUBLIC_RUNNER_TOKEN`, `PUBLIC_CHAT_MODEL_API=true` and
@@ -4490,7 +4508,7 @@ with secrets, component tokens for `core,identity,billing` only — `component-i
 --applications` — and storage credentials), `public:docker` (Compose project, then `app_config`
 `signup.enabled=1`, `signup.role=developer` and the `standard` tariff narrowed to `chat.use`),
 `public:docker:down` (removes volumes) and `public:dev` (the same services from working copies on
-ports 29787/29273/29798/29800/29899/29895 with SQLite).
+default ports 29787/29273/29798/29800/29899/29895 with SQLite).
 The dev supervisor waits for Core at `http://127.0.0.1:29787/api/health` and Identity
 at `http://127.0.0.1:29798/v1/health` before continuing. Core does not expose `/healthz`;
 using that path prevents the supervisor from reaching the Core UI startup step.
@@ -4521,7 +4539,7 @@ process groups on exit, startup failure or a child failure. Windows uses `taskki
 nested npm/tsx/Vite/esbuild processes. Before preparing minimal dev sources or starting public
 dev services, `assertDevAvailable` rejects a live supervisor or any occupied `DEV_PORTS` port
 on `127.0.0.1` and `::1` (unavailable IPv6 is tolerated). Port conflicts identify the service,
-port and address and leave the existing stand running. Core startup probes `/healthz`.
+port, address and instance name when set. The existing stand keeps running. Native Core startup probes `/api/health`.
 
 Facts this build depends on:
 - Identity signs the sessions Core verifies, so Core's `session.secret` must equal Identity's

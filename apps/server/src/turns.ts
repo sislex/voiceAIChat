@@ -1,3 +1,4 @@
+import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -2026,7 +2027,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           await catalogSize(urls, fetch, definitions => { current = redact(definitions) })
           return current
         })
-        catalog = catalogSize(urls, fetch, definitions => { schemas = definitions }).then(size => {
+        const activeChannels = channels.filter((_, i) => !!endpoints[i])
+        const context = { userId, tenantId: conv?.tenantId, mode: conv?.assistantMode ?? 'workspace' as const,
+          sharedModeId: conv?.sharedModeId, projectId: conv?.projectId }
+        catalog = catalogSize(urls, fetch, definitions => { schemas = definitions }, (index, definitions) => {
+          const channel = activeChannels[index]
+          if (channel && !isolation && !replay && !staged) observeCatalog(context, channel, definitions)
+        }).then(size => {
           if (!size) return
           const { chars, count, complete, methods, outputs } = size
           catalogComplete = complete
@@ -2492,6 +2499,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const items = snapshotItems(instructions, dispatchCapabilitiesOf, machineSkills)
       for (const [id, item] of builtins.applied) if (attached.has(id)) items.set(id, item)
       const input = prepareAttempt({ provider, model, parameters: { reasoningEffort, deepThinking,
+          sharedModeId: conv?.sharedModeId ?? null,
           permissionMode: outbound.permissionMode, systemPromptMode: outbound.systemPromptMode,
           textOnly: outbound.textOnly, toolOnly: outbound.toolOnly, catalogComplete,
           workspaceExpected: Boolean(root || isolation || (cwd && !outbound.executionDisabled)) },

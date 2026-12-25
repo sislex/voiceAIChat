@@ -42,7 +42,7 @@ export function registerSharedModeRoutes(app: FastifyInstance, db: VoiceChatDb):
         const entry = { blockOrder: value as BlockOrder | null, orderRevision: randomUUID(), at: Date.now() }
         const next = { ...mode, version: mode.version + 1, updatedAt: entry.at, blockOrder: entry.blockOrder ?? undefined,
           orderRevision: entry.orderRevision, orderHistory: [...history, entry] }
-        if (!await db.settings.saveSharedMode(next, mode.version)) return reply.code(409).send({ error: 'version_conflict' })
+        if (!await db.settings.saveSharedMode(next, mode.version, viewer.userId)) return reply.code(409).send({ error: 'version_conflict' })
         return { version: next.version, ...entry }
       }
     })
@@ -90,7 +90,7 @@ export function registerSharedModeRoutes(app: FastifyInstance, db: VoiceChatDb):
       ...current, description: '', disabled: [], model: '', instructions: '', grants: [], ...input,
       options: { ...current.options, ...options }, version: current.version + 1, updatedAt: Date.now()
     }
-    if (!await db.settings.saveSharedMode(mode, current.version)) return reply.code(409).send({ error: 'Мод изменён. Откройте актуальную версию.' })
+    if (!await db.settings.saveSharedMode(mode, current.version, viewer.userId)) return reply.code(409).send({ error: 'Мод изменён. Откройте актуальную версию.' })
     return { mode: editableMode(mode, viewer.userId) }
   })
 
