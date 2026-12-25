@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: bb06900b7
+checked: 79fde0f4
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
