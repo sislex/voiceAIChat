@@ -1,0 +1,112 @@
+import { instructionContextId, type ClaudeLogEntry, type ContextPromptBlock,
+  type SnapshotBlock, type SnapshotContent, type SnapshotField, type TurnStage,
+  type TurnStageSnapshot } from '@voicechat/shared'
+import { stageSnapshotLimits } from './config.js'
+import { redact } from './operator/operatorMcp.js'
+
+export interface SnapshotDraft {
+  input?: string
+  output?: string
+  system?: string
+  tools?: string[]
+  blocks?: SnapshotBlock[]
+  composite?: boolean
+}
+
+/** Use the offsets from compilation. Never search for instruction text in user input. */
+export function requestBlocks(system: string, prompt: string, compiled: {
+  blocks: ContextPromptBlock[]; offsets: number[]
+}, scenario?: { id: string; skills: readonly string[] }): SnapshotBlock[] {
+  const result: SnapshotBlock[] = []
+  for (const field of ['system', 'prompt'] as const) {
+    const source = field === 'system' ? system : prompt
+    let cursor = 0
+    let offset = 0
+    function append(end: number, block?: ContextPromptBlock) {
+      if (end <= cursor) return
+      const bytes = Buffer.byteLength(source.slice(cursor, end))
+      const itemIds = [...(block?.itemIds ?? [])]
+      if (scenario && itemIds.includes(instructionContextId('mode-scenario-' + scenario.id))) {
+        for (const id of scenario.skills) itemIds.push(instructionContextId('mode-skill-' + id))
+      }
+      result.push({ field, offset, bytes, itemIds, title: block?.title ?? field,
+        ...(block?.revision ? { revision: block.revision } : {}) })
+      cursor = end
+      offset += bytes
+    }
+    if (field === (system ? 'system' : 'prompt')) {
+      compiled.blocks.forEach((block, i) => {
+        const start = compiled.offsets[i]
+        if (start === undefined || start < cursor || !source.startsWith(block.text, start)) return
+        append(start)
+        append(start + block.text.length, block)
+      })
+    }
+    append(source.length)
+  }
+  return result
+}
+
+export function toolPayload(entry: ClaudeLogEntry): string | undefined {
+  try {
+    const content = JSON.parse(entry.raw)?.message?.content
+    if (Array.isArray(content)) {
+      const match = content.find(b => b?.type === entry.kind &&
+        (entry.kind === 'tool_use' ? b.id : b.tool_use_id) === entry.toolUseId)
+      const value = entry.kind === 'tool_use' ? match?.input : match?.content
+      if (value !== undefined) return typeof value === 'string' ? value : JSON.stringify(value)
+    }
+  } catch { /* Clients may provide only detail. */ }
+  return entry.detail
+}
+
+export function buildStageSnapshot(row: TurnStage, draft: SnapshotDraft,
+  limits = stageSnapshotLimits(), createdAt = Date.now()): TurnStageSnapshot | null {
+  let redacted = false
+  let truncated = false
+  const max = limits.fieldBytes
+  function field<T extends string | string[] | SnapshotBlock[] | null>(original: T): SnapshotField<T> {
+    let value: string | string[] | SnapshotBlock[] | null = redact(original)
+    const changed = JSON.stringify(value) !== JSON.stringify(original)
+    redacted ||= changed
+    const cut = value !== null && Buffer.byteLength(typeof value === 'string' ? value : JSON.stringify(value)) > max
+    if (cut && typeof value === 'string') {
+      const buffer = Buffer.from(value)
+      let end = max
+      while (end && (buffer[end]! & 0xc0) === 0x80) end--
+      value = buffer.toString('utf8', 0, end)
+    } else if (cut && Array.isArray(value)) {
+      // Keep whole elements so a truncated manifest remains valid JSON.
+      let used = 2
+      let length = 0
+      for (const item of value) {
+        used += Buffer.byteLength(JSON.stringify(item)) + (length ? 1 : 0)
+        if (used > max) break
+        length++
+      }
+      value = value.slice(0, length)
+    }
+    truncated ||= cut
+    return { value: value as T, redacted: changed, truncated: cut }
+  }
+  let content: SnapshotContent
+  const input = field(draft.input ?? '')
+  const output = field(draft.output ?? '')
+  switch (row.kind) {
+    case 'model':
+      content = { kind: row.kind, system: field(draft.system ?? ''), prompt: input,
+        blocks: field(draft.blocks ?? []), tools: field(draft.tools ?? null), response: output }
+      break
+    case 'tool':
+      content = { kind: row.kind, arguments: input, result: output }
+      break
+    case 'dispatcher':
+      content = { kind: row.kind, input, choice: output }
+      break
+    default: return null
+  }
+  return { ...content, conversationId: row.conversationId, turnId: row.turnId,
+    stageId: row.stageId, attempt: row.attempt, createdAt, expiresAt: createdAt + limits.ttlMs,
+    redacted, truncated, replayable: !redacted && !truncated && !draft.composite &&
+      row.status === 'completed' && draft.input !== undefined && draft.output !== undefined }
+}

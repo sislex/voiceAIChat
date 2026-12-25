@@ -3898,15 +3898,18 @@ describe('existing turn stage recording', () => {
       instructions: [], skills: []
     })
     let calls = 0
+    let sent: LlmRequest | undefined
     let completion: Promise<void> | undefined
     const client: LlmClient = {
-      send(_, handlers) {
+      send(request, handlers) {
         calls++
         if (dispatch && calls === 1) {
           handlers.onDone('{"scenario":"check"}', { inputTokens: 7, outputTokens: 3 })
         } else if (mode === 'error') {
           completion = Promise.resolve(handlers.onError('private-error-body'))
         } else if (mode !== 'cancel') {
+          sent = request
+          handlers.onInit?.({ model: 'resolved-model', tools: ['read'] })
           if (dispatch) {
             handlers.onActivity?.({ kind: 'tool_use', tool: 'read', toolUseId: 'a', detail: 'private-input', raw: '', summary: '' })
             handlers.onActivity?.({ kind: 'tool_result', toolUseId: 'a', detail: 'private-result', raw: '', summary: '' })
@@ -3931,6 +3934,25 @@ describe('existing turn stage recording', () => {
       expect(rows[1]?.status).toBe('completed')
       expect(rows[2]?.status).toBe(mode === 'cancel' ? 'cancelled' : mode === 'error' ? 'error' : 'completed')
       if (dispatch) {
+        expect(rows[1]?.model).toBe('resolved-model')
+        const snapshotAt = (index: number) => db.chat.stageSnapshot(U, id, rows[index]!.turnId, rows[index]!.stageId)
+        const model = await snapshotAt(2)
+        if (!sent || model?.kind !== 'model') throw new Error('Missing model request')
+        expect(model.system.value).toBe(sent.systemPrompt ?? '')
+        expect(model.prompt.value).toBe(sent.prompt)
+        expect(model.tools.value).toEqual(['read'])
+        expect(model.response.value).toBe('private-answer')
+        const fields = { system: sent.systemPrompt ?? '', prompt: sent.prompt }
+        const rebuilt = model.blocks.value.map(block => {
+          const field = Buffer.from(fields[block.field])
+          return field.subarray(block.offset, block.offset + block.bytes).toString()
+        })
+        expect(rebuilt.join('')).toBe(fields.system + fields.prompt)
+        expect(model.blocks.value.some(b => b.itemIds.some(key => key.includes('mode-scenario-check')))).toBe(true)
+        expect(await snapshotAt(0)).toMatchObject({ kind: 'dispatcher',
+          choice: { value: expect.stringContaining('check') } })
+        expect(await snapshotAt(3)).toMatchObject({ kind: 'tool',
+          arguments: { value: 'private-input' }, result: { value: 'private-result' } })
         expect(rows[0]).toMatchObject({ inputTokens: 7, outputTokens: 3 })
         expect(rows[2]).toMatchObject({ inputTokens: 19, outputTokens: 4 })
         expect(rows[3]).toMatchObject({ toolName: 'read', status: 'completed', ordinal: 4, outputBytes: 14 })
@@ -3948,6 +3970,19 @@ it('persists the assistant answer even when every stage write fails', async () =
   try {
     const { id } = await db.chat.createConversation(U, 'Offline metrics')
     const save = vi.spyOn(db.chat, 'recordTurnStage').mockRejectedValue(new Error('offline'))
+    const turns = createTurnManager({ db, claude: recorder().client })
+    await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text: 'Hello' }] })
+    await turns.idle()
+    expect(save).toHaveBeenCalled()
+    expect((await db.chat.listMessages(U, id)).at(-1)?.text).toBe('ок')
+  } finally { await db.close() }
+})
+
+it('persists the assistant answer even when every snapshot write fails', async () => {
+  const db = await freshDb()
+  try {
+    const { id } = await db.chat.createConversation(U, 'Offline metrics')
+    const save = vi.spyOn(db.chat, 'recordStageSnapshot').mockRejectedValue(new Error('offline'))
     const turns = createTurnManager({ db, claude: recorder().client })
     await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text: 'Hello' }] })
     await turns.idle()

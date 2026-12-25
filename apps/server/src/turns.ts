@@ -1,3 +1,5 @@
+import { stageSnapshotLimits } from './config.js'
+import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed } from './sharedModes/access.js'
@@ -641,8 +643,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // Delegated requests may trigger a summary before ordinary turn preparation.
     const turnId = randomUUID()
+    let assemblyWrite: Promise<void> | undefined
+    let assemblyModel: string | undefined
+    const resolveAssembly = (name?: string | null) => {
+      if (!assemblyWrite || !name || name === 'default' || name === assemblyModel) return
+      assemblyModel = name
+      assemblyWrite = assemblyWrite.then(() => deps.db.chat.resolveAssemblyModel(conversationId, turnId, name))
+      track(assemblyWrite)
+    }
     const stages = new TurnStages(conversationId, turnId,
-      (row, start) => deps.db.chat.recordTurnStage(row, start), track, Date.now,
+      async (row, start, draft) => {
+        const write = deps.db.chat.recordTurnStage(row, start)
+        if (row.kind === 'assembly') assemblyWrite = write
+        await write
+        if (row.kind === 'model') resolveAssembly(row.model)
+        if (row.kind === 'assembly' || row.kind === 'summary') return
+        const limits = stageSnapshotLimits()
+        const snapshot = buildStageSnapshot(row, draft, limits)
+        if (snapshot) await deps.db.chat.recordStageSnapshot(snapshot, limits.conversationBytes)
+      }, track, Date.now,
       client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null)
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
@@ -902,7 +921,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         conv = { ...conv, llmProvider: pairProvider as 'claude' | 'codex', llmModel: pairModel }
       }
     }
-    if (!dispatchStage.row.provider) dispatchStage.finish('skipped')
+    if (!dispatchStage.row.provider) {
+      dispatchStage.snapshot.input = dispatchText
+      dispatchStage.snapshot.output = 'null'
+      dispatchStage.finish('skipped')
+    }
     const assemblyStage = stages.main('assembly')
     assemblyStage.row.inputBytes = bytes(dispatchText)
     // Связанный с проектом чат всегда работает на паре проекта (или на
@@ -1059,7 +1082,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const coldHistory = command || (sessionId && !chatFilesEnabled) ? null
       : await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
           conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))
-    let conversationPrompt = coldHistory ? coldHistory.text
+    // Direct turns can start before the first message is published. Attachment labels
+    // alone do not mean the history already contains the incoming segments.
+    const useSegments = !req.messageId && !coldHistory?.count && !conv?.summary?.text?.trim()
+    let conversationPrompt = coldHistory && !useSegments ? coldHistory.text
       : buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
@@ -1822,7 +1848,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           started()
           initInfo = info
           if (info.model) turn.resolvedModel = info.model
-          if (info.model) modelStage.row.model = info.model
+          if (info.model) {
+            modelStage.row.model = info.model
+            resolveAssembly(info.model)
+          }
+          if (info.tools) modelStage.snapshot.tools = info.tools
         },
         onDelta: async (delta) => {
           if (turn.done) return
@@ -2126,6 +2156,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     modelStage.row.inputBytes = requestBytes
     modelStage.row.provider = provider
     modelStage.row.model = model
+    // These are the same strings used for requestInfo.prompt, split at the transport boundary.
+    modelStage.snapshot.system = outbound.systemPrompt ?? ''
+    modelStage.snapshot.input = outbound.prompt
+    modelStage.snapshot.composite = Boolean(staged)
+    try {
+      modelStage.snapshot.blocks = requestBlocks(outbound.systemPrompt ?? '', outbound.prompt, compiled,
+        dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId))
+    } catch { modelStage.snapshot.composite = true }
     turn.handle = stageClient.send(outbound, handlers)
     // Мгновенно завершившийся ход (мок/ошибка спавна) уже убран из реестра.
     if (turn.done) turn.handle = { cancel: () => {} }

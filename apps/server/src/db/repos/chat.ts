@@ -1,4 +1,4 @@
-import type { TurnStage, TurnStagesResponse } from '@voicechat/shared'
+import type { TurnStage, TurnStagesResponse, TurnStageSnapshot } from '@voicechat/shared'
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
@@ -244,6 +244,55 @@ export class ChatRepo extends BaseRepo {
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
       stage.errorReason, stage.inputTokens, stage.outputTokens, stage.inputBytes, stage.outputBytes, stage.toolName
     ])
+  }
+
+  async resolveAssemblyModel(conversationId: string, turnId: string, model: string): Promise<void> {
+    await this.sql.run(`UPDATE turn_stages SET model = ?
+      WHERE conversation_id = ? AND turn_id = ? AND kind = 'assembly'`, [model, conversationId, turnId])
+  }
+
+  async pruneStageSnapshots(now = Date.now()): Promise<void> {
+    await this.sql.run('DELETE FROM turn_stage_snapshots WHERE expires_at <= ?', [now])
+  }
+
+  async recordStageSnapshot(snapshot: TurnStageSnapshot, quota: number): Promise<void> {
+    const { conversationId, turnId, stageId, attempt, createdAt, expiresAt } = snapshot
+    const payload = JSON.stringify(snapshot)
+    const size = Buffer.byteLength(payload)
+    if (size > quota) return
+    await this.sql.transaction(async () => {
+      // Serialize eviction for concurrent writers. SQLite takes the write lock on DELETE.
+      if (this.sql.engine === 'postgres') {
+        await this.sql.get('SELECT id FROM conversations WHERE id = ? FOR UPDATE', [conversationId])
+      }
+      await this.pruneStageSnapshots(createdAt)
+      await this.sql.run(`INSERT INTO turn_stage_snapshots
+        (conversation_id, turn_id, stage_id, attempt, created_at, expires_at, size_bytes, payload)
+        SELECT conversation_id, turn_id, stage_id, attempt, ?, ?, ?, ? FROM turn_stages
+        WHERE conversation_id = ? AND turn_id = ? AND stage_id = ? AND attempt = ?
+        ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`,
+        [createdAt, expiresAt, size, payload, conversationId, turnId, stageId, attempt])
+      await this.sql.run(`DELETE FROM turn_stage_snapshots WHERE conversation_id = ? AND
+        (turn_id, stage_id, attempt) IN (
+          SELECT turn_id, stage_id, attempt FROM (
+            SELECT turn_id, stage_id, attempt, SUM(size_bytes) OVER (
+              ORDER BY created_at DESC, turn_id DESC, stage_id DESC, attempt DESC
+              ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ) AS accumulated FROM turn_stage_snapshots WHERE conversation_id = ?
+          ) ranked WHERE accumulated > ?
+        )`, [conversationId, conversationId, quota])
+    })
+  }
+
+  async stageSnapshot(userId: string, conversationId: string, turnId: string, stageId: string,
+    attempt?: number, now = Date.now()): Promise<TurnStageSnapshot | null> {
+    if (!await this.ownsConversation(userId, conversationId)) return null
+    await this.pruneStageSnapshots(now)
+    const row = await this.sql.get<{ payload: string }>(`SELECT payload FROM turn_stage_snapshots
+      WHERE conversation_id = ? AND turn_id = ? AND stage_id = ? AND expires_at > ?
+      ${attempt === undefined ? '' : 'AND attempt = ?'} ORDER BY attempt DESC LIMIT 1`,
+      [conversationId, turnId, stageId, now, ...(attempt === undefined ? [] : [attempt])])
+    return row ? JSON.parse(row.payload) : null
   }
 
   async turnStages(userId: string, conversationId: string, requested?: string): Promise<TurnStagesResponse | null> {

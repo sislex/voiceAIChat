@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 99ffe6069
+checked: d4e97570b
 title: LLM: claude/codex CLI, ходы, stream-json, gateway
 aliases:
   - /api/model-runner/v1
@@ -978,6 +978,26 @@ Claude и как ждёт `estimateCostUsd`; SQL сайдбара/отчёта �
 по времени его начала. Ответ — `{ turnId, stages }`, при пустой истории
 для `latest` — `{ turnId: null, stages: [] }`. Чужая беседа и отсутствующий
 явно указанный ход возвращают 404. В выдаче только завершившиеся этапы.
+
+**Stage snapshots.** Core stores dispatcher input/selection, tool arguments/results
+and model system/prompt, ordered UTF-8 block ranges, reported tools and response in
+`turn_stage_snapshots`. The stage key cascades on deletion. The assembly model is
+updated from client initialization and final model metadata. The contract is
+`packages/shared/src/turnStageSnapshot.ts`. Offsets refer to the unmodified request.
+Tool names are null when the client provides no catalog. A composite Make request
+represents the outer call and cannot replay its child calls.
+
+`GET /api/conversations/:id/turns/:turnId/stages/:stageId/snapshot` returns
+`{ snapshot }` for the owner, selecting the newest stored attempt unless
+`?attempt=N` is specified. Missing, foreign and expired snapshots return 404.
+Before persistence, `turnStageSnapshots.ts` applies the operator journal's
+`redact` to content before truncation. It recognizes the journal's known token
+formats only. Redacted and truncated snapshots have `replayable: false`.
+Defaults are 262144 bytes per field (`VC_STAGE_SNAPSHOT_FIELD_BYTES`),
+10485760 serialized bytes per conversation (`VC_STAGE_SNAPSHOT_CONVERSATION_BYTES`,
+oldest first eviction), and 604800000 ms (`VC_STAGE_SNAPSHOT_TTL_MS`).
+Expiry cleanup runs during reads and writes, at server startup and hourly.
+These limits apply to the snapshot table, independently of message history.
 
 `TurnManager` процесс-глобальный: ход привязан к разговору, живёт сквозь reconnect,
 рассылает события всем подключённым клиентам этого пользователя и сам пишет

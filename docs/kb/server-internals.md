@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: f08c46c1
+checked: d4e97570b
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2918,6 +2918,10 @@ A shared mode may carry `capabilities` (`packages/shared/src/capabilities.ts`), 
 - **dispatcher** — `{ enabled, model }`.
 
 Modes saved earlier have no `capabilities` and behave as before; `instructions` (free text) still joins every turn.
+
+On a direct cold start without a message ID, published messages or a summary, `turns.ts` uses
+the incoming segments and attachment labels. An empty history object must not hide the request:
+`compileContext` skips instruction blocks (including the selected scenario) for an empty prompt.
 
 Prompt assembly is one function for the turn and the context inspector — `instructionsForMakeTesting`
 (`prompt/chatInstructionFilter.ts`) calls `capabilityInstructions`: every instruction, then the chosen scenario and skills in

@@ -234,6 +234,7 @@ export function compileContext(input: ContextBlocksInput, runtime?: {
   const blocks = buildContextBlocks(input)
   let prompt = runtime?.base ?? ''
   let board = runtime?.board ?? ''
+  const offsets: number[] = []
   const selected: ContextPromptBlock[] = []
   for (const block of blocks) {
     const source = block.itemIds[0] ?? ''
@@ -242,10 +243,11 @@ export function compileContext(input: ContextBlocksInput, runtime?: {
       board = ''
     }
     if (runtime && source.startsWith('instruction-') && !runtime.hasConversationPrompt && !prompt.trim()) continue
+    offsets.push(prompt.length + (runtime || prompt ? 2 : 0))
     selected.push(block)
     prompt += (runtime || prompt ? '\n\n' : '') + block.text
   }
-  return { blocks:selected, text:prompt + board }
+  return { blocks:selected, offsets, text:prompt + board }
 }
 
 

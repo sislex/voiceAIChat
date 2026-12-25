@@ -1,0 +1,37 @@
+export interface SnapshotBlock {
+  field: 'system' | 'prompt'
+  /** Byte range in the original UTF-8 field, before redaction. */
+  offset: number
+  bytes: number
+  itemIds: string[]
+  title: string
+  revision?: string
+}
+
+export interface SnapshotField<T = string> {
+  value: T
+  redacted: boolean
+  truncated: boolean
+}
+
+export type SnapshotContent =
+  | { kind: 'model'; system: SnapshotField; prompt: SnapshotField; blocks: SnapshotField<SnapshotBlock[]>
+      tools: SnapshotField<string[] | null>; response: SnapshotField }
+  | { kind: 'dispatcher'; input: SnapshotField; choice: SnapshotField }
+  | { kind: 'tool'; arguments: SnapshotField; result: SnapshotField }
+
+export type TurnStageSnapshot = SnapshotContent & {
+  conversationId: string
+  turnId: string
+  stageId: string
+  attempt: number
+  createdAt: number
+  expiresAt: number
+  redacted: boolean
+  truncated: boolean
+  replayable: boolean
+}
+
+export interface TurnStageSnapshotResponse {
+  snapshot: TurnStageSnapshot
+}

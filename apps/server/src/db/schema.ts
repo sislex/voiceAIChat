@@ -129,6 +129,20 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   PRIMARY KEY (turn_id, stage_id, attempt),
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS turn_stage_snapshots (
+  conversation_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  stage_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (turn_id, stage_id, attempt),
+  FOREIGN KEY (turn_id, stage_id, attempt) REFERENCES turn_stages(turn_id, stage_id, attempt) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_stage_snapshots_expiry ON turn_stage_snapshots(expires_at);
+CREATE INDEX IF NOT EXISTS idx_stage_snapshots_age ON turn_stage_snapshots(conversation_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_turn_stages_latest ON turn_stages(conversation_id, turn_started_at DESC, turn_id DESC);
 CREATE INDEX IF NOT EXISTS idx_turn_stages_order ON turn_stages(conversation_id, turn_id, ordinal);
 
