@@ -1697,6 +1697,36 @@ export class ChatRepo extends BaseRepo {
   }
 
   // Instruction laboratory: experiments and their runs. Run logs stay in the run conversations.
+  async saveLabTask(userId: string, value: import('@voicechat/shared').SavedLabTask) {
+    await this.sql.run('INSERT INTO lab_tasks (id,user_id,task_json) VALUES (?,?,?)',
+      [value.task.id, userId, JSON.stringify(value)])
+  }
+
+  async savedLabTask(userId: string, id: string) {
+    const row = await this.sql.get<{ task_json: string }>('SELECT task_json FROM lab_tasks WHERE user_id = ? AND id = ?', [userId, id])
+    return row ? JSON.parse(row.task_json) as import('@voicechat/shared').SavedLabTask : null
+  }
+
+  async setLabReference(userId: string, id: string, expectedResult: string, source: import('@voicechat/shared').TurnSnapshotRef) {
+    const saved = await this.savedLabTask(userId, id)
+    if (!saved) return false
+    saved.task.expectedResult = expectedResult
+    saved.expectedSourceRef = source
+    const result = await this.sql.run('UPDATE lab_tasks SET task_json = ? WHERE user_id = ? AND id = ?',
+      [JSON.stringify(saved), userId, id])
+    return result.changes === 1
+  }
+
+  async saveCapabilityDraft(draft: import('@voicechat/shared').ModeCapabilityDraft) {
+    await this.sql.run('INSERT INTO mode_capability_drafts (id,mode_id,draft_json) VALUES (?,?,?)',
+      [draft.id, draft.targetModeId, JSON.stringify(draft)])
+  }
+
+  async capabilityDraft(modeId: string, id: string) {
+    const row = await this.sql.get<{ draft_json: string }>('SELECT draft_json FROM mode_capability_drafts WHERE mode_id = ? AND id = ?', [modeId, id])
+    return row ? JSON.parse(row.draft_json) as import('@voicechat/shared').ModeCapabilityDraft : null
+  }
+
   async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>>): Promise<LabExperiment> {
     const experiment: LabExperiment = { id: this.newId(), userId, status: 'running', createdAt: this.now(), finishedAt: null, spec }
     await this.sql.run(`INSERT INTO lab_experiments (id, user_id, status, spec_json, created_at, finished_at) VALUES (?, ?, ?, ?, ?, NULL)`,

@@ -2699,6 +2699,19 @@ saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
 
+Turn actions live in `routes/turnActions.ts` under `/api/conversations/:id/turns/:turnId/actions`.
+GET reports availability per action, optionally scoped by attempt, stageId and targetModeId.
+POST `/open-in-studio` pins the selected attempt (latest unexpired by default) in the snapshot API URL.
+Opening does not extend retention. Missing attempts return 404 `snapshot_not_recorded`.
+POST `/save` requires conversation ownership. Admins can save a test in `lab_tasks` using the same
+history import as `/api/lab/tasks/from-conversation`, anchored at the attempt's last message.
+A reference replaces the expected answer of an owned saved task by taskId and keeps its original prompt
+and history. The expected answer is review data. Saving does not start an experiment.
+Editors can save a skill, instruction or scenario in `mode_capability_drafts`. The returned href
+reads the draft after checking mode edit access again. Draft text and sourceRef stay outside the active
+mode until an editor explicitly incorporates the reviewed content through the normal mode save.
+Snapshot and import text use the operator redactor.
+
 **Request block order (4.4).** The owner (`createdBy`) reads or updates
 `/api/shared-modes/:id/block-order` with GET or PUT. PUT takes the current mode `version` and
 `blockOrder`. GET `…/history` lists revisions. POST `…/rollback` takes `version` and optionally
