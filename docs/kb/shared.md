@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 14a6fcfb1
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,16 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+`LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
+messages in chronological order. The current request stays in `prompt`.
+`LAB_LIMITS.historyMessages` (30) and `LAB_LIMITS.historyMessageChars` (4000)
+bound the history independently of the prompt.
+
+Shared exports `capabilities.ts` for mode and laboratory variant drafts.
+Its `dispatcherPrompt` asks the dispatcher to select a scenario only for a
+request to perform the whole task, leave simple questions without a scenario
+and keep instructions about presentation, style and response format enabled.
 
 `LabToolCall.rehearsed` in `lab.ts` is optional. A value of `true` marks a simulated
 call in `LabRunResult.toolCalls`. Tool checks still count the call.

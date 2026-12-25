@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-24
-checked: ab1724ac9
+updated: 2026-12-25
+checked: 14a6fcfb1
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -54,6 +54,16 @@ the shared mode when resending the same assistant mode.
 Omitting personalization or generated file retention preserves concurrent edits.
 
 ## Laboratory experiments
+
+Each task accepts an optional `history` array of up to 30 messages in chronological
+order. Each object has exactly two fields, `role` (`user` or `ai`) and `text`
+(1–4000 characters). An empty array and an omitted history both start with
+the task's `prompt`. Invalid entries return HTTP 400 `invalid_experiment`
+with a path in `detail`.
+
+A variant may supply a `capabilities` draft. Core validates and normalizes it
+with Shared's `parseModeCapabilities`. Invalid drafts return HTTP 400
+`invalid_capabilities` with `variantId` and `detail`.
 
 POST to `/api/lab/experiments` validates project access and shared modes,
 then starts a run under the caller's billing session and returns 201.

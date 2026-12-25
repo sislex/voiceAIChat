@@ -42,9 +42,9 @@
 | [modules.md](modules.md) | Module ownership map | 2026-12-02 | ✓ |
 | [operations-app.md](operations-app.md) | Frontend-модуль Operations: граница, store и подключение | 2026-10-07 | ✓ |
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-21 | ⚠ 21 коммит(ов) в areas после проверенного SHA: d1a0091db fix(turns): close a cold-start prompt with the current message … |
-| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-24 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 1c6968f63 feat(lab): draft capabilities for a variant, one resolver of turn capabilities … |
+| [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ✓ |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 1 коммит(ов) в areas после проверенного SHA: 9e5b51d4c fix(dispatcher): a plain question is not a scenario, style instructions stay |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ✓ |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ✓ |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-20 | ⚠ 7 коммит(ов) в areas после проверенного SHA: ab1724ac9 Apply period budgets and chat personalization across Core … |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-24 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 52065d566 chore(ui): pin Core UI 1.5.149 … |

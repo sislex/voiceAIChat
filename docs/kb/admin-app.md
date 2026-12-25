@@ -1,7 +1,7 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: cab8405eb
+checked: 14a6fcfb1
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
@@ -86,6 +86,12 @@ log response is not a flat answer/tool-call object. Access to detail, cancellati
 and logs is scoped to the experiment's owner.
 
 ### Creation and comparison
+
+For a multi-turn experiment, put earlier exchanges in the task's optional `history`
+and keep the current request in `prompt`. For example, two previous exchanges
+use four entries in order (`user`, `ai`, `user`, `ai`). The saved specification
+in `experiment.spec` retains these messages for a repeat. Checks evaluate the new
+answer and its tool calls.
 
 `POST /api/lab/experiments` accepts `LabExperimentSpec` directly and returns
 HTTP 201 with the detail response. Schema failures return HTTP 400
