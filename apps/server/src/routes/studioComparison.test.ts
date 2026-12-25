@@ -46,12 +46,12 @@ beforeEach(async () => {
       const prompt = req.segments.map(s => s.text).join('')
       calls.push(model + ':' + prompt)
       const skill = prompt.includes('lookup(')
-      const wrong = (model === 'haiku' && !skill && prompt.endsWith('new')) ||
-        (model === 'gemma' && prompt.endsWith('original'))
+      const wrong = (model === 'claude-haiku-5-5' && !skill && prompt.endsWith('new')) ||
+        (model === 'gemma-4-31b' && prompt.endsWith('original'))
       req.onClaimCheck?.('none')
       await db.chat.addMessage(userId, conversationId, 'ai', wrong ? 'wrong' : 'correct', '00:00',
         conv.llmProvider ?? undefined, { durationMs: skill ? 8 : 10,
-          costUsd: model === 'sonnet' ? 1 : model === 'gemma' ? 0 : 0.1, model,
+          costUsd: model === 'sonnet' || model === 'claude-sonnet-5-5' ? 1 : model === 'gemma-4-31b' ? 0 : 0.1, model,
           activity: [
             { kind: 'tool_use', tool: 'old', summary: 'bad path', raw: '', toolUseId: 'old' },
             { kind: 'tool_result', summary: '✗', raw: '', toolUseId: 'old' },

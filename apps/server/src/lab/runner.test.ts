@@ -4,8 +4,26 @@ import { createTurnManager, CURRENT_MESSAGE_TAIL } from '../turns.js'
 import { VoiceChatDb } from '../db/database.js'
 import { buildStageSnapshot } from '../turnStageSnapshots.js'
 import { createLab, type Lab } from './runner.js'
+import { behavioralOutcome, toolEvidence } from './behavioral.js'
 
 describe('instruction laboratory runner', () => {
+  it('requires a successful result from the matching call even if the answer mentions Read', () => {
+    const call = { kind: 'tool_use', tool: 'mcp__remote__read', toolUseId: 'r', summary: 'read' }
+    const result = { kind: 'tool_result', toolUseId: 'r', summary: '', detail: 'Read sample 742' }
+    function passes(activity: Parameters<typeof toolEvidence>[0], contains?: string) {
+      const { calls, parameters, outputs } = toolEvidence(activity)
+      return behavioralOutcome({ kind: 'tool_result', tool: 'read', contains },
+        'I cannot Read demo.txt', calls, parameters, undefined, outputs).passed
+    }
+    expect(passes([])).toBe(false)
+    expect(passes([call])).toBe(false)
+    expect(passes([call, { ...result, toolUseId: 'other' }])).toBe(false)
+    expect(passes([call, { ...result, isError: true }], result.detail)).toBe(false)
+    expect(passes([call, result], 'missing')).toBe(false)
+    expect(passes([call, result], result.detail)).toBe(true)
+    expect(passes([call, result])).toBe(true)
+  })
+
   let db: VoiceChatDb
   let lab: Lab
   let running = 0

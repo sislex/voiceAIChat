@@ -85,11 +85,16 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
   if (!unique(spec.tasks) || !unique(spec.variants)) return { status: 400, error: { error: 'duplicate_id' } }
   if (spec.tasks.length * spec.variants.length * (spec.repeats ?? 1) > LAB_LIMITS.runs) return { status: 400, error: { error: 'too_many_runs', limit: LAB_LIMITS.runs } }
   if (spec.projectId && !await db.projects.isProjectMember(userId, spec.projectId)) return { status: 403, error: { error: 'project_not_available' } }
+  // Local runner IDs also appear in the price catalog, outside the chat menu.
+  const local = (await db.llm.listModelPrices()).filter(({ provider, model }) =>
+    (provider === 'claude' || provider === 'codex') && labLane({ provider, model }) === 'gemma')
   // A draft of capabilities is checked like the mode editor checks it and stored clean.
   for (const variant of spec.variants) {
-    const matches = labModelMatches(variant.provider, variant.model)
+    const catalog = [...new Set([...LAB_MODELS[variant.provider],
+      ...local.filter(row => row.provider === variant.provider).map(row => row.model)])]
+    const matches = labModelMatches(variant.provider, variant.model, catalog)
     if (matches.length !== 1) {
-      const choices = matches.length ? matches : LAB_MODELS[variant.provider]
+      const choices = matches.length ? matches : catalog
       return { status: 422, error: { error: matches.length ? 'ambiguous_model' : 'unknown_model',
         variantId: variant.id, model: variant.model, choices, detail: ['Choose a full model ID: ' + choices.join(', ')] } }
     }

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { analyzeLabRuns, labLane, labToolName, runLabChecks, summarizeLabRuns, type LabRun, type LabVariant } from './lab'
+import { analyzeLabRuns, labModelMatches, labLane, labToolName, runLabChecks, summarizeLabRuns, type LabRun, type LabVariant } from './lab'
 
 describe('instruction laboratory', () => {
+  it('pins short names within the provider and preserves ambiguity', () => {
+    for (const name of [' Haiku ', 'claude-haiku', 'claude-haiku-5-5'])
+      expect(labModelMatches('claude', name)).toEqual(['claude-haiku-5-5'])
+    expect(labModelMatches('codex', 'haiku')).toEqual([])
+    expect(labModelMatches('claude', 'haiku-invalid')).toEqual([])
+    expect(labModelMatches('codex', 'gpt-6').length).toBeGreaterThan(1)
+  })
+
   it('names tools without the server prefix of either CLI', () => {
     expect(['mcp__kb__operator_machines', 'remote:bash', 'Bash', 'mcp__remote-bash__read'].map(labToolName)).toEqual(['operator_machines', 'bash', 'Bash', 'read'])
     expect(labLane({ provider: 'codex', model: 'gemma-4-31b-direct' })).toBe('gemma')

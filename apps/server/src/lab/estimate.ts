@@ -1,5 +1,5 @@
 import { technicalOnly } from './technical.js'
-import { estimateCostUsd, labLane, type LabEstimate, type LabExperimentSpec } from '@voicechat/shared'
+import { estimateCostUsd, labLane, labModelMatches, type LabEstimate, type LabExperimentSpec } from '@voicechat/shared'
 
 interface LabCostSample { provider: string; model: string; mode: string; shared: string; cost: number }
 
@@ -7,7 +7,12 @@ interface LabCostSample { provider: string; model: string; mode: string; shared:
 export function estimateLab(spec: LabExperimentSpec, history: readonly LabCostSample[] = []): LabEstimate {
   const samples = new Map<string, number[]>()
   for (const variant of spec.variants) {
-    const costs = history.filter(row => row.provider === variant.provider && row.model === variant.model &&
+    const sameModel = (model: string) => {
+      if (model === variant.model) return true
+      const matches = labModelMatches(variant.provider, model)
+      return matches.length === 1 && matches[0] === variant.model
+    }
+    const costs = history.filter(row => row.provider === variant.provider && sameModel(row.model) &&
       row.mode === variant.assistantMode && row.shared === (variant.sharedModeId ?? '') &&
       Number.isFinite(row.cost) && row.cost > 0).map(row => row.cost).sort((a, b) => a - b)
     if (costs.length) samples.set(variant.id, costs)

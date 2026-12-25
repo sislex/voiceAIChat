@@ -187,7 +187,7 @@ export async function seedStudioDemo(db: VoiceChatDb, change: boolean, password?
     const existing = await app.inject({ method: 'GET', url: url + '/' + baselineId, headers })
     if (existing.statusCode === 404) {
       const frozen = await app.inject({ method: 'POST', url, headers,
-        payload: { baselineId, goal: 'durationMs', minQuality: 1, maxAttempts: 3, budgetUsd: 1 } })
+        payload: { baselineId, goal: 'durationMs', minQuality: 1, maxAttempts: 4, budgetUsd: 1 } })
       if (frozen.statusCode !== 201) throw Error(frozen.body)
     } else if (existing.statusCode !== 200) throw Error(existing.body)
     if (change && source.version === 1 && !await db.settings.saveSharedMode({

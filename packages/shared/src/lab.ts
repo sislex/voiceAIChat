@@ -1,3 +1,4 @@
+import type { ModeCapabilities } from './capabilities'
 import { labOutcome, labQuality, type LabOutcome } from './labJournal'
 import type { ClaimCheck, TurnStage } from './turnStages'
 import { CLAUDE_MODELS, CODEX_MODELS, type ClaudeModel, type ConversationAssistantMode } from './types'
@@ -14,9 +15,8 @@ export const LAB_MODELS = {
   codex: CODEX_MODELS.map(m => m.id as string)
 }
 
-export function labModelMatches(provider: LabVariant['provider'], input: string): string[] {
+export function labModelMatches(provider: LabVariant['provider'], input: string, catalog = LAB_MODELS[provider]): string[] {
   const name = input.trim().toLowerCase()
-  const catalog = LAB_MODELS[provider]
   if (catalog.includes(name)) return [name]
   if (provider === 'claude') {
     const alias = CLAUDE_MODELS.find(m => m.id === name || 'claude-' + m.id === name)
@@ -24,7 +24,6 @@ export function labModelMatches(provider: LabVariant['provider'], input: string)
   }
   return catalog.filter(id => id.startsWith(name + '-') || id.replace(/^claude-/, '').startsWith(name + '-'))
 }
-import type { ModeCapabilities } from './capabilities'
 
 /**
  * Instruction laboratory. An experiment runs the same tasks on several variants (a model plus an

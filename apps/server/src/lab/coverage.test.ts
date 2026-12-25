@@ -15,7 +15,7 @@ const behavior: LabCheck = { kind: 'behavioral', itemId: role, expected: { kind:
 const spec = (checks: LabCheck[]): LabExperimentSpec => ({
   name: 'Coverage', projectId: null,
   tasks: [{ id: 'task', title: 'Test', prompt: 'Test', checks }],
-  variants: [{ id: 'v', assistantMode: 'chat', model: 'gpt-6', provider: 'codex' }]
+  variants: [{ id: 'v', assistantMode: 'chat', model: 'gpt-6-luna', provider: 'codex' }]
 })
 
 describe('lab coverage', () => {

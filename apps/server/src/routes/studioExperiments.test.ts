@@ -21,12 +21,14 @@ const spec: LabExperimentSpec = {
 }
 const variant = { ...spec.variants[0], id: 'candidate', model: 'haiku' }
 let db: VoiceChatDb, app: ReturnType<typeof Fastify>, lab: Lab, baselineId: string
+let unavailable = false
 let replayed: string[], dependency: 'completed' | 'error' | 'missing'
 
 beforeEach(async () => {
   db = new VoiceChatDb(':memory:')
   await db.identity.createUser('ann', '', 'developer')
   await db.identity.createUser('bob', '', 'developer')
+  unavailable = false
   replayed = []
   dependency = 'completed'
   let calls = 0
@@ -34,6 +36,7 @@ beforeEach(async () => {
     async cancel() {},
     async start(req) {
       const { userId, conversationId } = req
+      if (unavailable) throw Error('Turn preparation failed')
       const model = (await db.chat.getConversation(userId, conversationId))!.llmModel!
       const answer = calls++ === 0 ? 'wrong' : 'correct'
       const input = pendingReplay(conversationId, req.messageId)
@@ -87,11 +90,27 @@ it('keeps both editions and compares the same examples, checks and repeats', asy
   expect(after.baseline).toEqual(before.baseline)
   expect(after.baseline.meetsQuality).toBe(false)
   expect(after.trials).toHaveLength(1)
-  expect(after.trials[0]?.experiment.spec).toMatchObject({ tasks: spec.tasks, variants: [variant], repeats: 2 })
+  expect(after.trials[0]?.experiment.spec).toMatchObject({ tasks: spec.tasks, variants: [{ ...variant, model: 'claude-haiku-5-5' }], repeats: 2 })
   expect(after.trials[0]).toMatchObject({ meetsQuality: true, delta: { durationMs: -40, quality: 0.25 } })
   expect(after.remainingUsd).toBeCloseTo(99.6)
   expect((await trial(request)).json().error).toBe('attempt_limit')
   expect(await db.chat.listLabExperiments('ann')).toHaveLength(2)
+})
+
+it('keeps infrastructure failures in the journal without consuming the last attempt', async () => {
+  await freeze(100, 1)
+  const { runId, source } = (await view()).diagnoses[0]!
+  const request = { phase: 'stage', runId, source, variant }
+  unavailable = true
+  for (let i = 0; i < 2; i++) {
+    expect((await trial(request)).statusCode).toBe(201)
+    const current = await view()
+    expect(current.trials[i]?.runs[0]?.status).toBe('error')
+    expect(current.remainingAttempts).toBe(1)
+  }
+  unavailable = false
+  expect((await trial(request)).statusCode).toBe(201)
+  expect((await view()).remainingAttempts).toBe(0)
 })
 
 it('rejects foreign baselines and trials and enforces the search budget before launch', async () => {

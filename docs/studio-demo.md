@@ -30,10 +30,18 @@ inside a disposable stand. They do not execute models, tools or real checks.
    model stage and a dependent read tool. GET
    `/api/studio/experiments/<baselineId>` returns `diagnoses[0].dependents`
    containing `read`. For live 10.2 acceptance, enable Model API tool transit,
-   change the model to Haiku, confirm the estimate and replay the model stage.
+   select `claude-haiku-5-5`, confirm the estimate and run a manual trial.
+   Check the stored variant and the resolved model in Network. Replay the
+   corrected model stage with the same Haiku selection from the baseline.
    Expect `Read` without tools. Run dependents, then the full task. Check the
    completed `read` of `demo.txt`, final `Read sample 742`, Haiku and actual
-   spend in each run. Each phase has a 60-second limit.
+   spend in each run. Each phase has a 60-second limit. A fresh v3 fixture
+   allows four evaluated trials including the manual one. A failed startup
+   stays in the journal and leaves the attempt counter unchanged. A refusal
+   mentioning Read cannot satisfy the tool result check.
+   In Lab, validate `haiku` and inspect the returned full ID. Saving
+   `haiku-unknown` or the ambiguous Codex prefix `gpt-6` should return
+   HTTP 422 with suggested IDs and create no experiment.
 4. Open **[Demo] Access denied** and inspect turn execution in Diagnostics.
    In Network inspect GET
    `/api/conversations/<conversationId>/turns/<turnId>/diagnosis`.

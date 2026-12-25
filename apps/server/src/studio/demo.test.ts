@@ -76,7 +76,7 @@ it('runs the seeded stage, its isolated read and the full task with Haiku', asyn
       onTurnError: (_, id, message) => lab.turnFailed(id, message),
       claude: { send(request, handlers) {
         void (async () => {
-          expect(request.model).toBe('haiku')
+          expect(request.model).toBe('claude-haiku-5-5')
           if (request.textOnly) {
             expect(request.remote).toBeUndefined()
             expect(request.executionDisabled).toBe(true)
@@ -116,17 +116,19 @@ it('runs the seeded stage, its isolated read and the full task with Haiku', asyn
       await turns.idle()
       const current = (await view()).trials.at(-1)
       expect(current.meetsQuality, JSON.stringify(current)).toBe(true)
-      expect(current.runs[0].result.model).toBe('haiku')
+      expect(current.runs[0].result.model).toBe('claude-haiku-5-5')
       expect((await db.chat.getConversation('admin', current.runs[0].conversationId))?.tenantId).toBe(demo.tenant)
       return current
     }
-    const stage = await trial({ phase: 'stage', runId, source,
-      variant: { id: 'cheap', model: 'haiku', provider: 'claude', assistantMode: 'chat' } })
+    const variant = { id: 'cheap', model: 'haiku', provider: 'claude', assistantMode: 'chat' }
+    await trial({ phase: 'manual', variant })
+    const stage = await trial({ phase: 'stage', runId, source, variant })
     const dependent = await trial({ phase: 'dependents', previousId: stage.experimentId })
     expect(dependent.dependencies).toEqual([{ stageId: 'read', status: 'completed' }])
     const full = await trial({ phase: 'full', previousId: dependent.experimentId })
     expect(full.runs[0].result.answer).toBe('Read sample 742')
-    expect(new Set(grants).size).toBe(2)
+    expect(new Set(grants).size).toBe(3)
+    expect((await view()).remainingAttempts).toBe(0)
     for (const grant of grants) expect((await app.inject({ method: 'POST', url: grant })).statusCode).toBe(403)
   } finally { await app.close(); await db.close(); await identity.close() }
 }, 20000)

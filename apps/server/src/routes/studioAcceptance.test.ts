@@ -151,7 +151,7 @@ it('follows selected blocks through chat, replay, comparison, skill verification
   const [dispatch, solution] = trialCalls
   expect(dispatch!.prompt).toContain(`- invoice — Invoice: ${task}`)
   expect(body(dispatch!)).not.toContain(skillBody)
-  expect(solution!.model).toBe('haiku')
+  expect(solution!.model).toBe('claude-haiku-5-5')
   expect(body(solution!)).toContain(skillBody)
   expect(verified).toMatchObject({ status: 'passed', result: { answer: expect.stringContaining('Invoice checked'), ...usage } })
   expect(verified.result.checks).toContainEqual(expect.objectContaining({ passed: true }))

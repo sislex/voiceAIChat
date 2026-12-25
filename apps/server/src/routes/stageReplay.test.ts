@@ -77,7 +77,7 @@ describe('stage replay through the laboratory', () => {
     await lab.idle()
     await turns.idle()
     expect(sent).toHaveLength(1)
-    expect(sent[0]).toMatchObject({ model: 'haiku', systemPrompt: draft ? 'π🙂\nnew\nend' : system,
+    expect(sent[0]).toMatchObject({ model: 'claude-haiku-5-5', systemPrompt: draft ? 'π🙂\nnew\nend' : system,
       prompt, sessionId: null, textOnly: true, executionDisabled: true })
     expect(Object.keys(sent[0]!).filter(key => /McpUrl|remote|attachments|webConversationId/i.test(key))).toEqual([])
     expect(await original()).toEqual(before)

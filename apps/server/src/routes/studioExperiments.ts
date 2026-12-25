@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
 import { z } from 'zod'
 import {
-  labQuality, STUDIO_GOALS, type LlmBillingSession, type StudioExperimentPolicy, type StudioExperimentView,
+  labModelMatches, labQuality, STUDIO_GOALS, type LlmBillingSession, type StudioExperimentPolicy, type StudioExperimentView,
   type StudioTrial, type StudioTrialResult, type TurnStage
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -147,7 +147,10 @@ export function registerStudioExperiments(app: FastifyInstance, db: VoiceChatDb,
     if (view.trials.some(t => t.experiment.status === 'running')) return conflict('busy')
     if (!view.remainingAttempts) return conflict('attempt_limit')
     const { spec } = view.baseline.experiment
-    const base = spec.variants[0]!
+    // Older baselines may still use the chat alias for the same model.
+    const base = { ...spec.variants[0]! }
+    const matches = labModelMatches(base.provider, base.model)
+    if (matches.length === 1) base.model = matches[0]!
     const phase = input.phase
     const previous = 'previousId' in input ? view.trials.find(t => t.experimentId === input.previousId) : undefined
     if ('previousId' in input) {
@@ -175,7 +178,7 @@ export function registerStudioExperiments(app: FastifyInstance, db: VoiceChatDb,
     // The isolated model stage selects an action. Only the subsequent phases receive a read grant.
     const checked = await check(db, user, {
       ...spec, tasks: demo && replay ? tasks.map(task => ({ ...task,
-        checks: [{ kind: 'regex', pattern: '^\\s*Read\\s* variants: [variant], repeats: focused ? 1 : spec.repeats,
+        checks: [{ kind: 'regex', pattern: "^\\s*Read\\s*$" }] })) : tasks, variants: [variant], repeats: focused ? 1 : spec.repeats,
       rehearsal: replay ? true : spec.rehearsal, budgetUsd: view.remainingUsd,
       confirmedBudgetUsd: input.confirmedBudgetUsd
     })
@@ -204,48 +207,7 @@ export function registerStudioExperiments(app: FastifyInstance, db: VoiceChatDb,
     try {
       const experiment = await lab.start(user, checked.spec, billing?.(req), replay, {
         key, previous: raw,
-        demoSource: !!spec.rehearsal && !replay && view.baseline.experiment.id ===
-          await db.settings.getAppConfig(demoExperimentKey(req.user?.account?.tenantId ?? '')),
-        next: trialId => JSON.stringify({ ...journal, trials: [...journal.trials, trial(trialId)] })
-      })
-      return reply.code(201).send(trial(experiment.id))
-    } catch (error) {
-      if (error instanceof Error && error.message === 'studio_trial_conflict') return conflict('busy')
-      throw error
-    }
-  })
-}
- }] })) : tasks, variants: [variant], repeats: focused ? 1 : spec.repeats,
-      rehearsal: replay ? true : spec.rehearsal, budgetUsd: view.remainingUsd,
-      confirmedBudgetUsd: input.confirmedBudgetUsd
-    })
-    if ('error' in checked) return reply.code(checked.status).send(checked.error)
-    let reservedUsd = checked.estimate.maxCostUsd
-    if (replay) {
-      const next = checked.spec.variants[0]!
-      if (!singleChange(base, next) || (next.execTarget && next.execTarget !== 'none')) return conflict('single_change_required')
-      const snapshot = await db.chat.replaySnapshot(user, replay)
-      const before = replayInput(snapshot)
-      if (typeof before === 'string') return conflict(before)
-      const after = next.model === base.model ? replayInput(snapshot, next.capabilities) : before
-      if (typeof after === 'string') return conflict(after)
-      if (next.model === base.model && after.system === before.system && after.prompt === before.prompt)
-        return conflict('no_effect')
-      // Model-only replay must preserve the rendered snapshot byte for byte.
-      if (next.model !== base.model) delete next.capabilities
-      const estimate = estimateLab({ ...checked.spec, tasks: [{ ...tasks[0]!, prompt: after.system + after.prompt }] })
-      reservedUsd = Math.max(reservedUsd, estimate.maxCostUsd)
-      if (reservedUsd > input.confirmedBudgetUsd) return reply.code(409).send({ error: 'budget_not_confirmed', estimate })
-    }
-    if (reservedUsd > view.remainingUsd) return conflict('budget_exhausted')
-    const trial = (experimentId: string): StudioTrial => ({
-      phase, runId, source, previousId: previous?.experimentId, experimentId, reservedUsd
-    })
-    try {
-      const experiment = await lab.start(user, checked.spec, billing?.(req), replay, {
-        key, previous: raw,
-        demoSource: !!spec.rehearsal && !replay && view.baseline.experiment.id ===
-          await db.settings.getAppConfig(demoExperimentKey(req.user?.account?.tenantId ?? '')),
+        demoSource: demo && !replay,
         next: trialId => JSON.stringify({ ...journal, trials: [...journal.trials, trial(trialId)] })
       })
       return reply.code(201).send(trial(experiment.id))

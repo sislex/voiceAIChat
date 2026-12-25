@@ -22,7 +22,7 @@ afterEach(async () => { vi.restoreAllMocks(); await db.close() })
 const matrix: LabExperimentSpec = {
   name: 'matrix', projectId: null, repeats: 3, localFirst: false,
   tasks: Array.from({ length: 10 }, (_, n) => ({ id: 't' + n, title: 'task', prompt: 'test', checks: [] })),
-  variants: ['sonnet', 'haiku', 'gpt', 'gemma'].flatMap((model, i) => [0, 1].map(version => ({
+  variants: ['claude-sonnet-5-5', 'claude-haiku-5-5', 'gpt-6-luna', 'gemma-4-31b'].flatMap((model, i) => [0, 1].map(version => ({
     id: model + version, model, provider: i < 2 ? 'claude' as const : 'codex' as const,
     assistantMode: 'chat' as const, extraInstructions: 'version ' + version, execTarget: 'm' + version
   })))
