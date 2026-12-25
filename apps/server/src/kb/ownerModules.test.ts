@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Fastify from 'fastify'
@@ -29,6 +29,19 @@ function fixture(managedByEnv = false) {
   const refresh = vi.spyOn(kb, 'refreshModule').mockResolvedValue(null)
   return { kb, dir, ownerMap, refresh }
 }
+
+it('loads pending fragments in the parent document without separate search entries', () => {
+  const root = mkdtempSync(join(tmpdir(), 'kb-pending-'))
+  dirs.push(root)
+  const topic = join(root, 'topic.md')
+  const dir = join(root, 'fragments', 'topic.md')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(topic, '# Topic\n')
+  writeFileSync(join(dir, 'b.md'), '## Second\nBeta')
+  writeFileSync(join(dir, 'a.md'), '## First\nAlpha\n')
+  expect(kbFiles.listMarkdown(root)).toEqual([topic])
+  expect(kbFiles.read(topic)).toBe('# Topic\n\n## First\nAlpha\n\n## Second\nBeta\n')
+})
 
 describe('owner module map', () => {
   it('reads the actual map with exact IDs and skips all rows marked нет', () => {

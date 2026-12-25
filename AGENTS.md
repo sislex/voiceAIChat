@@ -98,13 +98,14 @@ points are [architecture](docs/kb/architecture.md),
 [glossary](docs/kb/glossary.md) of roles and terms.
 Historical plans in `docs/plans/` are context, not current truth.
 
-If KB lookup was incomplete and code research established the answer, update the
-existing relevant topic. After any behavior or KB change:
+After reviewing affected source, contribute verified facts to the existing topic.
 
-1. Run `node scripts/kb.mjs touch <topic>`.
-2. Run `npm run kb:log -- <short-slug>`.
-3. Run `npm run kb:index`.
-4. Keep KB changes with the implementation commit.
+1. Run `npm run kb:fragment -- <topic>` and fill the printed file with Markdown
+   starting with a descriptive heading. Leave shared topics unchanged in tasks.
+2. Run `node scripts/kb.mjs touch <topic>` and `npm run kb:log -- <short-slug>`.
+3. Fill the log, run `npm run kb:check` and commit the fragment, review and log
+   with the implementation.
 
-Do not hand-edit generated `docs/kb/README.md`. The complete workflow is in
-[kb-workflow.md](docs/kb/kb-workflow.md).
+Install, `npm run kb:index` and `kb:check` generate the ignored README locally.
+Only the integrator or a scheduled job runs `npm run kb:fold` after merging.
+See [kb-workflow.md](docs/kb/kb-workflow.md).

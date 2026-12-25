@@ -2,8 +2,6 @@
 id: usage/chatai-basics
 title: Как пользоваться sislexa
 kind: runbook
-updated: 2026-10-20
-checked: 592879f34
 tags:
   - usage
   - onboarding

@@ -1656,9 +1656,9 @@ deploy принадлежат merge/release workflow. Cleanup в development о�
 Сервер проверяет корень постоянного merge-клона, а `KB_DIFF_SCRIPT` получает
 `KB_BASE_REF` зафиксированного target SHA. Поэтому контекст — итоговый merged
 tree относительно target, а не незакоммиченный development workspace.
-Файловые темы `docs/kb/*.md` модель правит сама (там же `kb.mjs touch`,
-`kb:log`, `kb:index`), статьи `scope='project'` возвращает JSON'ом — их пишет
-сервер через `db.saveKbDocument`, как в «Исследовать проект».
+The writable Core prompt requests a new `kb:fragment` file for each affected
+topic, a separate `touch` review, a journal entry and `kb:check`. The integrator
+owns folding. The model returns project articles as JSON for `db.saveKbDocument`.
 
 Финальный контракт `kb_update` — один объект с обязательными полями `note:
 string`, `nothingToUpdate: boolean`, `topics: string[]` и `documents: array`;

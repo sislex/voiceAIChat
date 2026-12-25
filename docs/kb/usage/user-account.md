@@ -2,8 +2,6 @@
 id: usage/user-account
 title: Информация о пользователе
 kind: runbook
-updated: 2026-12-24
-checked: e5530fbd7
 tags: [usage, settings, machines, projects]
 aliases: [мои настройки, сколько я потратил, какие машины подключены, в каких проектах я участвую]
 areas: [apps/server/src/kb/kbMcp.ts, apps/server/src/routes/rest.ts, apps/server/src/turns.ts, packages/shared/src/types.ts, packages/ui/src/components/SettingsPage.tsx]

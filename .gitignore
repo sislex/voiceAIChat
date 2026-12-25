@@ -72,3 +72,6 @@ vendor/android/*.apk
 # Temporary dependency worktrees and retirement markers created by merge runs.
 /.dependency-clone-*
 /.dependency-retired-*
+
+# Local knowledge base navigation
+/docs/kb/README.md

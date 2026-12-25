@@ -1,6 +1,4 @@
 ---
-updated: 2026-12-25
-checked: a7cbda58d
 title: Frontend-модуль Administration: граница, store и подключение
 areas:
   - packages/shared/src/lab.ts

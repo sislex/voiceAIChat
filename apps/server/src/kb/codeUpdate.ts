@@ -217,13 +217,11 @@ export function kbUpdatePrompt(args: KbUpdatePromptArgs): string {
   const fileTopics = args.editFileTopics
     ? [
         '',
-        '1) Файловые темы репозитория — `docs/kb/*.md`. Правь их прямо в рабочей копии по правилам',
-        '`docs/kb/kb-workflow.md`: факты, а не планы; одна тема — один файл; не дублируй код (ссылайся на',
-        'файл-источник); пиши абзацами по подтемам. Новая крупная подсистема — новый файл темы и строка в',
-        'таблице указателей корневого `AGENTS.md`. После правок обязательно:',
-        '- `node scripts/kb.mjs touch <topic>` на каждую тронутую тему (свежесть: дата + sha);',
-        '- `npm run kb:log -- <slug>` — короткая запись журнала о том, что изменилось;',
-        '- `npm run kb:index` — перегенерировать `docs/kb/README.md`.',
+        '1) For file topics in `docs/kb/*.md`, follow `docs/kb/kb-workflow.md`.',
+        'Use `npm run kb:fragment -- <topic>` and fill the new file with verified Markdown.',
+        'Leave shared topics and AGENTS.md unchanged. Only the integrator runs kb:fold.',
+        'After reviewing the source, run `node scripts/kb.mjs touch <topic>` and `npm run kb:log -- <slug>`.',
+        'Run `npm run kb:check`. The local index (`npm run kb:index`) is ignored by Git.',
         'НЕ коммить и не пушь: следующий шаг воркфлоу закоммитит правки вместе с кодом.'
       ]
     : ['', '1) Файлы репозитория не меняй — сейчас только чтение.']
