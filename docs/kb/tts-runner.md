@@ -1,7 +1,7 @@
 ---
 title: TTS Runner: ресурсный API, движки и жизненный цикл WAV
 updated: 2026-12-25
-checked: cab8405eb
+checked: 1ca11cc1
 
 areas:
   - apps/server/src/tts
@@ -39,7 +39,12 @@ Core also passes its TTS client to the remote MCP bridge. For text input,
 requests WAV with the selected voice or `DEFAULT_SETTINGS.voice`, then sends
 the audio via `media.play`. Direct base64 audio skips synthesis.
 
-`apps/server/src/tts/ttsSession.ts` сохраняет FIFO для браузера: на каждую фразу создаёт remote run, запоминает его `runId`, ждёт ресурс и WAV, затем отправляет прежний WS-кадр `tts.audio` с base64. Barge-in и закрытие WebSocket очищают локальную очередь и отменяют активный remote run; `ownerId` связывает запрос с пользователем. Ошибка одной фразы отправляется как `tts.error` и не блокирует текстовый чат или STT.
+`apps/server/src/tts/ttsSession.ts` preserves FIFO delivery while preparing up to
+three queued synthesis jobs by default. It requests compressed audio (AAC when
+supported, otherwise WAV) and sends the existing base64 `tts.audio` frame.
+Barge-in and WebSocket close cancel all known runs and invalidate late results;
+`ownerId` binds synthesis to the user. An individual failure emits `tts.error`
+without blocking text chat or STT. See [speech latency](stt-tts.md#speech-latency-and-browser-token-transport).
 
 Публичные маршруты голосов проксируются через `TtsClient`, поэтому сервер не вычисляет пути и не удаляет файлы сам. Если URL или токен runner не настроены, `capabilities.tts` становится недоступной независимо от STT и текстового чата.
 

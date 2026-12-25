@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: 1ca11cc1
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,36 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+## Studio contracts
+
+Shared exports `builtinItems.ts`, `blockOrder.ts`, `dispatchDecision.ts`,
+`turnStages.ts`, `turnStageSnapshot.ts`, `turnSnapshot.ts` and
+`studioUsage.ts` from `src/index.ts`.
+
+`BuiltinKind` is instruction, toolDescription, modeText or dispatcherPrompt.
+`BuiltinItem` carries id, kind, source file, editable/reason, required markers,
+optional toolName, numeric revision, hash and overridden. `BuiltinRevision`
+adds id, revision, author, millisecond createdAt, hash, comment and nullable text:
+null means reset to the source default. `BuiltinOverride` requires text and
+expectedRevision, with optional comment. `BuiltinItemDetail` adds defaultText,
+effective text and newest-first history. These are source contracts; exporting
+them does not publish an owner artifact.
+
+Block order contains each group exactly once with rules first.
+Shared modes store order/history separately; their ordinary input rejects
+`capabilities.blockOrder`, whereas laboratory capabilities accept it.
+Stage observations distinguish dispatcher, assembly, model, tool and summary,
+with nullable measurements, attempts, limits and optional action-claim verdicts.
+Snapshot block offsets and weights are UTF-8 bytes. Whole-attempt snapshots
+retain before/after, completeness, item revisions (including source builtin),
+tool schemas, file hashes and order revision. Diff results distinguish unavailable
+files from deletion and unavailable tool comparison from an unchanged catalog.
+
+`claude.send` and queued payloads accept optional dispatch diagnostic options.
+Studio usage separates work/lab and nullable measured costs from estimates;
+builtin rows have `source: builtin`. See [HTTP contracts](protocol.md#studio-http-contracts)
+and [storage](data-auth.md#studio-persistence).
 
 `LabTask.history` in `lab.ts` holds previous `{ role: 'user' | 'ai', text: string }`
 messages in chronological order. The current request stays in `prompt`.

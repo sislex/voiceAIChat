@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 27191f2c
+updated: 2026-12-25
+checked: 1ca11cc1
 
 id: project-knowledge-base
 title: База знаний проекта
@@ -52,6 +52,23 @@ related:
 ---
 
 # База знаний проекта
+
+## Versioned descriptions and stand discovery
+
+Core binds the current attempt's builtin text set before registering KB tools.
+`packages/knowledge/src/mcp.ts` accepts an optional description resolver,
+defaulting to identity; Core supplies it for search, document and topics.
+Queries, usage recording, disabled-context checks and tool schemas retain their
+existing behavior. Core-local runtime/settings/machines/projects, release and
+machine-stand tools also resolve descriptions through this set.
+See [built-in runtime](../server-internals.md#built-in-text-runtime).
+
+`kb/standAgent.ts` discovers a minimal development stand from
+`~/.sislexa/run/minimal-stand.json`, validates its absolute workspace and ports,
+and adds running Core version/commit from health to stand descriptions.
+`standCommand` compresses the program before transferring it to the agent to
+fit Windows command-line limits. This changes neither the requested stand
+operation nor the tool's authority.
 
 ## Source ownership and freshness
 

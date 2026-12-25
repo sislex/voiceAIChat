@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 1ca11cc1
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -38,6 +38,27 @@ areas:
 ---
 
 # Данные и доступ: SQLite, пользователи, роли
+
+## Studio persistence
+
+`schema.ts` and `database.ts` add turn stages, stage/attempt snapshots,
+content-addressed snapshot blobs and references, laboratory replay source fields,
+and per-user Studio usage turn/day aggregates. Snapshot reads in
+`db/repos/chat.ts` require conversation ownership. Expired snapshots are
+pruned; default limits are 256 KiB per field, 10 MiB per conversation and seven
+days, configurable through `stageSnapshotLimits`. Reference cleanup retains
+blobs used by either stage or whole-attempt snapshots. Account conversation
+deletion also removes the user's Studio usage aggregates.
+
+`builtin_revisions` is a Chat-owned, global administrator-managed table:
+(item_id, revision) is its primary key; each row stores author, created_at,
+hash, comment and nullable body. A null body records reset to default.
+Appending uses the current maximum revision in the INSERT predicate and
+conflict handling, so racing writers cannot silently overwrite history.
+This table is retained in production data snapshots. It is intentionally absent
+from both SNAPSHOT_SENSITIVE_TABLES and `scripts/prod/snapshot-exclude.txt`;
+`db/ownership.test.ts` guards this distinction. Diagnostic snapshot/blob tables
+remain excluded. See [runtime](server-internals.md#built-in-text-runtime).
 
 ## Application manifest metadata boundary
 

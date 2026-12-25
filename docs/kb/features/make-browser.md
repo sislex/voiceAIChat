@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 1ca11cc1
 
 title: "Make: браузер ассистента"
 aliases:
@@ -14,6 +14,15 @@ areas:
 ---
 
 # Make: браузер ассистента
+
+## Studio prompt source boundary
+
+Make browser context in `turns.ts` receives the attempt's builtin resolver;
+QA and mode instructions can therefore use versioned source text. Browser
+availability, tool admission and read-only handling remain code checks.
+Laboratory isolation suppresses ordinary Make text-file side effects, and
+stage replay sends a tool-free request. This does not change ownership of the
+Make preview bridge. See [runtime](../server-internals.md#built-in-text-runtime).
 
 The [machine screen and media tools](../machines.md#remote-screen-and-browser) are
 excluded from Make-scoped remote MCP requests. Make retains its own browser

@@ -1,7 +1,7 @@
 ---
 title: Playwright Reader и browser-runner
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-25
+checked: 1ca11cc1
 
 areas:
   - apps/server/src/browser
@@ -14,6 +14,13 @@ areas:
 ---
 
 # Playwright Reader и browser-runner
+
+## Studio and Shared review
+
+The Core changes in the broad database/REST areas add shared-mode and Studio
+snapshot endpoints. Shared IPC removes make:commentAdd; Reader's window-target
+bridge is unchanged. The retained model/context metadata fields are additive
+and do not change Reader session ownership or browser liveness recovery.
 
 ## Make window recovery target
 

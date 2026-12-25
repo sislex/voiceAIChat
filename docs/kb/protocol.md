@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 14a6fcfb1
+checked: 1ca11cc1
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -29,6 +29,42 @@ areas:
 ---
 
 # Контракт клиент↔сервер (REST, WS, мосты)
+
+## Studio HTTP contracts
+
+`routes/studioBuiltinItems.ts` exposes admin-only `/api/studio/builtin-items`.
+GET returns `{ items }` summaries; GET `/:id` adds effective/default text
+and newest-first history. PUT requires `{ text, expectedRevision, comment? }`;
+POST `/:id/rollback` accepts optional revision (omission selects the previous
+revision); DELETE `/:id` has no body and appends a reset revision.
+All mutations append history and return the refreshed detail. Revision races
+return 409 `revision_conflict`; validation returns 422
+`{ error: "validation", reason }`; unknown IDs return 404. Non-admins receive
+403, missing users or users requiring a password change receive 401.
+Responses use private, no-store. Limits are 8192 UTF-8 bytes for descriptions,
+65536 for other texts, and 1000 characters for comments. Required markers must
+remain; descriptions reject unknown template markers. See
+[built-in runtime](server-internals.md#built-in-text-runtime).
+
+`routes/rest.ts` exposes owner-scoped GET routes under
+`/api/conversations/:id/turns/:turnId`: `/stages`, `/snapshot`,
+`/snapshot/diff` and `/stages/:stageId/snapshot`. Snapshot routes accept
+a positive integer attempt and return private, no-store; absent snapshots are
+404. `POST /dispatch/recheck` computes diagnostics from stored candidates
+without changing execution. Invalid options return 422 and unavailable decisions
+409. `routes/lab.ts` adds `POST /stages/:stageId/replay` and GET
+`/comparison`, `/replays`; replay creates a laboratory run and returns 201.
+
+Shared-mode creators alone can GET/PUT `/api/shared-modes/:id/block-order`,
+GET its `/history` and POST `/rollback`. Writes require the mode's version;
+conflicts are 409 and invalid permutations 422. Lab validation and budget
+confirmation are described in [Administration](admin-app.md#laboratory-budgets-replay-and-comparison).
+
+`GET /api/studio/usage` is scoped to the authenticated user. It accepts
+scope work/lab, period, timezone, item/project/kind and sort filters;
+invalid filters/intervals return 400. Explicit from/to are epoch milliseconds.
+The route validates a maximum 31-day explicit interval; named periods are
+resolved by the report calendar. `studioRuns.ts` registers this route.
 
 ## Conversation assistant mode
 

@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-25
+checked: 1ca11cc1
 title: Проекты и канбан-доска
 
 
@@ -25,6 +25,16 @@ areas:
 ---
 
 # Проекты и канбан-доска
+
+## Studio additions in shared Core areas
+
+The shared database/turn/REST paths now persist Studio stages, snapshots and
+builtin revisions; project workflow ownership stays with Kanban. Conversation
+context can carry a granted shared mode, and its selection and version are
+validated before application. Laboratory turns use their isolated workspace
+rather than synchronizing a real project's base branch. Shared IPC no longer
+exports make:commentAdd; the remaining comment update/remove contracts are
+separate. See [Studio contracts](protocol.md#studio-http-contracts).
 
 ## Make GitHub repository bindings
 

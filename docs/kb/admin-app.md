@@ -1,13 +1,35 @@
 ---
 title: Frontend-модуль Administration: граница, store и подключение
 updated: 2026-12-25
-checked: f08c46c1
+checked: 1ca11cc1
 areas:
   - packages/shared/src/lab.ts
   - apps/server/src/routes/lab.ts
 ---
 
 # Frontend-модуль Administration: граница, store и подключение
+
+## Laboratory budgets, replay and comparison
+
+`routes/lab.ts` accepts a `claims` check, `budgetUsd` and `localFirst`
+(default true). Validate with `POST /api/lab/experiments/validate`; starting
+paid variants requires `confirmedBudgetUsd >= estimate.maxCostUsd`, otherwise
+409 `budget_not_confirmed` includes the estimate. `GET /api/lab/queue`
+returns the caller's lane/experiment state. The estimate uses measured recent
+costs for every paid variant to report `basis: history`; otherwise it reports
+`formula`, including mixed history/formula estimates.
+
+`POST /api/lab/tasks/from-conversation` imports a published user message from
+an owned conversation, redacts content, retains bounded earlier history and
+sets `truncated` when content was dropped. Model stage replay, comparison and
+replay lists are under `/api/conversations/:id/turns/:turnId/stages/:stageId`.
+Missing, expired, redacted, truncated or non-model sources are distinguished.
+See [Studio HTTP contracts](protocol.md#studio-http-contracts).
+
+Shared's comparison helpers identify model, capabilities, both or no change.
+Changing both makes the pair incomparable; a block-order change counts as a
+capabilities change. The claims check accepts only `none` or `confirmed`.
+Replay checks require a claim verdict even when the task omitted that check.
 
 The Administration frontend module and its implementation knowledge are owned by Core UI.
 
@@ -111,8 +133,10 @@ API route administrator-only. Validation limits and supported checks are defined
 in the linked sources rather than duplicated here.
 
 `summary` is computed by `summarizeLabRuns`: rank is by passed-run count, then
-lower total cost, then shorter average duration. Metrics use passed/failed runs;
-errors have a separate count. `analysis` is computed by `analyzeLabRuns`.
+lower total cost, then shorter average duration. Duration/tool-call averages use
+passed/failed runs; total cost includes every priced attempt, including errors.
+A passed status with failed checks or an unconfirmed/failed claim verdict does
+not count as a pass. Errors also have a separate count. `analysis` is computed by `analyzeLabRuns`.
 `ablation` compares disabled context with a baseline of the same provider, model,
 mode and execution target and reports needed/not_needed/harmful with token/time
 savings. `gaps` compares failed tasks with a successful reference and reports

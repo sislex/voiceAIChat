@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 1ca11cc1
 
 title: Интерфейс: React, store, remote-мосты и голосовой UX
 areas:
@@ -24,6 +24,16 @@ areas:
 ---
 
 # Интерфейс: React, store, remote-мосты и голосовой UX
+
+## Built-in text administration boundary
+
+Core's administrator-only built-in registry/detail/write/history endpoints are
+documented in [Studio HTTP contracts](protocol.md#studio-http-contracts).
+The Core UI owner implements the Library tab and its editor; Core's Shared
+source types alone do not prove that a published UI artifact contains the tab.
+Effective texts apply when the next attempt loads Builtins. Snapshot diffs use
+the current override revision, while retained attempt snapshots keep the exact
+prior text. Tool-description edits preserve schemas and permissions.
 
 ## Make GitHub settings contract
 

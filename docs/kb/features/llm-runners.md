@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 1ca11cc1
 id: llm-runners
 title: Исполнители LLM: контейнеры с claude/codex CLI
 kind: feature
@@ -30,6 +30,15 @@ aliases:
 ---
 
 # Исполнители LLM: контейнеры с claude/codex CLI
+
+## Core observation contracts
+
+`llm/catalogSize.ts` optionally reports complete input/output tool schemas to
+the attempt snapshot recorder. Incomplete catalogs do not invoke that observer.
+`llm/sinks.ts` preserves Claude's raw result cost as claudeSessionCostUsd before
+turn normalization; costUsd remains the known cost of the current turn.
+The new Studio limits in config and snapshot hooks in server registration do not
+move runner ownership back into Core.
 
 ## Make Claude context budget (SISL-10814)
 

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: 1ca11cc1
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
@@ -22,6 +22,15 @@ areas:
 ---
 
 # Канбан-ассистент
+
+## Versioned Core mode text
+
+The tool-backed board prompt in `turns.ts` resolves `builtin.mode.kanban`
+from the attempt's builtin set. The starting UI snapshot is still appended
+separately, and the proposal-only fallback remains code-owned. Dispatch
+diagnostic options flow through the public message and queue contracts;
+they do not authorize board actions. See
+[built-in runtime](../server-internals.md#built-in-text-runtime).
 
 ## Assistant tool configuration
 

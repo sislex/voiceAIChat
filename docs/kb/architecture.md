@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 170f4a14
+checked: 1ca11cc1
 title: Архитектура: кто с кем разговаривает
 areas:
   - apps/server/src/github
@@ -20,6 +20,15 @@ areas:
 ---
 
 # Архитектура: кто с кем разговаривает
+
+## Studio runtime ownership
+
+Core owns built-in text registry, revision persistence and administrator REST
+mutations. Shared owns the wire types; Core UI owns the Library/editor screen.
+The turn manager loads one effective text set per attempt, pins Core MCP
+descriptions to it and records source revisions in snapshots. Source text does
+not replace tool admission or parameter schemas. See
+[runtime and snapshots](server-internals.md#built-in-text-runtime).
 
 ## Make Desktop distribution boundary
 

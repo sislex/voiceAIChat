@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-24
-checked: 25e3a13b
+updated: 2026-12-25
+checked: 1ca11cc1
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -31,6 +31,22 @@ areas:
 ---
 
 # Разработка, тестирование, диагностика и эксплуатация
+
+## Core snapshot and watchdog checks
+
+`apps/server/src/db/ownership.test.ts` checks that all schema tables have an
+owner and that snapshot exclusions agree with SNAPSHOT_SENSITIVE_TABLES.
+Builtin revision history is Chat-owned persistent configuration and is retained;
+turn/stage snapshot payloads and shared blobs remain excluded. See
+[Studio persistence](data-auth.md#studio-persistence).
+
+`scripts/prod/watchdog.sh` sources the production environment (including
+export assignments), selects only the Compose voicechat container with
+oneoff=False, and rechecks the same ID/state after the configured delay.
+Recovery uses no-build, no-recreate and no-deps for voicechat alone.
+`scripts/prod/watchdog.test.mjs` covers this selection and recovery boundary.
+The Core UI package/lockfile now pin 1.5.149; owner UI behavior is checked in its
+source repository, not inferred from that pin.
 
 
 ## Development gate: `npm run gate:fast`
