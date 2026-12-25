@@ -11,7 +11,8 @@ export function demoSkillPolicy(tenant: string) {
 }
 
 async function controls(db: VoiceChatDb, user: string, text: string, name: string) {
-  const tasks: LabTask[] = ['20 + 22', '11 + 31'].map((sum, i) => ({
+  const prompts = name === '[Demo] Independent table' ? ['Sum 10, 12 and 20', 'Total two rows of 21'] : ['20 + 22', '11 + 31']
+  const tasks: LabTask[] = prompts.map((sum, i) => ({
     id: String(i), title: name, prompt: name + ' ' + sum, checks: [{ kind: 'contains', values: ['42'] }]
   }))
   const variants = ['demo-small', 'demo-large'].map(model => ({ id: model, model,
@@ -20,7 +21,14 @@ async function controls(db: VoiceChatDb, user: string, text: string, name: strin
     tasks.flatMap(task => variants.map(v => ({ taskId: task.id, variantId: v.id, attempt: 1 }))))
   for (const run of await db.chat.listLabRuns(lab.id)) {
     const checks = runLabChecks(tasks[0]!.checks, '42', [], 'none')
-    await db.chat.updateLabRun(run.id, { status: 'passed', finishedAt: Date.now(),
+    const conversation = name === '[Demo] table' ? await db.chat.createConversation(user, name) : null
+    if (conversation) {
+      await db.chat.recordTurnStage({ conversationId: conversation.id, turnId: run.id, stageId: 'model',
+        attempt: 1, ordinal: 1, kind: 'model', startedAt: Date.now(), durationMs: 1,
+        provider: 'claude', model: run.variantId, status: 'completed', errorReason: null,
+        inputTokens: null, outputTokens: null, inputBytes: 8, outputBytes: 2, toolName: null }, Date.now())
+    }
+    await db.chat.updateLabRun(run.id, { status: 'passed', conversationId: conversation?.id, finishedAt: Date.now(),
       result: { checks: checks.results, answer: '42', claimCheck: 'none', model: run.variantId, costUsd: 0 } })
   }
   await db.chat.setLabExperimentStatus(lab.id, 'finished')
@@ -48,7 +56,13 @@ export async function demoSkills(app: FastifyInstance, db: VoiceChatDb, tenant: 
     }
     const own = (await db.kb.studioSkills('private', [tenant], 'admin')).find(s => s.text === text)
       ?? await post('', { knowledgeId, version: 1, method, experimentId: await controls(db, 'admin', text, name) })
-    if (input === 'table') continue
+    if (input === 'table') {
+      const independent = '[Demo] Independent table'
+      if (!(await db.chat.listLabExperiments(moderator)).some(e => e.spec.name === independent)) {
+        await controls(db, moderator, text, independent)
+      }
+      continue
+    }
     const row = (await db.kb.studioSkills('review', [tenant], 'admin')).find(s => s.origin?.id === own.id)
       ?? await post('/' + own.id + '/submit', { text, expectedVersion: 1, audience: 'everyone',
         materialRights: true, consent: true, aggregates: true })

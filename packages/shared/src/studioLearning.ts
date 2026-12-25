@@ -101,7 +101,7 @@ export interface StudioExperienceReport {
 
 // Only controlled vocabulary crosses the boundary into the skill library.
 export const studioSkillTerms = {
-  goal: ['verify', 'compare', 'extract', 'summarize', 'diagnose', 'transform'],
+  goal: ['purchase', 'develop', 'verify', 'compare', 'extract', 'summarize', 'diagnose', 'transform'],
   input: ['cart', 'order', 'document', 'table', 'code', 'log', 'request', 'response'],
   output: ['verdict', 'report', 'total', 'list', 'summary', 'patch'],
   algorithm: ['read', 'normalize', 'validate', 'count', 'sum', 'compare', 'deduplicate', 'filter', 'sort', 'test', 'report'],
@@ -124,7 +124,32 @@ export interface StudioSkillMatch {
   id: string
   scores: Record<keyof StudioSkillMethod, number> & Record<'coverage' | 'quality' | 'price', number | null>
 }
+export const studioComponentChoices = {
+  rule: { type: 'instruction', reason: 'Apply a fixed rule to each response.' },
+  data: { type: 'knowledge', reason: 'Retrieve maintained facts when needed.' },
+  computation: { type: 'function', reason: 'Repeat a deterministic calculation with explicit inputs.' },
+  actions: { type: 'skill', reason: 'Reuse an ordered sequence of actions.' },
+  service: { type: 'mcpServer', reason: 'Connect an external service through MCP.' },
+  complex: { type: 'scenario', reason: 'Coordinate multiple dependent stages.' },
+  style: { type: 'mode', reason: 'Set the response style across tasks.' },
+  branching: { type: 'condition', reason: 'Select a path based on a predicate.' }
+} as const
+export type StudioComponentRequest = { need: keyof typeof studioComponentChoices }
+export type StudioComponentChoice = typeof studioComponentChoices[StudioComponentRequest['need']]
+export interface StudioRecurringRequest {
+  observations: Array<Pick<StudioAttempt, 'conversationId' | 'turnId'> & { method: StudioSkillMethod }>
+}
+export interface StudioRecurringGroup extends Pick<StudioSkillMethod, 'goal' | 'input' | 'output'> {
+  frequency: number
+  unresolved: import('./turnStages').TurnStageKind[]
+  decision: 'reuse' | 'extend' | 'new'
+  skillId: string | null
+  component: StudioComponentChoice
+}
+export type StudioSkillSharing = { mode: 'private' | 'manual' | 'suggest' }
+  | ({ mode: 'automatic' } & Omit<StudioSkillSubmission, 'expectedVersion'>)
 export interface StudioSkillProposal {
+  sharing?: StudioSkillSharing
   knowledgeId: string
   version: number
   method: StudioSkillMethod
@@ -139,6 +164,8 @@ export interface StudioSkillSubmission {
   aggregates: boolean
 }
 export interface StudioSkillRevision {
+  sharingMode?: StudioSkillSharing['mode']
+  transfer?: { audience: 'everyone'; text: string; status: 'suggested' | 'submitted'; reviewId?: string }
   id: string
   version: number
   method: StudioSkillMethod
