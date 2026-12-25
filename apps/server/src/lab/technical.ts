@@ -55,7 +55,7 @@ export async function runTechnical(deps: Context, experiment: LabExperiment, run
     const done = technicalOnly(task)
     if (!done) pending.push(run)
     if (!checks.length) continue
-    run.result = { checks, costUsd: 0 }
+    run.result = { ...run.result, checks, costUsd: 0 }
     await deps.db.chat.updateLabRun(run.id, { result: run.result, status: !done ? 'queued'
       : checks.every(c => c.passed) ? 'passed' : 'failed', ...(done ? { startedAt, finishedAt: now() } : {}) })
   }
