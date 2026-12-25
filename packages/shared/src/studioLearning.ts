@@ -98,3 +98,82 @@ export interface StudioExperienceReport {
   examples: StudioExample[]
   analysis: StudioAttemptRef[]
 }
+
+// Only controlled vocabulary crosses the boundary into the skill library.
+export const studioSkillTerms = {
+  goal: ['verify', 'compare', 'extract', 'summarize', 'diagnose', 'transform'],
+  input: ['cart', 'order', 'document', 'table', 'code', 'log', 'request', 'response'],
+  output: ['verdict', 'report', 'total', 'list', 'summary', 'patch'],
+  algorithm: ['read', 'normalize', 'validate', 'count', 'sum', 'compare', 'deduplicate', 'filter', 'sort', 'test', 'report'],
+  tools: ['browser', 'calculator', 'search', 'interpreter', 'reader'],
+  conditions: ['offline', 'online', 'read-only', 'empty', 'discount', 'multiple', 'tax', 'shipping']
+} as const
+export type StudioSkillMethod = {
+  [K in keyof typeof studioSkillTerms]: K extends 'algorithm' | 'tools' | 'conditions'
+    ? (typeof studioSkillTerms)[K][number][] : (typeof studioSkillTerms)[K][number]
+}
+export type StudioSkillState = 'observation' | 'candidate' | 'checking' | 'confirmed' | 'published' | 'stale' | 'rejected'
+export type StudioSkillDecision = 'new' | 'addition' | 'test' | 'alternative' | 'statistics' | 'reject'
+export interface StudioSkillMetrics {
+  coverage: number
+  trials: number
+  quality: number | null
+  costUsd: number | null
+}
+export interface StudioSkillMatch {
+  id: string
+  scores: Record<keyof StudioSkillMethod, number> & Record<'coverage' | 'quality' | 'price', number | null>
+}
+export interface StudioSkillProposal {
+  knowledgeId: string
+  version: number
+  method: StudioSkillMethod
+  experimentId?: string
+}
+export interface StudioSkillSubmission {
+  expectedVersion: number
+  text: string
+  audience: 'everyone'
+  consent: boolean
+  materialRights: boolean
+  aggregates: boolean
+}
+export interface StudioSkillRevision {
+  id: string
+  version: number
+  method: StudioSkillMethod
+  text: string
+  state: StudioSkillState
+  decision: StudioSkillDecision
+  reason: string
+  createdAt: number
+  dependency: string
+  metrics: StudioSkillMetrics
+  matches: StudioSkillMatch[]
+  confirmations: string[]
+}
+export type StudioSkillModeration = { expectedVersion: number; reason: string } & (
+  | { action: 'verify'; experimentId: string }
+  | { action: 'publish' | 'reject' }
+  | { action: 'dependency'; dependency: string }
+  | { action: 'rollback'; version: number }
+)
+export type StudioLibrarySkill = Pick<StudioSkillRevision, 'id' | 'version' | 'method' | 'text' | 'dependency'>
+export interface StudioSkillRecommendation extends StudioLibrarySkill {
+  metrics: StudioSkillMetrics
+  applicability: number
+}
+
+export type StudioSkillRoutingQuery = Omit<StudioSkillMethod, 'algorithm'>
+export interface StudioSkillDashboard {
+  queue: StudioSkillRevision[]
+  suggestions: Array<{ task: string; owners: number; state: 'observation' }>
+  errors: Array<{ task: string; failures: number }>
+  expensiveStages: Array<{ task: string; model: string; costUsd: number; potentialSavingsUsd: number }>
+}
+export interface StudioSkillInventory {
+  items: StudioSkillRevision[]
+  submissions: Array<Pick<StudioSkillRevision, 'id' | 'version' | 'state'> & {
+    origin: { id: string; version: number }
+  }>
+}

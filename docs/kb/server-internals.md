@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 79fde0f4
+checked: a40908f90
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -3089,6 +3089,40 @@ stage IDs and correction IDs point back to evidence without copying message
 bodies. `VC_STUDIO_ANALYSIS_CASES` limits candidate references per report
 (default zero, maximum 100). Corrections and failures come first. Selection
 itself never calls a model.
+
+**Studio skill proposals and moderation (11.3–11.5).** The contract is in
+`packages/shared/src/studioLearning.ts`. Under `/api/studio/skills`, POST
+`/preview` renders a method from controlled terms only. The owner maps a
+personal knowledge revision to these steps. No original text, files, source
+labels or conversation IDs are interpolated. POST at the root records an
+observation or uses an owned, finished, project-free Lab experiment with this
+exact text as each variant's extra instructions. Use fresh tasks without
+history and positive literal checks. Rehearsals and stage replays are excluded.
+GET `/mine` lists private proposals and submission states. GET `/:id/history`
+includes source revisions. Matching ignores titles, normalizes sets, preserves
+step order, deduplicates runs and counts distinct successful prompts. Conflicting
+results trigger synchronous cross-checks against the other task's literal
+controls and block submission. Raw answers stay in Lab.
+
+POST `/:id/submit` requires the current candidate version, exact preview,
+everyone audience, explicit consent and material rights. The separate
+`aggregates` permission controls common-method suggestions and routing.
+`VC_STUDIO_SKILL_TENANTS` lists comma-separated tenant IDs allowed to share
+and receive skills. The empty default disables sharing. The review is a
+separate record. GET `/admin`, GET `/admin/:id/history` and POST `/admin/:id`
+are admin-only. Another user must verify with their own Lab experiment on at
+least two new prompts across a weak and a non-weak resolved model.
+`VC_STUDIO_WEAK_MODELS` lists exact comma-separated weak model names, empty
+by default. All controls must pass. Publishing is a separate manual action.
+Neither frequency nor an owner assertion can confirm a method.
+
+GET `/library` projects only published method fields. POST `/recommendations`
+ranks eligible methods by applicability, quality, coverage and mean cost.
+A moderator's dependency revision change marks the entry stale and changes
+the required Lab instructions. Rollback appends a copy of a verified version.
+The KB repository stores private and moderation revisions in `studio_skills`
+with optimistic version checks. No worker or automatic turn behavior is added.
+
 
 **Studio item trust.** The catalog wildcard delegates `GET /api/studio/items/:id/trust`
 to `routes/studioTrust.ts` after authentication. The same catalog and optional

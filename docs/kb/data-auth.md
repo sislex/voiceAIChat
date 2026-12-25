@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 6bb0668cb
+checked: a40908f90
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -50,6 +50,11 @@ and the owner's Studio counters in the work or lab scope. Studio summaries in
 `studio_usage_turns` and `studio_usage_daily` are independent of snapshot expiry.
 
 ## Studio learning records
+
+The KB repository stores append-only Studio skill proposals and reviews in
+`studio_skills`. Private reads require tenant and owner. Moderation is limited
+to admins in enabled tenants. Library queries select only current published
+reviews from enabled tenants. The table is excluded from production snapshots.
 
 The KB repository owns `studio_knowledge`, keyed by ID and version. Deleting
 the owning user or linked project cascades to its records. Personal reads
