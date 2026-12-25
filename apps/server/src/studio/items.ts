@@ -34,6 +34,23 @@ export class Catalog {
   builtinText?: (id: string) => string
   readonly modeSources = new Map<string, { mode: SharedMode; set?: ModeCapabilities }>()
   item(id: string) { return this.rows.get(id) }
+  all() { return this.rows.values() }
+  private redirects = new Map<string, string>()
+  private origins = new Map<string, { id: string; version: string }[]>()
+  hide(id: string, target?: string) {
+    const row = this.rows.get(id)
+    if (!row) return
+    this.rows.delete(id)
+    if (target) {
+      this.redirects.set(id, target)
+      const origins = this.origins.get(target) ?? []
+      origins.push({ id, version: row.version })
+      this.origins.set(target, origins)
+      for (const to of this.links(id)) this.uses(target, to)
+      for (const links of this.edges.values()) if (links.delete(id)) links.add(target)
+    }
+  }
+  index?: import('../db/studioSearch.js').StudioIndex
   body(id: string) { return this.bodies.get(id) }
   links(id: string) { return [...(this.edges.get(id) ?? [])] }
 
@@ -114,7 +131,7 @@ export class Catalog {
     })
     const exact = q && candidates.find(row => row.id.toLowerCase() === q)
     const rows = exact ? [{ ...exact, matchedTerms: [exact.id] }] :
-      q ? searchItems(candidates, q, id => this.body(id)?.text) : candidates
+      q ? this.index?.search(candidates, q) ?? searchItems(candidates, q, id => this.body(id)?.text) : candidates
     rows.sort((a, b) => {
       const x = a[sort] ?? 0, y = b[sort] ?? 0
       const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ru')
@@ -124,6 +141,7 @@ export class Catalog {
   }
 
   async detail(id: string, usage: (key: string) => Promise<UsageCounters | null>): Promise<StudioItemDetail | null> {
+    id = this.redirects.get(id) ?? id
     const row = this.rows.get(id)
     if (!row) return null
     const { text, versionCount, usageId } = this.bodies.get(id)!
@@ -132,7 +150,7 @@ export class Catalog {
       if (this.edges.get(id)?.has(item.id)) dependencies.push(link(item, this.mode))
       if (this.edges.get(item.id)?.has(id)) usedBy.push(link(item, this.mode))
     }
-    return { ...row, text, versionCount, dependencies, usedBy,
+    return { ...row, text, versionCount, dependencies, usedBy, origins: this.origins.get(id),
       usage30d: usageId && this.counts.get(usageId) === 1 ? await usage(usageId) : null }
   }
 }

@@ -242,6 +242,23 @@ GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources` returns
 stage IDs and individual lab checks. Both responses use `private, no-store`.
 An inaccessible conversation or missing attempt returns 404.
 
+## Studio autonomy HTTP API
+
+`GET`, `PUT` and `POST /api/studio/autonomy` are the autonomy surface defined by
+`packages/shared/src/studioAutonomy.ts`. GET returns the selected policy revision
+and its `operations`; there is no separate `/api/studio/operations` route. PUT
+replaces a user policy, or an owned-project policy selected by `?projectId=`. POST
+accepts the strict `start`, `confirm`, `step` and `stop` command union. Order and
+payment confirmations are separate and become invalid when exact commerce terms,
+the current step or the policy version changes. A repeated `step` with a pending
+key requests an executor receipt instead of dispatching the write again.
+
+Project access and owner-only policy updates are checked in the route's
+`preHandler` after authentication. Policy denials remain HTTP 200 operation
+results with journal reasons; malformed commands return 400 and compare-and-swap
+conflicts return 409. The existing cart endpoint checks the same add restriction
+when an `operationId` is supplied and returns 403 before execution on denial.
+
 ## AI Studio modes
 
 `GET /api/studio/modes` returns `mine`, `archived` and `system` cards with permissions.

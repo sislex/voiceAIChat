@@ -1,4 +1,4 @@
-import type { StudioCartDecision } from '@voicechat/shared'
+import type { StudioCartDecision, StudioAutonomyGoal, StudioAction } from '@voicechat/shared'
 import { clarify } from './cartPlan.js'
 
 type Plan = Exclude<StudioCartDecision, { status: 'clarify' }>
@@ -14,6 +14,13 @@ export interface DemoProjects { tenant: string; ids: readonly string[] }
  * including concurrent retries. Null means the surface is inaccessible. */
 export interface CartProvider {
   demoProjects?: DemoProjects
+  /** Restrict persisted goals to public catalog identifiers. Execute must enforce
+   * the exact quoted terms and deduplicate by account and step key. */
+  commerce?: {
+    accepts(goal: StudioAutonomyGoal): boolean
+    execute(scope: Scope, goal: StudioAutonomyGoal, step: StudioAction): Promise<boolean>
+    verified(scope: Scope): Promise<boolean>
+  }
   once(scope: Scope, plan: Plan, run: () => Promise<StudioCartDecision | null>): Promise<StudioCartDecision | null>
   store(scope: Scope): Promise<Cart | null>
   sandbox(scope: Scope, projectId?: string): Promise<Cart | null>

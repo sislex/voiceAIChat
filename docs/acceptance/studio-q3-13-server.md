@@ -56,3 +56,69 @@ Shopping cart, ecommerce and scenario:builtin:cart. Expect scenario:builtin:cart
 in each result and nonempty matchedTerms for highlighting as plain text.
 The full ID selects the specific record. Search for a private skill after
 revoking its grant and expect no match for its unique text.
+
+## Cart search setup for 13.12–13.15
+
+Use the knowledge demo and team owner from the local shop section of
+[studio-demo](../studio-demo.md). In the same origin browser console set
+`headers` to the Authorization and tenant headers of a successful Studio
+request. Keep credentials local. Replace PROJECT with a team project ID.
+
+```js
+const send = async (url, body) => {
+  const r = await fetch(url,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
+    body:JSON.stringify(body)})
+  const data = await r.json()
+  console.log(r.status,data)
+  return data
+}
+const base = {page:'preview',selection:{productId:'book'},search:{query:'add cart',tabId:'one'}}
+const cart = changes => send('/api/studio/stages/add-to-cart',{...base,...changes})
+const scenario = (id,tools) => ({id,title:id,when:'add cart',skills:['check'],
+  inputs:[],steps:['step'],tools,models:[],done:'done'})
+const create = async scenarios => (await send('/api/shared-modes',{
+  name:'Choices '+Date.now(),assistantMode:'workspace',instructions:'Check the cart',grants:[],
+  capabilities:{instructions:[],dispatcher:{enabled:false,model:''},
+    skills:[{id:'check',when:'check',title:'Check',text:'Selected skill',tools:[]}],scenarios}
+})).mode.id
+```
+
+## 13.12 Dynamic loading
+
+1. Run `const plan = await cart({})`. Expect planned, search.status selected,
+   versioned components for addOne and positive contextBytes.
+2. Run `const run = {operationId:crypto.randomUUID(),search:{...base.search,selectionId:plan.search.selectionId}}`.
+   Try `await cart({...run,search:{...run.search,tabId:'two'}})`,
+   `await cart({...run,page:'store'})` and `await cart({...run,projectId:'PROJECT'})`.
+   Expect 409 stale_selection and no cart change. The store response identifies
+   the new target. Repeat without operationId and selectionId to replan.
+3. Run `await cart(run)` in the original context. Expect verified and a delta of one.
+   Repeating the operation keeps the quantity unchanged.
+
+## 13.14 Gaps and access
+
+1. Run `await cart({selection:undefined})`. Expect clarify with missing product only.
+2. Run `await cart({goal:{target:'edit'},projectId:'inaccessible'})`. Expect 403
+   without a preview fallback or gap. Check the shop quantity.
+3. Run `const empty = await create([])` and `await cart({mode:empty})` twice.
+   Expect catalog_gap with the same gapId and no loaded components.
+
+## 13.15 Paired feedback
+
+```js
+const mode = await create([scenario('live',[]),scenario('first',['preview_click']),scenario('second',['preview_read'])])
+const change = feedback => cart({mode,search:{...base.search,feedback}})
+await change({version:0,labels:{store:'first',preview:'second'}})
+await change({version:0,labels:{store:'live',preview:'second'}})
+await cart({mode})
+```
+
+Expect 422 for the preview-only store label. The valid pair returns version 1,
+store live → live and preview first → second. Replanning loads second and
+Selected skill without first. With `await cart({mode,projectId:'PROJECT'})`
+expect version 0 and first. For account isolation, use a direct user grant
+in create before applying feedback. Repeat the same query as that member
+with the same mode ID and expect version 0 and first.
+As the original owner run `await change({version:1,rollback:true})`.
+Expect version 2, null correction and first restored. A repeat with version 1
+returns 409.
