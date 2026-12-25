@@ -133,6 +133,26 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   PRIMARY KEY (turn_id, stage_id, attempt),
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS studio_usage_turns (
+  user_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  summary_json TEXT NOT NULL,
+  PRIMARY KEY (user_id, turn_id)
+);
+CREATE INDEX IF NOT EXISTS idx_studio_usage_range ON studio_usage_turns(user_id, scope, started_at, project_id);
+CREATE TABLE IF NOT EXISTS studio_usage_daily (
+  user_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  day_utc INTEGER NOT NULL,
+  item_id TEXT NOT NULL,
+  summary_json TEXT NOT NULL,
+  PRIMARY KEY (user_id, scope, project_id, day_utc, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_studio_usage_day ON studio_usage_daily(user_id, scope, day_utc);
 CREATE TABLE IF NOT EXISTS turn_stage_snapshots (
   conversation_id TEXT NOT NULL,
   turn_id TEXT NOT NULL,

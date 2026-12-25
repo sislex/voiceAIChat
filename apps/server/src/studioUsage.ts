@@ -1,7 +1,7 @@
 import {
   CONTEXT_MCP_ITEM_IDS, instructionContextId, toolNameForContextId,
   type SnapshotBlock, type StudioUsageQuery, type StudioUsageResponse,
-  type StudioUsageRow, type TurnStage, type UsageKind
+  type UsageItem, type TurnStage, type UsageKind
 } from '@voicechat/shared'
 
 export type UsageStage = Pick<TurnStage, 'turnId' | 'stageId' | 'attempt' | 'startedAt' | 'kind' | 'status' | 'toolName'> & {
@@ -16,7 +16,7 @@ function parse<T>(json: string | null, fallback: T): T {
   try { return json ? JSON.parse(json) ?? fallback : fallback } catch { return fallback }
 }
 
-function kindOf(id: string): UsageKind {
+export function kindOf(id: string): UsageKind {
   if (/^(skill-|instruction-mode-skill-)/.test(id)) return 'skill'
   if (id.startsWith('instruction-mode-scenario-')) return 'scenario'
   if (id.startsWith('instruction-')) return 'instruction'
@@ -53,8 +53,8 @@ function calledItem(stage: UsageStage, configured: Set<string>): string {
   return configured.has(name) ? name : toolItemId(name)
 }
 
-export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage[], now: number): StudioUsageResponse {
-  const rows = new Map<string, StudioUsageRow>()
+export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage[], now: number): Omit<StudioUsageResponse, 'items'> & { items: UsageItem[] } {
+  const rows = new Map<string, UsageItem>()
   const turns = new Map<string, UsageStage[]>()
   const seen = new Set<string>()
   for (const stage of stages) {
@@ -78,7 +78,7 @@ export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage
       const row = rows.get(id) ?? { itemId: id, kind: kindOf(id), attached: 0, sent: 0,
         invoked: 0, completed: 0, failed: 0, uniqueTurns: 0, lastUsedAt: time, sentBytes: 0 }
       rows.set(id, row)
-      row.lastUsedAt = Math.max(row.lastUsedAt, time)
+      row.lastUsedAt = Math.max(row.lastUsedAt ?? time, time)
       if (!used.has(id)) row.uniqueTurns++
       used.add(id)
       return row

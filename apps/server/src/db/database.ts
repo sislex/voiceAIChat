@@ -250,6 +250,11 @@ export class VoiceChatDb {
       await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_history_page ON messages(conversation_id, state, history_position, id)`)
       await initializePersonalTenants(this.sql, this.now, this.newId)
     }
+    try {
+      await this.ctx.repos.chat.backfillStudioUsage()
+    } catch (error) {
+      console.error('Studio usage backfill failed', error)
+    }
     await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_lab_runs_source ON lab_runs(source_conversation_id, source_turn_id, source_stage_id, source_attempt)`)
     await this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_branch ON messages(conversation_id, parent_message_id, role, history_position, id)`)
     await this.sql.exec("UPDATE environment_links SET address = 'host.docker.internal:' || listener_port WHERE address = ''")

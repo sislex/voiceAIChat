@@ -11,6 +11,8 @@ type Failure = 'timeout' | 'invalid_response' | 'missing_result' | 'runner_error
 
 /** One recorder per admitted turn. Completion order may differ from start order. */
 export class TurnStages {
+  private readonly writes = new Set<Promise<void>>()
+  private closed = false
   private ordinal = 0
   private readonly calls: ClaimTool[] = []
   private readonly startedAt: number
@@ -24,7 +26,8 @@ export class TurnStages {
     private readonly save: (stage: TurnStage, turnStartedAt: number, draft: SnapshotDraft, toolSnapshot?: ReturnType<typeof buildStageSnapshot>) => Promise<void>,
     private readonly track: (write: Promise<void>) => void,
     private readonly now: () => number = Date.now,
-    private readonly providerOf: (client: LlmClient) => string | null = () => null
+    private readonly providerOf: (client: LlmClient) => string | null = () => null,
+    private readonly checkpoint?: () => Promise<void>
   ) {
     this.startedAt = now()
   }
@@ -60,10 +63,19 @@ export class TurnStages {
         } catch { this.calls.push({ ...row, incomplete: true }) }
       }
       try {
-        this.track(this.save({ ...row }, this.startedAt, snapshot, toolSnapshot).catch(() => {}))
+        const write = this.save({ ...row }, this.startedAt, snapshot, toolSnapshot).catch(() => {})
+        this.writes.add(write)
+        void write.then(() => this.writes.delete(write))
+        this.track(write)
+        if (this.closed) this.capture()
       } catch { /* A missing or unavailable storage adapter must not affect the turn. */ }
     }
     return { row, usage, finish, snapshot }
+  }
+
+  private capture() {
+    const checkpoint = this.checkpoint
+    if (checkpoint) this.track(Promise.all(this.writes).then(() => checkpoint()).catch(() => {}))
   }
 
   main(kind: 'dispatcher' | 'assembly' | 'model') {
@@ -158,5 +170,7 @@ export class TurnStages {
       this.current.usage(usage)
       this.current.finish(status, reason)
     }
+    this.closed = true
+    this.capture()
   }
 }

@@ -668,7 +668,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         const snapshot = toolSnapshot ?? buildStageSnapshot(row, draft, limits)
         if (snapshot) await deps.db.chat.recordStageSnapshot(snapshot, limits.conversationBytes)
       }, track, Date.now,
-      client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null)
+      client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null,
+      () => deps.db.chat.captureStudioUsage(userId, turnId))
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
     if (req.delegation && !req.messageId) {

@@ -58,3 +58,21 @@ it('settles missing results before evaluating the model and isolates turns', () 
   expect(rows.find(row => row.turnId === 'missing' && row.kind === 'model')?.claims)
     .toMatchObject([{ matchedObject: true, verdict: 'failed', stageId: 'tool-2' }])
 })
+
+it('checkpoints only after all pending stage and snapshot writes settle', async () => {
+  const pending: Promise<void>[] = []
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const checkpoint = vi.fn(async () => { throw new Error('storage unavailable') })
+  const stages = new TurnStages('c', 't', async stage => {
+    if (stage.kind === 'assembly') await gate
+  }, write => pending.push(write), Date.now, undefined, checkpoint)
+  stages.main('assembly').finish('completed')
+  stages.main('model')
+  stages.close('completed', 'ok')
+  await Promise.resolve()
+  expect(checkpoint).not.toHaveBeenCalled()
+  release()
+  await Promise.all(pending)
+  expect(checkpoint).toHaveBeenCalledTimes(1)
+})

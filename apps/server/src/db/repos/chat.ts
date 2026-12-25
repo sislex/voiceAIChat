@@ -1,4 +1,6 @@
-import type { UsageStage } from '../../studioUsage.js'
+import { DAY, mergeUsage, usageReport, usageWindow, type UsageBucket as StudioBucket } from '../../studioUsageDaily.js'
+import type { UsageScope } from '@voicechat/shared'
+import { summarizeStudioUsage, type UsageStage } from '../../studioUsage.js'
 import type { StudioUsageQuery, TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
@@ -250,7 +252,7 @@ export class ChatRepo extends BaseRepo {
     ])
   }
 
-  async studioUsageStages(userId: string, query: StudioUsageQuery, now: number): Promise<UsageStage[]> {
+  async studioUsageStages(userId: string, query: StudioUsageQuery, now: number, turnId?: string): Promise<UsageStage[]> {
     // Only transfer the manifest and protected Skill arguments, never prompt or response bodies.
     const field = (name: string) => this.sql.engine === 'postgres'
       ? "(s.payload::jsonb->'" + name + "')->>'value'"
@@ -264,13 +266,133 @@ export class ChatRepo extends BaseRepo {
       FROM conversations c JOIN turn_stages t ON t.conversation_id = c.id
       LEFT JOIN turn_stage_snapshots s ON s.conversation_id = c.id AND s.turn_id = t.turn_id
         AND s.stage_id = t.stage_id AND s.attempt = t.attempt AND s.expires_at > ?
-      WHERE c.user_id = ? AND t.turn_started_at >= ? AND t.turn_started_at < ?
+      WHERE c.user_id = ? AND ${turnId !== undefined ? 't.turn_id = ?' : 't.turn_started_at >= ? AND t.turn_started_at < ?'}
         ${query.projectId ? 'AND c.project_id = ?' : ''}
         AND ${query.scope === 'work' ? 'NOT' : ''} EXISTS (
           SELECT 1 FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
           WHERE r.conversation_id = c.id AND e.user_id = c.user_id)
       ORDER BY t.turn_id, t.ordinal, t.attempt`,
-      [now, userId, query.from, query.to, ...(query.projectId ? [query.projectId] : [])])
+      [now, userId, ...(turnId !== undefined ? [turnId] : [query.from, query.to]), ...(query.projectId ? [query.projectId] : [])])
+  }
+
+  // A turn has exactly one owner, start instant and usage scope, even across retries.
+  async captureStudioUsage(userId: string, turnId: string, now = Date.now()): Promise<void> {
+    await this.captureUsageBatch(userId, [turnId], now)
+  }
+
+  private async captureUsageBatch(userId: string, turnIds: string[], now: number) {
+    await this.sql.transaction(async () => {
+      if (this.sql.engine === 'postgres') {
+        await this.sql.run('SELECT pg_advisory_xact_lock(hashtext(?))', ['studio-usage:' + userId])
+      }
+      const days = new Map<string, [UsageScope, string, number]>()
+      function mark(scope: UsageScope, project: string, at: number) {
+        const day = Math.floor(at / DAY) * DAY
+        days.set(JSON.stringify([scope, project, day]), [scope, project, day])
+      }
+      for (const turnId of turnIds) {
+        const meta = await this.sql.get<{ at: number; project: string; scope: UsageScope }>(`
+          SELECT MIN(t.turn_started_at) AS at, COALESCE(c.project_id, '') AS project,
+            CASE WHEN EXISTS (SELECT 1 FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+              WHERE r.conversation_id = c.id AND e.user_id = c.user_id) THEN 'lab' ELSE 'work' END AS scope
+          FROM turn_stages t JOIN conversations c ON c.id = t.conversation_id
+          WHERE c.user_id = ? AND t.turn_id = ? GROUP BY c.id, c.user_id, c.project_id`, [userId, turnId])
+        if (!meta) continue
+        const { at, scope, project } = meta
+        const query = { from: at, to: at + 1, scope }
+        const stages = await this.studioUsageStages(userId, query, now, turnId)
+        if (!stages.length) continue
+        const report = summarizeStudioUsage(query, stages, now)
+        const bucket: StudioBucket = { at, total: 1, covered: report.coverage,
+          configured: report.attachedCoverage, items: report.items }
+        const old = await this.sql.get<{ summary_json: string; scope: UsageScope; project_id: string }>(
+          'SELECT summary_json, scope, project_id FROM studio_usage_turns WHERE user_id = ? AND turn_id = ?',
+          [userId, turnId])
+        const previous: StudioBucket | undefined = old && JSON.parse(old.summary_json)
+        // A late duplicate must never replace a captured manifest with expired data.
+        if (previous && previous.covered > bucket.covered) continue
+        await this.sql.run(`INSERT INTO studio_usage_turns
+          (user_id, turn_id, scope, project_id, started_at, summary_json) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT (user_id, turn_id) DO UPDATE SET scope = excluded.scope, project_id = excluded.project_id,
+          started_at = excluded.started_at, summary_json = excluded.summary_json`,
+          [userId, turnId, scope, project, at, JSON.stringify(bucket)])
+        if (old && previous) mark(old.scope, old.project_id, previous.at)
+        mark(scope, project, at)
+      }
+      for (const key of days.values()) await this.rebuildUsageDay(userId, ...key)
+    })
+  }
+
+  private async rebuildUsageDay(userId: string, scope: UsageScope, project: string, day: number) {
+    const key = [userId, scope, project, day]
+    const rows = await this.sql.all<{ summary_json: string }>(`SELECT summary_json FROM studio_usage_turns
+      WHERE user_id = ? AND scope = ? AND project_id = ? AND started_at >= ? AND started_at < ?`,
+      [...key, day + DAY])
+    await this.sql.run(`DELETE FROM studio_usage_daily
+      WHERE user_id = ? AND scope = ? AND project_id = ? AND day_utc = ?`, key)
+    if (!rows.length) return
+    const { items, ...counts } = mergeUsage(day, rows.map(row => JSON.parse(row.summary_json)))
+    // The header counts every turn once, even when it contributed no items.
+    const entries: [string, StudioBucket][] = [['', { ...counts, items: [] }]]
+    for (const item of items) entries.push(['item:' + item.itemId,
+      { at: day, total: 0, covered: 0, configured: 0, items: [item] }])
+    for (let i = 0; i < entries.length; i += 100) {
+      const batch = entries.slice(i, i + 100)
+      await this.sql.run(`INSERT INTO studio_usage_daily
+        (user_id, scope, project_id, day_utc, item_id, summary_json) VALUES
+        ${batch.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`,
+        batch.flatMap(([id, summary]) => [...key, id, JSON.stringify(summary)]))
+    }
+  }
+
+  async backfillStudioUsage(owner?: string, now = Date.now()): Promise<void> {
+    const rows = await this.sql.all<{ owner: string; id: string }>(`
+      SELECT c.user_id AS owner, t.turn_id AS id FROM turn_stages t
+      JOIN conversations c ON t.conversation_id = c.id
+      WHERE c.user_id IS NOT NULL ${owner !== undefined ? 'AND c.user_id = ?' : ''}
+        AND NOT EXISTS (SELECT 1 FROM studio_usage_turns u
+          WHERE u.user_id = c.user_id AND u.turn_id = t.turn_id)
+      GROUP BY c.user_id, t.turn_id ORDER BY c.user_id, MIN(t.turn_started_at)`, owner !== undefined ? [owner] : [])
+    for (let i = 0; i < rows.length;) {
+      const userId = rows[i]!.owner
+      const ids: string[] = []
+      while (i < rows.length && rows[i]!.owner === userId && ids.length < 100) {
+        ids.push(rows[i++]!.id)
+      }
+      await this.captureUsageBatch(userId, ids, now)
+    }
+  }
+
+  async studioUsageReport(userId: string, filters: Parameters<typeof usageWindow>[0], now: number) {
+    // Recover uncheckpointed turns after interrupted writes.
+    await this.backfillStudioUsage(userId, now)
+    const where = 'user_id = ? AND scope = ?' + (filters.projectId ? ' AND project_id = ?' : '')
+    const args = [userId, filters.scope, ...(filters.projectId ? [filters.projectId] : [])]
+    const first = await this.sql.get<{ at: number | null }>(
+      'SELECT MIN(started_at) AS at FROM studio_usage_turns WHERE ' + where, args)
+    const window = usageWindow(filters, first?.at ?? null, now)
+    const { prior, query: { from, to } } = window
+    const utc = !filters.tz || filters.tz === 'UTC'
+    const buckets: StudioBucket[] = []
+    for (const [left, right] of [[prior, from], [from, to]] as const) {
+      if (right <= left) continue
+      const start = Math.ceil(left / DAY) * DAY
+      const end = Math.floor(right / DAY) * DAY
+      const daily = utc && start < end
+      if (daily) {
+        const rows = await this.sql.all<{ summary_json: string }>(`
+          SELECT summary_json FROM studio_usage_daily WHERE ${where} AND day_utc >= ? AND day_utc < ?
+          ${filters.itemId ? "AND item_id IN ('', ?)" : ''}`,
+          [...args, start, end, ...(filters.itemId ? ['item:' + filters.itemId] : [])])
+        for (const row of rows) buckets.push(JSON.parse(row.summary_json))
+      }
+      const edges = await this.sql.all<{ summary_json: string }>(`
+        SELECT summary_json FROM studio_usage_turns WHERE ${where} AND started_at >= ? AND started_at < ?
+        ${daily ? 'AND (started_at < ? OR started_at >= ?)' : ''}`,
+        [...args, left, right, ...(daily ? [start, end] : [])])
+      for (const row of edges) buckets.push(JSON.parse(row.summary_json))
+    }
+    return usageReport(window, buckets)
   }
 
   async resolveAssemblyModel(conversationId: string, turnId: string, model: string): Promise<void> {
@@ -2902,6 +3024,8 @@ export class ChatRepo extends BaseRepo {
 
   /** Каскад удаления аккаунта: все разговоры пользователя; messages/speakers уйдут по ON DELETE CASCADE. */
   async deleteConversationsOfUser(userId: string): Promise<void> {
+    await this.sql.run('DELETE FROM studio_usage_daily WHERE user_id = ?', [userId])
+    await this.sql.run('DELETE FROM studio_usage_turns WHERE user_id = ?', [userId])
     await this.sql.run(`DELETE FROM conversations WHERE user_id = ?`, [userId])
   }
 

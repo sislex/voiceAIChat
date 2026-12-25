@@ -69,7 +69,54 @@ it('defaults to seven days, accepts 31 days and rejects invalid filters', async 
   const { from, to } = (await get('')).json()
   expect(to - from).toBe(7 * 86400000)
   expect((await get('?from=0&to=2678400000')).statusCode).toBe(200)
-  for (const query of ['from=0&to=2678400001', 'from=2&to=1', 'scope=all', 'kind=bad', 'from=', 'userId=other']) {
+  for (const query of ['from=0&to=2678400001', 'from=2&to=1', 'scope=all', 'kind=bad', 'from=', 'userId=other',
+    'period=31d', 'tz=Invalid/Zone', 'itemId=']) {
     expect((await get('?' + query)).statusCode).toBe(400)
   }
+})
+
+it('rebuilds the same UTC day twice and retains usage after snapshot pruning', async () => {
+  const { db: { chat }, U, inj, app, SECRET } = harness
+  const day = 86400000
+  const at = (Math.floor(Date.now() / day) - 20) * day + day - 500
+  const conversation = await chat.createConversation(U, 'Historical')
+  const row: TurnStage = { conversationId: conversation.id, turnId: 'historical', stageId: 'model',
+    kind: 'model', attempt: 1, ordinal: 2, startedAt: at, durationMs: 1, status: 'completed',
+    model: null, provider: null, toolName: null, errorReason: null, inputTokens: null,
+    outputTokens: null, inputBytes: null, outputBytes: null }
+  await chat.recordTurnStage({ ...row, kind: 'assembly', stageId: 'assembly', ordinal: 1,
+    attachedItemIds: ['mcp-kb-search'] }, at)
+  for (const attempt of [1, 2]) {
+    const model = { ...row, attempt, startedAt: at + (attempt - 1) * 1000 }
+    await chat.recordTurnStage(model, at)
+    const snapshot = buildStageSnapshot(model, { tools: ['mcp__kb__search'], input: 'private' },
+      undefined, model.startedAt)!
+    snapshot.expiresAt = at + 7 * day
+    await chat.recordStageSnapshot(snapshot, 100000)
+  }
+  await chat.recordTurnStage({ ...row, stageId: 'call', kind: 'tool', ordinal: 3,
+    toolName: 'mcp__kb__search', startedAt: at + 2000 }, at)
+  const path = url + '?period=30d&itemId=mcp-kb-search'
+  const read = async (target = path) => (await inj({ method: 'GET', url: target })).json()
+  await chat.captureStudioUsage(U, row.turnId, at + 3000)
+  const initial = await read()
+  expect(initial).toMatchObject({ totalTurns: 1, coverage: 1, attachedCoverage: 1,
+    items: [{ uniqueTurns: 1, sent: 1, attached: 1, invoked: 1, completed: 1, previous: null, change: null }] })
+  expect(initial.series).toHaveLength(30)
+  expect(initial.series[9]).toMatchObject({ day: new Date(at).toISOString().slice(0, 10), invoked: 1 })
+  expect(initial.series[10].invoked).toBe(0)
+  await chat.captureStudioUsage(U, row.turnId, at + 4000)
+  expect(await read()).toEqual(initial)
+  await chat.pruneStageSnapshots(Date.now())
+  await chat.captureStudioUsage(U, row.turnId)
+  expect(await read()).toEqual(initial)
+  expect((await read(path + '&tz=Asia%2FBangkok')).items).toMatchObject([{ sent: 1, uniqueTurns: 1 }])
+  expect(await read(path + '&scope=lab')).toMatchObject({ totalTurns: 0, coverage: 0 })
+  expect((await read(url + '?period=90d&itemId=mcp-kb-search')).series).toHaveLength(90)
+  expect(await read(url + '?period=all')).toMatchObject({ totalTurns: 1, items: [{ previous: null }] })
+  await harness.db.identity.createUser('outsider', 'password', 'developer')
+  const token = signToken({ name: 'outsider', role: 'developer' }, SECRET)
+  const response = await app.inject({ method: 'GET', url: path, headers: { authorization: 'Bearer ' + token } })
+  expect(response.json()).toMatchObject({ totalTurns: 0, coverage: 0 })
+  expect(response.json().series[9].sent).toBeNull()
 })
