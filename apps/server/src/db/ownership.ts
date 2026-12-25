@@ -34,7 +34,7 @@ export const SNAPSHOT_SENSITIVE_TABLES = {
   environmentSettings: ['environment_settings'],
   integrationTokens: ['integration_tokens', 'public_client_access', 'public_client_refresh', 'public_client_codes'],
   mailCodesAndQueues: ['email_verifications', 'password_reset_tokens', 'login_device_emails'],
-  turnSnapshots: ['builtin_revisions', 'snapshot_blobs', 'snapshot_refs', 'stage_snapshot_refs', 'turn_snapshots', 'turn_stage_snapshots'],
+  turnSnapshots: ['snapshot_blobs', 'snapshot_refs', 'stage_snapshot_refs', 'turn_snapshots', 'turn_stage_snapshots'],
   conversationQueues: ['review_runs', 'studio_series_budget', 'conversation_turn_queue', 'conversation_turn_control', 'conversation_queue_preferences'],
 } as const
 
