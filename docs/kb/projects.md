@@ -1,6 +1,6 @@
 ---
-updated: 2026-12-21
-checked: 1cf68d4f6
+updated: 2026-12-25
+checked: d6107c0fe
 title: Проекты и канбан-доска
 
 
@@ -83,6 +83,9 @@ Project bindings and board APIs remain stored and available independently.
 See [stand restrictions](features/kanban-assistant.md#model-api-stand-restriction).
 
 ## Project conversation files
+
+In `turns.ts`, isolated lab turns and stand turns skip the
+`ensureProjectMainCurrent` step for the project's main checkout.
 
 Project and task conversations share the `projects/<projectId>/chats/<conversationId>`
 layout for new default machine bindings and Storage files. Task workspaces

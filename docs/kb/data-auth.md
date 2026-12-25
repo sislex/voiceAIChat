@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 869545cf4
+checked: d6107c0fe
 title: Данные и доступ: SQLite, пользователи, роли
 areas:
   - apps/server/src/github
@@ -1247,6 +1247,11 @@ The chat repository owns `turn_stages`, `builtin_revisions`, `studio_usage_turns
 and `studio_usage_daily`. The sensitive snapshot list and production snapshot
 exclusions cover `turn_snapshots`, `turn_stage_snapshots`, `snapshot_blobs`,
 `snapshot_refs` and `stage_snapshot_refs`.
+
+Studio learning reads an owned conversation and checks its tenant and project
+membership before loading a snapshot. `ChatRepo.studioLabEvidence` joins the
+run to an experiment owned by the caller and filters by conversation ID.
+This lookup has no administrator override.
 
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`

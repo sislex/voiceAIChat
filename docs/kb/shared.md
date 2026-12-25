@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: d6107c0fe
 
 title: Общий пакет: типы, контракты и чистая логика
 areas:
@@ -8,6 +8,11 @@ areas:
 ---
 
 # Общий пакет: типы, контракты и чистая логика
+
+`studioItemCard.ts` exports composition, version, diff and draft types.
+`studioLearning.ts` identifies an attempt by conversation ID, turn ID and
+attempt number. Both the summary and review carry `StudioOrigin[]`,
+`trust: 'reference'` and `canPromoteToSystem: false`, even for confirmed results.
 
 `labAcceptance.ts` exports `LabAcceptance`, `LabAcceptanceHistory` and two pure
 functions taking `{ tasks }`. Each task carries a `taskId` and its attempts.

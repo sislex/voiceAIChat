@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 24ad403b
+checked: d6107c0fe
 
 title: Контракт клиент↔сервер (REST, WS, мосты)
 aliases:
@@ -52,6 +52,14 @@ the shared mode when resending the same assistant mode.
 
 `PUT /api/settings` applies supplied fields to the locked current record.
 Omitting personalization or generated file retention preserves concurrent edits.
+
+## Studio learning evidence
+
+GET `/api/studio/learning/:conversationId/:turnId/:attempt/sources` returns
+`StudioLearningSummary`. Replace the last segment with `review` to get
+`StudioLearningReview` with the decision, claim verdict, matched journal
+stage IDs and individual lab checks. Both responses use `private, no-store`.
+An inaccessible conversation or missing attempt returns 404.
 
 ## Laboratory experiments
 

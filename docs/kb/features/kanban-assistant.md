@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: cab8405eb
+checked: d6107c0fe
 title: Канбан-ассистент: инструменты проекта, управление UI и оркестрация задач
 areas:
   - packages/shared/src/widgetAssistant.ts
@@ -24,6 +24,10 @@ areas:
 # Канбан-ассистент
 
 ## Assistant tool configuration
+
+`turns.ts` reads the Kanban prompt from `builtin.mode.kanban` and appends the
+current assistant context. When the conversation belongs to a laboratory
+rehearsal, the Kanban MCP URL carries `rehearsal=1`.
 
 `turns.ts` checks `mcp-kanban-board` in the effective disabled context before
 attaching either local or external Kanban MCP. Disabling the surface also removes
