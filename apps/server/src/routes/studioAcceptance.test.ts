@@ -22,7 +22,7 @@ const claude: LlmClient = {
     const dispatch = req.prompt.startsWith(dispatchHeader)
     queueMicrotask(() => {
       if (dispatch) {
-        void handlers.onDone(JSON.stringify({ skills: ['invoice'] }), { inputTokens: 6, outputTokens: 2, costUsd: 0 })
+        void handlers.onDone(JSON.stringify({ scenario: 'review', skills: ['invoice'] }), { inputTokens: 6, outputTokens: 2, costUsd: 0 })
       } else {
         void handlers.onDone(body(req).includes(skillBody) ? 'Invoice checked' : answer, usage)
       }
@@ -133,13 +133,15 @@ it('follows selected blocks through chat, replay, comparison, skill verification
   expect((await db.settings.getSharedMode(mode.id))?.version).toBe(1)
   const edited = await api('/api/shared-modes/' + mode.id, 'PUT', {
     ...mode, capabilities: { ...capabilities, dispatcher: { enabled: true, model: 'claude:haiku' },
+      scenarios: [{ id: 'review', title: 'Review', when: task, inputs: [], steps: ['Check invoice'],
+        done: 'Invoice checked', skills: [], tools: [], models: ['claude:sonnet'] }],
       skills: [{ id: 'invoice', title: draft.name, when: task, text: draft.text, tools: [] }] }
   })
   expect(edited.mode.version).toBe(2)
   await apply(2)
   const spec = { name: 'Verify invoice skill', projectId: null, keepConversations: true,
     tasks: [{ id: 'cart', title: 'Cart', prompt: task, checks: [{ kind: 'contains', values: ['Invoice checked'] }] }],
-    variants: [{ id: 'review', provider: 'claude', model: 'sonnet', assistantMode: 'workspace', sharedModeId: mode.id }] }
+    variants: [{ id: 'review', provider: 'claude', model: 'haiku', assistantMode: 'workspace', sharedModeId: mode.id }] }
   const { estimate } = await api(experiments + '/validate', 'POST', spec)
   const beforeTrial = calls.length
   const trial = await api(experiments, 'POST', { ...spec, confirmedBudgetUsd: estimate.maxCostUsd }, 201)
@@ -149,6 +151,7 @@ it('follows selected blocks through chat, replay, comparison, skill verification
   const [dispatch, solution] = trialCalls
   expect(dispatch!.prompt).toContain(`- invoice — Invoice: ${task}`)
   expect(body(dispatch!)).not.toContain(skillBody)
+  expect(solution!.model).toBe('haiku')
   expect(body(solution!)).toContain(skillBody)
   expect(verified).toMatchObject({ status: 'passed', result: { answer: expect.stringContaining('Invoice checked'), ...usage } })
   expect(verified.result.checks).toContainEqual(expect.objectContaining({ passed: true }))

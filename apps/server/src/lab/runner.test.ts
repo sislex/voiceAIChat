@@ -200,6 +200,49 @@ describe('instruction laboratory runner', () => {
     return { conversationId: id, turnId: stage.turnId, stageId: stage.stageId, attempt: 1 }
   }
 
+  it('cancels a stalled model replay before the general deadline', async () => {
+    const source = await replaySource()
+    let clock = 0
+    const cancel = vi.fn(async () => {})
+    const slow = createLab({ db, pollMs: 1, now: () => clock, turns: {
+      async start() { clock += 61_000 }, cancel
+    } })
+    const experiment = await slow.start('ann', spec({ rehearsal: true }), undefined, source)
+    await slow.idle()
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'error',
+      result: { error: 'Истекло время ожидания этапа model', durationMs: 61_000 } }])
+  })
+
+  it('refuses a deployment fallback and accounts for a silent runner substitution', async () => {
+    for (const allowed of [false, true]) {
+      const sent: string[] = []
+      const turns = createTurnManager({ db, chatModelApi: true, chatTextOnly: true,
+        chatModels: [{ provider: 'claude', model: allowed ? 'haiku' : 'sonnet' }],
+        onTurnError: (_, id, message) => trial.turnFailed(id, message),
+        claude: { send(request, handlers) {
+          sent.push(request.model)
+          queueMicrotask(() => { void handlers.onDone('готово', { resolvedModel: 'claude-sonnet-4-5', costUsd: 0.02 }) })
+          return { cancel() {} }
+        } }
+      })
+      const trial = createLab({ db, pollMs: 5, turns })
+      const experiment = await trial.start('ann', spec({ variants: [
+        { id: 'cheap', model: 'haiku', provider: 'claude', assistantMode: 'chat' }
+      ] }))
+      await trial.idle()
+      await turns.idle()
+      expect(sent).toEqual(allowed ? ['haiku'] : [])
+      const [run] = await db.chat.listLabRuns(experiment.id)
+      expect(run).toMatchObject({ status: 'error', result: { error: expect.stringContaining('haiku') } })
+      if (allowed) {
+        expect(run!.result).toMatchObject({ model: 'claude-sonnet-4-5', costUsd: 0.02 })
+        const history = await db.chat.turnStages('ann', run!.conversationId!)
+        expect(history?.stages).toContainEqual(expect.objectContaining({ kind: 'model', model: 'claude-sonnet-4-5' }))
+      }
+    }
+  })
+
   it('persists failed replay checks even when the task has no checks', async () => {
     const source = await replaySource()
     for (const verdict of ['unconfirmed', 'failed'] as const) {

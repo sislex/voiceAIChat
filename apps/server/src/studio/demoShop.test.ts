@@ -59,7 +59,7 @@ it('applies a completed chat snapshot once without rewriting model evidence', as
   const text = 'Add a book in preview'
   const msg = await db.chat.addMessage(U, id, 'u0', text, '10:00')
   const turns = createTurnManager({ db, claude: { send(_req, handlers) {
-    queueMicrotask(() => { void handlers.onDone('ADD book PREVIEW', { inputTokens: 10, outputTokens: 3, costUsd: 0.001 }) })
+    queueMicrotask(() => { void handlers.onDone('<chat-title>Cart</chat-title>\nChecking preview.\nADD book PREVIEW', { inputTokens: 10, outputTokens: 3, costUsd: 0.001 }) })
     return { cancel() {} }
   } } })
   await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text }] })

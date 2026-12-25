@@ -66,16 +66,20 @@ it('runs the seeded stage, its isolated read and the full task with Haiku', asyn
     })
     registerLabMcp(app)
     const grants: string[] = []
-    const turns = createTurnManager({ db, mcpBaseUrl: 'http://localhost/mcp/remote-bash',
+    const turns = createTurnManager({ db, chatModelApi: true, chatTextOnly: true, modelApiTools: () => true,
+      chatModels: [{ provider: 'claude', model: 'sonnet' }, { provider: 'claude', model: 'haiku' }],
+      mcpBaseUrl: 'http://localhost/mcp/remote-bash',
       onTurnError: (_, id, message) => lab.turnFailed(id, message),
       claude: { send(request, handlers) {
         void (async () => {
+          expect(request.model).toBe('haiku')
           if (request.textOnly) {
             expect(request.remote).toBeUndefined()
+            expect(request.executionDisabled).toBe(true)
             expect(request.prompt).toContain('single word Read')
             return handlers.onDone('Read')
           }
-          expect(request).toMatchObject({ toolOnly: true, executionDisabled: true })
+          expect(request).toMatchObject({ toolOnly: true, executionDisabled: true, permissionMode: 'default' })
           expect(request.prompt).toContain('demo.txt')
           const url = request.remote!.mcpUrl
           grants.push(url)
@@ -96,7 +100,7 @@ it('runs the seeded stage, its isolated read and the full task with Haiku', asyn
       } }
     })
     const lab = createLab({ db, turns, pollMs: 5 })
-    registerLabRoutes(app, db, lab)
+    registerLabRoutes(app, db, lab, () => ({ sid: 'test', userId: 'admin', tenantId: demo.tenant }))
     const url = '/api/studio/experiments/' + demo.baselineId
     const view = async () => (await app.inject(url)).json()
     const { runId, source } = (await view()).diagnoses[0]
@@ -108,6 +112,8 @@ it('runs the seeded stage, its isolated read and the full task with Haiku', asyn
       await turns.idle()
       const current = (await view()).trials.at(-1)
       expect(current.meetsQuality, JSON.stringify(current)).toBe(true)
+      expect(current.runs[0].result.model).toBe('haiku')
+      expect((await db.chat.getConversation('admin', current.runs[0].conversationId))?.tenantId).toBe(demo.tenant)
       return current
     }
     const stage = await trial({ phase: 'stage', runId, source,

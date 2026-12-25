@@ -13,6 +13,19 @@ it.each(['claude', 'codex'] as const)('requires advertised visual input support 
   }
 })
 
+it('rejects a tool-only turn when transit disconnects before dispatch', async () => {
+  let sent = false
+  const client = new RemoteLlmClient({ kind: 'claude', baseUrl: 'https://core.test/api/model-runner',
+    transit: { prepare: () => null },
+    fetchImpl: async () => { sent = true; return new Response() } })
+  const collected = collect()
+  client.send({ prompt: 'Read demo.txt', model: 'haiku', sessionId: null, toolOnly: true,
+    remote: { agentName: 'studio-demo', mcpUrl: 'http://localhost/mcp/lab?grant=test' } }, collected.handlers)
+  await collected.finished
+  expect(sent).toBe(false)
+  expect(collected.events).toMatchObject([{ t: 'error' }])
+})
+
 it('health retains the model API base path and token', async () => {
   const client = new RemoteLlmClient({ kind: 'claude', baseUrl: 'https://core.test/api/model-runner/', token: 'workspace-token',
     fetchImpl: async (url, options) => {
@@ -39,6 +52,7 @@ it.each([true, false, 'unavailable'])('negotiates system instructions without re
   client.send({ prompt: 'User history', systemPrompt: '\n\nCore instructions', model: 'haiku', sessionId: null }, collected.handlers)
   await collected.finished
   expect(posts).toHaveLength(1)
+  expect(posts[0].model).toBe('haiku')
   expect(posts[0].prompt).toBe(support === true ? 'User history' : 'User history\n\nCore instructions')
   expect(posts[0].systemPrompt).toBe(support === true ? '\n\nCore instructions' : undefined)
 })
