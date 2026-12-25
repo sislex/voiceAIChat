@@ -1,7 +1,9 @@
 import { registerStudioExperience } from './studioExperience.js'
 import { registerStudioSkills } from './studioSkills.js'
 import { registerStudioKnowledge } from './studioKnowledge.js'
-import { applyRequiredOnly, fixedSources, previewAssembly } from '../prompt/modeAssembly.js'
+import { studioDispatch } from '../studio/routing.js'
+import { labEffects } from '../lab/effects.js'
+import { applyRequiredOnly, compileModeContext, fixedSources, previewAssembly, routeSelection, studioDefaults } from '../prompt/modeAssembly.js'
 import { registerStudioModePreview } from './studioModePreview.js'
 import { registerStudioRouting } from './studioRouting.js'
 import { registerStudioPlan } from './studioPlan.js'
@@ -27,7 +29,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 // REST-роуты поверх VoiceChatDb (Ф3): разговоры, сообщения, настройки.
 
 import { join } from 'node:path'
-import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, compileContext, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
+import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
@@ -134,6 +136,7 @@ const STUDIO_PREVIEW_ID = 'studio-preview'
 
 interface ContextSnapshotOptions {
   accountPreview?: boolean
+  editorText?: string
   editorMode?: SharedMode
   editorModel?: { llmProvider: LlmProvider; llmModel: string }
   webEnabled?: boolean
@@ -182,7 +185,6 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const settings = await db.settings.getSettings(userId)
   const builtins = await loadBuiltins(db)
   const mode = turnMode(conversation, options.editorMode ?? await activeSharedMode(db, userId, storedConversation), builtins)
-  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, mode, await operatorUnavailableReason(db, userId, conversation), null, builtins.text)
   const requiredContext = new Set(settings.requiredContextItems ?? [])
   const disabled = effectiveDisabledContext(conversation.disabledContext ?? [], requiredContext)
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
@@ -235,6 +237,18 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
    */
   const wantedProvider = conversation.llmProvider ?? projectLlm?.provider ?? settings.llmProvider
   const llmAccess = deploymentModelAccess(await db.identity.getUserLlmAccess(userId), options.chatModels)
+  const message = options.editorText
+  const caps = mode?.capabilities
+  const routing = message !== undefined && mode && caps?.dispatcher.enabled && caps.dispatcher.fastRouting
+    ? (await studioDispatch(db, userId, { id: conversation.sharedModeId ?? null, name: mode.name }, caps, message)).routing
+    : undefined
+  const selection = routing && caps ? routeSelection(caps, routing, value => {
+    const [engine, ...rest] = value.split(':')
+    const name = rest.join(':')
+    return (engine === 'claude' || engine === 'codex') && isProviderAllowed(llmAccess, engine)
+      && deploymentModel(llmAccess, engine, name, options.chatModels) === name
+  }) : null
+  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, mode, await operatorUnavailableReason(db, userId, conversation), selection, builtins.text)
   const fallbackProvider = firstAllowedProvider(llmAccess)
   const provider: LlmProvider = isProviderAllowed(llmAccess, wantedProvider) || !fallbackProvider ? wantedProvider : fallbackProvider
   const selectedModel = conversation.llmProvider === provider
@@ -697,7 +711,9 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // входят — им нужен текст ещё не отправленного сообщения.
   const instructions = turnChatInstructions(effectiveChatInstructions(chatInstructions, disabled), conversation,
     conversation.assistantKind === 'kanban' || conversation.assistantMode === 'operator')
-  const compiled = compileContext({
+  const defaults = message === undefined || labEffects(conversationId) ? ''
+    : (await studioDefaults(db, userId, conversation.projectId ?? null, disabled, message, kbMode)) ?? ''
+  const compiled = compileModeContext({
     builtin: builtins.text,
     personalization: disabled.has('personalization') || (requiredMode && !requiredContext.has('personalization')) ? null : p,
     // Фильтр по виду чата общий с ходом: в «Консоли с ассистентом» не уходит
@@ -710,7 +726,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     // Тумблер `make-context` настоящий: ход его тоже проверяет.
     makeContext: !workspaceMode || disabled.has('make-context') ? null : makeContext,
     now
-  })
+  }, defaults, routing)
   const { blocks: previewBlocks, text: previewText } = previewAssembly(compiled.blocks,
     fixedSources(requiredContext, instructions, mode?.capabilities), mode?.blockOrder)
   // Всё выключено: модель получит только историю и сообщение. Это законный
@@ -1444,13 +1460,13 @@ export async function registerRest(
     return result
   })
 
-  registerStudioModePreview(app, db, opts.chatModels, async (user, conversation, mode, editorModel) => {
+  registerStudioModePreview(app, db, opts.chatModels, async (user, conversation, mode, editorModel, editorText) => {
     const access = await db.identity.getAccountAccess(user, conversation?.tenantId)
     const assistantMode = mode.assistantMode
     const assistantKind = conversation ? conversation.assistantKind ?? null :
       assistantMode === 'make' ? 'make' : assistantMode === 'console' ? 'console-reader' : null
     return contextSnapshot(db, user, conversation?.id ?? STUDIO_PREVIEW_ID, {
-      accountPreview: !conversation, editorMode: mode, editorModel,
+      accountPreview: !conversation, editorMode: mode, editorModel, editorText,
       preview: { assistantMode, assistantKind, disabledContext: mode.disabled },
       webEnabled: opts.webEnabled, chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels,
       isOnline: opts.isAgentOnline, kbStatus: await kbStatusSafe(), browserMcpEnabled: opts.browserMcpEnabled ?? false,

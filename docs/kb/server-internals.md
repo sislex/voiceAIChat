@@ -2909,6 +2909,11 @@ The worker serializes drains per database instance. Tests live in `studio/freshn
 
 ## Instruction laboratory (2026-12-23)
 
+`retryRun` in `lab/admission.ts` copies technical check outcomes from
+`run.result.checks` into the queued retry, including nested revisions.
+The retry keeps the original machine and run reference, clears the conversation
+and timestamps, and does not inherit the previous answer or cost.
+
 Turn actions live in `routes/turnActions.ts` under `/api/conversations/:id/turns/:turnId/actions`.
 GET reports availability per action, optionally scoped by attempt, stageId and targetModeId.
 POST `/open-in-studio` pins the selected attempt (latest unexpired by default) in the snapshot API URL.
@@ -2995,6 +3000,42 @@ comparison ID and winner variant ID and rechecks dependent revisions. It changes
 the experiment's saved edition only. `rollback` restores the previous edition.
 Neither action modifies ordinary turns. See `studioExperiments.ts` in Shared
 and `routes/studioComparison.ts` in Server.
+
+### AI Studio — сквозная приёмка (12.4)
+
+Server coverage map, paths relative to `apps/server/src`. Entries identify assertions in source.
+Execution results belong to the test run for the corresponding revision.
+
+`routes/studioAcceptance.test.ts` — `follows selected blocks through chat, replay, comparison, skill verification and rollback`.
+A workspace mode selects a required rule and excludes another rule for the task.
+The server stores the chat request and attempt. Lab replays the model stage in a separate
+conversation. Comparison and the skill draft refer to the original attempt. Saving the draft
+alone leaves the active mode unchanged. The editor saves its content in version 2 and a
+Lab variant dispatches the skill with a predeclared answer check. The test checks stored
+blocks, stage outcomes, token counts, costs and per-item frequency separately for work and Lab.
+Rollback creates version 3 with version 1 content. The next turn must reproduce the original
+manifest while retaining the original snapshot. The executor supplies deterministic model
+responses and usage. A passing skill check proves this case only. The multi-user trust level
+`verified` is a separate calculation.
+
+The Lab workspace variant defaults to `execTarget: 'none'`. Both dispatch and the
+solution request can use plan permissions with execution disabled and no separate
+system prompt. The test executor identifies dispatch by the first line of
+`dispatcherPrompt`. It returns the solution marker only when the full skill text
+reaches the model. The replay and this skill trial are separate Lab experiments.
+
+| Server criterion | File | Test title | Scope |
+| --- | --- | --- | --- |
+| Migrations | `db/studioMigration.test.ts` | `upgrades legacy Studio runs and stages twice without losing results` | Added. SQLite upgrade and reopen, existing result, replay index and stage columns. PostgreSQL upgrade remains untested here. |
+| Compatibility | `routes/studioModePreview.test.ts` | `leaves legacy requests identical with or without a draft preview` | Legacy request equality before and after preview. |
+| Compatibility | `routes/studioModes.test.ts` | `confirms only complete paired Lab passes and invalidates changes without changing chat` | Paired Lab evidence and invalidation on change. |
+| Isolation | `routes/stageReplay.test.ts` | `sends the exact input with only draft blocks replaced (draft=%s)` | Separate replay conversation, original messages intact, no external execution. |
+| Permissions | `routes/stageReplay.test.ts` | `hides both routes from another user and rejects invalid drafts` | Foreign owner denied replay and history. |
+| Budgets | `routes/labBudget.test.ts` | `calibrates Haiku from recent owner charges and rechecks the budget on start` | Owner charges and a fresh budget check on start. |
+| Cancellation | `lab/runner.test.ts` | `stops a run at its deadline and cancels an experiment` | Deadline and experiment cancellation. |
+| Cleanup | `lab/isolation.test.ts` | `cancels the turn, revokes access and removes its files despite retention` | Access revocation and sandbox file removal. |
+| Recovery | `lab/runner.test.ts` | `closes abandoned Lab runs on recovery and preserves completed results` | Added. Repeated recovery closes queued and running work and keeps passed results. |
+| Recovery | `lab/journal.test.ts` | `admits 240 isolated runs, enforces both caps and pages the owner journal after restart` | Journal pagination after runner restart. |
 
 ### AI Studio modes and compatibility
 

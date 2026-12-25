@@ -12,10 +12,12 @@ import { sharedModeViewer } from '../sharedModes/access.js'
 
 export function registerStudioModePreview(app: FastifyInstance, db: VoiceChatDb, policy: ChatModelPolicy | undefined,
   render: (user: string, conversation: Conversation | null, mode: SharedMode,
-    model?: { llmProvider: LlmProvider; llmModel: string }) => Promise<StudioModePreviewResponse | null>) {
+    model?: { llmProvider: LlmProvider; llmModel: string }, text?: string) => Promise<StudioModePreviewResponse | null>) {
   app.post<{ Body: StudioModePreviewRequest }>(STUDIO_MODE_PREVIEW, async (req, reply) => {
     const user = uid(req)
     const { conversationId, sharedModeId, draft, blockOrder } = req.body ?? {}
+    const text = req.body?.text
+    if (text !== undefined && typeof text !== 'string') return reply.code(422).send({ error: 'Invalid message' })
     const missing = () => reply.code(404).send({ error: 'Not found' })
     if ([conversationId, sharedModeId].some(id => id !== undefined && (typeof id !== 'string' || !id))) return missing()
     const conversation = conversationId ? await db.chat.getConversation(user, conversationId) : null
@@ -60,6 +62,6 @@ export function registerStudioModePreview(app: FastifyInstance, db: VoiceChatDb,
       blockOrder: blockOrder === undefined ? saved?.blockOrder : blockOrder ?? undefined,
       orderRevision: blockOrder === undefined ? saved?.orderRevision : blockOrder ? 'draft:' + blockOrder.join('.') : 'legacy'
     }
-    return await render(user, conversation, mode, selected) ?? missing()
+    return await render(user, conversation, mode, selected, text) ?? missing()
   })
 }

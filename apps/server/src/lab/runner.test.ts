@@ -52,6 +52,22 @@ describe('instruction laboratory runner', () => {
     variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }], ...patch
   })
 
+  it('closes abandoned Lab runs on recovery and preserves completed results', async () => {
+    const exp = await db.chat.createLabExperiment('ann', spec(), [1, 2, 3].map(attempt =>
+      ({ taskId: 't1', variantId: 'sonnet', attempt })))
+    const runs = await db.chat.listLabRuns(exp.id)
+    const done = runs[0]!.id
+    await db.chat.updateLabRun(done, { status: 'passed', finishedAt: Date.now(), result: { answer: 'kept' } })
+    await db.chat.updateLabRun(runs[1]!.id, { status: 'running', startedAt: Date.now() })
+    await lab.recover()
+    await lab.recover()
+    expect(await db.chat.getLabExperiment('ann', exp.id)).toMatchObject({ status: 'cancelled' })
+    const recovered = await db.chat.listLabRuns(exp.id)
+    expect(recovered.find(run => run.id === done)).toMatchObject({ status: 'passed', result: { answer: 'kept' } })
+    expect(recovered.filter(run => run.status === 'error')).toHaveLength(2)
+    expect(peak).toEqual({})
+  })
+
   it('fails unsupported claims and stores the verdict before asynchronous stage writes finish', async () => {
     const turns = createTurnManager({ db, claude: {
       send(_req, handlers) {
