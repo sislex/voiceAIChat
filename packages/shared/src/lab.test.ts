@@ -59,3 +59,12 @@ describe('instruction laboratory', () => {
   })
 
 })
+
+it('passes only verified or claim-free responses when the claims check is requested', () => {
+  for (const verdict of ['none', 'confirmed', 'unconfirmed', 'failed', undefined] as const) {
+    const passed = verdict === 'none' || verdict === 'confirmed'
+    expect(runLabChecks([{ kind: 'claims' }], 'answer', [], verdict)).toEqual({
+      passed, results: [{ kind: 'claims', passed, detail: verdict ?? 'missing' }]
+    })
+  }
+})

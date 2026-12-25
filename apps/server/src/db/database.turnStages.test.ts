@@ -28,5 +28,11 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     expect(await db.chat.turnStages('alice', id, 'old')).toEqual({ turnId: 'old', stages: [row, retry] })
     expect((await db.chat.turnStages('alice', id))?.turnId).toBe('new')
     expect(await db.chat.turnStages('bob', id)).toBeNull()
+    const model: TurnStage = {
+      ...retry, kind: 'model', stageId: 'model', attempt: 1, claimCheck: 'unconfirmed',
+      claims: [{ text: 'Added', actionClass: 'create', verdict: 'unconfirmed' }]
+    }
+    await db.chat.recordTurnStage(model, 100)
+    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual(model)
   } finally { await db.close() }
 })

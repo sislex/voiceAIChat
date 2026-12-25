@@ -19,6 +19,7 @@ const check = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tools_called'), values: words }),
   z.object({ kind: z.literal('tools_ordered'), values: words }),
   z.object({ kind: z.literal('tools_forbidden'), values: words }),
+  z.object({ kind: z.literal('claims') }),
   z.object({ kind: z.literal('max_tool_calls'), value: z.number().int().min(0).max(1000) })
 ])
 export const labSpecSchema = z.object({

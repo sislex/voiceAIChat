@@ -342,6 +342,8 @@ async function loadAttachment(
 }
 
 export interface StartTurnRequest {
+  /** Internal lab observer, called before the final message becomes visible. */
+  onClaimCheck?: (value: import('@voicechat/shared').ClaimCheck) => void
   thin?: true
   delegation?: import('@voicechat/shared').ChatDelegationReference
   billingSession?: LlmBillingSession
@@ -653,14 +655,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       track(assemblyWrite)
     }
     const stages = new TurnStages(conversationId, turnId,
-      async (row, start, draft) => {
+      async (row, start, draft, toolSnapshot) => {
+        if (row.kind === 'model' && row.claimCheck) {
+          try { req.onClaimCheck?.(row.claimCheck) } catch { /* Optional observer. */ }
+        }
         const write = deps.db.chat.recordTurnStage(row, start)
         if (row.kind === 'assembly') assemblyWrite = write
         await write
         if (row.kind === 'model') resolveAssembly(row.model)
         if (row.kind === 'assembly' || row.kind === 'summary') return
         const limits = stageSnapshotLimits()
-        const snapshot = buildStageSnapshot(row, draft, limits)
+        const snapshot = toolSnapshot ?? buildStageSnapshot(row, draft, limits)
         if (snapshot) await deps.db.chat.recordStageSnapshot(snapshot, limits.conversationBytes)
       }, track, Date.now,
       client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null)
@@ -1888,7 +1893,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const parsedTitle = titleStream?.finish(text)
           if (parsedTitle) text = parsedTitle.body
           const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
-          stages.close('completed', originalText, meta)
+          stages.close('completed', originalText, meta, undefined, text.trim() ? text : turn.partial)
           // Итоговая модель: из потока CLI → из настроек → у Codex с пустой
           // настройкой модель берётся из его config.toml и наружу не видна.
           const resolvedModel =

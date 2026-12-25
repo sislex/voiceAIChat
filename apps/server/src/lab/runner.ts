@@ -142,7 +142,8 @@ export function createLab(deps: LabDeps): Lab {
     if (replay) bindReplay(conversation.id, message.id, replay)
     if (spec.rehearsal) watchLabCalls(conversation.id)
     watched.add(conversation.id)
-    await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
+    let claimCheck: LabRunResult['claimCheck']
+    await deps.turns.start({ onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
     const deadline = startedAt + (task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000
@@ -175,7 +176,7 @@ export function createLab(deps: LabDeps): Lab {
           break
         }
         const toolCalls = finishLabCalls(conversation.id, activity)
-        const checks = runLabChecks(task.checks, reply.text, toolCalls)
+        const checks = runLabChecks(task.checks, reply.text, toolCalls, claimCheck)
         const model = reply.meta?.resolvedModel || reply.meta?.model
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null ? estimateCostUsd(model, {
@@ -185,7 +186,7 @@ export function createLab(deps: LabDeps): Lab {
           durationMs: reply.meta?.durationMs ?? now() - startedAt, costUsd: reply.meta?.costUsd ?? estimated,
           ...(estimated != null ? { costEstimated: true } : {}),
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens, cacheReadTokens: reply.meta?.cacheReadTokens,
-          model, answer: reply.text.slice(0, ANSWER_LIMIT), toolCalls, checks: checks.results,
+          model, answer: reply.text.slice(0, ANSWER_LIMIT), toolCalls, checks: checks.results, ...(claimCheck ? { claimCheck } : {}),
           ...(reply.meta?.interrupted || reply.meta?.stopped ? { error: 'Ход прерван' } : {})
         }
         await finish(run, result.error ? 'error' : checks.passed ? 'passed' : 'failed', result)

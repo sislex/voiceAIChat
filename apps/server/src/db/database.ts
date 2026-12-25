@@ -239,7 +239,7 @@ export class VoiceChatDb {
       await this.sql.exec(SCHEMA_SQL)
       for (const [table, columns] of Object.entries({
         lab_runs: { source_conversation_id: 'TEXT', source_turn_id: 'TEXT', source_stage_id: 'TEXT', source_attempt: 'INTEGER' },
-        turn_stages: { snapshot_expires_at: 'INTEGER' }
+        turn_stages: { snapshot_expires_at: 'INTEGER', claim_check: 'TEXT', claims_json: 'TEXT' }
       })) {
         const existing = await this.sql.all<{ name: string }>(`PRAGMA table_info(${table})`)
         for (const [name, type] of Object.entries(columns)) {
