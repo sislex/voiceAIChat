@@ -1550,6 +1550,34 @@ export class ChatRepo extends BaseRepo {
     return row ? this.labExperimentOf(row) : null
   }
 
+  /** Match configured model aliases across runner versions. Model fallback runs have error status. */
+  async recentLabCosts(userId: string) {
+    const pg = this.sql.engine === 'postgres'
+    const variants = pg
+      ? "CROSS JOIN LATERAL jsonb_array_elements(e.spec_json::jsonb->'variants') AS v(value)"
+      : "CROSS JOIN json_each(e.spec_json, '$.variants') AS v"
+    const field = (key: string) => pg ? `v.value->>'${key}'` : `json_extract(v.value, '$.${key}')`
+    const cost = pg
+      ? "CASE WHEN jsonb_typeof(r.result_json::jsonb->'costUsd') = 'number' THEN (r.result_json::jsonb->>'costUsd')::double precision END"
+      : "CASE WHEN json_type(r.result_json, '$.costUsd') IN ('real','integer') THEN json_extract(r.result_json, '$.costUsd') END"
+    const measured = pg
+      ? "COALESCE(r.result_json::jsonb->>'costEstimated', 'false') = 'false'"
+      : "COALESCE(json_extract(r.result_json, '$.costEstimated'), 0) = 0"
+    return this.sql.all<{ provider: string; model: string; mode: string; shared: string; cost: number }>(`
+      WITH samples AS (
+        SELECT r.id, r.finished_at, ${field('provider')} AS provider, ${field('model')} AS model,
+          ${field('assistantMode')} AS mode, COALESCE(${field('sharedModeId')}, '') AS shared, ${cost} AS cost
+        FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
+        ${variants}
+        WHERE e.user_id = ? AND r.status IN ('passed','failed') AND r.finished_at IS NOT NULL
+          AND ${field('id')} = r.variant_id AND ${measured}
+      ), ranked AS (
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY provider, model, mode, shared ORDER BY finished_at DESC, id DESC) AS position_in_group
+        FROM samples WHERE cost > 0
+      )
+      SELECT provider, model, mode, shared, cost FROM ranked WHERE position_in_group <= 20`, [userId])
+  }
+
   async listLabExperiments(userId: string, limit = 50): Promise<LabExperiment[]> {
     const rows = await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE user_id = ? ORDER BY created_at DESC LIMIT ?`, [userId, Math.max(1, Math.min(limit, 200))])
     return rows.map(row => this.labExperimentOf(row))

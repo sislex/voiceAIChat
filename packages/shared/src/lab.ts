@@ -61,6 +61,8 @@ export interface LabVariant {
 }
 
 export interface LabEstimate {
+  /** History only when every paid variant has measured costs. */
+  basis: 'history' | 'formula'
   runs: Record<LabLane, number>
   paidRuns: number
   minCostUsd: number
