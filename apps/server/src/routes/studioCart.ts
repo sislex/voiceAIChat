@@ -10,7 +10,7 @@ import { cartRestriction } from '../studio/autonomy.js'
 import { registerStudioReleases } from './studioReleases.js'
 import { assign, conflict, readRelease, revision, selection, transition } from '../studio/releases.js'
 import { clarify, planCart } from '../studio/cartPlan.js'
-import { firstCart } from '../studio/firstCart.js'
+import { cartRights, firstCart } from '../studio/firstCart.js'
 import { executeCart, type CartProvider } from '../studio/cartExecution.js'
 
 const id = z.string().trim().min(1).max(256)
@@ -36,7 +36,7 @@ const request = z.object({
 export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
   opts: CatalogOptions & { studioCart?: CartProvider }) {
   type Context = { input: StudioCartRequest; plan: ReturnType<typeof planCart>; provider: boolean; started: number;
-    current: Awaited<ReturnType<VoiceChatDb['settings']['getSharedMode']>> }
+    rights: string; current: Awaited<ReturnType<VoiceChatDb['settings']['getSharedMode']>> }
   const contexts = new WeakMap<FastifyRequest, Context>()
 
   registerStudioAutonomy(app, db, opts)
@@ -84,6 +84,7 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
     const textOnly = mode === 'chat' || !!opts.chatTextOnly
     if (textOnly && (input.search || (input.operationId && input.remember === undefined && plan.status !== 'clarify')))
       return denied('cart_text_only')
+    const rights = cartRights(req.user.account?.capabilities ?? [], catalog.modeSources.get(input.mode ?? '')?.mode.version)
     if (input.search) {
       const modeRow = catalog.item('mode:shared:' + encodeURIComponent(input.mode ?? ''))
       if (modeRow?.source === 'project' && !modeRow.projectIds?.includes(projectId ?? ''))
@@ -106,11 +107,11 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
         plan.search = selected
       }
     }
-    contexts.set(req, { input, plan, provider: !textOnly && !!opts.studioCart, started, current })
+    contexts.set(req, { input, plan, rights, provider: !textOnly && !!opts.studioCart, started, current })
   }
 
   app.post(STUDIO_CART_PATH, { bodyLimit: 8192, preHandler }, async (req, reply) => {
-    const { input, plan, provider, started, current } = contexts.get(req)!
+    const { input, plan, provider, started, rights, current } = contexts.get(req)!
     const userId = uid(req)
     const tenantId = req.user?.account?.tenantId
     let result = plan
@@ -133,7 +134,7 @@ export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
       }
     }
     if (!input.firstTask) return result
-    return await firstCart(db, userId, tenantId, input, result, provider, started)
+    return await firstCart(db, userId, tenantId, input, result, provider, started, rights)
       ?? reply.code(409).send({ error: 'cart_offer_unavailable' })
   })
 }

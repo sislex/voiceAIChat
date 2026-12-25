@@ -8,6 +8,7 @@ import { builtinOperatorMode, EMPTY_CAPABILITIES, STUDIO_CART_PATH, type LlmRequ
 import { dispatchCapabilities } from '../prompt/dispatcher.js'
 import type { CartProvider } from '../studio/cartExecution.js'
 import { setupRestHarness } from './restHarness.js'
+import { registerStudioSearch } from './studioSearch.js'
 import { registerStudioCart } from './studioCart.js'
 
 const h = setupRestHarness()
@@ -236,6 +237,28 @@ it('defaults to planning without a provider and leaves ordinary model requests b
 const first = { firstTask: true, selection }
 const inspect = (body: object = {}, token = h.token) =>
   post({ ...first, operationId: undefined, ...body }, token)
+
+it('13.7 counts only matching verified experience without replaying the operation', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  registerStudioSearch(app, h.db, {})
+  const search = async (environment: string, token = h.token) => {
+    const response = await app.inject({ method: 'POST', url: '/api/studio/search',
+      headers: { authorization: 'Bearer ' + token },
+      payload: { q: 'cart', environment, productId: 'coffee', type: 'scenario' } })
+    expect(response.statusCode).toBe(200)
+    expect(response.body).not.toContain('"tea"')
+    return response.json().items[0].stats.verified
+  }
+  expect((await post({ ...first, page: 'store' })).json().status).toBe('verified')
+  expect(await search('store')).toBe(1)
+  expect(await search('preview')).toBe(0)
+  await h.db.identity.createUser('buyer', 'password', 'developer')
+  expect(await search('store', signToken({ name: 'buyer', role: 'developer' }, h.SECRET))).toBe(0)
+  await h.db.settings.patchMemorySettings(h.U, { useMemory: false })
+  expect(await search('store')).toBe(0)
+  expect(store.addOne).toHaveBeenCalledOnce()
+  expect(sandbox.addOne).not.toHaveBeenCalled()
+})
 
 it('23.1 provides a generic method even without tools or memory and checks project access', async () => {
   vi.stubEnv('VC_USER_MEMORY', '0')

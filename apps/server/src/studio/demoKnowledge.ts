@@ -100,6 +100,21 @@ export async function seedKnowledge(app: FastifyInstance, db: VoiceChatDb, tenan
   const state: DemoState = existing ? JSON.parse(existing) : await setup(db, tenant)
   if (state.tenant !== tenant) throw Error('Demo team conflict')
   if (!existing) await db.settings.setAppConfig(demoKey, JSON.stringify(state))
+  for (const [key, projectId] of [['alpha', state.projectId], ['beta', state.second], ['private', null]] as const) {
+    const id = 'demo-review-' + key
+    const createdBy = projectId ? 'admin' : 'demo-outsider'
+    const name = '[Demo] Review ' + key
+    const existingMode = await db.settings.getSharedMode(id)
+    if (existingMode) {
+      if (existingMode.createdBy !== createdBy || existingMode.name !== name) throw Error('Demo mode ID conflict')
+      continue
+    }
+    if (!await db.settings.saveSharedMode({ ...builtinOperatorMode(Date.now()), builtin: false, id, name,
+      createdBy, assistantMode: 'workspace', grants: projectId ? [{ kind: 'project', projectId }] : [],
+      capabilities: { ...EMPTY_CAPABILITIES, skills: [{ id: 'check', title: 'Review',
+        text: 'Inspect changes for ReviewMarker' + key, when: 'Before approval', tools: [] }] }
+    }, null)) throw Error('Cannot create ' + id)
+  }
   const skills = await demoSkills(app, db, tenant, change)
   return { ...state, ...skills }
 }

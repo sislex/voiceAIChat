@@ -8,7 +8,7 @@ import { studioComponentChoices, studioSkillTerms as terms, type StudioLibrarySk
   type StudioSkillModeration } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { recommendStudioSkills } from '../studio/routing.js'
-import { recurring, journalPassed, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
+import { recurring, journalError, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
 
 const id = z.string().trim().min(1).max(128)
 const version = z.number().int().positive().max(2147483646)
@@ -24,7 +24,7 @@ const sharing = z.union([
   submission.omit({ expectedVersion: true }).extend({ mode: z.literal('automatic') })
 ])
 const proposal = z.object({ knowledgeId: id, version, method, experimentId: id.optional(), sharing: sharing.optional() }).strict()
-const recurrence = z.object({ observations: z.array(z.object({ conversationId: id, turnId: id, method }).strict()).min(1).max(100) }).strict()
+const recurrence = z.object({ observations: z.array(z.object({ conversationId: id.nullish(), turnId: id, method }).strict()).min(1).max(100) }).strict()
 const action = z.object({ expectedVersion: version, reason: z.string().trim().min(1).max(512) }).strict()
 const cubeDecision = z.discriminatedUnion('action', [
   action.extend({ action: z.literal('approve'), reason: action.shape.reason.default('pilot_approved') }),
@@ -40,7 +40,7 @@ const missing = (r: FastifyReply) => r.code(404).send({ error: 'not_found' })
 const invalid = (r: FastifyReply) => r.code(400).send({ error: 'invalid_request' })
 const conflict = (r: FastifyReply) => r.code(409).send({ error: 'revision_conflict' })
 const tenant = (req: FastifyRequest) => req.user?.account?.tenantId ?? ''
-const organizations = () => (process.env.VC_STUDIO_SKILL_TENANTS ?? '').split(',').map(s => s.trim()).filter(Boolean)
+export const organizations = () => (process.env.VC_STUDIO_SKILL_TENANTS ?? '').split(',').map(s => s.trim()).filter(Boolean)
 const allowed = (org: string) => organizations().includes(org)
 const admin = (req: FastifyRequest) => req.user?.role === 'admin'
 const weak = (model: string) => (process.env.VC_STUDIO_WEAK_MODELS ?? '').toLowerCase().split(',').map(s => s.trim()).includes(model)
@@ -235,8 +235,11 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     const incoming = experimentId ? await evidence(db, owner, experimentId, text) : []
     if (!incoming) return missing(reply)
     if (experimentId && !incoming.length) return invalid(reply)
-    if (sharing?.mode === 'automatic' && (sharing.text !== text || !experimentId ||
-        !incoming.every(t => t.passed) || !await journalPassed(db, owner, experimentId))) return conflict(reply)
+    if (sharing?.mode === 'automatic') {
+      if (sharing.text !== text || !experimentId || !incoming.every(t => t.passed)) return conflict(reply)
+      const error = await journalError(db, owner, experimentId)
+      if (error) return reply.code(409).send({ error })
+    }
     const published = allowed(tenant(req)) ? await library() : []
     const existing = published.find(row => instructions(row.method) === text)
     if (existing) return reply.code(409).send({ error: 'existing_skill', skillId: existing.id })

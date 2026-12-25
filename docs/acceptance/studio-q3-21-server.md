@@ -1,6 +1,6 @@
 # Studio server acceptance for 21.1–21.5 and 11.6
 
-Start a fresh --studio-dev=true --studio-demo=knowledge instance following
+Start a fresh `--studio-dev=true --studio-demo=knowledge` instance following
 [Studio demo](../studio-demo.md#knowledge-memory-and-protection). Use separate
 browser profiles for admin, demo-moderator and demo-outsider with the stand
 password (default 123). For each request use that profile's own Bearer token
@@ -27,7 +27,9 @@ const body = { observations: [...observations, observations[0]] }
 ```
 
 Expect two groups with frequency 2 each and empty unresolved lists.
-With a failed last model stage on an owned turn the list includes model.
+Each run must have a distinct nonempty conversationId. Append copies with
+a null or omitted conversationId and expect the same groups. Send just the
+unlinked observations and expect HTTP 200 with an empty groups array.
 Replace all four methods with T.method. Expect frequency 4, component.type
 function, decision reuse and skillId T.id. Change conditions to ["tax"] on
 all four and expect extend. GET /mine still has one table item.
@@ -78,8 +80,16 @@ Check type and a nonempty reason for each.
 5. GET /library as demo-moderator. The table entry contains only id, version,
    method, text and dependency. GET /{T.id}/history and GET /api/lab/experiments/{E}
    return 404. Repeat the proposal as admin and expect 409 existing_skill.
-6. For the two-owner opt-in case run npm run test:files -- apps/server/src/routes/studioSkills.test.ts.
-   The aggregate suggestion test expects owners 2, state observation and an empty library.
+6. Before rejecting either order proposal, GET /admin as demo-moderator.
+   The queue contains two checking order proposals. Admin and user each
+   see their own order submission in /mine. Expect one suggestions entry
+   {"task":"verify order total","owners":2,"state":"observation"}.
+   GET /library contains no order method. Reject admin's pending order as
+   in 11.4 and refresh /admin. One order remains and the suggestion disappears.
+
+If a control run lacks its conversation, automatic sharing returns HTTP 409
+`missing_run_conversation`. Restart the same demo instance to repair table
+links and reload R before repeating the request.
 
 ## 21.3 Isolated draft
 

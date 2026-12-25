@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { parseApplications, STUDIO_CART_PATH } from '@voicechat/shared'
 import { effectiveUser } from '../deploymentApplications.js'
+import { labExperimentView } from '../routes/lab.js'
 import { registerStudioCart } from '../routes/studioCart.js'
 import { registerDemoShop, shopPath } from './demoShop.js'
 import { expect, it, vi } from 'vitest'
@@ -130,10 +131,45 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
 
     const skills = '/api/studio/skills'
     const mod = 'demo-moderator'
-    expect((await get(skills + '/admin', mod)).queue).toMatchObject([{ id: data.pending, state: 'checking' }])
+    const queue = await get(skills + '/admin', mod)
+    expect(queue.queue).toHaveLength(2)
+    expect(queue.queue).toContainEqual(expect.objectContaining({ id: data.pending, state: 'checking' }))
+    expect(queue.suggestions).toEqual([{ task: 'verify order total', owners: 2, state: 'observation' }])
+    const registry = '/api/studio/items'
+    const reviews = await get(registry + '?type=skill&source=project&q=Review', 'user')
+    expect(reviews.items).toHaveLength(2)
+    for (const [key, projectId] of [['alpha', data.projectId], ['beta', data.second]]) {
+      expect(reviews.items).toContainEqual(expect.objectContaining({
+        id: 'skill:mode:demo-review-' + key + ':check', name: 'Review', projectIds: [projectId], editable: false
+      }))
+    }
+    const privateId = 'skill:mode:demo-review-private:check'
+    expect((await get(registry + '?q=ReviewMarkerprivate', 'user')).total).toBe(0)
+    expect((await app.inject({ url: registry + '/' + privateId, headers: { user: 'user' } })).statusCode).toBe(404)
+    expect((await get(registry + '/' + privateId, 'demo-outsider')).name).toBe('Review')
     expect((await get(skills + '/library')).items).toMatchObject([{ id: data.published, version: 3 }])
     const table = (await get(skills + '/mine')).items.find((item: { method: { input: string } }) => item.method.input === 'table')
     const experiment = (await db.chat.listLabExperiments('admin')).find(e => e.spec.name === '[Demo] table')!
+    const { runs } = (await labExperimentView(db, 'admin', experiment.id))!
+    expect(runs).toHaveLength(4)
+    expect(new Set(runs.map(r => r.conversationId)).size).toBe(4)
+    const adminObservations = runs.map(run => ({
+      conversationId: run.conversationId, turnId: run.id, method: table.method
+    }))
+    const missing = [{ turnId: 'old', method: table.method }, { ...adminObservations[0], conversationId: null }]
+    expect((await post(skills + '/recurring', { observations: missing })).json()).toEqual({ groups: [] })
+    const recurring = await post(skills + '/recurring', {
+      observations: [...adminObservations, ...missing, adminObservations[0]]
+    })
+    expect(recurring.statusCode, recurring.body).toBe(200)
+    expect(recurring.json().groups).toMatchObject([{ frequency: 4, decision: 'reuse', skillId: table.id }])
+    expect((await post(skills + '/recurring', { observations: adminObservations }, 'user')).statusCode).toBe(404)
+    await db.chat.deleteConversation('admin', runs[0]!.conversationId!)
+    await seedStudioDemo(db, false, 'test')
+    const repairedRuns = await db.chat.listLabRuns(experiment.id)
+    expect(repairedRuns[0]!.conversationId).not.toBe(runs[0]!.conversationId)
+    expect(repairedRuns.slice(1)).toEqual(runs.slice(1))
+
     const repeated = (await post(skills, { method: table.method, knowledgeId: 'demo-table', version: 1 })).json()
     expect(repeated.version).toBeGreaterThan(table.version)
     const permission = { expectedVersion: repeated.version, consent: true, materialRights: true }
@@ -154,7 +190,6 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
     expect(approved).toMatchObject({ state: 'confirmed', reason: 'pilot_approved' })
     const pilot = skills + '/' + review.id + '/cube/pilot'
     expect((await post(pilot, { expectedVersion: approved.cube.report.version, values: [12, 30] })).json().result).toBe(42)
-
     const auto = await post(skills, { method: table.method, knowledgeId: 'demo-table', version: 1,
       experimentId: experiment.id, sharing: { mode: 'automatic', text: table.text, audience: 'everyone',
         materialRights: true, consent: true, aggregates: false } })

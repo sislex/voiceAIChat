@@ -1,3 +1,4 @@
+import { registerStudioSearch } from './studioSearch.js'
 import { registerStudioLibrary } from './studioLibrary.js'
 import { studioSafetyRoute } from './studioSafety.js'
 import { studioTrustRoute } from './studioTrust.js'
@@ -33,6 +34,7 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
     if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
   }
   const missing = (reply: FastifyReply) => reply.code(404).send({ error: 'item_not_found' })
+  registerStudioSearch(app, db, opts)
   const library = registerStudioLibrary(app, db, opts, preHandler)
   registerStudioScenarios(app, db, opts, preHandler)
   app.get(root + '/inventory', { preHandler }, async (req, reply) => {
