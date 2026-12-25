@@ -1,4 +1,4 @@
-import type { ClaimCheck } from './turnStages'
+import type { ClaimCheck, TurnStage } from './turnStages'
 import type { ConversationAssistantMode } from './types'
 import type { ModeCapabilities } from './capabilities'
 
@@ -102,6 +102,40 @@ export interface LabRunResult {
   /** Context items the turn actually had. */
   contextItems?: string[]
   error?: string
+}
+
+export type LabDifference = 'model' | 'capabilities' | 'both' | 'none'
+
+export interface LabComparison {
+  difference: LabDifference
+  comparable: boolean
+  capabilitiesChanged: boolean
+}
+
+export interface StageComparisonRow extends LabComparison {
+  id: string
+  experimentId: string | null
+  attempt: number
+  provider: string | null
+  model: string | null
+  status: TurnStage['status'] | LabRunStatus
+  durationMs: number | null
+  inputTokens: number | null
+  outputTokens: number | null
+  costUsd: number | null
+  totalCostUsd: number | null
+  claimCheck: ClaimCheck | null
+  answer: string | null
+  passed: boolean
+  regression: boolean
+  rank: number | null
+}
+
+export interface StageComparisonResponse {
+  original: StageComparisonRow
+  replays: StageComparisonRow[]
+  /** Comparable terminal replay IDs in rank order. */
+  ranking: string[]
 }
 
 export interface StageReplayRequest {
@@ -225,27 +259,51 @@ export function runLabChecks(checks: LabCheck[], answer: string, toolCalls: Arra
   return { passed: results.every(result => result.passed), results }
 }
 
+export function labDifference(modelChanged: boolean, capabilitiesChanged: boolean): LabComparison {
+  const difference = modelChanged ? (capabilitiesChanged ? 'both' : 'model') : (capabilitiesChanged ? 'capabilities' : 'none')
+  return { difference, capabilitiesChanged, comparable: difference !== 'both' }
+}
+
+/** Ignore property insertion order but preserve the order of instructions. */
+export function labCapabilityKey(variant: LabVariant): string {
+  return JSON.stringify([variant.sharedModeId ?? null, variant.capabilities ?? null,
+    [...new Set(variant.disabledContext)].sort(), variant.extraInstructions?.trim() ?? ''],
+  (_, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
+}
+
+type LabScore = Pick<LabVariantSummary, 'passed' | 'totalCostUsd' | 'avgDurationMs'>
+
+export function compareLabScores(a: LabScore, b: LabScore): number {
+  return b.passed - a.passed
+    || (a.totalCostUsd ?? Infinity) - (b.totalCostUsd ?? Infinity)
+    || (a.avgDurationMs ?? Infinity) - (b.avgDurationMs ?? Infinity) || 0
+}
+
+export function labTotalCost(runs: LabRun[]): number | null {
+  const priced = runs.filter(run => typeof run.result.costUsd === 'number')
+  return priced.length ? Number(priced.reduce((sum, run) => sum + run.result.costUsd!, 0).toFixed(6)) : null
+}
+
 /** Ranks variants: most passed runs, then lower cost, then shorter time. */
 export function summarizeLabRuns(variants: Array<Pick<LabVariant, 'id'>>, runs: LabRun[]): LabVariantSummary[] {
   const rows = variants.map(variant => {
     const own = runs.filter(run => run.variantId === variant.id)
     const done = own.filter(run => run.status === 'passed' || run.status === 'failed')
     const timed = done.filter(run => typeof run.result.durationMs === 'number')
-    const priced = done.filter(run => typeof run.result.costUsd === 'number')
     return {
       variantId: variant.id, runs: own.length,
-      passed: own.filter(run => run.status === 'passed').length,
+      passed: own.filter(run => run.status === 'passed' && run.result.claimCheck !== 'failed' &&
+        run.result.claimCheck !== 'unconfirmed' && !run.result.checks?.some(check => !check.passed)).length,
       failed: own.filter(run => run.status === 'failed').length,
       errors: own.filter(run => run.status === 'error').length,
       avgDurationMs: timed.length ? Math.round(timed.reduce((sum, run) => sum + run.result.durationMs!, 0) / timed.length) : null,
-      totalCostUsd: priced.length ? Number(priced.reduce((sum, run) => sum + run.result.costUsd!, 0).toFixed(6)) : null,
+      totalCostUsd: labTotalCost(own),
       avgToolCalls: done.length ? Number((done.reduce((sum, run) => sum + (run.result.toolCalls?.length ?? 0), 0) / done.length).toFixed(1)) : null,
       rank: 0
     }
   })
-  const order = [...rows].sort((a, b) => b.passed - a.passed
-    || (a.totalCostUsd ?? Infinity) - (b.totalCostUsd ?? Infinity)
-    || (a.avgDurationMs ?? Infinity) - (b.avgDurationMs ?? Infinity))
+  const order = [...rows].sort(compareLabScores)
   order.forEach((row, index) => { row.rank = index + 1 })
   return rows
 }
@@ -288,6 +346,7 @@ export interface LabTransferFinding {
 }
 
 export interface LabAnalysis {
+  comparisons?: Array<LabComparison & { variantId: string; baselineId: string }>
   /** The variant every other model is compared with: full context, most passed runs. */
   referenceId: string | null
   ablation: LabAblationFinding[]
@@ -359,5 +418,15 @@ export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: 
       }
     }
   }
-  return { referenceId: reference?.id ?? null, ablation, gaps, transfer }
+  // Prefer a saved configuration even when its draft was listed first.
+  const savedVariants = spec.variants.filter(v => plain(v) && !v.capabilities)
+  const anchor = (reference && !reference.capabilities ? reference : savedVariants[0]) ?? reference ?? spec.variants[0]
+  const comparisons = spec.variants.map(variant => {
+    const local = savedVariants.find(v => family(v) === family(variant)) ?? baselines.get(family(variant))
+    const baseline = local && local.id !== variant.id ? local : anchor ?? variant
+    return { variantId: variant.id, baselineId: baseline.id,
+      ...labDifference(variant.provider !== baseline.provider || variant.model !== baseline.model,
+        labCapabilityKey(variant) !== labCapabilityKey(baseline)) }
+  })
+  return { referenceId: reference?.id ?? null, ablation, gaps, transfer, comparisons }
 }

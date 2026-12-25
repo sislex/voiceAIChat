@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: 3dc79254d
+checked: daaa14685
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2698,6 +2698,24 @@ Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
 ## Instruction laboratory (2026-12-23)
+
+GET `/api/conversations/:id/turns/:turnId/stages/:stageId/comparison` returns
+`{ original, replays, ranking }` for a model stage. The conversation owner must also own each
+returned experiment. The original comes from turn stages and comparison does not require
+a retained snapshot. By default all replays are shown against the latest source attempt.
+Use `?attempt=N` to select an earlier original and its replays. Only terminal replays of the
+selected input enter the ranked ID list. Changing both model and capabilities makes a row
+incomparable. On admission, a draft rendering the identical system and prompt is normalized
+to the original configuration. Historical drafts are identified from the stored variant.
+
+`compareStageReplays` in `lab/stageReplay.ts` requires a passed run, successful checks and
+a verdict of `none` or `confirmed`. A terminal failure on the same input is a regression
+when the original completed with one of those verdicts. `costUsd` is the run charge and
+`totalCostUsd` sums known charges including errors across experiments for the source attempt,
+requested provider, model and configuration. No known charge yields null. The shared
+`compareLabScores` orders by successes, then lower total cost and shorter time.
+`analyzeLabRuns` adds `comparisons` with variant and baseline IDs, difference
+(`none`, `model`, `capabilities`, `both`), capabilitiesChanged and comparable.
 
 The optional task check `{ kind: 'claims' }` uses the current model response only. In
 `turnStages.ts`, pending tools first receive `missing_result`. Then `actionClaims.ts` matches

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { EMPTY_CAPABILITIES, instructionContextId, type TurnStage } from '@voicechat/shared'
+import { EMPTY_CAPABILITIES, instructionContextId, type LabRun, type LabVariant, type TurnStage } from '@voicechat/shared'
 import { buildStageSnapshot } from '../turnStageSnapshots.js'
-import { replayInput } from './stageReplay.js'
+import { compareStageReplays, replayInput } from './stageReplay.js'
 
 const stage: TurnStage = { conversationId: 'c', turnId: 't', stageId: 'model', attempt: 1, ordinal: 1,
   kind: 'model', startedAt: Date.now(), durationMs: 1, provider: 'claude', model: 'sonnet', status: 'completed',
@@ -25,4 +25,39 @@ it('keeps the selection and renders linked skills once in a UTF-8 prompt', () =>
 
 it('rejects composite model requests even without redaction or truncation', () => {
   expect(replayInput(buildStageSnapshot(stage, { input: 'x', output: 'y', composite: true }))).toBe('missing')
+})
+
+function replay(id: string, model: string, result: LabRun['result'], status: LabRun['status'] = 'passed', draft = false) {
+  const variant: LabVariant = { id: 'replay', provider: 'claude', model, assistantMode: 'chat',
+    ...(draft ? { capabilities: EMPTY_CAPABILITIES } : {}) }
+  const run: LabRun = { id, experimentId: id, variantId: variant.id, taskId: 'replay', attempt: 1, status,
+    source: stage, conversationId: null, startedAt: null, finishedAt: null, result: { claimCheck: 'none', ...result } }
+  return { run, variant }
+}
+
+it('ranks comparable replays using all charges and flags failed claims', () => {
+  const view = compareStageReplays({ ...stage, claimCheck: 'confirmed' }, [
+    replay('fast', 'a', { costUsd: 0.1, durationMs: 1 }),
+    replay('error', 'a', { costUsd: 0.3 }, 'error'),
+    replay('cheap', 'b', { costUsd: 0.2, durationMs: 20 }),
+    replay('draft', 'sonnet', { costUsd: 0.2, durationMs: 10 }, 'passed', true),
+    replay('both', 'b', { costUsd: 0 }, 'passed', true),
+    replay('claim', 'sonnet', { costUsd: 0, claimCheck: 'unconfirmed' }),
+    replay('pending', 'c', {}, 'running'),
+    replay('unknown', 'd', {})
+  ])
+  expect(view.ranking).toEqual(['draft', 'cheap', 'fast', 'unknown', 'claim', 'error'])
+  expect(view.replays[0]).toMatchObject({ difference: 'model', totalCostUsd: 0.4, costUsd: 0.1 })
+  expect(view.replays[3]).toMatchObject({ difference: 'capabilities', rank: 1 })
+  expect(view.replays[4]).toMatchObject({ difference: 'both', comparable: false, rank: null })
+  expect(view.replays[5]).toMatchObject({ difference: 'none', regression: true, passed: false })
+  expect(view.replays[6]).toMatchObject({ regression: false, rank: null })
+})
+
+it('keeps other source attempts out of totals and never infers a successful original', () => {
+  const earlier = replay('earlier', 'a', { costUsd: 1 })
+  earlier.run.source = { ...stage, attempt: 2 }
+  const view = compareStageReplays(stage, [earlier, replay('current', 'a', { costUsd: 0.1 }, 'failed')])
+  expect(view.ranking).toEqual(['current'])
+  expect(view.replays[1]).toMatchObject({ regression: false, totalCostUsd: 0.1 })
 })
