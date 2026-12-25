@@ -332,6 +332,7 @@ export const REST = {
   conversationThreadResetLegacy: (id: string) => `/api/conversations/${encodeURIComponent(id)}/thread/reset`,
   conversationMachines: (id: string) => `/api/conversations/${encodeURIComponent(id)}/machines`,
   turnActions: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/actions`,
+  studioEconomics: '/api/studio/economics',
   openTurnInStudio: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/actions/open-in-studio`,
   saveTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/actions/save`,
   conversationContextSnapshot: (id: string) => `/api/conversations/${encodeURIComponent(id)}/context-snapshot`,

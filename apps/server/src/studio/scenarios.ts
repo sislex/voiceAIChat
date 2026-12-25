@@ -3,6 +3,25 @@ import type { ModeScenario, ScenarioExample, ScenarioLibrary, ScenarioRun, Studi
 export const cartId = 'scenario:builtin:cart'
 export const reviewId = 'scenario:builtin:review'
 
+// Examples describe intent only and never grant tool access.
+export const cartExamples: import('@voicechat/shared').StudioItemExample[] = [
+  {
+    phrase: 'Добавь товар в корзину', goal: 'Add a selected product', environment: 'store', object: 'Customer cart',
+    allowedActions: ['add', 'verify quantity'], tools: ['store UI'], contraindications: ['checkout', 'payment'],
+    requiredInputs: ['product', 'quantity'], expectedResult: 'Quantity increases without placing an order.'
+  },
+  {
+    phrase: 'Добавь товар в корзину', goal: 'Test cart persistence', environment: 'preview', object: 'Isolated cart',
+    allowedActions: ['add', 'reload', 'verify total'], tools: ['preview browser'], contraindications: ['live store'],
+    requiredInputs: ['preview URL', 'test product'], expectedResult: 'The test item and total survive reload.'
+  },
+  {
+    phrase: 'Добавь товар в корзину', goal: 'Implement add to cart', environment: 'development', object: 'Cart code',
+    allowedActions: ['edit', 'test'], tools: ['editor', 'test runner'], contraindications: ['deployment', 'customer data'],
+    requiredInputs: ['repository', 'acceptance criteria'], expectedResult: 'The add operation passes a regression test.'
+  }
+]
+
 // Prices and expectations are fixed by the fixture, never parsed from assistant text.
 export const cartSteps: StudioCartStep[] = [
   { action: 'add', product: 'book', unitCents: 1250, expected: { quantities: { book: 1 }, totalCents: 1250 } },

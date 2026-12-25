@@ -44,6 +44,85 @@ async function lab(user: string, prompts: string[], models = ['large'], answer =
   return experiment.id
 }
 
+async function journal(user: string, turnId: string, status: 'completed' | 'error' = 'completed') {
+  const { id: conversationId } = await h.db.chat.createConversation(user)
+  await h.db.chat.recordTurnStage({ conversationId, turnId, stageId: 'model', attempt: 1, ordinal: 1,
+    kind: 'model', startedAt: 300, durationMs: 42, provider: 'claude', model: 'large',
+    status, errorReason: null, inputTokens: 7, outputTokens: null,
+    inputBytes: 39, outputBytes: null, toolName: null }, 300)
+  return { conversationId, turnId }
+}
+
+it.each([
+  ['rule', 'instruction'], ['data', 'knowledge'], ['computation', 'function'], ['actions', 'skill'],
+  ['service', 'mcpServer'], ['complex', 'scenario'], ['style', 'mode'], ['branching', 'condition']
+])('maps %s to %s with an explanation', async (need, type) => {
+  expect((await call('/component', { need })).json()).toEqual({ type, reason: expect.any(String) })
+})
+
+it('counts distinct authorized turns, separates cart goals and checks existing methods first', async () => {
+  const own = await propose('Total', 'price')
+  const observations = []
+  for (const goal of ['purchase', 'develop', 'verify']) {
+    for (const status of ['completed', 'error'] as const) {
+      observations.push({ ...await journal('alice', goal + status, status), method: { ...method, goal } })
+    }
+  }
+  observations.push(observations[0])
+  const report = await call('/recurring', { observations })
+  expect(report.json().groups).toMatchObject([
+    { goal: 'purchase', frequency: 2, unresolved: ['model'] },
+    { goal: 'develop', frequency: 2 },
+    { goal: 'verify', decision: 'reuse', skillId: own.id, component: { type: 'function' } }
+  ])
+  expect((await call('/recurring', { observations }, 'bob')).statusCode).toBe(404)
+  const extension = observations.slice(4, 6).map(o => ({ ...o, method: { ...method, conditions: ['tax'] } }))
+  expect((await call('/recurring', { observations: extension })).json().groups[0].decision).toBe('extend')
+  const [source] = (await call('/' + own.id + '/history')).json().items[0].sources
+  const refused = await call('', { ...source, method: extension[0].method })
+  expect(refused.statusCode).toBe(409)
+  expect(refused.json()).toEqual({ error: 'extend_skill', skillId: own.id })
+  expect((await call('/mine')).json().items).toHaveLength(1)
+})
+
+it('sends only an authorized tested projection to independent moderation', async () => {
+  const source = await h.inj({ method: 'POST', url: '/api/studio/knowledge',
+    headers: { authorization: 'Bearer ' + signToken({ name: 'alice', role: 'developer' }, h.SECRET) },
+    payload: { scope: 'personal', key: 'secret', goal: 'private', text: 'secret /tmp/file alice@example.org',
+      source: 'Private chat', evidence: [], enabled: true, conditions: [], expectedVersion: 0 } })
+  const experimentId = await lab('alice', ['private cart'])
+  const payload = { knowledgeId: source.json().id, version: 1, method, experimentId }
+  const sharing = { mode: 'automatic', text, audience: 'everyone', aggregates: false, consent: true, materialRights: true }
+  for (const field of ['consent', 'materialRights']) {
+    expect((await call('', { ...payload, sharing: { ...sharing, [field]: false } })).statusCode).toBe(403)
+  }
+  vi.stubEnv('VC_STUDIO_SKILL_TENANTS', '')
+  expect((await call('', { ...payload, sharing })).statusCode).toBe(403)
+  vi.stubEnv('VC_STUDIO_SKILL_TENANTS', tenants)
+  expect((await call('', { ...payload, sharing })).statusCode).toBe(409)
+  const [run] = await h.db.chat.listLabRuns(experimentId)
+  const { conversationId } = await journal('alice', 'original')
+  await h.db.chat.updateLabRun(run.id, { status: 'passed', conversationId, result: run.result })
+  const suggestion = await call('', { ...payload, sharing: { mode: 'suggest' } })
+  expect(suggestion.json().transfer).toEqual({ status: 'suggested', text, audience: 'everyone' })
+  expect((await admin('')).json().queue).toEqual([])
+  const submitted = await call('', { ...payload, sharing })
+  expect(submitted.json()).toMatchObject({ transfer: { status: 'submitted', text }, state: 'candidate' })
+  const path = '/' + submitted.json().transfer.reviewId
+  const queue = await admin('')
+  expect(queue.body).not.toMatch(/secret|alice|private cart|file|chat|project/i)
+  expect(queue.json().queue).toMatchObject([{ state: 'checking', metrics: { trials: 0 } }])
+  expect((await admin(path, { action: 'publish', reason: 'early', expectedVersion: 1 })).statusCode).toBe(409)
+  const verified = await admin(path, { action: 'verify', reason: 'controls', expectedVersion: 1,
+    experimentId: await lab(h.U, ['new cart', 'another shop'], ['large', 'small']) })
+  expect(verified.json().state).toBe('confirmed')
+  expect((await admin(path, { action: 'publish', reason: 'verified', expectedVersion: 2 })).json().state).toBe('published')
+  const library = await call('/library', undefined, 'bob')
+  expect(library.json().items).toEqual([{ id: path.slice(1), version: 3, method, text, dependency: '1' }])
+  expect((await call('/' + submitted.json().id + '/history', undefined, 'bob')).statusCode).toBe(404)
+  expect((await call('', payload)).json().error).toBe('existing_skill')
+})
+
 it('merges three personal sources without a local user, team or project', async () => {
   const app = Fastify()
   const name = 'external-admin'

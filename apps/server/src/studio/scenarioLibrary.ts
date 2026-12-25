@@ -2,11 +2,12 @@ import type { ModeScenario, StudioItem } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { builtinHash } from '../prompt/builtinItems.js'
 import type { Catalog } from './items.js'
-import { cartId, cartSteps, templates, type SavedScenario } from './scenarios.js'
+import { cartExamples, cartId, cartSteps, templates, type SavedScenario } from './scenarios.js'
 
 export function addTemplates(catalog: Catalog) {
   for (const [id, scenario] of Object.entries(templates)) {
     catalog.add({ id, type: 'scenario', source: 'builtin', name: scenario.title,
+      ...(id === cartId ? { tags: ['shopping', 'ecommerce'], synonyms: ['cart', 'basket', 'корзина'], examples: cartExamples } : {}),
       description: scenario.when, text: JSON.stringify(scenario) })
   }
 }

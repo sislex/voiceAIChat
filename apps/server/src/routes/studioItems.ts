@@ -33,6 +33,12 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
   }
   const missing = (reply: FastifyReply) => reply.code(404).send({ error: 'item_not_found' })
   registerStudioScenarios(app, db, opts, preHandler)
+  app.get(root + '/inventory', { preHandler }, async (req, reply) => {
+    const query = detailQuery.safeParse(req.query)
+    if (!query.success) return reply.code(400).send({ error: 'invalid_filters' })
+    const catalog = await collectItems(db, uid(req), req.user?.account?.tenantId, query.data.mode, opts)
+    return catalog?.inventory() ?? missing(reply)
+  })
   app.get(root, { preHandler }, async (req, reply) => {
     const query = filters.safeParse(req.query)
     if (!query.success) return reply.code(400).send({ error: 'invalid_filters' })

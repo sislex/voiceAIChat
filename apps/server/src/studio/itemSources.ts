@@ -102,7 +102,7 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
         }
         for (const skill of agent.policy.skills ?? []) {
           catalog.add({ id: itemId('skill', 'machine', agent.id, skill.name), name: skill.name,
-            type: 'skill', source: project ? 'project' : 'personal', scope: project ? 'project' : 'personal',
+            type: 'skill', ...(project ? { projectIds: [project] } : {}), source: project ? 'project' : 'personal', scope: project ? 'project' : 'personal',
             description: skill.description ?? '', text: skill.description ?? '', owner: agent.userId,
             inherited: true, dynamic: true, usageId: 'skill-' + encodeURIComponent(skill.name) })
         }
@@ -125,7 +125,8 @@ export async function collectItems(db: VoiceChatDb, userId: string, tenantId: st
     const own = m.createdBy === userId
     const direct = m.grants.some(g => g.kind === 'user' && g.userId === userId)
     const source: StudioItemSource = m.builtin ? 'system' : own ? 'personal' : direct ? 'shared' : 'project'
-    const meta = { source, scope: own && m.grants.length ? 'shared' : source,
+    const projectIds = m.grants.flatMap(g => g.kind === 'project' && viewer.projectIds.has(g.projectId) ? [g.projectId] : [])
+    const meta = { source, ...(projectIds.length ? { projectIds } : {}), scope: own && m.grants.length ? 'shared' : source,
       owner: m.createdBy, author: m.createdBy, version: String(m.version), versionCount: Math.max(1, m.version),
       createdAt: m.createdAt || null, updatedAt: m.updatedAt || null, editSource: { modeEditable: sharedModeEditable(m, viewer) }, inherited: !own }
     const parent = catalog.add({ ...meta, id: itemId('mode', 'shared', m.id), type: 'mode', name: m.name,

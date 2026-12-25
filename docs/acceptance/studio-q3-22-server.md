@@ -1,96 +1,78 @@
-# Studio change management, server acceptance
+# AI Studio change-management server acceptance (Q3 §22)
 
-Use the [local knowledge demo and shop](../studio-demo.md#local-shop-and-stage-context-1311).
-Select the demo team. Replay requests in browser Network with JSON bodies,
-keeping the signed-in user's Authorization and team headers. Use admin as
-the mode owner and user as control. Substitute actual account IDs if different.
-Use fresh UUIDs (browser console `crypto.randomUUID()`) for each job or
-cart operation except for deliberate retries.
+Use an authenticated system-admin session on the same origin. Create an editable
+shared workspace mode, save version 1, then save version 2 without changing its
+creator or assistant mode. Replace placeholders below with real user IDs and use
+fresh UUIDs for every job. All endpoints are under
+`/api/studio/releases/<modeId>`; JSON writes require
+`Content-Type: application/json`.
 
-## Setup
+## 22.1 Release plan
 
-As admin POST `/api/shared-modes` with
-
-```json
-{"name":"Release QA","assistantMode":"workspace","instructions":"Answer concisely","grants":[{"kind":"user","userId":"user"}]}
-```
-
-Save the returned mode.id as M. PUT `/api/shared-modes/M` with the same
-body plus `"version":1` and change instructions to "Answer in one line".
-Expect version 2. Use R = `/api/studio/releases/M`. GET R reads state.
-All actions below are POST R/actions as admin unless specified.
-Create a fresh mode for independent cases.
-
-## 22.1 Freeze the plan
-
-POST R with this body, first omitting limits, then omitting disable.
-Expect 400 each time and GET R still returns 404.
+POST the mode endpoint with:
 
 ```json
-{"version":2,"previousVersion":1,"disable":"rollback","audience":["admin","pilot","last"],"control":["user"],"internalCount":1,"pilotCount":2,"minSample":1,"limits":{"errorRate":0,"durationMs":100,"costUsd":0.01}}
+{
+  "version": 2,
+  "previousVersion": 1,
+  "disable": "rollback",
+  "audience": ["<candidate>", "<pilot>"],
+  "control": ["<control>"],
+  "internalCount": 1,
+  "pilotCount": 2,
+  "minSample": 1,
+  "limits": { "errorRate": 0, "durationMs": 100, "costUsd": 0.01 }
+}
 ```
 
-The complete body returns 201, active, internal. Another POST R returns
-409. For an incompatible case change assistantMode to chat on the PUT
-during setup. Rollback as the disable strategy then returns 409 on launch.
-With disable set to close expect 201, incompatible includes previousVersion.
-Send `{"action":"rollback"}`. Expect closed and POST R/jobs returns 409.
+Expect HTTP 201, stage `internal`, status `active`, and the complete immutable
+plan in the response. Omitting `disable`, `minSample`, or any limit returns
+400. A rollback plan whose previous revision is incompatible returns 409; using
+`"disable":"close"` permits launch and closes the action on rollback.
 
-## 22.2 Expand
+## 22.2 Pilot and expansion
 
-1. POST R/jobs with `{"jobId":"UUID"}` as admin. Expect candidate, version 2.
-   Repeat with a new UUID, expect the same group and version. As user expect
-   control, version 1. Keep the IDs. The server uses the authenticated account.
-2. Report one admin job with the following body. Send `{"action":"expand"}`.
-   Expect 409 and GET R still shows internal because control has no result.
+POST `jobs` as the first candidate and as the control with distinct
+`{"jobId":"<uuid>"}`. Expect versions 2 and 1 respectively. Before both results
+exist, POST `actions` with `{"action":"expand"}`; expect 409
+`insufficient_sample` and stage `internal`. For each assignment POST
+`actions` with:
 
 ```json
-{"action":"result","jobId":"UUID","result":{"error":false,"durationMs":20,"costUsd":0.02,"isolationViolation":false}}
+{
+  "action": "result",
+  "jobId": "<uuid>",
+  "result": {
+    "error": false,
+    "durationMs": 10,
+    "costUsd": 0,
+    "isolationViolation": false
+  }
+}
 ```
 
-3. Report the control job with the same metrics. Expand as user (403),
-   then admin (200, pilot). Repeat with fresh jobs and results from both
-   groups to reach general. The audience prefix opens 1, 2, then 3 slots.
-   Pilot and last are example IDs. To visit as those users, grant them mode
-   access in both setup requests and use their IDs in the plan. Existing
-   assignments stay fixed within a cycle. Grants are always checked.
+Expansion now reaches `pilot`. A non-admin receives 403 for expansion.
+Reassign the same candidate with a fresh job UUID and expect version 2: the
+user's group remains stable within the cycle.
 
-## 22.3 Stop
+## 22.3 Automatic stop
 
-1. On a fresh release set minSample to 100. Assign the first admin job J.
-   Immediately send `{"action":"isolation","jobId":"J"}`. Expect stopped,
-   stops[0].signal = isolation, a millisecond timestamp and J in affectedJobIds.
-   A new POST R/jobs returns 409 even after refresh.
-2. On separate fresh releases use the 22.2 results. Keep control unchanged.
-   For candidate set error true, durationMs 121 or costUsd 0.04, one change
-   per release. The second result stops the release with signal errorRate,
-   durationMs or costUsd respectively. Limits are absolute increases over
-   the control mean per job.
+On a fresh release with a high `minSample`, assign only the candidate. POST
+`actions` with `{"action":"isolation","jobId":"<uuid>"}`. Expect status
+`stopped`, stop signal `isolation`, a numeric stop time, and the UUID in
+`affectedJobIds`. A subsequent POST to `jobs` returns 409 even though the
+minimum sample was not reached. On another release, candidate error, duration,
+or cost above the control plus its limit likewise stops with the corresponding
+signal.
 
-## 22.4 Restore and verify
+## 22.4 Rollback and re-release
 
-1. On a fresh release POST `/api/studio/stages/add-to-cart` with
-   `{"mode":"M","page":"store","selection":{"productId":"tea"},"operationId":"UUID"}`.
-   Expect verified, releaseVersion 2 and a quantity increase of one.
-2. Send `{"action":"rollback"}`. Expect restoredVersion 1. Retry the
-   identical cart request (409). Refresh the shop. Quantity is unchanged,
-   with no checkout. A fresh operation UUID returns releaseVersion 1 and
-   adds exactly one. A new R/jobs assignment also uses version 1.
-3. Repeat the setup PUT with version 2 and corrected instructions.
-   Send `{"action":"resume","version":3,"experimentId":"missing","variantId":"fix"}`.
-   Expect 409, checks ending in passed false and new jobs still on version 1.
-4. With an available Lab runner, substitute its full model ID and M below.
-   POST `/api/lab/experiments/validate` and then `/api/lab/experiments`
-   with the same spec. Use a local model or an approved budget (paid runs
-   require confirmedBudgetUsd covering estimate.maxCostUsd).
-
-```json
-{"name":"Fix QA","projectId":null,"tasks":[{"id":"check","title":"Check","prompt":"Reply OK","checks":[{"kind":"contains","values":["OK"]}]}],"variants":[{"id":"fix","provider":"claude","model":"MODEL","assistantMode":"workspace","sharedModeId":"M"}]}
-```
-
-5. Wait for GET `/api/lab/experiments/ID` to show finished, passed checks
-   and a clean sandbox. Repeat resume with experiment.id. Expect 200,
-   passed true with run IDs, cycle 2, internal and version 3 for admin.
-   A missing runner can be covered deterministically with
-   `npm run test:files -- apps/server/src/routes/studioReleases.test.ts apps/server/src/routes/studioCart.test.ts`
-   which uses Fastify, SQLite, the Lab runner and simulated model and shop.
+POST `actions` with `{"action":"rollback"}`. Expect status `restored` and
+`restoredVersion: 1`; new job assignments return version 1. Reusing an old
+job UUID returns 409 before task execution, so an external operation is not
+repeated. Saving a newer mode revision alone does not resume the release.
+A `resume` action requires that revision plus a completed, post-stop Lab
+experiment and matching variant whose compatibility and isolation checks pass.
+A missing or failed control run returns 409 and keeps version 1. After a valid
+run, expect status `active`, stage `internal`, an incremented cycle, the
+new revision for candidate assignments, and a passed entry in `checks`.
