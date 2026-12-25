@@ -1,7 +1,5 @@
 ---
 title: Module ownership map
-updated: 2026-12-02
-checked: 49236ad74
 areas: []
 ---
 

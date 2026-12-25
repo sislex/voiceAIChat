@@ -25,23 +25,10 @@ allowed-tools: Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(npm r
    пункт заносится обязательно (см. «Пробел базы знаний обязан стать записью» в
    `docs/kb/kb-workflow.md`). Догадки не заноси: незакрытый пробел лучше догадки.
 
-2. **Выбери место.** Общесистемный факт → соответствующий файл `docs/kb/*.md`
-   (`architecture`, `protocol`, `llm`, `stt-tts`, `machines`, `data-auth`,
-   `deploy`, `conventions`). Факт про один пакет → `AGENTS.md` этого пакета.
-   Факт, важный для каждой сессии (команда, карта, запрет) → корневой `AGENTS.md`,
-   но только если он действительно нужен всем: этот файл читается всегда и должен
-   остаться коротким. Новая крупная подсистема → новый файл в `docs/kb/` + строка в
-   таблице указателей корневого `AGENTS.md`.
-
-3. **Правь по месту.** Встраивай факт в подходящий абзац по смыслу, не приписывай
-   списком в конец файла (растущий хвост — источник merge-конфликтов у
-   параллельных агентов). Не дублируй код — ссылайся на файл-источник. Если файл
-   отмечен в `kb:check` как устаревший и ты работал именно в его `areas` — сверь
-   его содержимое с кодом целиком, а не только свою правку.
-
-4. **Обнови даты и метаданные.** Для каждого изменённого файла темы:
-   `node scripts/kb.mjs touch <файл>`. Если появился новый источник истины по теме —
-   допиши путь в `areas:` фронтматтера.
+2. Choose the existing topic and verify its tracked sources.
+3. Run `npm run kb:fragment -- <topic>`. Fill the new file with a descriptive
+   heading and verified facts. Leave shared topics alone. Only integrators run kb:fold.
+4. Run `node scripts/kb.mjs touch <topic>` to create a separate review record.
 
 5. **Запись журнала.** `npm run kb:log -- <короткий-slug>` и заполни созданный
    файл: что сделано, что выяснили, куда занесли, что осталось открытым. Slug —

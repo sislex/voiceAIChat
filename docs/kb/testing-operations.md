@@ -1,6 +1,4 @@
 ---
-updated: 2026-12-25
-checked: 79fde0f4
 title: Разработка, тестирование, диагностика и эксплуатация
 aliases:
   - core:testing-operations.md#development-gate-npm-run-gatefast
@@ -635,11 +633,9 @@ timeout without completed results is not a successful gate.
 
 ## Task gate
 
-The task runner passes `GATE_REPOSITORY_ROOT` to its children. The project
-workflow runs `npm run kb:index` separately after `gate:task` returns. That
-command writes the README outside the child environment. The workflow refuses
-a dirty README before starting (exit 69) and its exit trap restores the file
-only for an unstaged modification (` M docs/kb/README.md`).
+The task runner passes `GATE_REPOSITORY_ROOT` to its children. The KB CLI
+preserves existing indexes in that checkout. Core ignores the local README,
+so regenerating it after a gate leaves Git status unchanged.
 
 `scripts/affected-check.mjs` resolves the base in `parseOptions` from explicit
 `--base`, otherwise `HEAD` for `--worktree`, otherwise `origin/${BASE_BRANCH}`
@@ -2087,7 +2083,7 @@ drill against the retained set before applying a production retention plan.
 
 ## База знаний
 
-Перед задачей: `npm run kb:context -- "запрос"`. После кода: `npm run kb:impact`, правка тематической статьи, `node scripts/kb.mjs touch <topic>`, `npm run kb:log -- slug`, `npm run kb:index`, `npm run kb:check`. README генерируется и руками не редактируется.
+Use `npm run kb:context -- "<query>"` before research and `npm run kb:impact` after code changes. Follow the [fragment and review workflow](kb-workflow.md#как-обновлять). Only integrators run `kb:fold`.
 
 ## Единый frontend quality gate
 

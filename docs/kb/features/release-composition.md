@@ -2,8 +2,6 @@
 title: Состав релиза из опубликованных выпусков приложений
 aliases:
   - auto-releases
-updated: 2026-12-19
-checked: dc02ffe1
 areas:
   - scripts/release-composition.mjs
   - scripts/owner-release-publish.mjs

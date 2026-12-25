@@ -1,7 +1,5 @@
 ---
 title: Группы и архив бесед
-updated: 2026-12-25
-checked: 79fde0f4
 areas:
   - packages/shared/src/types.ts
   - packages/shared/src/protocol.ts

@@ -177,6 +177,7 @@ describe('kbUpdatePrompt', () => {
       editFileTopics: true
     })
     expect(prompt).toContain('docs/kb/*.md')
+    expect(prompt).toContain('npm run kb:fragment')
     expect(prompt).toContain('node scripts/kb.mjs touch')
     expect(prompt).toContain('npm run kb:index')
     expect(prompt).toContain('НЕ коммить')

@@ -1,6 +1,5 @@
 ---
 title: Frontend-модуль Operations: граница, store и подключение
-updated: 2026-10-07
 areas: []
 ---
 

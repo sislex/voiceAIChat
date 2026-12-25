@@ -1,7 +1,5 @@
 ---
 title: Как устроена и ведётся база знаний
-updated: 2026-12-17
-checked: 31b189c5
 areas:
   - scripts/kb.mjs
   - scripts/kb-search.mjs
@@ -74,50 +72,36 @@ YAML-фронтматтер:
 ```yaml
 ---
 title: Протокол клиент↔сервер
-updated: 2026-07-26          # дата последней сверки с кодом — для человека
-checked: 4805be2             # sha HEAD на момент сверки — для проверки
 areas:                        # пути/каталоги, за которыми следит проверка свежести
   - packages/shared/src/protocol.ts
   - apps/server/src/ws.ts
 ---
 ```
 
-`node scripts/kb.mjs check` строит список коммитов из
-`git log <checked>..HEAD -- <areas>`, а затем исключает из него по полному SHA
-коммиты, которые одновременно изменили файл именно проверяемой темы. Поэтому
-`touch` можно выполнить до общего коммита кода и темы: хотя `checked` указывает
-на его родителя, такой коммит не делает тему устаревшей. Последующий коммит в
-`areas` без изменения этой темы по-прежнему помечает её устаревшей; изменение
-другой темы исключения не даёт. Коммит только с результатом `touch` тоже
-безопасен. Реализация находится в `packages/kb-tools/kb.mjs`, сценарии закреплены
-в `packages/kb-tools/cli.test.mjs`. Оба поля метаданных ставит `kb.mjs touch`;
-фолбэк по датам для отсутствующего или невалидного SHA не изменился.
+Verification lives outside topic front matter. The one-time `node scripts/kb.mjs migrate`
+imports the old fields into sibling `reviews/<filename>/baseline.json` files.
+After checking the implementation, run `node scripts/kb.mjs touch <topic>`.
+Each invocation writes a new UUID-named JSON record with the local date and HEAD.
+Commit this record alongside the source and contribution. Do not edit older records.
 
-**Почему sha, а не только дата.** Дата ловит только правки прошлых дней. В этом
-репозитории несколько агентов коммитят в один день, и сверка по датам молча
-пропускала бы правки, сделанные после неё в тот же день, — то есть самый частый
-случай. Дата остаётся фолбэком: если `checked` отсутствует или исчез после rebase
-(sha перезаписан), проверка возвращается к сравнению дат и говорит об этом.
-
-Это подсказка, а не запрет: команда всегда выходит с кодом 0 — кроме
-`--strict`, где любая проблема даёт код 1 (для CI или pre-commit, если захочется
-жёсткости).
+The CLI checks area commits outside the histories covered by the recorded SHAs.
+A commit that also updates the topic or its review records is excluded. Thus two
+branches can independently review the same topic and a later code-only change
+still makes it stale. With no usable SHA the latest recorded date is a fallback
+that cannot distinguish changes made on the same day. Strict mode fails on stale
+topics, missing package instructions or broken links.
 
 ## Правила ведения
 
 - **Факты, а не планы.** В KB пишется то, что верно в коде сейчас. Намерения — в
   `docs/plans/`, ход работы — в журнале.
-- **Одна тема — один файл.** Новая большая подсистема → новый файл + строка в
-  таблице указателей корневого `AGENTS.md`.
+- Keep a single canonical file per topic. Tasks contribute separate Markdown
+  fragments. Coordinate new topics and changes to tracked areas with the integrator.
 - **Не дублируй код.** Вместо перечисления полей — ссылка на файл-источник
   (`packages/shared/src/protocol.ts`). Дублирование гарантированно разъедется.
-- **Пиши абзацами по подтемам.** Один растущий список в конце файла — главный
-  источник merge-конфликтов у параллельных агентов; разные абзацы правятся мирно.
-- After required checks, commit and push completed task changes in the task's
-  branch; use a reviewed PR for `main`. Preserve unrelated work in the checkout.
-- **Не трогай `docs/kb/README.md` руками** — это производный индекс. В ветке
-  разработки его можно не коммитить: merge-ран безусловно перегенерирует файл по
-  итоговому дереву после содержательной актуализации БЗ.
+- Start each fragment with a specific Markdown heading. Use paths relative to
+  the target topic for links. Commit contributions, reviews and journal entries
+  with the implementation. Keep the generated README out of Git.
 
 ## Пробел базы знаний обязан стать записью
 
@@ -135,10 +119,9 @@ areas:                        # пути/каталоги, за которыми
 запомнила. Неподтверждённое **не записывается вовсе**: незакрытый пробел дешевле
 записанной догадки.
 
-Способ записи зависит от того, кто пишет. Руками (чат, локальная сессия) — как в
-разделе «Правила ведения» и в `AGENTS.md`: правка темы, `kb.mjs touch`, `kb:log`,
-`kb:index`, коммит вместе с кодом. В CI-ране модель в базу не пишет сама:
-она называет пробел и найденный ответ блоком ```` ```kb-gaps ```` (формат —
+For a local task, use the fragment workflow below. In a CI run the model reports
+gaps to the KB update step instead of writing them directly. In its final response
+it supplies the question and verified answer in ```` ```kb-gaps ```` (формат —
 `KB_GAPS_HINT`, разбор — `parseKbGaps`), пробелы копятся за ран в
 `ci_run_kb_gaps`, а заносит их встроенный шаг (ниже). Вторым источником пробелов
 шаг берёт телеметрию обращений: вопросы со статусом `empty`/`error` видны, даже
@@ -159,10 +142,8 @@ merge SHA `MergeRunManager` одновременно запускает обяз
 видит тот же снимок, который проверяет параллельный гейт, и не может менять его
 файлы. Один ход обновляет два адресата:
 
-- **файловые темы `docs/kb/*.md`** — модель правит их в KB-worktree по правилам
-  этого файла, ставит свежесть и добавляет журнал; после ответа менеджер
-  перегенерирует индекс и создаёт отдельный дочерний `docs(kb)`-коммит в
-  feature, только если дерево действительно изменилось;
+- For file topics the writable prompt requests fragments, review records and a
+  journal entry in the KB worktree. The generated index stays local.
 - **статьи раздела «Разработка проекта»** (`scope='project'`) — модель возвращает
   их структурированным JSON, а сервер сохраняет через `db.saveKbDocument` только
   после корректного полного ответа. Ответ обязан содержать ровно один объект
@@ -199,26 +180,26 @@ merge SHA `MergeRunManager` одновременно запускает обяз
 
 ## Как обновлять
 
-Core gates set `GATE_REPOSITORY_ROOT` for child processes. In that checkout,
-`npm run kb:index` and the index step of `npm run kb` render in memory and leave
-the working file and Git staging area untouched. Temporary repositories with a
-different root still write their own indexes. Run `npm run kb:index` outside
-the gate to persist the generated README.
+1. Run `npm run kb:context -- "<query>"` before research and `npm run kb:impact`
+   after changing code. Verify the affected behavior against the source.
+2. Run `npm run kb:fragment -- protocol` or name a nested topic such as
+   `features/ci-runner`. Fill the printed file with Markdown, starting with
+   `## A specific heading`. Alternatively pass the text as the second argument.
+   The path is `<topic directory>/fragments/<filename>/<date>-<uuid>.md`.
+   Never append to the shared topic in a task.
+3. After reviewing the source, run `node scripts/kb.mjs touch protocol`,
+   `npm run kb:log -- <slug>` and fill the journal entry. Run `npm run kb:check`.
+4. Commit the new files with the task. Search, context, prepared search documents
+   and the Core file adapter read fragments under the original topic ID.
 
-The development workflow also runs `kb:index` in the parent shell after
-`gate:task`; because that invocation is outside the child gate environment, it
-writes the generated README. Before starting, the workflow rejects an already
-dirty `docs/kb/README.md` with exit code 69. Its `EXIT` trap restores the file
-only when the generated change has porcelain status ` M docs/kb/README.md`, so
-staged index changes and unrelated user work are not replaced.
+`npm install` (prepare), `npm run kb:index` and `npm run kb:check` generate
+the ignored [local index](README.md). A gate with `GATE_REPOSITORY_ROOT` set
+to the checkout preserves an existing README and renders in memory.
 
-```bash
-npm run kb            # = kb:check + kb:index
-npm run kb:check      # что устарело + пакеты без AGENTS.md + битые ссылки
-npm run kb:index      # перегенерировать docs/kb/README.md
-npm run kb:log -- <slug>   # новая запись журнала (дата+машина+slug в имени файла)
-node scripts/kb.mjs touch protocol   # поставить сегодняшнюю дату в updated
-```
+Only the integrator or a scheduled job runs `npm run kb:fold` on the merged tree.
+It appends fragments in filename order, removes the consumed files and leaves
+review history intact. Run `npm run kb:check` before and after folding, inspect
+the diff and commit topic changes and fragment deletions together.
 
 ## Reconciliation after repository extraction
 
@@ -261,16 +242,11 @@ areas even when its main instructions live in `deploy.md`. Review and reconcile
 every affected topic, not only the deployment guide; record the checked source
 paths in the session log before regenerating the index.
 
-## Почему нет merge-конфликтов
+## Concurrent contributions
 
-- Журнал: имя файла — `<дата>-<машина>-<slug>.md`, машина берётся из `hostname`.
-  Два агента физически не могут писать в один файл.
-- Индекс: конфликт снимается автоматически независимо от остальных путей, а файл
-  безусловно перегенерируется merge-раном после итоговой актуализации БЗ.
-- Темы: агенты обычно работают в разных подсистемах → правят разные файлы.
-  Совпало — конфликтуют максимум строки `updated:`/`checked:`; разрешаются
-  повторным `kb.mjs touch` после мержа.
-- Пакетные `AGENTS.md`: локальны для пакета, то есть для одной задачи.
+Fragment, review and journal filenames include independent UUIDs, even for
+the same task slug on the same machine. A fold never changes a pending file
+on another branch. The following recovery notes concern legacy branches.
 
 ## Конфликт в тематическом файле: не `checkout --ours`
 
@@ -286,8 +262,7 @@ paths in the session log before regenerating the index.
 `git diff origin/main HEAD -- docs/kb | grep '^-' | grep -v '^-checked:'` — всё, что
 здесь показано как удаление, должно быть удалением осознанным.
 
-Исключение — генерируемый `docs/kb/README.md`: его конфликт разрешать руками не
-нужно, берётся любая версия и прогоняется `npm run kb:index`.
+For a legacy index conflict keep the README untracked and run `npm run kb:index`.
 
 ## Подключение в репозитории модуля
 
@@ -314,6 +289,8 @@ such a commit. Module repositories pin 0.1.1.
      "scripts": {
        "kb": "sislexa-kb",
        "kb:check": "sislexa-kb check",
+       "kb:fragment": "sislexa-kb fragment",
+       "kb:fold": "sislexa-kb fold",
        "kb:index": "sislexa-kb index",
        "kb:log": "sislexa-kb log",
        "kb:touch": "sislexa-kb touch",
@@ -350,13 +327,13 @@ such a commit. Module repositories pin 0.1.1.
    generated index are excluded from topics and search. Without config, Core
    retains its paths, package patterns and index title. With only `kbDir`
    configured, logDir and indexPath default beneath that directory.
-4. Create a topic, for example `docs/kb/architecture.md`, with `title`,
-   `updated` and an `areas` list in YAML frontmatter (see above). Add these
+4. Create a topic, for example `docs/kb/architecture.md`, with `title`
+   and an `areas` list in YAML frontmatter (see above). Add these
    exact instructions to root `AGENTS.md`:
 
    ```text
    Before code research, run npm run kb:context -- "<task>" and read the returned topics.
-   If code research fills a KB gap, update the existing relevant topic.
+   Use npm run kb:fragment -- <topic> and fill the new file. Only integrators run kb:fold.
    After behavior or KB changes, run npm run kb:touch -- <topic>, npm run kb:log -- <slug>, and npm run kb:index.
    Do not hand-edit docs/kb/README.md; it is generated.
    Run npm run kb:check -- --strict before completing the task.
@@ -365,7 +342,7 @@ such a commit. Module repositories pin 0.1.1.
 5. Run `npm run kb:touch -- architecture`, `npm run kb:index`,
    `npm run kb:check -- --strict`, `npm run kb:prepare`,
    `npm run kb:verify-prepared`, and `npm run kb:context -- architecture`.
-   Ignore `generated/kb/` in Git; commit topics and journal entries. `impact`
+   Ignore both generated indexes in Git. Commit fragments, reviews and logs. `impact`
    compares against `origin/main` where available and always includes tracked
    and untracked working-tree changes.
 

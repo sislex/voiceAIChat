@@ -69,8 +69,10 @@ for (const defaults of [false, true]) test(`every subcommand: ${defaults ? 'Core
   run(root, 'git', ['add', '.'])
   run(root, 'git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture'])
   const kbRun = (...args) => run(root, process.execPath, [cli, ...args])
-  kbRun('touch', 'widget')
-  assert.match(readFileSync(join(root, kb, 'widget.md'), 'utf8'), /checked: [a-f0-9]+/)
+  kbRun('migrate')
+  const receipt = kbRun('touch', 'widget').trim()
+  assert.match(JSON.parse(readFileSync(join(root, receipt), 'utf8')).checked, /^[a-f0-9]{40}$/)
+  assert.doesNotMatch(readFileSync(join(root, kb, 'widget.md'), 'utf8'), /^(updated|checked|verified):/m)
   assert.match(readFileSync(join(root, kb, 'widget.md'), 'utf8'), /\nareas:\n  - source.txt/ )
   kbRun('log', 'session')
   kbRun('index')
@@ -191,4 +193,66 @@ test('owner archive runs outside Core with no runtime dependencies', t => {
   const repo = join(output, 'module')
   write(repo, 'kb.config.json', '{"packageGlobs":[]}')
   run(repo, join(output, 'package/cli.mjs'), ['check', '--strict'])
+})
+
+test('parallel reviews and contributions merge cleanly and fold into one nested topic', t => {
+  const root = temp(t)
+  const git = (...args) => run(root, 'git', args)
+  const kb = (...args) => run(root, process.execPath, [cli, ...args])
+  const file = 'docs/kb/nested/widget.md'
+  const original = topic.replace('updated: 2000-01-01\n', '').replace('source.txt', 'src/')
+  write(root, file, original)
+  write(root, 'AGENTS.md', '[Index](docs/kb/README.md)')
+  write(root, '.gitignore', '/docs/kb/README.md\n/generated/\n')
+  git('init', '-q', '-b', 'base')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.invalid')
+  const commit = message => { git('add', '.'); git('commit', '-qm', message) }
+  commit('base')
+  const fragments = []
+  for (const branch of ['alpha', 'beta']) {
+    git('switch', '-qc', branch, 'base')
+    write(root, 'src/' + branch, branch)
+    fragments.push(kb('fragment', 'nested/widget', '## ' + branch + '\n' + branch + 'fact').trim())
+    kb('touch', file)
+    kb('log', 'same-slug')
+    kb('check', '--strict')
+    assert.ok(existsSync(join(root, 'docs/kb/README.md')))
+    commit(branch)
+    assert.equal(readFileSync(join(root, file), 'utf8'), original)
+  }
+  git('merge', '--no-edit', 'alpha')
+  assert.equal(git('ls-files', 'docs/kb/README.md'), '')
+  assert.equal(git('ls-files', 'docs/kb/log').trim().split('\n').length, 2)
+  kb('check', '--strict')
+  kb('prepare')
+  for (const cmd of ['context', 'search']) {
+    for (const query of ['alphafact', 'betafact']) {
+      const [hit] = JSON.parse(kb(cmd, query, '--json'))
+      assert.equal(hit.documentId, 'nested/widget')
+    }
+  }
+  kb('fold')
+  kb('check', '--strict')
+  kb('verify')
+  const folded = readFileSync(join(root, file), 'utf8')
+  assert.ok(folded.startsWith(original))
+  for (const path of fragments) assert.ok(!existsSync(join(root, path)))
+  for (const fact of ['alphafact', 'betafact']) assert.equal(folded.split(fact).length, 2)
+  assert.equal(kb('fold'), '')
+  commit('fold')
+  kb('check', '--strict')
+})
+
+test('fold validates all targets before writing and links resolve from the topic', t => {
+  const root = temp(t)
+  const file = 'docs/kb/widget.md'
+  write(root, file, '# Widget\n')
+  write(root, 'docs/kb/other.md', '# Other\n')
+  const kb = (...args) => run(root, process.execPath, [cli, ...args])
+  kb('fragment', 'widget', '[Other](other.md)')
+  kb('check', '--strict')
+  write(root, 'docs/kb/fragments/missing.md/invalid.md', 'Orphan')
+  run(root, process.execPath, [cli, 'fold'], 1)
+  assert.equal(readFileSync(join(root, file), 'utf8'), '# Widget\n')
 })

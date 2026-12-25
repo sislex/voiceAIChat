@@ -1,18 +1,10 @@
 #!/usr/bin/env node
-// Обслуживание базы знаний docs/kb: проверка свежести, генерация индекса,
-// записи журнала. Без зависимостей — запускается любым агентом на любой машине.
-//
-// Команды:
-//   node scripts/kb.mjs check [--strict]   что устарело, что не описано, битые ссылки
-//   node scripts/kb.mjs index              перегенерировать docs/kb/README.md
-//   node scripts/kb.mjs log <slug>         новая запись журнала (имя уникально по машине)
-//   node scripts/kb.mjs touch <файл...>    поставить сегодняшнюю дату в updated
-//   node scripts/kb.mjs                    = check + index
-
+// Local navigation, freshness, append-only contributions and integration.
+import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
-import { join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 
 import { loadConfig, packageDirectories } from './config.mjs'
 const config = loadConfig()
@@ -41,7 +33,7 @@ function today() {
 
 function git(args) {
   try {
-    return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
+    return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   } catch {
     return ''
   }
@@ -52,11 +44,11 @@ function git(args) {
  * скалярные `title`/`updated` и список `areas`. Полный YAML не нужен.
  */
 function parseFrontMatter(text) {
-  const m = /^---\n([\s\S]*?)\n---\n?/.exec(text)
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text)
   if (!m) return { data: {}, body: text }
   const data = {}
   let listKey = null
-  for (const raw of m[1].split('\n')) {
+  for (const raw of m[1].split(/\r?\n/)) {
     const item = /^\s*-\s+(.*)$/.exec(raw)
     if (item && listKey) {
       data[listKey].push(item[1].trim().replace(/^['"]|['"]$/g, ''))
@@ -76,28 +68,64 @@ function parseFrontMatter(text) {
   return { data, body: text.slice(m[0].length) }
 }
 
-/** Файлы тем (docs/kb/*.md, кроме генерируемого индекса). */
-function topicFiles() {
+function entries(dir, extension) {
+  return existsSync(dir) ? readdirSync(dir, { withFileTypes: true })
+    .filter(e => e.isFile() && e.name.endsWith(extension))
+    .map(e => join(dir, e.name)).sort() : []
+}
+
+function reviewDir(path) {
+  return join(dirname(path), 'reviews', basename(path))
+}
+
+function reviewsFor(path, data) {
+  const records = entries(reviewDir(path), '.json').map(p => JSON.parse(readFileSync(p, 'utf8')))
+  if (!records.length) records.push(data)
+  return records
+}
+
+// Render the exact bytes that fold will persist, including the original topic.
+export function topicFiles() {
   if (!existsSync(KB_DIR)) return []
   const paths = []
+  const pending = new Map()
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === '.stand') continue
+      if (entry.name === '.stand' || entry.name === 'reviews') continue
       const path = join(dir, entry.name)
-      if (entry.isDirectory() && path !== LOG_DIR) walk(path)
+      if (entry.isDirectory() && entry.name === 'fragments') {
+        for (const group of readdirSync(path, { withFileTypes: true })) {
+          if (!group.isDirectory()) throw Error('Expected a topic directory in ' + path)
+          const target = join(dir, group.name)
+          const fragments = entries(join(path, group.name), '.md')
+          if (fragments.length) pending.set(target, fragments)
+        }
+      } else if (entry.isDirectory() && path !== LOG_DIR && path !== join(ROOT, config.generatedIndexPath)) walk(path)
       else if (entry.isFile() && entry.name.endsWith('.md') && path !== INDEX_FILE && (config.custom || entry.name !== 'README.md')) paths.push(path)
     }
   }
   walk(KB_DIR)
+  for (const target of pending.keys()) {
+    if (!paths.includes(target)) throw Error('Unknown fragment topic: ' + target)
+  }
   return paths.sort().map((path) => {
     const file = relative(KB_DIR, path).replaceAll('\\', '/')
-    const { data } = parseFrontMatter(readFileSync(path, 'utf8'))
+    const original = readFileSync(path, 'utf8')
+    const { data } = parseFrontMatter(original)
+    const reviews = reviewsFor(path, data)
+    const fragments = pending.get(path) ?? []
+    let text = original
+    for (const fragment of fragments) {
+      const body = readFileSync(fragment, 'utf8')
+      if (!body.trim()) throw Error('Empty fragment: ' + fragment)
+      text += (text.endsWith('\n') ? '\n' : '\n\n') + body + (body.endsWith('\n') ? '' : '\n')
+    }
     return {
-      file,
+      file, original, text, fragments,
       path,
       title: data.title ?? file.replace(/\.md$/, ''),
-      updated: data.updated ?? '',
-      checked: data.checked ?? '',
+      updated: reviews.map(r => r.updated || r.verified || '').sort().at(-1),
+      checked: [...new Set(reviews.map(r => r.checked).filter(sha => /^[a-f0-9]{4,64}$/i.test(sha)))],
       areas: Array.isArray(data.areas) ? data.areas : []
     }
   })
@@ -114,25 +142,24 @@ function lastCommitDate(paths) {
   return git(['log', '-1', '--format=%cs', '--', ...gitHistoryPaths(paths)])
 }
 
-/** Существует ли объект с таким sha (после rebase старый sha исчезает). */
-function shaExists(sha) {
-  if (!sha) return false
-  try {
-    execFileSync('git', ['cat-file', '-e', `${sha}^{commit}`], { cwd: ROOT, stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
+// Validate the review history in one process, even with many parallel contributions.
+function validCommits(topics) {
+  const shas = [...new Set(topics.flatMap(t => t.checked))]
+  if (!shas.length || !git(['rev-parse', '--git-dir'])) return new Set()
+  const output = execFileSync('git', ['cat-file', '--batch-check=%(objecttype)'], {
+    cwd: ROOT, encoding: 'utf8', input: shas.join('\n') + '\n', stdio: ['pipe', 'pipe', 'ignore']
+  }).split('\n')
+  return new Set(shas.filter((_, i) => output[i] === 'commit'))
 }
 
 /** Area commits after checked, excluding commits that also update this topic. */
 function commitsSinceChecked(sha, paths, topicPath) {
   if (paths.length === 0) return []
-  const range = `${sha}..HEAD`
-  const out = git(['log', '--format=%H %h %s', range, '--', ...gitHistoryPaths(paths)])
+  const range = ['HEAD', ...sha.map(id => '^' + id)]
+  const out = git(['log', '--format=%H %h %s', ...range, '--', ...gitHistoryPaths(paths)])
   if (!out) return []
   const topicCommits = new Set(git([
-    'log', '--format=%H', range, '--', `:(literal)${relative(ROOT, topicPath).replaceAll('\\', '/')}`
+    'log', '--format=%H', ...range, '--', ...[topicPath, reviewDir(topicPath)].map(path => `:(literal)${relative(ROOT, path).replaceAll('\\', '/')}`)
   ]).split('\n'))
   return out.split('\n')
     .filter(line => !topicCommits.has(line.split(' ')[0]))
@@ -144,10 +171,11 @@ function commitsSinceChecked(sha, paths, topicPath) {
  * же дня, что критично, когда несколько агентов коммитят в один день. Дата
  * используется как фолбэк, когда sha нет или он исчез после rebase.
  */
-function staleness(topic) {
+function staleness(topic, valid) {
   if (topic.areas.length === 0) return { stale: false, why: '' }
-  if (shaExists(topic.checked)) {
-    const commits = commitsSinceChecked(topic.checked, topic.areas, topic.path)
+  const checked = topic.checked.filter(sha => valid.has(sha))
+  if (checked.length) {
+    const commits = commitsSinceChecked(checked, topic.areas, topic.path)
     if (commits.length === 0) return { stale: false, why: '' }
     return {
       stale: true,
@@ -155,9 +183,9 @@ function staleness(topic) {
     }
   }
   const code = lastCommitDate(topic.areas)
-  if (!topic.updated) return { stale: true, why: 'нет поля updated' }
+  if (!topic.updated) return { stale: true, why: 'no review recorded' }
   if (code && code > topic.updated) {
-    return { stale: true, why: `код изменён ${code}, сверка ${topic.updated} (по датам: правки того же дня не видны — поставь checked)` }
+    return { stale: true, why: `код изменён ${code}, сверка ${topic.updated} (по датам: правки того же дня не видны — run touch)` }
   }
   return { stale: false, why: '' }
 }
@@ -173,8 +201,7 @@ function packagesWithoutAgentsMd() {
 }
 
 /** Битые относительные ссылки в markdown-файле. */
-function brokenLinks(file) {
-  const text = readFileSync(join(ROOT, file), 'utf8')
+function brokenLinks(file, text) {
   const dir = join(ROOT, file, '..')
   const broken = []
   for (const m of text.matchAll(/\[[^\]]*\]\(([^)#\s]+)(?:#[^)\s]*)?\)/g)) {
@@ -186,11 +213,13 @@ function brokenLinks(file) {
 }
 
 /** Все markdown-файлы KB и точек входа — для проверки ссылок. */
-function docFiles() {
+function docFiles(topics) {
   const files = ['AGENTS.md', 'CLAUDE.md']
   for (const dir of packages()) files.push(`${dir}/AGENTS.md`)
-  for (const t of topicFiles()) files.push(relative(ROOT, t.path))
-  return files.filter(file => existsSync(join(ROOT, file)))
+  return [
+    ...files.filter(file => existsSync(join(ROOT, file))).map(file => ({ file, text: readFileSync(join(ROOT, file), 'utf8') })),
+    ...topics.map(t => ({ file: relative(ROOT, t.path), text: t.text }))
+  ]
 }
 
 function journalEntries() {
@@ -206,9 +235,11 @@ function journalEntries() {
 }
 
 function cmdCheck(strict) {
+  const topics = evaluatedTopics()
+  cmdIndex(topics)
   const stale = []
-  for (const t of topicFiles()) {
-    const s = staleness(t)
+  for (const t of topics) {
+    const s = t.status
     if (s.stale) stale.push({ ...t, why: s.why })
   }
 
@@ -229,8 +260,8 @@ function cmdCheck(strict) {
   }
 
   let brokenTotal = 0
-  for (const file of docFiles()) {
-    const broken = brokenLinks(file)
+  for (const { file, text } of docFiles(topics)) {
+    const broken = brokenLinks(file, text)
     if (broken.length) {
       brokenTotal += broken.length
       console.log(C.red(`  ✗ битые ссылки в ${file}: ${broken.join(', ')}`))
@@ -242,8 +273,13 @@ function cmdCheck(strict) {
   if (strict && problems > 0) process.exitCode = 1
 }
 
-function cmdIndex() {
+function evaluatedTopics() {
   const topics = topicFiles()
+  const valid = validCommits(topics)
+  return topics.map(t => ({ ...t, status: staleness(t, valid) }))
+}
+
+function cmdIndex(topics = evaluatedTopics()) {
   const entries = journalEntries()
   const lines = []
   lines.push('<!-- Файл генерируется: npm run kb:index. Руками не правь, при конфликте перегенерируй. -->')
@@ -258,7 +294,7 @@ function cmdIndex() {
   lines.push('| Файл | Тема | Сверено | Статус |')
   lines.push('|---|---|---|---|')
   for (const t of topics) {
-    const s = staleness(t)
+    const s = t.status
     const status = s.stale ? `⚠ ${s.why}` : '✓'
     lines.push(`| [${t.file}](${indexLink(t.path)}) | ${t.title} | ${t.updated || '—'} | ${status} |`)
   }
@@ -290,7 +326,7 @@ function cmdIndex() {
   }
   // Gate subprocesses may still write indexes in their own fixture repositories.
   const gateRoot = process.env.GATE_REPOSITORY_ROOT
-  const preview = gateRoot && realpathSync(gateRoot) === realpathSync(ROOT)
+  const preview = existsSync(INDEX_FILE) && gateRoot && realpathSync(gateRoot) === realpathSync(ROOT)
   const content = lines.join('\n')
   if (!preview) {
     mkdirSync(join(INDEX_FILE, '..'), { recursive: true })
@@ -326,7 +362,7 @@ function cmdLog(args) {
     return
   }
   mkdirSync(LOG_DIR, { recursive: true })
-  const name = `${today()}-${machineSlug()}-${slug}.md`
+  const name = `${today()}-${slugify(machineSlug())}-${slug}-${randomUUID()}.md`
   const path = join(LOG_DIR, name)
   if (existsSync(path)) {
     console.log(C.yellow(`уже существует: ${relative(ROOT, path)}`))
@@ -362,40 +398,57 @@ author: ${author}
   console.log(C.green(`✓ создана запись ${relative(ROOT, path)}`))
 }
 
+function selectTopics(args) {
+  if (!args.length) throw Error('Specify a KB topic')
+  const topics = topicFiles()
+  return args.map(arg => {
+    const topic = topics.find(t => t.file === arg || t.file === arg + '.md' || t.path === join(ROOT, arg))
+    if (!topic) throw Error('Unknown KB topic: ' + arg)
+    return topic
+  })
+}
+
+function saveReview(topic, record, name = randomUUID().toString()) {
+  const dir = reviewDir(topic.path)
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, name + '.json')
+  writeFileSync(path, JSON.stringify(record) + '\n', { flag: 'wx' })
+  console.log(relative(ROOT, path))
+}
+
 function cmdTouch(args) {
-  if (args.length === 0) {
-    console.error('Укажи файл(ы): node scripts/kb.mjs touch protocol llm')
-    process.exitCode = 1
-    return
+  const checked = git(['rev-parse', '--verify', 'HEAD'])
+  for (const topic of selectTopics(args)) saveReview(topic, { updated: today(), checked })
+}
+
+// One-time import for repositories using the old front matter format.
+function migrate() {
+  for (const topic of topicFiles()) {
+    const { data, body } = parseFrontMatter(topic.original)
+    const { updated, checked, verified } = data
+    if (!updated && !checked && !verified) continue
+    saveReview(topic, { updated, checked, verified }, 'baseline')
+    const header = topic.original.slice(0, topic.original.length - body.length)
+    writeFileSync(topic.path, header.replace(/^(updated|checked|verified):.*\r?\n/gm, '') + body)
   }
-  for (const arg of args) {
-    const candidates = [
-      join(ROOT, arg),
-      join(KB_DIR, arg),
-      join(KB_DIR, arg.endsWith('.md') ? arg : `${arg}.md`)
-    ]
-    const path = candidates.find((p) => existsSync(p))
-    if (!path) {
-      console.error(C.red(`не найден: ${arg}`))
-      process.exitCode = 1
-      continue
-    }
-    const text = readFileSync(path, 'utf8')
-    const { data } = parseFrontMatter(text)
-    if (!('updated' in data)) {
-      console.error(C.red(`нет фронтматтера с updated: ${relative(ROOT, path)}`))
-      process.exitCode = 1
-      continue
-    }
-    // Пишем и дату (для человека), и sha HEAD (для точной проверки свежести).
-    const head = git(['rev-parse', '--short', 'HEAD'])
-    let next = text.replace(/^(updated:[ \t]*).*$/m, `$1${today()}`)
-    next = !head ? next.replace(/^checked:[^\n]*\n/m, '') :
-      'checked' in data
-        ? next.replace(/^(checked:[ \t]*).*$/m, `$1${head}`)
-        : next.replace(/^(updated:[ \t]*.*)$/m, `$1\nchecked: ${head}`)
-    writeFileSync(path, next)
-    console.log(C.green(`✓ ${relative(ROOT, path)} → updated: ${today()}, checked: ${head}`))
+}
+
+function fragment(args) {
+  const [arg, ...words] = args
+  const [topic] = selectTopics(arg ? [arg] : [])
+  const dir = join(dirname(topic.path), 'fragments', basename(topic.path))
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, today() + '-' + randomUUID() + '.md')
+  writeFileSync(path, words.length ? words.join(' ') + '\n' : '', { flag: 'wx' })
+  console.log(relative(ROOT, path))
+}
+
+function fold() {
+  for (const topic of topicFiles()) {
+    if (!topic.fragments.length) continue
+    writeFileSync(topic.path, topic.text)
+    for (const path of topic.fragments) unlinkSync(path)
+    console.log('Folded ' + topic.fragments.length + ' into ' + topic.file)
   }
 }
 
@@ -404,8 +457,6 @@ export function main(args = process.argv.slice(2)) {
   switch (cmd) {
     case undefined:
       cmdCheck(false)
-      console.log('')
-      cmdIndex()
       break
     case 'check':
       cmdCheck(rest.includes('--strict'))
@@ -416,11 +467,20 @@ export function main(args = process.argv.slice(2)) {
     case 'log':
       cmdLog(rest)
       break
+    case 'fragment':
+      fragment(rest)
+      break
+    case 'migrate':
+      migrate()
+      break
+    case 'fold':
+      fold()
+      break
     case 'touch':
       cmdTouch(rest)
       break
     default:
-      console.error(`Неизвестная команда: ${cmd}. Доступно: check, index, log, touch.`)
+      console.error(`Неизвестная команда: ${cmd}. Доступно: check, index, log, touch, fragment, fold, migrate.`)
       process.exitCode = 1
   }
 }
