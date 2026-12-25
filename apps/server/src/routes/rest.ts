@@ -1,4 +1,5 @@
 import { registerStudioItems } from './studioItems.js'
+import { registerStudioLearning } from './studioLearning.js'
 import { registerBuiltinItems } from './studioBuiltinItems.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
 import { recheckDispatch, validDispatchRequest } from '../prompt/dispatchRanking.js'
@@ -971,6 +972,7 @@ export async function registerRest(
 ): Promise<void> {
   registerBuiltinItems(app, db)
   registerStudioItems(app, db, opts)
+  registerStudioLearning(app, db)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять
