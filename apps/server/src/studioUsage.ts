@@ -5,6 +5,14 @@ import {
 } from '@voicechat/shared'
 
 export type UsageStage = Pick<TurnStage, 'turnId' | 'stageId' | 'attempt' | 'startedAt' | 'kind' | 'status' | 'toolName'> & {
+  model?: string | null
+  claimCheck?: string | null
+  inputTokens?: number | null
+  cacheReadTokens?: number | null
+  cacheCreationTokens?: number | null
+  outputTokens?: number | null
+  inputBytes?: number | null
+  durationMs?: number | null
   attachedJson: string | null
   expiresAt: number | null
   blocksJson: string | null
@@ -53,7 +61,7 @@ function calledItem(stage: UsageStage, configured: Set<string>): string {
   return configured.has(name) ? name : toolItemId(name)
 }
 
-export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage[], now: number): Omit<StudioUsageResponse, 'items'> & { items: UsageItem[] } {
+export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage[], now: number): Omit<StudioUsageResponse, 'items' | 'totals'> & { items: UsageItem[] } {
   const rows = new Map<string, UsageItem>()
   const turns = new Map<string, UsageStage[]>()
   const seen = new Set<string>()
@@ -105,7 +113,19 @@ export function summarizeStudioUsage(query: StudioUsageQuery, stages: UsageStage
           row.sentBytes += bytes
         }
         for (const block of parse<SnapshotBlock[]>(stage.blocksJson, [])) {
-          for (const id of new Set(block.itemIds)) send(id, block.bytes)
+          const ids = [...new Set(block.itemIds)]
+          if (!ids.length) send('_unattributed', block.bytes)
+          else {
+            const weights = ids.map(id => block.itemBytes?.[block.itemIds.indexOf(id)] ?? 0)
+            const total = weights.reduce((sum, weight) => sum + weight, 0)
+            let cumulative = 0, assigned = 0
+            ids.forEach((id, index) => {
+              cumulative += total ? weights[index]! : 1
+              const end = Math.floor(block.bytes * cumulative / (total || ids.length))
+              send(id, end - assigned)
+              assigned = end
+            })
+          }
         }
         for (const name of parse<string[]>(stage.toolsJson, [])) {
           send(attached.has(name) ? name : toolItemId(name), 0)

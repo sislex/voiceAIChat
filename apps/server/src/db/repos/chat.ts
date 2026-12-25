@@ -1,3 +1,5 @@
+import { assignStats, turnStats } from '../../studioUsageMetrics.js'
+import { labSavings } from '../../studioUsageSavings.js'
 import { DAY, mergeUsage, usageReport, usageWindow, type UsageBucket as StudioBucket } from '../../studioUsageDaily.js'
 import type { UsageScope } from '@voicechat/shared'
 import { summarizeStudioUsage, type UsageStage } from '../../studioUsage.js'
@@ -241,14 +243,16 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,
       duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name,
-      claim_check, claims_json, attached_item_ids_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`, [
       turnStartedAt, stage.conversationId, stage.turnId, stage.stageId, stage.attempt, stage.ordinal,
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
       stage.errorReason, stage.inputTokens, stage.outputTokens, stage.inputBytes, stage.outputBytes, stage.toolName,
       stage.claimCheck ?? null, stage.claims ? JSON.stringify(stage.claims) : null,
-      stage.kind === 'assembly' && stage.attachedItemIds ? JSON.stringify(stage.attachedItemIds) : null
+      stage.kind === 'assembly' && stage.attachedItemIds ? JSON.stringify(stage.attachedItemIds) : null,
+      stage.kind === 'model' ? stage.cacheReadTokens ?? null : null,
+      stage.kind === 'model' ? stage.cacheCreationTokens ?? null : null
     ])
   }
 
@@ -259,6 +263,9 @@ export class ChatRepo extends BaseRepo {
       : "json_extract(s.payload, '$." + name + ".value')"
     return this.sql.all<UsageStage>(`SELECT t.turn_id AS "turnId", t.stage_id AS "stageId",
       t.attempt, t.started_at AS "startedAt", t.kind, t.status, t.tool_name AS "toolName",
+      t.model, t.input_tokens AS "inputTokens", t.output_tokens AS "outputTokens",
+      t.cache_read_tokens AS "cacheReadTokens", t.cache_creation_tokens AS "cacheCreationTokens",
+      t.input_bytes AS "inputBytes", t.duration_ms AS "durationMs", t.claim_check AS "claimCheck",
       t.attached_item_ids_json AS "attachedJson", s.expires_at AS "expiresAt",
       CASE WHEN t.kind = 'model' THEN ${field('blocks')} END AS "blocksJson",
       CASE WHEN t.kind = 'model' THEN ${field('tools')} END AS "toolsJson",
@@ -276,11 +283,11 @@ export class ChatRepo extends BaseRepo {
   }
 
   // A turn has exactly one owner, start instant and usage scope, even across retries.
-  async captureStudioUsage(userId: string, turnId: string, now = Date.now()): Promise<void> {
-    await this.captureUsageBatch(userId, [turnId], now)
+  async captureStudioUsage(userId: string, turnId: string, now = Date.now(), usage?: TurnMeta): Promise<void> {
+    await this.captureUsageBatch(userId, [turnId], now, usage)
   }
 
-  private async captureUsageBatch(userId: string, turnIds: string[], now: number) {
+  private async captureUsageBatch(userId: string, turnIds: string[], now: number, usage?: TurnMeta) {
     await this.sql.transaction(async () => {
       if (this.sql.engine === 'postgres') {
         await this.sql.run('SELECT pg_advisory_xact_lock(hashtext(?))', ['studio-usage:' + userId])
@@ -303,14 +310,34 @@ export class ChatRepo extends BaseRepo {
         const stages = await this.studioUsageStages(userId, query, now, turnId)
         if (!stages.length) continue
         const report = summarizeStudioUsage(query, stages, now)
-        const bucket: StudioBucket = { at, total: 1, covered: report.coverage,
-          configured: report.attachedCoverage, items: report.items }
         const old = await this.sql.get<{ summary_json: string; scope: UsageScope; project_id: string }>(
           'SELECT summary_json, scope, project_id FROM studio_usage_turns WHERE user_id = ? AND turn_id = ?',
           [userId, turnId])
         const previous: StudioBucket | undefined = old && JSON.parse(old.summary_json)
         // A late duplicate must never replace a captured manifest with expired data.
-        if (previous && previous.covered > bucket.covered) continue
+        const preserve = previous !== undefined && previous.covered > report.coverage
+        const base = preserve && previous ? previous : { at, total: 1, covered: report.coverage,
+          configured: report.attachedCoverage, items: report.items }
+        const measured = turnStats(stages, at, usage)
+        const prior = previous?.stats
+        if (prior) {
+          measured.stats.costUsd ??= prior.costUsd
+          if (usage?.inputTokens == null && usage?.outputTokens == null && previous?.status === measured.status &&
+            previous?.claimCheck === measured.claimCheck && previous?.requestBytes === measured.requestBytes &&
+            prior.inputTokens === measured.stats.inputTokens && prior.outputTokens === measured.stats.outputTokens) {
+            // Upgrade legacy summaries while retaining the final duration and recorded spend.
+            const cacheReadTokens = measured.stats.cacheReadTokens ?? prior.cacheReadTokens ?? null
+            const cacheCreationTokens = measured.stats.cacheCreationTokens ?? prior.cacheCreationTokens ?? null
+            const cacheChanged = cacheReadTokens !== (prior.cacheReadTokens ?? null) ||
+              cacheCreationTokens !== (prior.cacheCreationTokens ?? null)
+            measured.stats = { ...prior, cacheReadTokens, cacheCreationTokens, estimatedFromBytes: false,
+              estimatedCostUsd: cacheChanged ? measured.stats.estimatedCostUsd : prior.estimatedCostUsd,
+              costUsd: measured.stats.costUsd }
+          }
+        }
+        const bucket: StudioBucket = { ...base, ...measured,
+          // Saved item bytes remain usable after the snapshot itself expires.
+          items: assignStats(base.items, measured.stats, measured.requestBytes, base.covered) }
         await this.sql.run(`INSERT INTO studio_usage_turns
           (user_id, turn_id, scope, project_id, started_at, summary_json) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT (user_id, turn_id) DO UPDATE SET scope = excluded.scope, project_id = excluded.project_id,
@@ -351,7 +378,9 @@ export class ChatRepo extends BaseRepo {
       JOIN conversations c ON t.conversation_id = c.id
       WHERE c.user_id IS NOT NULL ${owner !== undefined ? 'AND c.user_id = ?' : ''}
         AND NOT EXISTS (SELECT 1 FROM studio_usage_turns u
-          WHERE u.user_id = c.user_id AND u.turn_id = t.turn_id)
+          WHERE u.user_id = c.user_id AND u.turn_id = t.turn_id
+            AND ${this.sql.engine === 'postgres' ? "(u.summary_json::jsonb->'stats'->'cacheReadTokens') IS NOT NULL" :
+              "json_type(u.summary_json, '$.stats.cacheReadTokens') IS NOT NULL"})
       GROUP BY c.user_id, t.turn_id ORDER BY c.user_id, MIN(t.turn_started_at)`, owner !== undefined ? [owner] : [])
     for (let i = 0; i < rows.length;) {
       const userId = rows[i]!.owner
@@ -392,7 +421,38 @@ export class ChatRepo extends BaseRepo {
         [...args, left, right, ...(daily ? [start, end] : [])])
       for (const row of edges) buckets.push(JSON.parse(row.summary_json))
     }
-    return usageReport(window, buckets)
+    // Attachment alone does not reset the 30-day clock. Include activity outside the requested window.
+    const stamp = (name: string) => this.sql.engine === 'postgres'
+      ? "(summary_json::jsonb->'items'->0->'stats'->>'" + name + "')::bigint"
+      : "json_extract(summary_json, '$.items[0].stats." + name + "')"
+    const rows = await this.sql.all<{ item_id: string; first_at: number; applied_at: number | null }>(`
+      SELECT item_id, MIN(${stamp('firstAt')}) AS first_at, MAX(${stamp('appliedAt')}) AS applied_at
+      FROM studio_usage_daily WHERE ${where} AND item_id <> '' ${filters.itemId ? 'AND item_id = ?' : ''}
+      GROUP BY item_id`, [...args, ...(filters.itemId ? ['item:' + filters.itemId] : [])])
+    const activity = new Map(rows.map(row => [row.item_id.slice(5), { firstAt: Number(row.first_at),
+      appliedAt: row.applied_at == null ? null : Number(row.applied_at) }]))
+    const report = usageReport(window, buckets, activity)
+    if (!report.items.length) return report
+    const pending = new Map(report.items.map(item => [item.itemId, item]))
+    const experiments = await this.sql.all<{ id: string; spec_json: string }>(`
+      SELECT id, spec_json FROM lab_experiments WHERE user_id = ? AND EXISTS (
+        SELECT 1 FROM lab_runs r WHERE r.experiment_id = lab_experiments.id
+        AND r.status IN ('passed','failed') AND r.finished_at >= ? AND r.finished_at < ?)
+      ORDER BY created_at DESC, id`, [userId, from, to])
+    for (const experiment of experiments) {
+      const spec = parseJsonValue<LabExperimentSpec | null>(experiment.spec_json, null)
+      if (!spec || (filters.projectId && spec.projectId !== filters.projectId) ||
+        !spec.variants.some(v => v.disabledContext?.some(id => pending.has(id)))) continue
+      const runs = (await this.listLabRuns(experiment.id)).filter(r =>
+        r.finishedAt !== null && r.finishedAt >= from && r.finishedAt < to)
+      for (const [id, savings] of labSavings(spec.variants, runs)) {
+        const item = pending.get(id)
+        if (item) item.confirmedSavings = savings
+        pending.delete(id)
+      }
+      if (!pending.size) break
+    }
+    return report
   }
 
   async resolveAssemblyModel(conversationId: string, turnId: string, model: string): Promise<void> {
@@ -485,12 +545,16 @@ export class ChatRepo extends BaseRepo {
       status,
       error_reason AS "errorReason",
       input_tokens AS "inputTokens",
+      cache_read_tokens AS "cacheReadTokens",
+      cache_creation_tokens AS "cacheCreationTokens",
       output_tokens AS "outputTokens",
       input_bytes AS "inputBytes",
       output_bytes AS "outputBytes",
       tool_name AS "toolName", claim_check AS "checkValue", claims_json AS "claimsJson", attached_item_ids_json AS "attachedJson"
       FROM turn_stages WHERE conversation_id = ? AND turn_id = ? ORDER BY ordinal, attempt`, [conversationId, turnId])
     const stages = rows.map(({ checkValue, claimsJson, attachedJson, ...stage }) => {
+      if (stage.cacheReadTokens == null) delete stage.cacheReadTokens
+      if (stage.cacheCreationTokens == null) delete stage.cacheCreationTokens
       if (attachedJson) stage.attachedItemIds = parseJsonValue<string[]>(attachedJson, [])
       return checkValue
         ? { ...stage, claimCheck: checkValue, claims: parseJsonValue<NonNullable<TurnStage['claims']>>(claimsJson ?? '[]', []) }

@@ -69,10 +69,22 @@ it('checkpoints only after all pending stage and snapshot writes settle', async 
   }, write => pending.push(write), Date.now, undefined, checkpoint)
   stages.main('assembly').finish('completed')
   stages.main('model')
-  stages.close('completed', 'ok')
+  stages.close('completed', 'ok', { costUsd: 0.05, inputTokens: 11, sessionId: 'private' })
   await Promise.resolve()
   expect(checkpoint).not.toHaveBeenCalled()
   release()
   await Promise.all(pending)
   expect(checkpoint).toHaveBeenCalledTimes(1)
+  expect(checkpoint).toHaveBeenCalledWith(expect.objectContaining({ costUsd: 0.05, inputTokens: 11 }))
+  expect(checkpoint).not.toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'private' }))
+})
+
+it('records both cache counters on the model stage, retaining explicit zero', async () => {
+  const rows: TurnStage[] = []
+  const pending: Promise<void>[] = []
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, p => pending.push(p))
+  stages.main('model')
+  stages.close('completed', 'ok', { inputTokens: 2, cacheReadTokens: 2046, cacheCreationTokens: 0 })
+  await Promise.all(pending)
+  expect(rows[0]).toMatchObject({ kind: 'model', inputTokens: 2, cacheReadTokens: 2046, cacheCreationTokens: 0 })
 })

@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: c699d95c3
+checked: c92a05c5c
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2719,8 +2719,8 @@ is never reconstructed from today's conversation settings.
 `turns.ts` calls ChatRepo.captureStudioUsage, including for laboratory conversations.
 The repository replaces one compact summary per owner and turn in `studio_usage_turns`
 and rebuilds the affected UTC day in `studio_usage_daily` within one transaction.
-The empty item key stores total, covered and configured turn counts. Item rows store
-only identifiers and counters. No prompt, response or tool arguments are archived.
+The empty item key stores total, covered and configured turn counts and the spend
+of each turn exactly once. Item rows store counters, sums and observation counts. No prompt, response or tool arguments are archived.
 Startup and owner-scoped reads recover missing summaries from available stages.
 Snapshot expiry cannot reconstruct previously lost manifests.
 
@@ -2733,11 +2733,39 @@ inactivity. Tracking starts with the first turn in the selected owner, scope and
 
 `studioUsage.ts` deduplicates stage deliveries by turn, stage and attempt. Attached and
 sent count distinct turns per item. Sent uses live model block itemIds and advertised tools.
-Each actual transmission contributes its block bytes to each distinct member, including
-retries. A tool list contributes no block bytes. Tool stages supply invocation, completed
+Each transmission, including a retry, splits its bytes between distinct members by
+UTF-8 weight (equal portions for legacy blocks without weights). Blocks without ids
+use `_unattributed`. A tool list contributes no block bytes. Tool stages supply invocation, completed
 and error counts. Generic Skill calls resolve to a configured identifier only while the
 protected argument is available. Replay manifests preserve byte offsets in the rebuilt
 UTF-8 request and never enable the original tools.
+
+`studioUsageMetrics.ts` uses final turn metadata and falls back to recorded model stages.
+A completed model turn with no failed or unconfirmed claims contributes one success.
+Per-item input, output, duration and spend describe whole participating turns. Never sum
+these across items. Use `totals` for the period. Actual recorded costs and estimates
+from shared pricing are separate. Missing prices yield null. A stopped turn can receive
+its cost later. The same checkpoint updates its UTC rollup without recounting the turn.
+Model stages persist nullable cache_read_tokens and cache_creation_tokens. The report
+keeps uncached `inputTokens`, `cacheReadTokens` and `cacheCreationTokens` separate in
+`totals`. The item share `sentTokensEstimate` uses their sum times the fraction of
+request bytes, rounded down. A provider may report only one cache counter. Explicit
+zero counts as measured. With neither cache counter or unknown uncached input,
+the share is floor(sentBytes / 4) and `estimatedFromBytes` marks rows with such
+contributions across the period. Byte estimates never enter totals or pricing.
+Backfill upgrades older summaries using saved item bytes even after snapshot expiry.
+Missing manifests cannot supply missing shares.
+`sort` accepts demand (default), quality, cost, problems, rare, idle and savings.
+Shared USAGE_THRESHOLDS controls failure, rarity and recheck signals. Recheck uses
+the latest send or invocation across the owner's scope and project, or first attachment
+when never used. Potential savings are estimates for idle and sent-but-never-invoked items.
+
+`studioUsageSavings.ts` compares passed or failed checks with completed runs in the
+selected period, using the newest matching owned experiment. Task, attempt, replay
+source, provider, model, mode, target, instructions and capabilities must match.
+Only one disabled item may differ. The result gives mean signed input-token differences
+(including cache reads), observed USD differences and the number of paired runs.
+Estimated costs cannot confirm USD savings. No pair yields null.
 
 GET `/api/conversations/:id/turns/:turnId/stages/:stageId/comparison` returns
 `{ original, replays, ranking }` for a model stage. The conversation owner must also own each

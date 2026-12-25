@@ -153,7 +153,7 @@ export function parseModeCapabilities(raw: unknown): { ok: true; value: ModeCapa
   return { ok: true, value: out }
 }
 
-function skillText(skill: ModeSkill): string {
+export function skillText(skill: ModeSkill): string {
   return [`Навык «${skill.title}» (${skill.id}). Когда применять: ${skill.when}`, skill.text,
     ...(skill.tools.length ? [`Инструменты: ${skill.tools.join(', ')}.`] : [])].join('\n')
 }
