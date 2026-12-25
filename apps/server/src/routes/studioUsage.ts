@@ -1,13 +1,19 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
-import { USAGE_KINDS } from '@voicechat/shared'
+import { USAGE_KINDS, USAGE_PERIODS } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
-import { summarizeStudioUsage } from '../studioUsage.js'
+import { usageCalendar } from '../studioUsageDaily.js'
 
 const day = 86_400_000
 const timestamp = z.string().regex(/^\d+$/).transform(Number).refine(Number.isSafeInteger)
 const filters = z.object({
+  period: z.enum(USAGE_PERIODS).optional(),
+  itemId: z.string().trim().min(1).max(2048).optional(),
+  tz: z.string().max(128).refine(value => {
+    if (!/^[A-Za-z]/.test(value)) return false
+    try { usageCalendar(value); return true } catch { return false }
+  }).default('UTC'),
   from: timestamp.optional(),
   to: timestamp.optional(),
   projectId: z.string().trim().min(1).max(256).optional(),
@@ -23,9 +29,7 @@ export function registerStudioUsage(app: FastifyInstance, db: VoiceChatDb) {
     const now = Date.now()
     const to = parsed.data.to ?? now
     const from = parsed.data.from ?? Math.max(0, to - 7 * day)
-    if (from >= to || to - from > 31 * day) return reply.code(400).send({ error: 'invalid_period' })
-    const query = { ...parsed.data, from, to }
-    const stages = await db.chat.studioUsageStages(uid(req), query, now)
-    return summarizeStudioUsage(query, stages, now)
+    if (to > 253402300799999 || from >= to || to - from > 31 * day) return reply.code(400).send({ error: 'invalid_period' })
+    return db.chat.studioUsageReport(uid(req), parsed.data, now)
   })
 }

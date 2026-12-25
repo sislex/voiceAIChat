@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: ce33d97c2
+checked: c699d95c3
 areas:
   - apps/server/src
   - packages/knowledge/src
@@ -2701,17 +2701,35 @@ saved report as `answer`; the UI runs the scenario criteria on it.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum
-of 31 days. Optional filters are `projectId`, `kind` (tool, skill, instruction, scenario,
+of 31 days for explicit bounds. Bounds override `period`. Named periods `today`, `7d`,
+`30d`, `90d`, `all` include the current calendar day in IANA `tz` (default UTC).
+Optional filters are `projectId`, `kind` (tool, skill, instruction, scenario,
 context) and `scope` (work by default, lab for experiment conversations including replays).
 `db/repos/chat.ts` filters conversations by session owner and matches lab_runs by conversation
 and experiment owner. The source of a replay stays in its own scope.
 
 `turns.ts` writes effective configuration identifiers to the assembly stage in
 `turn_stages.attached_item_ids_json`. No event table is needed. The response includes
-`totalTurns`, `coverage` (fraction with a live model snapshot), `attachedCoverage`
+`totalTurns`, `coverage` (fraction with a model snapshot at capture), `attachedCoverage`
 (fraction with recorded configuration) and `items`. Both fractions are zero for an
 empty period and independent of the item filter. Historical missing configuration
 is never reconstructed from today's conversation settings.
+
+`turnStages.ts` waits for pending stage and snapshot writes at close. The callback in
+`turns.ts` calls ChatRepo.captureStudioUsage, including for laboratory conversations.
+The repository replaces one compact summary per owner and turn in `studio_usage_turns`
+and rebuilds the affected UTC day in `studio_usage_daily` within one transaction.
+The empty item key stores total, covered and configured turn counts. Item rows store
+only identifiers and counters. No prompt, response or tool arguments are archived.
+Startup and owner-scoped reads recover missing summaries from available stages.
+Snapshot expiry cannot reconstruct previously lost manifests.
+
+`studioUsageDaily.ts` combines complete UTC days with turn summaries for partial dates.
+Other zones use the original turn timestamps. Both coverage ratios use summed counts.
+`avgPerDay` divides invocations by tracked calendar days. `previous` and `change` are null
+for all time or before tracking began. A zero baseline yields null for that change.
+`itemId` requests a dense `series` with null counters before tracking and zeros during
+inactivity. Tracking starts with the first turn in the selected owner, scope and project.
 
 `studioUsage.ts` deduplicates stage deliveries by turn, stage and attempt. Attached and
 sent count distinct turns per item. Sent uses live model block itemIds and advertised tools.
