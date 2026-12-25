@@ -15,7 +15,8 @@ export function composition(catalog: Catalog, root: string, user: string, scoped
   const expected = new Map(before?.items.map(item => [item.id, item.hash]))
   const current = before && source.mode && before.parameters.sharedModeId === source.mode.id
     ? snapshotItems([], source.set) : undefined
-  const tools = new Map([...catalog.tools(), ...scoped.tools()].map(t => [t.id, t]))
+  // Most leaf candidates have no tool references. Avoid scanning the catalog per leaf.
+  let tools: Map<string, import('@voicechat/shared').StudioItem> | undefined
   const matches = (name: string, server: string, method: string) =>
     name === method || name === 'mcp__' + server + '__' + method || name === itemId('tool', server, method)
 
@@ -80,6 +81,7 @@ export function composition(catalog: Catalog, root: string, user: string, scoped
       }
       const required = type === 'scenario'
       for (const name of new Set(entry.tools)) {
+        tools ??= new Map([...catalog.tools(), ...scoped.tools()].map(t => [t.id, t]))
         const found = [...tools.values()].filter(t => matches(name, t.tool!.server, t.name))
         if (found.length !== 1) {
           // A built-in description alone does not install an operator tool on this Core.

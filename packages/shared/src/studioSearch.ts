@@ -1,6 +1,35 @@
 import type { StudioItem, StudioItemExample, StudioItemType } from './studioItems'
 
 export const STUDIO_SEARCH_PATH = '/api/studio/search'
+export const STUDIO_SEARCH_BENCHMARK_PATH = STUDIO_SEARCH_PATH + '/benchmark'
+export const STUDIO_SEARCH_BENCHMARK_MAX = 250_000
+export interface StudioSearchBenchmarkRequest {
+  size: number
+}
+export interface StudioSearchTrial {
+  context: 'store' | 'preview' | 'development' | 'ambiguous' | 'user-switch'
+  visible: number
+  topFive: string[]
+  firstCorrect: boolean | null
+  recallAtFive: number | null
+  extraItems: number
+  correctClarification: boolean | null
+  question?: string
+  elapsedMs: number
+  estimatedCostUsd: number
+  violations: string[]
+}
+export interface StudioSearchBenchmark extends StudioSearchBenchmarkRequest {
+  query: string
+  trials: StudioSearchTrial[]
+  firstAccuracy: number
+  recallAtFive: number
+  extraItems: number
+  correctClarifications: number
+  elapsedMs: number
+  estimatedCostUsd: number
+  accepted: boolean
+}
 export const STUDIO_SEARCH_TOOLS = ['search', 'describe', 'examples', 'dependencies', 'compatibility', 'access'] as const
 export const STUDIO_SEARCH_ENVIRONMENTS = ['store', 'preview', 'development', 'workspace'] as const
 export type StudioSearchEnvironment = typeof STUDIO_SEARCH_ENVIRONMENTS[number]

@@ -109,3 +109,35 @@ it('13.10 excludes development before ranking and discounts sparse evidence', as
   expect(evidenceScore({ ...stats, attempts: 100, verified: 95 }, 100)).toBeGreaterThan(evidenceScore(stats, 100))
   expect(evidenceScore({ ...stats, costUsd: 2, latencyMs: 5000 }, 100)).toBeLessThan(evidenceScore(stats, 100))
 })
+
+it('13.16 bounds isolated trials and separates correct clarification from ranking', async () => {
+  const run = (size: number, token = h.token) => h.inj({ method: 'POST', url: url + '/benchmark',
+    headers: { authorization: 'Bearer ' + token }, payload: { size } })
+  expect((await run(30, reader())).statusCode).toBe(403)
+  for (const size of [29, 250001, 30.5]) expect((await run(size)).statusCode).toBe(400)
+  for (const size of [30, 250000]) {
+    const response = await run(size)
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toMatchObject({ size, accepted: true, firstAccuracy: 1, recallAtFive: 1,
+      correctClarifications: 1, extraItems: 0, trials: [
+        { context: 'store', violations: [] }, { context: 'preview', violations: [] },
+        { context: 'development', violations: [] },
+        { context: 'ambiguous', firstCorrect: null, recallAtFive: null, correctClarification: true, topFive: [] },
+        { context: 'user-switch', violations: [] }
+      ] })
+    const { trials, estimatedCostUsd, elapsedMs } = response.json()
+    expect(estimatedCostUsd).toBeCloseTo(0.007)
+    expect(elapsedMs).toBeGreaterThan(0)
+    expect(trials[0].visible).toBe(size === 30 ? 15 : 7827)
+    for (const id of trials[4].topFive) {
+      expect(id).toMatch(/^skill:1:store:/)
+      expect(trials[0].topFive).not.toContain(id)
+    }
+  }
+}, 30000)
+
+it('13.16 rejects even a single foreign action in a correctly targeted plan', async () => {
+  const { checkPlan } = await import('../studio/searchBenchmark.js')
+  expect(checkPlan('preview', { status: 'planned', target: 'preview', productId: 'tea', expectedDelta: 1,
+    stages: [{ action: 'addOne', surface: 'store', itemIds: [] }] })).toEqual(['addOne@store'])
+})

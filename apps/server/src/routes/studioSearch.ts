@@ -11,6 +11,10 @@ import { cartId } from '../studio/scenarios.js'
 import { inspectCandidate, rankSearch, searchEnvironment } from '../studio/search.js'
 import { organizations } from './studioSkills.js'
 
+import { STUDIO_SEARCH_BENCHMARK_MAX, STUDIO_SEARCH_BENCHMARK_PATH } from '@voicechat/shared'
+import { benchmarkSearch } from '../studio/searchBenchmark.js'
+
+const benchmark = z.object({ size: z.number().int().min(30).max(STUDIO_SEARCH_BENCHMARK_MAX) }).strict()
 const key = z.string().trim().min(1).max(512)
 const scope = z.object({ environment: z.enum(STUDIO_SEARCH_ENVIRONMENTS).optional(),
   mode: key.optional(), projectId: key.optional(), model: key.optional() }).strict()
@@ -26,6 +30,19 @@ const tools = STUDIO_SEARCH_TOOLS.map(name => ({ name, description: 'Read Studio
   annotations: { readOnlyHint: true, destructiveHint: false } }))
 
 export function registerStudioSearch(app: FastifyInstance, db: VoiceChatDb, opts: CatalogOptions) {
+  let running = false
+  app.post(STUDIO_SEARCH_BENCHMARK_PATH, { bodyLimit: 1024, preHandler: async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
+    if (req.user.role !== 'admin') return reply.code(403).send({ error: 'forbidden' })
+  } }, async (req, reply) => {
+    const input = benchmark.safeParse(req.body).data
+    if (!input) return reply.code(400).send({ error: 'invalid_request' })
+    if (running) return reply.code(409).send({ error: 'benchmark_running' })
+    running = true
+    try { return await benchmarkSearch(input.size) }
+    finally { running = false }
+  })
   const results = new WeakMap<FastifyRequest, unknown>()
   function prepare(mcp: boolean) {
     return async (req: FastifyRequest, reply: FastifyReply) => {

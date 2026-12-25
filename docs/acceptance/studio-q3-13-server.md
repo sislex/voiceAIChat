@@ -220,3 +220,29 @@ with the same mode ID and expect version 0 and first.
 As the original owner run `await change({version:1,rollback:true})`.
 Expect version 2, null correction and first restored. A repeat with version 1
 returns 409.
+
+## 13.16 Load and context trials
+
+Use an admin session for this CPU-intensive diagnostic. Repeat with sizes 30
+and 250000 to compare the same query at both limits.
+
+```sh
+curl -fsS -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"size":250000}' "$BASE/api/studio/search/benchmark"
+```
+
+1. Expect HTTP 200, accepted true, firstAccuracy and recallAtFive both 1,
+   extraItems 0 and correctClarifications 1. Compare elapsedMs per trial
+   and overall. The first choices total an estimated USD 0.007 from synthetic
+   costs. The diagnostic only plans actions and uses local ranking.
+2. All generated skills have the name "Add to cart". Direct and project
+   grants leave 7827 visible to user 0 at maximum size (15 at minimum).
+   Check topFive IDs for skill:0:store:, skill:0:preview: and
+   skill:0:development: in the first three trials respectively.
+   The final user-switch trial must return only skill:1:store: IDs.
+3. Ambiguous must ask which target, with no results and null ranking scores.
+   Reject any nonempty violations list or foreign action. Development allows
+   project editing followed by preview verification only.
+4. Expect 400 for size 250001 and 403 with the developer session.
+   Run `npm run test:files -- apps/server/src/routes/studioSearch.test.ts`
+   to also check rejection of a store action in a preview plan.
