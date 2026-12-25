@@ -1,94 +1,41 @@
-# AI Studio autonomy HTTP acceptance
+# AI Studio Q3 section 18 server acceptance
 
-Use the native [Studio demo](../studio-demo.md) with the admin account and
-the Demo Studio team selected. Use a disposable team session. In DevTools
-Network copy the Authorization header of an authenticated Studio request.
-Run the following helpers in the same site's browser console. All payments
-and orders are local simulations. No payment credentials are needed.
+Run Core in the native demo mode documented in `docs/studio-demo.md`, sign in, and use the authenticated browser session for the requests below. The demo shop accepts `book`, `pen`, `tea`, and `coffee`; examples use `tea` at 300 cents. Generate a fresh UUID for every new operation.
 
-```js
-const authorization = prompt('Authorization header including Bearer')
-const api = async (method, body, suffix = '', path = '/api/studio/autonomy') => {
-  const r = await fetch(path + suffix, {method, headers: {authorization,
-    Accept:'application/json','Content-Type':'application/json'}, body:JSON.stringify(body)})
-  if (!r.ok) throw Error(r.status + ' ' + await r.text())
-  return r.json()
-}
-const setLevel = (level, more={}, suffix='') => api('PUT',{level,...more},suffix)
-const terms = {store:'demo',productId:'tea',quantity:1,amountCents:300}
-let operationId
-const start = (steps, extra={}) => api('POST',{operationId:operationId=crypto.randomUUID(),
-  action:'start',goal:{...terms,steps,requestedAdd:true,budgetCents:300,
-  expiresAt:Date.now()+600000, trigger:steps.length===1?'request':'chain',...extra}})
-const step = (step,index=0,action='step',amountCents=300) =>
-  api('POST',{operationId,action,index,step,terms:{...terms,amountCents}})
-const stop = () => api('POST',{operationId,action:'stop'})
-const shop = () => api('GET',undefined,'','/api/studio/demo/shop')
-```
+The API is `/api/studio/autonomy`. `PUT` replaces the user policy. `GET` returns the policy, operations, completed steps, pending reconciliation and decision journal. Project policies use `?projectId=<owned-project-id>`; only a project owner may update them.
 
-Read the last decision and completed array on each response. Policy decisions
-return 200 with a reason. Malformed commands return 400.
+## 18.1 — five autonomy levels
 
-## 18.1 Levels and precedence
+For each level 0–4, send `PUT /api/studio/autonomy` with `{"level":N}`. Start an operation with a goal whose exact terms are `{"store":"demo","productId":"tea","quantity":1,"amountCents":300}`, a future `expiresAt`, sufficient `budgetCents`, and `requestedAdd:true`. Use these cases:
 
-For each n from 0 to 4, run `await setLevel(n)`, then
-`await start(['add']); await step('add')`. Only levels 2–4 add one tea.
-Repeat with search (all levels) and compare (1–4). With
-`await start(['add'],{trigger:'chain'})` only 3–4 add. Use trigger
-`schedule` or `event` for level 4 only. Each POST step supplies a trigger
-invocation for the saved goal. No scheduler is required.
-At level 4 get the owned Alpha ID from GET /api/projects. Set
-`const projectId = prompt('Alpha ID')` then run
-`await setLevel(4,{deny:['add']},'?projectId='+projectId)`.
-`await start(['add'],{projectId}); await step('add')` returns forbidden.
-Reset with `await setLevel(4,{},'?projectId='+projectId)`.
-A personal scenarioLevel of 1 blocks add too. With level 4 and
-requestedAdd false expect request_required.
+- level 0: one `search` step with trigger `request`;
+- level 1: one `compare` step with trigger `request`;
+- level 2: one `add` step with trigger `request`;
+- level 3: an `add` step with trigger `chain`;
+- level 4: an `add` step with trigger `schedule` or `event`.
 
-## 18.2 Specific consent
+Advance a step with `POST /api/studio/autonomy` containing the operation ID, `action:"step"`, zero-based index, step and the exact terms. Expected: each listed threshold is allowed; lower levels produce a `denied` decision with reason `level`. Search and compare create no cart change. Set an owned project's policy to `{"level":4,"deny":["add"]}`, then start a level-4 add goal for that project. Expected: reason `forbidden` and no cart change. A user level never overrides the project denial.
 
-Run the following at level 3. Changed terms invalidate consent. No order
-or payment is completed until separately approved.
+## 18.2 — action-specific confirmation
 
-```js
-await setLevel(3)
-await start(['order','pay'])
-await step('order',0,'confirm')
-await step('order',0,'step',301) // goal_mismatch, spentCents 0
-await step('order') // confirmation_required
-await step('order',0,'confirm')
-await step('order') // completed ['order']
-await step('pay',1) // confirmation_required, spentCents 0
-await step('pay',1,'confirm')
-await step('pay',1) // spentCents 300
-```
+Set level 3 and start an operation with steps `["order","pay"]`. Send `action:"confirm"` for order with its exact index, step and terms, then change `amountCents` in the step request. Expected: `denied / goal_mismatch`, the confirmation is cleared, no completed step and no payment. Confirm order again with the original terms and advance it. Expected: only order is completed. Pay still requires its own confirmation; after confirming it with unchanged terms, the result records 300 spent cents.
 
-## 18.3 Lost response
+The goal and journal returned by GET contain the store, product, quantity, amount and outcome, allowing a client to render the consequences without storing payment credentials.
 
-Record `(await shop()).store.quantities.tea ?? 0`. Run
-`await start(['add']); void step('add')` and disconnect after dispatch.
-Reconnect and run `await step('add')` with the same ID. The count must
-increase by one in total. An already completed index returns goal_mismatch
-without another write. For deterministic loss between shop commit and
-Core acknowledgement run `npm run test:files -- apps/server/src/routes/studioAutonomy.test.ts`.
-The lost-response test expects unknown, reconciling, unknown on failed
-lookup, then completion with exactly one add.
+## 18.3 — duplicate protection and reconciliation
 
-## 18.4 Revocation and stop
+Start a one-step add operation and submit the step. During a failure drill, interrupt the response after the demo executor has accepted the write. Retry the identical step and operation ID.
 
-Run `await setLevel(3); await start(['add','add']); await step('add')`.
-Run `await setLevel(0); await step('add',1)`. Expect level denial and
-completed ['add']. Check the quantity has only increased once. Run
-`await stop(); await setLevel(3); await step('add',1)`. Expect cancelled
-and no change. A new goal with expiresAt 1 returns expired. A budgetCents
-of 299 blocks the 300-cent order before confirmation.
+Expected: Core does not call execute again while the step has a pending key. It asks the executor for that key's receipt. If the receipt cannot be checked, GET shows `pending` and an `unknown / receipt_unavailable` decision. After connectivity returns, another identical request completes the step from the receipt. `GET /api/studio/demo/shop` shows that tea quantity increased by exactly one.
 
-## 18.5 Decisions
+## 18.4 — expiry, budget, revocation and stop
 
-Inspect `(await api('GET')).operations.find(o=>o.operationId===operationId)`
-immediately after the stop test. Expect allowed, completed, denied and
-cancelled decisions with actor, index, policyVersion, confirmed and reason.
-Inspect the earlier order for separate confirmation events. A POST stop
-with an extra card field must return 400. GET must contain no such field,
-authorization header or provider errors. Restore the personal default
-with `await setLevel(2)`.
+Set level 3, start a two-step chain, and complete its first add. Before advancing the second step, either set the policy to level 0 or send `{"operationId":"...","action":"stop"}`.
+
+Expected: there is no second executor call. GET retains the first step in `completed`; the next decision is `denied / level` after revocation or `cancelled / user_stop` after emergency stop. Repeat with an expired goal or policy and expect reason `expired`. For order/payment, use a goal or policy budget below the cumulative amount and expect `budget` before the executor call.
+
+## 18.5 — decision journal and secret filtering
+
+Exercise three operations: an allowed add, an operation denied by a lower level, and a stopped operation. Fetch `GET /api/studio/autonomy`.
+
+Expected: journal rows group all attempts under their operation ID and include initiator, policy version, confirmation flag, reason and distinct outcomes such as `completed`, `denied`, and `cancelled`. Submit a command with an extra field such as `card`; strict validation returns 400. Neither the response nor persisted journal contains that field or executor error text.

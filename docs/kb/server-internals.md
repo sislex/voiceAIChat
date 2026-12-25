@@ -3751,6 +3751,16 @@ products as null. Project edits require explicit intent, project ownership and M
 Only the sandbox is exercised after an edit. The executor checks a one-unit delta and has
 no checkout operation. This route does not participate in chat prompt assembly.
 
+### Native AI Studio cart acceptance 2
+
+When the selected shared mode has a release journal, cart planning uses the assigned current or historical revision and returns its version in `releaseVersion`. The route reserves the operation UUID in the same release journal before calling the external cart provider, so retrying the UUID fails before repeating the operation. After rollback, fresh operations plan against the restored revision. Historical content comes from `studioModeHistory`, but execution always uses current grants; incompatible history is rejected. The integration is in [`routes/studioCart.ts`](../../apps/server/src/routes/studioCart.ts) and [`studio/releases.ts`](../../apps/server/src/studio/releases.ts).
+
+### Studio shared-mode change management
+
+[`studio/releases.ts`](../../apps/server/src/studio/releases.ts) stores one plan, assignment journal, result set, and stop journal per mode under a `studio.release.v1.*` app-config key. Every assignment and transition uses `SettingsRepo.compareStudioExperiment`, re-reading after a concurrent write. A user's first assignment fixes the candidate, control, or fallback group for the release cycle; expansion opens progressively longer prefixes of the ordered audience only after candidate and control samples both reach the minimum and their mean error rate, duration, and cost stay within the configured increases over control.
+
+An isolation result stops new assignments immediately even below the sample minimum and records the signal time and affected job IDs. Other regressions stop after both samples are sufficient. Rollback serves a compatible previous revision from `studioModeHistory` or closes the action according to the predeclared policy. Historical grants never authorize execution: the current mode's grants replace them. Resume requires a strictly newer revision plus matching passed Lab runs started after the stop, with clean isolation and no blocked effects; success starts a new internal cycle. Release management is authorized in the route `preHandler`, while `/jobs` applies ordinary shared-mode access.
+
 A shared mode may carry `capabilities` (`packages/shared/src/capabilities.ts`), from small to large:
 
 - **instruction** — a rule sent with every turn; `required` ones are never turned off;
@@ -3851,3 +3861,17 @@ earlier request or described a release and a file edit it never made (`numTurns:
 history has more than one message, `turns.ts` appends `currentMessageTail`: the mark `CURRENT_MESSAGE_TAIL`,
 the text of the message (up to 4,000 characters) and, when the dispatcher chose a scenario, one line telling
 the model to follow its steps from the first one.
+
+### Studio autonomy
+
+`routes/studioAutonomy.ts` exposes authenticated policy and operation commands at
+`/api/studio/autonomy`. Its route-local `preHandler` validates project membership
+and owner-only project policy updates after authentication. `studio/autonomy.ts`
+intersects user, project, scenario and operation limits with deny precedence; checks
+goal, expiry, budget and stop before every step; and requires separate exact-term
+confirmation for order and payment. Outstanding executor keys are reconciled by
+receipt and are never replayed. Operations retain completed steps and a decision
+journal keyed by operation and policy version. Strict command schemas and normalized
+executor failures keep credentials and provider error text out of persistence.
+`registerStudioCart` installs this router and applies the same add restriction before
+executing the existing cart stage.

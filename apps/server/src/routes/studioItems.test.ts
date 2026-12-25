@@ -6,7 +6,7 @@ import { builtinOperatorMode, EMPTY_CAPABILITIES, type SharedMode, type StudioIt
 import { addMember } from '../test/seed.js'
 import { registerStudioItems } from './studioItems.js'
 import { setupRestHarness } from './restHarness.js'
-import { itemId } from '../studio/items.js'
+import { Catalog, itemId } from '../studio/items.js'
 
 const h = setupRestHarness()
 const root = '/api/studio/items'
@@ -25,6 +25,67 @@ function mode(id: string, grants: SharedMode['grants'] = []): SharedMode {
 const direct: SharedMode['grants'] = [{ kind: 'user', userId: 'reader' }]
 beforeEach(async () => {
   await h.db.identity.createUser('reader', 'password', 'developer')
+})
+
+it('13.1 reconciles the authorized inventory with all pages and the historical total', async () => {
+  const response = await get('/inventory')
+  expect(response.statusCode).toBe(200)
+  const data = response.json()
+  expect(data.byType.contextBlock).toBe(11)
+  const page = await list('?pageSize=200')
+  expect(data.total).toBe(page.total)
+  expect(data.snapshot).toEqual({ total: 83, delta: page.total - 83 })
+  expect(data.sourceRows).toBe(data.total + data.duplicates + data.otherVersions)
+  expect(data.configurations + data.executors).toBe(page.total)
+  expect(data.executors).toBe(data.byType.tool + data.byType.mcpServer)
+  expect(data.byType.builtinText).toBe(0)
+  for (const counts of [data.byType, data.byScope, data.bySource]) {
+    expect((Object.values(counts) as number[]).reduce((a, b) => a + b, 0)).toBe(page.total)
+  }
+  const catalog = new Catalog()
+  for (const version of ['2', '2', '1']) {
+    catalog.add({ id: 'tool:test', name: 'Test', source: 'system', type: 'tool', version })
+  }
+  expect(catalog.inventory()).toMatchObject({ total: 1, sourceRows: 3, duplicates: 1, otherVersions: 1 })
+  expect(catalog.item('tool:test')?.version).toBe('2')
+})
+
+it('13.2 distinguishes same-name skills and hides inaccessible projects', async () => {
+  const projects = []
+  for (const id of ['first', 'second', 'private']) {
+    const project = await h.db.projects.createProject(h.U, { name: id })
+    if (id !== 'private') await addMember(h.db, h.U, project.id, 'reader')
+    projects.push(project.id)
+    await h.db.settings.saveSharedMode(mode(id, [{ kind: 'project', projectId: project.id }]), null)
+  }
+  const page = await list('?type=skill&source=project&q=review')
+  expect(page.items).toHaveLength(2)
+  for (const [i, id] of ['first', 'second'].entries()) {
+    expect(page.items[i]).toMatchObject({ id: 'skill:mode:' + id + ':check', name: 'Review', owner: h.U,
+      projectIds: [projects[i]], scope: 'project', version: '1', editable: false })
+  }
+  expect((await get('/skill:mode:private:check')).statusCode).toBe(404)
+  expect((await get('/inventory?mode=private')).statusCode).toBe(404)
+})
+
+it('13.3 keeps three separate intents for the same cart phrase', async () => {
+  const detail = (await get('/scenario:builtin:cart')).json()
+  expect(detail.examples.map((e: { environment: string }) => e.environment)).toEqual(['store', 'preview', 'development'])
+  for (const example of detail.examples) {
+    expect(example.phrase).toBe('Добавь товар в корзину')
+    for (const key of ['goal', 'object', 'allowedActions', 'tools', 'contraindications', 'requiredInputs', 'expectedResult']) {
+      expect(example[key].length).toBeGreaterThan(0)
+    }
+  }
+})
+
+it('13.4 searches phrases, inflections, synonyms, tags and IDs with plain matching terms', async () => {
+  for (const q of ['cart', 'basket', 'положить в корзину', 'корзиной', 'Shopping cart', 'ecommerce', 'scenario:builtin:cart']) {
+    const page = await list('?type=scenario&q=' + encodeURIComponent(q))
+    expect(page.items.map(row => row.id)).toContain('scenario:builtin:cart')
+    expect(page.items.find(row => row.id === 'scenario:builtin:cart')?.matchedTerms?.length).toBeGreaterThan(0)
+  }
+  expect((await list('?q=' + encodeURIComponent('"* OR missingZZZ'))).total).toBe(0)
 })
 
 it('searches accessible titles, descriptions and full texts before pagination', async () => {

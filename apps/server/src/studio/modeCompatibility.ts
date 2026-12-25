@@ -39,6 +39,33 @@ export function comparisonDependencies(main: Snapshot, adaptation: Snapshot) {
   return dependencies
 }
 
+export function verifiedModeRuns(experiment: LabExperiment, runs: LabRun[], id: string, mode: SharedMode,
+  environment: Record<string, string>) {
+  const { spec } = experiment
+  if (experiment.status !== 'finished' || !spec.tasks.length || spec.tasks.some(task => !task.checks.length)) return null
+  const runIds: string[] = []
+  const variant = spec.variants.find(v => v.id === id)
+  if (!variant || variant.sharedModeId !== mode.id || variant.assistantMode !== mode.assistantMode ||
+      variant.extraInstructions || variant.capabilities || variant.disabledContext?.length) return null
+  const snapshot = modeSnapshot(mode, environment)
+  const matching = runs.filter(run => run.variantId === id)
+  if (matching.length !== spec.tasks.length * (spec.repeats ?? 1)) return null
+  const models = new Set<string>()
+  for (const task of spec.tasks) {
+    for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++) {
+      const run = matching.find(r => r.taskId === task.id && r.attempt === attempt)
+      if (!run || run.source || run.experimentId !== experiment.id || run.status !== 'passed' || run.result.error ||
+          !run.result.model || !isDeepStrictEqual(snapshot, run.result.modeSnapshot) ||
+          run.result.checks?.length !== task.checks.length || run.result.checks.some(c => !c.passed)) return null
+      models.add(run.result.model)
+      runIds.push(run.id)
+    }
+  }
+  const model = variant.provider + ':' + variant.model
+  if (models.size !== 1 || (mode.model && mode.model !== model)) return null
+  return { runIds, snapshot, model, resolved: [...models][0]!, target: variant.execTarget }
+}
+
 export function confirmComparison(input: StudioModeConfirmation, experiment: LabExperiment, runs: LabRun[],
   main: SharedMode, adaptation: SharedMode, environment: Record<string, string>): StudioModeEvidence | null {
   const { spec } = experiment
@@ -46,26 +73,9 @@ export function confirmComparison(input: StudioModeConfirmation, experiment: Lab
       main.id === adaptation.id || main.assistantMode !== adaptation.assistantMode || main.archived || adaptation.archived) return null
   const runIds: string[] = []
   const verify = (id: string, mode: SharedMode) => {
-    const variant = spec.variants.find(v => v.id === id)
-    if (!variant || variant.sharedModeId !== mode.id || variant.assistantMode !== mode.assistantMode ||
-        variant.extraInstructions || variant.capabilities || variant.disabledContext?.length) return null
-    const snapshot = modeSnapshot(mode, environment)
-    const matching = runs.filter(run => run.variantId === id)
-    if (matching.length !== spec.tasks.length * (spec.repeats ?? 1)) return null
-    const models = new Set<string>()
-    for (const task of spec.tasks) {
-      for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++) {
-        const run = matching.find(r => r.taskId === task.id && r.attempt === attempt)
-        if (!run || run.source || run.experimentId !== experiment.id || run.status !== 'passed' || run.result.error ||
-            !run.result.model || !isDeepStrictEqual(snapshot, run.result.modeSnapshot) ||
-            run.result.checks?.length !== task.checks.length || run.result.checks.some(c => !c.passed)) return null
-        models.add(run.result.model)
-        runIds.push(run.id)
-      }
-    }
-    const model = variant.provider + ':' + variant.model
-    if (models.size !== 1 || (mode.model && mode.model !== model)) return null
-    return { snapshot, model, resolved: [...models][0]!, target: variant.execTarget }
+    const result = verifiedModeRuns(experiment, runs, id, mode, environment)
+    if (result) runIds.push(...result.runIds)
+    return result
   }
   const base = verify(input.mainVariantId, main)
   const candidate = verify(input.adaptationVariantId, adaptation)

@@ -173,6 +173,19 @@ export class KbRepo extends BaseRepo {
     return rows.map(row => JSON.parse(row.data) as import('../../studio/skills.js').Skill)
   }
 
+  async appendStudioSkillPair(candidate: import('../../studio/skills.js').Skill, review: import('../../studio/skills.js').Skill) {
+    const conflict = new Error('skill_revision_conflict')
+    try {
+      return await this.sql.transaction(async () => {
+        if (!await this.appendStudioSkill(candidate) || !await this.appendStudioSkill(review)) throw conflict
+        return true
+      })
+    } catch (error) {
+      if (error === conflict) return false
+      throw error
+    }
+  }
+
   async appendStudioSkill(row: import('@voicechat/shared').StudioSkillRevision & {
     owner: string; tenant: string; kind: 'private' | 'review'
   }) {

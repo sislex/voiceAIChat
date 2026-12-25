@@ -342,3 +342,14 @@ The fixture supplies no model replies for this exercise.
    Expect the original ADD line, the version 1 block selection and a
    different turn ID. The original snapshot remains readable. Without
    another shop confirmation the preview still contains one book.
+
+## Autonomy policy and decision journal (18.1–18.5)
+
+Use the local shop from section 13.11. Its in-process commerce adapter supports
+the autonomy API without external checkout or payment. Follow
+[the section 18 acceptance](acceptance/studio-q3-18-server.md) with authenticated
+requests to `/api/studio/autonomy`. User policies work in the base demo.
+Project-policy checks use the owned Alpha or Beta project from the knowledge
+fixture. The demo adapter retains executor receipts and cart quantities until
+Core stops, so retry and reconciliation checks are observable through
+`/api/studio/demo/shop`.
