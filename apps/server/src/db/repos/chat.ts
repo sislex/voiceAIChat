@@ -1,4 +1,4 @@
-import type { TurnStage, TurnStagesResponse, TurnStageSnapshot } from '@voicechat/shared'
+import type { TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
@@ -252,6 +252,11 @@ export class ChatRepo extends BaseRepo {
   }
 
   async pruneStageSnapshots(now = Date.now()): Promise<void> {
+    // Retain only the deadline after TTL cleanup, including pre-migration snapshots.
+    await this.sql.run(`UPDATE turn_stages SET snapshot_expires_at = (
+      SELECT expires_at FROM turn_stage_snapshots s WHERE s.turn_id = turn_stages.turn_id
+        AND s.stage_id = turn_stages.stage_id AND s.attempt = turn_stages.attempt)
+      WHERE (turn_id, stage_id, attempt) IN (SELECT turn_id, stage_id, attempt FROM turn_stage_snapshots WHERE expires_at <= ?)`, [now])
     await this.sql.run('DELETE FROM turn_stage_snapshots WHERE expires_at <= ?', [now])
   }
 
@@ -282,6 +287,22 @@ export class ChatRepo extends BaseRepo {
           ) ranked WHERE accumulated > ?
         )`, [conversationId, conversationId, quota])
     })
+  }
+
+  async replaySnapshot(userId: string, source: StageReplaySource) {
+    const { conversationId, turnId, stageId, attempt } = source
+    const row = await this.sql.get<{ deadline: number | null; payload: string | null }>(`
+      SELECT COALESCE(s.expires_at, t.snapshot_expires_at) AS deadline, s.payload
+      FROM turn_stages t JOIN conversations c ON c.id = t.conversation_id
+      LEFT JOIN turn_stage_snapshots s ON s.turn_id = t.turn_id AND s.stage_id = t.stage_id AND s.attempt = t.attempt
+        AND s.conversation_id = t.conversation_id
+      WHERE c.user_id = ? AND c.id = ? AND t.turn_id = ? AND t.stage_id = ? AND t.attempt = ?`,
+      [userId, conversationId, turnId, stageId, attempt])
+    if (row?.deadline != null && Number(row.deadline) <= Date.now()) {
+      await this.pruneStageSnapshots()
+      return 'expired' as const
+    }
+    return row?.payload ? JSON.parse(row.payload) as TurnStageSnapshot : null
   }
 
   async stageSnapshot(userId: string, conversationId: string, turnId: string, stageId: string,
@@ -1254,13 +1275,16 @@ export class ChatRepo extends BaseRepo {
   }
 
   // Instruction laboratory: experiments and their runs. Run logs stay in the run conversations.
-  async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt'>>): Promise<LabExperiment> {
+  async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>>): Promise<LabExperiment> {
     const experiment: LabExperiment = { id: this.newId(), userId, status: 'running', createdAt: this.now(), finishedAt: null, spec }
     await this.sql.run(`INSERT INTO lab_experiments (id, user_id, status, spec_json, created_at, finished_at) VALUES (?, ?, ?, ?, ?, NULL)`,
       [experiment.id, userId, experiment.status, JSON.stringify(spec), experiment.createdAt])
     for (const run of runs) {
-      await this.sql.run(`INSERT INTO lab_runs (id, experiment_id, task_id, variant_id, attempt, status, result_json) VALUES (?, ?, ?, ?, ?, 'queued', '{}')`,
-        [this.newId(), experiment.id, run.taskId, run.variantId, run.attempt])
+      await this.sql.run(`INSERT INTO lab_runs (id, experiment_id, task_id, variant_id, attempt, status, result_json,
+        source_conversation_id, source_turn_id, source_stage_id, source_attempt)
+        VALUES (?, ?, ?, ?, ?, 'queued', '{}', ?, ?, ?, ?)`,
+        [this.newId(), experiment.id, run.taskId, run.variantId, run.attempt, run.source?.conversationId ?? null,
+          run.source?.turnId ?? null, run.source?.stageId ?? null, run.source?.attempt ?? null])
     }
     return experiment
   }
@@ -1290,10 +1314,32 @@ export class ChatRepo extends BaseRepo {
 
   async listLabRuns(experimentId: string): Promise<LabRun[]> {
     const rows = await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_runs WHERE experiment_id = ? ORDER BY task_id, variant_id, attempt`, [experimentId])
-    return rows.map(row => ({ id: String(row.id), experimentId: String(row.experiment_id), taskId: String(row.task_id), variantId: String(row.variant_id),
+    return rows.map(row => this.labRunOf(row))
+  }
+
+  private labRunOf(row: Record<string, unknown>): LabRun {
+    return { ...(row.source_turn_id == null ? {} : { source: {
+      conversationId: String(row.source_conversation_id), turnId: String(row.source_turn_id),
+      stageId: String(row.source_stage_id), attempt: Number(row.source_attempt)
+    } }), id: String(row.id), experimentId: String(row.experiment_id), taskId: String(row.task_id), variantId: String(row.variant_id),
       attempt: Number(row.attempt), status: row.status as LabRunStatus, conversationId: row.conversation_id == null ? null : String(row.conversation_id),
       startedAt: row.started_at == null ? null : Number(row.started_at), finishedAt: row.finished_at == null ? null : Number(row.finished_at),
-      result: parseJsonValue<LabRunResult>(String(row.result_json), {}) }))
+      result: parseJsonValue<LabRunResult>(String(row.result_json), {}) }
+  }
+
+  async stageReplays(userId: string, conversationId: string, turnId: string, stageId: string): Promise<StageReplayResult[]> {
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT r.*, e.spec_json FROM lab_runs r
+      JOIN lab_experiments e ON e.id = r.experiment_id JOIN conversations c ON c.id = r.source_conversation_id
+      WHERE c.user_id = ? AND e.user_id = ? AND c.id = ? AND r.source_turn_id = ? AND r.source_stage_id = ?
+      ORDER BY e.created_at DESC, r.id DESC`, [userId, userId, conversationId, turnId, stageId])
+    return rows.map(row => {
+      const { id, experimentId, variantId, source, status, startedAt, finishedAt, result } = this.labRunOf(row)
+      const variant = (JSON.parse(String(row.spec_json)) as LabExperimentSpec).variants.find(v => v.id === variantId)!
+      const { durationMs, inputTokens, outputTokens, cacheReadTokens, answer, error } = result
+      return { id, experimentId, source: source!, status, startedAt, finishedAt, durationMs, inputTokens, outputTokens,
+        cacheReadTokens, answer, error, provider: variant.provider, model: result.model ?? variant.model,
+        logUrl: `/api/lab/experiments/${experimentId}/runs/${id}/log` }
+    })
   }
 
   async updateLabRun(id: string, patch: { status: LabRunStatus; conversationId?: string | null; startedAt?: number; finishedAt?: number; result?: LabRunResult }): Promise<void> {

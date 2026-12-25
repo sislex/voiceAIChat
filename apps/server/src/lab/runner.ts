@@ -1,12 +1,13 @@
 import {
   LAB_PARALLEL, estimateCostUsd, isContextToggleable, labLane, runLabChecks, sharedModeAvailable,
   type LabExperiment, type LabExperimentSpec, type LabLane, type LabRun, type LabRunResult, type LabToolCall, type LabVariant,
-  type LlmBillingSession
+  type StageReplaySource, type LlmBillingSession
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { finishLabCalls, watchLabCalls } from './rehearsal.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
+import { bindReplay, clearReplay, replayInput } from './stageReplay.js'
 import type { TurnManager } from '../turns.js'
 
 export interface LabDeps {
@@ -21,7 +22,7 @@ export interface LabDeps {
 
 export interface Lab {
   /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
-  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession): Promise<LabExperiment>
+  start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource): Promise<LabExperiment>
   cancel(userId: string, experimentId: string): Promise<boolean>
   /** A turn of a run ended with a runner error instead of a reply. */
   turnFailed(conversationId: string, message: string): void
@@ -88,6 +89,7 @@ export function createLab(deps: LabDeps): Lab {
   /** Run id → conversation that holds a capabilities draft. */
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
+    if (run.source && run.conversationId) clearReplay(run.conversationId)
     if (run.conversationId && !result.toolCalls) {
       const calls = finishLabCalls(run.conversationId, [])
       if (calls.length) result.toolCalls = calls
@@ -110,6 +112,10 @@ export function createLab(deps: LabDeps): Lab {
       if (!await deps.db.machines.canUseAgent(userId, machine, spec.projectId)) return finish(run, 'error', { error: 'Машина недоступна пользователю: ' + machine })
       if (deps.isOnline && !deps.isOnline(machine)) return finish(run, 'error', { error: 'Машина не в сети: ' + machine })
     }
+    // Check ownership, retention and eviction again after waiting for a lane.
+    const replay = run.source ? replayInput(await deps.db.chat.replaySnapshot(userId, run.source), variant.capabilities) : undefined
+    if (typeof replay === 'string') return finish(run, 'error', { error: replay })
+    if (state.cancelled) return finish(run, 'cancelled', {})
     const title = `Лаборатория · ${spec.name} · ${task.title} · ${variant.title ?? variant.id}`.slice(0, 120)
     const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId)
     run.conversationId = conversation.id
@@ -124,7 +130,7 @@ export function createLab(deps: LabDeps): Lab {
     await deps.db.chat.setConversationAssistantMode(userId, conversation.id, variant.assistantMode, sharedMode?.id ?? null)
     const disabled = [...new Set([...(sharedMode?.disabled ?? []), ...(variant.disabledContext ?? [])])].filter(isContextToggleable)
     if (disabled.length) await deps.db.chat.replaceConversationDisabledContext(userId, conversation.id, disabled, userId)
-    if (variant.capabilities) { setCapabilityDraft(conversation.id, variant.capabilities); drafts.set(run.id, conversation.id) }
+    if (!replay && variant.capabilities) { setCapabilityDraft(conversation.id, variant.capabilities); drafts.set(run.id, conversation.id) }
     const prompt = variant.extraInstructions ? `${variant.extraInstructions.trim()}\n\n${task.prompt}` : task.prompt
     // The turn reads its prompt from the stored message, as with a message typed in the chat.
     const clock = new Date(startedAt)
@@ -133,6 +139,7 @@ export function createLab(deps: LabDeps): Lab {
       await deps.db.chat.addMessage(userId, conversation.id, role === 'user' ? 'u0' : 'ai', text, time)
     }
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
+    if (replay) bindReplay(conversation.id, message.id, replay)
     if (spec.rehearsal) watchLabCalls(conversation.id)
     watched.add(conversation.id)
     await deps.turns.start({ userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
@@ -197,10 +204,12 @@ export function createLab(deps: LabDeps): Lab {
   }
 
   return {
-    async start(userId, spec, billingSession) {
-      const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt'>> = []
+    async start(userId, spec, billingSession, source) {
+      if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
+        v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
+      const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'>> = []
       for (let attempt = 1; attempt <= (spec.repeats ?? 1); attempt++)
-        for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ taskId: task.id, variantId: variant.id, attempt })
+        for (const task of spec.tasks) for (const variant of spec.variants) planned.push({ ...(source ? { source } : {}), taskId: task.id, variantId: variant.id, attempt })
       const experiment = await deps.db.chat.createLabExperiment(userId, spec, planned)
       experiments.set(experiment.id, { experiment, queue: await deps.db.chat.listLabRuns(experiment.id), active: new Map(), cancelled: false, ...(billingSession ? { billingSession } : {}) })
       schedule()

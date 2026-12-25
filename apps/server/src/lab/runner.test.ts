@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { LabExperimentSpec, SharedMode } from '@voicechat/shared'
+import { LAB_PARALLEL, type LabExperimentSpec, type SharedMode, type TurnStage } from '@voicechat/shared'
 import { createTurnManager, CURRENT_MESSAGE_TAIL } from '../turns.js'
 import { VoiceChatDb } from '../db/database.js'
+import { buildStageSnapshot } from '../turnStageSnapshots.js'
 import { createLab, type Lab } from './runner.js'
 
 describe('instruction laboratory runner', () => {
@@ -71,6 +72,24 @@ describe('instruction laboratory runner', () => {
     await runner.idle()
     expect(prompt).toMatch(/Назови первую букву.*Буква А.*Назови вторую букву.*Буква Б.*Назови третью букву/s)
     expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ status: 'passed', result: { answer: 'Буква В' } }])
+  })
+
+  it('shares the same model lanes across ordinary experiments and stage replays', async () => {
+    const { id } = await db.chat.createConversation('ann', 'Source')
+    const stage: TurnStage = { conversationId: id, turnId: 'original', stageId: 'model', attempt: 1, ordinal: 1,
+      kind: 'model', startedAt: Date.now(), durationMs: 1, provider: 'claude', model: 'sonnet', status: 'completed',
+      errorReason: null, inputTokens: 1, outputTokens: 1, inputBytes: 1, outputBytes: 1, toolName: null }
+    await db.chat.recordTurnStage(stage, stage.startedAt)
+    await db.chat.recordStageSnapshot(buildStageSnapshot(stage, { input: 'a', output: 'b' })!, 100000)
+    const source = { conversationId: id, turnId: stage.turnId, stageId: stage.stageId, attempt: 1 }
+    await lab.start('ann', spec())
+    const experiments = await Promise.all(Array.from({ length: LAB_PARALLEL.claude + 1 },
+      () => lab.start('ann', spec({ rehearsal: true }), undefined, source)))
+    await lab.idle()
+    expect(peak.all).toBeLessThanOrEqual(LAB_PARALLEL.claude)
+    for (const experiment of experiments) {
+      expect(await db.chat.listLabRuns(experiment.id)).toMatchObject([{ source, status: 'passed' }])
+    }
   })
 
   it('runs every task on every variant and records checks, cost and tool calls', async () => {

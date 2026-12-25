@@ -4,6 +4,7 @@ import { uid } from '@sislexa/identity/server/users/auth'
 import { LAB_LIMITS, analyzeLabRuns, parseModeCapabilities, sharedModeAvailable, summarizeLabRuns, type LabExperimentSpec, type LlmBillingSession } from '@voicechat/shared'
 import { sharedModeViewer } from '../sharedModes/access.js'
 import type { VoiceChatDb } from '../db/database.js'
+import { replayInput } from '../lab/stageReplay.js'
 import type { Lab } from '../lab/runner.js'
 
 const id = z.string().trim().min(1).max(60).regex(/^[\w.:-]+$/)
@@ -94,6 +95,57 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
 export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: Lab,
   billingSession?: (req: FastifyRequest) => LlmBillingSession | undefined): void {
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
+
+  type Params = { id: string; turnId: string; stageId: string }
+  const stagePath = '/api/conversations/:id/turns/:turnId/stages/:stageId'
+  const replayBody = z.object({
+    provider: z.enum(['claude', 'codex']).optional(), model: z.string().trim().min(1).max(120).optional(),
+    draft: z.unknown().optional()
+  }).strict()
+
+  app.post<{ Params: Params; Body: unknown; Querystring: { attempt?: string } }>(
+    stagePath + '/replay', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
+      reply.header('Cache-Control', 'private, no-store')
+      const userId = uid(req)
+      const { id, turnId, stageId } = req.params
+      const history = await db.chat.turnStages(userId, id, turnId)
+      if (!history) return reply.code(404).send({ error: 'not_found' })
+      const parsed = replayBody.safeParse(req.body ?? {})
+      const attempt = req.query.attempt === undefined ? undefined : Number(req.query.attempt)
+      if (!parsed.success || (attempt !== undefined && (!Number.isSafeInteger(attempt) || attempt < 1))) {
+        return reply.code(400).send({ error: 'invalid_replay' })
+      }
+      const stage = history.stages.filter(s => s.stageId === stageId && (attempt === undefined || s.attempt === attempt))
+        .sort((a, b) => b.attempt - a.attempt)[0]
+      const conflict = (code: import('@voicechat/shared').StageReplayReason) => reply.code(409).send({ error: code, code })
+      if (!stage) return conflict('missing')
+      if (stage.kind !== 'model') return conflict('not_model')
+      const source = { conversationId: id, turnId, stageId, attempt: stage.attempt }
+      const snapshot = await db.chat.replaySnapshot(userId, source)
+      const input = replayInput(snapshot)
+      if (typeof input === 'string') return conflict(input)
+      const { provider, model, draft } = parsed.data
+      // The persisted spec contains only a label. The runner resolves the source again on admission.
+      const checked = await checkLabSpec(db, userId, {
+        name: 'Stage replay', projectId: null, rehearsal: true,
+        tasks: [{ id: 'replay', title: 'Model', prompt: 'Stage replay', checks: [] }],
+        variants: [{ id: 'replay', provider: provider ?? stage.provider, model: model ?? stage.model,
+          assistantMode: 'chat', capabilities: draft }]
+      })
+      if ('error' in checked) return reply.code(checked.status).send(checked.error)
+      const experiment = await lab.start(userId, checked.spec, billingSession?.(req), source)
+      const [run] = await db.chat.listLabRuns(experiment.id)
+      if (!run) throw Error('missing_replay_run')
+      return reply.code(201).send({ experimentId: experiment.id, run } satisfies import('@voicechat/shared').StageReplayResponse)
+    })
+
+  app.get<{ Params: Params }>(stagePath + '/replays', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    const userId = uid(req)
+    const { id, turnId, stageId } = req.params
+    if (!await db.chat.ownsConversation(userId, id)) return reply.code(404).send({ error: 'not_found' })
+    return { replays: await db.chat.stageReplays(userId, id, turnId, stageId) } satisfies import('@voicechat/shared').StageReplaysResponse
+  })
 
   app.post<{ Body: unknown }>('/api/lab/experiments', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
     const userId = uid(req)

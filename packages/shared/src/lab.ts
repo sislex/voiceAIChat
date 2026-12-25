@@ -101,7 +101,40 @@ export interface LabRunResult {
   error?: string
 }
 
+export interface StageReplayRequest {
+  provider?: LabVariant['provider']
+  model?: string
+  draft?: ModeCapabilities
+}
+
+export interface StageReplaySource {
+  conversationId: string
+  turnId: string
+  stageId: string
+  attempt: number
+}
+
+export type StageReplayReason = 'redacted' | 'truncated' | 'expired' | 'not_model' | 'missing'
+
+export interface StageReplayResponse {
+  experimentId: string
+  run: LabRun
+}
+
+export interface StageReplaysResponse {
+  replays: StageReplayResult[]
+}
+
+export interface StageReplayResult extends Pick<LabRun, 'id' | 'experimentId' | 'status' | 'startedAt' | 'finishedAt'>,
+  Pick<LabRunResult, 'durationMs' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'answer' | 'error'> {
+  source: StageReplaySource
+  provider: LabVariant['provider']
+  model: string
+  logUrl: string
+}
+
 export interface LabRun {
+  source?: StageReplaySource
   id: string
   experimentId: string
   taskId: string
