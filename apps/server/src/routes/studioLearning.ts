@@ -5,14 +5,14 @@ import type { VoiceChatDb } from '../db/database.js'
 import { learningSummary } from '../studio/learningSources.js'
 import { learningReview } from '../studio/learningReview.js'
 
-const attempt = z.object({
+export const attempt = z.object({
   conversationId: z.string().min(1),
   turnId: z.string().min(1),
   attempt: z.coerce.number().int().positive().max(2147483647)
 }).strict()
 
-async function ownedAttempt(db: VoiceChatDb, req: FastifyRequest) {
-  const parsed = attempt.safeParse(req.params)
+export async function ownedAttempt(db: VoiceChatDb, req: FastifyRequest, input: unknown = req.params) {
+  const parsed = attempt.safeParse(input)
   if (!parsed.success) return null
   const user = uid(req)
   const ref = parsed.data

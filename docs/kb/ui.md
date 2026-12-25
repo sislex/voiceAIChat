@@ -84,6 +84,10 @@ and the private proposal ID for source history.
 
 ## AI Studio scenario consumer contract
 
+A run may return HTTP 409 with `studio_quarantined` even after the library
+loaded successfully. Core checks dependencies at execution time. Admins can
+inspect [affected versions and replacements](protocol.md#studio-item-quarantine).
+
 The [scenario API](protocol.md#ai-studio-scenario-rest) supplies a compact
 `scenario` summary on catalog items. A null `latest` means there is no run
 for this revision. Older runs remain available in the library. Pass the

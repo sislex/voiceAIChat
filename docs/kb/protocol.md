@@ -1353,6 +1353,29 @@ and returns the updated report. A stale version returns 409. This changes
 only the caller's participation in aggregate statistics. See
 [Studio evidence and thresholds](server-internals.md).
 
+The `excluded` counters group repeats, related turns and synthetic runs.
+Lab results remain measurable in personal reports without raising trust.
+
+### Studio item quarantine
+
+Admins can GET `/api/studio/items/:id/safety` for a visible shared mode,
+mode instruction, skill, scenario or builtin text. Encode the full item ID.
+The report includes the current version, blocked state, affected items,
+scenarios and the incident history for the requested item.
+
+POST to the same URL with the current `version` string and an `action`.
+
+- `quarantine` optionally takes a failed attempt in `failure`.
+- `verify` requires `evidence` for a newer version. Both attempt references
+  use `{conversationId, turnId, attempt}`. Inspect the last protocol entry
+  for `passed` and `dependenciesPassed`. A failed check keeps quarantine active.
+- `approve` requires the latest successful verification for that version
+  and an unchanged, valid dependency graph. The report records the replacement.
+
+Hidden items and inaccessible attempts return 404. Stale versions and invalid
+state transitions return 409 with `safety_conflict`. Running a blocked scenario
+returns 409 with `studio_quarantined`.
+
 ### Studio Workspace
 
 `POST /api/studio/workspace` accepts three actions.

@@ -41,6 +41,8 @@ export interface StudioTrustConsent {
 }
 
 export interface StudioConfirmations {
+  /** Raw lab measurements remain available, but cannot confer trust. */
+  excluded?: { repeats: number; synthetic: number; related: number }
   applications: number
   users: number
   confirmedUsers: number
@@ -71,4 +73,32 @@ export interface StudioItemTrust {
   personal: StudioTrustAssessment
   /** Suppressed groups and absent data look identical. */
   community: StudioTrustAssessment | null
+}
+
+export interface StudioSafetyVersion {
+  itemId: string
+  version: string
+}
+
+/** GET/POST /api/studio/items/:id/safety. Evidence is resolved by Core. */
+export type StudioSafetyAction =
+  | { action: 'quarantine'; version: string; failure?: import('./studioLearning').StudioAttempt }
+  | { action: 'verify'; version: string; evidence: import('./studioLearning').StudioAttempt }
+  | { action: 'approve'; version: string }
+
+export interface StudioSafetyIncident extends StudioSafetyVersion {
+  reason: 'moderator' | 'error_threshold'
+  responsible: string
+  openedAt: number
+  regression: { expected: 'confirmed'; actions: import('./turnStages').ActionClass[]; failure: 'unsupported_claim' | 'incomplete' | 'failed_check' | 'moderator' }
+  protocol: Array<{ action: 'verify' | 'approve'; version: string; by: string; at: number
+    passed: boolean; dependenciesPassed: boolean }>
+  replacement?: StudioSafetyVersion
+}
+
+export interface StudioSafetyReport extends StudioSafetyVersion {
+  blocked: boolean
+  affected: StudioSafetyVersion[]
+  scenarios: StudioSafetyVersion[]
+  incidents: StudioSafetyIncident[]
 }

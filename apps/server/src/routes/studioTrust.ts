@@ -78,7 +78,9 @@ async function applications(db: VoiceChatDb, user: string, tenant: string, envir
     if (filter.task && filter.task !== task) continue
     result.push({ context: { task, provider: row.provider, model: row.model, coreVersion: row.core },
       dependency: JSON.stringify([row.schemas, row.ordering, row.knowledge]),
-      user, turn: row.turn, attempt: row.attempt, at: Number(row.at), project: row.project,
+      user, series: row.series, fingerprint: row.fingerprint,
+      lab: !!run, synthetic: !!run || row.synthetic === 'true' || row.synthetic === 1,
+      turn: row.turn, attempt: row.attempt, at: Number(row.at), project: row.project,
       model: row.model, success: row.status === 'completed' && confirmed(events, run), tokensSaved })
   }
   return result

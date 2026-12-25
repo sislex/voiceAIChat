@@ -1,3 +1,4 @@
+import { studioSafetyRoute } from './studioSafety.js'
 import { studioTrustRoute } from './studioTrust.js'
 import { registerStudioScenarios } from './studioScenarios.js'
 import { summarizeScenarios } from '../studio/scenarioLibrary.js'
@@ -47,6 +48,8 @@ export function registerStudioItems(app: FastifyInstance, db: VoiceChatDb, opts:
 
   function card(req: FastifyRequest<{ Params: { '*': string } }>, reply: FastifyReply) {
     const path = req.params['*']
+    const safety = /^([^/]+)\/safety$/.exec(path)
+    if (safety && req.method !== 'PUT') return studioSafetyRoute(db, opts, req, reply, safety[1]!)
     const match = /^([^/]+)\/trust$/.exec(path)
     if (match && req.method !== 'POST') return studioTrustRoute(db, opts, req, reply, match[1]!)
     return itemCardRoute(db, opts, req, reply, path)

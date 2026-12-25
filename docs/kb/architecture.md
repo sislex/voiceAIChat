@@ -209,6 +209,10 @@ or erased. Database readiness includes replay of the deletion journal.
 
 `session.ts` forwards a validated optional dispatch recheck from the turn request. Studio cart planning uses its own REST handler and does not add a dispatcher call to a chat turn.
 
+Core enforces [Studio quarantine](protocol.md#studio-item-quarantine) in the
+turn manager for isolated runs and optionally for ordinary turns. The freshness
+worker checks transitive item dependencies again before queued rechecks.
+
 Core creates the laboratory after the turn manager. Operator tools validate
 the experiment specification before starting it. The turn manager reports
 failed turns to the laboratory by conversation ID. For rehearsal conversations,

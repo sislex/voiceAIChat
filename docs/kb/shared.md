@@ -687,6 +687,11 @@ The optional filters in `StudioTrustQuery` match the fields of
 `StudioTrustContext` (task, provider, model and Core version).
 `StudioItemTrust.reports` contains separate `StudioTrustReport` entries.
 Each `StudioTrustAssessment` adds `recommended`, `reasons` and `nextAction`.
+Optional `excluded` counters expose only totals for `repeats`, `related` and
+`synthetic`. The same module exports `StudioSafetyAction`, `StudioSafetyReport`,
+`StudioSafetyVersion` and `StudioSafetyIncident`. Verification references a
+`StudioAttempt`. The moderator protocol records the actor, version, time and
+both verification outcomes.
 A null `community` covers both missing and suppressed groups. A null
 `tokensSaved` means no publishable measurement. See the
 [REST contract](protocol.md#studio-item-trust).

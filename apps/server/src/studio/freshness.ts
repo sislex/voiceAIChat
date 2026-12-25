@@ -5,6 +5,7 @@ import {
 import type { VoiceChatDb } from '../db/database.js'
 import { sourceRevision } from '../llm/catalogSize.js'
 import { loadBuiltins } from '../prompt/builtinItems.js'
+import { blockedRecheck } from './safety.js'
 import { registry } from '../prompt/builtinRegistry.js'
 
 const DAY = 86_400_000
@@ -108,7 +109,7 @@ export class StudioFreshnessService {
       await this.db.freshness.enqueue(row.item_id, row.revision, 'change')
       row.pending = 'change'
     }
-    const state = row.failed ? 'failed' : changed.length || row.pending === 'change' ? 'needs_recheck' : 'fresh'
+    const state = row.failed || await blockedRecheck(this.db, row.item_id, row.revision) ? 'failed' : changed.length || row.pending === 'change' ? 'needs_recheck' : 'fresh'
     return {
       revision: row.revision, state, changed, recommended: state === 'fresh',
       ...(row.pending ? { pending: { trigger: row.pending, ...(row.reason && { reason: row.reason }) } } : {})
@@ -145,6 +146,7 @@ export class StudioFreshnessService {
     let remaining = dailyBudgetUsd - await repo.spent(Math.floor(now / DAY) * DAY)
     for (const row of (await repo.versions()).reverse()) {
       if (!row.pending) continue
+      if (await blockedRecheck(this.db, row.item_id, row.revision)) continue
       if (!Number.isFinite(remaining) || remaining <= 0) return await repo.exhausted()
       const { current, changed } = await this.compare(row)
       const target = { itemId: row.item_id, revision: row.revision, dependencies: current }

@@ -326,7 +326,7 @@ export function createLab(deps: LabDeps): Lab {
       await deps.db.chat.addMessage(userId, conversation.id, role === 'user' ? 'u0' : 'ai', redact(text), time)
     }
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
-    if (replay) bindReplay(conversation.id, message.id, replay)
+    if (replay) bindReplay(conversation.id, message.id, { ...replay, source: run.source })
     if (state.cancelled) return finish(run, 'cancelled', {})
     const catalog = task.checks.length ? await checkCatalog(deps.db, userId) : new Map()
     if (state.cancelled) return finish(run, 'cancelled', {})

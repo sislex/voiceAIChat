@@ -1319,11 +1319,20 @@ conversation and provider, Core version, mode version, tool schema hash,
 block order and knowledge revision from the snapshot. Model selection uses
 the resolved model when available. Trust does not need to load request blobs.
 Neither consent nor trust levels change grants.
+The query also projects the conversation ID, normalized input digest and synthetic
+flag for deduplication. These fields stay out of trust reports.
 
 The freshness repository owns `studio_fingerprints`, `studio_dependencies`,
 `studio_schema_hashes` and `studio_rechecks`. The trust route checks the
 current mode or builtin revision without scheduling a recheck. The chat
 repository owns `lab_tasks` and `mode_capability_drafts`.
+
+Core stores quarantine incidents and failure buckets in `app_config` under
+`studio.safety.v1` with compare-and-set writes. The safety route checks the
+admin role and catalog access before reading the ledger. Attempt evidence
+also requires conversation ownership, matching tenant and project access.
+The ledger keeps digests and action classes for regression checks. Reports
+omit the digests and identify the responsible moderator or system.
 
 Laboratory acceptance reads existing `lab_experiments` and `lab_runs`.
 The route looks up the caller's role in Identity. `ChatRepo.labAcceptanceExperiments`

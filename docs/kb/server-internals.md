@@ -3221,6 +3221,30 @@ matched laboratory runs with the item off minus on, including cached input.
 90/60/30/14 days respectively and success rates of 60/75/85/95 percent for
 personal/project/verified/recommended. Otherwise the baseline is experimental.
 Scores are computed on read and never update grants or publication scope.
+The `excluded` counters distinguish duplicate attempts or normalized input hashes,
+related turns in one conversation and synthetic runs. Each work series contributes
+at most one success and one failure per user. Lab measurements remain visible
+in personal reports but cannot confer trust. The endpoint never returns the hashes.
+
+**Studio quarantine.** Admins use GET/POST `/api/studio/items/:id/safety`
+for accessible shared modes, their instructions, skills and scenarios, and builtin
+texts. POST accepts the current catalog version and one action from
+`StudioSafetyAction`. A moderator can quarantine immediately or attach an owned
+failed attempt. Core keeps the failure category, action classes and input and lab-check digests, without copying
+the prompt, answer or conversation ID. The report lists visible affected items,
+scenarios, moderator decisions and approved replacement versions. The ledger uses
+compare-and-set on `app_config` key `studio.safety.v1`. Changes evict observed
+tool catalogs. Scenario execution and queued freshness checks consult restrictions
+again, including transitive dependencies.
+
+`VC_STUDIO_QUARANTINE=1` enables ordinary turn enforcement and automatic
+quarantine of a shared mode version after three distinct failed inputs (model
+errors or failed claims). It defaults off. No worker is started. Isolated lab
+runs can exercise a newer version. Verification needs an owned attempt for
+the candidate, matching the recorded input when supplied, a confirmed learning
+review and valid dependencies. Approval checks the last verification and the
+dependency graph again. Failed verification prevents approval. The old version
+remains blocked after approval.
 
 **Studio item usage.** `GET /api/studio/usage` accepts epoch milliseconds `from` (inclusive)
 and `to` (exclusive) by turn start, defaulting to the last seven days with a maximum

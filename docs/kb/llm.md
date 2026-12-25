@@ -66,6 +66,13 @@ quality, coverage and mean cost. Ordinary turn dispatch does not call it.
 
 ## Studio context in workspace turns
 
+Core checks quarantine before routing and again before model dispatch for
+isolated runs and, with `VC_STUDIO_QUARANTINE=1`, ordinary turns. The flag
+defaults off. A replay uses the original attempt's mode and builtin revisions.
+Isolated verification can exercise a newer candidate. Three distinct input
+digests with errors or failed claims trigger quarantine of a monitored shared
+mode version. See [moderation](protocol.md#studio-item-quarantine).
+
 `VC_STUDIO_KNOWLEDGE=1` enables optional defaults when the effective KB
 mode is automatic. Replay, Lab isolation, delegation and assistant context
 skip this lookup. Disabling project binding removes the project from the
