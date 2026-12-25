@@ -49,7 +49,8 @@ async function applications(db: VoiceChatDb, user: string, tenant: string, envir
       const savings = labSavings(lab.variants, lab.runs, run.id).get(target.usageId)
       if (savings) tokensSaved = -savings.tokens
     }
-    result.push({ user, turn: row.turn, attempt: row.attempt, at: Number(row.at), project: row.project,
+    result.push({ user, series: row.series, fingerprint: row.fingerprint,
+      lab: !!run, synthetic: !!run || row.synthetic === 'true' || row.synthetic === 1, turn: row.turn, attempt: row.attempt, at: Number(row.at), project: row.project,
       model: row.model, success: row.status === 'completed' && confirmed(JSON.parse(row.events), run), tokensSaved })
   }
   return result

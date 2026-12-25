@@ -17,6 +17,18 @@ it('counts one independent user across a thousand turns and suppresses small gro
   expect(confirmations(rows, now, true)).toMatchObject({ users: 3, level: 'project', tokensSaved: null })
 })
 
+it('excludes a hundred resubmissions, related turns and synthetic checks without exposing identities', () => {
+  const original = { ...row, fingerprint: 'private', series: 'conversation' }
+  const retries = Array.from({ length: 100 }, (_, i) => ({ ...original, turn: String(i), at: now + i + 1 }))
+  const result = confirmations([original, ...retries,
+    { ...original, turn: 'followup', fingerprint: 'another', at: now + 101 },
+    { ...row, turn: 'test', synthetic: true }], now + 102, false)
+  expect(result).toMatchObject({ applications: 1, lastVerifiedAt: now, successes: 1,
+    excluded: { repeats: 100, related: 1, synthetic: 1 } })
+  expect(JSON.stringify(result)).not.toContain('private')
+  expect(confirmations([{ ...row, lab: true, synthetic: true }], now, false)?.level).toBe('experimental')
+})
+
 it('counts the final attempt only and records a successful correction once', () => {
   const failed = { ...row, success: false }
   expect(confirmations([{ ...row, attempt: 2 }, failed, failed], now, false)).toMatchObject({

@@ -8,7 +8,7 @@ import {
 import { contextGroup } from '../prompt/requestOrder.js'
 import { promptBlock } from '../prompt/contextBlocks.js'
 
-export type ReplayInput = { blockOrder?: BlockOrder; orderRevision?: string; system: string; prompt: string; blocks?: SnapshotBlock[] }
+export type ReplayInput = { source?: import('@voicechat/shared').StageReplaySource; blockOrder?: BlockOrder; orderRevision?: string; system: string; prompt: string; blocks?: SnapshotBlock[] }
 
 /** Rebuild only from recorded UTF-8 ranges. Older opaque ranges cannot be reordered safely. */
 function reorderReplay(input: ReplayInput, order: BlockOrder): ReplayInput | 'missing' {
