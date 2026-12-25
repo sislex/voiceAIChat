@@ -53,10 +53,27 @@ areas:
   - scripts/affected-check.test.mjs
   - apps/server/src/config.ts
   - apps/server/src/server.ts
+  - apps/server/src/deploymentApplications.ts
+  - apps/server/src/studio/demo.ts
+  - apps/server/src/studio/demoBackup.ts
+  - apps/server/src/studio/demoKnowledge.ts
+  - apps/server/src/studio/demoRoutes.ts
+  - apps/server/src/db/database.ts
+  - apps/server/src/db/repos/memory.ts
   - apps/server/src/kb/kbMcp.ts
   - apps/server/src/routes/admin.ts
   - packages/shared/src/kb.ts
 ---
+
+## Native Studio demo for knowledge, memory, and protection
+
+The minimal native development supervisor accepts `--studio-demo=knowledge`, `change`, and `restore` together with `--studio-dev=true` and test users. `knowledge` creates the idempotent acceptance fixture, `change` advances its skill dependency so the published skill becomes stale, and `restore` restores the fixture's isolated pre-erasure SQLite copy. These modes are rejected outside the `dev` command, in production, in containers, or on a non-loopback public URL. The exact startup and browser acceptance sequences are maintained in [`../studio-demo.md`](../studio-demo.md); the option validation and preparation flow are in [`../../scripts/public-build.mjs`](../../scripts/public-build.mjs).
+
+The fixture gives Identity's test tariff `projects.use`, but it does not enable the Projects application. Core admits only the exact `GET /api/projects` through the disabled-application guard, and the native demo handler returns only the two fixture project IDs and names visible through the signed-in user's active demo-team membership and project membership. Every other Projects path, including writes and per-project reads, remains disabled. See [`../../apps/server/src/deploymentApplications.ts`](../../apps/server/src/deploymentApplications.ts) and [`../../apps/server/src/studio/demoRoutes.ts`](../../apps/server/src/studio/demoRoutes.ts).
+
+Authentication remains in the separate Identity store. Studio skill rows still have a local `studio_skills.owner` foreign key, so fixture preparation creates matching Core user rows with random passwords before seeding; those rows are not login credentials. The stand password is created and checked by Identity. See [`../../apps/server/src/studio/demo.ts`](../../apps/server/src/studio/demo.ts) and [`../../scripts/public-build.mjs`](../../scripts/public-build.mjs).
+
+The forgetting exercise uses `<core-db>.demo.sqlite` and its normal sibling `.memory-deletions` journal, rather than the main Core database. On the first run it copies the database while the single demo fact is active and then forgets it. `--studio-demo=restore` replaces only that disposable database from the backup and leaves the deletion journal intact. Every persistent `VoiceChatDb` constructs a `MemoryJournal` (the sibling journal by default), initializes the database, and then calls `MemoryRepo.reapplyDeletions()` through `ready`; replay verifies the stored journal key and erases every recorded owner/fact tree transactionally. The fixture fails startup if lookup or search finds the restored fact, while `GET /api/studio/demo` exposes `backup.id`, `restored`, and `matches` for browser verification. See [`../../apps/server/src/studio/demoBackup.ts`](../../apps/server/src/studio/demoBackup.ts), [`../../apps/server/src/db/database.ts`](../../apps/server/src/db/database.ts), and [`../../apps/server/src/db/repos/memory.ts`](../../apps/server/src/db/repos/memory.ts).
 
 ## Studio skill sharing
 
