@@ -1,6 +1,6 @@
 ---
 updated: 2026-12-25
-checked: ca99861f4
+checked: 379bb776d
 title: Деплой: Docker, HTTPS, прод-сервер, env
 aliases:
   - core:deploy.md#стенд-за-3-шага
@@ -59,6 +59,14 @@ areas:
   - apps/server/src/routes/admin.ts
   - packages/shared/src/kb.ts
 ---
+
+## Studio skill sharing
+
+Core reads `VC_STUDIO_SKILL_TENANTS` as a comma-separated allowlist of
+tenant IDs for sharing and receiving skills. Obtain IDs from Identity.
+`VC_STUDIO_WEAK_MODELS` lists comma-separated resolved Lab model names.
+Empty defaults disable sharing and prevent weak-model confirmation.
+See [skill moderation](protocol.md#skill-proposals-and-moderation).
 
 ## Speech (optional)
 

@@ -37,6 +37,14 @@ activated from the keyboard. These flows are covered in
 including Enter/Escape behavior, dirty navigation, limit removal and invitation
 revocation.
 
+## Studio skill moderation
+
+The [moderation queue](protocol.md#skill-proposals-and-moderation) requires
+an admin in an enabled tenant. A different user from the submitter must
+verify the generated method with their own finished Lab experiment. Use at
+least two new prompts and both weak and non-weak models. Publishing requires
+a separate action. A common-method suggestion never grants publication rights.
+
 ## Instruction laboratory / Лаборатория инструкций / lab experiments
 
 For a start with paid runs, Core compares `confirmedBudgetUsd` with the

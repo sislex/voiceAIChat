@@ -26,6 +26,10 @@ areas:
 
 # Проекты и канбан-доска
 
+[Skill submissions](protocol.md#skill-proposals-and-moderation) require a
+personal source owned by the caller. Project membership cannot authorize
+submission. Project-bound Lab experiments cannot supply verification evidence.
+
 ## Studio project rules
 
 A project member can search project rules by supplying that project's ID.

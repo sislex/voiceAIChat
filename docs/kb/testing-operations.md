@@ -40,6 +40,15 @@ selection. The production snapshot exclusions also cover turn and stage
 snapshot payloads, references and blobs.
 
 
+## Studio skill regression
+
+Run `npm run test:files -- apps/server/src/routes/studioSkills.test.ts apps/server/src/db/ownership.test.ts apps/server/src/db/promiseAudit.test.ts`
+for proposal matching, consent, moderation, dependency rollback and persistence
+checks. The REST tests seed finished Lab results and use tenant IDs from
+Identity. They do not start model calls. The snapshot exclusion list includes
+`studio_skills`. After committing changes to shared routes or schema, check
+`npm run kb:check -- --strict` for all topics tracking those files.
+
 ## Studio mode preview regression
 
 `npm run test:files -- apps/server/src/routes/studioModePreview.test.ts`

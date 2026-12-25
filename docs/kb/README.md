@@ -16,7 +16,7 @@
 | [conventions.md](conventions.md) | Конвенции: код, тесты, гейты, коммиты | 2026-12-25 | ✓ |
 | [conversation-groups.md](conversation-groups.md) | Группы и архив бесед | 2026-12-25 | ⚠ 19 коммит(ов) в areas после проверенного SHA: 6b43b0e45 Merge remote-tracking branch 'origin/SISL-1035' into merge/m5-batch-3 … |
 | [data-auth.md](data-auth.md) | Данные и доступ: SQLite, пользователи, роли | 2026-12-25 | ⚠ 11 коммит(ов) в areas после проверенного SHA: c4dadbda4 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-2 … |
-| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-25 | ⚠ 7 коммит(ов) в areas после проверенного SHA: 3d5748868 Merge remote-tracking branch 'origin/SISL-1023' into merge/m5-batch-1 … |
+| [deploy.md](deploy.md) | Деплой: Docker, HTTPS, прод-сервер, env | 2026-12-25 | ✓ |
 | [features/ci-runner.md](features/ci-runner.md) | CI-раннер канбана (Авто-подготовка окружения для таска) | 2026-12-25 | ⚠ 5 коммит(ов) в areas после проверенного SHA: 6b43b0e45 Merge remote-tracking branch 'origin/SISL-1035' into merge/m5-batch-3 … |
 | [features/development-preview.md](features/development-preview.md) | Development CI: isolated Docker preview and browser evidence | 2026-12-17 | ✓ |
 | [features/feature-preview.md](features/feature-preview.md) | Feature-preview окружения задач | 2026-12-25 | ✓ |
@@ -44,7 +44,7 @@
 | [projects.md](projects.md) | Проекты и канбан-доска | 2026-12-25 | ⚠ 11 коммит(ов) в areas после проверенного SHA: c4dadbda4 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-2 … |
 | [protocol.md](protocol.md) | Контракт клиент↔сервер (REST, WS, мосты) | 2026-12-25 | ✓ |
 | [server-internals.md](server-internals.md) | server-internals | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: c4dadbda4 Merge remote-tracking branch 'origin/dev' into merge/m5-batch-2 … |
-| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 9 коммит(ов) в areas после проверенного SHA: 4c5cecaed SISL-1030 Add private Studio scenario libraries and versioned verification … |
+| [shared.md](shared.md) | Общий пакет: типы, контракты и чистая логика | 2026-12-25 | ⚠ 10 коммит(ов) в areas после проверенного SHA: e62ab2c71 SISL-1036 Transfer verified Studio actions and compare versioned trials … |
 | [stt-runner.md](stt-runner.md) | STT Runner: внутренний протокол, ресурсы и lifecycle | 2026-12-25 | ⚠ 3 коммит(ов) в areas после проверенного SHA: 3928c828b Merge remote-tracking branch 'origin/SISL-1032' into merge/m5-batch-2 … |
 | [stt-tts.md](stt-tts.md) | Речь: Whisper (STT) и Piper/say (TTS) | 2026-12-25 | ✓ |
 | [testing-operations.md](testing-operations.md) | Разработка, тестирование, диагностика и эксплуатация | 2026-12-25 | ⚠ 2 коммит(ов) в areas после проверенного SHA: 4b7de1bba SISL-1029 Share mode block assembly across Studio preview and dispatch … |
@@ -65,18 +65,18 @@
 
 ## Журнал сессий
 
-Всего записей: 2139. Последние:
+Всего записей: 2141. Последние:
 
 - [2026-12-25-macmini-m5-turn-actions.md](log/2026-12-25-macmini-m5-turn-actions.md) — turn-actions
 - [2026-12-25-macmini-m5-studio-trust-kb-review.md](log/2026-12-25-macmini-m5-studio-trust-kb-review.md) — studio-trust-kb-review
 - [2026-12-25-macmini-m5-studio-transfer-comparison.md](log/2026-12-25-macmini-m5-studio-transfer-comparison.md) — studio-transfer-comparison
+- [2026-12-25-macmini-m5-studio-skills-gate-review.md](log/2026-12-25-macmini-m5-studio-skills-gate-review.md) — studio-skills-gate-review
+- [2026-12-25-macmini-m5-studio-skill-moderation.md](log/2026-12-25-macmini-m5-studio-skill-moderation.md) — studio-skill-moderation
 - [2026-12-25-macmini-m5-studio-scenarios.md](log/2026-12-25-macmini-m5-studio-scenarios.md) — studio-scenarios
 - [2026-12-25-macmini-m5-studio-routing-verification.md](log/2026-12-25-macmini-m5-studio-routing-verification.md) — studio-routing-verification
 - [2026-12-25-macmini-m5-studio-plan.md](log/2026-12-25-macmini-m5-studio-plan.md) — studio-plan
 - [2026-12-25-macmini-m5-studio-plan-review.md](log/2026-12-25-macmini-m5-studio-plan-review.md) — studio-plan-review
 - [2026-12-25-macmini-m5-studio-mode-preview.md](log/2026-12-25-macmini-m5-studio-mode-preview.md) — studio-mode-preview
-- [2026-12-25-macmini-m5-studio-mode-preview-review.md](log/2026-12-25-macmini-m5-studio-mode-preview-review.md) — studio-mode-preview-review
-- [2026-12-25-macmini-m5-studio-mode-kb-review.md](log/2026-12-25-macmini-m5-studio-mode-kb-review.md) — studio-mode-kb-review
 
 ## Исторические планы
 

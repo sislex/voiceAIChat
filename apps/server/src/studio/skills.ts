@@ -1,0 +1,131 @@
+import { createHash } from 'node:crypto'
+import { labClaimsPass, runLabChecks, type StudioSkillMethod, type StudioSkillMetrics,
+  type StudioSkillRevision, type StudioSkillMatch, type LabTask } from '@voicechat/shared'
+import type { VoiceChatDb } from '../db/database.js'
+
+export interface Trial {
+  run: string
+  experiment: string
+  task: string
+  model: string
+  passed: boolean
+  cost: number | null
+  expected: string
+}
+
+export interface Skill extends StudioSkillRevision {
+  kind: 'private' | 'review'
+  owner: string
+  tenant: string
+  actor: string
+  aggregates: boolean
+  trials: Trial[]
+  sources: Array<{ knowledgeId: string; version: number }>
+  excludedTasks: string[]
+  origin?: { id: string; version: number }
+}
+
+export function instructions(m: StudioSkillMethod) {
+  return [
+    'Goal: ' + m.goal + ' ' + m.input + '. Return a ' + m.output + '.',
+    'Steps: ' + m.algorithm.join(' then ') + '.',
+    'Tools: ' + (m.tools.join(', ') || 'none') + '.',
+    'Conditions: ' + (m.conditions.join(', ') || 'any') + '.'
+  ].join('\n')
+}
+
+const digest = (value: string) => createHash('sha256').update(value.trim().toLowerCase().replace(/\s+/gu, ' ')).digest('hex')
+
+// Re-evaluate only literal checks, never user-supplied regular expressions.
+function independent(task: LabTask, answer: string) {
+  const checks = task.checks.filter(c => c.kind === 'contains' || c.kind === 'not_contains')
+  if (!checks.some(c => c.kind === 'contains' && c.values.some(value => value.trim()))) return null
+  return { expected: digest(JSON.stringify(checks)), passed: runLabChecks(checks, answer, []).passed }
+}
+
+export async function evidence(db: VoiceChatDb, user: string, experiment: string, text: string) {
+  const lab = await db.chat.getLabExperiment(user, experiment)
+  if (!lab || lab.spec.projectId) return null
+  const { tasks, variants, rehearsal } = lab.spec
+  if (lab.status !== 'finished' || rehearsal || !tasks.length || !variants.length ||
+      new Set(tasks.map(t => t.id)).size !== tasks.length || new Set(variants.map(v => v.id)).size !== variants.length ||
+      variants.some(v => v.extraInstructions?.trim() !== text || v.sharedModeId || v.capabilities) ||
+      tasks.some(t => t.history?.length || !t.prompt.trim())) return []
+  const runs = await db.chat.listLabRuns(experiment)
+  const trials: Trial[] = []
+  for (const { id, status, result, source, taskId, variantId } of runs) {
+    const task = tasks.find(t => t.id === taskId)
+    const variant = variants.find(v => v.id === variantId)
+    if (!task || !variant || source || !result.answer?.trim() || result.historyMessages ||
+        result.toolCalls?.some(call => call.rehearsed) || !result.model?.trim() ||
+        !['passed', 'failed'].includes(status) || result.error) return []
+    const control = independent(task, result.answer)
+    if (!control) return []
+    const passed = status === 'passed' && control.passed && labClaimsPass(result.claimCheck) &&
+      task.checks.every((c, i) => result.checks?.[i]?.kind === c.kind && result.checks[i].passed)
+    trials.push({ run: id, experiment, task: digest(task.prompt), model: result.model.trim().toLowerCase(),
+      passed, expected: control.expected, cost: result.costUsd != null && result.costUsd >= 0 ? result.costUsd : null })
+  }
+  return trials
+}
+
+export function metrics(rows: Trial[]): StudioSkillMetrics {
+  return { trials: rows.length, coverage: new Set(rows.filter(r => r.passed).map(r => r.task)).size,
+    quality: rows.length ? rows.filter(r => r.passed).length / rows.length : null,
+    costUsd: rows.length && rows.every(r => r.cost != null)
+      ? rows.reduce((sum, r) => sum + (r.cost ?? 0), 0) / rows.length : null }
+}
+
+const similarity = (a: number | null, b: number | null) =>
+  a == null || b == null ? null : a === b ? 1 : Math.min(a, b) / Math.max(a, b)
+
+export function overlap(a: string[], b: string[]) {
+  const union = new Set([...a, ...b])
+  return union.size ? a.filter(x => b.includes(x)).length / union.size : 1
+}
+
+export function match(method: StudioSkillMethod, data: StudioSkillMetrics, row: Skill): StudioSkillMatch {
+  const other = row.method
+  return { id: row.id, scores: {
+    goal: Number(method.goal === other.goal), input: Number(method.input === other.input),
+    output: Number(method.output === other.output),
+    algorithm: Number(method.algorithm.join() === other.algorithm.join()),
+    conditions: overlap(method.conditions, other.conditions), tools: overlap(method.tools, other.tools),
+    coverage: similarity(data.coverage, row.metrics.coverage),
+    quality: similarity(data.quality, row.metrics.quality), price: similarity(data.costUsd, row.metrics.costUsd)
+  } }
+}
+
+export function analogues(method: StudioSkillMethod, data: StudioSkillMetrics, rows: Skill[]) {
+  return rows.map(row => match(method, data, row)).filter(({ scores: s }) => s.goal && s.input && s.output)
+    .sort((a, b) => b.scores.algorithm + b.scores.tools + b.scores.conditions -
+      a.scores.algorithm - a.scores.tools - a.scores.conditions)
+}
+
+export function contradictions(rows: Trial[]) {
+  return rows.filter(a => rows.some(b => a.task === b.task && (a.expected !== b.expected || a.passed !== b.passed)))
+}
+
+// Run a second, independent cross-check against the opposite experiment's controls.
+export async function crossCheck(db: VoiceChatDb, user: string, conflicts: Trial[]) {
+  const controls = new Map<string, LabTask>()
+  const answers = new Map<string, string>()
+  for (const id of new Set(conflicts.map(t => t.experiment))) {
+    const lab = await db.chat.getLabExperiment(user, id)
+    if (!lab || lab.spec.projectId) continue
+    for (const run of await db.chat.listLabRuns(id)) {
+      const task = lab.spec.tasks.find(t => t.id === run.taskId)
+      if (task && run.result.answer) {
+        controls.set(run.id, task)
+        answers.set(run.id, run.result.answer)
+      }
+    }
+  }
+  return conflicts.map(a => {
+    const other = conflicts.find(b => b.task === a.task && (b.expected !== a.expected || b.passed !== a.passed))
+    const task = other && controls.get(other.run)
+    const answer = answers.get(a.run)
+    const result = task && answer ? independent(task, answer) : null
+    return 'cross-check:' + a.run + ':' + (result ? result.passed ? 'pass' : 'fail' : 'unavailable')
+  })
+}

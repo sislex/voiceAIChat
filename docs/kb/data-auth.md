@@ -51,6 +51,11 @@ and the owner's Studio counters in the work or lab scope. Studio summaries in
 
 ## Studio learning records
 
+The KB repository stores append-only Studio skill proposals and reviews in
+`studio_skills`. Private reads require tenant and owner. Moderation is limited
+to admins in enabled tenants. Library queries select only current published
+reviews from enabled tenants. The table is excluded from production snapshots.
+
 The KB repository owns `studio_knowledge`, keyed by ID and version. Deleting
 the owning user or linked project cascades to its records. Personal reads
 match the authenticated owner. Project reads require active membership and

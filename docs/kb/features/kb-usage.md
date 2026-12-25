@@ -95,6 +95,9 @@ after automatic KB lookup. They contribute to the attempt's knowledge
 revision without creating a KB usage query. Studio experience counts use
 the turn stage journal independently of article hits and injected tokens.
 
+Studio skill comparisons and moderation use `studio_skills` and recorded
+Lab evidence. They do not add KB usage queries, article hits or token counts.
+
 ## Режим «Оператор»
 
 When [Web tools](../llm.md#web-tools-in-chat-turns) are enabled,
