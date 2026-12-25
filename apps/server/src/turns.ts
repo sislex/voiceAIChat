@@ -31,6 +31,7 @@ import { billingOriginForConversation, capabilityForConversation, CONVERSATION_G
 // активных ходов с накопленным частичным текстом (claude.active).
 
 import { readFileSync } from 'node:fs'
+import { withUserMemory } from './userMemory.js'
 import { answerPreferences, compileContext, taskContextBlock } from './prompt/contextBlocks.js'
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
@@ -2510,7 +2511,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     budget.beginModel()
     try {
       if (isolation?.abort.signal.aborted) throw Error('Lab run stopped')
-      turn.handle = stageClient.send(outbound, handlers)
+      const request = replay || req.delegation || isolation || disabledContext.has('personalization')
+        ? outbound : await withUserMemory(outbound, deps.db, {
+          userId, conversationId, projectId: disabledContext.has('project-binding') ? null : conv?.projectId,
+          taskId: disabledContext.has('task-context') ? null : conv?.taskId
+        })
+      if (blockedCall()) return
+      turn.handle = stageClient.send(request, handlers)
       try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
