@@ -63,6 +63,10 @@ const links = (id,...targets) => call({action:'links', id, links:targets.map(tar
 await links(a.id,b,ref('lost'),{...free,version:'0'})
 await links(b.id,a)
 await links(b.id)
+const [,report] = await call({action:'check'})
+const stale = report.issues.find(i => i.kind === 'incompatible' && i.to === free.id)
+console.log(stale.replacements)
+await call({action:'replace',id:a.id,previous:free.id,target:stale.replacements[0]})
 await links(a.id,ref('lost'))
 await call({action:'replace',id:a.id,previous:ref('lost').id,target:free})
 await call({action:'check',remove:free.id})
@@ -70,8 +74,12 @@ await links(a.id)
 await call({action:'check',remove:free.id})
 ```
 
-The second update reports missing, cycle and incompatible. Replacement checks
-the declared type and current version. Check before removal reports in_use.
+The second update reports missing, cycle and incompatible. Clear the cycle
+before replacing. The demo catalog contains free v1. Only the link pins v0.
+Expect free v1 exactly once, first among at most five candidates, followed by
+compatible alternatives. Replacing with that first candidate leaves only the
+missing link. Replacement checks the declared type and current version.
+Check before removal reports in_use.
 After clearing the link both update and check return empty issues. Links are
 library dependencies layered over the native mode and scenario graph.
 
@@ -126,5 +134,5 @@ done. Each request handles at most 5,000 records. Units measure work per record.
 ## Automated checks
 
 ```sh
-npm run test:files -- apps/server/src/routes/studioLibrary.test.ts
+npm run test:files -- apps/server/src/studio/demoKnowledge.test.ts apps/server/src/routes/studioLibrary.test.ts
 ```

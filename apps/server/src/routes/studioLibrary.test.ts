@@ -54,6 +54,19 @@ it('20.2 protects critical, pinned and referenced skills', async () => {
   expect((await get(items + '?q=duplicatepayload')).total).toBe(3)
 })
 
+it('20.3 explains why the current revision cannot replace a link', async () => {
+  const links = async (target: typeof free, type = 'skill') =>
+    (await post({ action: 'links', id: a.id, links: [{ type, target: { ...target, version: '0' } }] })).issues[0]
+  expect(await links(free, 'scenario')).toMatchObject({ kind: 'incompatible', reason: 'type_mismatch', replacements: [] })
+  expect(await links(a)).toMatchObject({ kind: 'incompatible', reason: 'self_reference' })
+  const issue = await links(free)
+  expect(issue.replacements[0]).toEqual(free)
+  expect(issue.replacements.slice(1)).toContainEqual(b)
+  const { issues } = await post({ action: 'check', remove: free.id })
+  expect(issues[0].reason).toBe('pending_removal')
+  expect(issues[0].replacements).not.toContainEqual(free)
+})
+
 it('20.3 checks links after updates and before removal', async () => {
   const links = (id: string, ...targets: typeof a[]) => post({ action: 'links', id,
     links: targets.map(target => ({ type: 'skill', target })) })

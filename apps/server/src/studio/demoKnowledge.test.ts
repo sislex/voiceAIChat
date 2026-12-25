@@ -172,7 +172,22 @@ it('exercises native knowledge, memory, sharing and protection with separate ide
     const partial = (await post(library, { action: 'start', limit: 1 })).json()
     expect(partial.lag).toBeGreaterThan(0)
     expect((await get(library, 'demo-outsider')).index.building).toBeNull()
-    expect((await get('/api/studio/items?q=LibraryReplica')).items).toHaveLength(3)
+    const replicas = (await get('/api/studio/items?q=LibraryReplica')).items
+    expect(replicas).toHaveLength(3)
+    const prefix = 'skill:mode:shared%3Ademo-library:'
+    const free = { id: prefix + 'free', version: '1' }
+    expect(replicas).toContainEqual(expect.objectContaining(free))
+    const sourceId = prefix + 'first'
+    const stale = { type: 'skill', target: { ...free, version: '0' } }
+    const report = (await post(library, { action: 'links', id: sourceId, links: [stale] })).json()
+    const [issue] = report.issues
+    expect(issue).toMatchObject({ kind: 'incompatible', from: sourceId, to: free.id })
+    expect(issue.replacements).toHaveLength(5)
+    expect(issue.replacements[0]).toEqual(free)
+    expect(issue.replacements.filter((r: { id: string }) => r.id === free.id)).toHaveLength(1)
+    const repair = { action: 'replace', id: sourceId, previous: free.id, target: issue.replacements[0] }
+    expect((await post(library, repair)).json().issues).toEqual([])
+    expect((await get(library)).issues).toEqual([])
     expect((await get(library)).index).toEqual(partial)
     expect((await post(library, { action: 'step', limit: 5000 })).json())
       .toMatchObject({ active: partial.building, building: null, lag: 0 })

@@ -109,6 +109,8 @@ export interface StudioLibraryIssue {
   kind: 'missing' | 'cycle' | 'incompatible' | 'in_use'
   from: string
   to: string
+  /** Why the current revision cannot replace an incompatible reference. */
+  reason?: 'type_mismatch' | 'self_reference' | 'pending_removal'
   replacements?: StudioLibraryRef[]
 }
 export interface StudioArchiveReview extends StudioLibraryRef {
