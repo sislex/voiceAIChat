@@ -45,7 +45,7 @@ beforeEach(async () => {
   }
   registerStudioCart(app, h.db, { studioCart })
 })
-afterEach(async () => { await app.close() })
+afterEach(async () => { vi.unstubAllEnvs(); await app.close() })
 
 it('adds exactly one selected product, including on retry, and never checks out', async () => {
   const request = { page: 'store', selection, operationId: randomUUID() }
@@ -132,4 +132,80 @@ it('defaults to planning without a provider and leaves ordinary model requests b
   await dispatch()
   expect(seen).toHaveLength(2)
   expect(seen[1]).toBe(seen[0])
+})
+
+const first = { firstTask: true, selection }
+const inspect = (body: object = {}, token = h.token) =>
+  post({ ...first, operationId: undefined, ...body }, token)
+
+it('23.1 provides a generic method even without tools or memory and checks project access', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '0')
+  const response = await h.inj({ method: 'POST', url, payload: { firstTask: true } })
+  expect(response.json()).toMatchObject({ status: 'clarify', missing: 'target',
+    guidance: { execution: 'manual', method: expect.arrayContaining([expect.stringContaining('one unit')]) } })
+  expect(response.body).not.toMatch(/https?:|preference|offer|quality/)
+  expect((await inspect({ page: 'preview', projectId: 'private' })).statusCode).toBe(403)
+  expect((await inspect({ page: 'store' })).json().guidance.execution).toBe('provider')
+})
+
+it('23.2 asks one target question before writing and accepts an explicit store', async () => {
+  const request = { ...first, operationId: randomUUID() }
+  const answer = (await post(request)).json()
+  expect(answer).toMatchObject({ status: 'clarify', missing: 'target', stages: [] })
+  expect(answer.question.match(/\?/g)).toHaveLength(1)
+  expect(store.addOne).not.toHaveBeenCalled()
+  expect(sandbox.addOne).not.toHaveBeenCalled()
+  expect(edit).not.toHaveBeenCalled()
+  const done = (await post({ ...request, page: 'store' })).json()
+  expect(done.status).toBe('verified')
+  expect(done.question).toBeUndefined()
+  expect(store.addOne).toHaveBeenCalledOnce()
+})
+
+it('23.3 requires an owner decision on a verified result and respects retention and recording', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  await h.db.settings.patchMemorySettings(h.U, { categoryRetentionMs: { 'studio.cart.target': 60000 } })
+  const request = { ...first, page: 'preview', operationId: randomUUID() }
+  expect((await post({ ...request, remember: true })).statusCode).toBe(409)
+  const { offer } = (await post(request)).json().guidance
+  expect(offer.expiresAt).toBeLessThanOrEqual(Date.now() + 60000)
+  expect((await inspect()).json().guidance.preference).toBeUndefined()
+  expect((await post({ ...request, remember: false })).statusCode).toBe(200)
+  expect((await post({ ...request, remember: true })).statusCode).toBe(409)
+  expect((await inspect()).json().guidance.preference).toBeUndefined()
+  request.operationId = randomUUID()
+  await post(request)
+  await h.db.settings.patchMemorySettings(h.U, { recordMemory: false })
+  expect((await post({ ...request, remember: true })).statusCode).toBe(409)
+  expect(await h.db.memory.list(h.U)).toEqual([])
+  expect(sandbox.addOne).toHaveBeenCalledTimes(2)
+})
+
+it('23.4 compares matching outcomes once, isolates two newcomers and works with memory paused', async () => {
+  vi.stubEnv('VC_USER_MEMORY', '1')
+  const request = { ...first, page: 'store', operationId: randomUUID() }
+  await post({ ...first, operationId: request.operationId })
+  await post(request)
+  expect((await post({ ...request, remember: true })).json().guidance.preference.target).toBe('store')
+  expect((await inspect()).json()).toMatchObject({ missing: 'target', guidance: { preference: { target: 'store' } } })
+  store.addOne.mockResolvedValue(undefined)
+  const next = { ...request, operationId: randomUUID() }
+  await post(next)
+  const { quality } = (await post(next)).json().guidance
+  expect(quality.before).toEqual({ count: 1, successRate: 1, avgClarifications: 1,
+    avgDurationMs: expect.any(Number), avgModelCostUsd: 0 })
+  expect(quality.after).toMatchObject({ count: 1, successRate: 0, avgClarifications: 0 })
+  expect((await inspect({ page: 'preview' })).json().guidance.quality.before.count).toBe(0)
+  for (const name of ['new-one', 'new-two']) {
+    await h.db.identity.createUser(name, 'password', 'developer')
+    const token = signToken({ name, role: 'developer' }, h.SECRET)
+    const other = (await inspect({ page: 'store' }, token)).json().guidance
+    expect(other.preference).toBeUndefined()
+    expect(other.quality.before.count + other.quality.after.count).toBe(0)
+    expect((await post({ ...request, remember: true }, token)).statusCode).toBe(409)
+  }
+  await h.db.settings.patchMemorySettings(h.U, { useMemory: false })
+  const paused = (await inspect()).json().guidance
+  expect(paused.method).toHaveLength(3)
+  expect(paused.preference).toBeUndefined()
 })
