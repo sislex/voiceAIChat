@@ -4,6 +4,8 @@ import { uid } from '@sislexa/identity/server/users/auth'
 import { STUDIO_CART_PATH, type StudioCartRequest } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { collectItems, type CatalogOptions } from '../studio/itemSources.js'
+import { registerStudioAutonomy } from './studioAutonomy.js'
+import { cartRestriction } from '../studio/autonomy.js'
 import { planCart } from '../studio/cartPlan.js'
 import { executeCart, type CartProvider } from '../studio/cartExecution.js'
 
@@ -21,7 +23,15 @@ const request = z.object({
 
 export function registerStudioCart(app: FastifyInstance, db: VoiceChatDb,
   opts: CatalogOptions & { studioCart?: CartProvider }) {
-  app.post(STUDIO_CART_PATH, { bodyLimit: 8192 }, async (req, reply) => {
+  registerStudioAutonomy(app, db, opts)
+  app.post(STUDIO_CART_PATH, { bodyLimit: 8192, preHandler: async (req, reply) => {
+    if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
+    const parsed = request.safeParse(req.body)
+    if (!parsed.success || !parsed.data.operationId) return
+    const denial = await cartRestriction(db, { userId: uid(req), tenantId: req.user.account?.tenantId },
+      parsed.data.projectId)
+    if (denial) return reply.code(403).send({ error: denial })
+  } }, async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store')
     if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
     const parsed = request.safeParse(req.body)
