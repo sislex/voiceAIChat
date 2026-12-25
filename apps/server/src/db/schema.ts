@@ -159,6 +159,40 @@ CREATE TABLE IF NOT EXISTS studio_usage_daily (
   PRIMARY KEY (user_id, scope, project_id, day_utc, item_id)
 );
 CREATE INDEX IF NOT EXISTS idx_studio_usage_day ON studio_usage_daily(user_id, scope, day_utc);
+CREATE TABLE IF NOT EXISTS studio_fingerprints (
+  item_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  verified_at INTEGER NOT NULL,
+  failed INTEGER NOT NULL,
+  pending TEXT,
+  reason TEXT,
+  last_change TEXT,
+  PRIMARY KEY (item_id, revision)
+);
+CREATE TABLE IF NOT EXISTS studio_dependencies (
+  item_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  PRIMARY KEY (item_id, revision, kind, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_studio_sources ON studio_dependencies(kind, source_id);
+CREATE TABLE IF NOT EXISTS studio_schema_hashes (
+  name TEXT PRIMARY KEY,
+  hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS studio_rechecks (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  verified_at INTEGER NOT NULL,
+  cause TEXT NOT NULL,
+  result TEXT NOT NULL,
+  cost_usd REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_studio_reports ON studio_rechecks(item_id, revision, verified_at);
+
 CREATE TABLE IF NOT EXISTS builtin_revisions (
   item_id TEXT NOT NULL,
   revision INTEGER NOT NULL,

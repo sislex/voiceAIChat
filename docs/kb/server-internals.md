@@ -2697,6 +2697,31 @@ the final reply to contain the entire normalized report (letters and digits, JSO
 Earlier progress messages are allowed. `verify` returns the
 saved report as `answer`; the UI runs the scenario criteria on it.
 
+## Studio source freshness and rechecks
+
+`packages/shared/src/studioFreshness.ts` defines the GET contracts. An administrator or the
+shared mode creator can read `/api/studio/freshness?itemId=...` (current revision and all
+confirmed versions, optional `revision`) and `/api/studio/freshness/reports?itemId=...&revision=...`.
+Built-in items require an administrator. Missing confirmation gives `unknown`.
+Only fresh versions have `recommended: true`. A failed recheck keeps the previous fingerprint
+and blocks recommendation until success.
+
+`studio/labFreshness.ts` records successful Lab runs with explicit checks, a complete source
+snapshot and no replay or capability draft. It tracks the shared mode and, for administrators,
+applied built-in texts. Dependencies use the observed MCP input/output schemas grouped by tool
+name, provider and model catalog entry, stored KB document bodies from usage sections and
+applied built-in revisions. File-only KB topics have no row in `kb_documents`.
+`db/repos/freshness.ts` stores hashes and version history. Source changes enqueue all affected
+revisions through the dependency index. Reading status and running the worker also compare
+current sources. A single pending field per version coalesces events.
+
+`VC_STUDIO_RECHECK_DAILY=1` enables daily queueing (off by default).
+`VC_STUDIO_RECHECK_BUDGET_USD` defaults to zero. The UTC daily limit counts rechecks only.
+Inject `BuildOptions.studioRechecks.execute` to run checks. Core supplies the target fingerprint
+and remaining USD limit. The executor must enforce that limit and return result and cost or
+`budget_exhausted`, which leaves work pending. There is no default paid Lab executor.
+The worker serializes drains per database instance. Tests live in `studio/freshness.test.ts`.
+
 ## Instruction laboratory (2026-12-23)
 
 Turn actions live in `routes/turnActions.ts` under `/api/conversations/:id/turns/:turnId/actions`.

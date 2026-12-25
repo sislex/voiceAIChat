@@ -263,6 +263,7 @@ export class ChatRepo extends BaseRepo {
        (SELECT COALESCE(MAX(revision), 0) FROM builtin_revisions WHERE item_id = ?) = ?
        ON CONFLICT (item_id, revision) DO NOTHING`,
       [row.id, row.revision, row.author, row.createdAt, row.hash, row.comment, row.text, row.id, row.revision - 1])
+    if (result.changes) await this.repos.freshness.changed('item', row.id, String(row.revision))
     return result.changes === 1
   }
 
@@ -576,14 +577,18 @@ export class ChatRepo extends BaseRepo {
     return { ...input, after, attempt: Number(row.attempt), createdAt: Number(row.created_at), expiresAt: Number(row.expires_at) }
   }
 
-  async latestSnapshotSchemas(userId: string, id: string) {
+  async latestSnapshotBefore(userId: string, id: string) {
     const row = await this.sql.get<{ turn_id: string; attempt: number }>(`
       SELECT s.turn_id, s.attempt FROM turn_snapshots s JOIN conversations c ON c.id = s.conversation_id
       WHERE c.user_id = ? AND s.conversation_id = ? AND s.expires_at > ?
       ORDER BY s.created_at DESC, s.attempt DESC LIMIT 1`, [userId, id, Date.now()])
     if (!row) return undefined
-    const saved = await this.loadAttempt(userId, id, row.turn_id, row.attempt)
-    return saved?.before.parameters.catalogComplete === true ? saved.before.tools : undefined
+    return (await this.loadAttempt(userId, id, row.turn_id, row.attempt))?.before
+  }
+
+  async latestSnapshotSchemas(userId: string, id: string) {
+    const before = await this.latestSnapshotBefore(userId, id)
+    return before?.parameters.catalogComplete === true ? before.tools : undefined
   }
 
   async turnSnapshot(userId: string, id: string, turnId: string, attempt?: number, now = Date.now()): Promise<TurnSnapshot | null> {

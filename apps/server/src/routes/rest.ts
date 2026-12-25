@@ -22,6 +22,7 @@ import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages,
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import type { VoiceChatDb } from '../db/database.js'
+import { registerFreshness } from '../studio/freshnessRoutes.js'
 import { uid } from "@sislexa/identity/server/users/auth"
 import { readCoreUserFile } from '../userFiles.js'
 import { RUNNER_NOT_CONFIGURED, unconfiguredLoginStatus } from '../llm/unconfigured.js'
@@ -919,6 +920,7 @@ export async function registerRest(
   db: VoiceChatDb,
   dataDir: string,
   opts: {
+    studioRechecks?: import('../studio/freshness.js').RecheckOptions
     modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
     chatModels?: ChatModelPolicy
     webEnabled?: boolean
@@ -972,6 +974,7 @@ export async function registerRest(
 ): Promise<void> {
   registerBuiltinItems(app, db)
   registerStudioItems(app, db, opts)
+  registerFreshness(app, db, opts.studioRechecks)
   const runnerFs = opts.runnerFs
   /**
    * Статус индекса БЗ для снимка контекста. Сломанный индекс не должен ронять

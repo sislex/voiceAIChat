@@ -6,9 +6,10 @@
 //
 // Меняешь схему — сначала впиши таблицу сюда, иначе гейт не пропустит.
 
-export type RepoDomain = 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb'
+export type RepoDomain = 'freshness' | 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb'
 
 export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
+  freshness: ['studio_fingerprints', 'studio_dependencies', 'studio_schema_hashes', 'studio_rechecks'],
   github: ['github_users', 'github_projects', 'github_audit', 'github_make_projects', 'github_make_audit'],
   storage: ['storage_uploads', 'storage_lock', 'storage_spaces', 'storage_space_refs', 'storage_entries', 'storage_shares', 'storage_acceptances'],
   environments: ['environments', 'environment_configurations', 'environment_operations', 'environment_settings', 'environment_links'],
@@ -49,6 +50,7 @@ export const SNAPSHOT_EXCLUDED_TABLES = Object.freeze(
 
 /** Сколько чужих таблиц репозиторий читает напрямую. Верхняя планка; снижать можно, повышать — с обоснованием в PR. */
 export const CROSS_READ_BUDGET: Record<RepoDomain, number> = {
+  freshness: 0,
   github: 0,
   storage: 0,
   environments: 0,
