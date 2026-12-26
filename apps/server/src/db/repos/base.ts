@@ -10,6 +10,7 @@ const TRACE = process.env.VC_SQL_TRACE === '1'
 import type { IdentityRepo } from "@sislexa/identity/server/store/identity"
 import type { SettingsRepo } from './settings.js'
 import type { LlmRepo } from './llm.js'
+import type { StudioVariablesRepo } from './studioVariables.js'
 import type { FreshnessRepo } from './freshness.js'
 import type { ChatRepo } from './chat.js'
 import type { MachinesRepo } from './machines.js'
@@ -27,6 +28,7 @@ export interface Repos {
   readonly identity: IdentityRepo
   readonly settings: SettingsRepo
   readonly llm: LlmRepo
+  readonly studioVariables: StudioVariablesRepo
   readonly freshness: FreshnessRepo
   readonly chat: ChatRepo
   readonly machines: MachinesRepo

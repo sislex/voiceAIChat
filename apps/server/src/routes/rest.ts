@@ -1,6 +1,7 @@
 import { registerStudioExperience } from './studioExperience.js'
 import { registerStudioSkills } from './studioSkills.js'
 import { registerStudioKnowledge } from './studioKnowledge.js'
+import { registerStudioVariables } from './studioVariables.js'
 import { studioDispatch } from '../studio/routing.js'
 import { modelAttemptMetrics } from '../lab/stageReplay.js'
 import { labEffects } from '../lab/effects.js'
@@ -1013,6 +1014,7 @@ export async function registerRest(
   registerFreshness(app, db, opts.studioRechecks)
   registerStudioLearning(app, db)
   registerStudioKnowledge(app, db)
+  registerStudioVariables(app, db)
   registerStudioSkills(app, db)
   registerStudioExperience(app, db)
   registerStudioRouting(app, db)

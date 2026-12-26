@@ -6,9 +6,10 @@
 //
 // Меняешь схему — сначала впиши таблицу сюда, иначе гейт не пропустит.
 
-export type RepoDomain = 'freshness' | 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb' | 'memory'
+export type RepoDomain = 'studioVariables' | 'freshness' | 'github' | 'storage' | 'environments' | 'identity' | 'settings' | 'llm' | 'chat' | 'machines' | 'projects' | 'tasks' | 'ci' | 'qa' | 'releases' | 'kb' | 'memory'
 
 export const TABLE_OWNER: Record<RepoDomain, readonly string[]> = {
+  studioVariables: ['studio_variables', 'studio_variable_audit'],
   freshness: ['studio_fingerprints', 'studio_dependencies', 'studio_schema_hashes', 'studio_rechecks'],
   memory: ['user_memory_facts', 'memory_turn_refs', 'user_memory_consents'],
   github: ['github_users', 'github_projects', 'github_audit', 'github_make_projects', 'github_make_audit'],
@@ -32,6 +33,7 @@ export const SNAPSHOT_SENSITIVE_TABLES = {
   sessions: ['sessions', 'session_revocations', 'identity_sign_in_tickets'],
   agentAndMachineTokens: ['agents', 'login_enrollments', 'machine_commands', 'machine_events'],
   githubSecrets: ['github_users', 'github_projects', 'github_make_projects'],
+  studioVariables: ['studio_variables', 'studio_variable_audit'],
   vpnSecrets: ['machine_vpn_networks'],
   environmentSettings: ['environment_settings'],
   integrationTokens: ['integration_tokens', 'public_client_access', 'public_client_refresh', 'public_client_codes'],
@@ -53,6 +55,7 @@ export const SNAPSHOT_EXCLUDED_TABLES = Object.freeze(
 
 /** Сколько чужих таблиц репозиторий читает напрямую. Верхняя планка; снижать можно, повышать — с обоснованием в PR. */
 export const CROSS_READ_BUDGET: Record<RepoDomain, number> = {
+  studioVariables: 0,
   freshness: 0,
   github: 0,
   storage: 0,

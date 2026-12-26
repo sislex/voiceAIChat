@@ -1977,6 +1977,28 @@ CREATE INDEX IF NOT EXISTS idx_kb_usage_sections_doc ON kb_usage_sections(docume
 ${STUDIO_SKILLS_SCHEMA}
 ${STUDIO_KNOWLEDGE_SCHEMA}
 
+CREATE TABLE IF NOT EXISTS studio_variables (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('variable', 'secret')),
+  content TEXT NOT NULL,
+  description TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  version INTEGER NOT NULL,
+  UNIQUE (scope, owner, name)
+);
+CREATE TABLE IF NOT EXISTS studio_variable_audit (
+  variable_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  changed_at INTEGER NOT NULL,
+  PRIMARY KEY (variable_id, version)
+);
+
 CREATE TABLE IF NOT EXISTS studio_corrections (
   turn_id TEXT NOT NULL,
   attempt INTEGER NOT NULL,

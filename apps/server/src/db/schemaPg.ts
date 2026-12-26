@@ -17,6 +17,7 @@ END $studio$;
 CREATE OR REPLACE FUNCTION delete_studio_knowledge_owner() RETURNS trigger AS $studio$
 BEGIN
   DELETE FROM studio_knowledge WHERE owner = OLD.name;
+  DELETE FROM studio_variables WHERE scope = 'personal' AND owner = OLD.name;
   DELETE FROM studio_skills WHERE owner = OLD.name;
   RETURN OLD;
 END $studio$ LANGUAGE plpgsql;

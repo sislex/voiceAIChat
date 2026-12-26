@@ -20,6 +20,7 @@ import { SCHEMA_SQL, STUDIO_KNOWLEDGE_SCHEMA, STUDIO_SKILLS_SCHEMA } from './sch
 import { IdentityRepo } from "@sislexa/identity/server/store/identity"
 import { SettingsRepo } from './repos/settings.js'
 import { LlmRepo } from './repos/llm.js'
+import { StudioVariablesRepo } from './repos/studioVariables.js'
 import { FreshnessRepo } from './repos/freshness.js'
 import { ChatRepo } from './repos/chat.js'
 import { MachinesRepo } from './repos/machines.js'
@@ -101,6 +102,7 @@ export class VoiceChatDb {
   reviewRuns(userId:string,conversationId:string,projectId?:string|null) {
     return new ReviewRuns(this.sql,userId,conversationId,projectId ?? '')
   }
+  readonly studioVariables: AsyncPort<StudioVariablesRepo>
   readonly freshness: AsyncPort<FreshnessRepo>
   readonly chat: AsyncPort<ChatRepo>
   readonly machines: AsyncPort<MachinesRepo>
@@ -153,6 +155,7 @@ export class VoiceChatDb {
       identity: new IdentityRepo(this.ctx),
       settings: new SettingsRepo(this.ctx),
       llm: new LlmRepo(this.ctx),
+      studioVariables: new StudioVariablesRepo(this.ctx),
       freshness: new FreshnessRepo(this.ctx),
       chat: new ChatRepo(this.ctx),
       machines: new MachinesRepo(this.ctx),
@@ -177,6 +180,7 @@ export class VoiceChatDb {
     const portOptions = { ready: () => (readyDone ? undefined : this.ready), ...(this.lane ? { lane: this.lane } : {}) }
     const gate = <K extends keyof Repos>(key: K): AsyncPort<Repos[K]> => asyncPort(this.ctx.repos[key], portOptions)
     const ports: Ports = {
+      studioVariables: gate('studioVariables'),
       freshness: gate('freshness'),
       github: gate('github'),
       identity: gate('identity'), settings: gate('settings'), llm: gate('llm'), chat: gate('chat'), machines: gate('machines'),
@@ -195,6 +199,7 @@ export class VoiceChatDb {
     this.identity = ports.identity
     this.settings = ports.settings
     this.llm = ports.llm
+    this.studioVariables = ports.studioVariables
     this.freshness = ports.freshness
     this.chat = ports.chat
     this.machines = ports.machines
@@ -346,6 +351,11 @@ export class VoiceChatDb {
 
   private async migrateStudioOwners(): Promise<void> {
     await this.sql.transaction(async () => {
+      await this.sql.exec(`
+        CREATE TRIGGER IF NOT EXISTS trg_studio_variables_owner AFTER DELETE ON users BEGIN
+          DELETE FROM studio_variables WHERE scope = 'personal' AND owner = OLD.name;
+        END;
+      `)
       for (const [table, schema] of Object.entries({
         studio_knowledge: STUDIO_KNOWLEDGE_SCHEMA,
         studio_skills: STUDIO_SKILLS_SCHEMA
