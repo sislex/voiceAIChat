@@ -263,6 +263,14 @@ Leave both Studio flags off to omit the simulated cart executor.
 node --import tsx scripts/public-build.mjs dev --instance manualqa --port-offset 300 --test-users=true --runner-url= --model-api-token= --model-api-token-file= --model-api-url= --model-api-ca=
 ```
 
+After testing, stop the instance from another terminal in the same Core
+checkout. If you passed `--workspace` at startup, you can pass the same
+path here. The port offset and provider options are unnecessary.
+
+```sh
+node --import tsx scripts/public-build.mjs stop --instance manualqa
+```
+
 Sign in as user (default password 123) on the printed URL. In Network copy
 an authenticated API request as fetch, retain its session headers, set
 Content-Type application/json and POST `{"firstTask":true}` to

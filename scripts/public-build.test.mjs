@@ -245,9 +245,12 @@ test('an IPv6-only localhost listener also refuses a new stand', async t => {
   finally { await new Promise(resolve => server.close(resolve)) }
 })
 
-test('dev-stop stops a terminal supervisor and its child and grandchild', { timeout: 15000 }, async t => {
-  const state = mkdtempSync(join(tmpdir(), 'public-stop-'))
-  t.after(() => rmSync(state, { recursive: true, force: true }))
+for (const command of ['stop', 'dev-stop']) test(`${command} stops a terminal supervisor and its child and grandchild`, { timeout: 15000 }, async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'public-stop-'))
+  t.after(() => rmSync(workspace, { recursive: true, force: true }))
+  const instance = `test-stop-${process.pid}`
+  const state = command === 'stop' ? devConfig({ instance, workspace, 'port-offset': '300' }).state : workspace
+  if (state !== workspace) t.after(() => rmSync(state, { recursive: true, force: true }))
   const moduleUrl = new URL('./public-build.mjs', import.meta.url).href
   const leaf = "setInterval(() => {}, 1000)"
   const branch = `const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['-e', ${JSON.stringify(leaf)}], { stdio: 'ignore' }); process.send({ pid: process.pid, leaf: child.pid }); setInterval(() => {}, 1000)`
@@ -266,8 +269,15 @@ test('dev-stop stops a terminal supervisor and its child and grandchild', { time
   t.after(() => { killTree(pids.pid); killTree(pids.leaf) })
   assert.equal(Number(readFileSync(join(state, 'dev.pid'), 'utf8')), supervisor.pid)
   const exited = once(supervisor, 'exit')
-  execFileSync(process.execPath, [fileURLToPath(new URL('./public-build.mjs', import.meta.url)), 'dev-stop', '--state', state])
+  const args = [fileURLToPath(new URL('./public-build.mjs', import.meta.url)), command,
+    ...(command === 'stop' ? ['--workspace', workspace, '--instance', instance] : ['--state', state])]
+  const cli = spawn(process.execPath, args, { stdio: 'inherit' })
+  assert.deepEqual(await once(cli, 'exit'), [0, null])
   await exited
+  if (command === 'stop') {
+    assert.throws(() => execFileSync(process.execPath, args, { stdio: 'pipe' }),
+      error => error.status === 1 && error.stderr.toString().includes(`Dev instance "${instance}" is not running`))
+  }
   const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
   for (let i = 0; i < 100 && (alive(pids.pid) || alive(pids.leaf)); i++) await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal(alive(pids.pid), false)
