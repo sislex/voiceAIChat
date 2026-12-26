@@ -2479,6 +2479,55 @@ describe('turns: управляемая персистентная очеред�
 
 
 
+  it('drains a Make preset inserted just after the previous turn finished and retries with the same model', async () => {
+    const db = await freshDb()
+    vi.stubEnv('TURN_MAX_ATTEMPTS', '2')
+    try {
+      const { id } = await db.chat.createConversation(U, 'Project', 'make')
+      await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex',
+        contextPresets: [{ id: 'qa', name: 'QA test', assistantMode: 'make', model: 'claude:haiku', version: 1, disabled: [] }] })
+      const claude = controlled()
+      const codex = controlled()
+      const turns = createTurnManager({ db, claude: claude.client, codex: codex.client })
+      const send = async (text: string) => {
+        const msg = await db.chat.addMessage(U, id, 'u0', text, '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text }] })
+        return msg.id
+      }
+      await send('First')
+      const enqueue = db.chat.enqueueTurn.bind(db.chat)
+      vi.spyOn(db.chat, 'enqueueTurn').mockImplementationOnce(async (...args) => {
+        await codex.handlers[0]!.onDone('Done')
+        await turns.idle()
+        return enqueue(...args)
+      })
+      const messageId = await send('/mode "QA test" Check changes')
+      await turns.idle()
+      expect(claude.requests).toHaveLength(1)
+      const before = Date.now()
+      await claude.handlers[0]!.onError('runner unavailable')
+      await turns.idle()
+      expect(Date.now() - before).toBeGreaterThanOrEqual(450)
+      expect(claude.requests).toHaveLength(2)
+      await claude.handlers[1]!.onError('runner unavailable')
+      await turns.idle()
+      const items = await db.chat.listQueuedTurns(U, id)
+      expect(items).toMatchObject([{ messageId, status: 'failed', error: 'runner unavailable' }])
+      await turns.sendQueuedNow(U, id, items[0]!.id)
+      await turns.idle()
+      expect(claude.requests).toHaveLength(3)
+      for (const request of claude.requests) {
+        expect(request.model).toContain('haiku')
+        expect(request.prompt).toContain('Check changes')
+      }
+      expect(codex.requests).toHaveLength(1)
+      await claude.handlers[2]!.onDone('Checked')
+      await turns.idle()
+      expect(await db.chat.listQueuedTurns(U, id)).toEqual([])
+      expect((await db.chat.listMessages(U, id)).filter(m => m.id === messageId)).toHaveLength(1)
+    } finally { vi.unstubAllEnvs(); await db.close() }
+  })
+
   it('retries an unavailable runner only up to the configured attempt count', async () => {
     const db = await freshDb()
     vi.stubEnv('TURN_MAX_ATTEMPTS', '3')
@@ -3831,14 +3880,14 @@ describe('turns: управляемая персистентная очеред�
       expect(make.scope).toBe('make')
       const message = await db.chat.addMessage(U, make.id, 'u0', 'Rejected', '10:00')
       await db.chat.enqueueTurn(U, make.id, message.id, { segments: [{ speakerId: 1, text: message.text }] }, false)
-      await db.chat.markQueuedTurnFailed(U, make.id, message.id)
+      await db.chat.markQueuedTurnFailed(U, make.id, message.id, 'runner unavailable')
       const llm = controlled()
       const turns = createTurnManager({ db, claude: llm.client })
       const events: import('@voicechat/shared').ServerMessage[] = []
       turns.subscribe(event => events.push(event))
       await turns.resumeQueues(U); await turns.idle()
       expect(events).toEqual([expect.objectContaining({ t: 'claude.queue', conversationId: make.id,
-        items: [expect.objectContaining({ messageId: message.id, status: 'failed' })] })])
+        items: [expect.objectContaining({ messageId: message.id, status: 'failed', error: 'runner unavailable' })] })])
       // A failed item waits for the user's decision; the reload must not rerun it.
       expect(llm.requests).toHaveLength(0)
     } finally { await db.close() }
