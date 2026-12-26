@@ -51,7 +51,7 @@ import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
-import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
 import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -1908,18 +1908,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // `turn.completed`, so the turn's own spend is the difference from the
     // previous priced reply of this thread. The baseline is read before the
     // turn starts: the live counter and the saved meta then share it.
-    const previousThreadUsage = provider === 'codex' ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
+    const requestSessionId = chatFilesEnabled ? null : sessionId
+    const previousThreadUsage = provider === 'codex' && requestSessionId
+      ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
+    const codexPrices = provider === 'codex' ? await prepare('тарифы Codex', deps.db.llm.listModelPrices()) : []
     const resumedClaude = provider === 'claude' && !chatFilesEnabled ? sessionId : null
     const previousCost = resumedClaude
       ? await prepare('Claude session cost', deps.db.chat.lastClaudeSessionCost(conversationId, resumedClaude))
       : null
-    let threadId: string | null = chatFilesEnabled ? null : sessionId
+    let threadId: string | null = requestSessionId
     if (resumedClaude) turn.claudeSessionId = resumedClaude
     const asTurnSpend = (usage: TurnMeta): TurnMeta => {
       if (provider === 'claude' && !staged) return claudeTurnCost(usage, resumedClaude, threadId, previousCost)
-      if (!usage.codexThreadUsage) return usage
-      const thread = { ...usage.codexThreadUsage, ...(threadId ? { sessionId: threadId } : {}) }
-      return { ...usage, ...codexTurnUsage(thread, previousThreadUsage), codexThreadUsage: thread }
+      if (provider !== 'codex' || !usage.codexThreadUsage) return usage
+      const sid = usage.codexThreadUsage.sessionId || usage.sessionId || threadId
+      const thread = { ...usage.codexThreadUsage, ...(sid ? { sessionId: sid } : {}) }
+      const baseline = sid === requestSessionId && previousThreadUsage?.sessionId === sid ? previousThreadUsage : null
+      const spend = { ...usage, ...codexTurnUsage(thread, baseline), codexThreadUsage: thread }
+      const costUsd = usage.costUsd ?? codexTurnCostUsd(usage.model || model, spend, codexPrices)
+      return costUsd == null ? spend : { ...spend, costUsd }
     }
     if (turn.done) return
     if (req.delegation) {
@@ -2051,7 +2058,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         ...(workspaceMode && makeChat ? { toolOnly: true } : {}),
         userId, prompt: textOnlyTurn ? conversationPrompt : prompt,
         ...(textOnlyTurn && prompt ? { systemPrompt: prompt } : {}),
-        sessionId: chatFilesEnabled ? null : sessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
+        sessionId: requestSessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
         remote: ticketDelegated ? undefined : executionRemote, readOnlyRemote, executionDisabled: executionDisabled || ticketDelegated,
         ...(inputImages.length ? { attachments: inputImages } : !makeChat && !inlineAttachments && attachments.length ? { attachments } : {}),
         ...(disallowedTools.length ? { disallowedTools } : {}),
@@ -2228,6 +2235,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(meta?.claudeSessionCostUsd != null && meta.costUsd == null ? { costUsd: undefined }
               : webCost ? { costUsd: (meta?.costUsd ?? 0) + webCost } : {}),
             ...(threadId ? { sessionId: threadId } : {}),
+            ...(meta?.codexThreadUsage?.sessionId ? { sessionId: meta.codexThreadUsage.sessionId } : {}),
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
             durationMs: meta?.durationMs ?? now() - startedAt,

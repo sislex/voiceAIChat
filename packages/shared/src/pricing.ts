@@ -5,6 +5,7 @@
 // её. Чистая функция — тестируется на числах, и не на выдуманных: тест сверяет
 // расчёт с фактической ценой, которую CLI назвал на реальных ходах CI-ранов.
 
+import type { ModelPrice as StoredModelPrice } from './admin'
 import type { TurnUsage } from './types'
 
 /** Цена модели, USD за 1 млн токенов, по видам токенов. */
@@ -130,6 +131,26 @@ export function estimateCostUsd(model: string | undefined, usage: TurnUsage): nu
   const claude = openAi ? undefined : CLAUDE_PRICES.find((entry) => entry.match.test(model))
   const p = openAi?.[usage.contextTier ?? 'short'] ?? (usage.contextTier === 'long' ? claude?.long ?? claude?.price : claude?.price)
   if (!p) return undefined
+  return tokenCost(p, usage)
+}
+
+/** Chat prices override the built-in catalog for the matching model. */
+export function codexTurnCostUsd(model: string | undefined, usage: TurnUsage, prices: StoredModelPrice[]): number | undefined {
+  const price = prices.find(p => p.provider === 'codex' && p.model === model)
+  if (!price) return model && OPENAI_PRICES[model] ? estimateCostUsd(model, usage) : undefined
+  const mode = usage.pricingMode ?? 'standard'
+  const context = usage.contextTier ?? 'short'
+  const tier = mode === 'standard' && context === 'short'
+    ? price : price.tiers?.find(t => t.mode === mode && t.context === context)
+  if (!tier || tier.inputPerMillion == null || tier.outputPerMillion == null ||
+      tier.cachedInputPerMillion == null || tier.cacheWritePerMillion == null) return undefined
+  return tokenCost({
+    input: tier.inputPerMillion, output: tier.outputPerMillion,
+    cacheRead: tier.cachedInputPerMillion, cacheWrite: tier.cacheWritePerMillion
+  }, usage)
+}
+
+function tokenCost(p: ModelPrice, usage: TurnUsage): number {
   const cacheRead = usage.cacheReadTokens ?? 0
   // Здесь inputTokens уже обычный input: источники с inclusive-семантикой
   // нормализуют его до вызова (ciUsageInputTokens / серверный usage report).
