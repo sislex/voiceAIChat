@@ -189,7 +189,7 @@ const TUNNEL_RELAY_POLL_MS = 25
 export type { AgentUpdateStatus } from '@voicechat/shared'
 
 /** Кто и откуда запустил команду — попадает в журнал команд машины. */
-export interface ExecMeta { source: MachineCommandSource; userId?: string; conversationId?: string | null }
+export interface ExecMeta { sensitive?: boolean; source: MachineCommandSource; userId?: string; conversationId?: string | null }
 
 export class AgentRegistry {
   private readonly handoffs = new Map<string,{agentId:string;resolve:(status:'switched'|'failed')=>void}>()
@@ -729,10 +729,11 @@ export class AgentRegistry {
     const promise = this.online.has(agentId) || this.offlineGraceMs <= 0
       ? this.execInner(agentId, command, timeoutMs, signal)
       : this.waitForOnline(agentId).then((ok) => (ok ? this.execInner(agentId, command, timeoutMs, signal) : Promise.reject(this.offlineError(agentId))))
-    const base = { machineId: agentId, userId: meta?.userId ?? '', source: meta?.source ?? 'system', command, startedAt, conversationId: meta?.conversationId ?? null } as const
+    // Never pass expanded commands or their output to command listeners.
+    const base = { machineId: agentId, userId: meta?.userId ?? '', source: meta?.source ?? 'system', command: meta?.sensitive ? '[secret]' : command, startedAt, conversationId: meta?.conversationId ?? null } as const
     promise.then(
-      (r) => this.recordCommand({ ...base, exitCode: r.exitCode, timedOut: r.timedOut, error: null, durationMs: Date.now() - startedAt, outputExcerpt: r.output.slice(0, 500), output: r.output }),
-      (err: unknown) => this.recordCommand({ ...base, exitCode: null, timedOut: false, error: err instanceof Error ? err.message : String(err), durationMs: Date.now() - startedAt, outputExcerpt: '', output: '' })
+      (r) => this.recordCommand({ ...base, exitCode: r.exitCode, timedOut: r.timedOut, error: null, durationMs: Date.now() - startedAt, outputExcerpt: meta?.sensitive ? '' : r.output.slice(0, 500), output: meta?.sensitive ? '' : r.output }),
+      (err: unknown) => this.recordCommand({ ...base, exitCode: null, timedOut: false, error: meta?.sensitive ? '[secret]' : err instanceof Error ? err.message : String(err), durationMs: Date.now() - startedAt, outputExcerpt: '', output: '' })
     )
     return promise
   }

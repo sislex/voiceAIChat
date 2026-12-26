@@ -23,6 +23,19 @@ async function request(method: InjOpts['method'], suffix = '', payload?: object,
   return result
 }
 
+it('toggles the prompt catalog without exposing the secret in the context inspector', async () => {
+  await request('POST', '', token)
+  const { id } = await h.db.chat.createConversation(h.U, 'Toggle')
+  const url = '/api/conversations/' + id
+  const snapshot = await h.inj({ method: 'GET', url: url + '/context-snapshot' })
+  expect(snapshot.body).not.toContain(secret)
+  expect(snapshot.json().promptPreview.text).toContain('Переменные и секреты')
+  expect(snapshot.json().promptPreview.text).toContain('HOST')
+  const disabled = await h.inj({ method: 'POST', url: url + '/context/studio-variables', payload: { enabled: false } })
+  expect(disabled.json().promptPreview.text).not.toContain('Переменные и секреты')
+  expect((await h.db.chat.getConversation(h.U, id))?.disabledContext).toContain('studio-variables')
+})
+
 it('keeps secrets private, authenticates the binding and journals only successful changes', async () => {
   const created = await request('POST', '', token)
   expect(created.statusCode).toBe(200)

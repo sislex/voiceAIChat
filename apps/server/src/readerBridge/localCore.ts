@@ -1,3 +1,4 @@
+import { conversationVariables } from '../studio/turnVariables.js'
 import { userHasCapability, TARIFF_DENIED } from '../accountAccess.js'
 // `ReaderCore` во встроенном режиме: ридер живёт в процессе ядра и берёт relay, ключи Chromium,
 // канбан и шину кадров напрямую. Это единственное место, где ядро знает, что нужно ридеру.
@@ -56,7 +57,23 @@ export function createLocalReaderCore(deps: LocalReaderCoreDeps): ReaderCore {
     projectResource: (request) => readerProjectResource(deps.app, request),
     async previewAction(userId, conversationId, action, timeoutMs) {
       if (!await userHasCapability(deps.db, userId, 'web-reader.use')) throw new RpcError(403, TARIFF_DENIED)
-      const outcome = await deps.relay.request(userId, conversationId, action, timeoutMs)
+      const variables = await conversationVariables(deps.db, userId, conversationId)
+      try {
+        if (action.kind === 'type') action = {
+          ...action, text: variables.arguments(action.text),
+          ...(action.text.includes('{{secret:') ? { secret: true } : {})
+        }
+        if (action.kind === 'fill') action = {
+          ...action, fields: action.fields.map(field => ({
+            ...field, value: variables.arguments(field.value),
+            ...(field.value.includes('{{secret:') ? { secret: true } : {})
+          }))
+        }
+      } catch (error) {
+        return { ok: false, error: variables.mask(error instanceof Error ? error.message : String(error)) }
+      }
+      const outcome = variables.mask(await deps.relay.request(userId, conversationId, action, timeoutMs)
+        .catch(error => ({ ok: false as const, error: String(error) })))
       if (!outcome.ok && /^Панель Web Reader (не подключена:|не ответила:)/.test(outcome.error ?? '')) {
         const conversation = await deps.db.chat.getConversation(userId, conversationId)
         if (conversation?.assistantKind === 'make') return {

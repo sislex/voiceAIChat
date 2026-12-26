@@ -37,6 +37,8 @@ import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages,
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import { registerTurnDiagnosis } from './turnDiagnosis.js'
+import { StudioVariables } from '../studio/variables.js'
+import { TurnVariables } from '../studio/turnVariables.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { registerFreshness } from '../studio/freshnessRoutes.js'
 import { uid } from "@sislexa/identity/server/users/auth"
@@ -183,12 +185,15 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     ? { ...storedConversation, ...options.editorModel, ...(options.editorMode ? { sharedModeId: options.editorMode.id } : {}), assistantMode: preview.assistantMode, assistantKind: preview.assistantKind, disabledContext: preview.disabledContext }
     : storedConversation
   const workspaceMode = isWorkspaceAssistantMode(conversation.assistantMode)
-  const chatModeItemIds = new Set(['personalization', 'mcp-web', 'platform-instructions', 'application-instructions', 'assistant-mode', 'conversation-history', 'current-message'])
+  const chatModeItemIds = new Set(['personalization', 'studio-variables', 'mcp-web', 'platform-instructions', 'application-instructions', 'assistant-mode', 'conversation-history', 'current-message'])
   // Тумблеры: пункт можно выключить (кроме безопасности/информации); выключенный
   // не считается включённым в следующий ход (includedInNextTurn=false).
   const settings = await db.settings.getSettings(userId)
   const builtins = await loadBuiltins(db)
-  const mode = turnMode(conversation, options.editorMode ?? await activeSharedMode(db, userId, storedConversation), builtins)
+  const variables = viewer === userId && !labEffects(conversationId)
+    ? await new StudioVariables(db).resolveStudioVariables(userId, conversation) : undefined
+  const templates = new TurnVariables(variables)
+  const mode = templates.template(turnMode(conversation, options.editorMode ?? await activeSharedMode(db, userId, storedConversation), builtins))
   const requiredContext = new Set(settings.requiredContextItems ?? [])
   const disabled = effectiveDisabledContext(conversation.disabledContext ?? [], requiredContext)
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
@@ -252,7 +257,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     return (engine === 'claude' || engine === 'codex') && isProviderAllowed(llmAccess, engine)
       && deploymentModel(llmAccess, engine, name, options.chatModels) === name
   }) : null
-  const chatInstructions = instructionsForMakeTesting(settings.chatInstructions, conversation, mode, await operatorUnavailableReason(db, userId, conversation), selection, builtins.text)
+  const chatInstructions = instructionsForMakeTesting(templates.template(settings.chatInstructions), conversation, mode, await operatorUnavailableReason(db, userId, conversation), selection, builtins.text)
   const fallbackProvider = firstAllowedProvider(llmAccess)
   const provider: LlmProvider = isProviderAllowed(llmAccess, wantedProvider) || !fallbackProvider ? wantedProvider : fallbackProvider
   const selectedModel = conversation.llmProvider === provider
@@ -564,6 +569,11 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       contextItem({ id: 'mcp-history', type: 'MCP-инструмент', source: 'MCP history', scope: 'Текущий разговор', priority: 'Возможность', title: 'history:search/get', description: 'Находит и читает прежние опубликованные сообщения этого разговора.', explanation: 'Подключается к обычному ходу; delegated/text-only ходы его не получают.', configured: true, available: true, includedInNextTurn: true, details: { ...mcpToolDetails['mcp-history'], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('history')) ? 'да' : 'нет данных' } })
     ] },
     { id: 'knowledge', order: 7, title: 'База знаний', description: 'Режим и фактически подготовленный автоматический контекст.', items: [
+      ...(variables?.size ? [contextItem({ id: 'studio-variables', type: 'Студия ИИ', source: 'Студия ИИ',
+        scope: 'Следующий ход', priority: 'Дополнительный контекст', title: 'Переменные и секреты',
+        description: 'Значения переменных и имена секретов', explanation: 'Включает перечень в промпт.',
+        configured: true, available: true, includedInNextTurn: true, details: { names: [...variables.keys()] }
+      })] : []),
       // Доступность индекса — отдельный вопрос от режима: «авто» при сломанном
       // индексе не добавит ничего, и человек должен видеть это до отправки.
       contextItem({ id: 'knowledge-mode', type: 'База знаний', source: 'Настройки разговора', scope: 'Следующий ход', priority: '9 · дополнительный контекст', title: kbDisplay[kbMode].displayName, description: kbDisplay[kbMode].explanation, explanation: kbStatus && !kbStatus.available ? `Индекс базы знаний недоступен${kbStatus.error ? `: ${kbStatus.error}` : ''}.` : kbMode === 'auto' ? 'Документы ещё не выбраны: текущее сообщение не отправлено.' : kbDisplay[kbMode].explanation, configured: kbMode !== 'off', available: kbMode !== 'off' && kbStatus?.available !== false, includedInNextTurn: kbMode !== 'off' && kbStatus?.available !== false, details: {
@@ -730,7 +740,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     // Тумблер `make-context` настоящий: ход его тоже проверяет.
     makeContext: !workspaceMode || disabled.has('make-context') ? null : makeContext,
     now
-  }, defaults, routing)
+  }, defaults, routing, undefined, disabled.has('studio-variables') ? '' : templates.prompt())
   const { blocks: previewBlocks, text: previewText } = previewAssembly(compiled.blocks,
     fixedSources(requiredContext, instructions, mode?.capabilities), mode?.blockOrder)
   // Всё выключено: модель получит только историю и сообщение. Это законный

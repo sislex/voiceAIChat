@@ -45,6 +45,8 @@ import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
 import { applyRequiredOnly, compileModeContext, fixedSources, routeSelection, studioDefaults } from './prompt/modeAssembly.js'
 import { requestLayout } from './prompt/requestOrder.js'
+import { TurnVariables } from './studio/turnVariables.js'
+import { StudioVariables } from './studio/variables.js'
 import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
@@ -704,8 +706,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       assemblyWrite = assemblyWrite.then(() => deps.db.chat.resolveAssemblyModel(conversationId, turnId, name))
       track(assemblyWrite)
     }
+    let variables = new TurnVariables()
     const stages = new TurnStages(conversationId, turnId,
       async (row, start, draft, toolSnapshot) => {
+        row = variables.mask(row)
+        draft = variables.mask(draft)
         try { attemptEvents.record(row, draft) } catch { /* Optional diagnostics. */ }
         if (row.kind === 'model' && row.claimCheck) {
           try { req.onClaimCheck?.(row.claimCheck) } catch { /* Optional observer. */ }
@@ -729,7 +734,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (row.kind === 'assembly' || row.kind === 'summary') return
         const limits = stageSnapshotLimits()
         const snapshot = toolSnapshot ?? buildStageSnapshot(row, draft, limits)
-        if (snapshot) await deps.db.chat.recordStageSnapshot(snapshot, limits.conversationBytes)
+        if (snapshot) await deps.db.chat.recordStageSnapshot(variables.mask(snapshot), limits.conversationBytes)
       }, track, Date.now,
       client => client === deps.claude ? 'claude' : client === deps.codex ? 'codex' : null,
       usage => deps.db.chat.captureStudioUsage(userId, turnId, Date.now(), usage), budget,
@@ -740,13 +745,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const history = await historyAtStart()
           await deps.db.chat.beginTurnSnapshot(conversationId, turnId, budget.attempt, {
             before: { provider: conv?.llmProvider ?? '', model: conv?.llmModel ?? '', parameters: {},
-              history, files: (req.attachments ?? []).map(id => fileInfo(id, null)), coreVersion: version,
+              history: variables.mask(history), files: (req.attachments ?? []).map(id => fileInfo(id, null)), coreVersion: version,
               attachedItemIds: [], items: [], tools: [], blocks: [], orderRevision: 'legacy',
               redacted: false, truncated: true }
           })
         } else await recording
         const after = { ...attemptEvents.finish(usage, workspaceChanges(baseline, await end)), context: contextCalls.finish(usage) }
-        await deps.db.chat.finishTurnSnapshot(conversationId, turnId, budget.attempt, after)
+        await deps.db.chat.finishTurnSnapshot(conversationId, turnId, budget.attempt, variables.mask(after))
         if (monitoredMode !== undefined && conv?.sharedModeId)
           await recordStudioFailure(deps.db, conv.sharedModeId, String(monitoredMode), studioInputHash, after)
       })
@@ -1018,9 +1023,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // A shared mode with a dispatcher: one tool-free call picks the scenario, the skills, the optional
     // instructions to leave out and the model of this turn. Any failure keeps the full set.
     const builtins = replay || req.delegation ? new Builtins() : await prepare('builtin items', loadBuiltins(deps.db))
-    const turnSharedMode = replay || req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)), builtins)
+    if (conv && !req.delegation && !isolation) {
+      variables = new TurnVariables(await prepare('переменные', new StudioVariables(deps.db).resolveStudioVariables(userId, conv)))
+    }
+    const maskDelta = variables.stream()
+    const rawMode = replay || req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)), builtins)
+    const turnSharedMode = variables.template(rawMode)
+    const personalInstructions = variables.template(settings.chatInstructions)
     let capabilitySelection: CapabilitySelection | null = resume?.selection ?? null
-    const dispatchText = req.segments.map((segment) => segment.text).join(' ')
+    const dispatchText = variables.mask(req.segments.map((segment) => segment.text).join(' '))
     const checkSafety = () => guardStudioTurn(deps.db, conv?.sharedModeId, turnSharedMode?.sharedModeVersion,
       builtins.applied, !!isolation, replay ? { user: userId, source: replay.source } : undefined)
     if (enforceSafety) await checkSafety()
@@ -1384,7 +1395,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(replay || req.delegation ? [] : flow ? settings.chatInstructions : instructionsForMakeTesting(settings.chatInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection, builtins.text), disabledContext),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection, builtins.text), disabledContext),
       conv,
       kanbanTurn
     )
@@ -1426,6 +1437,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? await prepare('сеанс Make', makeBrowserSession(deps.db, userId, conv, entitlements.capabilities))
       : null
     let makeBrowserBlock = browserToolsEnabled && makeBrowser ? makeBrowserPromptBlock(makeBrowser, builtins.text) : ''
+    const variableBlock = replay || disabledContext.has('studio-variables') ? '' : variables.prompt()
     const compiled = replay ? { blocks: [], offsets: [], text: '' } : compileModeContext({
       builtin: builtins.text,
       personalization: !req.delegation && !disabledContext.has('personalization')
@@ -1433,7 +1445,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       instructions, project:includeProject ? projectContext : null,
       projectId:includeProject ? conv?.projectId ?? null : null,
       taskContext:taskBlock, makeContext:makeContextBlock, now:new Date()
-    }, defaults, dispatchStage.row.decision?.routing, {base:basePrompt, board:boardBlock, hasConversationPrompt:!!(textOnlyTurn && conversationPrompt.trim())})
+    }, defaults, dispatchStage.row.decision?.routing, {base:basePrompt, board:boardBlock, hasConversationPrompt:!!(textOnlyTurn && conversationPrompt.trim())}, variableBlock)
     const webRule = webEnabled ? '\n\n' + WEB_RULE : ''
     const filesBase = compiled.text + webRule + (makeToolFiles ? `\n\n${makeToolFiles}` : '')
     const makeRulesBase = filesBase + (makeTextBlock ? `\n\n${makeTextBlock}` : '')
@@ -1805,6 +1817,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       prompt = textOnlyTurn ? layout.system : layout.prompt
       if (textOnlyTurn) conversationPrompt = layout.prompt
     }
+    if (consoleMcpUrl && deps.remoteFileTool) {
+      if (!remoteFileToken) {
+        remoteFileToken = randomUUID()
+        deps.remoteFileTool.register(remoteFileToken, [], { userId, conversationId })
+      }
+      consoleMcpUrl += '&files=' + encodeURIComponent(remoteFileToken)
+    }
+    prompt = variables.mask(prompt)
+    conversationPrompt = variables.mask(conversationPrompt)
     // A resumed model may repeat the service prefix even after the first turn.
     const titleStream = ordinaryChat ? chatTitleStream() : undefined
     // Детали запроса для панели «Подробнее» (всё, что мы отправили модели).
@@ -1833,13 +1854,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let initInfo: ClaudeInitInfo | undefined
     const startedAt = now()
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
+    requestInfo.prompt = variables.mask(requestInfo.prompt)
     if (isolation) requestInfo.prompt = redact(requestInfo.prompt)
     const turn: TurnState = {
       handle: { cancel: () => {} },
       partial: '',
       verbose: Boolean(req.verbose),
       userId,
-      activity: [],
+      activity: [...variables.missing].map(name => ({
+        kind: 'system' as const, raw: '', summary: variables.mask('переменная не задана: ' + name)
+      })),
       done: false,
       provider,
       model,
@@ -1939,9 +1963,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (blockedCall()) throw Error('Turn stopped')
         const key = 'flow-' + ++childId
         const observeChild = contextCalls.child(request.model)
-        const handle = client.send(request, {
+        const handle = client.send({ ...request, prompt: variables.mask(request.prompt), systemPrompt: variables.mask(request.systemPrompt) }, {
           ...output,
           onActivity(entry) {
+            entry = variables.mask(entry)
             if (blockedCall()) return
             if (entry.kind === 'tool_use' || entry.kind === 'tool_result') stages.activity(entry)
             if (!blockedCall()) output.onActivity?.(entry)
@@ -1954,7 +1979,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           onDone(text, meta) {
             observeChild(meta)
             budget.record(key, meta, request.model)
-            if (!blockedCall()) output.onDone(text, meta)
+            if (!blockedCall()) output.onDone(variables.mask(text), variables.mask(meta))
           }
         })
         if (cancelOnReturn) handle.cancel()
@@ -1980,7 +2005,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           },
           onDispatch(stage) {
             const stages = requestInfo.contextStages ??= []
-            stages.push(stage)
+            stages.push(variables.mask(stage))
             if (stage.resultRevision) sourceVersions.review = sourceRevision(
               [...new Set(stages.map(item => item.resultRevision).filter(Boolean))].sort()
             )
@@ -2124,6 +2149,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           await deps.db.chat.setClaudeSession(userId, conversationId, `${provider}:${sid}`)
         },
         onInit: (info) => {
+          info = variables.mask(info)
           if (turn.done) return
           started()
           initInfo = isolation ? redact(info) : info
@@ -2137,6 +2163,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         onDelta: async (delta) => {
           if (turn.done) return
           started()
+          delta = maskDelta(delta)
           if (titleStream) delta = titleStream.push(delta)
           if (!delta) return
           turn.partial += delta
@@ -2148,7 +2175,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         onUsage: (rawUsage) => {
           if (turn.done) return
           started()
-          const usage = asTurnSpend(rawUsage)
+          const usage = asTurnSpend(variables.mask(rawUsage))
           turn.usage = usage
           contextCalls.observe(usage, provider === 'claude' && !staged)
           modelStage.usage(usage)
@@ -2158,6 +2185,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         },
         onDone: async (text, rawMeta) => {
           if (turn.done) return
+          const rest = maskDelta('', true)
+          if (rest) turn.partial += titleStream ? titleStream.push(rest) : rest
+          text = variables.mask(text)
+          rawMeta = variables.mask(rawMeta)
           const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
           if (isolation && meta?.resolvedModel) modelStage.row.model = meta.resolvedModel
           if (!staged && meta) {
@@ -2189,7 +2220,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const activity = canInterleave
             ? turn.activity
             : turn.activity.map(({ at: _at, ...e }) => e)
-          const merged: TurnMeta = {
+          let merged: TurnMeta = {
             // Codex отдаёт usage только в самом конце. Сохраняем и последний
             // live-снапшот: так счётчики не теряются при различиях форматов CLI.
             ...turn.usage,
@@ -2215,6 +2246,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             // Активность хода — для подробного вида сообщения (персистится в meta).
             ...(activity.length ? { activity } : {})
           }
+          merged = variables.mask(merged)
           stages.close('completed', originalText, merged, undefined, text.trim() ? text : turn.partial)
           // Ответ сохраняет сервер: клиент мог обновить страницу или уйти.
           const answerText = text.trim() ? text : turn.partial
@@ -2234,6 +2266,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (chatOutput.files.length && !taskLaunch.text.trim()) taskLaunch.text = 'Файлы сохранены.'
           // An unreachable Make prompt section means the model was never told about file blocks.
           if (makeText && makeTextBlock) taskLaunch.text = await applyMakeFileBlocks(makeText.call, taskLaunch.text, makeText.readOnly)
+          taskLaunch.text = variables.mask(taskLaunch.text)
           if (taskLaunch.request) merged.taskLaunch = taskLaunch.request
           if (taskLaunch.requests) merged.taskLaunches = taskLaunch.requests
 
@@ -2367,6 +2400,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
 
           track(prepared.then(async (finalText) => {
             if (saved) return // flushInterrupted уже сохранил (сервер останавливается)
+            finalText = variables.mask(finalText)
             await emitDone(finalText, await persist(finalText))
           }).finally(async () => {
             saving.delete(conversationId)
@@ -2374,6 +2408,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }))
         },
         onError: async (message) => {
+          message = variables.mask(message)
           if (isolation) {
             message = redact(message)
             turn.partial = redact(turn.partial)
@@ -2445,6 +2480,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // Активность собираем всегда (для подробного вида сообщения); в глобальную
         // консоль (событие claude.log) шлём только если ход запрошен с verbose.
         onActivity: (entry) => {
+          entry = variables.mask(entry)
           if (isolation) entry = redact(entry)
           if (turn.done) return
           started()
@@ -2573,7 +2609,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         attachedItemIds: [...attached], blocks: modelStage.snapshot.blocks ?? [],
         blockOrder: modelStage.snapshot.blockOrder, orderRevision: modelStage.snapshot.orderRevision ?? 'legacy'
       }, items, modelStage.snapshot, !!inlineAttachmentText || !!storedFilesText || !!makeTextContext)
-      await deps.db.chat.beginTurnSnapshot(conversationId, turnId, budget.attempt, input)
+      await deps.db.chat.beginTurnSnapshot(conversationId, turnId, budget.attempt, variables.mask(input))
     })().catch(() => {
       // Snapshot storage is optional and must not prevent model dispatch.
       recording = undefined
@@ -2601,6 +2637,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         requestBytes = Buffer.byteLength(request.prompt) + Buffer.byteLength(request.systemPrompt ?? '')
         modelStage.row.inputBytes = requestBytes
       }
+      request.prompt = variables.mask(request.prompt)
+      if (request.systemPrompt) request.systemPrompt = variables.mask(request.systemPrompt)
       turn.handle = stageClient.send(request, handlers)
       try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {

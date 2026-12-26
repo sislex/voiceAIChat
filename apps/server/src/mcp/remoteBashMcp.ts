@@ -19,6 +19,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { DEFAULT_TOOL_OUTPUT_LIMITS, TOOL_OUTPUT_TRIM_MARK, imageMime, imageName, trimToolOutput } from '@voicechat/shared'
 import type { ToolOutputLimits } from '@voicechat/shared'
+import { conversationVariables, secureTools, TurnVariables } from '../studio/turnVariables.js'
 import { AgentFsError } from '../agents/registry.js'
 import type { MachinesService } from '../machines/service.js'
 import { evaluatePlanModeCommand } from './planMode.js'
@@ -367,6 +368,10 @@ export function registerRemoteBashMcp(
         bindBuiltinTools(server, req.query)
         const conversationId = req.query.conv
         const rehearsal = conversationId && context ? await context.db.chat.labRehearsalConversation(conversationId) : null
+        const scope = req.query.files && context ? context.scope(req.query.files) : undefined
+        const variables = context && conversationId && scope?.conversationId === conversationId && !rehearsal && !labEffects(conversationId)
+          ? await conversationVariables(context.db, scope.userId, conversationId) : new TurnVariables()
+        secureTools(server, variables)
         if (rehearsal && conversationId) {
           // Default new remote tools to simulated. Keep their schemas for the model.
           const reads = new Set(['read', 'grep', 'image', 'machines', 'historical_evidence_verify',
@@ -502,11 +507,11 @@ export function registerRemoteBashMcp(
               const shellCommand = processRoot
                 ? processCommand(command, cwd!, {}, timeoutMs, { root: processRoot, runId: req.query.run!, stage: req.query.stage ?? 'model', retain: true })
                 : cwd ? `cd -- '${quoteCwd(cwd, registry.platformOf(target.agentId))}' && ${command}` : command
-              const res = await registry.exec(target.agentId, shellCommand, timeoutMs + (processRoot ? 15_000 : 0), abort.signal, { source: 'chat', conversationId: req.query.conv ?? null })
+              const res = await registry.exec(target.agentId, shellCommand, timeoutMs + (processRoot ? 15_000 : 0), abort.signal, { source: 'chat', conversationId: req.query.conv ?? null, ...(variables.sensitive ? { sensitive: true } : {}) })
               const tail = `[exit code: ${res.exitCode ?? '?'}${res.timedOut ? ', таймаут' : ''}]`
               // Вывод сжимаем ДО приписки с кодом выхода: код и хвост лога —
               // самое ценное для fix-loop, и терять их из-за обрезки нельзя.
-              const trimmed = trimToolOutput(res.output, toolLimits.bashChars, BASH_TRIM_HINT)
+              const trimmed = trimToolOutput(variables.mask(res.output), toolLimits.bashChars, BASH_TRIM_HINT)
               return {
                 content: [{ type: 'text', text: `${trimmed.text}\n${tail}`.trim() }],
                 isError: res.exitCode !== 0
@@ -549,7 +554,7 @@ export function registerRemoteBashMcp(
                 item.uploadId === requested || item.path === requested || item.name === requested || imageName(item.path) === requested)
               if (attachment) {
                 return {
-                  content: [{ type: 'text' as const, text: readWindow(fileText(attachment.dataBase64), offset ?? 1, window, toolLimits.readChars) }]
+                  content: [{ type: 'text' as const, text: readWindow(variables.mask(fileText(attachment.dataBase64)), offset ?? 1, window, toolLimits.readChars) }]
                 }
               }
               const target = resolveMachine(machine)
@@ -557,7 +562,7 @@ export function registerRemoteBashMcp(
               return {
                 content: [{
                   type: 'text' as const,
-                  text: readWindow(fileText(result.dataBase64), offset ?? 1, window, toolLimits.readChars)
+                  text: readWindow(variables.mask(fileText(result.dataBase64)), offset ?? 1, window, toolLimits.readChars)
                 }]
               }
             } catch (err) {
@@ -674,12 +679,12 @@ export function registerRemoteBashMcp(
               }
               const include = glob ? ` --include=${quoteShell(glob)}` : ''
               const command = `grep -rn --binary-files=without-match${include} -- ${quoteShell(pattern)} ${quoteShell(target)}`
-              const res = await registry.exec(machineTarget.agentId, command, DEFAULT_TIMEOUT_MS, abort.signal, { source: 'chat', conversationId: req.query.conv ?? null })
+              const res = await registry.exec(machineTarget.agentId, command, DEFAULT_TIMEOUT_MS, abort.signal, { source: 'chat', conversationId: req.query.conv ?? null, ...(variables.sensitive ? { sensitive: true } : {}) })
               if (res.exitCode !== 0 && res.exitCode !== 1) {
                 throw new Error(res.output.trim() || `grep завершился с кодом ${res.exitCode ?? '?'}`)
               }
               const cap = Math.min(maxMatches ?? toolLimits.grepMatches, toolLimits.grepMatches)
-              const all = res.output ? res.output.split('\n').filter(Boolean) : []
+              const all = res.output ? variables.mask(res.output).split('\n').filter(Boolean) : []
               // Двойной кап: по числу совпадений и по объёму ответа. Список
               // режется по границе совпадения, а не посередине строки — иначе
               // модель читает обрубленный путь как настоящий. Сотня совпадений по

@@ -1217,7 +1217,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   )
   // Консоль с ассистентом (mcp__console__*): ход адресуется query `conv`, а
   // инструменты пишут/читают ту же живую PTY-сессию, что видит пользователь.
-  registerConsoleMcp(app, agentRegistry, mcpSecret)
+  registerConsoleMcp(app, agentRegistry, mcpSecret, { db, scope: token => remoteFileBroker.scope(token) })
   const gitWorkspaces: GitWorkspaceService = new GitWorkspaceService({
     db,
     getStand: (user, project, stand) => makeProjectAdapters.getStand(user, project, stand),

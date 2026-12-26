@@ -112,7 +112,7 @@ describe('kbMcp — инструменты базы знаний', () => {
     await makeApp()
     const list = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
     const body = list.json() as { result: { tools: Array<{ name: string }> } }
-    expect(body.result.tools.map((t) => t.name).sort()).toEqual(['deploy_prod', 'document', 'machines', 'projects', 'release_create', 'release_deploy', 'release_status', 'runtime_context', 'search', 'topics', 'usage', 'user_settings'])
+    expect(body.result.tools.map((t) => t.name).sort()).toEqual(['deploy_prod', 'document', 'machines', 'projects', 'release_create', 'release_deploy', 'release_status', 'runtime_context', 'search', 'topics', 'usage', 'user_settings', 'variables_list'])
   })
 
   it('отклоняет отдельный KB-инструмент, выключенный конфигурацией разговора', async () => {

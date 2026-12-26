@@ -7,6 +7,8 @@ import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 
 import { z } from 'zod'
 import type { FastifyInstance } from 'fastify'
+import { conversationVariables, secureTools, TurnVariables } from '../studio/turnVariables.js'
+import type { VoiceChatDb } from '../db/database.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { consolePtyId } from '@sislexa/agent-contracts'
@@ -44,11 +46,12 @@ const DESTRUCTIVE_RE = /(^|[\s;&|])(rm\s+-[a-z]*f|rm\s+-[a-z]*r|shred|mkfs|dd\s|
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-export function registerConsoleMcp(app: FastifyInstance, registry: MachinesService, secret: string): void {
+export function registerConsoleMcp(app: FastifyInstance, registry: MachinesService, secret: string,
+  context?: { db: VoiceChatDb; scope(token: string): { userId: string; conversationId: string } | undefined }): void {
   app.register(async (scope) => {
     scope.removeAllContentTypeParsers()
     scope.addContentTypeParser('*', (_req, _payload, done) => done(null, undefined))
-    scope.post<{ Querystring: { conv?: string; k?: string; ro?: string } }>(
+    scope.post<{ Querystring: { conv?: string; files?: string; k?: string; ro?: string } }>(
       CONSOLE_MCP_PATH,
       async (req, reply) => {
         if (req.query.k !== secret) return reply.code(403).send({ error: 'forbidden' })
@@ -63,6 +66,9 @@ export function registerConsoleMcp(app: FastifyInstance, registry: MachinesServi
 
         const server = new McpServer({ name: 'console', version: '1.0.0' })
         bindBuiltinTools(server, req.query)
+        const turn = req.query.files ? context?.scope(req.query.files) : undefined
+        secureTools(server, context && turn && turn.conversationId === conv
+          ? await conversationVariables(context.db, turn.userId, conv) : new TurnVariables())
 
         server.registerTool('console_read', {
           description: descriptionFor(server, 'builtin.tool.console.console_read', 'Прочитать текущий экран консоли пользователя (последние строки вывода, без ANSI). Так ты видишь результат своих и пользовательских действий.'),

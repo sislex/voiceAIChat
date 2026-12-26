@@ -20,7 +20,7 @@ export function encryptStudioSecret(binding: Binding, value: string, key: Buffer
   return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64url')
 }
 
-// Tool boundary only. Neither REST nor turn resolution decrypts a secret.
+// Server-side masking and tool execution only. The resolver returns ciphertext.
 export function decryptStudioSecret(binding: Binding, ciphertext: string) {
   const key = studioSecretKey()
   if (!key) throw new Error('Studio secret key unavailable')
@@ -41,7 +41,7 @@ export function describeVariable(row: StoredVariable): StudioVariable {
   }
 }
 
-type Resolved = { scope: StudioVariableScope } & (
+export type Resolved = Binding & { description: string } & (
   { kind: 'variable', value: string } | { kind: 'secret', ciphertext: string }
 )
 
@@ -71,9 +71,10 @@ export class StudioVariables {
     for (const [scope, owner] of scopes) {
       if (!owner || !await this.allowed(userId, scope, owner)) continue
       for (const row of await this.db.studioVariables.list(scope, owner)) {
+        const binding = { scope, owner, name: row.name, description: row.description }
         result.set(row.name, row.kind === 'secret'
-          ? { scope, kind: 'secret', ciphertext: row.content }
-          : { scope, kind: 'variable', value: row.content })
+          ? { ...binding, kind: 'secret', ciphertext: row.content }
+          : { ...binding, kind: 'variable', value: row.content })
       }
     }
     return result

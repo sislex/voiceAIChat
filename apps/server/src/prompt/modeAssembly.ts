@@ -10,7 +10,7 @@ import {
 
 export function applyRequiredOnly(disabled: Set<string>, required: ReadonlySet<string>, instructions: readonly ChatInstruction[]) {
   if (!disabled.has(REQUIRED_ONLY_CONTEXT_ID)) return
-  for (const id of ['personalization', 'knowledge-mode', ...CONTEXT_MCP_ITEM_IDS, ...instructions.map(i => instructionContextId(i.id))]) {
+  for (const id of ['personalization', 'knowledge-mode', 'studio-variables', ...CONTEXT_MCP_ITEM_IDS, ...instructions.map(i => instructionContextId(i.id))]) {
     if (id !== 'mcp-web' && !required.has(id)) disabled.add(id)
   }
 }
@@ -81,7 +81,7 @@ export function studioDefaults(db: VoiceChatDb, user: string, projectId: string 
 
 /** Keep message-dependent blocks in the same manifest and offset table as static ones. */
 export function compileModeContext(input: Parameters<typeof compileContext>[0], defaults: string,
-  routing?: StudioRouting, runtime?: Parameters<typeof compileContext>[1]) {
+  routing?: StudioRouting, runtime?: Parameters<typeof compileContext>[1], variables = '') {
   const base = runtime?.base ?? ''
   const compiled = compileContext(input, runtime && defaults ? { ...runtime, base: base + defaults } : runtime)
   if (defaults) {
@@ -94,9 +94,12 @@ export function compileModeContext(input: Parameters<typeof compileContext>[0], 
     compiled.blocks.unshift(block)
     compiled.offsets.unshift(runtime ? base.length + 2 : 0)
   }
-  const instruction = routingInstruction(routing)
-  if (instruction) {
-    const block = promptBlock(['studio-routing'], 'Маршрутизация', instruction.slice(2))
+  for (const [id, title, text] of [
+    ['studio-routing', 'Маршрутизация', routingInstruction(routing)],
+    ['studio-variables', 'Переменные и секреты', variables]
+  ] as const) {
+    if (!text) continue
+    const block = promptBlock([id], title, text.slice(2))
     const separator = runtime || compiled.text ? '\n\n' : ''
     compiled.blocks.push(block)
     compiled.offsets.push(compiled.text.length + separator.length)
