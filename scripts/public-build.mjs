@@ -619,6 +619,13 @@ function dockerDown(opts) {
 
 /** Runs the same services from working copies; SQLite replaces Postgres. */
 const devPidFile = state => join(state, 'dev.pid')
+function readDevPid(file) {
+  try { return Number(readFileSync(file, 'utf8')) }
+  catch (error) {
+    if (error.code === 'ENOENT') return 0
+    throw error
+  }
+}
 const alive = pid => { if (!Number.isSafeInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true } catch { return false } }
 /**
  * Dev stand on an existing storage service (for example the production one) instead of its own:
@@ -667,7 +674,7 @@ export function claimDevPid(state) {
   }
   writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 })
   return () => {
-    if (existsSync(file) && readFileSync(file, 'utf8') === String(process.pid)) rmSync(file, { force: true })
+    if (readDevPid(file) === process.pid) rmSync(file, { force: true })
   }
 }
 /**
@@ -706,15 +713,30 @@ async function devDetached(opts, { state, ports, instance, offset }) {
 }
 function devStatus(opts) {
   const file = devPidFile(devConfig(opts).state)
-  const pid = existsSync(file) ? Number(readFileSync(file, 'utf8')) : 0
+  const pid = readDevPid(file)
   console.log(alive(pid) ? `Dev build is running (PID ${pid})` : 'Dev build is not running')
 }
-function devStop(opts) {
-  const state = devConfig(opts).state
+async function devStop(opts, { required = false } = {}) {
+  const { state, instance } = devConfig(opts)
   const pidFile = devPidFile(state)
-  const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : 0
-  if (pid && alive(pid)) { if (WINDOWS) killTree(pid); else process.kill(pid, 'SIGTERM'); console.log('Dev build stopped') } else console.log('Dev build is not running')
-  rmSync(pidFile, { force: true })
+  const pid = readDevPid(pidFile)
+  const label = instance ? `Dev instance "${instance}"` : 'Dev build'
+  if (!alive(pid)) {
+    if (required) throw Error(`${label} is not running (PID file: ${pidFile})`)
+    console.log('Dev build is not running')
+    return
+  }
+  if (WINDOWS) killTree(pid)
+  else process.kill(pid, 'SIGTERM')
+  const ownsPid = () => readDevPid(pidFile) === pid
+  // The supervisor releases its PID after signalling its children. A synchronous
+  // caller may still see an exited child as alive until it can reap it.
+  if (required) {
+    for (let i = 0; i < 100 && ownsPid() && alive(pid); i++) await new Promise(resolve => setTimeout(resolve, 50))
+    if (ownsPid() && alive(pid)) throw Error(`${label} did not stop (PID ${pid})`)
+  }
+  if (ownsPid()) rmSync(pidFile, { force: true })
+  console.log(`${label} stopped`)
 }
 
 async function dev(opts) {
@@ -949,7 +971,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const [command, ...rest] = process.argv.slice(2)
   const opts = options(rest)
   if ('studio-demo' in opts && command !== 'dev') throw Error('--studio-demo is only available in native dev')
-  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), 'dev-stop': () => devStop(opts), 'dev-status': () => devStatus(opts), 'docker-status': () => dockerStatus(opts), limit: () => limit(opts) }[command]
-  if (!run) { console.error('Usage: node scripts/public-build.mjs install|docker|update|docker-down|docker-stop|dev|dev-stop|limit [options]'); process.exit(2) }
+  const run = { install: () => install(opts).then(r => console.log(`State ${r.state} (${r.mode}), ${r.url}`)), docker: () => docker(opts), update: () => update(opts), 'docker-down': () => dockerDown(opts), 'docker-stop': () => dockerStop(opts), dev: () => dev(opts), stop: () => devStop(opts, { required: true }), 'dev-stop': () => devStop(opts), 'dev-status': () => devStatus(opts), 'docker-status': () => dockerStatus(opts), limit: () => limit(opts) }[command]
+  if (!run) { console.error('Usage: node scripts/public-build.mjs install|docker|update|docker-down|docker-stop|dev|stop|dev-stop|limit [options]'); process.exit(2) }
   Promise.resolve(run()).catch(error => { console.error(`public-build: ${error.message}`); process.exitCode = 1 })
 }
