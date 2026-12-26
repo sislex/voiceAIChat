@@ -197,6 +197,23 @@ it('a cold-start prompt with history ends with the current message', async () =>
   } finally { await db.close() }
 })
 
+it('a first message is repeated after long rules', async () => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Workspace')
+    await db.chat.setConversationAssistantMode(U, conv.id, 'workspace')
+    const settings = await db.settings.getSettings(U)
+    await db.settings.saveSettings(U, { ...settings, chatInstructions: settings.chatInstructions.map((item) =>
+      item.id === 'questions' ? { ...item, enabled: true, text: 'Rule. '.repeat(2_000) } : item) })
+    const rec = recorder()
+    const turns = createTurnManager({ db, claude: rec.client })
+    const first = await db.chat.addMessage(U, conv.id, 'u1', 'Выпусти Core', '10:00')
+    await turns.start({ userId: U, conversationId: conv.id, messageId: first.id, segments: [{ speakerId: 1, text: first.text }] })
+    await turns.idle()
+    expect(rec.last()?.prompt.endsWith(`${CURRENT_MESSAGE_TAIL}\nВыпусти Core`)).toBe(true)
+  } finally { await db.close() }
+})
+
 it('a workspace prompt opens with the mark of the user message', async () => {
   const db = await freshDb()
   try {

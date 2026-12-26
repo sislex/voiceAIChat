@@ -3873,6 +3873,12 @@ history has more than one message, `turns.ts` appends `currentMessageTail`: the 
 the text of the message (up to 4,000 characters) and, when the dispatcher chose a scenario, one line telling
 the model to follow its steps from the first one.
 
+A first message has no history, but a mode can put more than 100 KB of rules after it. Since 2026-12-27 the
+message is also repeated when more than `RULES_BEFORE_TAIL_CHARS` (8,000) characters follow it. Measured on the
+local model with 108 KB of mode rules, two runs of four interface tasks each: 5 and 3 of 17 defects found without
+the repetition, 10 and 9 with it; three of eight answers without it had no required final line. Code tasks did
+not improve. Resumed sessions are unchanged.
+
 ### Studio autonomy
 
 `routes/studioAutonomy.ts` exposes authenticated policy and operation commands at
