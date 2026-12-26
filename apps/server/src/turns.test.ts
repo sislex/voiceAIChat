@@ -1125,6 +1125,24 @@ describe('turns: инструкции чата', () => {
     db.close()
   })
 
+  it.each([false, true])('respects workspace shared mode confirmations (%s) for Make', async confirmations => {
+    const db = await freshDb()
+    try {
+      const { builtinOperatorMode } = await import('@voicechat/shared')
+      const mode = { ...builtinOperatorMode(1), id: 'dev', createdBy: U, builtin: false,
+        assistantMode: 'workspace' as const, options: { confirmations, requireMachine: false } }
+      await db.settings.saveSharedMode(mode, null)
+      const conv = await db.chat.createConversation(U, 'Dev', 'make')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'workspace', mode.id)
+      await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, undefined, undefined, 'acceptEdits')
+      const rec = recorder()
+      const turns = createTurnManager({ db, claude: rec.client, makeMcpBaseUrl: 'http://localhost/make' })
+      await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Переделай полностью' }] })
+      await turns.idle()
+      expect(rec.last()?.permissionMode).toBe(confirmations ? 'plan' : 'acceptEdits')
+    } finally { await db.close() }
+  })
+
   // @testCase TC-SRV-04
   it.each(['claude', 'codex'] as const)('автоплан большого Make-запроса через %s действует один ход', async (provider) => {
     const db = await freshDb()
@@ -1143,6 +1161,8 @@ describe('turns: инструкции чата', () => {
     expect(rec.last()?.prompt).toContain('## Режим плана')
     expect(rec.last()?.makeMcpUrl).toContain('ro=1')
 
+    await run('Переделай без плана ' + 'а'.repeat(2100))
+    expect(rec.last()?.permissionMode).toBe('acceptEdits')
     await run('поправь кнопку')
     expect(rec.last()?.permissionMode).toBe('acceptEdits')
     expect(rec.last()?.prompt).not.toContain('## Режим плана')
@@ -2905,6 +2925,45 @@ describe('turns: управляемая персистентная очеред�
       expect(llm.handlers).toHaveLength(2)
       expect(await db.chat.queuePreferences(U, cid)).toEqual({ autoSend: false, waiting: false })
       expect((await db.chat.listQueuedTurns(U, cid)).map(item => item.id)).toEqual(items.slice(0, -1).map(item => item.id))
+    } finally { await db.close() }
+  })
+
+  it.each(['Да, продолжить', 'Закрыть без ответа', '/dismiss'])('handles Make form action %s', async action => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Make', 'make')
+      const settings = await db.settings.getSettings(U)
+      await db.settings.saveSettings(U, { ...settings, model: 'sonnet', contextPresets: [
+        { id: 'qa', name: 'QA test', assistantMode: 'chat', model: 'claude:haiku', disabled: ['instruction-console'] }
+      ] })
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      const send = async (text: string, answerQuestionId?: string) => {
+        const message = await db.chat.addMessage(U, id, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: message.id, answerQuestionId,
+          segments: [{ speakerId: 1, text }] })
+      }
+      await db.chat.addMessage(U, id, 'u1', 'unrelated history', '09:59')
+      await send('/mode "QA test" Проверь корзину')
+      expect(llm.requests[0]?.model).toContain('haiku')
+      await llm.handlers[0].onDone('```questions\n[{"q":"Продолжить проверку?","options":["Да, продолжить","Нет"]}]\n```')
+      await turns.idle()
+      const question = await db.chat.pendingUserInput(U, id)
+      expect(question?.text).toContain('Закрыть без ответа')
+      await send(action, action === '/dismiss' ? undefined : question!.id)
+      expect(await db.chat.pendingUserInput(U, id)).toBeUndefined()
+      if (action === 'Да, продолжить') {
+        expect(llm.requests[1]?.model).toContain('haiku')
+        expect(llm.requests[1]?.prompt).toContain('Продолжить проверку?')
+        expect(llm.requests[1]?.prompt).not.toContain('unrelated history')
+        await llm.handlers[1].onDone('Готово')
+        await turns.idle()
+      } else {
+        expect(llm.requests).toHaveLength(1)
+        expect((await db.chat.getMessage(U, id, question!.id))?.meta?.userInput).toEqual({ dismissed: true })
+      }
+      await send('Новая задача')
+      expect(llm.requests.at(-1)?.model).toContain('sonnet')
     } finally { await db.close() }
   })
 

@@ -2,6 +2,20 @@
 
 const CONFIRMATION = /(^|[^\p{L}\p{N}])(да|давай|делай|подтверждаю|ок|окей|поехали|согласен|согласна|выполняй|выполнить|go|yes|ok)(?=$|[^\p{L}\p{N}])/u
 
+function makeRequestText(text: string): string {
+  return text.split(/\n\n\[Контекст редактора Make\]|\n*--- BEGIN UNTRUSTED/)[0]!.trim().toLocaleLowerCase('ru-RU')
+}
+
+// The external Make contract combines these triggers with a fixed 600-character limit.
+const LARGE_CHANGE = /(перепиш|передел|с нуля|полностью|целиком|редизайн|весь сайт|все страниц|всё приложение|все компонент|новый дизайн|переверста|мигрир|перенес(и|ти) на|rewrite|redesign|from scratch)/
+const NO_PLAN = /(?:^|[^\p{L}\p{N}])(?:план\s+не\s+нужен|без\s+плана)(?![\p{L}\p{N}])/u
+
+export function shouldAutoPlanMake(text: string, mode: import('@voicechat/shared').SharedMode | null): boolean {
+  if (mode?.assistantMode === 'workspace' && mode.options.confirmations === false) return false
+  const own = makeRequestText(text)
+  return !NO_PLAN.test(own) && !isPlanConfirmation(own) && (own.length > 2000 || LARGE_CHANGE.test(own))
+}
+
 /**
  * A short approval of a plan the assistant has just proposed ("Да, выполнить полностью").
  * `isBigMakeRequest` from the Make contracts recognises approvals with `\b`, which JavaScript
@@ -10,7 +24,7 @@ const CONFIRMATION = /(^|[^\p{L}\p{N}])(да|давай|делай|подтве�
  */
 export function isPlanConfirmation(text: string): boolean {
   // Service blocks (editor context, selected preview element) are not the user's words.
-  const own = text.split(/\n\n\[Контекст редактора Make\]|\n*--- BEGIN UNTRUSTED/)[0]!.trim().toLocaleLowerCase('ru-RU')
+  const own = makeRequestText(text)
   return own.length > 0 && own.length < 80 && CONFIRMATION.test(own)
 }
 

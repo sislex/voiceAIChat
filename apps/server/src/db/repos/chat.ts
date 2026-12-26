@@ -964,7 +964,7 @@ export class ChatRepo extends BaseRepo {
    */
   async historyText(
     userId: string, conversationId: string, untilMessageId?: string,
-    since?: { afterMessageId: string; minMessages: number }
+    since?: { afterMessageId: string; minMessages: number } | { fromMessageId: string }
   ): Promise<Array<{ role: MessageRole; text: string }>> {
     if (!await this.ownsConversation(userId, conversationId)) return []
     const all = await this.sql.all<{ id: string; role: MessageRole; text: string; meta: string | null }>("SELECT id, role, text, meta FROM messages WHERE conversation_id = ? AND state = 'published' ORDER BY history_position ASC, id ASC", [conversationId])
@@ -972,7 +972,10 @@ export class ChatRepo extends BaseRepo {
     let rows = end >= 0 ? all.slice(0, end + 1) : all
     // A summary covers everything up to its message: a fresh thread starts after it, keeping a short
     // verbatim tail so the latest exchange is never known only through the summary.
-    if (since) {
+    if (since && 'fromMessageId' in since) {
+      const start = rows.findIndex(row => row.id === since.fromMessageId)
+      rows = start < 0 ? [] : rows.slice(start)
+    } else if (since) {
       const covered = rows.findIndex(row => row.id === since.afterMessageId)
       if (covered >= 0) rows = rows.slice(Math.max(0, Math.min(covered + 1, rows.length - since.minMessages)))
     }
@@ -2204,13 +2207,13 @@ export class ChatRepo extends BaseRepo {
        AND role = 'ai' ORDER BY history_position DESC, id DESC LIMIT 1`, [conversationId])
     if (!row) return undefined
     const message = this.messageRows([row])[0]
-    if (message.meta?.userInput?.answeredBy) return undefined
+    if (message.meta?.userInput?.answeredBy || message.meta?.userInput?.dismissed) return undefined
     // Older answers may have been stored before prose requests were normalized.
     return message.meta?.userInput || parseQuestions(ensureUserInputForm(message.text)) ? message : undefined
   }
 
   /** Queued/historical questions cannot impersonate the user's reply to a later form. */
-  async answerPendingUserInput(userId: string, conversationId: string, questionId: string, answerId: string): Promise<boolean> {
+  async answerPendingUserInput(userId: string, conversationId: string, questionId: string, answerId: string, dismiss = false): Promise<boolean> {
     return this.sql.transaction(async () => {
       if (!(await this.ownsConversation(userId, conversationId))) return false
       await this.sql.run('UPDATE messages SET id = id WHERE id = ? AND conversation_id = ?', [questionId, conversationId])
@@ -2224,7 +2227,7 @@ export class ChatRepo extends BaseRepo {
         [questionId, answerId, conversationId])
       if (!answer) return false
       const row = await this.sql.get<{ meta: string | null }>('SELECT meta FROM messages WHERE id = ?', [questionId])
-      const meta = { ...(row?.meta ? parseMeta(row.meta) : {}), userInput: { answeredBy: answerId } }
+      const meta = { ...(row?.meta ? parseMeta(row.meta) : {}), userInput: dismiss ? { dismissed: true } : { answeredBy: answerId } }
       await this.sql.run('UPDATE messages SET meta = ? WHERE id = ? AND conversation_id = ?', [JSON.stringify(meta), questionId, conversationId])
       return true
     })

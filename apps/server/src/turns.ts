@@ -21,7 +21,7 @@ import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
 import { renameChatSpaces } from './fileStorage/chatSpace.js'
 import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
-import { conversationHistory } from './prompt/coldStart.js'
+import { coldStartPrompt, conversationHistory } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
 import { CHAT_TITLE_INSTRUCTION, chatTitleStream } from './chatTitle.js'
 import { clientEvent } from './serviceData.js'
@@ -53,8 +53,7 @@ import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_D
 import type { CapabilitySelection } from '@voicechat/shared'
 import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
-import { isBigMakeRequest } from '@voicechat/make-contracts/make'
-import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
+import { shouldAutoPlanMake, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
 import { hasImagesToRelocate, relocateImagesToMachine } from './imageRelocate.js'
 import { resolveManagedChatStorage } from './uploads.js'
@@ -461,6 +460,8 @@ function policySummary(p: AgentPolicy, selectedSkills?: string[]): string {
  * от БЗ» нельзя (CLI отдаёт итог по промпту) — число нужно как контекст рядом с
  * оценкой БЗ, а не как её замена.
  */
+const CLOSE_FORM = 'Закрыть без ответа'
+
 function turnInputTokens(meta: TurnMeta): number | null {
   const sum = (meta.inputTokens ?? 0) + (meta.cacheReadTokens ?? 0) + (meta.cacheCreationTokens ?? 0)
   return sum > 0 ? sum : null
@@ -769,6 +770,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       broadcast({ t: 'claude.error', conversationId, message: 'message_not_found' }, userId)
       return
     }
+    const action = req.segments.length === 1 ? req.segments[0]?.text.trim() : undefined
+    if (conv.assistantKind === 'make' && !req.fromQueue && !req.queueOnly && !req.delegation && req.messageId &&
+        (action === '/dismiss' || (req.answerQuestionId && action === CLOSE_FORM))) {
+      const question = await deps.db.chat.pendingUserInput(userId, conversationId)
+      if (question && (!req.answerQuestionId || req.answerQuestionId === question.id) &&
+          await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId, true)) {
+        broadcast({ t: 'claude.done', conversationId, text: '' }, userId)
+        await dispatchNext(userId, conversationId)
+        return
+      }
+    }
     req.messageId ??= await deps.db.chat.lastUserMessageId(userId, conversationId)
     // A manual first item must wait even if accounting finishes in the meantime.
     if (req.queueOnly && req.messageId && !req.fromQueue && !turns.has(conversationId)
@@ -860,6 +872,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return
       }
     }
+    let answeredQuestion: Message | undefined
     try {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
       if (question && (req.answerQuestionId !== question.id || !req.messageId ||
@@ -870,6 +883,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         starting.delete(conversationId)
         return
       }
+      answeredQuestion = question
     } catch (error) {
       starting.delete(conversationId)
       throw error
@@ -969,8 +983,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? /^(#[\p{L}\p{N}_-]{1,32})\s+([\s\S]+)$/u.exec(input) : null
     const tagged = tag ? settings.contextPresets.filter(m => m.autoTag?.toLowerCase() === tag[1]!.toLowerCase()
       && (m.assistantMode === 'chat' || (m.assistantMode ?? 'workspace') === (conv?.assistantMode ?? 'workspace'))) : []
-    const command = explicit || tagged.length > 0
-    if (command && first && conv) {
+    const continuation = !isolation && !replay && !req.delegation && !req.assistantContext
+      ? answeredQuestion?.meta?.userInput?.continuation : undefined
+    const temporary = continuation?.temporaryMode
+    const command = explicit || tagged.length > 0 || !!temporary
+    if (temporary && conv) {
+      // A continuation may narrow today's permissions, never expand them.
+      conv = { ...conv, ...(temporary.assistantMode === 'chat' ? { assistantMode: 'chat' } : {}),
+        disabledContext: [...new Set([...(conv.disabledContext ?? []), ...temporary.disabledContext])] }
+    } else if (command && first && conv) {
       try {
         const rules = resolveModeGraph(settings.contextPresets, settings.requiredContextItems)
         const seen = new Set<string>()
@@ -1027,7 +1048,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       variables = new TurnVariables(await prepare('переменные', new StudioVariables(deps.db).resolveStudioVariables(userId, conv)))
     }
     const maskDelta = variables.stream()
-    const rawMode = replay || req.delegation || !conv ? null : turnMode(conv, await prepare('мод беседы', activeSharedMode(deps.db, userId, conv)), builtins)
+    const sharedMode = replay || req.delegation || !conv ? null : await prepare('мод беседы', activeSharedMode(deps.db, userId, conv))
+    const rawMode = replay || req.delegation || !conv ? null : turnMode(conv, sharedMode, builtins)
     const turnSharedMode = variables.template(rawMode)
     const personalInstructions = variables.template(settings.chatInstructions)
     let capabilitySelection: CapabilitySelection | null = resume?.selection ?? null
@@ -1084,6 +1106,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Связанный с проектом чат всегда работает на паре проекта (или на
     // пользовательском дефолте проекта). Для непривязанного чата остаётся
     // обычное переопределение разговора → пользователь.
+    if (continuation && conv) conv = { ...conv, llmProvider: continuation.provider, llmModel: continuation.model }
     const projectLlm = conv?.projectId && conv.llmProvider === null
       ? await prepare('модель проекта', deps.db.ci.getCiLlmConfig('project', conv.projectId)) ?? await prepare('модель по умолчанию', deps.db.ci.ciLlmDefaultsForUser(userId))
       : null
@@ -1174,8 +1197,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // планом и ждёт «да». Явно выставленный пользователем режим не трогаем — только default → plan.
     const testOnly = flow?.kind === 'ui' || flow?.kind === 'parallel'
     const makeAutoPlan = !testOnly && conv?.assistantKind === 'make' && permissionMode !== 'plan'
-      && !isPlanConfirmation(req.segments.map((s) => s.text).join(' '))
-      && isBigMakeRequest(req.segments.map((s) => s.text).join(' '))
+      && shouldAutoPlanMake(req.segments.map((s) => s.text).join(' '), sharedMode)
     if (makeAutoPlan) permissionMode = 'plan'
     const staged = flow && !makeAutoPlan && (testOnly || (!modelApiNoTools && !deps.chatTextOnly)) ? flow : undefined
     // Рабочий каталог разговора (`conv.workdir`) выбирается через проводник
@@ -1248,6 +1270,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const useSegments = !req.messageId && !coldHistory?.count && !conv?.summary?.text?.trim()
     let conversationPrompt = coldHistory && !useSegments ? coldHistory.text
       : buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
+    if (temporary && answeredQuestion) {
+      const exchange = await prepare('история мода', deps.db.chat.historyText(userId, conversationId, req.messageId,
+        { fromMessageId: temporary.startId ?? answeredQuestion.id }))
+      if (exchange.length) conversationPrompt = coldStartPrompt(exchange,
+        conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
+    }
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
     if (inlineAttachmentText) conversationPrompt = conversationPrompt ? `${conversationPrompt}\n\n${inlineAttachmentText}` : inlineAttachmentText
@@ -2256,7 +2284,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const allowedText = inputForm
             ? filteredText + '\n\n' + formatQuestionsBlock(inputForm.questions)
             : ensureUserInputForm(filteredText)
-          const rawText = engineNotice ? `${engineNotice}\n\n${allowedText}` : allowedText
+          let rawText = engineNotice ? `${engineNotice}\n\n${allowedText}` : allowedText
+          const form = conv?.assistantKind === 'make' && parseQuestions(rawText)
+          if (form) {
+            if (form.questions.length === 1) {
+              const options = form.questions[0]!.options
+              if (!options.includes(CLOSE_FORM)) options.push(CLOSE_FORM)
+            } else {
+              form.body += '\n\nЧтобы закрыть форму без ответа, отправьте `/dismiss` в чат.'
+            }
+            rawText = [form.body, formatQuestionsBlock(form.questions)].filter(Boolean).join('\n\n')
+          }
           // Модель явно запрашивает выбор через структурированный блок. Сам блок
           // служебный: в историю и видимый ответ он не попадает.
           const taskLaunch = parseTaskLaunchRequest(rawText)
@@ -2288,7 +2326,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             saved = true
             pendingSaves.delete(finalize)
             if (!finalText.trim()) return undefined
-            if (parseQuestions(finalText)) merged.userInput = {}
+            if (parseQuestions(finalText)) {
+              merged.userInput = { continuation: {
+                provider, model: permittedModel,
+                ...(command && conv ? { temporaryMode: {
+                  assistantMode: conv.assistantMode ?? 'workspace', disabledContext: conv.disabledContext ?? [],
+                  startId: temporary ? temporary.startId ?? answeredQuestion?.id : req.messageId
+                } } : {})
+              } }
+            }
             const message = await deps.db.chat.addMessage(
               userId,
               conversationId,

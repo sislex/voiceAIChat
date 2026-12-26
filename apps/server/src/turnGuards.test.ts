@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { isBigMakeRequest } from '@voicechat/make-contracts/make'
-import { isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
+import { shouldAutoPlanMake, isPlanConfirmation, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
+
+describe('shouldAutoPlanMake', () => {
+  it('uses the user text alone and keeps short redesign triggers', () => {
+    expect(shouldAutoPlanMake('а'.repeat(2000), null)).toBe(false)
+    expect(shouldAutoPlanMake('а'.repeat(2001), null)).toBe(true)
+    expect(shouldAutoPlanMake('а'.repeat(800) + ' переделай', null)).toBe(true)
+    expect(shouldAutoPlanMake('Да, выполнить полностью', null)).toBe(false)
+    expect(shouldAutoPlanMake('Поправь цвет\n\n[Контекст редактора Make]\n' + 'целиком'.repeat(300), null)).toBe(false)
+  })
+
+  it.each(['ПЛАН НЕ НУЖЕН', 'без плана'])('honours %s even for long redesign requests', (phrase) => {
+    expect(shouldAutoPlanMake('Переделай ' + 'а'.repeat(2500) + ', ' + phrase + '.', null)).toBe(false)
+  })
+})
 
 describe('isPlanConfirmation', () => {
   it('recognises Russian approvals that the contract check treats as a big request', () => {
