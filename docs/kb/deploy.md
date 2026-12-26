@@ -5149,3 +5149,6 @@ denied by the tariff even with a healthy runner. Details: `deploy/public/README.
 Every Core process that creates, updates or decrypts Studio secrets needs `VC_STUDIO_SECRET_KEY` set to exactly 64 hexadecimal characters (32 bytes). Keep the same value across replicas and restarts and store it separately from database backups; changing it without re-encrypting existing rows makes those secrets unreadable. The parser and cipher boundary are in `apps/server/src/studio/variables.ts`.
 
 When the key is missing or invalid, secret creation and update return HTTP 503 with a configuration error. Ordinary Studio variables and metadata reads continue to work; secret values remain absent from REST responses.
+
+<!-- release-train:495ccf8c-e62f-496c-b056-b8ea353a2253 -->
+- sislex/make: 1.8.52
