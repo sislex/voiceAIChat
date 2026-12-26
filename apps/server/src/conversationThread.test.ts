@@ -137,8 +137,19 @@ describe('conversation threads', () => {
       await entered
       const conflict = await f.app.inject({ method: 'POST', url: REST.conversationThreadReset(f.conv.id) })
       expect(conflict.statusCode).toBe(409)
+      const msg = await f.db.chat.addMessage(U, f.conv.id, 'u0', 'During summary', '10:01')
+      await f.turns.start({ userId: U, conversationId: f.conv.id, messageId: msg.id,
+        segments: [{ speakerId: 1, text: msg.text }] })
+      expect(await f.db.chat.listQueuedTurns(U, f.conv.id)).toMatchObject([{ messageId: msg.id, status: 'queued' }])
+      expect(f.requests).toHaveLength(1)
       release()
       expect((await running).statusCode).toBe(200)
+      await f.turns.idle()
+      expect(f.requests).toHaveLength(2)
+      expect(f.requests[1]?.prompt).toContain(msg.text)
+      expect(await f.db.chat.listQueuedTurns(U, f.conv.id)).toEqual([])
+      await f.handlers()!.onDone('Done')
+      await f.turns.idle()
     } finally { await f.close() }
   })
   it.each(['off', 'hint', 'auto'])('%s setting persists and only auto resets before model execution', async mode => {

@@ -829,6 +829,8 @@ export interface QueuedTurn {
   attachmentDetails?: MessageAttachment[]
   position: number
   status: 'queued' | 'failed'
+  /** User-visible reason retained across queue snapshots. */
+  error?: string
   createdAt: number
 }
 
