@@ -4,9 +4,9 @@ import { uid } from '@sislexa/identity/server/users/auth'
 import { sharedModeAvailable, STUDIO_RELEASES, type SharedMode } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
-import { assign, launch, readRelease, transition } from '../studio/releases.js'
+import { assign, conflict, launch, readRelease, revision, selection, transition } from '../studio/releases.js'
+import { cartId as id, cartUser } from './studioCartShared.js'
 
-const id = z.string().trim().min(1).max(256)
 const count = z.number().int().positive().safe()
 const amount = z.number().finite().nonnegative()
 const plan = z.object({
@@ -30,11 +30,24 @@ const command = z.discriminatedUnion('action', [
 type Route = { Params: { modeId: string } }
 type Request = FastifyRequest<Route> & { releaseMode?: SharedMode }
 
+export async function resolveCartRelease(db: VoiceChatDb, userId: string, mode?: string) {
+  const release = mode ? await readRelease(db, mode) : null
+  const current = release && mode ? await db.settings.getSharedMode(mode) : null
+  const pinned = current && release ? await revision(db, current, selection(release, userId).version) : null
+  if (release && !pinned) conflict('incompatible_version')
+  return { current, pinned }
+}
+
+export async function recordCartResult(db: VoiceChatDb, current: SharedMode, jobId: string, error: boolean, started: number) {
+  // The cart provider has no metered model call. Never retry a side effect to record metrics.
+  await transition(db, current, { action: 'result', jobId,
+    result: { error, durationMs: Date.now() - started, costUsd: 0, isolationViolation: false } })
+}
+
 export function registerStudioReleases(app: FastifyInstance, db: VoiceChatDb) {
   const path = STUDIO_RELEASES + '/:modeId'
   const guard = (manage: boolean) => async (req: Request, reply: FastifyReply) => {
-    reply.header('Cache-Control', 'private, no-store')
-    if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
+    if (!cartUser(req, reply)) return reply
     const viewer = await sharedModeViewer(db, uid(req))
     const mode = await db.settings.getSharedMode(req.params.modeId)
     if (!viewer.active || !mode || mode.archived || !sharedModeAvailable(mode, viewer) ||

@@ -100,6 +100,21 @@ it('13.14 separates missing evidence, access denial and a deduplicated applicabl
   write.mockRestore()
 })
 
+it('serves a catalog gap only to its creator through the cart registration', async () => {
+  const mode = await searchMode(true)
+  const { gapId } = (await post({ ...preview, mode })).json()
+  const lookup = (token: string) => app.inject({ method: 'GET', url: url + '/gaps/' + gapId,
+    headers: { authorization: 'Bearer ' + token } })
+  const response = await lookup(h.token)
+  expect(response.statusCode).toBe(200)
+  expect(response.headers['cache-control']).toBe('private, no-store')
+  expect(response.json()).toMatchObject({ gapId })
+  await h.db.identity.createUser('reader', 'password', 'developer')
+  const other = await lookup(signToken({ name: 'reader', role: 'developer' }, h.SECRET))
+  expect(other.statusCode).toBe(404)
+  expect(other.json()).toEqual({ error: 'gap_not_found' })
+})
+
 it('13.15 validates paired labels, isolates corrections, loads dependencies and rolls back', async () => {
   await h.db.identity.createUser('reader', 'password', 'developer')
   const mode = await searchMode()

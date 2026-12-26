@@ -5,6 +5,7 @@ import { STUDIO_AUTONOMY_PATH as path, studioActions } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { autonomyCommand, autonomyState } from '../studio/autonomy.js'
 import type { CartProvider } from '../studio/cartExecution.js'
+import { cartUser } from './studioCartShared.js'
 
 const id = z.string().min(1).max(128)
 const number = z.number().int().nonnegative().safe()
@@ -36,9 +37,9 @@ export function registerStudioAutonomy(app: FastifyInstance, db: VoiceChatDb,
   opts: { studioCart?: CartProvider; chatTextOnly?: boolean }) {
   app.register(async routes => {
     routes.addHook('preHandler', async (req, reply) => {
-      reply.header('Cache-Control', 'private, no-store')
-      if (!req.user || req.user.mustChangePassword) return reply.code(401).send()
-      const actor = { userId: uid(req), tenantId: req.user.account?.tenantId }
+      const user = cartUser(req, reply)
+      if (!user) return reply
+      const actor = { userId: uid(req), tenantId: user.account?.tenantId }
       const parsed = query.safeParse(req.query)
       if (!parsed.success) return reply.code(400).send()
       let project = parsed.data.projectId
@@ -58,7 +59,7 @@ export function registerStudioAutonomy(app: FastifyInstance, db: VoiceChatDb,
       if (!project) return
       const demo = opts.studioCart?.demoProjects
       const simulated = demo?.ids.includes(project)
-      const account = simulated ? await db.identity.getAccountAccess(actor.userId, actor.tenantId) : req.user.account
+      const account = simulated ? await db.identity.getAccountAccess(actor.userId, actor.tenantId) : user.account
       if ((simulated && actor.tenantId !== demo?.tenant) || !account?.capabilities.includes('projects.use') ||
           !await db.projects.isProjectMember(actor.userId, project) ||
           (req.method === 'PUT' && !await db.projects.isProjectOwner(actor.userId, project))) {
