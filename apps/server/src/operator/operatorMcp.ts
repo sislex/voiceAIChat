@@ -1176,7 +1176,21 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     if (!result || result.timedOut || result.exitCode !== 0) return { error: result?.timedOut ? 'timeout' : 'probe_failed', agentId }
     return { agentId, output: result.output }
   }
-  const RUNNER_PROBE = `for c in $(docker ps --format '{{.Names}}' | grep '^llm-runner-'); do printf 'C\\t%s\\t%s\\t%s\\n' "$c" "$(docker inspect "$c" --format '{{index .Config.Labels "org.opencontainers.image.version"}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}')" "$(docker exec "$c" node /app/scripts/control.mjs health 2>/dev/null | head -c 6000)"; done`
+  // Runner 0.3.28 health reports only the CLI verdict. Keep both tokens inside the container.
+  const refreshProbe = shellQuote(`
+    try {
+      const file = require("node:os").homedir() + "/.claude/.credentials.json"
+      const oauth = JSON.parse(require("node:fs").readFileSync(file, "utf8")).claudeAiOauth
+      if (typeof oauth?.refreshToken === "string" && oauth.refreshToken.trim() && Number.isSafeInteger(oauth.refreshTokenExpiresAt))
+        process.stdout.write(String(oauth.refreshTokenExpiresAt))
+    } catch {}
+  `)
+  const RUNNER_PROBE = `for c in $(docker ps --format '{{.Names}}' | grep '^llm-runner-'); do
+    printf 'C\\t%s\\t%s\\t%s\\t%s\\n' "$c" \\
+      "$(docker inspect "$c" --format '{{index .Config.Labels "org.opencontainers.image.version"}}|{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}')" \\
+      "$(docker exec "$c" node /app/scripts/control.mjs health 2>/dev/null | head -c 6000)" \\
+      "$(docker exec "$c" node -e ${refreshProbe} 2>/dev/null)"
+  done`
   server.registerTool('runner_status', {
     description: descriptionFor(server, 'builtin.tool.kb.runner_status', 'Оператор: состояние раннера моделей (сервис, который запускает Claude и Codex для прода) — версия каждого контейнера, здоровье, выполнен ли вход Claude и Codex, сколько ходов идёт. Один вызов вместо команд на машине раннера. Вход на раннере выполняет только владелец.'),
     inputSchema: {}
@@ -1184,13 +1198,21 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const found = await probe(deps.runnerAgentId, /llm-runner/i, RUNNER_PROBE)
     if (!('output' in found)) return reply(found, true)
     const services = found.output.split('\n').filter(line => line.startsWith('C\t')).map(line => {
-      const [, container = '', state = '', health = ''] = line.split('\t')
+      const [, container = '', state = '', health = '', expiry = ''] = line.split('\t')
       const [version = '', status = '', healthy = ''] = state.split('|')
       let detail: Record<string, any> = {}
       try { detail = JSON.parse(health) } catch { /* A container without the control script reports only its image. */ }
       const login = (provider: string) => detail.login?.[provider] ? { loggedIn: detail.login[provider].loggedIn === true, detail: String(detail.login[provider].detail ?? '').slice(0, 200) } : null
+      const refreshTokenExpiresAt = expiry.trim() ? Number(expiry) : detail.login?.claude?.refreshTokenExpiresAt
+      let claude: { loggedIn: boolean; detail: string; refreshTokenExpiresAt?: number } | null = login('claude')
+      if (Number.isSafeInteger(refreshTokenExpiresAt) && refreshTokenExpiresAt >= 0 && refreshTokenExpiresAt <= 8.64e15) {
+        const loggedIn = refreshTokenExpiresAt > (deps.now ?? Date.now)()
+        const date = new Date(refreshTokenExpiresAt).toISOString()
+        claude = { loggedIn, refreshTokenExpiresAt, detail: loggedIn
+          ? `Вход действителен до ${date}` : `Срок входа истёк ${date} — выполните claude login` }
+      }
       return { container, version: detail.application?.version ?? (version || null), commit: detail.application?.commit ?? null, status, health: healthy || null,
-        activeRuns: typeof detail.activeRuns === 'number' ? detail.activeRuns : null, draining: detail.draining ?? null, claude: login('claude'), codex: login('codex') }
+        activeRuns: typeof detail.activeRuns === 'number' ? detail.activeRuns : null, draining: detail.draining ?? null, claude, codex: login('codex') }
     })
     return reply({ agentId: found.agentId, summary: runnerSummary(services), services })
   }))

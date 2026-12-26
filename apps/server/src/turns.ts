@@ -51,7 +51,7 @@ import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
-import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -606,6 +606,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const originalRequest = req
     const conversationId = req.conversationId
     const userId = req.userId
+    async function rejectStart(message: string): Promise<void> {
+      await retainFailedQueuedTurn(originalRequest, message)
+      broadcast({ t: 'claude.error', conversationId, message }, userId)
+    }
     if (req.delegation) {
       try {
         if (!deps.delegation || req.delegation.userId !== userId) throw Error('delegation_denied')
@@ -624,7 +628,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             execTarget: req.execTarget, assistantContext: req.assistantContext,
             delegation: req.delegation, billingSession: req.billingSession
           }, false)
-          await deps.db.chat.markQueuedTurnFailed(userId, conversationId, req.messageId)
+          await deps.db.chat.markQueuedTurnFailed(userId, conversationId, req.messageId, 'delegation_denied')
         }
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
         await emitQueue(userId, conversationId)
@@ -635,8 +639,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Заблокированный пользователь не может запускать ходы (страховка сверх WS-гейта).
     const account = await deps.db.identity.getUser(userId)
     if (!account || account.blocked) {
-      await retainFailedQueuedTurn(req)
-      broadcast({ t: 'claude.error', conversationId, message: 'Учётная запись недоступна.' }, userId)
+      await rejectStart('Учётная запись недоступна.')
       return
     }
     const isolation = labEffects(conversationId)
@@ -644,8 +647,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (isolation && !req.labRun) throw Error('Lab conversation busy')
     let conv = await deps.db.chat.getConversation(userId, conversationId)
     if (conv?.assistantMode === 'operator' && !await conversationOperatorAllowed(deps.db, userId, conv)) {
-      await retainFailedQueuedTurn(req)
-      broadcast({ t: 'claude.error', conversationId, message: 'Режим «Оператор» недоступен: его выдаёт администратор. Выберите другой мод.' }, userId)
+      await rejectStart('Режим «Оператор» недоступен: его выдаёт администратор. Выберите другой мод.')
       return
     }
     const accountedTurn = !!deps.accounting && !!conv
@@ -654,29 +656,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const entitlements = await deps.db.identity.getAccountAccess(userId, conv?.tenantId)
     if (entitlements && deps.deployment) entitlements.capabilities = effectiveCapabilities(entitlements.capabilities, deps.deployment)
     if (!conv || !entitlements?.capabilities.includes(capabilityForConversation(conv)) || conv.scope === 'kanban' && !entitlements.capabilities.includes('projects.use')) {
-      await retainFailedQueuedTurn(req)
-      broadcast({ t: 'claude.error', conversationId, message: conv ? TARIFF_DENIED : CONVERSATION_GONE }, userId)
+      await rejectStart(conv ? TARIFF_DENIED : CONVERSATION_GONE)
       return
     }
     // Роль observer (auth-roadmap п.17) — только чтение: ходы модели не запускает.
     if (account.role === 'observer') {
-      await retainFailedQueuedTurn(req)
-      broadcast({ t: 'claude.error', conversationId, message: 'Роль «наблюдатель» не может запускать ходы модели — попросите администратора выдать роль developer или tester.' }, userId)
+      await rejectStart('Роль «наблюдатель» не может запускать ходы модели — попросите администратора выдать роль developer или tester.')
       return
     }
     // Месячный лимит расхода LLM (п.17): суммируем стоимость ответов пользователя с начала календарного месяца.
     if (account.llmLimitUsd !== null && account.llmLimitUsd >= 0) {
       if (accountedTurn) {
-        await retainFailedQueuedTurn(req)
-        broadcast({ t: 'claude.error', conversationId, message: 'Для учётной записи установлен денежный лимит. Текущий CLI не поддерживает жёсткий потолок стоимости запроса.' }, userId)
+        await rejectStart('Для учётной записи установлен денежный лимит. Текущий CLI не поддерживает жёсткий потолок стоимости запроса.')
         return
       }
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
       const mine = (await deps.db.chat.usageSummary(monthStart.getTime())).find((u) => u.name === userId)
       const spent = mine ? Math.max(mine.totals.costUsd, mine.totals.costFromPrices ?? 0) : 0
       if (spent >= account.llmLimitUsd) {
-        await retainFailedQueuedTurn(req)
-        broadcast({ t: 'claude.error', conversationId, message: `Достигнут месячный лимит расхода LLM: $${spent.toFixed(2)} из $${account.llmLimitUsd.toFixed(2)}. Лимит меняет администратор.` }, userId)
+        await rejectStart(`Достигнут месячный лимит расхода LLM: ${spent.toFixed(2)} из ${account.llmLimitUsd.toFixed(2)}. Лимит меняет администратор.`)
         return
       }
     }
@@ -849,6 +847,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         billingSession: req.billingSession
       })
       await emitQueue(userId, conversationId)
+      // The previous save or summary may have drained an empty queue during the insert.
+      if (!turns.has(conversationId) && !starting.has(conversationId) && !saving.has(conversationId)) {
+        await dispatchNext(userId, conversationId)
+      }
       return
     }
     starting.set(conversationId, budget.cancellation)
@@ -867,8 +869,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
       if (message) {
         starting.delete(conversationId)
-        await retainFailedQueuedTurn(req)
-        broadcast({t:'claude.error',conversationId,message},userId)
+        await rejectStart(message)
         return
       }
     }
@@ -920,8 +921,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       stages.main('model')
       stages.close('error', undefined, undefined, blocked)
       starting.delete(conversationId)
-      await retainFailedQueuedTurn(req)
-      broadcast({ t: 'claude.error', conversationId, message: blocked }, userId)
+      await rejectStart(blocked)
       return
     }
     // Refresh after admission: a reset could finish while access checks were awaiting.
@@ -944,10 +944,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     } catch (error) {
       if (error instanceof TurnStartTimeout) throw error
       try {
-        if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
-        await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
-        await emitQueue(userId, conversationId)
-        broadcast({ t: 'claude.error', conversationId, message: error instanceof ThreadResetError ? error.code : 'thread_reset_failed' }, userId)
+        const message = error instanceof ThreadResetError ? error.code : 'thread_reset_failed'
+        if (req.fromQueue) await rejectStart(message)
+        else {
+          await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
+          await emitQueue(userId, conversationId)
+          broadcast({ t: 'claude.error', conversationId, message }, userId)
+        }
       } finally { starting.delete(conversationId) }
       return
     }
@@ -983,6 +986,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? /^(#[\p{L}\p{N}_-]{1,32})\s+([\s\S]+)$/u.exec(input) : null
     const tagged = tag ? settings.contextPresets.filter(m => m.autoTag?.toLowerCase() === tag[1]!.toLowerCase()
       && (m.assistantMode === 'chat' || (m.assistantMode ?? 'workspace') === (conv?.assistantMode ?? 'workspace'))) : []
+    let presetModel = false
     const continuation = !isolation && !replay && !req.delegation && !req.assistantContext
       ? answeredQuestion?.meta?.userInput?.continuation : undefined
     const temporary = continuation?.temporaryMode
@@ -1026,18 +1030,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             if ((provider!=='claude' && provider!=='codex') || (provider==='codex' && !deps.codex) ||
                 !isProviderAllowed(access,provider) || !(provider==='claude'?CLAUDE_MODELS:CODEX_MODELS).some(m=>m.id===model) ||
                 deploymentModel(access,provider,model,deps.chatModels)!==model) throw Error('Модель мода недоступна')
+            presetModel = true
             conv = {...conv,llmProvider:provider,llmModel:model}
           }
         } while (explicit && /^\/mode(?:\s|$)/i.test(task))
         req = {...req,segments:[{...first,text:task},...req.segments.slice(1)]}
       } catch (error) {
         starting.delete(conversationId)
-        if (req.fromQueue && req.messageId) {
-          await restoreQueuedTurn(req)
-          await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
-          await emitQueue(userId,conversationId)
-        }
-        broadcast({t:'claude.error',conversationId,message:error instanceof Error ? error.message : 'Ошибка мода'},userId)
+        await rejectStart(error instanceof Error ? error.message : 'Ошибка мода')
         return
       }
     }
@@ -1086,7 +1086,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         capabilitySelection = await prepare('диспетчер', dispatchCapabilities(pairProvider === 'codex' ? deps.codex! : deps.claude,
           pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, Math.min(25_000, Math.max(0, deadline - Date.now())), dispatchStage, budget.cancellation.signal, req.dispatch, builtins.text))
       }
-      if (isolation && capabilitySelection?.model) delete capabilitySelection.model
+      if ((isolation || presetModel) && capabilitySelection?.model) delete capabilitySelection.model
       if (capabilitySelection?.model) {
         const { pairProvider, pairModel } = pairOf(capabilitySelection.model)
         conv = { ...conv, llmProvider: pairProvider as 'claude' | 'codex', llmModel: pairModel }
@@ -1502,13 +1502,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const executionDisabled = !workspaceMode || deps.chatTextOnly === true || machine?.source === 'disabled' || !!(stand && machine?.error)
     if (!stand && machine?.error === 'unavailable') {
       starting.delete(conversationId)
-      broadcast({ t: 'claude.error', conversationId, message: 'Выбранная машина больше недоступна для этого чата' }, userId)
+      await rejectStart('Выбранная машина больше недоступна для этого чата')
       stages.close('error', undefined, undefined, 'runner_unavailable')
       return
     }
     if (!stand && machine?.error === 'offline' && machine.agentId) {
       starting.delete(conversationId)
-      broadcast({ t: 'claude.error', conversationId, message: `Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline` }, userId)
+      await rejectStart(`Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline`)
       stages.close('error', undefined, undefined, 'runner_unavailable')
       return
     }
@@ -1518,7 +1518,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Make сюда не попадает: ему машина не нужна, и её отсутствие не блокировка.
     if (!makeChat && !executionDisabled && !target && conv?.projectId && (await prepare('список машин', deps.db.machines.listUsableAgents(userId, conv.projectId))).length > 0) {
       starting.delete(conversationId)
-      broadcast({ t: 'claude.error', conversationId, message: 'Нет доступной online-машины: запуск чата заблокирован' }, userId)
+      await rejectStart('Нет доступной online-машины: запуск чата заблокирован')
       stages.close('error', undefined, undefined, 'runner_unavailable')
       return
     }
@@ -1903,7 +1903,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       kbToolToken,
       historyToolGrantId,
       remoteFileToken,
-      source: req,
+      source: { ...req, segments: originalRequest.segments },
       backgroundStop
     }
     starting.delete(conversationId)
@@ -1936,18 +1936,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // `turn.completed`, so the turn's own spend is the difference from the
     // previous priced reply of this thread. The baseline is read before the
     // turn starts: the live counter and the saved meta then share it.
-    const previousThreadUsage = provider === 'codex' ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
+    const requestSessionId = chatFilesEnabled ? null : sessionId
+    const previousThreadUsage = provider === 'codex' && requestSessionId
+      ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
+    const codexPrices = provider === 'codex' ? await prepare('тарифы Codex', deps.db.llm.listModelPrices()) : []
     const resumedClaude = provider === 'claude' && !chatFilesEnabled ? sessionId : null
     const previousCost = resumedClaude
       ? await prepare('Claude session cost', deps.db.chat.lastClaudeSessionCost(conversationId, resumedClaude))
       : null
-    let threadId: string | null = chatFilesEnabled ? null : sessionId
+    let threadId: string | null = requestSessionId
     if (resumedClaude) turn.claudeSessionId = resumedClaude
     const asTurnSpend = (usage: TurnMeta): TurnMeta => {
       if (provider === 'claude' && !staged) return claudeTurnCost(usage, resumedClaude, threadId, previousCost)
-      if (!usage.codexThreadUsage) return usage
-      const thread = { ...usage.codexThreadUsage, ...(threadId ? { sessionId: threadId } : {}) }
-      return { ...usage, ...codexTurnUsage(thread, previousThreadUsage), codexThreadUsage: thread }
+      if (provider !== 'codex' || !usage.codexThreadUsage) return usage
+      const sid = usage.codexThreadUsage.sessionId || usage.sessionId || threadId
+      const thread = { ...usage.codexThreadUsage, ...(sid ? { sessionId: sid } : {}) }
+      const baseline = sid === requestSessionId && previousThreadUsage?.sessionId === sid ? previousThreadUsage : null
+      const spend = { ...usage, ...codexTurnUsage(thread, baseline), codexThreadUsage: thread }
+      const costUsd = usage.costUsd ?? codexTurnCostUsd(usage.model || model, spend, codexPrices)
+      return costUsd == null ? spend : { ...spend, costUsd }
     }
     if (turn.done) return
     if (req.delegation) {
@@ -2079,7 +2086,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         ...(workspaceMode && makeChat ? { toolOnly: true } : {}),
         userId, prompt: textOnlyTurn ? conversationPrompt : prompt,
         ...(textOnlyTurn && prompt ? { systemPrompt: prompt } : {}),
-        sessionId: chatFilesEnabled ? null : sessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
+        sessionId: requestSessionId, model, reasoningEffort, deepThinking, permissionMode: executionPermissionMode, cwd,
         remote: ticketDelegated ? undefined : executionRemote, readOnlyRemote, executionDisabled: executionDisabled || ticketDelegated,
         ...(inputImages.length ? { attachments: inputImages } : !makeChat && !inlineAttachments && attachments.length ? { attachments } : {}),
         ...(disallowedTools.length ? { disallowedTools } : {}),
@@ -2256,6 +2263,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(meta?.claudeSessionCostUsd != null && meta.costUsd == null ? { costUsd: undefined }
               : webCost ? { costUsd: (meta?.costUsd ?? 0) + webCost } : {}),
             ...(threadId ? { sessionId: threadId } : {}),
+            ...(meta?.codexThreadUsage?.sessionId ? { sessionId: meta.codexThreadUsage.sessionId } : {}),
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
             durationMs: meta?.durationMs ?? now() - startedAt,
@@ -2471,26 +2479,29 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               conversationId, turnId, provider, model, promptBytes: requestBytes, stage: 'runner', elapsedMs: now() - startedAt
             }))
           }
+          const busy = message === THREAD_BUSY_MESSAGE
           const lostThread = !!sessionId && ((provider === 'codex' && isLostCodexThread(message))
-            || (!!deps.chatModelApi && provider === 'claude' && isLostClaudeSession(message))
-            || (!!deps.chatModelApi && message === THREAD_BUSY_MESSAGE))
-          const reason = budget.limit() ?? forcedReason ?? (lostThread ? 'runner_unavailable' : errorReason(message))
+            || (!!deps.chatModelApi && provider === 'claude' && isLostClaudeSession(message)))
+          const reason = budget.limit() ?? forcedReason ?? (lostThread || busy ? 'runner_unavailable' : errorReason(message))
           const limits = budget.snapshot()
-          // A consumed mode prefix cannot be retried as an ordinary conversation turn.
-          const recovery = command || sizeFailure || replay || isolation?.preventsRetry || budget.hasTools || message === ACCOUNTING_PENDING_MESSAGE
+          // Only durable requests can replay the original, unconsumed mode prefix.
+          const retryMode = command && req.messageId && (req.fromQueue || makeChat) && !turn.partial
+          const recovery = (command && !retryMode) || sizeFailure || replay || isolation?.preventsRetry || budget.hasTools || message === ACCOUNTING_PENDING_MESSAGE
             ? 'stop' : recoveryDecision(reason, budget.attempt, limits)
           const retry = recovery === 'retry'
           const resumeTurn: ResumeTurn = { turnId, startedAt: budget.startedAt, limits, selection: capabilitySelection }
           stages.close(reason === 'cancelled' ? 'cancelled' : 'error', turn.partial, turn.usage, reason,
             undefined, recovery, message)
+          const delayRetry = retry && !isolation && !!req.messageId && (req.fromQueue || makeChat)
           finish()
           deps.onAuthError?.(userId, provider, message)
           if (!retry && !isolation) deps.onTurnError?.(userId, conversationId, message)
           // A conversation deleted while its turn was failing rejects every queue write below. This
           // handler is called without an awaiting caller, so an escaping rejection would terminate
           // the whole server process: report the failure and keep the other conversations running.
+          if (delayRetry) saving.add(conversationId)
           try {
-          if (lostThread || (retry && threadId)) await deps.db.chat.setClaudeSession(userId, conversationId, null)
+          if (lostThread || (retry && threadId && !busy)) await deps.db.chat.setClaudeSession(userId, conversationId, null)
           if (retry && (isolation || !req.messageId)) {
             await start({ ...req, fromQueue: true, resumeTurn })
             return
@@ -2511,14 +2522,19 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               }, false)
             }
             if (!retry) {
-              if (!pendingAdmission) await deps.db.chat.markQueuedTurnFailed(userId, conversationId, req.messageId)
+              if (!pendingAdmission) await deps.db.chat.markQueuedTurnFailed(userId, conversationId, req.messageId, message)
               await deps.db.chat.setTurnQueuePaused(userId, conversationId, accountedTurn)
             }
             await emitQueue(userId, conversationId)
           }
           if (!retry) broadcast({ t: 'claude.error', conversationId, message }, userId)
+          if (delayRetry) {
+            await new Promise(resolve => setTimeout(resolve, 500))
+            saving.delete(conversationId)
+          }
           await dispatchNext(userId, conversationId)
           } catch (error) {
+            if (delayRetry) saving.delete(conversationId)
             console.warn('[turns] failed turn could not be queued', JSON.stringify({ conversationId, error: error instanceof Error ? error.message : String(error) }))
             broadcast({ t: 'claude.error', conversationId, message }, userId)
           }
@@ -2713,17 +2729,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
       if (cancelled || limit) {
         broadcast({ t: 'claude.error', conversationId, message: limit ?? 'cancelled' }, userId)
-        await retainFailedQueuedTurn(originalRequest)
+        await retainFailedQueuedTurn(originalRequest, limit ?? 'cancelled')
         return
       }
       const timeout = error instanceof TurnStartTimeout
       console.warn('[turns] startup failed', JSON.stringify({
         conversationId, turnId, stage: timeout ? error.message : 'preparation', timeoutMs: timeout ? TURN_START_TIMEOUT_MS : undefined
       }))
-      broadcast({ t: 'claude.error', conversationId, message: timeout
+      const message = timeout
         ? `Подготовка хода превысила ${TURN_START_TIMEOUT_MS / 1000} с (этап: ${error.message}). Повторите запрос.`
-        : 'Не удалось подготовить ход. Повторите запрос.' }, userId)
-      await retainFailedQueuedTurn(originalRequest)
+        : 'Не удалось подготовить ход. Повторите запрос.'
+      broadcast({ t: 'claude.error', conversationId, message }, userId)
+      await retainFailedQueuedTurn(originalRequest, message)
     }
   }
 
@@ -2767,7 +2784,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (restored) await deps.db.chat.prioritizeQueuedTurn(req.userId, req.conversationId, restored.id)
   }
 
-  async function retainFailedQueuedTurn(req: StartTurnRequest): Promise<void> {
+  async function retainFailedQueuedTurn(req: StartTurnRequest, reason: string): Promise<void> {
     if (req.labRun) return
     if (!req.fromQueue || !req.messageId ||
         !await deps.db.chat.hasMessage(req.userId, req.conversationId, req.messageId)) return
@@ -2778,7 +2795,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }, false)
     const restored = queue.find(item => item.messageId === req.messageId)
     if (restored) await deps.db.chat.prioritizeQueuedTurn(req.userId, req.conversationId, restored.id)
-    await deps.db.chat.markQueuedTurnFailed(req.userId, req.conversationId, req.messageId)
+    await deps.db.chat.markQueuedTurnFailed(req.userId, req.conversationId, req.messageId, reason)
     await deps.db.chat.setTurnQueuePaused(req.userId, req.conversationId, true)
     await emitQueue(req.userId, req.conversationId)
   }
@@ -2798,12 +2815,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   const dispatching = new Set<string>()
+  const dispatchAgain = new Set<string>()
   const queueStarting = new Set<string>()
   async function dispatchNext(userId: string, conversationId: string, approvedId?: string, answerQuestion = false): Promise<void> {
-    if (dispatching.has(conversationId) || queueStarting.has(conversationId)) return
+    if (queueStarting.has(conversationId)) return
+    if (dispatching.has(conversationId)) {
+      if (!approvedId) dispatchAgain.add(conversationId)
+      return
+    }
     dispatching.add(conversationId)
     try { await dispatchNextLocked(userId, conversationId, approvedId, answerQuestion) }
-    finally { dispatching.delete(conversationId) }
+    finally {
+      dispatching.delete(conversationId)
+      if (dispatchAgain.delete(conversationId)) track(dispatchNext(userId, conversationId))
+    }
   }
 
   async function dispatchNextLocked(userId: string, conversationId: string, approvedId?: string, answerQuestion = false): Promise<void> {
@@ -2842,7 +2867,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         await start({ userId, conversationId, messageId: next.messageId, ...next.payload, fromQueue: true,
           ...(question && answerQuestion ? { answerQuestionId: question.id } : {}) })
       } catch (error) {
-        await retainFailedQueuedTurn({ userId, conversationId, messageId: next.messageId, ...next.payload, fromQueue: true })
+        await retainFailedQueuedTurn({ userId, conversationId, messageId: next.messageId, ...next.payload, fromQueue: true }, 'Не удалось запустить ход из очереди.')
         broadcast({ t: 'claude.error', conversationId, message: error instanceof Error ? error.message : String(error) }, userId)
       } finally {
         queueStarting.delete(conversationId)
@@ -3047,7 +3072,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // Не запускаем второй процесс, если отмену даже не удалось инициировать.
       // Объединённая реплика уже атомарно сохранена и остаётся recoverable.
       await deps.db.chat.enqueueTurn(userId, conversationId, merged.message.id, merged.payload, false)
-      await deps.db.chat.markQueuedTurnFailed(userId, conversationId, merged.message.id)
+      await deps.db.chat.markQueuedTurnFailed(userId, conversationId, merged.message.id, 'Не удалось остановить предыдущий запрос.')
       await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
       await emitQueue(userId, conversationId, merged.message, merged.replacedMessageIds)
       broadcast({ t: 'claude.error', conversationId, message: 'Не удалось остановить предыдущий запрос.' }, userId)
@@ -3069,7 +3094,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         fromQueue: true
       }).catch(async (error: unknown) => {
         await deps.db.chat.enqueueTurn(userId, conversationId, merged.message.id, merged.payload, false)
-        await deps.db.chat.markQueuedTurnFailed(userId, conversationId, merged.message.id)
+        await deps.db.chat.markQueuedTurnFailed(userId, conversationId, merged.message.id, 'Не удалось запустить объединённый запрос.')
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
         await emitQueue(userId, conversationId)
         broadcast({ t: 'claude.error', conversationId, message: error instanceof Error ? error.message : String(error) }, userId)

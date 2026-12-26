@@ -697,7 +697,7 @@ describe('turns: канбан-ассистент', () => {
 
 describe('turns: расход хода Codex', () => {
   /** Codex-like engine: thread.started, then the cumulative thread totals in turn.completed. */
-  function codexThread(totals: Array<{ input: number; cached: number; output: number }>): { client: LlmClient; sessions: Array<string | null> } {
+  function codexThread(totals: Array<{ input: number; cached: number; output: number; thread?: string | null }>): { client: LlmClient; sessions: Array<string | null> } {
     let call = 0
     const sessions: Array<string | null> = []
     return {
@@ -710,7 +710,7 @@ describe('turns: расход хода Codex', () => {
             inputTokens: t.input, cacheReadTokens: t.cached, outputTokens: t.output,
             codexThreadUsage: { inputTokens: t.input, cacheReadTokens: t.cached, outputTokens: t.output, cacheCreationTokens: 0 }
           }
-          void h.onSession('thread-1')
+          if (t.thread !== null) void h.onSession(t.thread ?? 'thread-1')
           h.onUsage?.(meta)
           void h.onDone('ок', meta)
           return { cancel: () => {} }
@@ -719,13 +719,14 @@ describe('turns: расход хода Codex', () => {
     }
   }
 
-  it('turn.completed totals of the thread are stored as the difference from the previous reply', async () => {
+  async function setupCodex() {
     const db = await freshDb()
-    await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex' })
+    await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex', codexModel: 'gpt-6-luna' })
     const conv = await db.chat.createConversation(U, 'Codex')
     const engine = codexThread([
       { input: 1_000, cached: 800, output: 10 },
-      { input: 2_500, cached: 2_000, output: 30 }
+      { input: 2_500, cached: 2_000, output: 30 },
+      { input: 3_000, cached: 2_200, output: 40, thread: null }
     ])
     const turns = createTurnManager({ db, claude: engine.client, codex: engine.client })
     const liveUsage: unknown[] = []
@@ -736,11 +737,48 @@ describe('turns: расход хода Codex', () => {
       })
       void turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'раз' }] })
     })
-    await run()
-    await run()
-    await turns.idle()
+    const replies = async () => {
+      await turns.idle()
+      return (await db.chat.listMessages(U, conv.id)).filter(m => m.role === 'ai')
+    }
+    return { db, conv, engine, liveUsage, run, replies }
+  }
 
-    const replies = (await db.chat.listMessages(U, conv.id)).filter((m) => m.role === 'ai')
+  it('prices a cold start from zero even without thread.started and with larger totals', async () => {
+    const { db, conv, engine, run, replies, liveUsage } = await setupCodex()
+    await run()
+    await run()
+    await db.chat.setClaudeSession(U, conv.id, null)
+    await run()
+    const expected = { inputTokens: 800, cacheReadTokens: 2_200, outputTokens: 40, costUsd: 122 / 1e6 }
+    expect(engine.sessions[2]).toBeNull()
+    expect((await replies())[2].meta).toMatchObject(expected)
+    expect(liveUsage[2]).toMatchObject(expected)
+    db.close()
+  })
+
+  it('uses the new model rate for the resumed thread delta', async () => {
+    const { db, run, replies } = await setupCodex()
+    await run()
+    await db.llm.upsertModelPrice({
+      provider: 'codex', model: 'gpt-6-sol', inputPerMillion: 3, cachedInputPerMillion: 1,
+      cacheWritePerMillion: 4, outputPerMillion: 12, effectiveAt: 1, sourceUrl: 'https://example.org'
+    })
+    await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), codexModel: 'gpt-6-sol' })
+    await run()
+    const messages = await replies()
+    expect(messages[0].meta).toMatchObject({ model: 'gpt-6-luna', costUsd: 33 / 1e6 })
+    expect(messages[1].meta).toMatchObject({
+      model: 'gpt-6-sol', inputTokens: 300, cacheReadTokens: 1_200, outputTokens: 20, costUsd: 2340 / 1e6
+    })
+    db.close()
+  })
+
+  it('turn.completed totals of the thread are stored as the difference from the previous reply', async () => {
+    const { db, engine, run, liveUsage, replies: getReplies } = await setupCodex()
+    await run()
+    await run()
+    const replies = await getReplies()
     expect(replies).toHaveLength(2)
     // First turn: input without the cached part; totals kept for the next turn.
     expect(replies[0].meta).toMatchObject({
@@ -2499,6 +2537,55 @@ describe('turns: управляемая персистентная очеред�
 
 
 
+  it('drains a Make preset inserted just after the previous turn finished and retries with the same model', async () => {
+    const db = await freshDb()
+    vi.stubEnv('TURN_MAX_ATTEMPTS', '2')
+    try {
+      const { id } = await db.chat.createConversation(U, 'Project', 'make')
+      await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex',
+        contextPresets: [{ id: 'qa', name: 'QA test', assistantMode: 'make', model: 'claude:haiku', version: 1, disabled: [] }] })
+      const claude = controlled()
+      const codex = controlled()
+      const turns = createTurnManager({ db, claude: claude.client, codex: codex.client })
+      const send = async (text: string) => {
+        const msg = await db.chat.addMessage(U, id, 'u0', text, '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text }] })
+        return msg.id
+      }
+      await send('First')
+      const enqueue = db.chat.enqueueTurn.bind(db.chat)
+      vi.spyOn(db.chat, 'enqueueTurn').mockImplementationOnce(async (...args) => {
+        await codex.handlers[0]!.onDone('Done')
+        await turns.idle()
+        return enqueue(...args)
+      })
+      const messageId = await send('/mode "QA test" Check changes')
+      await turns.idle()
+      expect(claude.requests).toHaveLength(1)
+      const before = Date.now()
+      await claude.handlers[0]!.onError('runner unavailable')
+      await turns.idle()
+      expect(Date.now() - before).toBeGreaterThanOrEqual(450)
+      expect(claude.requests).toHaveLength(2)
+      await claude.handlers[1]!.onError('runner unavailable')
+      await turns.idle()
+      const items = await db.chat.listQueuedTurns(U, id)
+      expect(items).toMatchObject([{ messageId, status: 'failed', error: 'runner unavailable' }])
+      await turns.sendQueuedNow(U, id, items[0]!.id)
+      await turns.idle()
+      expect(claude.requests).toHaveLength(3)
+      for (const request of claude.requests) {
+        expect(request.model).toContain('haiku')
+        expect(request.prompt).toContain('Check changes')
+      }
+      expect(codex.requests).toHaveLength(1)
+      await claude.handlers[2]!.onDone('Checked')
+      await turns.idle()
+      expect(await db.chat.listQueuedTurns(U, id)).toEqual([])
+      expect((await db.chat.listMessages(U, id)).filter(m => m.id === messageId)).toHaveLength(1)
+    } finally { vi.unstubAllEnvs(); await db.close() }
+  })
+
   it('retries an unavailable runner only up to the configured attempt count', async () => {
     const db = await freshDb()
     vi.stubEnv('TURN_MAX_ATTEMPTS', '3')
@@ -3890,14 +3977,14 @@ describe('turns: управляемая персистентная очеред�
       expect(make.scope).toBe('make')
       const message = await db.chat.addMessage(U, make.id, 'u0', 'Rejected', '10:00')
       await db.chat.enqueueTurn(U, make.id, message.id, { segments: [{ speakerId: 1, text: message.text }] }, false)
-      await db.chat.markQueuedTurnFailed(U, make.id, message.id)
+      await db.chat.markQueuedTurnFailed(U, make.id, message.id, 'runner unavailable')
       const llm = controlled()
       const turns = createTurnManager({ db, claude: llm.client })
       const events: import('@voicechat/shared').ServerMessage[] = []
       turns.subscribe(event => events.push(event))
       await turns.resumeQueues(U); await turns.idle()
       expect(events).toEqual([expect.objectContaining({ t: 'claude.queue', conversationId: make.id,
-        items: [expect.objectContaining({ messageId: message.id, status: 'failed' })] })])
+        items: [expect.objectContaining({ messageId: message.id, status: 'failed', error: 'runner unavailable' })] })])
       // A failed item waits for the user's decision; the reload must not rerun it.
       expect(llm.requests).toHaveLength(0)
     } finally { await db.close() }

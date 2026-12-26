@@ -2173,7 +2173,7 @@ export class ChatRepo extends BaseRepo {
        WHERE q.user_id = ? AND q.conversation_id = ? AND q.status IN ('queued','failed')
        ORDER BY q.position, q.created_at`, [userId, conversationId])) as Array<{ id: string; conversation_id: string; message_id: string; payload: string; status: string; position: number; created_at: number; text: string; message_attachments: string | null }>
     return rows.map((row, index) => {
-      let payload: QueueTurnPayload = { segments: [] }
+      let payload: QueueTurnPayload & { failureReason?: string } = { segments: [] }
       try { payload = JSON.parse(row.payload) as QueueTurnPayload } catch { /* keep recoverable row visible */ }
       let attachmentDetails: MessageAttachment[] = []
       try { attachmentDetails = row.message_attachments ? JSON.parse(row.message_attachments) as MessageAttachment[] : [] } catch { /* attachment ids still remain usable */ }
@@ -2186,6 +2186,7 @@ export class ChatRepo extends BaseRepo {
         ...(attachmentDetails.length ? { attachmentDetails } : {}),
         position: index + 1,
         status: row.status === 'failed' ? 'failed' : 'queued',
+        ...(row.status === 'failed' && payload.failureReason ? { error: payload.failureReason } : {}),
         createdAt: row.created_at
       }
     })
@@ -2539,8 +2540,17 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
-  async markQueuedTurnFailed(userId: string, conversationId: string, messageId: string): Promise<void> {
-    await this.sql.run(`UPDATE conversation_turn_queue SET status = 'failed', updated_at = ? WHERE user_id = ? AND conversation_id = ? AND message_id = ?`, [this.now(), userId, conversationId, messageId])
+  async markQueuedTurnFailed(userId: string, conversationId: string, messageId: string, reason?: string): Promise<void> {
+    await this.sql.transaction(async () => {
+      const row = await this.sql.get<{ id: string; payload: string }>(
+        'SELECT id, payload FROM conversation_turn_queue WHERE user_id = ? AND conversation_id = ? AND message_id = ?',
+        [userId, conversationId, messageId])
+      if (!row) return
+      const payload = JSON.parse(row.payload) as QueueTurnPayload & { failureReason?: string }
+      payload.failureReason = reason?.slice(0, 1024)
+      await this.sql.run(`UPDATE conversation_turn_queue SET status = 'failed', payload = ?, updated_at = ? WHERE id = ?`,
+        [JSON.stringify(payload), this.now(), row.id])
+    })
   }
 
   /** An explicit "send now" retries a failed item: dispatch only takes queued rows. */

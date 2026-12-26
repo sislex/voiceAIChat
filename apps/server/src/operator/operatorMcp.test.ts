@@ -230,6 +230,38 @@ describe('operator mode tools', () => {
     expect((await call('local_models')).json).toEqual({ agentId: models.id, installed: [{ name: 'qwen3.6:35b-a3b', sizeGb: 23.9 }], loaded: [] })
   })
 
+  it.each([true, false])('uses Claude refresh expiry after access expiry (loggedIn=%s)', async loggedIn => {
+    await db.machines.createAgent(U, 'llm-runner')
+    const home = mkdtempSync(join(tmpdir(), 'runner-status-'))
+    const refreshTokenExpiresAt = Date.now() + (loggedIn ? 60_000 : -60_000)
+    try {
+      mkdirSync(join(home, '.claude'))
+      writeFileSync(join(home, '.claude/.credentials.json'), JSON.stringify({ claudeAiOauth: {
+        accessToken: 'access-secret', expiresAt: Date.now() - 120_000, refreshToken: 'refresh-secret', refreshTokenExpiresAt
+      } }))
+      const exec = async (_agentId: string, command: string) => {
+        const output = execFileSync('sh', ['-c', `
+          docker() {
+            case "$1" in
+              ps) echo llm-runner-work ;;
+              inspect) echo '0.3.28|running|healthy' ;;
+              exec) if [ "$4" = "-e" ]; then node -e "$5"
+                    else echo '{"login":{"claude":{"loggedIn":false,"detail":"login required"},"codex":{"loggedIn":true}}}'; fi ;;
+            esac
+          }
+          ${command}`], { encoding: 'utf8', env: { HOME: home, PATH: process.env.PATH } })
+        expect(output).not.toContain('-secret')
+        return { exitCode: 0, timedOut: false, output }
+      }
+      await makeApp({ machines: { exec, canUse: async () => true, isOnline: () => true } })
+      expect((await call('runner_status')).json).toMatchObject({
+        services: [{ claude: { loggedIn, refreshTokenExpiresAt, detail: expect.stringContaining(new Date(refreshTokenExpiresAt).toISOString()) },
+          codex: { loggedIn: true } }],
+        summary: { loginMissing: loggedIn ? [] : ['llm-runner-work: нет входа Claude'] }
+      })
+    } finally { rmSync(home, { recursive: true, force: true }) }
+  })
+
   it('starts a laboratory experiment and reports its result', async () => {
     const start = vi.fn(async (_userId: string, spec: unknown) => (spec as { name?: string }).name === 'bad'
       ? { error: { error: 'invalid_experiment' } } : { id: 'e1' })

@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest'
-import { estimateCostUsd, totalTokens } from './pricing'
+import { codexTurnCostUsd, estimateCostUsd, totalTokens } from './pricing'
+
+describe('codexTurnCostUsd', () => {
+  it('uses the catalog for missing rows and leaves unknown models unpriced', () => {
+    const usage = { inputTokens: 1_000_000 }
+    expect(codexTurnCostUsd('gpt-6-luna', usage, [])).toBe(0.1)
+    expect(codexTurnCostUsd('unknown', usage, [])).toBeUndefined()
+  })
+
+  it('requires a matching tier for non-standard requests', () => {
+    const prices = [{
+      provider: 'codex', model: 'custom', inputPerMillion: 1, cachedInputPerMillion: 1,
+      cacheWritePerMillion: 1, outputPerMillion: 1, sourceUrl: '', effectiveAt: 0, updatedAt: 0,
+      tiers: [{ mode: 'fast' as const, context: 'long' as const, inputPerMillion: 4,
+        cachedInputPerMillion: 2, cacheWritePerMillion: 5, outputPerMillion: 10 }]
+    }]
+    const usage = { inputTokens: 1_000_000, pricingMode: 'fast' as const }
+    expect(codexTurnCostUsd('custom', usage, prices)).toBeUndefined()
+    expect(codexTurnCostUsd('custom', { ...usage, contextTier: 'long' }, prices)).toBe(4)
+  })
+})
 
 describe('estimateCostUsd', () => {
   it.each([["gpt-6.3-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-astra",[8,0.4,10,40],[16,0.8,20,60]],["gpt-6.2-sol",[2,0.1,2.5,10],[4,0.2,5,15]],["gpt-6.1-terra",[1,0.05,1.25,5],[2,0.1,2.5,7.5]],["gpt-5.6-sol",[5,0.5,6.25,30],[10,1,12.5,45]]] as const)('%s uses current Standard rates for each token bucket', (model, short, long) => {
