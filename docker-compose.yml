@@ -90,6 +90,9 @@ services:
       VC_APPLICATION_IDENTITY_MCP_SECRET: ${VC_APPLICATION_IDENTITY_MCP_SECRET:-}
       VC_DATA_DIR: /data
       # Enable only for controlled S3 acceptance with verified provider artifacts.
+      VC_STUDIO_SKILL_SHARING: ${VC_STUDIO_SKILL_SHARING:-}
+      VC_STUDIO_SKILL_TENANTS: ${VC_STUDIO_SKILL_TENANTS:-}
+      VC_STUDIO_WEAK_MODELS: ${VC_STUDIO_WEAK_MODELS:-}
       VC_DELEGATED_CHAT_ENABLED: ${VC_DELEGATED_CHAT_ENABLED:-false}
       # Web Reader использует те же разрешённые алиасы, что и browser-runner.
       VC_BROWSER_HOST_ALIASES: ${VC_BROWSER_HOST_ALIASES:-}

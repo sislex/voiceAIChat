@@ -115,6 +115,13 @@ export const ENVIRONMENT_SETTINGS: readonly EnvironmentSettingDefinition[] = [
     "generated": false
   },
   {
+    "key": "VC_STUDIO_SKILL_SHARING",
+    "label": "Обмен навыками Студии ИИ (off, tenants, installation)",
+    "secret": false,
+    "required": false,
+    "generated": false
+  },
+  {
     "key": "VC_DELEGATED_CHAT_ENABLED",
     "label": "Делегированный чат",
     "secret": false,
@@ -467,7 +474,8 @@ export function parseEnvironmentSettingsPatch(value: unknown): EnvironmentSettin
     if (!ENVIRONMENT_SETTINGS.some(setting => setting.key === key)) throw new Error(`Unknown environment setting: ${key}`)
     if (seen.has(key)) throw new Error(`Duplicate environment setting: ${key}`)
     seen.add(key)
-    if (value !== null && (typeof value !== 'string' || value.length < 1 || value.length > 4096 || /['\r\n\0]/.test(value) || (key === 'VC_ADMIN_PASSWORD' && value.length < 12) || (ENVIRONMENT_URL_SETTINGS.includes(key) && !isEnvironmentServiceUrl(value)))) throw new Error(`Invalid value for ${key}`)
+    if (value !== null && (typeof value !== 'string' || value.length < 1 || value.length > 4096 || /['\r\n\0]/.test(value) || (key === 'VC_ADMIN_PASSWORD' && value.length < 12) ||
+      (key === 'VC_STUDIO_SKILL_SHARING' && !['off', 'tenants', 'installation'].includes(value)) || (ENVIRONMENT_URL_SETTINGS.includes(key) && !isEnvironmentServiceUrl(value)))) throw new Error(`Invalid value for ${key}`)
     return { key, value: value as string | null }
   })
 }

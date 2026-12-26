@@ -19,6 +19,7 @@ const admin = (path: string, payload?: object) => call('/admin' + path, payload,
 let text: string
 let tenants: string
 beforeEach(async () => {
+  vi.stubEnv('VC_STUDIO_SKILL_SHARING', undefined)
   vi.stubEnv('VC_STUDIO_WEAK_MODELS', 'small')
   for (const name of ['alice', 'bob']) await h.db.identity.createUser(name, 'password', 'developer')
   tenants = (await Promise.all(['alice', 'bob', h.U].map(async name =>
@@ -173,6 +174,75 @@ async function propose(key: string, prompt: string, user = 'alice', answer = '42
   expect(result.statusCode, result.body).toBe(200)
   return result.json()
 }
+
+it('reports disabled sharing by default and lets explicit off override the allowlist', async () => {
+  vi.stubEnv('VC_STUDIO_SKILL_TENANTS', '')
+  const disabled = { mode: 'off', enabled: false, moderator: false, reason: 'installation_disabled' }
+  expect((await call('/status')).json()).toEqual(disabled)
+  vi.stubEnv('VC_STUDIO_SKILL_TENANTS', tenants)
+  expect((await call('/status', undefined, h.U)).json()).toMatchObject({ mode: 'tenants', moderator: true })
+  vi.stubEnv('VC_STUDIO_SKILL_SHARING', 'off')
+  const status = await call('/status', undefined, h.U)
+  expect(status.statusCode).toBe(200)
+  expect(status.json()).toEqual(disabled)
+  expect((await admin('')).statusCode).toBe(404)
+  expect((await call('/preview', method)).json().allowed).toBe(false)
+})
+
+it('limits explicit tenants sharing to the allowlist', async () => {
+  vi.stubEnv('VC_STUDIO_SKILL_SHARING', 'tenants')
+  vi.stubEnv('VC_STUDIO_SKILL_TENANTS', tenants.split(',').slice(1).join(','))
+  expect((await call('/status')).json()).toMatchObject({ enabled: false, reason: 'tenant_not_allowed' })
+  expect((await call('/status', undefined, 'bob')).json()).toMatchObject({ enabled: true, moderator: false })
+  expect((await admin('')).statusCode).toBe(200)
+})
+
+it('publishes across the installation without requiring tenants and isolates tenant reviews', async () => {
+  vi.stubEnv('VC_STUDIO_SKILL_SHARING', 'installation')
+  const app = Fastify()
+  app.addHook('preHandler', async req => {
+    const name = String(req.headers.user)
+    req.user = { name, role: name === h.U ? 'admin' : 'developer' } as NonNullable<typeof req.user>
+  })
+  registerStudioKnowledge(app, h.db)
+  registerStudioSkills(app, h.db)
+  const request = (user: string, url: string, payload?: object) =>
+    app.inject({ method: payload ? 'POST' : 'GET', url, headers: { user }, payload })
+  try {
+    expect((await request(h.U, root + '/status')).json()).toEqual({
+      mode: 'installation', enabled: true, moderator: true, reason: null
+    })
+    expect((await request('alice', root + '/admin')).statusCode).toBe(404)
+    const source = await request('alice', '/api/studio/knowledge', {
+      scope: 'personal', key: 'cart', goal: 'verify', text: 'Example', source: 'manual',
+      evidence: [], enabled: true, conditions: [], expectedVersion: 0
+    })
+    const skill = await request('alice', root, {
+      method, knowledgeId: source.json().id, version: 1, experimentId: await lab('alice', ['private task'])
+    })
+    const review = await request('alice', root + '/' + skill.json().id + '/submit', consent())
+    expect(review.statusCode, review.body).toBe(200)
+    const { id } = review.json()
+    const path = root + '/admin/' + id
+    const experimentId = await lab(h.U, ['shop', 'empty basket'], ['large', 'small'])
+    expect((await request(h.U, path, { action: 'verify', expectedVersion: 1, experimentId, reason: 'checked' })).json().state).toBe('confirmed')
+    expect((await request(h.U, path, { action: 'publish', expectedVersion: 2, reason: 'verified' })).json().state).toBe('published')
+    expect((await request('bob', root + '/library')).json().items).toMatchObject([{ id, text }])
+    expect((await call('/library', undefined, 'bob')).json().items).toMatchObject([{ id, text }])
+    vi.stubEnv('VC_STUDIO_SKILL_SHARING', 'tenants')
+    expect((await call('/library')).json().items).toEqual([])
+    expect((await admin('/' + id + '/history')).statusCode).toBe(404)
+    const orgSkill = await propose('tenant', 'basket')
+    const orgReview = (await call('/' + orgSkill.id + '/submit', consent())).json()
+    expect((await admin('')).json().queue).toMatchObject([{ id: orgReview.id }])
+    vi.stubEnv('VC_STUDIO_SKILL_SHARING', 'installation')
+    expect((await admin('')).json().queue).toEqual([])
+    const resubmitted = await call('/' + orgSkill.id + '/submit', consent())
+    expect(resubmitted.statusCode, resubmitted.body).toBe(200)
+    expect(resubmitted.json().id).not.toBe(orgReview.id)
+    expect((await admin('')).json().queue).toMatchObject([{ id: resubmitted.json().id }])
+  } finally { await app.close() }
+})
 
 const cubePermission = { expectedVersion: 1, consent: true, materialRights: true }
 const offerCube = () => ({ ...cubePermission, audience: 'pilot', text })

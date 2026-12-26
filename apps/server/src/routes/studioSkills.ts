@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
 import { studioComponentChoices, studioSkillTerms as terms, type StudioLibrarySkill, type StudioSkillRevision,
-  type StudioSkillModeration } from '@voicechat/shared'
+  type StudioSkillModeration, type StudioSkillSharingStatus } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { recommendStudioSkills } from '../studio/routing.js'
 import { recurring, journalError, analogues, contradictions, crossCheck, evidence, instructions, metrics, type Skill } from '../studio/skills.js'
@@ -40,8 +40,21 @@ const missing = (r: FastifyReply) => r.code(404).send({ error: 'not_found' })
 const invalid = (r: FastifyReply) => r.code(400).send({ error: 'invalid_request' })
 const conflict = (r: FastifyReply) => r.code(409).send({ error: 'revision_conflict' })
 const tenant = (req: FastifyRequest) => req.user?.account?.tenantId ?? ''
-export const organizations = () => (process.env.VC_STUDIO_SKILL_TENANTS ?? '').split(',').map(s => s.trim()).filter(Boolean)
-const allowed = (org: string) => organizations().includes(org)
+function sharingPolicy() {
+  const tenants = (process.env.VC_STUDIO_SKILL_TENANTS ?? '').split(',').map(s => s.trim()).filter(Boolean)
+  const configured = process.env.VC_STUDIO_SKILL_SHARING || (tenants.length ? 'tenants' : 'off')
+  const mode = configured === 'installation' || configured === 'tenants' ? configured : 'off'
+  return { mode, scopes: mode === 'installation' ? [''] : mode === 'tenants' ? tenants : [] } as const
+}
+const reviewTenant = (org: string) => sharingPolicy().mode === 'installation' ? '' : org
+const allowed = (org: string) => skillLibraryScopes(org).length > 0
+export function skillLibraryScopes(org: string) {
+  const { mode, scopes } = sharingPolicy()
+  return mode === 'installation' || scopes.includes(org) ? scopes : []
+}
+// Preserve existing tenant review IDs and allow the same revision in a separate installation library.
+const reviewId = (key: string) => createHash('sha256')
+  .update((sharingPolicy().mode === 'installation' ? 'installation:' : '') + key).digest('hex')
 const admin = (req: FastifyRequest) => req.user?.role === 'admin'
 const weak = (model: string) => (process.env.VC_STUDIO_WEAK_MODELS ?? '').toLowerCase().split(',').map(s => s.trim()).includes(model)
 type Params = { Params: { id: string } }
@@ -59,9 +72,9 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
   const own = (req: FastifyRequest, key?: string) =>
     db.kb.studioSkills('private', [tenant(req)], uid(req), key, !!key)
   const reviews = (key?: string) =>
-    db.kb.studioSkills('review', organizations(), null, key, !!key)
+    db.kb.studioSkills('review', sharingPolicy().scopes, null, key, !!key)
   const library = () =>
-    db.kb.studioSkills('library', organizations(), null)
+    db.kb.studioSkills('library', sharingPolicy().scopes, null)
   async function save(row: Skill, reply: FastifyReply) {
     try {
       if (!await db.kb.appendStudioSkill(row)) return conflict(reply)
@@ -70,6 +83,16 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     }
     return revision(row)
   }
+
+  app.get(root + '/status', async (req, reply) => {
+    const { mode, scopes } = sharingPolicy()
+    const enabled = allowed(tenant(req))
+    const status: StudioSkillSharingStatus = {
+      mode, enabled, moderator: enabled && admin(req),
+      reason: enabled ? null : scopes.length ? 'tenant_not_allowed' : 'installation_disabled'
+    }
+    return reply.header('Cache-Control', 'private, no-store').send(status)
+  })
 
   const moderator = async (req: FastifyRequest, reply: FastifyReply) => {
     if (!admin(req) || !allowed(tenant(req))) return missing(reply)
@@ -134,8 +157,8 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       if (operation === 'compare') return comparison
       if (!comparison.eligible) return reply.code(409).send({ error: 'cube_check_failed', comparison })
       return save({
-        id: createHash('sha256').update('cube:' + row.id + ':' + row.version).digest('hex'),
-        version: 1, kind: 'review', actor: row.owner, owner: row.owner, tenant: row.tenant,
+        id: reviewId('cube:' + row.id + ':' + row.version), sourceTenant: row.tenant,
+        version: 1, kind: 'review', actor: row.owner, owner: row.owner, tenant: reviewTenant(row.tenant),
         origin: { id: row.id, version: row.version }, method: draft.method, text: draft.text,
         dependency: row.dependency, createdAt: now(), decision: row.decision, state: 'checking',
         reason: 'cube_proposal', confirmations: ['owner_reviewed', 'material_rights', 'pilot'],
@@ -158,7 +181,7 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
       return reply.code(409).send({ error: 'revision_conflict', message: 'Refresh the checking review in the moderator queue.' })
     }
     if (input.data.action === 'approve') {
-      const [source] = await db.kb.studioSkills('private', [row.tenant], row.owner, row.origin!.id)
+      const [source] = await db.kb.studioSkills('private', [row.sourceTenant ?? row.tenant], row.owner, row.origin!.id)
       if (!source || source.version !== row.origin!.version || !await currentSources(source)) {
         return reply.code(409).send({ error: 'revision_conflict', message: 'The private skill or its knowledge changed. Submit a new proposal.' })
       }
@@ -179,7 +202,7 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
   const pilot = async (req: TransferRequest, reply: FastifyReply) => {
     reply.header('Cache-Control', 'private, no-store')
     if (!allowed(tenant(req))) return missing(reply)
-    const [row] = await db.kb.studioSkills('review', [tenant(req)], null, req.params.id)
+    const [row] = await db.kb.studioSkills('review', [reviewTenant(tenant(req))], null, req.params.id)
     if (row?.state !== 'confirmed' || !row.cube?.report) return missing(reply)
     req.candidate = row
   }
@@ -280,7 +303,8 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
 
   app.get(root + '/mine', async (req, reply) => {
     const rows = await own(req)
-    const submissions = await db.kb.studioSkills('review', [tenant(req)], uid(req))
+    const submissions = allowed(tenant(req))
+      ? await db.kb.studioSkills('review', [reviewTenant(tenant(req))], uid(req)) : []
     return reply.header('Cache-Control', 'private, no-store').send({
       items: rows.map(revision),
       submissions: submissions.map(({ id, version, origin, state }) => ({ id, version, origin, state }))
@@ -312,11 +336,11 @@ export function registerStudioSkills(app: FastifyInstance, db: VoiceChatDb, now 
     const data = aggregates ? row.metrics : metrics([])
     const matches = analogues(row.method, data, await library())
     const review: Skill = {
-      id: createHash('sha256').update(row.id + ':' + row.version).digest('hex'),
-      version: 1, kind: 'review', actor: row.owner, owner: row.owner, tenant: row.tenant,
+      id: reviewId(row.id + ':' + row.version),
+      version: 1, kind: 'review', actor: row.owner, owner: row.owner, tenant: reviewTenant(row.tenant),
       origin: { id: row.id, version: row.version }, method: row.method, text, dependency: row.dependency,
       createdAt: now(), decision: row.decision, state: 'checking', reason: automatic ? 'automatic_submission' : 'manual_submission',
-      confirmations: ['owner_reviewed', 'material_rights', 'everyone', 'organization_allowed'],
+      confirmations: ['owner_reviewed', 'material_rights', 'everyone', sharingPolicy().mode === 'installation' ? 'installation_allowed' : 'organization_allowed'],
       sources: [], trials: [], excludedTasks: row.trials.map(t => t.task), matches, aggregates, metrics: data
     }
     if (!automatic) return save(review, reply)

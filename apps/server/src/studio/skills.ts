@@ -24,6 +24,7 @@ export interface Skill extends StudioSkillRevision {
   trials: Trial[]
   sources: Array<{ knowledgeId: string; version: number }>
   excludedTasks: string[]
+  sourceTenant?: string
   origin?: { id: string; version: number }
 }
 

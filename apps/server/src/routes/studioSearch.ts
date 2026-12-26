@@ -9,7 +9,7 @@ import { itemId } from '../studio/items.js'
 import { cartHistory, cartRights } from '../studio/firstCart.js'
 import { cartId } from '../studio/scenarios.js'
 import { inspectCandidate, rankSearch, searchEnvironment } from '../studio/search.js'
-import { organizations } from './studioSkills.js'
+import { skillLibraryScopes } from './studioSkills.js'
 
 import { STUDIO_SEARCH_BENCHMARK_MAX, STUDIO_SEARCH_BENCHMARK_PATH } from '@voicechat/shared'
 import { benchmarkSearch } from '../studio/searchBenchmark.js'
@@ -89,8 +89,8 @@ export function registerStudioSearch(app: FastifyInstance, db: VoiceChatDb, opts
       const canReadEditHistory = environment !== 'development' || !!input.projectId &&
         projectGrants.includes('make.use') && await db.projects.isProjectOwner(user, input.projectId)
       const selected = catalog.modeSources.get(mode)?.mode
-      const orgs = organizations()
-      const published = orgs.includes(tenant ?? '') ? await db.kb.studioSkills('library', orgs, null) : []
+      const scopes = skillLibraryScopes(tenant ?? '')
+      const published = await db.kb.studioSkills('library', scopes, null)
       const library = new Map(published.filter(s => s.state === 'published' && s.aggregates).map(skill => {
         const { goal, input, output, tools, conditions } = skill.method
         const id = catalog.add({ id: itemId('skill', 'library', skill.id), type: 'skill', source: 'shared',

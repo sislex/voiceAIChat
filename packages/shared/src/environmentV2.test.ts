@@ -15,11 +15,18 @@ describe('Core selections', () => {
 })
 
 describe('environment settings', () => {
+  it('validates Studio skill sharing modes', () => {
+    const key = 'VC_STUDIO_SKILL_SHARING'
+    for (const value of ['off', 'tenants', 'installation']) {
+      expect(parseEnvironmentSettingsPatch([{ key, value }])).toEqual([{ key, value }])
+    }
+    expect(() => parseEnvironmentSettingsPatch([{ key, value: 'all' }])).toThrow('Invalid value for ' + key)
+  })
   it('accepts the entire catalog, deletions and literal shell characters', () => {
-    const input = ENVIRONMENT_SETTINGS.map(({ key }) => ({ key, value: ENVIRONMENT_URL_SETTINGS.includes(key) ? 'http://host.docker.internal:18790' : 'literal-$`\\value' }))
+    const input = ENVIRONMENT_SETTINGS.map(({ key }) => ({ key, value: key === 'VC_STUDIO_SKILL_SHARING' ? 'installation' : ENVIRONMENT_URL_SETTINGS.includes(key) ? 'http://host.docker.internal:18790' : 'literal-$`\\value' }))
     expect(parseEnvironmentSettingsPatch(input)).toEqual(input)
     expect(parseEnvironmentSettingsPatch(input)[0]).not.toBe(input[0])
-    expect(parseEnvironmentSettingsPatch(input.map(item => ({ ...item, value: null })))).toHaveLength(28)
+    expect(parseEnvironmentSettingsPatch(input.map(item => ({ ...item, value: null })))).toHaveLength(29)
     expect(parseEnvironmentSettingsPatch([{ key: 'VC_PUBLIC_URL', value: 'x'.repeat(4096) }])[0].value).toHaveLength(4096)
     expect(parseEnvironmentSettingsPatch([{ key: 'VC_ADMIN_PASSWORD', value: 'x'.repeat(12) }])).toHaveLength(1)
   })
@@ -47,7 +54,7 @@ describe('environment settings', () => {
     expect(ENVIRONMENT_SETTINGS.find(item => item.key === 'VC_STAND_USERS_PASSWORD')).toMatchObject({ secret: false, required: false, generated: false })
   })
   it('keeps catalog flags and reserved keys disjoint', () => {
-    expect(new Set(ENVIRONMENT_SETTINGS.map(item => item.key)).size).toBe(28)
+    expect(new Set(ENVIRONMENT_SETTINGS.map(item => item.key)).size).toBe(29)
     expect(ENVIRONMENT_URL_SETTINGS.every(key => ENVIRONMENT_SETTINGS.some(item => item.key === key && !item.secret && !item.generated))).toBe(true)
     expect(ENVIRONMENT_SETTINGS.filter(item => item.required).map(item => item.key)).toEqual(['VC_ADMIN_PASSWORD'])
     expect(ENVIRONMENT_SETTINGS.filter(item => item.generated)).toHaveLength(8)

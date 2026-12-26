@@ -560,6 +560,7 @@ export function environmentDataVolume(composeProject: string): string   // `${co
 | `VC_ADMIN_PASSWORD` | да | да | нет |
 | `VC_PG_PASSWORD`, `VC_INTERNAL_TOKEN`, `VC_MCP_SECRET`, `VC_LLM_RUNNER_TOKEN`, `VC_TTS_RUNNER_TOKEN`, `VC_STT_RUNNER_TOKEN`, `VC_BROWSER_RUNNER_TOKEN`, `VC_AUTOMATION_RUNNER_TOKEN` | да | нет | да |
 | `VC_SMTP_URL`, `VC_GITHUB_TOKEN`, `VC_CLAUDE_UPSTREAM_API_KEY` | да | нет | нет |
+| `VC_STUDIO_SKILL_SHARING` (`off`, `tenants`, `installation`) | нет | нет | нет |
 | `VC_PUBLIC_URL`, `VC_MAIL_FROM`, `VC_BROWSER_HOST_ALIASES`, `VC_DELEGATED_CHAT_ENABLED`, `VC_CLAUDE_GATEWAY_BACKEND`, `VC_CLAUDE_UPSTREAM_URL`, `VC_CLAUDE_UPSTREAM_AUTH`, `VC_CLAUDE_MODEL_MAP` | нет | нет | нет |
 
 `RESERVED_ENVIRONMENT_SETTINGS` и их значения в `stand.env`:

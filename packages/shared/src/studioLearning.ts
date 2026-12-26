@@ -147,6 +147,13 @@ export interface StudioRecurringGroup extends Pick<StudioSkillMethod, 'goal' | '
   skillId: string | null
   component: StudioComponentChoice
 }
+export interface StudioSkillSharingStatus {
+  mode: 'off' | 'tenants' | 'installation'
+  enabled: boolean
+  moderator: boolean
+  reason: 'installation_disabled' | 'tenant_not_allowed' | null
+}
+
 export type StudioSkillSharing = { mode: 'private' | 'manual' | 'suggest' }
   | ({ mode: 'automatic' } & Omit<StudioSkillSubmission, 'expectedVersion'>)
 export interface StudioSkillProposal {
