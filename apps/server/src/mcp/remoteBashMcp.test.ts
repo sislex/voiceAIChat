@@ -589,11 +589,11 @@ describe('remoteBashMcp', () => {
 
   it('edit требует ровно одно совпадение и пишет только изменённый файл', async () => {
     let source = 'before OLD after'
-    let written = ''
+    let written: Buffer | undefined
     const registry = {
       fsRead: async () => ({ root: '/repos', cwd: '', dataBase64: Buffer.from(source).toString('base64') }),
       fsWrite: async (_agentId: string, _path: string, dataBase64: string) => {
-        written = Buffer.from(dataBase64, 'base64').toString('utf8')
+        written = Buffer.from(dataBase64, 'base64')
         return { root: '/repos', cwd: '' }
       },
       cancelAll: () => {}
@@ -624,7 +624,20 @@ describe('remoteBashMcp', () => {
       params: { name: 'edit', arguments: { path: 'a.ts', oldString: 'OLD', newString: 'NEW' } }
     }, query)
     expect((ok.json() as { result: { isError?: boolean } }).result.isError).toBeFalsy()
-    expect(written).toBe('before NEW after')
+    expect(written).toEqual(Buffer.from('before NEW after'))
+
+    const newString = "expect(screen.getByText('0,125 $')).toBeTruthy()\n// $' $& $` $1 $$"
+    for (const replaceAll of [false, true]) {
+      source = replaceAll ? 'до\r\nOLD\nмежду\nOLD\nпосле' : 'до\r\nOLD\nпосле'
+      const result = await rpc(app, {
+        jsonrpc: '2.0', id: replaceAll ? 6 : 5, method: 'tools/call',
+        params: { name: 'edit', arguments: { path: 'a.ts', oldString: 'OLD', newString, replaceAll } }
+      }, query)
+      expect((result.json() as { result: { isError?: boolean } }).result.isError).toBeFalsy()
+      expect(written).toEqual(Buffer.from(replaceAll
+        ? `до\r\n${newString}\nмежду\n${newString}\nпосле`
+        : `до\r\n${newString}\nпосле`))
+    }
   })
 
   it('абсолютный путь внутри cwd принимается: модель называет пути так же, как их видит', async () => {

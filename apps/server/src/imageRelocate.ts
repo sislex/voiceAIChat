@@ -92,9 +92,9 @@ function replaceImage(text: string, from: ImageRef, to: ImageRef): string {
   const fenced = new RegExp(
     '```image[^\\S\\n]*\\n[\\s\\S]*?' + escapeRe(from.path) + '[\\s\\S]*?```[^\\S\\n]*'
   )
-  if (fenced.test(text)) return text.replace(fenced, block)
+  if (fenced.test(text)) return text.replace(fenced, () => block)
   const md = new RegExp('!\\[[^\\]]*\\]\\(\\s*<?' + escapeRe(from.path) + '>?[^)]*\\)')
-  if (md.test(text)) return text.replace(md, block)
+  if (md.test(text)) return text.replace(md, () => block)
   return text
 }
 

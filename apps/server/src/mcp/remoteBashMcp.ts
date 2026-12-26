@@ -739,7 +739,7 @@ export function registerRemoteBashMcp(
               }
               const updated = replaceAll
                 ? current.split(oldString).join(newString)
-                : current.replace(oldString, newString)
+                : current.replace(oldString, () => newString)
               await registry.fsWrite(target.agentId, absolutePath, Buffer.from(updated, 'utf8').toString('base64'))
               return { content: [{ type: 'text' as const, text: `Файл ${path} обновлён (${replaceAll ? count : 1} замен).` }] }
             } catch (err) {

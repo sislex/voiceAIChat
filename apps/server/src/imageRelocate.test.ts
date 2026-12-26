@@ -94,7 +94,7 @@ describe('resolveManagedChatStorage', () => {
 describe('relocateImagesToMachine', () => {
   it('пишет файл на машину и переписывает блок на путь машины', async () => {
     const d = deps()
-    const text = `Готово\n\n\`\`\`image\n{"path":"${pic}"}\n\`\`\``
+    const text = `Готово\n\n\`\`\`image\n{"path":"${pic}","caption":"Цена $$"}\n\`\`\``
     const out = await relocateImagesToMachine(text, 'm1', { ...d, destinationDir: '/storage/chats/c1/.generated' })
 
     expect(d.fsMkdir).toHaveBeenCalledWith('m1', '/storage/chats/c1/.generated')
@@ -104,16 +104,16 @@ describe('relocateImagesToMachine', () => {
       Buffer.from('PNGDATA').toString('base64')
     )
     expect(parseImages(out).images).toEqual([
-      { path: '/storage/chats/c1/.generated/call_x.png', agentId: 'm1' }
+      { path: '/storage/chats/c1/.generated/call_x.png', agentId: 'm1', caption: 'Цена $$' }
     ])
   })
 
   it('markdown-картинка тоже переезжает и становится блоком', async () => {
     const d = deps()
-    const out = await relocateImagesToMachine(`Вот: ![Схема](${pic})`, 'm1', d)
+    const out = await relocateImagesToMachine(`Вот: ![Схема $& $$](${pic})`, 'm1', d)
     expect(d.fsWrite).toHaveBeenCalled()
     expect(parseImages(out).images).toEqual([
-      { path: '/home/user/.generated_images/call_x.png', agentId: 'm1', caption: 'Схема' }
+      { path: '/home/user/.generated_images/call_x.png', agentId: 'm1', caption: 'Схема $& $$' }
     ])
   })
 
