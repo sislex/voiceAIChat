@@ -3897,3 +3897,9 @@ replayed. The observable result is the authenticated demo-shop state at
 `GET /api/studio/demo/shop`. The older numbered `native-ai-studio-cart-acceptance-2`
 anchor is not a route or a current section; use the section 18 acceptance document
 for autonomy checks and the native demo guide for setup.
+
+## Studio variables and secrets
+
+The authenticated Studio variables API stores names in personal, project, shared-mode and system scopes. `StudioVariables.resolveStudioVariables` checks that each requested scope is readable and overlays entries by name with priority mode over project over personal over system. Ordinary variables resolve to their value; secrets resolve only to ciphertext. Decryption is a separate tool-boundary function and stage one does not add either kind to prompts or model responses. The implementation and access checks are in `apps/server/src/studio/variables.ts` and `apps/server/src/routes/studioVariables.ts`.
+
+`studio_variables` uses `(scope, owner, name)` as its unique binding. Secret content is AES-256-GCM ciphertext authenticated with `scope:owner:name` as AAD. REST descriptions expose a secret's metadata and `hasValue`, never its value or ciphertext. Each successful create, update or delete writes only the variable ID, version, action, actor and timestamp to `studio_variable_audit` in the same transaction; see `apps/server/src/db/repos/studioVariables.ts`.
