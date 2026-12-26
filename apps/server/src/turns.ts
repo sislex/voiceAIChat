@@ -66,7 +66,7 @@ import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatA
 import type { LlmBillingSession } from '@voicechat/shared'
 import { schemaDependencies } from './studio/freshness.js'
 import { catalogSize, sourceRevision } from './llm/catalogSize.js'
-import { THREAD_BUSY_MESSAGE } from './llm/sinks.js'
+import { promptSizeFailure, THREAD_BUSY_MESSAGE } from './llm/sinks.js'
 
 /**
  * Tool-free turns (Chat, Required, text-only deployments): without it a model asked for something
@@ -600,6 +600,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     finally { if (checkingLimits.get(req.userId)===req) checkingLimits.delete(req.userId) }
   }
   async function startChecked(req: StartTurnRequest): Promise<void> {
+    const originalRequest = req
     const conversationId = req.conversationId
     const userId = req.userId
     if (req.delegation) {
@@ -1122,7 +1123,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const reportModelFallback = deps.chatModels === undefined || selectedModel != null
     const notices = [
       resolvedEngine.substituted ? `⚠️ Исполнитель «${wantedEngineId}» недоступен; ход выполнен через «${resolvedEngine.engine?.name ?? `default ${provider}`}».` : '',
-      reportProviderFallback && permittedProvider !== wantProvider ? `⚠️ Движок «${wantProvider}» недоступен; выбран «${provider}».` : '',
+      (reportProviderFallback || permittedProvider !== provider) && provider !== wantProvider ? `⚠️ Движок «${wantProvider}» недоступен; выбран «${provider}».` : '',
       reportModelFallback && permittedModel !== requestedModel ? `⚠️ Модель «${requestedModel}» недоступна; выбрана «${permittedModel}».` : ''
       ,capabilitySelection && dispatchCapabilitiesOf ? dispatcherNotice(dispatchCapabilitiesOf, capabilitySelection) : ''
     ].filter(Boolean)
@@ -2379,9 +2380,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
           if (turn.done) return
           message = redact(message)
+          const sizeFailure = promptSizeFailure(message)
+          if (sizeFailure) {
+            const limit = sizeFailure === 'E2BIG' ? 'предел одного аргумента Linux — 128 КБ' : 'предел системного промпта — 100 000 символов'
+            message = `Запрос к модели ${model} слишком велик: ${Math.ceil(requestBytes / 1024)} КБ (${requestBytes} байт), ${limit}. Сократите набор мода.`
+          }
           if (turn.startupTimer) {
             console.warn('[turns] startup failed', JSON.stringify({
-              conversationId, turnId, provider, model, stage: 'runner', elapsedMs: now() - startedAt
+              conversationId, turnId, provider, model, promptBytes: requestBytes, stage: 'runner', elapsedMs: now() - startedAt
             }))
           }
           const lostThread = !!sessionId && ((provider === 'codex' && isLostCodexThread(message))
@@ -2389,7 +2395,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             || (!!deps.chatModelApi && message === THREAD_BUSY_MESSAGE))
           const reason = budget.limit() ?? forcedReason ?? (lostThread ? 'runner_unavailable' : errorReason(message))
           const limits = budget.snapshot()
-          const recovery = replay || isolation?.preventsRetry || budget.hasTools || message === ACCOUNTING_PENDING_MESSAGE
+          // A consumed mode prefix cannot be retried as an ordinary conversation turn.
+          const recovery = command || sizeFailure || replay || isolation?.preventsRetry || budget.hasTools || message === ACCOUNTING_PENDING_MESSAGE
             ? 'stop' : recoveryDecision(reason, budget.attempt, limits)
           const retry = recovery === 'retry'
           const resumeTurn: ResumeTurn = { turnId, startedAt: budget.startedAt, limits, selection: capabilitySelection }
@@ -2409,10 +2416,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
           if (!isolation && req.messageId) {
             const pendingAdmission = backgroundStop && message === ACCOUNTING_PENDING_MESSAGE
-            if (pendingAdmission && req.fromQueue) await restoreQueuedTurn(req)
+            if (pendingAdmission && req.fromQueue) await restoreQueuedTurn(originalRequest)
             else {
               await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-                ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments,
+                ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: originalRequest.segments,
                 attachments: req.attachments,
                 verbose: req.verbose, thin: req.thin,
                 execTarget: req.execTarget,
@@ -2463,7 +2470,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       interrupt('timeout', `Исполнитель не прислал первое событие модели за ${TURN_START_TIMEOUT_MS / 1000} с. Повторите запрос.`)
     }, TURN_START_TIMEOUT_MS)
     turn.startupTimer?.unref?.()
-    const requestBytes = Buffer.byteLength(outbound.prompt) + (bytes(outbound.systemPrompt) ?? 0)
+    let requestBytes = Buffer.byteLength(outbound.prompt) + (bytes(outbound.systemPrompt) ?? 0)
     assemblyStage.row.outputBytes = requestBytes
     const attached = new Set((replay?.blocks ?? compiled.blocks).flatMap(block => block.itemIds))
     if (!replay) {
@@ -2589,6 +2596,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         if (blockedCall()) return
         if (!isolation && !replay && !req.delegation) monitoredMode = turnSharedMode?.sharedModeVersion
       }
+      // Memory is appended after the assembly snapshot.
+      if (request !== outbound) {
+        requestBytes = Buffer.byteLength(request.prompt) + Buffer.byteLength(request.systemPrompt ?? '')
+        modelStage.row.inputBytes = requestBytes
+      }
       turn.handle = stageClient.send(request, handlers)
       try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {
@@ -2617,7 +2629,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
       if (cancelled || limit) {
         broadcast({ t: 'claude.error', conversationId, message: limit ?? 'cancelled' }, userId)
-        await retainFailedQueuedTurn(req)
+        await retainFailedQueuedTurn(originalRequest)
         return
       }
       const timeout = error instanceof TurnStartTimeout
@@ -2627,7 +2639,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       broadcast({ t: 'claude.error', conversationId, message: timeout
         ? `Подготовка хода превысила ${TURN_START_TIMEOUT_MS / 1000} с (этап: ${error.message}). Повторите запрос.`
         : 'Не удалось подготовить ход. Повторите запрос.' }, userId)
-      await retainFailedQueuedTurn(req)
+      await retainFailedQueuedTurn(originalRequest)
     }
   }
 

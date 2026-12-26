@@ -6,7 +6,7 @@ import type { VoiceChatDb } from '../db/database.js'
 import { MODEL_API_PREFIX, type ModelToken } from '../auth/modelTokens.js'
 import { deploymentModelAccess, type ChatModelPolicy } from '../chatModelPolicy.js'
 import { CODEX_THREAD_IN_USE_MESSAGE, RemoteLlmClient } from '../llm/remoteClient.js'
-import { MODEL_API_THREAD_BUSY } from '../llm/sinks.js'
+import { MODEL_API_THREAD_BUSY, promptSizeFailure } from '../llm/sinks.js'
 import { transitRequest, type ToolTransitHub } from '../llm/toolTransit.js'
 import type { ChatAccounting } from '../billing/chatAccounting.js'
 import type { AccountingStore } from '../billing/accountingStore.js'
@@ -101,7 +101,7 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     if (!token || !user) return reply.code(403).send({ error: 'token_scope_denied' })
     if (!user.account?.capabilities.includes('chat.use') || user.role === 'observer') return reply.code(403).send({ error: 'tariff_denied' })
     if (!body || (body.kind !== 'claude' && body.kind !== 'codex') || typeof body.prompt !== 'string' || !body.prompt.trim()
-      || (body.systemPrompt !== undefined && (typeof body.systemPrompt !== 'string' || body.systemPrompt.length > 100_000))
+      || (body.systemPrompt !== undefined && (typeof body.systemPrompt !== 'string' || (body.kind !== 'claude' && body.systemPrompt.length > 100_000)))
       || (body.systemPromptMode !== undefined && (body.systemPromptMode !== 'replace'
         || body.textOnly !== true || typeof body.systemPrompt !== 'string' || !body.systemPrompt.trim()
         || body.transit !== undefined || body.webConversationId !== undefined))
@@ -251,12 +251,13 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
           stream.end()
         },
         onError(message) {
-          // The caller only sees an exit frame; keep the reason for the operator.
+          // HTTP failures before the first runner frame need a safe stream marker.
           console.warn('[model-api] run failed', JSON.stringify({ runId, kind: body.kind, dispatched, message: String(message).slice(0, 500) }))
           if (!dispatched) { fail(503, 'runner_unavailable'); return }
           release()
-          // The only reason a caller can act on: a stopped run of this conversation still finishes in the
-          // background. Other reasons stay with the operator (they may name internal addresses).
+          // Only relay known errors. Transport details can contain internal addresses.
+          const sizeFailure = promptSizeFailure(message)
+          if (!exit && sizeFailure) stream.write(JSON.stringify({ t: 'err', s: sizeFailure }) + '\n')
           if (!exit && message === CODEX_THREAD_IN_USE_MESSAGE) stream.write(JSON.stringify({ t: 'err', s: MODEL_API_THREAD_BUSY }) + '\n')
           if (!exit) stream.write(JSON.stringify({ t: 'exit', code: 1 }) + '\n')
           stream.end()

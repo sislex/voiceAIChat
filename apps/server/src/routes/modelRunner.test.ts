@@ -91,6 +91,9 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   })
   runner.post<{ Body: LlmRunBody }>('/v1/run', async (req, reply) => {
     bodies.push(req.body)
+    if (req.body.prompt === 'legacy-size-check') return reply.code(400).send({
+      error: 'bad_request', message: 'systemPrompt must be a string of at most 100000 characters', private: 'internal.example'
+    })
     if (busy) return reply.code(409).send({ error: 'codex_thread_in_use' })
     await hold
     await onRun?.(req.body)
@@ -297,13 +300,24 @@ it('rejects invalid system instructions before dispatch or billing', async () =>
   expect(f.bodies).toHaveLength(0)
 })
 
-it('relays text-only Claude replacement through a second Core', async () => {
+it('relays only the legacy runner size diagnostic after model API admission', async () => {
+  const f = await fixture()
+  const response = await f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run', headers: f.headers,
+    payload: { ...f.payload, kind: 'claude', model: 'haiku', prompt: 'legacy-size-check', systemPrompt: 'Я'.repeat(100_001) } })
+  expect(response.body).toContain('systemPrompt must be a string of at most 100000 characters')
+  expect(response.body).not.toContain('internal.example')
+})
+
+it.each([true, false])('relays a 300 KiB Cyrillic Claude system prompt through a second Core (replace=%s)', async replace => {
+  const systemPrompt = 'Я'.repeat(150 * 1024)
   const f = await fixture()
   const caller = new RemoteLlmClient({ kind: 'claude', baseUrl: f.url + '/api/model-runner', token: f.token })
   await new Promise<void>((resolve, reject) => caller.send({
-    prompt: 'hello', model: 'haiku', sessionId: null, textOnly: true, systemPrompt: 'Be concise', systemPromptMode: 'replace'
+    prompt: 'hello', model: 'haiku', sessionId: null, textOnly: true, systemPrompt, ...(replace ? { systemPromptMode: 'replace' as const } : {})
   }, { onDelta() {}, onSession() {}, onDone: () => resolve(), onError: reject }))
-  expect(f.bodies[0]).toMatchObject({ textOnly: true, systemPrompt: 'Be concise', systemPromptMode: 'replace' })
+  expect(f.bodies[0]?.systemPrompt).toBe(systemPrompt)
+  expect(f.bodies[0]?.systemPromptMode).toBe(replace ? 'replace' : undefined)
+  expect(f.bodies[0]?.prompt).toBe('hello')
 })
 
 it('a second Core uses the first as its runner, with token profile and settled sid usage', async () => {

@@ -3915,6 +3915,41 @@ describe('deployment model allowlist at execution', () => {
   })
 })
 
+it.each(['runner unavailable', 'spawn E2BIG'])('stops a failed preset without invoking the conversation model: %s', async failure => {
+  const db = await freshDb()
+  try {
+    const conv = await db.chat.createConversation(U, 'Mode')
+    await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex',
+      contextPresets: [{ id: 'qa', name: 'QA test', model: 'claude:haiku', version: 1, disabled: [] }] })
+    const codex = recorder()
+    const requests: LlmRequest[] = []
+    const errors: string[] = []
+    const turns = createTurnManager({ db, codex: codex.client, claude: {
+      send(req, handlers) {
+        requests.push(req)
+        void handlers.onError(failure)
+        return { cancel() {} }
+      }
+    } })
+    turns.subscribe(m => { if (m.t === 'claude.error') errors.push(m.message) })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: '/mode "QA test" Проверь' }] })
+    await turns.idle()
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.model).toContain('haiku')
+    expect(codex.last()).toBeNull()
+    const size = Buffer.byteLength(requests[0]!.prompt) + Buffer.byteLength(requests[0]!.systemPrompt ?? '')
+    expect((await db.chat.turnStages(U, conv.id))?.stages.find(row => row.kind === 'model')).toMatchObject({
+      inputBytes: size, recovery: 'stop', status: 'error'
+    })
+    expect(errors).toHaveLength(1)
+    if (failure === 'spawn E2BIG') {
+      expect(errors[0]).toContain(size + ' байт')
+      expect(errors[0]).toContain('128 КБ')
+      expect(errors[0]).toContain('Сократите набор мода')
+    } else expect(errors[0]).toContain(failure)
+  } finally { await db.close() }
+})
+
 it('invokes a named mode for one turn without persisting the model or exclusions', async () => {
   const db = await freshDb()
   try {

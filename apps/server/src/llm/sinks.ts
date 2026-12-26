@@ -69,7 +69,13 @@ export function describeClaudeExit(code: number | null, stderr: string): string 
   return `Claude CLI завершился с кодом ${code}${s ? `: ${s}` : ''}`
 }
 
-/** Ненулевой код codex — аналогично. */
+/** Only these fixed diagnostics may cross a model API hop without a runner frame. */
+export function promptSizeFailure(message: string): string | undefined {
+  if (/\bE2BIG\b/.test(message)) return 'E2BIG'
+  const legacyLimit = 'systemPrompt must be a string of at most 100000 characters'
+  if (message.includes(legacyLimit)) return legacyLimit
+}
+
 /** Reason frame of the public model API: the conversation's previous run is still finishing. */
 export const MODEL_API_THREAD_BUSY = 'model_api_thread_busy'
 export const THREAD_BUSY_MESSAGE = 'Предыдущий ответ в этой беседе ещё завершается. Дождитесь его окончания и отправьте сообщение снова.'
