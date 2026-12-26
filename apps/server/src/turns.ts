@@ -92,6 +92,12 @@ export const USER_MESSAGE_MARK = 'Сообщение пользователя. �
  */
 export const CURRENT_MESSAGE_TAIL = 'Выше — история разговора и правила. Ответы на более ранние сообщения уже даны, не возвращайся к ним. Текущее сообщение пользователя, на которое нужно ответить сейчас:'
 const CURRENT_MESSAGE_TAIL_CHARS = 4_000
+/**
+ * A first message has no history, yet a mode can put 30–140 KB of rules after it. Measured on a local
+ * model (2026-12-27, 108 KB of rules, two runs of 4 interface tasks): 3 and 5 of 17 defects found without
+ * the repeated message, 9 and 10 with it.
+ */
+const RULES_BEFORE_TAIL_CHARS = 8_000
 export function currentMessageTail(text: string, scenarioTitle?: string): string {
   const message = text.trim()
   if (!message || message.length > CURRENT_MESSAGE_TAIL_CHARS) return ''
@@ -1830,7 +1836,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (requestTitle) prompt += '\n\n' + CHAT_TITLE_INSTRUCTION
     // History before the rules: say once more, as the last words of the prompt, which message is the task.
     const beforeTail = prompt.length
-    if (!textOnlyTurn && coldHistory && coldHistory.count > 1) {
+    if (!textOnlyTurn && coldHistory && (coldHistory.count > 1 || prompt.length - conversationEnd > RULES_BEFORE_TAIL_CHARS)) {
       const tail = currentMessageTail(dispatchText, dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId)?.title)
       if (tail) prompt += '\n\n' + tail
     }
