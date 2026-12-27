@@ -69,7 +69,8 @@ export function behavioralOutcome(check: Exclude<LabCheck, { kind: 'technical' }
   if (!outcome.passed && (kind === 'tools_forbidden' || kind === 'not_contains'))
     return { ...outcome, reason: 'false_trigger' }
   if (tools.length && !outcome.passed) return { ...outcome, reason: 'wrong_tool_choice' }
-  const broken = selected.find(c => c.isError)
+  // A rejected call the model repeated successfully is a recovery, not a defect of the tool.
+  const broken = selected.find(c => c.isError && !selected.some(other => !other.isError && labToolName(other.tool) === labToolName(c.tool)))
   if (broken) return { kind, passed: false, detail: broken.tool, reason: 'tool_defect' }
   return outcome
 }

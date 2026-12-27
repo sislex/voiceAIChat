@@ -1044,7 +1044,7 @@ esac`, { mode: 0o755 })
     expect((await call('operator_note_delete', { id: String(saved.json.saved) })).json).toMatchObject({ count: 1 })
     expect((await call('operator_note_delete', { id: 'missing' })).json).toMatchObject({ error: 'note_not_found' })
     expect((await call('component_tokens')).json).toMatchObject({ expiring: 'would_renew core->image-studio' })
-    expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh tokens 14', 240_000, expect.anything())
+    expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh tokens 60', 240_000, expect.anything())
   })
 
   it('reads root disk usage and Docker image size from the production agent', async () => {
