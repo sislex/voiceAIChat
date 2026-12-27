@@ -63,6 +63,11 @@ services:
       PORT: "8787"
       VC_APPLICATIONS: ${VC_APPLICATIONS-chat,make,projects,web-reader,playwright-reader,image-studio,identity}
       VC_CHAT_MODELS: ${VC_CHAT_MODELS:-}
+      # Roles mode is offered per conversation; the catalog and snapshot switches are on by default.
+      VC_ROLES_MODE: ${VC_ROLES_MODE:-}
+      VC_ROLES_REQUIRE_APPROVAL: ${VC_ROLES_REQUIRE_APPROVAL:-true}
+      VC_SHORT_CAPABILITY_CATALOG: ${VC_SHORT_CAPABILITY_CATALOG:-true}
+      VC_MAKE_SNAPSHOT_BY_FOCUS: ${VC_MAKE_SNAPSHOT_BY_FOCUS:-true}
       VC_CHAT_TEXT_ONLY: ${VC_CHAT_TEXT_ONLY:-false}
       VC_CHAT_REQUIRE_BILLING: ${VC_CHAT_REQUIRE_BILLING:-false}
       VC_CORE_ID: ${VC_CORE_ID:-localhost}
