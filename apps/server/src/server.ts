@@ -167,6 +167,7 @@ import { registerInternalRoutes } from './routes/internal.js'
 import { registerWebMcp, WEB_PATH } from './mcp/webMcp.js'
 import { buildPublicMcpUrl } from './mcp/publicBase.js'
 import { createSession } from './session.js'
+import { recoverPlans } from './roles/journal.js'
 import { createTurnManager, type TurnManager } from './turns.js'
 import { MODEL_TOOL_TRANSIT_LIMITS } from '@voicechat/shared'
 import { ToolTransitHub } from './llm/toolTransit.js'
@@ -550,6 +551,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   })()
   // Схема и миграции применяются асинхронно; дальше сервер полагается на готовую базу.
   await db.ready
+  await recoverPlans(db.chat)
   app.log.info({ engine: db.engine }, 'база данных готова')
 
   // Аутентификация приложения (многопользовательский режим web): секрет подписи

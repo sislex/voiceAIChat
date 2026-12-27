@@ -44,7 +44,7 @@ export interface ExecuteOptions {
   parallel?: number
   previous?: PlanExecution
   skip?: readonly string[]
-  onChange?: (state: PlanRunState) => void
+  onChange?: (state: PlanRunState, execution: PlanExecution) => void
 }
 
 interface Job {
@@ -70,7 +70,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   const state: PlanRunState = { sourceMessageId, status: 'running', stages: [], runs: 0, costUsd: 0 }
   const emit = () => {
     if (options.metered) state.runs = budget.roleRuns.count()
-    options.onChange?.(structuredClone(state))
+    options.onChange?.(structuredClone(state), { state, answers, splits })
   }
   const jobs = new Map<string, Job>()
   const skip = new Set(options.skip)
