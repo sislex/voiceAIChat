@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
-import { parseRoleDispatch, parseRolePlan, planWaves, ROLE_LIMITS, type PlanStage } from './roles'
+import {
+  blockedBy, parseCheckResult, parseRoleDispatch, parseRolePlan, parseWorkerResult,
+  planRunStatus, planWaves, readyStages, ROLE_LIMITS, type PlanStage, type PlanStageState, type TurnPlan
+} from './roles'
 
 function stage(id: string, ...needs: string[]): PlanStage {
   return { id, title: id, task: 'Review', result: { type: 'text', requirements: ['Cite sources'] },
@@ -44,5 +47,61 @@ it.each([
   { stages: [{ ...stage('a'), result: { type: 'files', requirements: [' '] } }], reason: /требования/ },
   { stages: [...limit, stage('extra')], reason: /30/ }
 ])('rejects invalid plans ($reason)', ({ stages, reason }) => {
+  expect(parseWorkerResult(JSON.stringify({ kind: 'split', plan: reply(stages).plan })))
+    .toEqual({ ok: false, error: expect.stringMatching(reason) })
   expect(parseRolePlan(JSON.stringify(reply(stages)))).toEqual({ ok: false, error: expect.stringMatching(reason) })
+})
+
+it('preserves Markdown and accepts all worker responses inside prose', () => {
+  for (const value of [
+    { kind: 'result', summary: 'Files', output: '- **src/index.ts**\n- README.md' },
+    { kind: 'needs_input', missing: ['Path'] },
+    { kind: 'split', plan: reply([stage('a')]).plan }
+  ]) expect(parseWorkerResult('Before ' + JSON.stringify(value) + ' after')).toEqual({ ok: true, value })
+})
+
+it('rejects invalid worker responses', () => {
+  for (const value of [
+    { kind: 'result', summary: ' ', output: 'ok' },
+    { kind: 'result', summary: 'ok', output: ' ' },
+    { kind: 'result', summary: 'ok', output: [] },
+    { kind: 'needs_input', missing: [] }, { kind: 'needs_input', missing: [' '] },
+    { kind: 'split' }, { kind: 'answer', text: 'ok' }
+  ]) expect(parseWorkerResult(JSON.stringify(value)).ok).toBe(false)
+  expect(parseWorkerResult('{oops}')).toMatchObject({ ok: false, error: expect.stringContaining('JSON') })
+})
+
+it('validates checker fields and accepts surrounding prose', () => {
+  const full = { answer: 'Report', complete: true, missing: [] }
+  for (const value of [full, { answer: 'Draft', complete: false, missing: ['Sources'] }])
+    expect(parseCheckResult('Before ' + JSON.stringify(value) + ' after')).toEqual({ ok: true, value })
+  for (const fields of [{ answer: ' ' }, { complete: 1 }, { missing: [''] }, { missing: null }])
+    expect(parseCheckResult(JSON.stringify({ ...full, ...fields })).ok).toBe(false)
+  expect(parseCheckResult('{oops}')).toMatchObject({ ok: false, error: expect.stringContaining('JSON') })
+})
+
+function state(id: string, status: PlanStageState['status']): PlanStageState {
+  return { id, title: id, status, needs: [], attempt: 1 }
+}
+
+const a = stage('a'), b = stage('b', 'a'), c = stage('c', 'a'), d = stage('d', 'b', 'c')
+const plan: TurnPlan = { version: 1, goal: 'Report', stages: [d, c, a, b] }
+
+it('returns only waiting stages with finished dependencies in declaration order', () => {
+  expect(readyStages(plan, [])).toEqual([a])
+  expect(readyStages(plan, [state('a', 'done'), state('b', 'waiting')])).toEqual([c, b])
+  expect(readyStages(plan, [state('a', 'done'), state('b', 'queued'), state('c', 'running')])).toEqual([])
+  expect(readyStages(plan, [state('a', 'error')])).toEqual([])
+})
+
+it('follows unfinished dependencies once across both branches', () => {
+  expect(blockedBy(plan, [state('a', 'needs_input')], 'd')).toEqual(['b', 'a', 'c'])
+  expect(blockedBy(plan, [state('a', 'done'), state('b', 'skipped'), state('c', 'done')], 'd')).toEqual(['b'])
+  expect(blockedBy(plan, [state('b', 'done'), state('c', 'done')], 'd')).toEqual([])
+})
+
+it('requires every stage to finish for a done outcome', () => {
+  expect(planRunStatus([state('a', 'done'), state('b', 'done')])).toBe('done')
+  expect(planRunStatus([state('a', 'done'), state('b', 'error')])).toBe('partial')
+  expect(planRunStatus([state('a', 'needs_input')])).toBe('partial')
 })

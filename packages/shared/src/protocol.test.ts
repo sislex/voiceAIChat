@@ -1,5 +1,23 @@
 import { describe, it, expect } from 'vitest'
-import { CLIENT_MESSAGE_TYPES, REST, SERVER_MESSAGE_TYPES } from './protocol'
+import { CLIENT_MESSAGE_TYPES, REST, SERVER_MESSAGE_TYPES, type ClientMessage, type ServerMessage } from './protocol'
+import type { TurnMeta } from './types'
+
+it('supports legacy sends and saved answers alongside full plan snapshots', () => {
+  const send: ClientMessage = { t: 'claude.send', conversationId: 'c', segments: [] }
+  const meta: TurnMeta = { turnId: 't' }
+  expect(send.runPlan).toBeUndefined()
+  expect(meta.planRun).toBeUndefined()
+  const request: ClientMessage = { ...send, runPlan: { messageId: 'm', retry: ['a/b'], skip: ['c'] } }
+  const event: ServerMessage = {
+    t: 'claude.plan', conversationId: 'c', turnId: 't',
+    run: { sourceMessageId: 'm', status: 'running', runs: 1, stages: [
+      { id: 'a/b', parentId: 'a', title: 'Review', needs: [], status: 'running', attempt: 2 }
+    ] }
+  }
+  expect(SERVER_MESSAGE_TYPES).toContain(event.t)
+  const saved: TurnMeta = { ...meta, planRun: event.run }
+  expect(saved.planRun?.sourceMessageId).toBe(request.runPlan?.messageId)
+})
 
 describe('контракт протокола', () => {
   it('maps API token management and encodes session identifiers', () => {

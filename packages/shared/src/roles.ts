@@ -20,6 +20,46 @@ export interface TurnPlan {
   stages: PlanStage[]
 }
 
+export type PlanStageStatus = 'waiting' | 'queued' | 'running' | 'done' | 'needs_input' | 'error' | 'skipped' | 'cancelled'
+
+export interface PlanStageState {
+  /** Nested stages use paths such as s1/s2. */
+  id: string
+  parentId?: string
+  title: string
+  /** Dependencies at the same level. */
+  needs: string[]
+  status: PlanStageStatus
+  attempt: number
+  startedAt?: number
+  durationMs?: number
+  costUsd?: number
+  summary?: string
+  missing?: string[]
+  /** Human-readable reason without secrets. */
+  error?: string
+}
+
+export interface PlanRunState {
+  /** Assistant message containing the plan. */
+  sourceMessageId: string
+  status: 'running' | 'done' | 'partial' | 'budget_exhausted' | 'cancelled'
+  stages: PlanStageState[]
+  runs: number
+  costUsd?: number
+}
+
+export type WorkerResult =
+  | { kind: 'result'; summary: string; output: string }
+  | { kind: 'needs_input'; missing: string[] }
+  | { kind: 'split'; plan: TurnPlan }
+
+export interface CheckResult {
+  answer: string
+  complete: boolean
+  missing: string[]
+}
+
 type Answer = { kind: 'answer'; text: string }
 export type RoleDispatchResult = Answer | { kind: 'forward'; reason: string }
 export type RolePlanResult = Answer | { kind: 'plan'; plan: TurnPlan }
@@ -64,6 +104,11 @@ export function parseRolePlan(text: string): Parsed<RolePlanResult> {
   if (value.kind === 'answer') return answer(value)
   const plan = value.plan
   if (value.kind !== 'plan' || !object(plan)) return fail('Ожидался ответ answer или plan')
+  const parsed = validatePlan(plan)
+  return parsed.ok ? { ok: true, value: { kind: 'plan', plan: parsed.value } } : parsed
+}
+
+function validatePlan(plan: Record<string, unknown>): Parsed<TurnPlan> {
   if (plan.version !== 1 || !nonempty(plan.goal)) return fail('Нужны версия плана 1 и непустая цель')
   if (!Array.isArray(plan.stages) || !plan.stages.length || plan.stages.length > ROLE_LIMITS.maxRuns)
     return fail(`В плане должно быть от 1 до ${ROLE_LIMITS.maxRuns} этапов`)
@@ -96,7 +141,7 @@ export function parseRolePlan(text: string): Parsed<RolePlanResult> {
   }
   const validated: TurnPlan = { version: 1, goal: plan.goal, stages }
   if (!planWaves(validated).length) return fail('Цикл зависимостей в плане')
-  return { ok: true, value: { kind: 'plan', plan: validated } }
+  return { ok: true, value: validated }
 }
 
 /** Preserve declaration order within each wave. An unschedulable graph has no valid schedule. */
@@ -112,4 +157,62 @@ export function planWaves(plan: TurnPlan): PlanStage[][] {
     pending = pending.filter(stage => !done.has(stage.id))
   }
   return waves
+}
+
+export function parseWorkerResult(text: string): Parsed<WorkerResult> {
+  const value = response(text)
+  if (!value) return fail('Некорректный JSON ответа исполнителя')
+  if (value.kind === 'result') {
+    const { summary, output } = value
+    if (!nonempty(summary) || !nonempty(output)) return fail('Нужны краткий итог и непустой результат этапа')
+    return { ok: true, value: { kind: 'result', summary, output } }
+  }
+  if (value.kind === 'needs_input') {
+    const { missing } = value
+    if (!strings(missing) || !missing.length) return fail('Укажите, каких данных не хватает')
+    return { ok: true, value: { kind: 'needs_input', missing } }
+  }
+  if (value.kind === 'split') {
+    if (!object(value.plan)) return fail('Для разбиения этапа нужен план')
+    const parsed = validatePlan(value.plan)
+    return parsed.ok ? { ok: true, value: { kind: 'split', plan: parsed.value } } : parsed
+  }
+  return fail('Ожидался ответ result, needs_input или split')
+}
+
+export function parseCheckResult(text: string): Parsed<CheckResult> {
+  const value = response(text)
+  if (!value) return fail('Некорректный JSON ответа проверяющего')
+  const { answer, complete, missing } = value
+  if (!nonempty(answer)) return fail('Пустой текст ответа')
+  if (typeof complete !== 'boolean') return fail('Признак полноты ответа должен быть логическим')
+  if (!strings(missing)) return fail('Нужен список недостающих данных без пустых строк')
+  return { ok: true, value: { answer, complete, missing } }
+}
+
+export function readyStages(plan: TurnPlan, states: readonly PlanStageState[]): PlanStage[] {
+  const statuses = new Map(states.map(state => [state.id, state.status]))
+  return plan.stages.filter(stage =>
+    (statuses.get(stage.id) ?? 'waiting') === 'waiting' &&
+    stage.needs.every(id => statuses.get(id) === 'done'))
+}
+
+export function blockedBy(plan: TurnPlan, states: readonly PlanStageState[], id: string): string[] {
+  const done = new Set(states.filter(state => state.status === 'done').map(state => state.id))
+  const stages = new Map(plan.stages.map(stage => [stage.id, stage]))
+  const blockers = new Set<string>()
+  function visit(current: string) {
+    for (const need of stages.get(current)?.needs ?? []) {
+      if (done.has(need) || blockers.has(need)) continue
+      blockers.add(need)
+      visit(need)
+    }
+  }
+  visit(id)
+  return [...blockers]
+}
+
+/** Final outcome only. Cancellation and budget exhaustion are explicit run events. */
+export function planRunStatus(states: readonly PlanStageState[]): 'done' | 'partial' {
+  return states.length && states.every(state => state.status === 'done') ? 'done' : 'partial'
 }

@@ -863,6 +863,8 @@ export type ClientMessage =
   | {
       t: 'claude.send'
       answerWithModel?: { messageId: string }
+      /** Run the saved assistant plan with empty segments. */
+      runPlan?: { messageId: string; retry?: string[]; skip?: string[] }
       /** Request a minimal system prompt only when the turn is already text-only. */
       thin?: true
       conversationId: string
@@ -938,6 +940,8 @@ export type ServerMessage =
   | { t: 'stt.error'; message: string; code?: string; retryable?: boolean }
   /** Ход стартовал: движок/модель/машина известны сразу, а не только в claude.done. */
   | ({ t: 'claude.start'; conversationId: string } & TurnTarget)
+  /** Full execution snapshot on every plan change. */
+  | { t: 'claude.plan'; conversationId: string; turnId: string; run: import('./roles').PlanRunState }
   | { t: 'claude.token'; conversationId: string; delta: string }
   | {
       t: 'claude.done'
@@ -1110,6 +1114,7 @@ export const SERVER_MESSAGE_TYPES: ServerMessageType[] = [
   'stt.final',
   'stt.error',
   'claude.start',
+  'claude.plan',
   'claude.token',
   'claude.done',
   'claude.error',
