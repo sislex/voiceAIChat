@@ -22,6 +22,16 @@ it('prices repeats at the Sonnet rate and excludes local runs', () => {
   expect(estimateLab({ ...spec, variants: spec.variants.slice(1) }).maxCostUsd).toBe(0)
 })
 
+it('quotes a range for up to 30 role calls without borrowing normal history', () => {
+  const ordinary = estimateLab(spec)
+  const roles = estimateLab({ ...spec, variants: [{ ...spec.variants[0]!, processing: 'roles' }] }, [sample])
+  expect(roles.basis).toBe('formula')
+  expect(roles.minCostUsd).toBe(ordinary.minCostUsd)
+  expect(roles.maxCostUsd).toBeCloseTo(ordinary.maxCostUsd * 30, 4)
+  expect(roles.costUsd).toBeGreaterThan(ordinary.costUsd)
+  expect(roles.costUsd).toBeLessThan(roles.maxCostUsd)
+})
+
 it('requires a positive confirmation even for unknown paid aliases', () => {
   const estimate = estimateLab({ ...spec, variants: [{ ...spec.variants[0]!, provider: 'codex', model: 'unknown' }] })
   expect(estimate.runs.codex).toBe(2)

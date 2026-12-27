@@ -1509,7 +1509,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       lab: {
         start: async (userId: string, body: unknown) => {
           if (!labStart) return { error: { error: 'lab_unavailable' } }
-          const checked = await checkLabSpec(db, userId, body)
+          const checked = await checkLabSpec(db, userId, body, 'start', lab.rolesEnabled)
           return 'error' in checked ? { error: checked.error } : await labStart(userId, checked.spec)
         },
         view: (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId),

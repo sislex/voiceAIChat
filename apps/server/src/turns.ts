@@ -374,6 +374,7 @@ export interface StartTurnRequest {
   dispatch?: import('@voicechat/shared').DispatchRecheckRequest
   /** Internal origin marker for skipped dispatch diagnostics only. */
   labRun?: boolean
+  onLabRoles?: (details: NonNullable<import('@voicechat/shared').LabRunResult['roles']>, costUsd?: number) => void
   /** Prior messages in the dispatched cold prompt, excluding the current user request. */
   onHistorySent?: (count: number) => void
   /** Internal lab observer, called before the final message becomes visible. */
@@ -406,6 +407,7 @@ export interface StartTurnRequest {
 }
 
 export interface TurnManager {
+  readonly labRolesEnabled?: boolean
   /** Запустить ход в разговоре (прежний ход этого разговора отменяется). */
   start(req: StartTurnRequest): Promise<void>
   /** Отменить ход разговора; без conversationId — все активные ходы. */
@@ -731,11 +733,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       track(assemblyWrite)
     }
     let variables = new TurnVariables()
+    let plannerCost: number | undefined
     const stages = new TurnStages(conversationId, turnId,
       async (row, start, draft, toolSnapshot) => {
         row = variables.mask(row)
         draft = variables.mask(draft)
         try { attemptEvents.record(row, draft) } catch { /* Optional diagnostics. */ }
+        if (row.kind === 'planner') plannerCost = row.costUsd ?? undefined
         if (row.kind === 'model' && row.claimCheck) {
           try { req.onClaimCheck?.(row.claimCheck) } catch { /* Optional observer. */ }
         }
@@ -1085,7 +1089,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
     const useRoles = !!saved || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
-      !req.delegation && !req.labRun && !isolation && !replay && !resume && !answeredQuestion && !req.answerQuestionId
+      !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
     const dispatchStage = useRoles || req.answerWithModel ? undefined : stages.main('dispatcher')
     const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
     const usable = (value: string) => {
@@ -2300,7 +2304,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(meta?.codexThreadUsage?.sessionId ? { sessionId: meta.codexThreadUsage.sessionId } : {}),
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
-            durationMs: meta?.durationMs ?? now() - startedAt,
+            durationMs: req.labRun && useRoles ? now() - startedAt : meta?.durationMs ?? now() - startedAt,
             model: pinnedClaude ? model : resolvedModel,
             // The alias above is what the user picked; this is the model that really answered.
             // `modelUsage` of the result wins over `system/init` (set by the stream parser).
@@ -2622,7 +2626,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (blockedCall()) return
       assemblyStage.finish('completed')
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        history: variables.mask(plannerHistory || raw), approval: deps.rolesRequireApproval })
+        history: variables.mask(plannerHistory || raw), approval: req.labRun ? false : deps.rolesRequireApproval })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
@@ -2640,6 +2644,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
       if (!routing?.planRun && blockedCall()) return
       if (routing?.answer) {
+        if (req.labRun && req.onLabRoles) {
+          const plan = routing.planRun
+          const costs = plan?.stages.flatMap(stage => stage.costUsd == null ? [] : [stage.costUsd])
+          req.onLabRoles({
+            answeredBy: routing.answer.role, stages: plan?.stages.length ?? 0, runs: budget.roleRuns.count(),
+            planStatus: plan?.status, planCostUsd: plannerCost,
+            stageCostUsd: costs?.length ? costs.reduce((sum, cost) => sum + cost, 0) : undefined
+          }, routing.usage.costUsd)
+        }
         await handlers.onDone(routing.answer.text)
         return
       }
@@ -3277,6 +3290,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   return {
+    labRolesEnabled: !!(deps.rolesMode && deps.rolesExecute),
     start,
     resetThread,
     cancel,

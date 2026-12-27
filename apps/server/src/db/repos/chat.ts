@@ -1993,19 +1993,20 @@ export class ChatRepo extends BaseRepo {
     const measured = pg
       ? "COALESCE(r.result_json::jsonb->>'costEstimated', 'false') = 'false'"
       : "COALESCE(json_extract(r.result_json, '$.costEstimated'), 0) = 0"
-    return this.sql.all<{ provider: string; model: string; mode: string; shared: string; cost: number }>(`
+    return this.sql.all<{ provider: string; model: string; mode: string; shared: string; processing: string; cost: number }>(`
       WITH samples AS (
         SELECT r.id, r.finished_at, ${field('provider')} AS provider, ${field('model')} AS model,
-          ${field('assistantMode')} AS mode, COALESCE(${field('sharedModeId')}, '') AS shared, ${cost} AS cost
+          ${field('assistantMode')} AS mode, COALESCE(${field('sharedModeId')}, '') AS shared,
+          COALESCE(${field('processing')}, 'normal') AS processing, ${cost} AS cost
         FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
         ${variants}
         WHERE e.user_id = ? AND r.status IN ('passed','failed') AND r.finished_at IS NOT NULL
           AND ${field('id')} = r.variant_id AND ${measured}
       ), ranked AS (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY provider, model, mode, shared ORDER BY finished_at DESC, id DESC) AS position_in_group
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY provider, model, mode, shared, processing ORDER BY finished_at DESC, id DESC) AS position_in_group
         FROM samples WHERE cost > 0
       )
-      SELECT provider, model, mode, shared, cost FROM ranked WHERE position_in_group <= 20`, [userId])
+      SELECT provider, model, mode, shared, processing, cost FROM ranked WHERE position_in_group <= 20`, [userId])
   }
 
   async listLabExperiments(userId: string, limit = 50): Promise<LabExperiment[]> {

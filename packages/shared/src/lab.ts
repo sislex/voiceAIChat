@@ -1,3 +1,4 @@
+import type { PlanRunState, ProcessingMode, RoleKind } from './roles'
 import type { ModeCapabilities } from './capabilities'
 import { labOutcome, labQuality, type LabOutcome } from './labJournal'
 import type { ClaimCheck, TurnStage } from './turnStages'
@@ -64,6 +65,8 @@ export interface LabTask {
 export type LabProvider = 'claude' | 'codex'
 
 export interface LabVariant {
+  /** Defaults to normal for existing experiments. */
+  processing?: ProcessingMode
   id: string
   title?: string
   provider: LabProvider
@@ -153,6 +156,15 @@ export interface LabIsolation {
 }
 
 export interface LabRunResult {
+  /** Breakdown only. The turn total already includes these costs. */
+  roles?: {
+    answeredBy: RoleKind
+    stages: number
+    runs: number
+    planStatus?: PlanRunState['status']
+    stageCostUsd?: number
+    planCostUsd?: number
+  }
   retryOf?: string
   queuedAt?: number
   machineId?: string
@@ -369,7 +381,7 @@ export function labDifference(modelChanged: boolean, capabilitiesChanged: boolea
 
 /** Ignore property insertion order but preserve the order of instructions. */
 export function labCapabilityKey(variant: LabVariant): string {
-  return JSON.stringify([variant.sharedModeId ?? null, variant.capabilities ?? null,
+  return JSON.stringify([variant.processing ?? 'normal', variant.sharedModeId ?? null, variant.capabilities ?? null,
     [...new Set(variant.disabledContext)].sort(), variant.extraInstructions?.trim() ?? ''],
   (_, value) => value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
@@ -474,7 +486,7 @@ export function analyzeLabRuns(spec: Pick<LabExperimentSpec, 'variants'>, runs: 
   // Claude reports the cached part of a request separately; the request size is both parts together.
   const requestTokens = (result: LabRunResult) => typeof result.inputTokens === 'number' ? result.inputTokens + (result.cacheReadTokens ?? 0) : undefined
   const saved = (baseline: number | null, own: number | null) => baseline === null || own === null ? null : Math.round(baseline - own)
-  const family = (variant: LabVariant) => [variant.provider, variant.model, variant.assistantMode, variant.execTarget ?? ''].join('|')
+  const family = (variant: LabVariant) => [variant.provider, variant.model, variant.assistantMode, variant.processing ?? 'normal', variant.execTarget ?? ''].join('|')
   const plain = (variant: LabVariant) => !(variant.disabledContext?.length) && !variant.extraInstructions?.trim()
   const baselines = new Map<string, LabVariant>()
   for (const variant of spec.variants) if (plain(variant) && !baselines.has(family(variant))) baselines.set(family(variant), variant)
