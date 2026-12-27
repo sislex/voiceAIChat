@@ -80,7 +80,7 @@ describe('меню моделей Claude', () => {
   it('повторяет список CLI по порядку и id', () => {
     expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['opus[1m]', 'fable', 'sonnet', 'haiku', 'qwen-3.6-35b-a3b-direct'])
     expect(CLAUDE_MODELS.map((m) => m.label)).toEqual([
-      'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku'
+      'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku', 'Qwen 3.6 35B A3B — Ollama на m5'
     ])
     // No hidden default: the removed item is never allowed and never replaced by another model.
     expect(isModelAllowedForUser([], 'claude', 'default')).toBe(false)
