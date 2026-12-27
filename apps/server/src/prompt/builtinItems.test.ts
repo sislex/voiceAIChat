@@ -21,7 +21,7 @@ it('indexes the Core catalog and validates every editable default', () => {
     else expect(def.reason).toBeTruthy()
     if (def.kind === 'toolDescription') expect(def.toolName).toBeTruthy()
   }
-  expect(counts).toEqual({ instruction: 55, modeText: 79, dispatcherPrompt: 5, toolDescription: 92 })
+  expect(counts).toEqual({ instruction: 55, modeText: 79, dispatcherPrompt: 6, toolDescription: 92 })
 })
 
 it('preserves empty-store strings for chat, QA and dispatch', () => {

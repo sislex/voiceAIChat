@@ -3,7 +3,7 @@ import { standardInstructionText, toolHint, MACHINE_STAND_HINT, type BuiltinItem
 import { CHAT_TITLE_INSTRUCTION } from '../chatTitle.js'
 import { OPERATOR_CAPABILITY_SET } from '../operator/operatorCapabilities.js'
 import { OPERATOR_WITHOUT_PROJECT_NOTE } from '../turnGuards.js'
-import { dispatcherText, plannerText } from '../roles/prompts.js'
+import { checkerText, dispatcherText, plannerText } from '../roles/prompts.js'
 import { toolDefaults } from './builtinTools.js'
 
 export type Definition = Omit<BuiltinItem, 'revision' | 'hash' | 'overridden'> & { defaultText: string }
@@ -41,6 +41,7 @@ add("builtin.personal", "instruction", "apps/server/src/prompt/contextBlocks.ts"
 add("builtin.dispatch.role", "dispatcherPrompt", "packages/shared/src/capabilities.ts", "Ты диспетчер. Не отвечай на просьбу и не выполняй её. Выбери, что понадобится ассистенту для этой просьбы.")
 add('builtin.roles.dispatcher', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', dispatcherText, true)
 add('builtin.roles.planner', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', plannerText, true)
+add('builtin.roles.checker', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', checkerText, true)
 add("builtin.dispatch.rules", "dispatcherPrompt", "packages/shared/src/capabilities.ts", "Правила: scenario — не больше одного id и только когда просят выполнить именно эту задачу целиком; простой вопрос («какая версия», «сколько», «что с …») — это не сценарий, ставь null. skills — id навыков, нужных сверх сценария. instructionsOff — id необязательных инструкций, которые к просьбе явно не относятся; инструкции об оформлении, стиле и формате ответа не отключай; при сомнении не отключай.", true, ["scenario","skills","instructionsOff"])
 add("builtin.dispatch.format", "dispatcherPrompt", "packages/shared/src/capabilities.ts", "Верни только JSON без пояснений: {\"scenario\":\"id или null\",\"skills\":[\"id\"],\"instructionsOff\":[\"id\"],\"reason\":\"одна короткая фраза\"}")
 add("builtin.mode.qa", "modeText", "apps/server/src/prompt/chatInstructionFilter.ts", "Пройди основной сценарий как пользователь. Ищи элементы по роли и подписи. После действия сверяй видимый результат через read или screenshot, используй check, если доступен, иначе сопоставь ожидание с видимым результатом. По ситуации проверь ошибочный ввод, пустое состояние, загрузку, повтор действия и сохранение после возврата.", true, [])

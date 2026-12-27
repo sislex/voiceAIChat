@@ -30,9 +30,9 @@ export function roleRunLimit(enabled: boolean) {
 }
 
 /** A planner reads the whole history on the user's own model, so it needs far more time than the dispatcher. */
-const ROLE_TIMEOUT_MS = { dispatcher: 25_000, planner: 120_000 } as const
+const ROLE_TIMEOUT_MS = { dispatcher: 25_000, planner: 120_000, checker: 120_000 } as const
 
-type Target = { provider: LlmProvider; model: string; client: LlmClient }
+export type Target = { provider: LlmProvider; model: string; client: LlmClient }
 type Options = {
   userId: string
   budget: TurnBudget
@@ -100,8 +100,11 @@ function addSpend(total: TurnMeta, data: TurnMeta) {
   }
 }
 
-function call(options: Options, role: 'dispatcher' | 'planner', target: Target, prompt: string, systemPrompt: string,
-  stage: ReturnType<TurnStages['main']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
+export type RoleCallOptions = Pick<Options, 'userId' | 'budget' | 'stages' | 'builtin' | 'prices' | 'onSpend' | 'timeoutMs' | 'reasoningEffort'>
+
+export function callRole(options: RoleCallOptions, role: keyof typeof ROLE_TIMEOUT_MS,
+  target: Target, prompt: string, systemPrompt: string,
+  stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
   const signal = options.budget.cancellation.signal
   return new Promise((resolve, reject) => {
     let handle: ReturnType<LlmClient['send']> | undefined
@@ -149,6 +152,20 @@ function call(options: Options, role: 'dispatcher' | 'planner', target: Target, 
   })
 }
 
+export function finishRole(options: RoleCallOptions, target: Target, stage: ReturnType<TurnStages['begin']>,
+  usage: TurnMeta, total: TurnMeta) {
+  const { row } = stage
+  row.costUsd = usage.costUsd ?? (target.provider === 'codex'
+    ? codexTurnCostUsd(row.model ?? target.model, usage, options.prices ?? []) : estimateCostUsd(row.model ?? target.model, usage))
+  if (row.costUsd != null) {
+    usage.costUsd = row.costUsd
+    stage.usage(usage)
+  }
+  addSpend(total, usage)
+  options.onSpend?.(total)
+  stage.finish(options.budget.stopped ? 'cancelled' : row.errorReason ? 'error' : 'completed', row.errorReason ?? undefined)
+}
+
 export async function routeRoles(options: Options): Promise<RoleRoute> {
   const result: RoleRoute = { usage: {} }
   for (const role of ['dispatcher', 'planner'] as const) {
@@ -174,7 +191,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       const system = options.builtin('builtin.roles.' + role)
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
-      const output = await call(options, role, target, prompt, system, stage, usage, result.usage)
+      const output = await callRole(options, role, target, prompt, system, stage, usage, result.usage)
       snapshot.output = output
       row.outputBytes = Buffer.byteLength(output)
       const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output)
@@ -206,15 +223,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       row.errorMessage = row.reason = message === 'timeout' ? 'Истекло время ожидания ответа роли' : redact(message).slice(0, 2048)
       row.errorReason = message === 'timeout' ? 'timeout' : errorReason(message)
     } finally {
-      row.costUsd = usage.costUsd ?? (target.provider === 'codex'
-        ? codexTurnCostUsd(row.model, usage, options.prices ?? []) : estimateCostUsd(row.model, usage))
-      if (row.costUsd != null) {
-        usage.costUsd = row.costUsd
-        stage.usage(usage)
-      }
-      addSpend(result.usage, usage)
-      options.onSpend?.(result.usage)
-      stage.finish(options.budget.stopped ? 'cancelled' : row.errorReason ? 'error' : 'completed', row.errorReason ?? undefined)
+      finishRole(options, target, stage, usage, result.usage)
     }
   }
   return result
