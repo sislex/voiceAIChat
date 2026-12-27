@@ -1047,9 +1047,9 @@ export interface ClaudeModelInfo {
  */
 export const CLAUDE_MODELS: ClaudeModelInfo[] = [
   { id: 'default', label: 'Default (Fable 5.2)', hint: 'Fable 5.2' },
-  { id: 'opus[1m]', label: 'Opus (1M context)', hint: 'Opus 5.5 with 1M context' },
+  { id: 'opus[1m]', label: 'Opus (1M context)', hint: 'Opus 5.6 with 1M context' },
   { id: 'fable', label: 'Fable', hint: 'Fable 5.2' },
-  { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.5' },
+  { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.6' },
   { id: 'haiku', label: 'Haiku', hint: 'Haiku 5.5' },
   // Local models name their engine: they are not Claude, they run in Ollama on our machine m5 (owner, 2026-12-24).
   { id: 'qwen-3.6-35b-a3b-direct', label: 'Qwen 3.6 35B A3B — Ollama на m5', hint: 'Not a Claude model: qwen3.6:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
