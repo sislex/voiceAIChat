@@ -473,18 +473,8 @@ function recorder(): { client: LlmClient; last: () => LlmRequest | null } {
 }
 
 /** БД с пользователем-владельцем: телеметрия БЗ пишется на его чаты. */
-/** A turn needs a chosen model and there is no default one: every account here has already picked Sonnet. */
-function withModel(db: VoiceChatDb): VoiceChatDb {
-  const read = db.settings.getSettings.bind(db.settings)
-  db.settings.getSettings = async userId => {
-    const settings = await read(userId)
-    return { ...settings, model: settings.model || 'sonnet' }
-  }
-  return db
-}
-
 async function freshDb(): Promise<VoiceChatDb> {
-  const db = withModel(new VoiceChatDb(':memory:'))
+  const db = new VoiceChatDb(':memory:')
   await db.identity.createUser(U, '', 'admin')
   return db
 }
@@ -1420,7 +1410,7 @@ describe('turns: инспектор контекста — выключенно�
 
 describe('turns: рабочий каталог разговора принадлежит машине, а не серверу', () => {
   it('серверный settings.workdir уходит исполнителю как желаемый cwd без локальной проверки', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), workdir: '/definitely/missing/workdir' })
@@ -1437,7 +1427,7 @@ describe('turns: рабочий каталог разговора принадл
   // ещё до запуска CLI («spawn claude EACCES» на /root, ENOENT на чужом пути),
   // то есть ломает вообще любой ход, где каталог задан.
   it('workdir машины не уходит в cwd локального CLI', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const agent = await db.machines.createAgent(U, 'Ноутбук')
@@ -1452,7 +1442,7 @@ describe('turns: рабочий каталог разговора принадл
   })
 
   it('каталог машины уходит в MCP-мост — там `cd` делается на агенте', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const agent = await db.machines.createAgent(U, 'Ноутбук')
@@ -1466,7 +1456,7 @@ describe('turns: рабочий каталог разговора принадл
   })
 
   it('план с машиной запускает CLI вне native plan, а remote-мост — только для чтения', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const agent = await db.machines.createAgent(U, 'Ноутбук')
@@ -1638,7 +1628,7 @@ describe('turns: VC_MCP_PUBLIC_BASE', () => {
 
 describe('turns: вложения для удалённого исполнителя', () => {
   it('передаёт вложение байтами вместе с исходным serverPath', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const dir = mkdtempSync(join(tmpdir(), 'vc-attachment-'))
@@ -1664,7 +1654,7 @@ describe('turns: вложения для удалённого исполните
   })
 
   it('a tool-free turn gets a text attachment inside the prompt and sends no file to the executor', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const rec = recorder()
@@ -1683,7 +1673,7 @@ describe('turns: вложения для удалённого исполните
   })
 
   it('a turn with tools does not send attachments that exceed one executor request', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const rec = recorder()
@@ -1701,7 +1691,7 @@ describe('turns: вложения для удалённого исполните
   })
 
   it('принимает уже прочитанное с пользовательской машины вложение', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const remote = {
@@ -1753,7 +1743,7 @@ describe('turns: движок и модель разговора приорит�
   }
 
   it('разговор с llmProvider=codex идёт в codex со своей моделью при общих настройках claude', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
@@ -1767,7 +1757,7 @@ describe('turns: движок и модель разговора приорит�
   })
 
   it('модель claude разговора переопределяет модель из настроек', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'claude', 'haiku')
@@ -1781,7 +1771,7 @@ describe('turns: движок и модель разговора приорит�
 
   // @testCase TC-INT-01
   it('snapshots persisted model, reasoning effort and deep thinking into the next runner request', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.1-sol', undefined, undefined, 'high', true)
@@ -1794,7 +1784,7 @@ describe('turns: движок и модель разговора приорит�
   })
 
   it('без переопределения действуют общие настройки (модель из settings)', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
 
@@ -1828,7 +1818,7 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
   }
 
   it('частичный текст сохраняется в БД с пометкой interrupted и активностью', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const { client, cancelled } = hanging()
@@ -1850,7 +1840,7 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
   })
 
   it('ход без набранного текста не оставляет сообщения', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const client: LlmClient = { send: () => ({ cancel: () => {} }) }
@@ -1872,7 +1862,7 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
     writeFileSync(imgPath, Buffer.from('89504e470d0a1a0a', 'hex')) // PNG-заголовок
     const answer = `Готово.\n\n${imageBlock({ path: imgPath })}`
 
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const agent = await db.machines.createAgent(U, 'Ноутбук')
@@ -1925,7 +1915,7 @@ describe('turns: автоматический контекст базы знан
   const kb = { status: async () => ({ available:true,mode:'source' as const,searchMode:'lexical' as const,version:'x',createdAt:'now',documents:1,chunks:1,staleDocuments:0 }), topics: async () => [], document: async () => null, search: async () => [], context: async () => bundle }
 
   it('режим auto добавляет только high-confidence bundle в промпт', async () => {
-    const db = withModel(new VoiceChatDb(':memory:')); await db.identity.createUser(U,'','admin'); const conv=await db.chat.createConversation(U,'Чат'); const rec=recorder(); const turns=createTurnManager({db,claude:rec.client,kb})
+    const db = new VoiceChatDb(':memory:'); await db.identity.createUser(U,'','admin'); const conv=await db.chat.createConversation(U,'Чат'); const rec=recorder(); const turns=createTurnManager({db,claude:rec.client,kb})
     await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text:'как устроены ходы'}]})
     expect(rec.last()?.prompt).toContain('Контекст базы знаний voiceAIChat')
     expect(rec.last()?.prompt).toContain('Сначала exact и BM25.')
@@ -1934,7 +1924,7 @@ describe('turns: автоматический контекст базы знан
   })
 
   it('режим off не вызывает KB и не меняет промпт', async () => {
-    const db = withModel(new VoiceChatDb(':memory:')); await db.identity.createUser(U,'','admin'); const conv=await db.chat.createConversation(U,'Чат'); await db.chat.setConversationKbContextMode(U,conv.id,'off'); let calls=0; const offKb={...kb,context:async()=>{calls++;return bundle}}; const rec=recorder(); const turns=createTurnManager({db,claude:rec.client,kb:offKb})
+    const db = new VoiceChatDb(':memory:'); await db.identity.createUser(U,'','admin'); const conv=await db.chat.createConversation(U,'Чат'); await db.chat.setConversationKbContextMode(U,conv.id,'off'); let calls=0; const offKb={...kb,context:async()=>{calls++;return bundle}}; const rec=recorder(); const turns=createTurnManager({db,claude:rec.client,kb:offKb})
     await turns.start({userId:U,conversationId:conv.id,segments:[{speakerId:1,text:'как устроены ходы'}]})
     expect(calls).toBe(0); expect(rec.last()?.prompt).not.toContain('Контекст базы знаний voiceAIChat')
     await turns.idle()
@@ -2470,7 +2460,7 @@ describe('turns: MCP-инструменты веб-превью (mcp__browser__*
 
 describe('turns: контекст проекта в промпте', () => {
   it('привязанный к проекту чат получает блок «Контекст проекта» с git/технологиями', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const p = await db.projects.createProject(U, { name: 'Мой проект', gitUrl: 'git@x:repo.git', technologies: ['ts', 'sqlite'] })
     const conv = await db.chat.createConversation(U, 'Чат')
@@ -2484,7 +2474,7 @@ describe('turns: контекст проекта в промпте', () => {
   })
 
   it('чат без проекта не получает блок проекта', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     const rec = recorder()
@@ -2521,7 +2511,7 @@ describe('turns: чередование действий (смещение at)',
   }
 
   it('onActivity проставляет at = длине уже накопленного текста', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     // Пустой финальный текст → сервер берёт partial, смещения валидны.
@@ -2534,7 +2524,7 @@ describe('turns: чередование действий (смещение at)',
   })
 
   it('финальный текст ≠ накопленному снимает at (fallback)', async () => {
-    const db = withModel(new VoiceChatDb(':memory:'))
+    const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
     await run(streamer('Совсем другой итоговый текст'), db, conv.id)
