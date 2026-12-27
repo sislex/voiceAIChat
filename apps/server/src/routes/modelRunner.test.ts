@@ -428,6 +428,18 @@ it('rate limits a token independently of concurrent runs and filters its model c
   expect(health.json()).toMatchObject({ ok: true, bins: { codex: { present: true } }, runs: 0 })
 })
 
+it('answers the caller as soon as the run is dispatched, before the model writes', async () => {
+  const f = await fixture()
+  const release = f.hold()
+  try {
+    const response = await fetch(f.url + '/api/model-runner/v1/run', { method: 'POST', signal: AbortSignal.timeout(5_000),
+      headers: { ...f.headers, 'content-type': 'application/json' }, body: JSON.stringify(f.payload) })
+    expect(response.status).toBe(200)
+    release()
+    expect(await response.text()).toContain('Hello from production Core')
+  } finally { release() }
+})
+
 it('lets the run finish after the calling Core disconnects, settles it and frees the token slot', async () => {
   const f = await fixture({ VC_MODEL_API_CONCURRENCY: '1' })
   const release = f.hold()

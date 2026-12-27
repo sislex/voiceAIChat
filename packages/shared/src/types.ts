@@ -1315,6 +1315,8 @@ export interface TurnMeta extends TurnUsage {
   answeredBy?: { role: import('./roles').RoleKind; provider: string; model: string }
   plan?: import('./roles').TurnPlan
   sourceMessageId?: string
+  /** The recorded turn of this answer: its stages stay reachable after newer answers. */
+  turnId?: string
   /** Persisted user-input gate. Only a newly admitted user answer resolves it. */
   userInput?: {
     answeredBy?: string

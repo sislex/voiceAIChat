@@ -32,6 +32,9 @@ for (const enabled of [false, true]) {
         await turns.idle()
         const persisted = (await db.chat.listMessages('admin', c.id)).find(message => message.role === 'ai')!
         const service = await db.chat.messageServiceData('admin', c.id, persisted.id)
+        const recorded = await db.chat.turnStages('admin', c.id, persisted.meta!.turnId)
+        expect(recorded?.stages.length).toBeGreaterThan(0)
+        expect(recorded?.turnId).toBe(persisted.meta!.turnId)
         expect(service?.activity?.[0].raw).toBe('private trace')
         expect(service?.request?.prompt).toBeTruthy()
         expect(service?.request?.messages).toBeUndefined()

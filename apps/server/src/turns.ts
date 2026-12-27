@@ -2287,6 +2287,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...meta,
             ...(meta?.claudeSessionCostUsd != null && meta.costUsd == null ? { costUsd: undefined }
               : webCost ? { costUsd: (meta?.costUsd ?? 0) + webCost } : {}),
+            turnId,
             ...(threadId ? { sessionId: threadId } : {}),
             ...(meta?.codexThreadUsage?.sessionId ? { sessionId: meta.codexThreadUsage.sessionId } : {}),
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
@@ -2964,6 +2965,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const meta: TurnMeta = {
       ...withRoleSpend(turn.usage ?? {}, turn.roleUsage),
       ...(turn.claudeSessionId ? { sessionId: turn.claudeSessionId } : {}),
+      turnId: turn.turnId,
       durationMs: now() - turn.startedAt,
       model: turn.model,
       ...(turn.resolvedModel ? { resolvedModel: turn.resolvedModel } : {}),
@@ -3214,6 +3216,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // Usage до обрыва — result-событие CLI с итогами уже не придёт.
         ...turn.usage,
         ...(turn.claudeSessionId ? { sessionId: turn.claudeSessionId } : {}),
+        turnId: turn.turnId,
         durationMs: now() - turn.startedAt,
         model: turn.model,
         ...(turn.resolvedModel ? { resolvedModel: turn.resolvedModel } : {}),
