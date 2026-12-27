@@ -36,8 +36,9 @@ function auxiliaryCost(stages: UsageStage[]): number | null {
 
 export function turnStats(stages: UsageStage[], at: number, meta: TurnMeta = {}) {
   const models = stages.filter(s => s.kind === 'model')
-  const last = models[models.length - 1]
-  const extra = stages.filter(s => (s.kind === 'dispatcher' || s.kind === 'summary') &&
+  // In the roles mode the dispatcher or the planner can answer without a main model call.
+  const last = models[models.length - 1] ?? stages.find(s => s.outcome === 'answered' || s.outcome === 'planned')
+  const extra = stages.filter(s => (s.kind === 'dispatcher' || s.kind === 'planner' || s.kind === 'summary') &&
     (s.inputTokens != null || s.outputTokens != null || s.costUsd != null || s.cacheReadTokens != null || s.cacheCreationTokens != null))
   const sum = (rows: UsageStage[], key: 'inputTokens' | 'cacheReadTokens' | 'cacheCreationTokens' | 'outputTokens' | 'inputBytes') =>
     rows.some(s => s[key] != null) ? rows.reduce((n, s) => n + (s[key] ?? 0), 0) : null

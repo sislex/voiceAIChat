@@ -129,3 +129,16 @@ it('prices the cached input share before rollup and excludes output from item co
   expect(report.items[0]).not.toHaveProperty('estimatedCostUsd')
   expect(report.totals.costUsd).toBe(2)
 })
+
+it('counts role calls once whether the planner or the main model answers', () => {
+  const role = { ...stage, inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.1 }
+  const dispatcher = { ...role, kind: 'dispatcher' as const, outcome: 'forwarded' as const }
+  const planner = { ...role, kind: 'planner' as const, outcome: 'answered' as const }
+  const meta = { inputTokens: 20, outputTokens: 4, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.2 }
+  expect(turnStats([dispatcher, planner], 0, meta)).toMatchObject({ status: 'completed',
+    stats: { inputTokens: 20, outputTokens: 4, costUsd: 0.2, successes: 1 } })
+  const total = { ...meta, inputTokens: 120, outputTokens: 24, costUsd: 1.2 }
+  const main = { ...role, kind: 'model' as const, inputTokens: 100, outputTokens: 20, costUsd: 1 }
+  expect(turnStats([dispatcher, { ...planner, outcome: 'planned' as const }, main], 0, total).stats)
+    .toMatchObject({ inputTokens: 120, outputTokens: 24, costUsd: 1.2 })
+})

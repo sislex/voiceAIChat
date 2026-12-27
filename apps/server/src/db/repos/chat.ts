@@ -379,7 +379,7 @@ export class ChatRepo extends BaseRepo {
       t.attempt, t.started_at AS "startedAt", t.kind, t.status, t.tool_name AS "toolName",
       t.model, t.cost_usd AS "costUsd", t.input_tokens AS "inputTokens", t.output_tokens AS "outputTokens",
       t.cache_read_tokens AS "cacheReadTokens", t.cache_creation_tokens AS "cacheCreationTokens",
-      t.input_bytes AS "inputBytes", t.duration_ms AS "durationMs", t.claim_check AS "claimCheck",
+      t.input_bytes AS "inputBytes", t.duration_ms AS "durationMs", t.claim_check AS "claimCheck", t.outcome,
       t.attached_item_ids_json AS "attachedJson", s.expires_at AS "expiresAt",
       CASE WHEN t.kind = 'model' THEN ${field('blocks')} END AS "blocksJson",
       CASE WHEN t.kind = 'model' THEN ${field('tools')} END AS "toolsJson",
