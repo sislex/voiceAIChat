@@ -3923,3 +3923,19 @@ After a successful dispatcher result, including an empty selection, the selected
 ## Turn usage across model calls
 
 Turn-stage accounting retains input, output, cache-read and cache-creation tokens for dispatcher, summary and primary model calls. Dispatcher and summary stages persist their own `costUsd`, priced with each stage's resolved model when the provider does not report a cost. Studio turn totals include all three kinds, but detect whole-turn counters or costs already present in turn `meta` and do not add auxiliary calls twice. Primary-model attribution, request bytes and `ModelAttemptMetrics` remain model-only.
+
+## Plan stages: checker and material (2026-12-28)
+
+Code: `apps/server/src/roles/`. The checker does not retype stage results. It places
+`{{stageId}}` marks and `insertResults` in `assemble.ts` replaces them verbatim in one
+pass; a mark of an unfinished stage is dropped and the gap stays in `missing`. The
+checker never receives the request material (`material: "request"` goes only to stages)
+and is told not to report that as a gap. The planner does not add a stage that only joins
+results, puts the required answer format into `goal`, and carries the user's working
+instructions (tool, command, machine, path) into each stage task.
+
+Laboratory runs skip plan approval. The same condition (`planApproval` in `turns.ts`)
+decides whether the request material is prepared, otherwise stages stop with missing input.
+
+Measured on production with gpt-6.1-terra: short self-contained tasks gain no quality from
+stages and cost 4-6 times more; see the comparison in the hybrid mode plan.
