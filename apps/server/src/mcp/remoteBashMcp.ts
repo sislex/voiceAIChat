@@ -82,7 +82,7 @@ function pathInsideCwd(base: string, absolute: string): string | undefined {
  * успехом, не создав ни одной правки. Rejections list cwd and all allowed roots.
  */
 export function remotePath(cwd: string | undefined, inputPath: string, roots: readonly string[] = []): string {
-  if (!cwd) throw new Error('Рабочая директория cwd не задана')
+  if (!cwd) throw new Error('Рабочая директория cwd не задана: файловые инструменты в этой беседе недоступны. Читай файл по абсолютному пути командой bash, например cat или sed -n')
   validateRoots(roots)
   if (!inputPath || inputPath.includes('\0')) throw new Error('Путь не задан')
   const allowed = [cwd, ...roots]
