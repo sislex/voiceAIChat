@@ -3603,7 +3603,7 @@ replays. `lab/effects.ts` replaces MCP endpoints with revocable per-run grants o
 The original endpoint and owner credentials stay on Core. The gateway forwards discovery and
 allowlisted reads to the original endpoint. Only KB operator names use the shared operator
 policy. Other names use a closed table keyed by endpoint; the board table lists the real tool names of the Kanban MCP
-(`kanban_board`, `kanban_search_tasks`, `kanban_operator_queue`, `kanban_run_get` and the other reads), so a rehearsal
+(`kanban_board`, `kanban_search_tasks`, `kanban_operator_queue`, `kanban_run_get`, `task_comments` and the other reads), so a rehearsal
 reads the live board and only stubs its changes. Unknown calls, transfers and changes to working data remain external.
 Only a non-rehearsal, non-replay variant with its own explicit `execTarget` agent ID
 (other than `none`) can dispatch machine commands. The operator default never grants access.
