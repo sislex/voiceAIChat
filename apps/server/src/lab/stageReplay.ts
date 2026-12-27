@@ -5,6 +5,7 @@ import {
   type SnapshotBlock, type ModeCapabilities, type StageReplayReason, type TurnStageSnapshot
 } from '@voicechat/shared'
 
+import { shortCapabilityCatalogEnabled } from '../prompt/capabilitySource.js'
 import { contextGroup } from '../prompt/requestOrder.js'
 import { promptBlock } from '../prompt/contextBlocks.js'
 
@@ -70,7 +71,8 @@ export function replayInput(snapshot: TurnStageSnapshot | 'expired' | null, draf
   const selected = new Set(slots.map(b => b.itemIds[0]))
   const scenarioId = draft.scenarios.find(s => selected.has(instructionContextId('mode-scenario-' + s.id)))?.id
   const skillIds = draft.skills.filter(s => selected.has(instructionContextId('mode-skill-' + s.id))).map(s => s.id)
-  const entries = chatInstructionHintEntries(capabilityInstructions(draft, 'Lab', { scenarioId, skillIds, instructionsOff: [] }))
+  const selection = scenarioId || skillIds.length ? { scenarioId, skillIds, instructionsOff: [] } : null
+  const entries = chatInstructionHintEntries(capabilityInstructions(draft, 'Lab', selection, undefined, shortCapabilityCatalogEnabled()))
   const replacements = new Map(entries.map(e => [instructionContextId(e.instructionIds[0]!), e]))
   const additions = entries.filter(e => !selected.has(instructionContextId(e.instructionIds[0]!)))
   const fixed = new Set(draft.instructions.filter(item => item.required).map(item => instructionContextId('mode-instruction-' + item.id)))

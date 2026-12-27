@@ -58,6 +58,38 @@ describe('mode capabilities', () => {
     expect(capabilityCatalogText({ ...capabilities, skills: [], scenarios: [] })).toBe('')
   })
 
+  it('keeps the original catalog without dispatch and on rollback', () => {
+    const intro = () => 'Custom catalog'
+    const rows = [
+      '- сценарий ship — Выпустить и выложить: просят довести dev до прода',
+      '- навык prod — Прод: вопросы о состоянии прода',
+      '- навык board — Доска: карточки и очереди'
+    ]
+    expect(capabilityInstructions(capabilities, 'Мод', null, intro).at(-1)?.text)
+      .toBe([intro(), ...rows].join('\n'))
+    const selection = { scenarioId: 'ship', skillIds: [], instructionsOff: [] }
+    expect(capabilityInstructions(capabilities, 'Мод', selection, intro, false).at(-1)?.text)
+      .toBe([intro(), rows[2]].join('\n'))
+    const items = capabilityInstructions(capabilities, 'Мод', selection, intro)
+    expect(items.at(-2)?.text).toBe(capabilityText(capabilities, 'ship'))
+    expect(items.at(-1)?.text?.split('\n')).toEqual([expect.stringContaining('capability_load'), 'board — Доска'])
+  })
+
+  it('cuts catalog bytes at least fivefold for 40 scenarios and skills after an empty selection', () => {
+    const when = 'Пользователь просит проверить состояние тестового стенда и доступность сервисов. '.repeat(3)
+    const ids = Array.from({ length: 20 }, (_, i) => i)
+    const mode = {
+      ...capabilities,
+      scenarios: ids.map(i => ({ ...capabilities.scenarios[0]!, id: 'check-' + i, skills: [], when })),
+      skills: ids.map(i => ({ ...capabilities.skills[0]!, id: 'status-' + i, when }))
+    }
+    const full = capabilityCatalogText(mode)
+    const short = capabilityInstructions(mode, 'Мод', { skillIds: [], instructionsOff: [] }).at(-1)!.text!
+    expect(short.split('\n').slice(1)).toEqual([...mode.scenarios, ...mode.skills].map(item => item.id + ' — ' + item.title))
+    const bytes = (text: string) => new TextEncoder().encode(text).byteLength
+    expect(bytes(short) * 5).toBeLessThanOrEqual(bytes(full))
+  })
+
   it('places the chosen scenario with its skills and leaves the rest in the catalog', () => {
     const items = capabilityInstructions(capabilities, 'Мод', { scenarioId: 'ship', skillIds: ['board', 'prod'], instructionsOff: ['numbers', 'secrets'] })
     expect(items.map(item => item.id)).toEqual(['mode-instruction-secrets', 'mode-scenario-ship', 'mode-skill-board'])

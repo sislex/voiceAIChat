@@ -4,7 +4,7 @@ import type { ChatInstruction } from './types'
 /**
  * Capabilities of a shared mode, from small to large:
  * - an instruction is a rule sent with every turn;
- * - a skill is knowledge for one kind of work: the turn carries one line («when to use»), the full
+ * - a skill is knowledge for one kind of work: the turn carries one catalog line, the full
  *   text is loaded on demand (`capability_load`) or placed by the dispatcher;
  * - a scenario is a whole task: inputs, steps, the «done» criterion, the skills it relies on and
  *   the models that fit it.
@@ -213,6 +213,13 @@ export function capabilityText(capabilities: ModeCapabilities, id: string): stri
   return scenario ? scenarioText(scenario, capabilities, true) : null
 }
 
+function shortCapabilityCatalogText(capabilities: ModeCapabilities, loaded: ReadonlySet<string>): string {
+  const rows = [...capabilities.scenarios, ...capabilities.skills]
+    .filter(item => !loaded.has(item.id))
+    .map(item => `${item.id} — ${item.title.replace(/[\r\n]+/g, ' ')}`)
+  return rows.length ? [`Загрузи нужный сценарий или навык через ${CAPABILITY_LOAD_TOOL} по id.`, ...rows].join('\n') : ''
+}
+
 /** One line per skill and scenario: what every turn carries instead of the full texts. */
 export function capabilityCatalogText(capabilities: ModeCapabilities, loaded: ReadonlySet<string> = new Set(), builtin?: (id: string) => string): string {
   const rows = [
@@ -230,7 +237,7 @@ export function capabilityCatalogText(capabilities: ModeCapabilities, loaded: Re
  * Prompt entries of the mode for one turn: instructions, the texts the dispatcher chose and the
  * catalog of everything else. Without a selection every instruction stays and nothing is preloaded.
  */
-export function capabilityInstructions(capabilities: ModeCapabilities, modeName: string, selection?: CapabilitySelection | null, builtin?: (id: string) => string): ChatInstruction[] {
+export function capabilityInstructions(capabilities: ModeCapabilities, modeName: string, selection?: CapabilitySelection | null, builtin?: (id: string) => string, shortCatalog = true): ChatInstruction[] {
   const off = new Set(selection?.instructionsOff ?? [])
   const out: ChatInstruction[] = capabilities.instructions
     .filter(item => item.required || !off.has(item.id))
@@ -251,7 +258,9 @@ export function capabilityInstructions(capabilities: ModeCapabilities, modeName:
     out.push({ id: `mode-skill-${id}`, title: `Навык «${skill.title}»`, enabled: true,
       description: `Навык мода «${modeName}», выбран для этого хода.`, text: skillText(skill) })
   }
-  const catalog = capabilityCatalogText(capabilities, loaded, builtin)
+  const catalog = selection && shortCatalog
+    ? shortCapabilityCatalogText(capabilities, loaded)
+    : capabilityCatalogText(capabilities, loaded, builtin)
   if (catalog) out.push({ id: 'mode-catalog', title: 'Сценарии и навыки мода', enabled: true,
     description: `Каталог мода «${modeName}»: описания, полный текст подгружается по необходимости.`, text: catalog })
   return out

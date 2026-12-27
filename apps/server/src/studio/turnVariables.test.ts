@@ -1,6 +1,6 @@
 import Fastify from 'fastify'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { EMPTY_CAPABILITIES } from '@voicechat/shared'
+import { capabilityInstructions, EMPTY_CAPABILITIES } from '@voicechat/shared'
 import type { LlmStreamHandlers } from '../claude/types.js'
 import { VoiceChatDb } from '../db/database.js'
 import { kbToolBroker, registerKbMcp } from '../kb/kbMcp.js'
@@ -94,9 +94,11 @@ it('executes bash only for a scoped turn and exposes a safe catalog and expanded
     { db, scope: id => id === 'live' ? { conversationId, userId } : undefined })
   registerKbMcp(app, { db, kb: {} as Parameters<typeof registerKbMcp>[1]['kb'], secret: 'key' })
   kbToolBroker.register('live', { userId, conversationId, projectId: null, turnId: 'test' })
-  setCapabilityDraft(conversationId, { ...EMPTY_CAPABILITIES, skills: [
-    { id: 'login', title: 'Login', when: 'Always', text: 'Visit {{var:HOST}} ' + token, tools: [] }
-  ] })
+  const mode = { ...EMPTY_CAPABILITIES, skills: [
+    { id: 'check', title: 'Check', when: 'Always', text: 'Check status', tools: [] },
+    { id: 'login', title: 'Login', when: 'On login', text: 'Visit {{var:HOST}} ' + token, tools: [] }
+  ] }
+  setCapabilityDraft(conversationId, mode)
   const call = async (path: string, name: string, args: object = {}) => (await app.inject({
     method: 'POST', url: '/mcp/' + path + '&k=key', headers: { accept: 'application/json, text/event-stream' },
     payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }
@@ -112,6 +114,9 @@ it('executes bash only for a scoped turn and exposes a safe catalog and expanded
     const list = JSON.parse(await call('kb?turn=live', 'variables_list'))
     expect(list).toContainEqual({ kind: 'secret', name: 'STAND_PASSWORD', scope: 'personal', description: 'fixture' })
     expect(list).toContainEqual(expect.objectContaining({ name: 'HOST', value: 'stand.local' }))
+    const items = capabilityInstructions(mode, 'Test', { skillIds: ['check'], instructionsOff: [] })
+    expect(items.map(item => item.id)).toEqual(['mode-skill-check', 'mode-catalog'])
+    expect(items[1]?.text?.split('\n').slice(1)).toEqual(['login — Login'])
     expect(await call('kb?turn=live', 'capability_load', { id: 'login' })).toContain('Visit stand.local ' + token)
   } finally { kbToolBroker.unregister('live'); await app.close() }
 })
