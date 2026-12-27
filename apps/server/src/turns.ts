@@ -2605,7 +2605,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           broadcast({ t: 'claude.usage', conversationId, usage }, userId)
         },
         history: variables.mask(plannerHistory || raw), builtin: builtins.text, approval: deps.rolesRequireApproval,
-        planner: { provider, model, client },
+        planner: { provider, model, client }, reasoningEffort,
         dispatcher: roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner =>
           countRun(accountedTurn ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession,
             originModuleId: billingOriginForConversation(conv!) }) : runner))
