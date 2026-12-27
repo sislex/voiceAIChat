@@ -21,22 +21,22 @@ interface ModelPrice {
  * modelId из официального справочника, чтобы неизвестная строка оставалась
  * unpriced. Базовая категория без метаданных — Standard / short context.
  *
- * Prices follow https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-11-17).
+ * Prices follow https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-27).
  * The first matching row wins, so a version row stands before its family row. A bare alias
  * (`fable`, `sonnet`, `haiku`, `opus`) is priced as the model the runner CLI resolves it to
- * (Claude Code 2.1.326: Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) — move the alias to the new
+ * (Claude Code 2.1.358: Fable 5.2, Opus 5.6, Sonnet 5.6, Haiku 5.5) — move the alias to the new
  * version row together with the CLI pin of the runner.
  * `cacheWrite` is the 1-hour rate: Claude Code writes its prompt cache with the 1-hour TTL.
  */
 const CLAUDE_PRICES: { match: RegExp; price: ModelPrice; long?: ModelPrice }[] = [
-  // The bare `default` alias resolves to Fable 5.2 in the current runner CLI.
+  // `default` is no longer offered; old rows keep the price they were recorded with.
   { match: /(fable|mythos)-5-2|^fable$|^default$/i, price: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 16 } },
   { match: /(fable|mythos)-5-1/i, price: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 20 } },
   { match: /fable|mythos/i, price: { input: 10, output: 50, cacheRead: 1, cacheWrite: 20 } },
-  { match: /opus-5-5|^opus(\[1m\])?$/i, price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 } },
+  { match: /opus-5-[56]|^opus(\[1m\])?$/i, price: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 8 } },
   { match: /opus-4(-1)?(-\d{8})?$/i, price: { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 30 } },
   { match: /opus/i, price: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 10 } },
-  { match: /sonnet-5-5|^sonnet(\[1m\])?$/i, price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 4 } },
+  { match: /sonnet-5-[56]|^sonnet(\[1m\])?$/i, price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 4 } },
   { match: /sonnet-5/i, price: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 4 } },
   { match: /sonnet/i, price: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 } },
   // Haiku 5.5 is the only Claude model with a length premium: prompts over 100K tokens.
