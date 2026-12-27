@@ -16,7 +16,8 @@ export function stagePrompt(stage: PlanStage, inputs: Inputs) {
   let remaining = INPUT_LIMIT
   const values = stage.needs.map(id => {
     const input = inputs.get(id)
-    if (!input) return '[нет данных]'
+    // Only a stage the user skipped leaves its consumer without an input.
+    if (!input) return '[нет данных: этап пропущен по решению пользователя. Не запрашивай их, выполни задание без них и назови пробел в результате]'
     const value = input.title + '\n' + input.output
     const part = value.slice(0, remaining)
     remaining -= part.length
