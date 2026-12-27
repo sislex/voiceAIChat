@@ -237,6 +237,9 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
         onDispatch() {
           dispatched = true
           reply.header('x-run-id', runId).header('cache-control', 'no-store').type('application/x-ndjson').send(stream)
+          // Node keeps the headers until the first body byte. A slow model would exceed the 20-second
+          // start limit of the calling Core; clients skip the blank line.
+          if (!stream.writableEnded) stream.write('\n')
         },
         onAdmissionError(status, reason) {
           const balance = ['insufficient_balance', 'budget_exhausted', 'daily_user_budget_exhausted', 'execution_cost_not_bounded'].includes(reason)
