@@ -58,6 +58,8 @@ describe('roles turn', () => {
     await t.manager.idle()
     expect(t.calls).toHaveLength(dispatch ? 1 : 2)
     expect(t.calls[0]?.prompt).toBe(text)
+    expect(t.calls[0]?.reasoningEffort).toBe('low')
+    if (!dispatch) expect(t.calls[1]?.reasoningEffort).toBe('medium')
     if (!dispatch) expect(t.calls[1]?.prompt).toContain('Previous answer')
     for (const call of t.calls) expect(call).toMatchObject({ textOnly: true, executionDisabled: true, sessionId: null })
     const costUsd = t.calls.length * 0.125
