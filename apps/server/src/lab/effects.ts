@@ -137,7 +137,10 @@ export class LabEffects {
       recordLabCall(this.id, tool, summary)
       return { value: rehearsalResult(tool, redact(args), summary) }
     }
-    return { error: true, value: 'Blocked by laboratory isolation: ' + tool }
+    // File tools see only the sandbox even when shell access to the selected machine is granted.
+    const hint = machine && file && remoteAgent === machine
+      ? '. File tools see only the sandbox in this run; read files of the selected machine with bash' : ''
+    return { error: true, value: 'Blocked by laboratory isolation: ' + tool + hint }
   }
 
   stop() {
