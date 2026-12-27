@@ -2,6 +2,19 @@ import { expect, it, vi } from 'vitest'
 import type { TurnStage } from '@voicechat/shared'
 import { TurnStages } from './turnStages.js'
 
+it.each(['dispatcher', 'summary'] as const)('prices %s using the resolved model and retained cache', kind => {
+  const rows: TurnStage[] = []
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {})
+  const call = stages.begin(kind)
+  call.row.model = 'haiku'
+  const usage = { inputTokens: 2, outputTokens: 10, cacheReadTokens: 8000, cacheCreationTokens: 100 }
+  call.usage(usage)
+  call.usage({ resolvedModel: 'gpt-5.4' })
+  call.finish('completed')
+  expect(rows[0]).toMatchObject({ ...usage, model: 'gpt-5.4' })
+  expect(rows[0]?.costUsd).toBeCloseTo((2 * 2.5 + 10 * 15 + 8000 * 0.25) / 1e6, 10)
+})
+
 it('matches concurrent calls by id and records no raw content', async () => {
   const rows: TurnStage[] = []
   const pending: Promise<void>[] = []

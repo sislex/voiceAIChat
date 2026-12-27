@@ -220,6 +220,7 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   attached_item_ids_json TEXT,
   cache_read_tokens INTEGER,
   cache_creation_tokens INTEGER,
+  cost_usd REAL,
   PRIMARY KEY (turn_id, stage_id, attempt),
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );

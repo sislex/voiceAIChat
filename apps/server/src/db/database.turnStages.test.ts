@@ -48,6 +48,12 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     const records = await db.chat.studioUsageStages('alice', query, 400)
     expect(records.map(stage => stage.turnId)).toEqual(['old', 'old', 'old'])
     expect(records.find(stage => stage.kind === 'assembly')?.attachedJson).toBe(JSON.stringify(assembly.attachedItemIds))
+    const dispatcher: TurnStage = { ...row, kind: 'dispatcher', stageId: 'dispatcher', outputTokens: 3,
+      cacheReadTokens: 7000, cacheCreationTokens: 23, costUsd: 0.002 }
+    await db.chat.recordTurnStage(dispatcher, 100)
+    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual({ ...dispatcher, recovery: null })
+    expect((await db.chat.studioUsageStages('alice', query, 400)).find(s => s.kind === 'dispatcher'))
+      .toMatchObject({ inputTokens: 7, outputTokens: 3, cacheReadTokens: 7000, cacheCreationTokens: 23, costUsd: 0.002 })
     await db.chat.recordTurnStage(model, 100)
     expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual({ ...model, recovery: null })
   } finally { await db.close() }

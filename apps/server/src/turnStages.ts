@@ -1,9 +1,9 @@
 import type { TurnBudget } from './turnRecovery.js'
-import type { TurnErrorReason, RecoveryDecision } from '@voicechat/shared'
+import { estimateCostUsd, type TurnErrorReason, type RecoveryDecision } from '@voicechat/shared'
 import { checkActionClaims, type ClaimTool } from './actionClaims.js'
 import { redact } from './operator/operatorMcp.js'
 import { buildStageSnapshot, toolPayload, type SnapshotDraft } from './turnStageSnapshots.js'
-import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnMeta, TurnUsage } from '@voicechat/shared'
+import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnMeta } from '@voicechat/shared'
 
 export const bytes = (value?: string | null): number | null =>
   typeof value === 'string' ? Buffer.byteLength(value) : null
@@ -47,16 +47,25 @@ export class TurnStages {
     }
     const snapshot: SnapshotDraft = {}
     let finished = false
-    const usage = (data?: TurnUsage & { model?: string; resolvedModel?: string }) => {
+    const usage = (data?: TurnMeta) => {
       if (finished || !data) return
       if (kind === 'dispatcher' || kind === 'summary') this.budget?.record(stageId + ':' + attempt, data, row.model)
       row.inputTokens = data.inputTokens ?? row.inputTokens
-      if (kind === 'model') {
+      if (kind === 'model' || kind === 'dispatcher' || kind === 'summary') {
         if (data.cacheReadTokens != null) row.cacheReadTokens = data.cacheReadTokens
         if (data.cacheCreationTokens != null) row.cacheCreationTokens = data.cacheCreationTokens
       }
       row.outputTokens = data.outputTokens ?? row.outputTokens
       row.model = data.resolvedModel || (data.model === 'default' && row.model ? row.model : data.model) || row.model
+      if (kind === 'dispatcher' || kind === 'summary') {
+        if (data.costUsd != null) row.costUsd = data.costUsd
+        else if (row.inputTokens != null && row.outputTokens != null) {
+          row.costUsd = estimateCostUsd(row.model ?? undefined, {
+            ...data, inputTokens: row.inputTokens, outputTokens: row.outputTokens,
+            cacheReadTokens: row.cacheReadTokens ?? undefined, cacheCreationTokens: row.cacheCreationTokens ?? undefined
+          })
+        }
+      }
     }
     const finish = (status: TurnStageStatus, reason?: Failure, timed = true) => {
       if (finished) return

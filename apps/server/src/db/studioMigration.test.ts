@@ -10,7 +10,7 @@ it.skipIf(Boolean(process.env.VC_TEST_DB_URL))('upgrades legacy Studio runs and 
   const dir = mkdtempSync(join(tmpdir(), 'vc-studio-migration-'))
   const path = join(dir, 'legacy.sqlite')
   const sources = ['source_conversation_id', 'source_turn_id', 'source_stage_id', 'source_attempt']
-  const stages = ['decision_json', 'attached_item_ids_json', 'cache_read_tokens', 'cache_creation_tokens']
+  const stages = ['decision_json', 'attached_item_ids_json', 'cache_read_tokens', 'cache_creation_tokens', 'cost_usd']
   try {
     const old = new Database(path)
     try {

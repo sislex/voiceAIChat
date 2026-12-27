@@ -307,16 +307,16 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,
       duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name,
-      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, error_message, recovery, limits_json, decision_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, cost_usd, error_message, recovery, limits_json, decision_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`, [
       turnStartedAt, stage.conversationId, stage.turnId, stage.stageId, stage.attempt, stage.ordinal,
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
       stage.errorReason, stage.inputTokens, stage.outputTokens, stage.inputBytes, stage.outputBytes, stage.toolName,
       stage.claimCheck ?? null, stage.claims ? JSON.stringify(stage.claims) : null,
       stage.kind === 'assembly' && stage.attachedItemIds ? JSON.stringify(stage.attachedItemIds) : null,
-      stage.kind === 'model' ? stage.cacheReadTokens ?? null : null,
-      stage.kind === 'model' ? stage.cacheCreationTokens ?? null : null,
+      stage.cacheReadTokens ?? null, stage.cacheCreationTokens ?? null,
+      stage.kind === 'dispatcher' || stage.kind === 'summary' ? stage.costUsd ?? null : null,
       stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null,
       stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null
     ])
@@ -370,7 +370,7 @@ export class ChatRepo extends BaseRepo {
       : "json_extract(s.payload, '$." + name + ".value')"
     return this.sql.all<UsageStage>(`SELECT c.id AS "conversationId", c.tenant_id AS "tenantId", t.turn_id AS "turnId", t.stage_id AS "stageId",
       t.attempt, t.started_at AS "startedAt", t.kind, t.status, t.tool_name AS "toolName",
-      t.model, t.input_tokens AS "inputTokens", t.output_tokens AS "outputTokens",
+      t.model, t.cost_usd AS "costUsd", t.input_tokens AS "inputTokens", t.output_tokens AS "outputTokens",
       t.cache_read_tokens AS "cacheReadTokens", t.cache_creation_tokens AS "cacheCreationTokens",
       t.input_bytes AS "inputBytes", t.duration_ms AS "durationMs", t.claim_check AS "claimCheck",
       t.attached_item_ids_json AS "attachedJson", s.expires_at AS "expiresAt",
@@ -842,7 +842,7 @@ export class ChatRepo extends BaseRepo {
       error_reason AS "errorReason", recovery, limits_json AS "limitsJson", decision_json AS "decisionJson",
       input_tokens AS "inputTokens",
       cache_read_tokens AS "cacheReadTokens",
-      cache_creation_tokens AS "cacheCreationTokens",
+      cache_creation_tokens AS "cacheCreationTokens", cost_usd AS "costUsd",
       output_tokens AS "outputTokens",
       input_bytes AS "inputBytes",
       output_bytes AS "outputBytes",
@@ -860,6 +860,7 @@ export class ChatRepo extends BaseRepo {
       }
       if (stage.status === 'cancelled') stage.errorReason = 'cancelled'
       else if (stage.errorReason || stage.status === 'error') stage.errorReason = errorReason(stage.errorReason ?? 'unknown')
+      if (stage.costUsd == null) delete stage.costUsd
       if (stage.cacheReadTokens == null) delete stage.cacheReadTokens
       if (stage.cacheCreationTokens == null) delete stage.cacheCreationTokens
       if (attachedJson) stage.attachedItemIds = parseJsonValue<string[]>(attachedJson, [])

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { USAGE_SORTS, type StudioUsageRow, type UsageItem } from '@voicechat/shared'
+import { estimateCostUsd, USAGE_SORTS, type StudioUsageRow, type UsageItem } from '@voicechat/shared'
 import { summarizeStudioUsage, type UsageStage } from './studioUsage.js'
 import { assignStats, metrics, sortUsage, turnStats } from './studioUsageMetrics.js'
 import { DAY, mergeUsage, usageReport, usageWindow } from './studioUsageDaily.js'
@@ -14,6 +14,28 @@ const stage: UsageStage = { turnId: 't', stageId: 'm', attempt: 1, startedAt: 5,
 const query = { scope: 'work', from: 0, to: 200 } as const
 const items = summarizeStudioUsage(query, [stage], 100).items
 const { stats } = turnStats([stage], 0)
+
+it('counts Codex routing, Claude summaries and the primary Claude response once', () => {
+  const primary = { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0, cacheCreationTokens: 0 }
+  const routing = { inputTokens: 2, outputTokens: 10, cacheReadTokens: 8000, cacheCreationTokens: 40 }
+  const main = { ...stage, model: 'sonnet' }
+  const dispatcher = { ...stage, ...routing, kind: 'dispatcher' as const, model: 'gpt-5.4' }
+  const summary = { ...stage, kind: 'summary' as const, model: 'haiku', costUsd: 0.004 }
+  const calls = [dispatcher, summary, main]
+  const other = estimateCostUsd(dispatcher.model, routing)! + summary.costUsd
+  const total = { inputTokens: 202, outputTokens: 50, cacheReadTokens: 8000, cacheCreationTokens: 40 }
+  const price = estimateCostUsd(main.model, primary)! + other
+  for (const meta of [{ ...primary, costUsd: 1 }, { costUsd: 1 }, { ...total, costUsd: 1 + other }]) {
+    const result = turnStats(calls, 0, meta)
+    expect(result.stats).toMatchObject(total)
+    expect(result.stats.costUsd).toBeCloseTo(1 + other, 10)
+    expect(result.stats.estimatedCostUsd).toBeCloseTo(price, 10)
+    expect(result.requestBytes).toBe(40)
+  }
+  expect(turnStats(calls, 0, { costUsd: price }).stats.costUsd).toBe(price)
+  expect(turnStats([main], 0, { costUsd: 1 }).stats).toMatchObject({ ...primary, costUsd: 1,
+    estimatedCostUsd: estimateCostUsd(main.model, primary) })
+})
 
 it('splits shared blocks by bytes and caps the total attribution at turn input', () => {
   const rows = assignStats(items, stats, 40, 1)
