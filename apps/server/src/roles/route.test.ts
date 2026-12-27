@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { LlmClient } from '@voicechat/shared'
+import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
+import { plannerText } from './prompts.js'
 import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
 import { TurnBudget } from '../turnRecovery.js'
@@ -17,6 +18,17 @@ const plan = (goal: string, count = 3) => ({
   }))
 })
 const planned = (goal: string, count?: number) => JSON.stringify({ kind: 'plan', plan: plan(goal, count) })
+
+it('schedules the planner example as two independent checks followed by a comparison', () => {
+  const example = plannerText.split('\n\n').find(block => block.startsWith('Пример для просьбы'))
+  const parsed = parseRolePlan(example?.slice(example.indexOf('\n') + 1) ?? '')
+  if (!parsed.ok) throw new Error(parsed.error)
+  if (parsed.value.kind !== 'plan') throw new Error('Expected a plan')
+
+  expect(parsed.value.plan.stages).toMatchObject(comparisonGraph)
+  expect(planWaves(parsed.value.plan).map(wave => wave.map(stage => stage.id)))
+    .toEqual([['s1', 's2'], ['s3']])
+})
 
 describe('roles turn', () => {
   const h = setupRestHarness()
