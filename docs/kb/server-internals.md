@@ -3839,7 +3839,8 @@ The default model dispatcher (`prompt/dispatcher.ts`) is one tool-free call befo
 `{scenario, skills, instructionsOff, reason}`. `parseDispatcherAnswer` drops unknown ids, never turns off a required
 instruction and takes the model from the scenario's `models` — the first one the user may run. A timeout (25 s), an error or
 an unreadable answer gives `null`: the turn runs with the full set. The dispatcher is skipped for requests shorter than 12
-characters and for delegated turns. Its model is `dispatcher.model`, else `claude:haiku`. The choice is shown as the first
+characters and for delegated turns. Its model is `dispatcher.model`, else
+`codex:gpt-6-luna`, else `claude:haiku` (`dispatcherModel`); it runs at low reasoning effort. The choice is shown as the first
 line of the reply («🧭 Диспетчер: …»). The model of the scenario replaces the conversation model for this turn only.
 
 Not done yet: a model per step of a scenario, and server-side restriction of tools to the scenario's list (the list is a
@@ -3854,7 +3855,7 @@ stands, code, notes, models, laboratory) and scenarios (ship, release, Core UI r
 image build, train resume, card, pull request, Make stand sync, development stands on a machine, prod check, model login errors, defect
 from logs). `OPERATOR_CAPABILITIES` points to the set, so operator conversations get it merged
 with their shared mode by `turnMode`, the legacy `OPERATOR_INSTRUCTIONS` text is not sent, and the
-dispatcher (default model `claude:haiku`) picks the scenario and skills before the turn. Setting
+dispatcher (default model `codex:gpt-6-luna`) picks the scenario and skills before the turn. Setting
 `OPERATOR_CAPABILITIES` to `null` returns the legacy text. Laboratory result on the 49 operator
 tasks: legacy text 42 on qwen-3.6; the set with the dispatcher 47 on qwen-3.6, 48 on haiku and
 gpt-6.2-sol. Change an entry only together with a laboratory rerun of the operator tasks: pass the

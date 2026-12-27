@@ -8,7 +8,14 @@ import type { TurnErrorReason } from '@voicechat/shared'
 
 import { dispatcherPrompt, parseDispatcherAnswer, type CapabilitySelection, type LlmClient, type ModeCapabilities } from '@voicechat/shared'
 
-export const DISPATCHER_DEFAULT_MODEL = 'claude:haiku'
+export const DISPATCHER_DEFAULT_MODEL = 'codex:gpt-6-luna'
+/** Used when neither the model of the mode nor the default is available to the user. */
+export const DISPATCHER_FALLBACK_MODEL = 'claude:haiku'
+
+/** Model of the dispatcher call: the mode's own choice, then the default, then the fallback. */
+export function dispatcherModel(configured: string, usable: (model: string) => boolean): string | undefined {
+  return [configured, DISPATCHER_DEFAULT_MODEL, DISPATCHER_FALLBACK_MODEL].find(value => value && usable(value))
+}
 /** Requests shorter than this carry nothing to choose from («да», «продолжай»). */
 export const DISPATCHER_MIN_REQUEST = 12
 const TIMEOUT_MS = 25_000
@@ -75,7 +82,7 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
         observation.row.inputBytes = Buffer.byteLength(prompt)
       }
       handle = client.send(
-        { prompt, sessionId: null, model, permissionMode: 'plan', executionDisabled: true, userId },
+        { prompt, sessionId: null, model, reasoningEffort: 'low', permissionMode: 'plan', executionDisabled: true, userId },
         {
           onSession: async () => {},
           onDelta: async (delta) => { text += delta },

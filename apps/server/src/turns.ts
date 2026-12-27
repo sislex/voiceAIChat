@@ -49,7 +49,7 @@ import { TurnVariables } from './studio/turnVariables.js'
 import { StudioVariables } from './studio/variables.js'
 import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
-import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
+import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
 import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
@@ -1075,7 +1075,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return (pairProvider === 'claude' || (pairProvider === 'codex' && !!deps.codex)) && isProviderAllowed(access, pairProvider)
           && deploymentModel(access, pairProvider, pairModel, deps.chatModels) === pairModel
       }
-      const dispatcherPair = [dispatchCapabilitiesOf.dispatcher.model, DISPATCHER_DEFAULT_MODEL].find((value) => value && usable(value))
+      const dispatcherPair = dispatcherModel(dispatchCapabilitiesOf.dispatcher.model, usable)
       if (fastRouting && !resume && !budget.stopped && !budget.limit()) {
         const decision = await prepare('routing', studioDispatch(deps.db, userId,
           { id: conv.sharedModeId ?? null, name: turnSharedMode.name }, dispatchCapabilitiesOf, dispatchText, req.dispatch))
