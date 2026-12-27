@@ -5,8 +5,8 @@
       "package": "@sislexa/make",
       "workspace": "apps/make",
       "repository": "https://github.com/sislex/make",
-      "version": "1.8.52",
-      "commit": "ea29933925eae59c1026f55006ff1f991c6033b7"
+      "version": "1.8.53",
+      "commit": "e23c9ad5c81077b8deadc67e1b5dcfa0877453bb"
     },
     "playwright-reader": {
       "package": "@sislexa/playwright-reader",
@@ -75,8 +75,8 @@
       "package": "@sislexa/kanban",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/sislexa-kanban",
-      "version": "0.2.120",
-      "commit": "0626d118e1a16c0e5993b1708489e7ba8568bf93"
+      "version": "0.2.121",
+      "commit": "b2afeca6c76253d7582bd5256846aaae8d0cc952"
     }
   }
 }

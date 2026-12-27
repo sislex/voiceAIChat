@@ -5162,3 +5162,7 @@ When the key is missing or invalid, secret creation and update return HTTP 503 w
 <!-- release-train:e56f4fc7-8c69-48d5-9f60-09625f92bd0f -->
 
 <!-- release-train:96b022ec-f67c-434b-83a8-649f7a86b249 -->
+
+<!-- release-train:180f0dd5-278d-4ce7-9ce1-dc7f069fc9cb -->
+- sislex/make: 1.8.53
+- sislex/sislexa-kanban: 0.2.121

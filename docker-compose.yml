@@ -254,7 +254,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:ea29933925eae59c1026f55006ff1f991c6033b7}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:e23c9ad5c81077b8deadc67e1b5dcfa0877453bb}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -326,7 +326,7 @@ services:
   # (docs/plans/kanban-service.md). Профиль `kanban`: включается вместе с VC_KANBAN_MODE=remote
   # у ядра. Том данных общий — скриншоты QA и вложения читаются с /data напрямую, как у Make.
   kanban:
-    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:0626d118e1a16c0e5993b1708489e7ba8568bf93}
+    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:b2afeca6c76253d7582bd5256846aaae8d0cc952}
     profiles: ["kanban"]
     mem_limit: 1g
     depends_on:
