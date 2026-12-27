@@ -1,7 +1,7 @@
 import { technicalOnly } from './technical.js'
-import { estimateCostUsd, labLane, labModelMatches, type LabEstimate, type LabExperimentSpec } from '@voicechat/shared'
+import { ROLE_LIMITS, estimateCostUsd, labLane, labModelMatches, type LabEstimate, type LabExperimentSpec } from '@voicechat/shared'
 
-interface LabCostSample { provider: string; model: string; mode: string; shared: string; cost: number }
+interface LabCostSample { processing?: string; provider: string; model: string; mode: string; shared: string; cost: number }
 
 /** Each history sample includes the billed cost of system context and cache usage. */
 export function estimateLab(spec: LabExperimentSpec, history: readonly LabCostSample[] = []): LabEstimate {
@@ -13,6 +13,7 @@ export function estimateLab(spec: LabExperimentSpec, history: readonly LabCostSa
       return matches.length === 1 && matches[0] === variant.model
     }
     const costs = history.filter(row => row.provider === variant.provider && sameModel(row.model) &&
+      (row.processing ?? 'normal') === (variant.processing ?? 'normal') &&
       row.mode === variant.assistantMode && row.shared === (variant.sharedModeId ?? '') &&
       Number.isFinite(row.cost) && row.cost > 0).map(row => row.cost).sort((a, b) => a - b)
     if (costs.length) samples.set(variant.id, costs)
@@ -45,8 +46,10 @@ export function estimateLab(spec: LabExperimentSpec, history: readonly LabCostSa
         return 8 * repeats * (estimateCostUsd(variant.model, usage) ?? estimateCostUsd('opus-4', usage)!)
       }
       low += price(1000, 256)
-      expected += price(4000, 1024)
-      high += price(12000, 4096)
+      // Without history the number of calls is unknown. Use the range midpoint for reservations.
+      const calls = variant.processing === 'roles' ? ROLE_LIMITS.maxRuns : 1
+      expected += price(4000, 1024) * (1 + calls) / 2
+      high += price(12000, 4096) * calls
     }
   }
   const usd = (n: number) => Math.ceil(n * 1e6) / 1e6

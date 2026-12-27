@@ -1,6 +1,7 @@
 import { guardStudioTurn, recordStudioFailure } from './studio/safety.js'
 import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
+import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
 import { runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
 import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, skipDispatcher, type RoleRoute } from './roles/route.js'
@@ -375,6 +376,7 @@ export interface StartTurnRequest {
   dispatch?: import('@voicechat/shared').DispatchRecheckRequest
   /** Internal origin marker for skipped dispatch diagnostics only. */
   labRun?: boolean
+  onLabRoles?: (details: NonNullable<import('@voicechat/shared').LabRunResult['roles']>, costUsd?: number) => void
   /** Prior messages in the dispatched cold prompt, excluding the current user request. */
   onHistorySent?: (count: number) => void
   /** Internal lab observer, called before the final message becomes visible. */
@@ -407,6 +409,7 @@ export interface StartTurnRequest {
 }
 
 export interface TurnManager {
+  readonly labRolesEnabled?: boolean
   /** Запустить ход в разговоре (прежний ход этого разговора отменяется). */
   start(req: StartTurnRequest): Promise<void>
   /** Отменить ход разговора; без conversationId — все активные ходы. */
@@ -502,6 +505,7 @@ interface TurnState {
   usage?: TurnUsage
   roleUsage?: TurnMeta
   planRun?: TurnMeta['planRun']
+  journal?: PlanJournal
   planWork?: Promise<RoleRoute>
   claudeSessionId?: string
   /** Ход завершён (done/error/flush) — поздние события CLI игнорируются. */
@@ -732,11 +736,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       track(assemblyWrite)
     }
     let variables = new TurnVariables()
+    let plannerCost: number | undefined
     const stages = new TurnStages(conversationId, turnId,
       async (row, start, draft, toolSnapshot) => {
         row = variables.mask(row)
         draft = variables.mask(draft)
         try { attemptEvents.record(row, draft) } catch { /* Optional diagnostics. */ }
+        if (row.kind === 'planner') plannerCost = row.costUsd ?? undefined
         if (row.kind === 'model' && row.claimCheck) {
           try { req.onClaimCheck?.(row.claimCheck) } catch { /* Optional observer. */ }
         }
@@ -1086,7 +1092,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
     const useRoles = !!saved || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
-      !req.delegation && !req.labRun && !isolation && !replay && !resume && !answeredQuestion && !req.answerQuestionId
+      !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
     const dispatchStage = useRoles || req.answerWithModel ? undefined : stages.main('dispatcher')
     const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
     const usable = (value: string) => {
@@ -2306,7 +2312,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(meta?.codexThreadUsage?.sessionId ? { sessionId: meta.codexThreadUsage.sessionId } : {}),
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
-            durationMs: meta?.durationMs ?? now() - startedAt,
+            durationMs: req.labRun && useRoles ? now() - startedAt : meta?.durationMs ?? now() - startedAt,
             model: pinnedClaude ? model : resolvedModel,
             // The alias above is what the user picked; this is the model that really answered.
             // `modelUsage` of the result wins over `system/init` (set by the stream parser).
@@ -2404,7 +2410,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               merged,
               requestedTarget,
               chatOutput.files.length ? chatOutput.files : undefined,
-              req.runPlan ? undefined : routing?.planRun?.sourceMessageId,
+              turn.journal?.messageId,
               conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now())
             )
             if (direct && !disabledContext.has('personalization')) {
@@ -2628,7 +2634,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (blockedCall()) return
       assemblyStage.finish('completed')
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        history: variables.mask(plannerHistory || raw), approval: deps.rolesRequireApproval })
+        history: variables.mask(plannerHistory || raw), approval: req.labRun ? false : deps.rolesRequireApproval })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
@@ -2650,7 +2656,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const paths = files?.map(file => file.serverPath) ?? []
           material = requestMaterial(variables.mask([sourceText, buildPrompt([], paths), inline].filter(Boolean).join('\n\n')), files)
         }
-        turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0, workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, chat: deps.db.chat, conversationId, turnId,
+        turn.journal = new PlanJournal(deps.db.chat, userId, conversationId, turnId,
+          req.runPlan ? randomUUID() : source.sourceMessageId, turn.execTarget)
+        turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0,
+          workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, journal: turn.journal,
           target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,
           skip: req.runPlan?.skip, mask: value => variables.mask(value),
@@ -2664,6 +2673,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
       if (!routing?.planRun && blockedCall()) return
       if (routing?.answer) {
+        if (req.labRun && req.onLabRoles) {
+          const plan = routing.planRun
+          const costs = plan?.stages.flatMap(stage => stage.costUsd == null ? [] : [stage.costUsd])
+          req.onLabRoles({
+            answeredBy: routing.answer.role, stages: plan?.stages.length ?? 0, runs: budget.roleRuns.count(),
+            planStatus: plan?.status, planCostUsd: plannerCost,
+            stageCostUsd: costs?.length ? costs.reduce((sum, cost) => sum + cost, 0) : undefined
+          }, routing.usage.costUsd)
+        }
         await handlers.onDone(routing.answer.text)
         return
       }
@@ -3256,6 +3274,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     for (const [conversationId, turn] of [...turns]) {
       turns.delete(conversationId)
+      const checkpoint = turn.journal?.interrupt()
+      if (turn.journal) turn.stages.budget?.cancellation.abort()
       if (turn.source.labRun) turn.partial = redact(turn.partial)
       turn.stages.close('cancelled', turn.partial, turn.usage)
       turn.done = true
@@ -3264,10 +3284,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // После restart очередь не должна неожиданно продолжиться вслед за
       // прерванным ответом: пользователь явно выберет дальнейшее действие.
       await deps.db.chat.setTurnQueuePaused(turn.userId, conversationId, true)
+      const plan = await checkpoint
+      if (plan) turn.partial = plan.text
       if (!turn.partial.trim()) continue
       const meta: TurnMeta = {
         // Usage до обрыва — result-событие CLI с итогами уже не придёт.
         ...turn.usage,
+        ...plan?.meta,
         ...(turn.claudeSessionId ? { sessionId: turn.claudeSessionId } : {}),
         turnId: turn.turnId,
         durationMs: now() - turn.startedAt,
@@ -3285,7 +3308,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         timeHHMM(),
         turn.provider,
         meta,
-        turn.execTarget
+        turn.execTarget,
+        undefined,
+        turn.journal?.messageId
       )
       await deps.kbUsage?.attachTurn({
         turnId: turn.turnId,
@@ -3301,6 +3326,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   return {
+    labRolesEnabled: !!(deps.rolesMode && deps.rolesExecute),
     start,
     resetThread,
     cancel,

@@ -727,6 +727,38 @@ export class ChatRepo extends BaseRepo {
     return attemptStage(id, turnId, saved)
   }
 
+  async checkpointPlan(userId: string, conversationId: string, turnId: string, snapshot: string,
+    results: PlanStageResult[], initial: boolean) {
+    await this.sql.transaction(async () => {
+      const expiresAt = Date.now() + stageSnapshotLimits().ttlMs
+      if (initial) {
+        if (!await this.ownsConversation(userId, conversationId)) return
+        await this.sql.run('INSERT INTO plan_runs (turn_id, conversation_id, snapshot_json, expires_at) VALUES (?, ?, ?, ?)',
+          [turnId, conversationId, snapshot, expiresAt])
+      } else {
+        const updated = await this.sql.run(
+          'UPDATE plan_runs SET snapshot_json = ?, expires_at = ? WHERE turn_id = ? AND conversation_id = ?',
+          [snapshot, expiresAt, turnId, conversationId])
+        if (!updated.changes) return
+      }
+      for (const result of results) await this.recordPlanStageResult(userId, result)
+    })
+  }
+
+  async pendingPlans() {
+    return this.sql.all<{ turn_id: string; conversation_id: string; user_id: string; snapshot_json: string }>(
+      `SELECT p.turn_id, p.conversation_id, c.user_id, p.snapshot_json
+       FROM plan_runs p JOIN conversations c ON c.id = p.conversation_id WHERE p.expires_at > ?`, [Date.now()])
+  }
+
+  async recoverPlan(turnId: string, conversationId: string, save: () => Promise<void>) {
+    // Claim and publish in one transaction. A rollback leaves the checkpoint available.
+    await this.sql.transaction(async () => {
+      const claimed = await this.sql.run('DELETE FROM plan_runs WHERE turn_id = ? AND conversation_id = ?', [turnId, conversationId])
+      if (claimed.changes) await save()
+    })
+  }
+
   async recordPlanStageResult(userId: string, result: PlanStageResult): Promise<boolean> {
     const { conversationId, turnId, stageId, attempt, status, type, costUsd, startedAt, durationMs } = result
     if (!await this.ownsConversation(userId, conversationId)) return false
@@ -775,6 +807,7 @@ export class ChatRepo extends BaseRepo {
   }
 
   async pruneStageSnapshots(now = Date.now()): Promise<void> {
+    await this.sql.run('DELETE FROM plan_runs WHERE expires_at <= ?', [now])
     await this.sql.run('DELETE FROM plan_stage_results WHERE expires_at <= ?', [now])
     // Retain only the deadline after TTL cleanup, including pre-migration snapshots.
     await this.sql.run(`UPDATE turn_stages SET snapshot_expires_at = (
@@ -1993,19 +2026,20 @@ export class ChatRepo extends BaseRepo {
     const measured = pg
       ? "COALESCE(r.result_json::jsonb->>'costEstimated', 'false') = 'false'"
       : "COALESCE(json_extract(r.result_json, '$.costEstimated'), 0) = 0"
-    return this.sql.all<{ provider: string; model: string; mode: string; shared: string; cost: number }>(`
+    return this.sql.all<{ provider: string; model: string; mode: string; shared: string; processing: string; cost: number }>(`
       WITH samples AS (
         SELECT r.id, r.finished_at, ${field('provider')} AS provider, ${field('model')} AS model,
-          ${field('assistantMode')} AS mode, COALESCE(${field('sharedModeId')}, '') AS shared, ${cost} AS cost
+          ${field('assistantMode')} AS mode, COALESCE(${field('sharedModeId')}, '') AS shared,
+          COALESCE(${field('processing')}, 'normal') AS processing, ${cost} AS cost
         FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
         ${variants}
         WHERE e.user_id = ? AND r.status IN ('passed','failed') AND r.finished_at IS NOT NULL
           AND ${field('id')} = r.variant_id AND ${measured}
       ), ranked AS (
-        SELECT *, ROW_NUMBER() OVER (PARTITION BY provider, model, mode, shared ORDER BY finished_at DESC, id DESC) AS position_in_group
+        SELECT *, ROW_NUMBER() OVER (PARTITION BY provider, model, mode, shared, processing ORDER BY finished_at DESC, id DESC) AS position_in_group
         FROM samples WHERE cost > 0
       )
-      SELECT provider, model, mode, shared, cost FROM ranked WHERE position_in_group <= 20`, [userId])
+      SELECT provider, model, mode, shared, processing, cost FROM ranked WHERE position_in_group <= 20`, [userId])
   }
 
   async listLabExperiments(userId: string, limit = 50): Promise<LabExperiment[]> {
@@ -2831,6 +2865,9 @@ export class ChatRepo extends BaseRepo {
     const touch = this.sql.prepare(`UPDATE conversations SET updated_at = ?, context_usage_json = COALESCE(?, context_usage_json) WHERE id = ?`)
     const metaJson = meta && Object.keys(meta).length > 0 ? JSON.stringify(stripServiceData(meta)) : null
     await this.sql.transaction(async () => {
+      if (role === 'ai' && meta?.planRun && meta.turnId) {
+        await this.sql.run('DELETE FROM plan_runs WHERE turn_id = ? AND conversation_id = ?', [meta.turnId, conversationId])
+      }
       const parentId = await this.activeLeafId(conversationId)
       const position = ((await this.sql.get(`SELECT COALESCE(MAX(history_position), 0) + 1 AS position FROM messages WHERE conversation_id = ?`, [conversationId])) as { position: number }).position
       const siblingWhere = `conversation_id = ? AND role = ? AND (parent_message_id = ? OR (parent_message_id IS NULL AND ? IS NULL))

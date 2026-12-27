@@ -5,6 +5,7 @@ import type { StartTurnRequest, TurnManagerDeps } from '../turns.js'
 import { redact } from '../operator/operatorMcp.js'
 import { addSpend, type RoleCallOptions, type RoleRoute, type Target } from './route.js'
 import { executePlan, type PlanExecution } from './execute.js'
+import type { PlanJournal } from './journal.js'
 import { assemble } from './assemble.js'
 import { MATERIAL_LIMIT, runWorker } from './worker.js'
 import type { readChatFile } from '../fileStorage/chatRead.js'
@@ -45,7 +46,6 @@ function validated(plan: unknown): TurnPlan | undefined {
 }
 
 type Source = { plan: TurnPlan; sourceMessageId: string; previous?: PlanExecution }
-type Chat = TurnManagerDeps['db']['chat']
 
 export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): Promise<Source | undefined> {
   const { userId, conversationId, runPlan } = req
@@ -92,9 +92,7 @@ export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): P
 }
 
 interface Options extends RoleCallOptions, Source {
-  chat: Chat
-  conversationId: string
-  turnId: string
+  journal: PlanJournal
   text: string
   target: Target
   base: LlmRequest
@@ -109,22 +107,6 @@ interface Options extends RoleCallOptions, Source {
   progress: (run: PlanRunState) => void
 }
 
-async function storeResults(options: Options, execution: PlanExecution) {
-  const { chat, userId, conversationId, turnId, plan } = options
-  const { state, answers, splits } = execution
-  for (const stage of state.stages) {
-    const { id: stageId, parentId, ...fields } = stage
-    const spec = (parentId ? splits.get(parentId) : plan)?.stages.find(s => s.id === stageId.split('/').at(-1))
-    if (!spec) continue
-    const key = { conversationId, turnId, stageId, type: spec.result.type }
-    // Attempt zero holds the private subplan independently of subsequent assembly attempts.
-    const split = splits.get(stageId)
-    if (split) await chat.recordPlanStageResult(userId, { ...key, attempt: 0, status: 'waiting',
-      output: JSON.stringify(split) })
-    if (stage.attempt) await chat.recordPlanStageResult(userId, { ...key, ...fields, output: answers.get(stageId)?.output })
-  }
-}
-
 function outputs(execution: PlanExecution) {
   return new Map([...execution.answers].map(([id, answer]) => [id, answer.output]))
 }
@@ -137,11 +119,18 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
     addSpend(usage, data)
     options.onSpend?.({ ...usage })
   }
+  const persistedPlan = safe(plan)
   budget.beginModel()
   const execution = await executePlan({
     ...options, model, metered: true, materialTruncated: options.material?.truncated,
-    onChange: state => progress(safe({ ...state, status: 'running' })),
+    onChange(state, execution) {
+      const run = safe({ ...state, status: 'running' as const })
+      options.journal.checkpoint(persistedPlan, run, usage, provider, model, execution)
+      progress(run)
+    },
     async runStage(request, ctx) {
+      await options.journal.pending
+      ctx.signal.throwIfAborted()
       const inputs = new Map<string, { title: string; output: string }>()
       request.inputs.forEach((input, i) => {
         if ('value' in input) inputs.set(ctx.stage.needs[i], { title: ctx.titles[i], output: input.value })
@@ -166,6 +155,8 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
       return { ...safe(result), costUsd: worker.usage.costUsd }
     },
     async assemble(_, ctx) {
+      await options.journal.pending
+      ctx.signal.throwIfAborted()
       const local: TurnMeta = {}
       const checked = await assemble({ ...options, metered: true, usage: local, onSpend: undefined,
         run: ctx.execution.state, parent: { ...ctx.stage, id: ctx.path },
@@ -177,10 +168,12 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
     }
   })
   const run = execution.state
-  await storeResults(options, execution)
+  await options.journal.pending
   const update = () => {
     run.runs = budget.roleRuns.count()
-    progress(safe({ ...run, status: 'running' }))
+    const current = safe({ ...run, status: 'running' as const })
+    options.journal.checkpoint(persistedPlan, current, usage, provider, model, execution)
+    progress(current)
   }
   budget.roleRuns.observe(update)
   const checked = await assemble({ ...options, metered: true, run, outputs: outputs(execution) })
@@ -191,6 +184,8 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
   else if (budget.limit()) run.status = 'budget_exhausted'
   else if (!checked.complete && run.status === 'done') run.status = 'partial'
   const planRun = safe(run)
+  options.journal.checkpoint(persistedPlan, planRun, usage, provider, model, execution)
+  await options.journal.pending
   progress(planRun)
   const role = plan.stages.length === 1 ? 'worker' : 'checker'
   return { usage, plan, planRun, answer: { role, text: safe(checked.answer),

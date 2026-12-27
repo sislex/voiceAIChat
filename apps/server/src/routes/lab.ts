@@ -16,7 +16,7 @@ import { labQuality } from '@voicechat/shared'
 import { estimateLab } from '../lab/estimate.js'
 import { registerStudioExperiments } from './studioExperiments.js'
 import { registerLabAcceptanceRoutes } from './labAcceptance.js'
-import type { Lab } from '../lab/runner.js'
+import { rolesUnavailable, type Lab } from '../lab/runner.js'
 
 const id = z.string().trim().min(1).max(60).regex(/^[\w.:-]+$/)
 const words = z.array(z.string().trim().min(1).max(300)).min(1).max(40)
@@ -47,6 +47,7 @@ export const labSpecSchema = z.object({
   }).strict()).min(1).max(LAB_LIMITS.tasks),
   variants: z.array(z.object({
     id, title: z.string().trim().max(80).optional(), provider: z.enum(['claude', 'codex']), model: z.string().trim().min(1).max(120),
+    processing: z.enum(['normal', 'roles']).optional(),
     assistantMode: z.enum(['chat', 'workspace', 'operator']),
     sharedModeId: z.string().min(1).max(128).regex(/^[\w:.-]+$/).optional(),
     execTarget: z.string().min(1).max(128).regex(/^[\w-]+$/).optional(),
@@ -75,12 +76,14 @@ export async function labExperimentView(db: VoiceChatDb, userId: string, experim
 }
 
 /** Checks a spec the way the REST route does; the operator tool starts experiments through the same rules. */
-export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknown, purpose: 'start' | 'validate' | 'replay' = 'start'):
+export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknown, purpose: 'start' | 'validate' | 'replay' = 'start', rolesEnabled = false):
   Promise<{ spec: LabExperimentSpec; estimate: ReturnType<typeof estimateLab> } | { status: number; error: Record<string, unknown> }> {
   const parsed = labSpecSchema.extend({ confirmedBudgetUsd: z.number().finite().nonnegative().optional() }).safeParse(body)
   if (!parsed.success) return { status: 400, error: { error: 'invalid_experiment', detail: parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join('.')}: ${issue.message}`) } }
   const { confirmedBudgetUsd, ...data } = parsed.data
   const spec = data as LabExperimentSpec
+  if (!rolesEnabled && spec.variants.some(v => v.processing === 'roles'))
+    return { status: 422, error: { error: 'roles_unavailable', detail: [rolesUnavailable] } }
   const unique = (items: Array<{ id: string }>) => new Set(items.map(item => item.id)).size === items.length
   if (!unique(spec.tasks) || !unique(spec.variants)) return { status: 400, error: { error: 'duplicate_id' } }
   if (spec.tasks.length * spec.variants.length * (spec.repeats ?? 1) > LAB_LIMITS.runs) return { status: 400, error: { error: 'too_many_runs', limit: LAB_LIMITS.runs } }
@@ -142,7 +145,9 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
   registerLabAcceptanceRoutes(app, db)
   registerCoverage(app, db)
   registerLabJournal(app, db, lab)
-  registerStudioExperiments(app, db, lab, billingSession, checkLabSpec)
+  const check: typeof checkLabSpec = (database, user, body, purpose) =>
+    checkLabSpec(database, user, body, purpose, lab.rolesEnabled)
+  registerStudioExperiments(app, db, lab, billingSession, check)
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   type Params = { id: string; turnId: string; stageId: string }
@@ -242,14 +247,14 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
   })
 
   app.post<{ Body: unknown }>('/api/lab/experiments/validate', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
-    const checked = await checkLabSpec(db, uid(req), req.body, 'validate')
+    const checked = await check(db, uid(req), req.body, 'validate')
     if ('error' in checked) return reply.code(checked.status).send(checked.error)
     return { estimate: checked.estimate, variants: checked.spec.variants }
   })
 
   app.post<{ Body: unknown }>('/api/lab/experiments', { bodyLimit: 2 * 1024 * 1024 }, async (req, reply) => {
     const userId = uid(req)
-    const checked = await checkLabSpec(db, userId, req.body)
+    const checked = await check(db, userId, req.body)
     if ('error' in checked) return reply.code(checked.status).send(checked.error)
     const experiment = await lab.start(userId, checked.spec, billingSession?.(req))
     return reply.code(201).send(await view(userId, experiment.id))

@@ -25,7 +25,7 @@ export interface LabDeps {
   limits?: LabLimits
   db: VoiceChatDb
   probeMcp?: (server: LabMcpServer) => Promise<boolean>
-  turns: Pick<TurnManager, 'start' | 'cancel'>
+  turns: Pick<TurnManager, 'start' | 'cancel' | 'labRolesEnabled'>
   /** Machine of operator variants that name none (`VC_OPERATOR_PROD_AGENT_ID`). */
   prodAgentId?: string
   isOnline?: (agentId: string) => boolean
@@ -42,7 +42,10 @@ export interface TrialReservation {
   demoSource?: boolean
 }
 
+export const rolesUnavailable = 'Для режима «С ролями» включите VC_ROLES_MODE и VC_ROLES_EXECUTE'
+
 export interface Lab {
+  readonly rolesEnabled?: boolean
   /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
   start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource, reservation?: TrialReservation): Promise<LabExperiment>
   queue(userId: string): LabQueue
@@ -76,6 +79,15 @@ export function createLab(deps: LabDeps): Lab {
   const writers = new Set<string>()
   // Repeating a model substitution or a stalled stage would spend the budget twice.
   const terminal = new WeakSet<LabRun>()
+  const stopping = new WeakMap<LabEffects, Promise<void>>()
+  function stop(effects: LabEffects) {
+    const pending = stopping.get(effects)
+    if (pending) return pending
+    effects.stop()
+    const cancellation = deps.turns.cancel(effects.id).catch(() => undefined)
+    stopping.set(effects, cancellation)
+    return cancellation
+  }
   // Conversations of active runs, and the runner errors reported for them.
   const watched = new Map<string, () => void>()
   const failures = new Map<string, string>()
@@ -240,9 +252,10 @@ export function createLab(deps: LabDeps): Lab {
     const effects = run.conversationId && labEffects(run.conversationId)
     if (effects) {
       const immediate = status === 'cancelled' || status === 'error'
-      if (immediate && !effects.abort.signal.aborted) {
-        effects.stop()
-        await deps.turns.cancel(effects.id).catch(() => undefined)
+      if (immediate) await stop(effects)
+      if (run.result.roles) {
+        result.roles = run.result.roles
+        result.costUsd ??= run.result.costUsd
       }
       result.isolation = await effects.close(immediate ? 0 : deps.sandboxRetentionMs ?? 0, async () => {
         await deps.db.chat.updateLabRun(run.id, { status, result: redact(result) })
@@ -316,11 +329,12 @@ export function createLab(deps: LabDeps): Lab {
     const stage = replay ? 'model' : state.demoSource ? 'read demo.txt' : undefined
     const deadline = startedAt + Math.min(taskSeconds, stage ? 60 : taskSeconds) * 1000
     const timedOut = () => {
-      if (stage) terminal.add(run)
+      if (stage || variant.processing === 'roles') terminal.add(run)
       return finish(run, 'error', { durationMs: now() - startedAt,
         error: stage ? `Истекло время ожидания этапа ${stage}` : 'Истекло время ожидания модели' })
     }
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
+    if (variant.processing === 'roles') await deps.db.chat.setConversationProcessing(userId, conversation.id, 'roles')
     await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, undefined, undefined, variant.provider, variant.model)
     // The mode is read again: it may have been changed or withdrawn since the experiment was created.
     const sharedMode = variant.sharedModeId ? await deps.db.settings.getSharedMode(variant.sharedModeId) : null
@@ -348,7 +362,9 @@ export function createLab(deps: LabDeps): Lab {
     let claimCheck: LabRunResult['claimCheck']
     const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
       ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
-    const startTurn = deps.turns.start({ labRun: true, skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
+    const startTurn = deps.turns.start({ labRun: true,
+      onLabRoles(roles, costUsd) { Object.assign(run.result, { roles, costUsd }) },
+      skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
 
     // Cancellation must also release a lane while runner admission is pending.
@@ -369,7 +385,7 @@ export function createLab(deps: LabDeps): Lab {
     for (;;) {
       await sleep(pollMs, undefined, { signal: sandbox.abort.signal }).catch(() => undefined)
       if (state.cancelled) {
-        return finish(run, 'cancelled', { error: 'Опыт остановлен' })
+        return finish(run, 'cancelled', { durationMs: now() - startedAt, error: 'Опыт остановлен' })
       }
       // A turn the runner refused saves no reply: report its error instead of waiting for the deadline.
       const failure = failures.get(conversation.id)
@@ -392,7 +408,7 @@ export function createLab(deps: LabDeps): Lab {
         const model = reply.meta?.resolvedModel || fallback?.[1] || reply.meta?.model
         // The CLI reports a 1M-context model without its `[1m]` suffix.
         const bare = (id: string) => id.replace(/\[1m\]$/, '')
-        const mismatch = model && bare(model) !== bare(variant.model) && !(variant.provider === 'claude' &&
+        const mismatch = run.result.roles?.answeredBy !== 'dispatcher' && model && bare(model) !== bare(variant.model) && !(variant.provider === 'claude' &&
           (variant.model === 'default' || variant.model === normalizeClaudeModel(model)))
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null && reply.meta?.claudeSessionCostUsd == null &&
@@ -402,7 +418,8 @@ export function createLab(deps: LabDeps): Lab {
           cacheReadTokens: reply.meta?.cacheReadTokens, cacheCreationTokens: reply.meta?.cacheCreationTokens }) : undefined
         const result: LabRunResult = {
           ...(snapshot ? { modeSnapshot: snapshot } : {}),
-          durationMs: reply.meta?.durationMs ?? now() - startedAt, costUsd: reply.meta?.costUsd ?? estimated,
+          durationMs: reply.meta?.durationMs ?? now() - startedAt,
+          costUsd: reply.meta?.costUsd ?? estimated,
           ...(estimated != null ? { costEstimated: true } : {}),
           inputTokens: reply.meta?.inputTokens, outputTokens: reply.meta?.outputTokens, cacheReadTokens: reply.meta?.cacheReadTokens,
           model, answer: reply.text.slice(0, ANSWER_LIMIT), toolCalls, checks: checks.results, ...(claimCheck ? { claimCheck } : {}),
@@ -430,8 +447,10 @@ export function createLab(deps: LabDeps): Lab {
   }
 
   return {
+    rolesEnabled: deps.turns.labRolesEnabled,
     queue,
     async start(userId, spec, billingSession, source, reservation) {
+      if (spec.variants.some(v => v.processing === 'roles') && !deps.turns.labRolesEnabled) throw Error(rolesUnavailable)
       if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
         v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
       const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source' | 'result'>> = []
@@ -464,8 +483,9 @@ export function createLab(deps: LabDeps): Lab {
         state.queue.length = 0
         await Promise.all([...state.active.values()].map(async id => {
           if (!id) return
-          labEffects(id)?.stop()
-          await deps.turns.cancel(id).catch(() => undefined)
+          const effects = labEffects(id)
+          if (effects) await stop(effects)
+          else await deps.turns.cancel(id).catch(() => undefined)
         }))
       }
       await deps.db.chat.setLabExperimentStatus(experimentId, 'cancelled')

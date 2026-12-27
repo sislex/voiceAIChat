@@ -3,6 +3,8 @@ import { LAB_PARALLEL, type LabExperimentSpec, type SharedMode, type TurnStage }
 import { createTurnManager, CURRENT_MESSAGE_TAIL } from '../turns.js'
 import { VoiceChatDb } from '../db/database.js'
 import { buildStageSnapshot } from '../turnStageSnapshots.js'
+import { checkLabSpec } from '../routes/lab.js'
+import { estimateLab } from './estimate.js'
 import { createLab, type Lab } from './runner.js'
 import { behavioralOutcome, toolEvidence } from './behavioral.js'
 
@@ -69,6 +71,92 @@ describe('instruction laboratory runner', () => {
     name: 'Проба', projectId: null,
     tasks: [{ id: 't1', title: 'Задание', prompt: 'Сделай', checks: [{ kind: 'contains', values: ['готово'] }] }],
     variants: [{ id: 'sonnet', provider: 'claude', model: 'sonnet', assistantMode: 'chat' }], ...patch
+  })
+
+  const roleVariant = () => ({ ...spec().variants[0]!, id: 'roles', processing: 'roles' as const })
+
+  function roleTrial(hang = false) {
+    const cancel = vi.fn()
+    const worker = vi.fn()
+    const turns = createTurnManager({ db, rolesMode: true, rolesExecute: true, rolesRequireApproval: true,
+      onTurnError: (_, id, message) => trial.turnFailed(id, message),
+      claude: { send(request, handlers) {
+        const system = request.systemPrompt ?? ''
+        let text = 'готово'
+        let costUsd = 0.01
+        if (system.includes('Ты диспетчер')) {
+          text = JSON.stringify({ kind: 'forward', reason: 'План' })
+          costUsd = 0.125
+        } else if (system.includes('Ты планировщик')) {
+          text = JSON.stringify({ kind: 'plan', plan: { version: 1, goal: 'Сравнить',
+            stages: ['s1', 's2'].map(id => ({ id, title: id, task: 'Проверить', needs: [], constraints: [],
+              access: 'read', result: { type: 'text', requirements: ['Отчёт'] } })) } })
+          costUsd = 0.25
+        } else if (system.includes('Ты исполнитель')) {
+          worker(request.model)
+          if (hang) return { cancel }
+          text = 'Данные'
+          costUsd = 0.125
+        } else if (system.includes('Ты проверяющий')) {
+          text = JSON.stringify({ answer: 'Итог готово', complete: false, missing: ['Нет даты'] })
+          costUsd = 0.25
+        }
+        queueMicrotask(() => { void handlers.onDone(text, { costUsd }) })
+        return { cancel }
+      } }
+    })
+    const trial = createLab({ db, pollMs: 5, turns })
+    return { trial, turns, worker, cancel }
+  }
+
+  it('checks the final partial answer and charges each processing mode separately', async () => {
+    const { trial, turns, worker } = roleTrial()
+    const input = spec({ variants: [{ ...spec().variants[0]!, processing: 'normal' }, roleVariant()] })
+    expect(await checkLabSpec(db, 'ann', input)).toMatchObject({ status: 422, error: { error: 'roles_unavailable' } })
+    const checked = await checkLabSpec(db, 'ann', input, 'validate', trial.rolesEnabled)
+    if ('error' in checked) throw Error(JSON.stringify(checked.error))
+    const experiment = await trial.start('ann', checked.spec)
+    await trial.idle()
+    await turns.idle()
+    const runs = await db.chat.listLabRuns(experiment.id)
+    expect(runs).toHaveLength(2)
+    expect(runs.find(r => r.variantId === 'sonnet')).toMatchObject({ status: 'passed', result: { costUsd: 0.01 } })
+    expect(runs.find(r => r.variantId === 'roles')).toMatchObject({ status: 'passed', result: {
+      answer: expect.stringContaining('Итог готово'), costUsd: 0.875,
+      roles: { answeredBy: 'checker', stages: 2, runs: 5, planStatus: 'partial', stageCostUsd: 0.25, planCostUsd: 0.25 }
+    } })
+    const selected = checked.spec.variants[1]!
+    expect(worker.mock.calls).toEqual([[selected.model], [selected.model]])
+    const history = await db.chat.recentLabCosts('ann')
+    expect(estimateLab(spec({ variants: [checked.spec.variants[0]!] }), history).costUsd).toBe(0.01)
+    expect(estimateLab(spec({ variants: [selected] }), history).costUsd).toBe(0.875)
+  })
+
+  it('stops active plan workers when the experiment is cancelled', async () => {
+    const { trial, turns, worker, cancel } = roleTrial(true)
+    const exp = await trial.start('ann', spec({ variants: [roleVariant()] }))
+    try {
+      await vi.waitFor(() => expect(worker).toHaveBeenCalled())
+    } finally {
+      await trial.cancel('ann', exp.id)
+      await trial.idle()
+      await turns.idle()
+    }
+    expect(cancel).toHaveBeenCalled()
+    expect(await db.chat.listLabRuns(exp.id)).toMatchObject([{ status: 'cancelled', result: { roles: { planStatus: 'cancelled' } } }])
+  })
+
+  it('holds the lane until the plan stops at the task deadline', async () => {
+    const { trial, turns, worker, cancel } = roleTrial(true)
+    const exp = await trial.start('ann', spec({ variants: [roleVariant()],
+      tasks: [{ ...spec().tasks[0]!, timeoutSeconds: 1 }] }))
+    await trial.idle()
+    await turns.idle()
+    expect(worker).toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalled()
+    expect(await db.chat.listLabRuns(exp.id)).toMatchObject([{ status: 'error', result: {
+      error: 'Истекло время ожидания модели', roles: { planStatus: 'cancelled' }
+    } }])
   })
 
   it('closes abandoned Lab runs on recovery and preserves completed results', async () => {
