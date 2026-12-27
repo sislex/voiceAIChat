@@ -2267,3 +2267,7 @@ turn started meanwhile fails with «не прислал первое событ�
 Both Gemma entries (`claude:gemma-4-31b`, `codex:gemma-4-31b`) left the catalogs the same day (owner):
 an answer took about 200 s and a Gemma turn evicted qwen from the memory of m5. The only local model is
 `qwen-3.6-35b-a3b-direct`; `VC_M5_MODELS` on the runner and the Gemma sections above are history.
+
+## Dispatcher choice and the main-model catalog
+
+The dispatcher continues to receive scenario and skill descriptions. For the main model, `apps/server/src/prompt/chatInstructionFilter.ts` passes its selection and the server rollback decision to Shared. `shortCapabilityCatalogEnabled()` in `apps/server/src/prompt/capabilitySource.ts` is enabled by default; only the literal environment value `VC_SHORT_CAPABILITY_CATALOG=false` restores the full catalog after a selection. A skipped or failed dispatch produces no selection and therefore also keeps the full catalog.

@@ -939,3 +939,9 @@ a completed-only legacy record does not establish a command duration. Agent
 message starts remain ignored. No token allocation is inferred from cumulative
 turn.completed usage. Consumers running pinned older Shared parsers need an
 updated dependency before starts become available.
+
+## Rendering mode capabilities
+
+`capabilityInstructions` in `packages/shared/src/capabilities.ts` is pure; its fifth `shortCatalog` argument defaults to true. When a selection object exists, even if it selects no scenario or skill, selected entries are rendered in full and omitted from a compact remainder ordered as scenarios then skills. Each remaining row contains only its ID and newline-normalized title, preceded by one `capability_load` instruction. If nothing remains, no catalog entry is emitted.
+
+With a null or missing selection, or with `shortCatalog` explicitly false, the function uses the original `capabilityCatalogText`: its introduction and each remaining item's `when` description are preserved. Shared does not read the environment; the server resolves the rollout flag and passes a boolean.
