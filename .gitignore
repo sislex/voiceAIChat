@@ -75,3 +75,8 @@ vendor/android/*.apk
 
 # Local knowledge base navigation
 /docs/kb/README.md
+
+# Test databases left by an interrupted run
+*.sqlite-wal
+*.sqlite-shm
+integration-tokens-*/
