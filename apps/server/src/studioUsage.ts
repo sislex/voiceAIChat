@@ -10,6 +10,7 @@ export type UsageStage = {
 } & Pick<TurnStage, 'turnId' | 'stageId' | 'attempt' | 'startedAt' | 'kind' | 'status' | 'toolName'> & {
   model?: string | null
   claimCheck?: string | null
+  outcome?: TurnStage['outcome'] | null
   inputTokens?: number | null
   cacheReadTokens?: number | null
   cacheCreationTokens?: number | null
