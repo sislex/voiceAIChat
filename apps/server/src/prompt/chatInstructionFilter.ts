@@ -10,6 +10,7 @@
 
 import type { CapabilitySelection, ChatInstruction, Conversation, SharedMode } from '@voicechat/shared'
 import { capabilityInstructions, instructionsForAssistantKind, modeHasCapabilities } from '@voicechat/shared'
+import { shortCapabilityCatalogEnabled } from './capabilitySource.js'
 import { OPERATOR_INSTRUCTIONS, operatorUnavailableInstruction } from '../operator/operatorMcp.js'
 
 /** The same opt-in instruction is visible in the inspector and sent with each Make QA turn. */
@@ -32,7 +33,7 @@ export function instructionsForMakeTesting(
   }
   // Instructions, the chosen scenario and skills, then one line for every other skill and scenario.
   if (modeHasCapabilities(sharedMode?.capabilities)) {
-    items = [...items, ...capabilityInstructions(sharedMode.capabilities, sharedMode.name, selection, builtin)]
+    items = [...items, ...capabilityInstructions(sharedMode.capabilities, sharedMode.name, selection, builtin, shortCapabilityCatalogEnabled())]
   }
   // Operator mode carries its own instruction; the inspector shows the same item the turn sends.
   // The capabilities of the turn already hold the operator rules; only «tools are not offered» is still said.

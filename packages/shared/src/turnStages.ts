@@ -1,4 +1,4 @@
-export type TurnStageKind = 'dispatcher' | 'assembly' | 'model' | 'tool' | 'summary'
+export type TurnStageKind = 'dispatcher' | 'planner' | 'worker' | 'checker' | 'assembly' | 'model' | 'tool' | 'summary'
 export type TurnStageStatus = 'completed' | 'error' | 'skipped' | 'cancelled'
 
 export type ActionClass = 'create' | 'update' | 'delete' | 'send' | 'release' | 'run'
@@ -14,6 +14,15 @@ export interface ActionClaim {
 /** One terminal observation. Times are milliseconds, sizes are UTF-8 bytes.
  * Ordinals follow start order. Unknown measurements stay null. */
 export interface TurnStage {
+  parentStageId?: string
+  planStageId?: string
+  reason?: string
+  planStageCount?: number
+  planDepth?: number
+  depth?: number
+  title?: string
+  modeName?: string
+  outcome?: 'answered' | 'forwarded' | 'planned' | 'done' | 'needs_input' | 'failed'
   decision?: import('./dispatchDecision').DispatchDecision
   conversationId: string
   turnId: string

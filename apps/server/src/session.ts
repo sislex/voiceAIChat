@@ -279,6 +279,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
             conversationId: msg.conversationId,
             messageId: msg.messageId,
             answerQuestionId: msg.answerQuestionId,
+            ...(msg.answerWithModel !== undefined ? { answerWithModel: msg.answerWithModel } : {}),
             ...(validDispatchRequest(msg.dispatch) ? { dispatch: msg.dispatch } : {}),
             ...(msg.queueOnly === true ? { queueOnly: true } : {}),
             segments: msg.segments,

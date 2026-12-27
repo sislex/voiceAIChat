@@ -17,6 +17,7 @@ const conv: Conversation = {
   llmModel: null,
   reasoningEffort: 'medium',
   deepThinking: false,
+  processing: 'normal',
   permissionMode: null,
   lastExecTarget: null
 }

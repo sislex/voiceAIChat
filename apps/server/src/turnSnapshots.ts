@@ -228,10 +228,11 @@ export class AttemptEvents {
         result: result.slice(0, 1024), hash: digest(result), truncated: args.length > 512 || result.length > 1024 })
     }
     if (row.kind !== 'tool' && row.kind !== 'summary') this.terminal = row
-    if (row.kind === 'model') {
+    if (row.kind === 'model' || draft.answer !== undefined) {
       const max = stageSnapshotLimits().fieldBytes
-      const value = redact(draft.output ?? '')
-      this.redacted ||= value !== (draft.output ?? '')
+      const output = draft.answer ?? draft.output ?? ''
+      const value = redact(output)
+      this.redacted ||= value !== output
       this.truncated = Buffer.byteLength(value) > max
       this.response = this.truncated ? Buffer.from(value).subarray(0, max).toString() : value
       this.tools = draft.tools ?? null

@@ -905,6 +905,7 @@ export interface ConversationContextUsage {
 }
 
 export interface Conversation {
+  processing: import('./roles').ProcessingMode
   id: string
   /** Identity tenant that owns this conversation and pays for its operations. */
   tenantId?: string
@@ -1311,6 +1312,9 @@ export interface SessionUsage extends TurnUsage {
 
 /** Метаданные завершённого хода Claude (из result-события stream-json). */
 export interface TurnMeta extends TurnUsage {
+  answeredBy?: { role: import('./roles').RoleKind; provider: string; model: string }
+  plan?: import('./roles').TurnPlan
+  sourceMessageId?: string
   /** Persisted user-input gate. Only a newly admitted user answer resolves it. */
   userInput?: {
     answeredBy?: string

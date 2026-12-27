@@ -79,6 +79,7 @@ export interface CapabilityStatus {
  * блокируются (и в настройках, и жёстко на сервере).
  */
 export interface SystemCapabilities {
+  rolesMode?: boolean
   stt: CapabilityStatus
   tts: CapabilityStatus
   /** Deployment configuration only; absence preserves legacy client behavior, not an outage signal. */
@@ -861,6 +862,7 @@ export type ClientMessage =
   | { t: 'audio.stop' }
   | {
       t: 'claude.send'
+      answerWithModel?: { messageId: string }
       /** Request a minimal system prompt only when the turn is already text-only. */
       thin?: true
       conversationId: string

@@ -1,0 +1,215 @@
+import {
+  claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves, ROLE_LIMITS,
+  type LlmClient, type LlmProvider, type TurnMeta, type TurnPlan, type TurnRequestInfo
+} from '@voicechat/shared'
+import { dispatcherModel } from '../prompt/dispatcher.js'
+import { redact } from '../operator/operatorMcp.js'
+import { errorReason, type TurnBudget } from '../turnRecovery.js'
+import type { TurnStages } from '../turnStages.js'
+import type { StartTurnRequest, TurnManagerDeps } from '../turns.js'
+
+export async function repeatRequest(deps: TurnManagerDeps, req: StartTurnRequest) {
+  const id = req.answerWithModel?.messageId
+  if (req.delegation || req.queueOnly || req.answerQuestionId || typeof id !== 'string' || !id) return
+  const source = await deps.db.chat.answerSource(req.userId, req.conversationId, id)
+  if (!source) return
+  return { ...req, messageId: source.id, segments: [{ speakerId: 0, text: source.text }],
+    attachments: source.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []), assistantContext: undefined }
+}
+
+/** Share one counter across both roles and any ordinary calls that follow them. */
+export function roleRunLimit(enabled: boolean) {
+  let runs = 0
+  return (client: LlmClient): LlmClient => enabled ? {
+    send(request, handlers) {
+      if (runs >= ROLE_LIMITS.maxRuns) throw Error('limit_reached')
+      runs++
+      return client.send(request, handlers)
+    }
+  } : client
+}
+
+type Target = { provider: LlmProvider; model: string; client: LlmClient }
+type Options = {
+  userId: string
+  budget: TurnBudget
+  stages: TurnStages
+  text: string
+  history: string
+  skip?: string
+  dispatcher?: Target
+  planner: Target
+  builtin: (id: string) => string
+  approval?: boolean
+  prices?: Parameters<typeof codexTurnCostUsd>[2]
+  onSpend?: (usage: TurnMeta) => void
+  timeoutMs?: number
+}
+
+export function skipDispatcher(request: StartTurnRequest, text: string, stand: boolean) {
+  if (request.attachments?.length) return 'Есть вложение'
+  if (request.assistantContext?.selection != null) return 'Выбран элемент'
+  if (stand) return 'Выбран стенд'
+  if (Array.from(text).length > 400) return 'Просьба длиннее 400 знаков'
+  if (/(?:[a-z][\w+.-]*:\/\/|www\.|mailto:|\[[^\]]+\]\([^)]+\)|(?:[\p{L}\d-]+\.)+(?:[\p{L}]{2,}\/|com\b|org\b|net\b|io\b|ru\b|рф(?!\p{L})))/iu.test(text))
+    return 'В просьбе есть ссылка'
+}
+
+export function roleDispatcher(deps: TurnManagerDeps, configured: string | undefined,
+  usable: (value: string) => boolean, wrap: (client: LlmClient) => LlmClient): Target | undefined {
+  const pair = dispatcherModel(configured ?? '', usable)
+  if (!pair) return
+  const [provider, ...parts] = pair.split(':')
+  const model = parts.join(':')
+  return provider === 'codex' ? { provider, model, client: wrap(deps.codex!) }
+    : { provider: 'claude', model: claudeModelAlias(model), client: wrap(deps.claude) }
+}
+
+export interface RoleRoute {
+  answer?: { text: string; request: TurnRequestInfo; role: 'dispatcher' | 'planner' }
+  plan?: TurnPlan
+  usage: TurnMeta
+}
+
+export function withRoleSpend(meta: TurnMeta, usage?: TurnMeta): TurnMeta {
+  if (!usage) return meta
+  const total = { ...meta }
+  if (total.costUsd == null && total.claudeSessionCostUsd == null && (total.inputTokens || total.outputTokens))
+    total.costUsd = estimateCostUsd(total.resolvedModel ?? total.model, total)
+  addSpend(total, usage)
+  return total
+}
+
+export function roleMeta(routing: RoleRoute, messageId?: string): TurnMeta {
+  const { answer, plan } = routing
+  const meta: TurnMeta = { ...(plan ? { plan } : {}), ...(messageId ? { sourceMessageId: messageId } : {}) }
+  if (answer) {
+    const { provider, model } = answer.request
+    Object.assign(meta, routing.usage, { model, request: answer.request, answeredBy: { role: answer.role, provider, model } })
+  }
+  return meta
+}
+
+function addSpend(total: TurnMeta, data: TurnMeta) {
+  for (const key of ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'costUsd'] as const) {
+    if (data[key] != null) total[key] = (total[key] ?? 0) + data[key]
+  }
+}
+
+function call(options: Options, target: Target, prompt: string, systemPrompt: string,
+  stage: ReturnType<TurnStages['main']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
+  const signal = options.budget.cancellation.signal
+  return new Promise((resolve, reject) => {
+    let handle: ReturnType<LlmClient['send']> | undefined
+    let done = false
+    let deltas = ''
+    const settle = (result: string, failed = false) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+      if (failed) reject(Error(result))
+      else resolve(result)
+    }
+    const abort = () => {
+      if (signal.aborted) stage.row.outcome = 'failed'
+      settle(signal.aborted ? 'cancelled' : 'timeout', true)
+      try { handle?.cancel() } catch { /* The runner may have disconnected. */ }
+    }
+    const timer = setTimeout(abort, Math.max(0, Math.min(options.timeoutMs ?? 25_000, options.budget.remaining)))
+    signal.addEventListener('abort', abort, { once: true })
+    const record = (data?: TurnMeta) => {
+      if (done || !data) return
+      Object.assign(usage, data)
+      if (data.codexThreadUsage) Object.assign(usage, codexTurnUsage(data.codexThreadUsage, null))
+      usage.costUsd = data.costUsd ?? data.claudeSessionCostUsd ?? usage.costUsd
+      stage.row.costUsd = usage.costUsd
+      stage.usage(usage)
+      options.onSpend?.(withRoleSpend(prior, usage))
+      if (options.budget.limit()) abort()
+    }
+    try {
+      handle = target.client.send({
+        userId: options.userId, model: target.model, sessionId: null, prompt, systemPrompt,
+        systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan'
+      }, {
+        onSession() {},
+        onDelta(delta) { deltas += delta },
+        onUsage: record,
+        onDone(text, meta) { record(meta); settle(text || deltas) },
+        onError(message) { settle(message, true) }
+      })
+    } catch (error) { settle(String(error), true) }
+  })
+}
+
+export async function routeRoles(options: Options): Promise<RoleRoute> {
+  const result: RoleRoute = { usage: {} }
+  for (const role of ['dispatcher', 'planner'] as const) {
+    if (options.budget.stopped || options.budget.limit()) break
+    const stage = options.stages.main(role)
+    const { row, snapshot } = stage
+    const target = options[role]
+    const dispatch = role === 'dispatcher'
+    if (!dispatch) Object.assign(row, { parentStageId: 'dispatcher', depth: 1 })
+    const prompt = dispatch ? options.text : options.history
+    snapshot.input = prompt
+    snapshot.composite = true
+    if (!target || (dispatch && options.skip)) {
+      row.reason = options.skip ?? 'Нет доступной модели диспетчера'
+      row.outcome = 'forwarded'
+      stage.finish('skipped')
+      continue
+    }
+    row.provider = target.provider
+    row.model = target.model
+    const usage: TurnMeta = {}
+    try {
+      const system = options.builtin('builtin.roles.' + role)
+      snapshot.system = system
+      row.inputBytes = Buffer.byteLength(system + prompt)
+      const output = await call(options, target, prompt, system, stage, usage, result.usage)
+      snapshot.output = output
+      row.outputBytes = Buffer.byteLength(output)
+      const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output)
+      if (!parsed.ok) throw Error(parsed.error)
+      const value = parsed.value
+      if (value.kind === 'forward') {
+        row.outcome = 'forwarded'
+        row.reason = redact(value.reason).slice(0, 2048)
+        continue
+      }
+      if (value.kind === 'plan') {
+        result.plan = value.plan
+        row.outcome = 'planned'
+        row.planStageCount = value.plan.stages.length
+        row.planDepth = planWaves(value.plan).length
+        if (options.approval === false) break
+      } else row.outcome = 'answered'
+      const text = value.kind === 'answer' ? value.text : [value.plan.goal,
+        ...value.plan.stages.map((s, i) => (i + 1) + '. ' + s.title)].join('\n')
+      snapshot.answer = text
+      result.answer = { text, role, request: {
+        provider: target.provider, model: row.model, prompt: system + '\n' + prompt,
+        promptChars: system.length + 1 + prompt.length, resumed: false
+      } }
+      break
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      row.outcome = 'failed'
+      row.errorMessage = row.reason = message === 'timeout' ? 'Истекло время ожидания ответа роли' : redact(message).slice(0, 2048)
+      row.errorReason = message === 'timeout' ? 'timeout' : errorReason(message)
+    } finally {
+      row.costUsd = usage.costUsd ?? (target.provider === 'codex'
+        ? codexTurnCostUsd(row.model, usage, options.prices ?? []) : estimateCostUsd(row.model, usage))
+      if (row.costUsd != null) {
+        usage.costUsd = row.costUsd
+        stage.usage(usage)
+      }
+      addSpend(result.usage, usage)
+      options.onSpend?.(result.usage)
+      stage.finish(options.budget.stopped ? 'cancelled' : row.errorReason ? 'error' : 'completed', row.errorReason ?? undefined)
+    }
+  }
+  return result
+}

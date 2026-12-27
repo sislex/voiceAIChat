@@ -3913,3 +3913,13 @@ for autonomy checks and the native demo guide for setup.
 The authenticated Studio variables API stores names in personal, project, shared-mode and system scopes. `StudioVariables.resolveStudioVariables` checks that each requested scope is readable and overlays entries by name with priority mode over project over personal over system. Ordinary variables resolve to their value; secrets resolve only to ciphertext. Decryption is a separate tool-boundary function and stage one does not add either kind to prompts or model responses. The implementation and access checks are in `apps/server/src/studio/variables.ts` and `apps/server/src/routes/studioVariables.ts`.
 
 `studio_variables` uses `(scope, owner, name)` as its unique binding. Secret content is AES-256-GCM ciphertext authenticated with `scope:owner:name` as AAD. REST descriptions expose a secret's metadata and `hasValue`, never its value or ciphertext. Each successful create, update or delete writes only the variable ID, version, action, actor and timestamp to `studio_variable_audit` in the same transaction; see `apps/server/src/db/repos/studioVariables.ts`.
+
+## Capability catalog after dispatch
+
+After a successful dispatcher result, including an empty selection, the selected scenario, its linked skills and separately selected skills remain full prompt entries. Other scenarios and skills form a compact catalog: one `id — title` row each plus one instruction to fetch the needed entry with `capability_load`. If dispatch is disabled, skipped or unusable, there is no selection and the original catalog with `when` descriptions remains. `apps/server/src/prompt/chatInstructionFilter.ts` supplies the same rendered entries to turn assembly and the context inspector; model-stage snapshots retain the actual outbound system and prompt strings.
+
+`capability_load` is independent of the dispatcher selection. `apps/server/src/kb/kbMcp.ts` resolves the requested ID against the conversation's complete effective mode, so an unselected scenario or skill can still be loaded in full. Unknown IDs return the complete available-ID list.
+
+## Turn usage across model calls
+
+Turn-stage accounting retains input, output, cache-read and cache-creation tokens for dispatcher, summary and primary model calls. Dispatcher and summary stages persist their own `costUsd`, priced with each stage's resolved model when the provider does not report a cost. Studio turn totals include all three kinds, but detect whole-turn counters or costs already present in turn `meta` and do not add auxiliary calls twice. Primary-model attribution, request bytes and `ModelAttemptMetrics` remain model-only.

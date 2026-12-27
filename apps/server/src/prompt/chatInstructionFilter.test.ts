@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CHAT_INSTRUCTIONS } from '@voicechat/shared'
 import { instructionsForMakeTesting, kanbanAutopilot, turnChatInstructions } from './chatInstructionFilter.js'
 
@@ -61,6 +61,19 @@ describe('shared mode capabilities in a turn', () => {
   it('adds instructions and the catalog after the mode text', () => {
     const ids = instructionsForMakeTesting([], { assistantMode: 'chat' }, mode).map(item => item.id)
     expect(ids).toEqual(['shared-mode', 'mode-instruction-rule', 'mode-catalog'])
+  })
+  it('restores the original catalog on server rollback', () => {
+    const catalog = (selection?: { skillIds: string[], instructionsOff: string[] }) =>
+      instructionsForMakeTesting([], { assistantMode: 'chat' }, mode, null, selection).at(-1)?.text
+    const choice = { skillIds: [], instructionsOff: [] }
+    try {
+      vi.stubEnv('VC_SHORT_CAPABILITY_CATALOG', undefined)
+      const full = catalog()
+      expect(full).toContain('состояние прода')
+      expect(catalog(choice)).not.toContain('состояние прода')
+      vi.stubEnv('VC_SHORT_CAPABILITY_CATALOG', 'false')
+      expect(catalog(choice)).toBe(full)
+    } finally { vi.unstubAllEnvs() }
   })
   it('uses the choice of the dispatcher', () => {
     const items = instructionsForMakeTesting([], { assistantMode: 'chat' }, mode, null, { skillIds: ['prod'], instructionsOff: ['rule'] })

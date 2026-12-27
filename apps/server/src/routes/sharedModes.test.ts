@@ -84,6 +84,19 @@ describe('shared mode routes', () => {
     expect(await render()).toBe(original)
   })
 
+  it('rejects invalid effort and preserves it when older editors only send known options', async () => {
+    const url = '/api/shared-modes'
+    const auth = headers('ann')
+    const create = (reasoningEffort: string) => app.inject({ method: 'POST', url, headers: auth,
+      payload: { name: 'Review', assistantMode: 'workspace', options: { reasoningEffort } } })
+    expect((await create('invalid')).statusCode).toBe(400)
+    const mode = (await create('high')).json().mode
+    const saved = await app.inject({ method: 'PUT', url: url + '/' + mode.id, headers: auth,
+      payload: { ...mode, options: { confirmations: true, requireMachine: false } } })
+    expect(saved.statusCode).toBe(200)
+    expect((await db.settings.getSharedMode(mode.id))?.options).toMatchObject({ confirmations: true, reasoningEffort: 'high' })
+  })
+
   it('lets any user create a mode and share it with users and projects', async () => {
     const created = await app.inject({ method: 'POST', url: '/api/shared-modes', headers: headers('ann'), payload: {
       name: 'Ревью', assistantMode: 'workspace', instructions: 'Проверь дифф', grants: [{ kind: 'user', userId: 'eve' }]

@@ -325,6 +325,7 @@ export interface IpcInvokeMap {
       permissionMode?: PermissionMode | null
       /** Режим автоматического KB-контекста. */
       kbContextMode?: KbContextMode
+      processing?: import('./roles').ProcessingMode
       /** Chat — только сообщения; Workspace — рабочий контекст; Make — рабочий контекст Make-разговора. */
       assistantMode?: import('./types').ConversationAssistantMode
     }

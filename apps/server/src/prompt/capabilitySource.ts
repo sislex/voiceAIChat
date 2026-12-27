@@ -9,6 +9,10 @@ import { SISLEXA_OPERATOR_MODE_ID, modeHasCapabilities, type Conversation, type 
 import { applicableRules } from '../studio/itemConditions.js'
 import { OPERATOR_CAPABILITIES } from '../operator/operatorCapabilities.js'
 
+export function shortCapabilityCatalogEnabled(): boolean {
+  return process.env.VC_SHORT_CAPABILITY_CATALOG !== 'false'
+}
+
 export interface TurnMode {
   sharedModeVersion?: number
   blockOrder?: SharedMode['blockOrder']

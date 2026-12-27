@@ -17,6 +17,38 @@ const draft = {
 const blockOrder = ['rules', 'skills', ...DEFAULT_BLOCK_ORDER.filter(group => group !== 'rules' && group !== 'skills')]
 const preview = (payload: object) => inj({ method: 'POST', url: STUDIO_MODE_PREVIEW, payload })
 
+it('copies shared mode effort on selection and preserves conversation overrides until reselected', async () => {
+  const { db } = harness
+  const { id } = await db.chat.createConversation(U, 'Effort')
+  const base = '/api/conversations/' + id
+  const payload = { name: 'Review', assistantMode: 'workspace', model: 'claude:sonnet' }
+  const created = await inj({ method: 'POST', url: '/api/shared-modes', payload: {
+    ...payload, options: { reasoningEffort: 'xhigh' }
+  } })
+  expect(created.statusCode).toBe(201)
+  const sharedModeId = created.json().mode.id
+  const apply = async (sharedModeVersion: number) => {
+    const result = await inj({ method: 'POST', url: base + '/context-configuration', payload: { sharedModeId, sharedModeVersion } })
+    expect(result.statusCode).toBe(200)
+  }
+  const update = async (version: number, reasoningEffort: string, model = payload.model) => {
+    const result = await inj({ method: 'PUT', url: '/api/shared-modes/' + sharedModeId,
+      payload: { ...payload, model, version, options: { reasoningEffort } } })
+    expect(result.statusCode).toBe(200)
+  }
+  await apply(1)
+  expect(await db.chat.getConversation(U, id)).toMatchObject({ llmProvider: 'claude', llmModel: 'sonnet', reasoningEffort: 'xhigh' })
+  await update(1, 'high', '')
+  expect((await db.chat.getConversation(U, id))?.reasoningEffort).toBe('xhigh')
+  await apply(2)
+  expect((await db.chat.getConversation(U, id))?.reasoningEffort).toBe('high')
+  expect((await inj({ method: 'PATCH', url: base, payload: { reasoningEffort: 'low' } })).statusCode).toBe(200)
+  await update(2, '')
+  expect((await db.settings.getSharedMode(sharedModeId))?.options).not.toHaveProperty('reasoningEffort')
+  await apply(3)
+  expect((await db.chat.getConversation(U, id))?.reasoningEffort).toBe('low')
+})
+
 async function send(conversationId: string, text = 'Hello') {
   const calls: LlmRequest[] = []
   const turns = createTurnManager({ db: harness.db, claude: {

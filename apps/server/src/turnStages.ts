@@ -49,9 +49,9 @@ export class TurnStages {
     let finished = false
     const usage = (data?: TurnMeta) => {
       if (finished || !data) return
-      if (kind === 'dispatcher' || kind === 'summary') this.budget?.record(stageId + ':' + attempt, data, row.model)
+      if (kind === 'dispatcher' || kind === 'planner' || kind === 'summary') this.budget?.record(stageId + ':' + attempt, data, row.model)
       row.inputTokens = data.inputTokens ?? row.inputTokens
-      if (kind === 'model' || kind === 'dispatcher' || kind === 'summary') {
+      if (kind === 'model' || kind === 'planner' || kind === 'dispatcher' || kind === 'summary') {
         if (data.cacheReadTokens != null) row.cacheReadTokens = data.cacheReadTokens
         if (data.cacheCreationTokens != null) row.cacheCreationTokens = data.cacheCreationTokens
       }
@@ -106,7 +106,7 @@ export class TurnStages {
     await this.checkpointWrite
   }
 
-  main(kind: 'dispatcher' | 'assembly' | 'model') {
+  main(kind: 'dispatcher' | 'planner' | 'assembly' | 'model') {
     this.current = this.begin(kind, kind, this.budget?.attempt ?? 1)
     return this.current
   }

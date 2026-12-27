@@ -260,7 +260,9 @@ export class VoiceChatDb {
       for (const [table, columns] of Object.entries({
         user_memory_facts: { disposition: 'TEXT', parent_revision: 'INTEGER', archive_token: 'TEXT' },
         lab_runs: { source_conversation_id: 'TEXT', source_turn_id: 'TEXT', source_stage_id: 'TEXT', source_attempt: 'INTEGER' },
-        turn_stages: { decision_json: 'TEXT', error_message: 'TEXT', recovery: 'TEXT', limits_json: 'TEXT', snapshot_expires_at: 'INTEGER', claim_check: 'TEXT', claims_json: 'TEXT', attached_item_ids_json: 'TEXT',
+        conversations: { processing: "TEXT NOT NULL DEFAULT 'normal'" },
+        turn_stages: { role_data_json: 'TEXT', parent_stage_id: 'TEXT', depth: 'INTEGER', title: 'TEXT', mode_name: 'TEXT', outcome: 'TEXT',
+          decision_json: 'TEXT', error_message: 'TEXT', recovery: 'TEXT', limits_json: 'TEXT', snapshot_expires_at: 'INTEGER', claim_check: 'TEXT', claims_json: 'TEXT', attached_item_ids_json: 'TEXT',
           cache_read_tokens: 'INTEGER', cache_creation_tokens: 'INTEGER', cost_usd: 'REAL' }
       })) {
         const existing = await this.sql.all<{ name: string }>(`PRAGMA table_info(${table})`)
