@@ -1,6 +1,6 @@
 import {
   claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves,
-  type LlmClient, type LlmProvider, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
+  type LlmClient, type LlmProvider, type LlmRequest, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
 } from '@voicechat/shared'
 import { dispatcherModel } from '../prompt/dispatcher.js'
 import { redact } from '../operator/operatorMcp.js'
@@ -20,9 +20,9 @@ export async function repeatRequest(deps: TurnManagerDeps, req: StartTurnRequest
 export { roleRunLimit } from './limit.js'
 
 /** A planner reads the whole history on the user's own model, so it needs far more time than the dispatcher. */
-const ROLE_TIMEOUT_MS = { dispatcher: 25_000, planner: 120_000 } as const
+const ROLE_TIMEOUT_MS = { dispatcher: 25_000, planner: 120_000, checker: 120_000 } as const
 
-type Target = { provider: LlmProvider; model: string; client: LlmClient }
+export type Target = { provider: LlmProvider; model: string; client: LlmClient }
 type Options = {
   userId: string
   budget: TurnBudget
@@ -84,14 +84,26 @@ export function roleMeta(routing: RoleRoute, messageId?: string): TurnMeta {
   return meta
 }
 
-function addSpend(total: TurnMeta, data: TurnMeta) {
+export function addSpend(total: TurnMeta, data: TurnMeta) {
   for (const key of ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'costUsd'] as const) {
     if (data[key] != null) total[key] = (total[key] ?? 0) + data[key]
   }
 }
 
-function call(options: Options, role: 'dispatcher' | 'planner', target: Target, prompt: string, systemPrompt: string,
-  stage: ReturnType<TurnStages['main']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
+export type RoleCallOptions = Pick<Options, 'userId' | 'budget' | 'stages' | 'builtin' | 'prices' | 'onSpend' | 'timeoutMs' | 'reasoningEffort'>
+
+export function callRole(options: RoleCallOptions, role: keyof typeof ROLE_TIMEOUT_MS,
+  target: Target, prompt: string, systemPrompt: string,
+  stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
+  return sendRole(options, target.client, {
+    userId: options.userId, model: target.model, sessionId: null, prompt, systemPrompt,
+    systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan',
+    reasoningEffort: role === 'dispatcher' ? 'low' : options.reasoningEffort
+  }, stage, usage, prior, options.timeoutMs ?? ROLE_TIMEOUT_MS[role])
+}
+
+export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>, client: LlmClient,
+  request: LlmRequest, stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta, timeoutMs: number): Promise<string> {
   const signal = options.budget.cancellation.signal
   return new Promise((resolve, reject) => {
     let handle: ReturnType<LlmClient['send']> | undefined
@@ -106,11 +118,12 @@ function call(options: Options, role: 'dispatcher' | 'planner', target: Target, 
       else resolve(result)
     }
     const abort = () => {
-      if (signal.aborted) stage.row.outcome = 'failed'
-      settle(signal.aborted ? 'cancelled' : 'timeout', true)
+      if (done) return
+      settle(signal.aborted ? 'cancelled' : options.budget.remaining <= 0 ? 'timeout' : options.budget.limit() ?? 'timeout', true)
       try { handle?.cancel() } catch { /* The runner may have disconnected. */ }
     }
-    const timer = setTimeout(abort, Math.max(0, Math.min(options.timeoutMs ?? ROLE_TIMEOUT_MS[role], options.budget.remaining)))
+    const timer = setTimeout(abort, Math.max(0, Math.min(timeoutMs, options.budget.remaining)))
+    if (signal.aborted || timeoutMs <= 0 || options.budget.limit()) return abort()
     signal.addEventListener('abort', abort, { once: true })
     const record = (data?: TurnMeta) => {
       if (done || !data) return
@@ -123,12 +136,12 @@ function call(options: Options, role: 'dispatcher' | 'planner', target: Target, 
       if (options.budget.limit()) abort()
     }
     try {
-      handle = target.client.send({
-        userId: options.userId, model: target.model, sessionId: null, prompt, systemPrompt,
-        systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan',
-        // The dispatcher only recognises trivial requests; the planner keeps the depth the user chose.
-        reasoningEffort: role === 'dispatcher' ? 'low' : options.reasoningEffort
-      }, {
+      handle = client.send(request, {
+        onActivity(entry) {
+          if (done || stage.row.kind !== 'worker') return
+          options.stages.activity(entry, stage)
+          if (options.budget.limit()) abort()
+        },
         onSession() {},
         onDelta(delta) { deltas += delta },
         onUsage: record,
@@ -137,6 +150,20 @@ function call(options: Options, role: 'dispatcher' | 'planner', target: Target, 
       })
     } catch (error) { settle(String(error), true) }
   })
+}
+
+export function finishRole(options: RoleCallOptions, target: Target, stage: ReturnType<TurnStages['begin']>,
+  usage: TurnMeta, total: TurnMeta) {
+  const { row } = stage
+  row.costUsd = usage.costUsd ?? (target.provider === 'codex'
+    ? codexTurnCostUsd(row.model ?? target.model, usage, options.prices ?? []) : estimateCostUsd(row.model ?? target.model, usage))
+  if (row.costUsd != null) {
+    usage.costUsd = row.costUsd
+    stage.usage(usage)
+  }
+  addSpend(total, usage)
+  options.onSpend?.(total)
+  stage.finish(options.budget.stopped ? 'cancelled' : row.errorReason ? 'error' : 'completed', row.errorReason ?? undefined)
 }
 
 export async function routeRoles(options: Options): Promise<RoleRoute> {
@@ -164,7 +191,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       const system = options.builtin('builtin.roles.' + role)
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
-      const output = await call(options, role, target, prompt, system, stage, usage, result.usage)
+      const output = await callRole(options, role, target, prompt, system, stage, usage, result.usage)
       snapshot.output = output
       row.outputBytes = Buffer.byteLength(output)
       const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output)
@@ -196,15 +223,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       row.errorMessage = row.reason = message === 'timeout' ? 'Истекло время ожидания ответа роли' : redact(message).slice(0, 2048)
       row.errorReason = message === 'timeout' ? 'timeout' : errorReason(message)
     } finally {
-      row.costUsd = usage.costUsd ?? (target.provider === 'codex'
-        ? codexTurnCostUsd(row.model, usage, options.prices ?? []) : estimateCostUsd(row.model, usage))
-      if (row.costUsd != null) {
-        usage.costUsd = row.costUsd
-        stage.usage(usage)
-      }
-      addSpend(result.usage, usage)
-      options.onSpend?.(result.usage)
-      stage.finish(options.budget.stopped ? 'cancelled' : row.errorReason ? 'error' : 'completed', row.errorReason ?? undefined)
+      finishRole(options, target, stage, usage, result.usage)
     }
   }
   return result
