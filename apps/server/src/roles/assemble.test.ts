@@ -113,3 +113,20 @@ it('falls back without starting a call beyond the run limit', async () => {
   expect((await assemble(options)).answer).toContain('Second 2')
   expect(send).not.toHaveBeenCalled()
 })
+
+it('inserts ready outputs verbatim without expanding marks inside them', async () => {
+  const { options } = setup(JSON.stringify({ ...full, answer: '## One\n{{A}}\n\n## Two\n{{B}}\n{{other}}' }))
+  options.outputs = new Map([['A', 'costs $& and {{B}}'], ['B', 'Second 2']])
+  expect(await assemble(options)).toEqual({ ...full, answer: '## One\ncosts $& and {{B}}\n\n## Two\nSecond 2\n{{other}}' })
+})
+
+it('drops the mark of an unfinished stage and still names the gap', async () => {
+  const { options } = setup(JSON.stringify({ ...full, answer: '{{A}}\n\n{{B}}' }))
+  options.plan.stages[0].result.type = 'findings'
+  Object.assign(options.run.stages[1], { status: 'needs_input', missing: ['Invoice'] })
+  const { answer, complete } = await assemble(options)
+  expect(complete).toBe(false)
+  expect(answer).toContain('First 1')
+  expect(answer).toContain('Invoice')
+  expect(answer).not.toMatch(/\{\{|Second 2/)
+})

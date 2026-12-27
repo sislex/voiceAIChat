@@ -25,6 +25,13 @@ function partial(answer: string, missing: string[]): CheckResult {
   return { answer, complete: false, missing }
 }
 
+/** Replaces {{stageId}} marks with ready outputs verbatim, in one pass: inserted text is never expanded again. */
+export function insertResults(answer: string, ready: readonly { id: string; output: string }[], plan: TurnPlan): string {
+  const outputs = new Map(ready.map(item => [item.id, item.output]))
+  const known = new Set(plan.stages.map(stage => stage.id))
+  return answer.replace(/\{\{([\w-]+)\}\}/g, (mark, id: string) => outputs.get(id) ?? (known.has(id) ? '' : mark))
+}
+
 export async function assemble(options: AssembleOptions): Promise<CheckResult> {
   const { plan, parent, run, outputs, target, budget } = options
   const result = parent?.result ?? { type: 'text', requirements: [] }
@@ -71,7 +78,8 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
     row.outputBytes = Buffer.byteLength(output)
     const parsed = parseCheckResult(output)
     if (!parsed.ok) throw Error(parsed.error)
-    const value = parsed.value
+    const value = { ...parsed.value, answer: insertResults(parsed.value.answer, ready, plan) }
+    if (!value.answer.trim()) throw Error('empty answer')
     const gaps = [...new Set([...missing, ...value.missing])]
     const checked = gaps.length ? partial(value.answer, gaps) : value
     row.outcome = checked.complete ? 'answered' : 'needs_input'
