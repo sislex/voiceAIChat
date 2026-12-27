@@ -4372,7 +4372,7 @@ describe('existing turn stage recording', () => {
       dispatcher: { enabled: true, model: 'claude:haiku' },
       scenarios: [{ id: 'check', title: 'Check', when: 'always', inputs: [], steps: ['Check'],
         done: 'checked', skills: [], tools: [], models: [] }],
-      instructions: [], skills: []
+      instructions: [], skills: [{ id: 'extra', title: 'Extra', when: 'extra condition', text: 'extra body', tools: [] }]
     })
     let calls = 0
     let sent: LlmRequest | undefined
@@ -4417,6 +4417,10 @@ describe('existing turn stage recording', () => {
         if (!sent || model?.kind !== 'model') throw new Error('Missing model request')
         expect(model.system.value).toBe(sent.systemPrompt ?? '')
         expect(model.prompt.value).toBe(sent.prompt)
+        const content = model.system.value + model.prompt.value
+        expect(content).toContain('extra — Extra')
+        expect(content).not.toContain('extra condition')
+        expect(content).not.toContain('extra body')
         expect(model.tools.value).toEqual(['read'])
         expect(model.response.value).toBe('private-answer')
         const fields = { system: sent.systemPrompt ?? '', prompt: sent.prompt }
