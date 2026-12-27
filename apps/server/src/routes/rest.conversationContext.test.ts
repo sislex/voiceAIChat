@@ -613,7 +613,7 @@ describe('REST: conversation Context', () => {
     const turn = (chars: number, model: string, at: string) => inj({ method: 'POST', url: `/api/conversations/${created.id}/messages`, payload: {
       role: 'ai', text: 'Готово', time: at,
       meta: { inputTokens: 510, cacheReadTokens: 80, cacheCreationTokens: 10, contextInputTokens: 450,
-        request: { sourceVersions: {knowledge:'a'.repeat(64),environment:'invalid',extra:'private'}, contextManifest: [{itemIds:['old-source'],title:'Старый блок',revision:'a'.repeat(64)}], toolCatalog: { chars: 400, count: 2, complete: true }, provider: 'claude', model, prompt: 'x'.repeat(chars), promptChars: chars, resumed: false, attachments: ['/tmp/uploads/схема.png'] } }
+        request: { sourceVersions: {knowledge:'a'.repeat(64),environment:'invalid',extra:'private'}, contextManifest: [{itemIds:['old-source'],title:'Старый блок',revision:'a'.repeat(64)}], toolCatalog: { chars: 400, count: 2, complete: true, bytes: 530, bytesByServer: { make: 530 } }, provider: 'claude', model, prompt: 'x'.repeat(chars), promptChars: chars, resumed: false, attachments: ['/tmp/uploads/схема.png'] } }
     } })
     await turn(400, 'sonnet', '10:00')
     await turn(1200, 'sonnet', '10:05')
@@ -624,6 +624,7 @@ describe('REST: conversation Context', () => {
     expect(snapshot.promptPreview.turnTotal.lastInput).toEqual({
       model: 'sonnet', prompt: 300, catalog: 100, partial: false, resumed: false, call: 450, turn: 600
     })
+    expect(snapshot.turnSizes[0].toolCatalog).toEqual({ provider: 'claude', bytes: 530, bytesByServer: { make: 530 }, complete: true })
     expect(snapshot.turnSizes[0].sourceVersions).toEqual({knowledge:'a'.repeat(64)})
     expect(snapshot.lastTurn.attachmentNames).toEqual(['схема.png'])
     // История новыми сверху: виден рост промпта.

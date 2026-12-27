@@ -122,6 +122,48 @@ it('model API stands disable workspace MCP even when a conversation requests it'
   } finally { await db.close() }
 })
 
+it.each(['stand', 'project', 'unknown', 'selected', 'legacy', 'disabled', 'error', 'text'] as const)(
+  'Make snapshot for %s', async mode => {
+    const db = await freshDb()
+    try {
+      if (mode === 'disabled') vi.stubEnv('VC_MAKE_SNAPSHOT_BY_FOCUS', 'false')
+      const conv = await db.chat.createConversation(U, 'Workspace', 'make', null, 'make')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'workspace')
+      const rec = recorder()
+      const workspaceFocus = vi.fn(async () => {
+        if (mode === 'error') throw Error('unsupported')
+        const target = mode === 'project' || mode === 'unknown' ? mode : 'stand' as const
+        return { target, standTitle: 'Demo' } as const
+      })
+      const makeToolFetch = vi.fn<typeof fetch>(async (_, init) => {
+        const name = JSON.parse(String(init?.body)).params.name
+        const text = name === 'make_list_files' ? 'index.html (10 байт)' : '<h1>Hi</h1>'
+        return Response.json({ result: { content: [{ type: 'text', text }] } })
+      })
+      const turns = createTurnManager({ db, claude: rec.client, chatModelApi: true, modelApiTools: () => mode !== 'text',
+        make: { browserTarget: async () => null, promptContext: async () => '', turnSnapshot: () => undefined,
+          taskSources: () => [], ...(mode === 'legacy' ? {} : { workspaceFocus }) },
+        makeMcpBaseUrl: 'http://stand/make?token=test', makeToolFetch })
+      const text = mode === 'selected' ? 'Edit\n--- BEGIN UNTRUSTED WEB PREVIEW ELEMENT ---\n{}\n--- END UNTRUSTED WEB PREVIEW ELEMENT ---' : 'Hello'
+      await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text }] })
+      await turns.idle()
+      if (mode === 'stand') {
+        expect(workspaceFocus).toHaveBeenCalledWith(conv.id)
+        expect(makeToolFetch).not.toHaveBeenCalled()
+        expect(rec.last()?.prompt).toContain('Открыт стенд «Demo»')
+        expect(rec.last()?.prompt).not.toContain('<make-current-file')
+        expect(rec.last()?.makeMcpUrl).toContain('http://stand/make')
+      } else {
+        expect(makeToolFetch).toHaveBeenCalled()
+        if (mode !== 'text') expect(rec.last()?.prompt).toContain('<h1>Hi</h1>')
+      }
+      if (['text', 'disabled', 'selected'].includes(mode)) expect(workspaceFocus).not.toHaveBeenCalled()
+    } finally {
+      if (mode === 'disabled') vi.unstubAllEnvs()
+      await db.close()
+    }
+  })
+
 it('a model API stand keeps its own MCP tools while the provider relays them', async () => {
   const db = await freshDb()
   try {

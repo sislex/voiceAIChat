@@ -613,10 +613,16 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // дороже» — из meta.request, без досчёта.
   const prices = await db.llm.listModelPrices()
   const lastRequest = accountPreview ? null : await db.chat.lastMessageRequest(userId, conversation.id)
+  function catalogBytes(info: Pick<import('@voicechat/shared').TurnRequestInfo, 'provider' | 'toolCatalog'>) {
+    const catalog = info.toolCatalog
+    if (catalog?.bytes == null || !catalog.bytesByServer) return undefined
+    return { provider: info.provider, bytes: catalog.bytes, bytesByServer: catalog.bytesByServer, complete: catalog.complete }
+  }
   const turnSizes: ContextTurnSize[] = accountPreview ? [] : (await db.chat.recentRequestSizes(userId, conversation.id))
     .map((info) => {
       return {
         at: info.time,
+        toolCatalog: catalogBytes(info),
         ...(info.sourceVersions ? {sourceVersions:info.sourceVersions} : {}),
         model: info.model,
         chars: info.promptChars,
@@ -878,7 +884,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
         } : {}),
         ...(request?.toolCatalog && request.provider === provider &&
           (provider === 'claude' ? normalizeClaudeModel(request.model) : request.model) === model ? {
-          toolCatalog: { count: request.toolCatalog.count, complete: request.toolCatalog.complete,
+          toolCatalog: { ...catalogBytes(request), count: request.toolCatalog.count, complete: request.toolCatalog.complete,
             approxTokens: approxTokens(request.toolCatalog.chars), at: lastRequest!.time }
         } : {}),
         windowTokens: modelWindowTokens(model ?? ''),

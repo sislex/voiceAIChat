@@ -211,7 +211,7 @@ export interface TurnManagerDeps {
   /** Снимок «что открыто» для инструментов канбана: пишется на старте хода. */
   widgetContexts?: { remember(conversationId: string, turnId: string, context: WidgetAssistantContext): void }
   /** Make глазами хода: контекст проекта в промпт, снимок «До правок» для meta, scope-источники рана (make/service.ts). */
-  make?: Pick<MakeService, 'promptContext' | 'browserTarget' | 'turnSnapshot' | 'taskSources'>
+  make?: Pick<MakeService, 'promptContext' | 'browserTarget' | 'turnSnapshot' | 'taskSources'> & import('./makeBridge/remote.js').MakeFocusService
   /** Контекст студии картинок: список галереи + правило показа результата. */
   studioContext?: (conversationId: string) => Promise<string>
   /** Подписанные токены ходов для инструментов превью (`reader/turnToken.ts`): проверяет их любой процесс. */
@@ -1450,12 +1450,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const makeTextBlock = makeTextContext?.instructions ?? ''
     const conversationEnd = conversationPrompt.length
     if (makeTextContext) conversationPrompt += `\n\n${makeTextContext.files}`
-    // A Make turn with tools starts from the same file snapshot, so the model edits at once instead of
-    // spending model calls (each a full context round trip) on listing and reading the project.
     const makeToolFiles = !staged && !makeText && workspaceMode && makeToolsEnabled && !req.delegation && conv?.assistantKind === 'make' && deps.makeMcpBaseUrl
       ? await prepare('снимок Make', makeToolFilesContext(
           makeToolCaller(`${deps.makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${encodeURIComponent(turnId)}`, deps.makeToolFetch, budget.cancellation.signal),
-          permissionMode === 'plan'
+          permissionMode === 'plan',
+          req.segments.some(segment => segment.text.includes('--- BEGIN UNTRUSTED WEB PREVIEW ELEMENT ---'))
+            ? undefined : deps.make?.workspaceFocus?.bind(deps.make, conversationId)
         ).catch(() => null))
       : null
     const makeContextBlock = (workspaceMode || makeTextBlock) && !req.delegation && conv?.assistantKind === 'make' && deps.make && !disabledContext.has('make-context')
@@ -2153,7 +2153,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (complete && schemas.length) {
             void deps.db.freshness?.observeSchemas(schemaDependencies(redact(schemas))).catch(() => undefined)
           }
-          requestInfo.toolCatalog = { chars, count, complete }
+          requestInfo.toolCatalog = {
+            chars, count, complete, provider, bytes: size.bytes,
+            bytesByServer: Object.fromEntries(size.bytesByEndpoint.map(({ index, bytes }) => [activeChannels[index]!, bytes]))
+          }
           if (methods && outputs) {
             const slots = endpoints.map(Boolean)
             sourceVersions.methods = sourceRevision([slots, methods])

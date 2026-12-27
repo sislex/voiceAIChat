@@ -19,12 +19,24 @@ export interface RemoteMakeOptions {
   fetchImpl?: typeof fetch
 }
 
-export interface RemoteMake { service: MakeService; hub: MakeHub }
+export interface MakeWorkspaceFocus {
+  target: 'project' | 'stand' | 'unknown'
+  standId?: string
+  standTitle?: string
+  window?: unknown
+}
+
+export interface MakeFocusService {
+  workspaceFocus?(conversationId: string): Promise<MakeWorkspaceFocus>
+}
+
+export interface RemoteMake { service: MakeService & MakeFocusService; hub: MakeHub }
 
 export function createRemoteMake(opts: RemoteMakeOptions): RemoteMake {
   const rpc = createRpcClient({ baseUrl: opts.makeUrl, token: opts.token, path: INTERNAL_MAKE_SERVICE_PATH, fetchImpl: opts.fetchImpl })
   const hub = new MakeHub()
-  const service: MakeService = {
+  const service: RemoteMake['service'] = {
+    workspaceFocus: conversationId => rpc<MakeWorkspaceFocus>('workspaceFocus', conversationId),
     promptContext: (conversationId) => rpc<string>('promptContext', conversationId),
     browserTarget: (conversationId) => rpc<MakeBrowserTarget | null>('browserTarget', conversationId),
     turnSnapshot: (turn) => hub.turnSnapshot(turn),

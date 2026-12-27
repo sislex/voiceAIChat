@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { applyMakeFileBlocks, makeFileStreamFilter, makeTextFilesPrompt, makeToolCaller, makeToolFilesContext, parseMakeFileBlocks, type MakeToolCall } from './makeTextFiles.js'
 
 const answer = 'Сделал страницу.\n<make-file path="index.html">\n<h1>Hi</h1>\n</make-file>\n<make-file path="notes.md">\n```md\n# Notes\n```\n</make-file>\n<make-delete path="old.css"/>\nГотово.'
@@ -24,6 +24,18 @@ it('puts the protocol and the current text files of the project into the prompt'
   expect(prompt).toContain('<make-current-file path="logo.png" size="900" omitted="true"/>')
   expect(prompt).toContain('<make-current-file path="big.js" size="999999" omitted="true"/>')
   expect(await makeTextFilesPrompt(call, true)).toContain('блоки <make-file> не выводи')
+})
+
+it('falls back to project files after one second without focus', async () => {
+  vi.useFakeTimers()
+  try {
+    const { call, calls } = tools({ make_list_files: { text: 'index.html (1 байт)' }, 'read:index.html': { text: 'x' } })
+    const pending = makeToolFilesContext(call, false, () => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(999)
+    expect(calls).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await pending).toContain('<make-current-file path="index.html">')
+  } finally { vi.useRealTimers() }
 })
 
 it('gives a turn with tools the project files and tells the model not to re-read or re-check them', async () => {

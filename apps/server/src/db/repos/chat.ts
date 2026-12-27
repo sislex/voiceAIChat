@@ -1019,10 +1019,10 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Bounded scalar-only history for context growth; never transfer stored prompts/activity. */
-  async recentRequestSizes(userId: string, conversationId: string): Promise<Array<Pick<TurnRequestInfo, 'provider' | 'model' | 'promptChars' | 'resumed' | 'sourceVersions'> & { time: string }>> {
+  async recentRequestSizes(userId: string, conversationId: string): Promise<Array<Pick<TurnRequestInfo, 'provider' | 'model' | 'promptChars' | 'resumed' | 'sourceVersions' | 'toolCatalog'> & { time: string }>> {
     if (!await this.ownsConversation(userId, conversationId)) return []
     const legacy = this.sql.engine === 'postgres' ? "(m.meta::jsonb->'request')::text" : "json_extract(m.meta, '$.request')"
-    const rows = await this.sql.all<{ time: string; provider: TurnRequestInfo['provider']; model: string; promptChars: number; resumed: string | number | boolean; versions: string | null }>(
+    const rows = await this.sql.all<{ time: string; provider: TurnRequestInfo['provider']; model: string; promptChars: number; resumed: string | number | boolean; versions: string | null; catalog: string | null }>(
       `WITH recent AS (
         SELECT m.time, COALESCE(s.request, ${legacy}) AS request
         FROM messages m LEFT JOIN message_service_data s ON s.message_id = m.id
@@ -1033,8 +1033,9 @@ export class ChatRepo extends BaseRepo {
          ${this.j.text('request', 'model')} AS model,
          ${this.j.num('request', 'promptChars')} AS "promptChars",
          ${this.sql.engine === 'postgres' ? "(request::jsonb->'sourceVersions')::text" : "json_extract(request, '$.sourceVersions')"} AS versions,
+         ${this.sql.engine === 'postgres' ? "(request::jsonb->'toolCatalog')::text" : "json_extract(request, '$.toolCatalog')"} AS catalog,
          ${this.j.text('request', 'resumed')} AS resumed FROM recent`, [conversationId])
-    return rows.map(({versions, ...row}) => {
+    return rows.map(({versions, catalog, ...row}) => {
       const sourceVersions: NonNullable<TurnRequestInfo['sourceVersions']> = {}
       if (typeof versions === 'string' && versions.startsWith('{')) {
         try {
@@ -1044,7 +1045,11 @@ export class ChatRepo extends BaseRepo {
           }
         } catch { /* Older imports may contain a plain string. */ }
       }
-      return { ...row, promptChars: Number(row.promptChars), resumed: row.resumed === true || row.resumed === 1 || row.resumed === 'true',
+      let toolCatalog: TurnRequestInfo['toolCatalog']
+      if (typeof catalog === 'string' && catalog.startsWith('{')) {
+        try { toolCatalog = JSON.parse(catalog) } catch { /* Ignore malformed legacy data. */ }
+      }
+      return { ...row, ...(toolCatalog ? { toolCatalog } : {}), promptChars: Number(row.promptChars), resumed: row.resumed === true || row.resumed === 1 || row.resumed === 'true',
         ...(Object.keys(sourceVersions).length ? {sourceVersions} : {}) }
     })
   }

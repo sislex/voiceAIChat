@@ -1405,6 +1405,12 @@ export interface SourceVersions {
   review?: string
 }
 
+export interface ToolCatalogBytes {
+  bytes: number
+  bytesByServer: Record<string, number>
+  provider: LlmProvider
+}
+
 /**
  * Детали запроса одного хода: всё, что мы отправили модели, плюс окружение хода
  * (инструменты/навыки из system/init CLI). Внутренний системный промпт Claude Code
@@ -1414,7 +1420,7 @@ export interface TurnRequestInfo {
   sourceVersions?: SourceVersions
   contextStages?: Array<{ resultRevision?: string; title: string; attempt: number; model: string; chars: number; manifest: NonNullable<TurnRequestInfo['contextManifest']> }>
   contextManifest?: Array<{ itemIds: string[]; title: string; revision: string }>
-  toolCatalog?: { chars: number; count: number; complete: boolean }
+  toolCatalog?: Partial<ToolCatalogBytes> & { chars: number; count: number; complete: boolean }
   /** Движок хода. */
   provider: LlmProvider
   /** Модель хода (алиас claude / id codex). */
@@ -1924,7 +1930,7 @@ export interface ConversationContextSnapshot {
       stageChecks?: Array<{ title: string; attempt: number; model: string; approxTokens: number; blocks: Array<{ title: string; before?: string; after?: string; from?: number; to?: number }> | null }>
       blockCheck?: Array<{ title: string; before?: string; after?: string; from?: number; to?: number }> | null
       lastInput?: { model: string; prompt: number; catalog?: number; partial?: boolean; resumed: boolean; call?: number; turn?: number }
-      toolCatalog?: { approxTokens: number; count: number; complete: boolean; at: string }
+      toolCatalog?: Partial<ToolCatalogBytes> & { approxTokens: number; count: number; complete: boolean; at: string }
       sessionTokens?: number
       chars: number
       approxTokens: number
@@ -2015,6 +2021,7 @@ export interface ContextLastTurn {
 
 /** Размер промпта одного состоявшегося хода — для истории роста контекста. */
 export interface ContextTurnSize {
+  toolCatalog?: ToolCatalogBytes & { complete: boolean }
   sourceVersions?: SourceVersions
   at: string
   model: string

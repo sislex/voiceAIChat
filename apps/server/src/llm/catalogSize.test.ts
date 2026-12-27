@@ -7,7 +7,11 @@ it('counts JSON and SSE once per endpoint without retaining private data', async
   const send = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(new Response(payload))
     .mockResolvedValueOnce(new Response('data: '+payload+'\n\n',{headers:{'content-type':'text/event-stream'}}))
-  expect(await catalogSize(['a','a','b'],send)).toMatchObject({count:2,chars:2*JSON.stringify(tool).length,complete:true})
+  const bytes = Buffer.byteLength(JSON.stringify(tool))
+  expect(await catalogSize(['a','a','b'],send)).toMatchObject({
+    count: 2, chars: 2 * JSON.stringify(tool).length, complete: true, bytes: 2 * bytes,
+    bytesByEndpoint: [{ index: 0, bytes }, { index: 2, bytes }]
+  })
   expect(send).toHaveBeenCalledTimes(2)
   for(const [,init] of send.mock.calls){
     expect(init?.redirect).toBe('error')

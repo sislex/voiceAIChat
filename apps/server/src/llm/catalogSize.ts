@@ -36,25 +36,27 @@ async function list(url: string, signal: AbortSignal, transport: typeof fetch) {
   const result = events.map(line => JSON.parse(line)).find(item => item?.id === 1)?.result
   if (!Array.isArray(result?.tools)) throw Error('missing list')
   const methods: string[] = [], outputs: string[] = []
-  let chars = 0
+  let chars = 0, definitionBytes = 0
   for (const tool of result.tools) {
     if (typeof tool?.name !== 'string' || !tool.inputSchema) throw Error('invalid definition')
     methods.push(sourceRevision([tool.name, tool.description, tool.inputSchema]))
     if (tool.outputSchema) outputs.push(sourceRevision([tool.name, tool.outputSchema]))
-    chars += JSON.stringify({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema }).length
+    const definition = JSON.stringify({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })
+    chars += definition.length
+    definitionBytes += Buffer.byteLength(definition)
   }
   const schemas = result.tools.map((tool: { name: string; inputSchema: unknown; outputSchema?: unknown }) =>
     ({ name: tool.name, inputSchema: tool.inputSchema, outputSchema: tool.outputSchema }))
-  return { definitions: result.tools as Array<{ name: string; inputSchema: unknown; description?: unknown }>, schemas, methods: methods.sort(), outputs: outputs.sort(), chars, count: result.tools.length as number, complete: !result.nextCursor }
+  return { definitions: result.tools as Array<{ name: string; inputSchema: unknown; description?: unknown }>, schemas, methods: methods.sort(), outputs: outputs.sort(), chars, definitionBytes, count: result.tools.length as number, complete: !result.nextCursor }
 }
 
 export async function catalogSize(urls: string[], transport: typeof fetch = fetch,
   observe?: (schemas: import('@voicechat/shared').SnapshotToolSchema[]) => void,
   inspect?: (index: number, definitions?: Array<{ name: string; inputSchema: unknown; description?: unknown }>) => void) {
   const signal = AbortSignal.timeout(2500)
-  const pages = await Promise.allSettled([...new Set(urls)].map(url => list(url, signal, transport)))
+  const unique = [...new Set(urls)]
+  const pages = await Promise.allSettled(unique.map(url => list(url, signal, transport)))
   if (inspect) {
-    const unique = [...new Set(urls)]
     for (const [index, page] of pages.entries()) {
       if (page.status === 'fulfilled' && !page.value.complete) continue
       try { inspect(urls.indexOf(unique[index]!), page.status === 'fulfilled' ? page.value.definitions : undefined) }
@@ -62,18 +64,23 @@ export async function catalogSize(urls: string[], transport: typeof fetch = fetc
     }
   }
   let chars = 0, count = 0, complete = true, received = false
-  for (const page of pages) {
+  const bytesByEndpoint: { index: number; bytes: number }[] = []
+  let bytes = 0
+  for (const [index, page] of pages.entries()) {
     if (page.status === 'rejected') { complete = false; continue }
     received = true
+    bytes += page.value.definitionBytes
+    bytesByEndpoint.push({ index: urls.indexOf(unique[index]!), bytes: page.value.definitionBytes })
     chars += page.value.chars
     count += page.value.count
     complete &&= page.value.complete
   }
   if (!received) return undefined
-  if (!complete) return { chars, count, complete }
+  const size = { chars, count, complete, bytes, bytesByEndpoint }
+  if (!complete) return { ...size, methods: undefined, outputs: undefined }
   const catalogs = pages.flatMap(page => page.status === 'fulfilled' ? [page.value] : [])
   observe?.(catalogs.flatMap(page => page.schemas))
-  return { chars, count, complete,
+  return { ...size,
     methods: sourceRevision(catalogs.map(page => page.methods)),
     outputs: sourceRevision(catalogs.map(page => page.outputs))
   }

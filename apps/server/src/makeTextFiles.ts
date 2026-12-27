@@ -84,7 +84,29 @@ export async function makeProjectFilesSnapshot(call: MakeToolCall, limits: MakeS
  */
 export const MAKE_TOOL_SNAPSHOT_LIMITS: MakeSnapshotLimits = { maxFileBytes: 20_000, maxTotalBytes: 40_000, maxFiles: 60 }
 
-export async function makeToolFilesContext(call: MakeToolCall, readOnly: boolean): Promise<string | null> {
+type WorkspaceFocus = import('./makeBridge/remote.js').MakeWorkspaceFocus
+
+async function resolveFocus(read: () => Promise<WorkspaceFocus>): Promise<WorkspaceFocus> {
+  const unknown = { target: 'unknown' } as const
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const timeout = new Promise<WorkspaceFocus>(resolve => { timer = setTimeout(() => resolve(unknown), 1000) })
+    return await Promise.race([read(), timeout])
+  } catch {
+    return unknown
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function makeToolFilesContext(call: MakeToolCall, readOnly: boolean, workspaceFocus?: () => Promise<WorkspaceFocus>): Promise<string | null> {
+  if (workspaceFocus && process.env.VC_MAKE_SNAPSHOT_BY_FOCUS !== 'false') {
+    const focus = await resolveFocus(workspaceFocus)
+    if (focus?.target === 'stand') {
+      const label = (focus.standTitle?.trim() || focus.standId || '').replace(/\s+/g, ' ').slice(0, 160)
+      return `Открыт стенд${label ? ` «${label}»` : ''}. Файлы проекта Make при необходимости читай инструментами make_list_files и make_read_file.`
+    }
+  }
   const files = await makeProjectFilesSnapshot(call, MAKE_TOOL_SNAPSHOT_LIMITS)
   if (!files) return null
   const rules = readOnly
