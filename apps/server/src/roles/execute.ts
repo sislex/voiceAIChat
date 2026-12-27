@@ -41,6 +41,7 @@ export interface ExecuteOptions {
   runStage: Runner
   assemble: Runner
   budget: TurnBudget
+  materialTruncated?: boolean
   parallel?: number
   previous?: PlanExecution
   skip?: readonly string[]
@@ -85,7 +86,8 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
     const path = (id: string) => parent ? parent.state.id + '/' + id : id
     const depth = (parent?.depth ?? 0) + 1
     if (plan.stages.some(s => s.id.includes('/') || s.access !== 'read' ||
-        (parent && normalized(s.task) === normalized(parent.stage.task)))) {
+        (parent && (normalized(s.task) === normalized(parent.stage.task) ||
+          (s.material === 'request' && parent.stage.material !== 'request'))))) {
       throw Error('Invalid stage')
     }
     if (parent) {
@@ -99,6 +101,8 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
         id, parentId: parent?.state.id, title: stage.title, needs: stage.needs.map(path),
         status: 'waiting', attempt: prior.get(id)?.attempt ?? 0
       }
+      if (stage.material && prior.get(id)?.materialTruncated && (answer || previous?.splits.has(id)))
+        snapshot.materialTruncated = true
       const job: Job = { stage, state: snapshot, depth }
       jobs.set(id, job)
       state.stages.push(snapshot)
@@ -138,6 +142,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   async function run(job: Job, request: StageRequest, key: string) {
     const s = job.state
     s.status = 'running'
+    if (!job.children && job.stage.material && options.materialTruncated) s.materialTruncated = true
     s.startedAt = Date.now()
     s.attempt++
     if (!options.metered) state.runs++

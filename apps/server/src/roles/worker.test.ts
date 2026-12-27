@@ -4,7 +4,7 @@ import { parseModeCapabilities, ROLE_LIMITS, type LlmClient, type LlmRequest, ty
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
 import { roleRunLimit } from './route.js'
-import { runWorker, stagePrompt, workerRequest } from './worker.js'
+import { requestMaterial, runWorker, stagePrompt, workerRequest } from './worker.js'
 
 const stage: PlanStage = {
   id: 's1', title: 'Проверка', task: 'Проверь данные отчёта', access: 'read', needs: [],
@@ -57,6 +57,17 @@ it('isolates the task, selects only named dependencies and bounds their combined
   const prompt = stagePrompt({ ...stage, needs: ['c', 'c'] }, options.inputs)
   expect(prompt.length).toBeLessThan(49_000)
   expect(prompt).toContain('[вход обрезан]')
+})
+
+it('keeps image inputs and a full dependency budget alongside the common material prefix', async () => {
+  const { options, requests } = setup('Done')
+  const images = [{ serverPath: 'storage:photo', runnerName: 'input-0.jpg', dataBase64: 'abcd' }]
+  const material = requestMaterial('x'.repeat(200_000), images)
+  options.inputs.set('a', { title: 'A', output: 'y'.repeat(47_998) })
+  await runWorker({ ...options, stage: { ...stage, material: 'request', needs: ['a'] }, material })
+  expect(requests[0].attachments).toEqual(images)
+  expect(requests[0].prompt).toContain('y'.repeat(47_998))
+  expect(requests[0].prompt).not.toMatch(/обрезан|SECRET/)
 })
 
 it('allows only read endpoints and requires a browser grant', () => {

@@ -3,6 +3,7 @@ import type { ChatAccounting } from '../billing/chatAccounting.js'
 import type { PlanRunState } from '@voicechat/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
+import { storageMaterial } from './run.js'
 import { plannerText } from './prompts.js'
 import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
@@ -33,9 +34,21 @@ it('schedules the planner example as two independent checks followed by a compar
     .toEqual([['s1', 's2'], ['s3']])
 })
 
+it('reads storage text in chunks and passes the preview through the attachment channel', async () => {
+  const result = await storageMaterial(['storage:log', 'storage:photo'], async (path, offset) => {
+    if (path === 'storage:photo') return { content: [
+      { type: 'text', text: 'Preview' }, { type: 'image', data: 'abcd', mimeType: 'image/jpeg' }
+    ] }
+    return { content: [{ type: 'text', text: JSON.stringify(offset === 0
+      ? { text: 'first', nextOffset: 5 } : { text: 'second', nextOffset: null }) }] }
+  })
+  expect(result.text).toContain('firstsecond')
+  expect(result.images).toMatchObject([{ serverPath: 'storage:photo', dataBase64: 'abcd' }])
+})
+
 describe('roles turn', () => {
   const h = setupRestHarness()
-  async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false) {
+  async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false, chatTextOnly = false) {
     const userId = h.U
     const { id: conversationId } = await h.db.chat.createConversation(userId, 'Roles')
     if (roles) await h.db.chat.setConversationProcessing(userId, conversationId, 'roles')
@@ -56,7 +69,7 @@ describe('roles turn', () => {
       } })
     } as unknown as ChatAccounting
     const manager = createTurnManager({
-      rolesExecute: execute, ...(execute && { accounting, remoteFileTool: files,
+      chatTextOnly, rolesExecute: execute, ...(execute && { accounting, remoteFileTool: files,
         agents: { isOnline: () => true, nameOf: () => 'Laptop', policyOf: () => DEFAULT_AGENT_POLICY },
         mcpBaseUrl: 'http://localhost/mcp/remote-bash?k=secret' }),
       db: h.db, rolesMode: enabled, rolesRequireApproval: approval, resolveUpload,
@@ -83,6 +96,49 @@ describe('roles turn', () => {
   }
 
   const checked = JSON.stringify({ answer: 'Together', complete: true, missing: [] })
+
+  it.each([true, false])('isolates material and restores it on retry after later messages (textOnly=%s)', async textOnly => {
+    const graph = plan('Review', 2)
+    Object.assign(graph.stages[0], { material: 'request' })
+    const text = 'BEGIN' + 'x'.repeat(60_000) + 'END'
+    const t = await setup(text, [JSON.stringify({ kind: 'plan', plan: graph }), 'First', 'Second', checked, 'Again', checked],
+      true, true, true, true, true, textOnly)
+    await t.start()
+    await t.manager.idle()
+    await t.run((await t.messages()).at(-1)!.id)
+    await t.manager.idle()
+    const result = (await t.messages()).at(-1)!
+    await h.db.chat.addMessage(h.U, t.conversationId, 'u1', 'Later message', '09:03')
+    await t.run(result.id, ['s1'])
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(6)
+    const [, first, other, checker, retry, rechecked] = t.calls
+    expect(first.prompt.startsWith('Материал:')).toBe(true)
+    expect(first.prompt).toContain(text)
+    const label = textOnly ? 'hello' : '/a.txt'
+    expect(first.prompt).toContain(label)
+    expect(first.prompt.indexOf(label)).toBeLessThan(first.prompt.indexOf('Задание:'))
+    if (!textOnly) expect(first.attachments?.[0].dataBase64).toBe(Buffer.from('hello').toString('base64'))
+    expect(retry.attachments).toEqual(first.attachments)
+    expect(retry.prompt).toBe(first.prompt)
+    for (const call of t.calls.slice(1)) expect(JSON.stringify(call)).not.toMatch(/Previous answer|Later message/)
+    for (const call of [other, checker, rechecked]) {
+      expect(call.prompt).not.toMatch(/BEGIN|hello|Материал:/)
+      expect(call.attachments).toBeUndefined()
+    }
+  })
+
+  it('marks truncation in the worker prompt and persisted stage state on immediate execution', async () => {
+    const graph = plan('Review', 1)
+    Object.assign(graph.stages[0], { material: 'request' })
+    const t = await setup('x'.repeat(200_000) + 'END', [JSON.stringify({ kind: 'plan', plan: graph }), 'Done'],
+      true, true, false, false, true)
+    await t.start()
+    await t.manager.idle()
+    expect(t.calls[1].prompt).toContain('x'.repeat(200_000) + '\n[материал обрезан]')
+    expect(t.calls[1].prompt).not.toContain('END')
+    expect((await t.messages()).at(-1)?.meta?.planRun?.stages[0]).toMatchObject({ materialTruncated: true })
+  })
 
   it('executes a saved graph, bills every call once and keeps the original plan', async () => {
     const t = await setup('Private request', [forward, planned('Compare'), 'First', 'Second', 'Third', checked],

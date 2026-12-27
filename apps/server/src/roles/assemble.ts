@@ -62,7 +62,7 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
   const usage: TurnMeta = {}
   try {
     const system = options.builtin('builtin.roles.checker')
-    const prompt = JSON.stringify({ request: parent?.task ?? options.text, plan, results: ready, missing, result })
+    const prompt = JSON.stringify({ request: parent?.task ?? (plan.stages.some(s => s.material) ? plan.goal : options.text), plan, results: ready, missing, result })
     Object.assign(snapshot, { input: prompt, system, composite: true })
     row.inputBytes = Buffer.byteLength(system + prompt)
     if (!options.metered) run.runs++

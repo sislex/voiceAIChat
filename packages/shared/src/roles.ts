@@ -6,6 +6,7 @@ export interface PlanStage {
   id: string
   title: string
   task: string
+  material?: 'request'
   result: { type: StageDataType; requirements: string[] }
   constraints: string[]
   needs: string[]
@@ -34,6 +35,7 @@ export interface PlanStageState {
   startedAt?: number
   durationMs?: number
   costUsd?: number
+  materialTruncated?: boolean
   summary?: string
   missing?: string[]
   /** Human-readable reason without secrets. */
@@ -120,6 +122,7 @@ function validatePlan(plan: Record<string, unknown>): Parsed<TurnPlan> {
     if (ids.has(stage.id)) return fail(`Повтор id этапа: ${stage.id}`)
     ids.add(stage.id)
     if (!nonempty(stage.title) || !nonempty(stage.task)) return fail(`Этап ${stage.id}: нужны название и задание`)
+    if (stage.material !== undefined && stage.material !== 'request') return fail(`Этап ${stage.id}: неверный material`)
     if (stage.access !== 'read') return fail(`Этап ${stage.id}: разрешён только доступ read`)
     if (!strings(stage.constraints) || !strings(stage.needs)) return fail(`Этап ${stage.id}: неверные constraints или needs`)
     if ((stage.modeId !== undefined && !nonempty(stage.modeId)) || (stage.model !== undefined && !nonempty(stage.model)))
@@ -131,6 +134,7 @@ function validatePlan(plan: Record<string, unknown>): Parsed<TurnPlan> {
     stages.push({
       id: stage.id, title: stage.title, task: stage.task, access: stage.access,
       constraints: stage.constraints, needs: stage.needs, result: { type, requirements: result.requirements },
+      ...(stage.material === 'request' ? { material: stage.material } : {}),
       ...(stage.modeId ? { modeId: stage.modeId } : {}),
       ...(stage.model ? { model: stage.model } : {})
     })

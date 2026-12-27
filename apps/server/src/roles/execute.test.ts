@@ -20,6 +20,18 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+it('allows a child to request material only through an opted-in parent', async () => {
+  for (const enabled of [false, true]) {
+    const parent = stage('parent')
+    if (enabled) parent.material = 'request'
+    const { state } = await executePlan({ ...options(parent), materialTruncated: true,
+      runStage: async r => r.task === 'parent' ? split({ ...stage('child'), material: 'request' }) : answer('ok') })
+    expect(state.stages).toHaveLength(enabled ? 2 : 1)
+    expect(state.stages[0].status).toBe(enabled ? 'done' : 'error')
+    if (enabled) expect(state.stages[1].materialTruncated).toBe(true)
+  }
+})
+
 it('fills slots immediately, passing only values and isolated worker instructions', async () => {
   vi.useFakeTimers()
   const snapshots: PlanRunState[] = []

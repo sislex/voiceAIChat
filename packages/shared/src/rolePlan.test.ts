@@ -25,6 +25,7 @@ it('accepts direct answers and dispatcher referrals inside prose', () => {
 
 it('schedules independent stages together, including forward references', () => {
   const a = stage('a'), b = stage('b'), c = stage('c', 'a', 'b'), d = stage('d', 'c')
+  a.material = 'request'
   const value = reply([d, a, c, b])
   const parsed = parseRolePlan('Plan:\n' + JSON.stringify(value) + '\nEnd')
   expect(parsed).toEqual({ ok: true, value })
@@ -38,6 +39,7 @@ it('accepts exactly the stage limit', () => {
 })
 
 it.each([
+  { stages: [{ ...stage('a'), material: 'history' }], reason: /material/ },
   { stages: [stage('a', 'b'), stage('b', 'a')], reason: /Цикл/ },
   { stages: [stage('a', 'missing')], reason: /needs/ },
   { stages: [stage('a'), stage('a')], reason: /Повтор/ },

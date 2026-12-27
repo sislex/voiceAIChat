@@ -6,7 +6,37 @@ import { redact } from '../operator/operatorMcp.js'
 import { addSpend, type RoleCallOptions, type RoleRoute, type Target } from './route.js'
 import { executePlan, type PlanExecution } from './execute.js'
 import { assemble } from './assemble.js'
-import { runWorker } from './worker.js'
+import { MATERIAL_LIMIT, runWorker } from './worker.js'
+import type { readChatFile } from '../fileStorage/chatRead.js'
+
+/** Read only message-bound storage paths, sharing the normal per-turn read and byte limits. */
+export async function storageMaterial(paths: string[], read: (path: string, offset: number) => ReturnType<typeof readChatFile>) {
+  const images: NonNullable<LlmRequest['attachments']> = []
+  const blocks: string[] = []
+  for (const path of paths) {
+    let offset: number | null = 0
+    let body = ''
+    try {
+      do {
+        const { content } = await read(path, offset)
+        const image = content.find(item => item.type === 'image')
+        const label = content.find(item => item.type === 'text')!.text
+        if (image) {
+          images.push({ serverPath: path, runnerName: 'input-' + images.length + '.jpg', dataBase64: image.data, preserveServerPath: true })
+          body = label
+          break
+        }
+        const chunk: { text: string; nextOffset: number | null } = JSON.parse(label)
+        body += chunk.text
+        offset = chunk.nextOffset
+      } while (offset !== null && body.length <= MATERIAL_LIMIT)
+    } catch {
+      body += '\n[не удалось прочитать вложение полностью]'
+    }
+    blocks.push(path + '\n' + body)
+  }
+  return { text: blocks.join('\n\n'), images }
+}
 
 function validated(plan: unknown): TurnPlan | undefined {
   const parsed = parseRolePlan(JSON.stringify({ kind: 'plan', plan }))
@@ -68,6 +98,8 @@ interface Options extends RoleCallOptions, Source {
   text: string
   target: Target
   base: LlmRequest
+  material?: Parameters<typeof runWorker>[0]['material']
+  hasUploads?: boolean
   usage: TurnMeta
   parallel?: number
   workerIdleMs: number
@@ -107,15 +139,23 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
   }
   budget.beginModel()
   const execution = await executePlan({
-    ...options, model, metered: true,
+    ...options, model, metered: true, materialTruncated: options.material?.truncated,
     onChange: state => progress(safe({ ...state, status: 'running' })),
     async runStage(request, ctx) {
       const inputs = new Map<string, { title: string; output: string }>()
       request.inputs.forEach((input, i) => {
         if ('value' in input) inputs.set(ctx.stage.needs[i], { title: ctx.titles[i], output: input.value })
       })
+      const material = ctx.stage.material ? options.material : undefined
+      if (ctx.stage.material && !material) return { kind: 'error', error: 'Исходное сообщение недоступно' }
+      const workerBase = { ...base, userId }
+      if (!material && options.hasUploads && base.remote) {
+        const url = new URL(base.remote.mcpUrl)
+        url.searchParams.delete('files')
+        workerBase.remote = { ...base.remote, mcpUrl: url.href }
+      }
       const worker = await runWorker({
-        base: { ...base, userId }, provider, client: target.client, wrap: client => client,
+        base: workerBase, material, provider, client: target.client, wrap: client => client,
         stage: ctx.stage, inputs, planStageId: ctx.path, depth: ctx.depth,
         parentStageId: ctx.parentId ? 'worker-' + ctx.parentId : 'planner',
         stages, budget, builtin: options.builtin, prices: options.prices, mode: options.mode,

@@ -1,7 +1,8 @@
 import { guardStudioTurn, recordStudioFailure } from './studio/safety.js'
 import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
-import { runPlanTurn, savedPlan } from './roles/run.js'
+import { requestMaterial } from './roles/worker.js'
+import { runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
 import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -21,7 +22,7 @@ import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
 import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
 import { renameChatSpaces } from './fileStorage/chatSpace.js'
-import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles } from './fileStorage/chatRead.js'
+import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles, readChatFile } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
 import { coldStartPrompt, conversationHistory } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
@@ -1232,6 +1233,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Локальный `cwd` для CLI теперь не валидируем на сервере: исполнитель сам
     // решает, существует ли каталог и можно ли в него перейти.
     const desiredCwd = settings.workdir ?? undefined
+    // Approved runs already use repeatRequest. Immediate runs must also use the published upload list.
+    const immediate = useRoles && deps.rolesExecute && !saved && deps.rolesRequireApproval === false && req.messageId
+      ? await prepare('исходное сообщение', deps.db.chat.getMessage(userId, conversationId, req.messageId)) : undefined
+    const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
+    const uploadIds = roleSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
     const chatFilesCandidate = !isolation && !replay && conv?.assistantKind !== 'make' && !req.delegation
       && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
       && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
@@ -1239,7 +1245,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? await prepare('файлы чата', listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => []))
       : []
     const chatFilesEnabled = chatFilesCandidate
-    const loadedAttachments = await prepare('вложения', Promise.all((req.attachments ?? []).map(async (uploadId) => ({
+    const loadedAttachments = await prepare('вложения', Promise.all((uploadIds ?? []).map(async (uploadId) => ({
       uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId, storageTools: chatFilesEnabled }))
     }))))
     const attachments = loadedAttachments.flatMap(({ attachment }) => attachment ? [attachment] : [])
@@ -2626,7 +2632,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
-        turn.planWork = runPlanTurn({ workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, chat: deps.db.chat, conversationId, turnId,
+        const sourceText = saved ? raw : roleSource?.text
+        let material
+        if (sourceText !== undefined && source.plan.stages.some(stage => stage.material)) {
+          // The history grant and storedFilesText cover the entire chat. Workers get only this message.
+          let files = outbound.attachments
+          let inline = inlineAttachmentText
+          if (chatFilesEnabled) {
+            const context = { userId, conversationId }
+            const stored = attachments.filter(file => file.serverPath.startsWith('storage:'))
+            const extra = await storageMaterial(stored.filter(file => !file.dataBase64).map(file => file.serverPath),
+              (path, offset) => readChatFile({ db: deps.db, storage: deps.chatFileStorage! }, context, path, offset))
+            files = extra.images
+            inline = [inlineAttachmentsPrompt(attachments.filter(file => file.dataBase64), 'server-no-tools'),
+              extra.text].filter(Boolean).join('\n\n')
+          }
+          const paths = files?.map(file => file.serverPath) ?? []
+          material = requestMaterial(variables.mask([sourceText, buildPrompt([], paths), inline].filter(Boolean).join('\n\n')), files)
+        }
+        turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0, workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, chat: deps.db.chat, conversationId, turnId,
           target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,
           skip: req.runPlan?.skip, mask: value => variables.mask(value),
