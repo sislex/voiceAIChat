@@ -46,10 +46,13 @@ export function workerRequest(base: LlmRequest, prompt: string, systemPrompt: st
   return {
     userId, accounting, application, model, reasoningEffort, deepThinking, disallowedTools,
     sessionId: null, prompt, systemPrompt, systemPromptMode: 'replace',
-    permissionMode: 'plan', readOnlyRemote: true, executionDisabled: true, textOnly,
+    // Native plan mode rejects every MCP call (Claude) or drops the machine (Codex). Reading is enforced
+    // by ro=1 on each address and by toolOnly, which removes the local shell and file tools.
+    permissionMode: textOnly ? 'plan' : 'default', readOnlyRemote: true, executionDisabled: !mcpUrl || !!textOnly, textOnly,
     ...(!textOnly && {
       toolOnly: true,
-      ...(mcpUrl && base.remote && { remote: { mcpUrl, agentName: base.remote.agentName } }),
+      ...(mcpUrl && base.remote && { remote: { mcpUrl, agentName: base.remote.agentName,
+        policySummary: base.remote.policySummary, projectMachines: base.remote.projectMachines } }),
       kbMcpUrl: readOnly(base.kbMcpUrl), webMcpUrl: readOnly(base.webMcpUrl),
       makeMcpUrl: readOnly(base.makeMcpUrl), imageStudioMcpUrl: readOnly(base.imageStudioMcpUrl),
       ...(previewMcpUrl && { previewMcpUrl, previewSurface: base.previewSurface })
