@@ -964,6 +964,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     studioCart = registerDemoShop(app, db, opts.config, demoChecks?.demoProjects)
   }
   await registerRest(app, db, opts.config.dataDir, {
+    rolesMode: opts.config.rolesMode,
     studioRechecks: demoChecks ?? opts.studioRechecks,
     studioCart,
     webEnabled: !!(opts.config.webService || opts.config.modelApiWeb),
@@ -1692,6 +1693,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     // Configuration is independent of a service outage, missing model or tariff denial.
     value.stt.configured = Boolean(sttClient || opts.sttEngine)
     value.tts.configured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
+    if (opts.config.rolesMode) value.rolesMode = true
     value.analytics = { configured: Boolean(managedAnalytics) }
     return value
   }

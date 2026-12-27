@@ -10,7 +10,7 @@ import { labSavings } from '../../studioUsageSavings.js'
 import { DAY, mergeUsage, usageReport, usageWindow, type UsageBucket as StudioBucket } from '../../studioUsageDaily.js'
 import type { UsageScope } from '@voicechat/shared'
 import { summarizeStudioUsage, type UsageStage } from '../../studioUsage.js'
-import type { StudioUsageQuery, TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
+import type { ProcessingMode, StudioUsageQuery, TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
@@ -48,6 +48,7 @@ interface ConversationRow {
   permission_mode: string | null
   kb_context_mode: string | null
   assistant_mode: string | null
+  processing: ProcessingMode
   shared_mode_id?: string | null
   disabled_context_json: string | null
   project_id: string | null
@@ -307,8 +308,9 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,
       duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name,
-      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, error_message, recovery, limits_json, decision_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, error_message, recovery, limits_json, decision_json,
+      parent_stage_id, depth, title, mode_name, outcome
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`, [
       turnStartedAt, stage.conversationId, stage.turnId, stage.stageId, stage.attempt, stage.ordinal,
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
@@ -318,7 +320,8 @@ export class ChatRepo extends BaseRepo {
       stage.kind === 'model' ? stage.cacheReadTokens ?? null : null,
       stage.kind === 'model' ? stage.cacheCreationTokens ?? null : null,
       stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null,
-      stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null
+      stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null,
+      stage.parentStageId ?? null, stage.depth ?? null, stage.title ?? null, stage.modeName ?? null, stage.outcome ?? null
     ])
   }
 
@@ -830,6 +833,7 @@ export class ChatRepo extends BaseRepo {
       conversation_id AS "conversationId",
       turn_id AS "turnId",
       stage_id AS "stageId",
+      parent_stage_id AS "parentStageId", depth, title, mode_name AS "modeName", outcome,
       attempt,
       ordinal,
       kind,
@@ -860,6 +864,9 @@ export class ChatRepo extends BaseRepo {
       }
       if (stage.status === 'cancelled') stage.errorReason = 'cancelled'
       else if (stage.errorReason || stage.status === 'error') stage.errorReason = errorReason(stage.errorReason ?? 'unknown')
+      for (const key of ['parentStageId', 'depth', 'title', 'modeName', 'outcome'] as const) {
+        if (stage[key] == null) delete stage[key]
+      }
       if (stage.cacheReadTokens == null) delete stage.cacheReadTokens
       if (stage.cacheCreationTokens == null) delete stage.cacheCreationTokens
       if (attachedJson) stage.attachedItemIds = parseJsonValue<string[]>(attachedJson, [])
@@ -1189,7 +1196,7 @@ export class ChatRepo extends BaseRepo {
       ? [REQUIRED_ONLY_CONTEXT_ID]
       : source ? source.disabled.filter(id => isContextToggleable(id) && !settings.requiredContextItems?.includes(id)) : []
     await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, id, userId])
-    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
+    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, processing: 'normal', kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
   }
 
   /** Allocate a Make repository conversation exactly once, with no synthetic chat message or Core project. */
@@ -1692,6 +1699,10 @@ export class ChatRepo extends BaseRepo {
   async restoreTaskChatWorkdir(userId: string, id: string, projectId: string): Promise<Conversation | null> {
     if (!(await this.repos.projects.getProject(userId, projectId))) return null
     return await this.setConversationExecTarget(userId, id, null, null)
+  }
+
+  async setConversationProcessing(userId: string, id: string, processing: ProcessingMode): Promise<void> {
+    await this.sql.run('UPDATE conversations SET processing = ? WHERE id = ? AND user_id = ?', [processing, id, userId])
   }
 
   async setConversationKbContextMode(userId: string, id: string, mode: 'auto' | 'manual' | 'off'): Promise<Conversation | null> {
@@ -3551,6 +3562,7 @@ export class ChatRepo extends BaseRepo {
           : null,
       kbContextMode: row.kb_context_mode === 'manual' || row.kb_context_mode === 'off' ? row.kb_context_mode : 'auto',
       assistantMode: row.assistant_mode === 'chat' || row.assistant_mode === 'make' || row.assistant_mode === 'console' || row.assistant_mode === 'operator' ? row.assistant_mode : 'workspace',
+      processing: row.processing ?? 'normal',
       sharedModeId: row.shared_mode_id ?? null,
       disabledContext: parseJsonValue<string[]>(row.disabled_context_json, []).filter((item): item is string => typeof item === 'string'),
       scope: row.scope === 'kanban' || row.scope === 'make' || row.scope === 'images' || row.scope === 'console' || row.scope === 'playwright-reader' || row.scope === 'web-reader' ? row.scope : 'chat',

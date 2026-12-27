@@ -79,6 +79,7 @@ export interface CapabilityStatus {
  * блокируются (и в настройках, и жёстко на сервере).
  */
 export interface SystemCapabilities {
+  rolesMode?: boolean
   stt: CapabilityStatus
   tts: CapabilityStatus
   /** Deployment configuration only; absence preserves legacy client behavior, not an outage signal. */
