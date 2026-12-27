@@ -5,6 +5,8 @@ describe('instruction laboratory', () => {
   it('pins short names within the provider and preserves ambiguity', () => {
     for (const name of [' Haiku ', 'claude-haiku', 'claude-haiku-5-5'])
       expect(labModelMatches('claude', name)).toEqual(['claude-haiku-5-5'])
+    expect(labModelMatches('claude', 'sonnet')).toEqual(['claude-sonnet-5-6'])
+    expect(labModelMatches('claude', 'claude-sonnet-5-5')).toEqual(['claude-sonnet-5-5'])
     expect(labModelMatches('codex', 'haiku')).toEqual([])
     expect(labModelMatches('claude', 'haiku-invalid')).toEqual([])
     expect(labModelMatches('codex', 'gpt-6').length).toBeGreaterThan(1)
