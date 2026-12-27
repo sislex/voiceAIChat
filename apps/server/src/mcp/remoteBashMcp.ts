@@ -82,7 +82,7 @@ function pathInsideCwd(base: string, absolute: string): string | undefined {
  * успехом, не создав ни одной правки. Rejections list cwd and all allowed roots.
  */
 export function remotePath(cwd: string | undefined, inputPath: string, roots: readonly string[] = []): string {
-  if (!cwd) throw new Error('Рабочая директория cwd не задана: файловые инструменты в этой беседе недоступны. Читай файл по абсолютному пути командой bash, например cat или sed -n')
+  if (!cwd) throw new Error('Рабочая директория cwd не задана: укажи полный путь к файлу для read и grep; правка файлов без рабочей директории недоступна')
   validateRoots(roots)
   if (!inputPath || inputPath.includes('\0')) throw new Error('Путь не задан')
   const allowed = [cwd, ...roots]
@@ -279,6 +279,15 @@ export function registerRemoteBashMcp(
         const safePath = async (target: { agentId: string; cwd?: string }, path: string) => makeScoped
           ? confinedPath(registry, target.agentId, target.cwd, remotePath(target.cwd, path))
           : remotePath(target.cwd, path, rootsFor(target))
+        /**
+         * Without a working directory `read` and `grep` accept an absolute path: `bash`, even read-only,
+         * already reads any file of the same machine, and refusing here left plan stages with no way to read.
+         */
+        const readPath = async (target: { agentId: string; cwd?: string }, path: string): Promise<string> =>
+          !makeScoped && !target.cwd && /^(?:[A-Za-z]:[\\/]|\/)/.test(path) && !path.includes('\0') &&
+          !path.split(/[\\/]+/).includes('..')
+            ? path
+            : safePath(target, path)
         const roots = req.query.root === undefined ? [] : [req.query.root].flat()
         try {
           validateRoots(roots)
@@ -558,7 +567,7 @@ export function registerRemoteBashMcp(
                 }
               }
               const target = resolveMachine(machine)
-              const result = await registry.fsRead(target.agentId, await safePath(target, path))
+              const result = await registry.fsRead(target.agentId, await readPath(target, path))
               return {
                 content: [{
                   type: 'text' as const,
@@ -670,7 +679,7 @@ export function registerRemoteBashMcp(
             const machine = (args as { machine?: string }).machine
             try {
               const machineTarget = resolveMachine(machine)
-              const target = await safePath(machineTarget, path ?? '.')
+              const target = await readPath(machineTarget, path ?? '.')
               if (makeScoped) {
                 const file = await registry.fsRead(machineTarget.agentId, target)
                 const lines = fileText(checkedBytes(file.dataBase64, file.truncated)).split('\n')

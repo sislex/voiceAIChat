@@ -556,6 +556,37 @@ describe('remoteBashMcp', () => {
     expect(paths).toHaveLength(calls)
   })
 
+  it.each(['read', 'grep', 'edit'])('without a working directory %s takes only a full path and never edits', async (name) => {
+    const touched: string[] = []
+    const registry = {
+      fsRead: async (_id: string, path: string) => {
+        touched.push(path)
+        return { dataBase64: Buffer.from('OLD').toString('base64') }
+      },
+      fsWrite: async (_id: string, path: string) => { touched.push(path); return {} },
+      exec: async (_id: string, command: string) => {
+        touched.push(command)
+        return { exitCode: 0, output: '', timedOut: false }
+      },
+      cancelAll: () => {}
+    } as unknown as AgentRegistry
+    app = await makeApp(registry)
+    const call = async (path: string) => {
+      const response = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name, arguments: { path, oldString: 'OLD', newString: 'NEW', pattern: 'OLD' } } }, `?k=${SECRET}&agent=a1`)
+      return (response.json() as { result: { isError?: boolean } }).result.isError
+    }
+    for (const path of ['a.ts', '../a.ts', '/logs/../etc/a.ts']) expect(await call(path)).toBe(true)
+    expect(touched).toEqual([])
+    if (name === 'edit') {
+      expect(await call('/logs/a.ts')).toBe(true)
+      expect(touched).toEqual([])
+    } else {
+      expect(await call('/logs/a.ts')).toBeFalsy()
+      expect(touched.join()).toContain('/logs/a.ts')
+    }
+  })
+
   it.each(['relative', '/', '/owners/../core'])('rejects invalid URL root %s', async (root) => {
     app = await makeApp(stubRegistry(new Error('unexpected')))
     const response = await rpc(app, INIT_BODY, `?k=${SECRET}&agent=a1&cwd=/repos/task&root=${encodeURIComponent(root)}`)

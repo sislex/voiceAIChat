@@ -925,6 +925,14 @@ and conversations with lab effects. The lab gateway handles private sandbox
 writes. The registration itself does not dispatch a write to the agent.
 Both shell tools require the selected and requested agent to match an explicit
 non-production variant target.
+The model may name that machine by id or by its exact name; the call is pinned to the
+selected agent either way. Lab file tools see only the sandbox, and their refusal on an
+explicit machine points to `bash`.
+
+Without a working directory (`cwd` missing from the bridge URL) `read` and `grep` accept
+an absolute path on the selected machine: read-only `bash` could already read it, while
+plan stages are told to read files with `read`. Relative paths, `..`, `edit` and
+conversation-scoped Make bridges are still rejected.
 
 In isolated laboratory runs, `lab/effects.ts` routes remote `read`, `grep`,
 `write` and `edit` to the run sandbox. Stage replay removes the remote grant.
