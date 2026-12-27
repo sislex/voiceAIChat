@@ -132,6 +132,10 @@ describe('laboratory grants', () => {
         expect(await run.call('remote', 'bash', { command: 'pwd', machine }, dispatch, 'agent-a')).toMatchObject({ error: true })
       await run.call('remote', 'bash', { command: 'pwd', machine: 'm6' }, dispatch, 'agent-b')
       await rehearsal.call('remote', 'bash', { command: 'pwd', machine: 'm6' }, dispatch, 'agent-a')
+      expect(await run.call('remote', 'read', { path: '/etc/hosts' }, dispatch, 'agent-a'))
+        .toMatchObject({ error: true, value: expect.stringContaining('with bash') })
+      expect(await rehearsal.call('remote', 'read', { path: '/etc/hosts' }, dispatch, 'agent-a'))
+        .toEqual({ error: true, value: 'Blocked by laboratory isolation: read' })
       expect(dispatch).toHaveBeenCalledTimes(1)
     } finally { await close(run); await close(rehearsal) }
   })
