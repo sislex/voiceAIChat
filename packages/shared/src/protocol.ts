@@ -862,6 +862,7 @@ export type ClientMessage =
   | { t: 'audio.stop' }
   | {
       t: 'claude.send'
+      answerWithModel?: { messageId: string }
       /** Request a minimal system prompt only when the turn is already text-only. */
       thin?: true
       conversationId: string

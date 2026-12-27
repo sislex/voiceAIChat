@@ -2190,6 +2190,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // The laboratory is created after the operator tools are wired; they reach it through this reference.
   let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
   const turnManager: TurnManager = settledTurns = createTurnManager({
+    rolesMode: opts.config.rolesMode, rolesRequireApproval: opts.config.rolesRequireApproval,
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,
     ...(localSpend && managedBilling ? {

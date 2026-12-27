@@ -15,6 +15,10 @@ export interface ActionClaim {
  * Ordinals follow start order. Unknown measurements stay null. */
 export interface TurnStage {
   parentStageId?: string
+  planStageId?: string
+  reason?: string
+  planStageCount?: number
+  planDepth?: number
   depth?: number
   title?: string
   modeName?: string
