@@ -1,4 +1,4 @@
-import type { ConversationAssistantMode } from './types'
+import { REASONING_EFFORTS, type ConversationAssistantMode, type ReasoningEffort } from './types'
 import { parseModeCapabilities, type ModeCapabilities } from './capabilities'
 
 /**
@@ -12,6 +12,8 @@ export type SharedModeGrant =
   | { kind: 'project'; projectId: string }
 
 export interface SharedModeOptions {
+  /** Copied to the conversation when the mode is selected. */
+  reasoningEffort?: ReasoningEffort
   /** Ask for a one-time confirmation before `confirm` level operator tools. Off by default. */
   confirmations: boolean
   /** The mode works only while the conversation runs on a machine. */
@@ -129,12 +131,19 @@ export function parseSharedModeInput(raw: unknown): { ok: true; value: SharedMod
   const capabilities = parseModeCapabilities(value.capabilities)
   if (!capabilities.ok) return capabilities
   const options = value.options && typeof value.options === 'object' ? value.options as Record<string, unknown> : {}
+  const effort = options.reasoningEffort
+  const reasoningEffort = REASONING_EFFORTS.find(item => item === effort)
+  if (effort != null && effort !== '' && !reasoningEffort) {
+    return { ok: false, error: 'Неизвестная глубина размышления' }
+  }
   return { ok: true, value: {
     name, description: text(value.description, 240), assistantMode: value.assistantMode as ConversationAssistantMode,
     disabled: Array.isArray(value.disabled) ? [...new Set(value.disabled.filter((item): item is string => typeof item === 'string'))].slice(0, 500) : [],
     model, instructions: text(value.instructions, 20_000),
     ...(value.capabilities !== undefined && value.capabilities !== null ? { capabilities: capabilities.value } : {}),
     options: {
+      // Omission preserves the saved value on merge. An explicit empty value clears it.
+      ...('reasoningEffort' in options ? { reasoningEffort } : {}),
       ...(typeof options.confirmations === 'boolean' ? { confirmations: options.confirmations } : {}),
       ...(typeof options.requireMachine === 'boolean' ? { requireMachine: options.requireMachine } : {})
     },

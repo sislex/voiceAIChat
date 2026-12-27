@@ -1646,7 +1646,13 @@ export async function registerRest(
     const prodAgentId = process.env.VC_OPERATOR_PROD_AGENT_ID?.trim()
     const execTarget = mode === 'operator' && !conversation.execTarget && prodAgentId && await db.machines.canUseAgent(owner, prodAgentId, conversation.projectId ?? null)
       ? prodAgentId : conversation.execTarget
-    if (selected || execTarget !== conversation.execTarget) await db.chat.setConversationExecTarget(owner,req.params.id,execTarget,undefined,undefined,selected?.provider,selected?.model)
+    const reasoningEffort = sharedMode?.options.reasoningEffort
+    if (selected || reasoningEffort !== undefined || execTarget !== conversation.execTarget) {
+      await db.chat.setConversationExecTarget(
+        owner, req.params.id, execTarget, undefined, undefined, selected?.provider, selected?.model,
+        undefined, undefined, reasoningEffort
+      )
+    }
     await db.chat.setConversationAssistantMode(owner, req.params.id, mode, sharedMode?.id ?? null)
     let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && !required.has(item))
     if (requiredOnly) {
