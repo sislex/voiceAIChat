@@ -1,3 +1,5 @@
+import { CLAUDE_MODELS, normalizeClaudeModel } from './types'
+import { isModelAllowedForUser } from './llmAccess'
 import { describe, it, expect } from 'vitest'
 import {
   appendChangeAuthorizationHint,
@@ -55,16 +57,39 @@ describe('buildPrompt', () => {
 })
 
 describe('claudeModelAlias', () => {
+  it('pins the 15 distinct Claude versions', () => {
+    const ids = CLAUDE_MODELS.filter(m => !m.id.startsWith('qwen-')).map(m => m.id)
+    expect(new Set(ids).size).toBe(15)
+    expect(normalizeClaudeModel('default-opus-5-5')).toBe('')
+    expect(ids.map(claudeModelAlias)).toEqual([
+      'claude-opus-5-6[1m]',
+      'claude-opus-5-5',
+      'claude-fable-5-2',
+      'claude-sonnet-5-5',
+      'claude-sonnet-5-6',
+      'claude-haiku-5-5',
+      'claude-fable-5-1',
+      'claude-haiku-4-5',
+      'claude-sonnet-5',
+      'claude-opus-5',
+      'claude-fable-5',
+      'claude-opus-4-8',
+      'claude-opus-4-7',
+      'claude-opus-4-6',
+      'claude-sonnet-4-6'
+    ])
+    expect(isModelAllowedForUser([{ provider: 'claude', modelId: 'claude-opus-5-5' }], 'claude', 'claude-opus-5-5')).toBe(false)
+  })
   it('маппит настройки в алиасы CLI (в т.ч. новые модели и старые значения)', () => {
-    // Пункты меню уходят в `claude --model` как есть, включая суффикс окна 1M.
+    // Сохранённые алиасы передаются как точные версии.
     expect(claudeModelAlias('default')).toBe('')
-    expect(claudeModelAlias('opus[1m]')).toBe('opus[1m]')
-    expect(claudeModelAlias('sonnet')).toBe('sonnet')
-    expect(claudeModelAlias('fable')).toBe('fable')
-    expect(claudeModelAlias('haiku')).toBe('haiku')
+    expect(claudeModelAlias('opus[1m]')).toBe('claude-opus-5-6[1m]')
+    expect(claudeModelAlias('sonnet')).toBe('claude-sonnet-5-6')
+    expect(claudeModelAlias('fable')).toBe('claude-fable-5-2')
+    expect(claudeModelAlias('haiku')).toBe('claude-haiku-5-5')
     // Старые значения из БД (до перехода на алиасы) тоже понимаются.
-    expect(claudeModelAlias('sonnet-4.5')).toBe('sonnet')
-    expect(claudeModelAlias('opus-4.5')).toBe('opus[1m]')
+    expect(claudeModelAlias('sonnet-4.5')).toBe('claude-sonnet-5-6')
+    expect(claudeModelAlias('opus-4.5')).toBe('claude-opus-5-6[1m]')
     // Неизвестное → пункт «Default (Fable 5.2)», модель выбирает сам CLI.
     expect(claudeModelAlias('что-то')).toBe('')
   })
