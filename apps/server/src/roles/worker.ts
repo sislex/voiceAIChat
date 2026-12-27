@@ -76,6 +76,7 @@ interface WorkerOptions {
   builtin: (id: string) => string
   allowBrowser?: boolean
   timeoutMs?: number
+  idleMs?: number
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   mode?: {
     capabilities: ModeCapabilities
@@ -146,7 +147,7 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
       const request = workerRequest(base, prompt, system, options.allowBrowser)
-      const output = await sendRole(options, options.wrap(options.client), request, observation, spend, usage, remaining())
+      const output = await sendRole(options, options.wrap(options.client), request, observation, spend, usage, remaining(), options.idleMs)
       snapshot.output = output
       row.outputBytes = Buffer.byteLength(output)
       const parsed = parseOutput(output, stage)

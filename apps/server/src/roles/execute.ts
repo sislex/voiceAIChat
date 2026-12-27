@@ -2,6 +2,7 @@ import {
   estimateCostUsd, planRunStatus, ROLE_LIMITS, type PlanRunState, type PlanStage,
   type PlanStageState, type TurnPlan, type WorkerResult
 } from '@voicechat/shared'
+import { redact } from '../operator/operatorMcp.js'
 import type { TurnBudget } from '../turnRecovery.js'
 
 type Answer = Extract<WorkerResult, { kind: 'result' }>
@@ -10,8 +11,18 @@ export type StageRequest = Pick<PlanStage, 'task' | 'constraints' | 'result'> & 
   inputs: Input[]
   allowSplit: boolean
 }
-type Context = { signal: AbortSignal; model: string; access: 'read' }
-type Runner = (request: StageRequest, context: Context) => Promise<WorkerResult & { costUsd?: number }>
+type Context = {
+  signal: AbortSignal
+  model: string
+  access: 'read'
+  stage: PlanStage
+  path: string
+  parentId?: string
+  depth: number
+  titles: string[]
+  execution: PlanExecution
+}
+type Runner = (request: StageRequest, context: Context) => Promise<(WorkerResult | { kind: 'error'; error: string }) & { costUsd?: number }>
 
 export interface PlanExecution {
   state: PlanRunState
@@ -24,7 +35,9 @@ export interface ExecuteOptions {
   plan: TurnPlan
   sourceMessageId: string
   model: string
-  /** Each callback makes one call on the conversation model, already counted here. */
+  /** Turn integration counts actual client sends and records usage through TurnStages.
+   * Standalone callbacks represent one unmetered call each. */
+  metered?: boolean
   runStage: Runner
   assemble: Runner
   budget: TurnBudget
@@ -53,9 +66,12 @@ const normalized = (task: string) => task.trim().replace(/\s+/g, ' ').toLowerCas
 export async function executePlan(options: ExecuteOptions): Promise<PlanExecution> {
   const { budget, model, previous, sourceMessageId, parallel = 3 } = options
   if (!Number.isInteger(parallel) || parallel < 1) throw Error('Invalid parallel limit')
-  const context: Context = { model, access: 'read', signal: budget.cancellation.signal }
+  const signal = budget.cancellation.signal
   const state: PlanRunState = { sourceMessageId, status: 'running', stages: [], runs: 0, costUsd: 0 }
-  const emit = () => options.onChange?.(structuredClone(state))
+  const emit = () => {
+    if (options.metered) state.runs = budget.roleRuns.count()
+    options.onChange?.(structuredClone(state))
+  }
   const jobs = new Map<string, Job>()
   const skip = new Set(options.skip)
   const answers = new Map<string, Answer>()
@@ -124,20 +140,27 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
     s.status = 'running'
     s.startedAt = Date.now()
     s.attempt++
-    state.runs++
+    if (!options.metered) state.runs++
     emit()
     let cost: number | undefined
     try {
-      context.signal.throwIfAborted()
+      signal.throwIfAborted()
       const invoke = job.children ? options.assemble : options.runStage
-      const response = await invoke(request, context)
+      const response = await invoke(request, {
+        model, signal, access: 'read', stage: job.stage, depth: job.depth, path: s.id, parentId: s.parentId,
+        titles: (job.children ?? s.needs).map(id => jobs.get(id)!.stage.title),
+        execution: { state, answers, splits }
+      })
       cost = response.costUsd
-      if (!budget.stopped) apply(job, response, request.allowSplit)
+      if (response.kind === 'error') {
+        s.status = 'error'
+        s.error = redact(response.error).slice(0, 2048)
+      } else if (!budget.stopped) apply(job, response, request.allowSplit)
     } catch {
       s.status = 'error'
       s.error = 'Не удалось выполнить этап'
     } finally {
-      budget.settle(key, cost)
+      budget.settle(key, options.metered ? undefined : cost)
       if (cost != null) {
         priced++
         spent += cost
@@ -155,6 +178,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
 
   // Split parents re-enter the same queue for assembly, freeing their slots for children.
   addPlan(options.plan)
+  if (options.metered) budget.roleRuns.observe(emit)
   emit()
   let exhausted = false
   do {
@@ -175,7 +199,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
         exhausted = true
         continue
       }
-      if (!budget.roleRuns.take(1)) {
+      if (options.metered ? budget.roleRuns.count() >= ROLE_LIMITS.maxRuns - 1 : !budget.roleRuns.take(1)) {
         budget.settle(key)
         exhausted = true
         break
@@ -187,11 +211,12 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
     await Promise.race(active)
   } while (true)
 
+  if (options.metered) budget.roleRuns.observe()
   if (budget.stopped) {
     for (const s of state.stages) if (s.status === 'waiting') s.status = 'cancelled'
     state.status = 'cancelled'
   } else {
-    state.status = exhausted ? 'budget_exhausted' : planRunStatus(state.stages)
+    state.status = exhausted || budget.limit() ? 'budget_exhausted' : planRunStatus(state.stages)
   }
   emit()
   return { state, answers, splits }

@@ -8,6 +8,7 @@ import { callRole, finishRole, type RoleCallOptions, type Target } from './route
 export interface AssembleOptions extends RoleCallOptions {
   /** Conversation model wrapped by the turn's shared roleRunLimit. */
   target: Target
+  metered?: boolean
   text: string
   plan: TurnPlan
   run: PlanRunState
@@ -64,7 +65,7 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
     const prompt = JSON.stringify({ request: parent?.task ?? options.text, plan, results: ready, missing, result })
     Object.assign(snapshot, { input: prompt, system, composite: true })
     row.inputBytes = Buffer.byteLength(system + prompt)
-    run.runs++
+    if (!options.metered) run.runs++
     const output = await callRole(options, 'checker', target, prompt, system, stage, usage, options.usage)
     snapshot.output = output
     row.outputBytes = Buffer.byteLength(output)

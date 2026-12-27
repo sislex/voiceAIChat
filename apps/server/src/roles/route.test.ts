@@ -1,3 +1,6 @@
+import { DEFAULT_AGENT_POLICY } from '@sislexa/agent-contracts'
+import type { ChatAccounting } from '../billing/chatAccounting.js'
+import type { PlanRunState } from '@voicechat/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
 import { plannerText } from './prompts.js'
@@ -32,7 +35,7 @@ it('schedules the planner example as two independent checks followed by a compar
 
 describe('roles turn', () => {
   const h = setupRestHarness()
-  async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false) {
+  async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false) {
     const userId = h.U
     const { id: conversationId } = await h.db.chat.createConversation(userId, 'Roles')
     if (roles) await h.db.chat.setConversationProcessing(userId, conversationId, 'roles')
@@ -43,7 +46,20 @@ describe('roles turn', () => {
     const calls: Parameters<LlmClient['send']>[0][] = []
     const cancel = vi.fn()
     const resolveUpload = vi.fn(() => ({ serverPath: '/a.txt', runnerName: 'a.txt', dataBase64: Buffer.from('hello').toString('base64') }))
-    const manager = createTurnManager({ db: h.db, rolesMode: enabled, rolesRequireApproval: approval, resolveUpload,
+    const files = { register: vi.fn(), unregister: vi.fn() }
+    const billed = vi.fn()
+    const accounting = {
+      stopsInBackground: () => false,
+      wrap: (client: LlmClient): LlmClient => ({ send(request, handlers) {
+        billed(request)
+        return client.send(request, handlers)
+      } })
+    } as unknown as ChatAccounting
+    const manager = createTurnManager({
+      rolesExecute: execute, ...(execute && { accounting, remoteFileTool: files,
+        agents: { isOnline: () => true, nameOf: () => 'Laptop', policyOf: () => DEFAULT_AGENT_POLICY },
+        mcpBaseUrl: 'http://localhost/mcp/remote-bash?k=secret' }),
+      db: h.db, rolesMode: enabled, rolesRequireApproval: approval, resolveUpload,
       claude: { send(request, handlers) {
         calls.push(request)
         const reply = replies.shift()
@@ -60,8 +76,148 @@ describe('roles turn', () => {
     const start = () => manager.start({ ...base, messageId: source.id, attachments: file ? ['original'] : [] })
     const retry = (messageId: string) => manager.start({ ...base, segments: [], answerWithModel: { messageId } })
     const stages = () => h.db.chat.turnStages(userId, conversationId)
-    return { manager, messages, calls, start, stages, retry, resolveUpload, cancel, conversationId, source }
+    const progress: PlanRunState[] = []
+    manager.subscribe(event => { if (event.t === 'claude.plan') progress.push(event.run) })
+    const run = (messageId: string, retry?: string[]) => manager.start({ ...base, segments: [], runPlan: { messageId, retry } })
+    return { manager, messages, files, progress, billed, run, calls, start, stages, retry, resolveUpload, cancel, conversationId, source }
   }
+
+  const checked = JSON.stringify({ answer: 'Together', complete: true, missing: [] })
+
+  it('executes a saved graph, bills every call once and keeps the original plan', async () => {
+    const t = await setup('Private request', [forward, planned('Compare'), 'First', 'Second', 'Third', checked],
+      true, true, true, false, true)
+    await t.start()
+    await t.manager.idle()
+    const before = await t.messages()
+    const id = before.at(-1)!.id
+    const machine = await h.db.machines.createAgent(h.U, 'Laptop')
+    await h.db.chat.setConversationExecTarget(h.U, t.conversationId, machine.id, '/assets', undefined, 'claude', 'sonnet')
+    t.billed.mockClear()
+    await t.run(id)
+    await t.manager.idle()
+    expect(t.billed).toHaveBeenCalledTimes(4)
+    expect(t.calls).toHaveLength(6)
+    expect(t.progress.some(run => run.stages.filter(s => s.status === 'running').length === 2)).toBe(true)
+    const workers = t.calls.slice(2, 5)
+    for (const worker of workers) {
+      expect(worker).toMatchObject({ model: expect.stringMatching(/^claude-sonnet-/), permissionMode: 'default', readOnlyRemote: true,
+        executionDisabled: false, toolOnly: true, sessionId: null })
+      expect(worker.previewMcpUrl).toBeUndefined()
+      expect(new URL(worker.remote!.mcpUrl).searchParams.get('ro')).toBe('1')
+      expect(worker.prompt).not.toContain('Private request')
+      expect(worker.prompt).not.toContain('Previous answer')
+    }
+    expect(workers[2].prompt).toContain('Проверка s1\nFirst')
+    expect(workers[2].prompt).toContain('Проверка s2\nSecond')
+    const after = await t.messages()
+    expect(after.slice(0, -1)).toEqual(before)
+    expect(after.at(-1)).toMatchObject({ text: 'Together', meta: { costUsd: 0.5, inputTokens: 40,
+      answeredBy: { role: 'checker' }, plan: plan('Compare'), turnId: expect.any(String),
+      planRun: { status: 'done', runs: 4, sourceMessageId: id, costUsd: 0.5 } } })
+    expect(t.progress.at(-1)).toEqual(after.at(-1)?.meta?.planRun)
+    expect((await t.stages())?.limits?.used.costUsd).toBe(0.5)
+  })
+
+  it('reuses stored results on retry, including after a format correction', async () => {
+    const t = await setup('Private', [forward, planned('Compare'), '{', 'Second', 'First', 'error',
+      checked, 'Fixed', checked], true, true, true, false, true)
+    await t.start()
+    await t.manager.idle()
+    await t.run((await t.messages()).at(-1)!.id)
+    await t.manager.idle()
+    const partial = (await t.messages()).at(-1)!
+    expect(partial.meta?.planRun).toMatchObject({ status: 'partial', runs: 5 })
+    expect(partial.meta?.planRun?.stages[2].error).toBe('runner failure')
+    expect(partial.text).toContain('runner failure')
+    await t.run(partial.id, ['s3'])
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(9)
+    expect(t.calls[7].prompt).toContain('First')
+    expect(t.calls[7].prompt).toContain('Second')
+    expect((await t.messages()).at(-1)?.meta?.planRun).toMatchObject({ status: 'done', runs: 2 })
+  })
+
+  it('restores active progress, rejects duplicate runs and saves completed work on stop', async () => {
+    const t = await setup('Private', [forward, planned('Compare'), 'First'], true, true, true, false, true)
+    await t.start()
+    await t.manager.idle()
+    const id = (await t.messages()).at(-1)!.id
+    const machine = await h.db.machines.createAgent(h.U, 'Laptop')
+    await h.db.chat.setConversationExecTarget(h.U, t.conversationId, machine.id)
+    const pending = t.run(id)
+    await vi.waitFor(() => expect(t.progress.at(-1)?.stages[0]?.status).toBe('done'))
+    expect(t.manager.active(h.U)[0].planRun).toEqual(t.progress.at(-1))
+    const token = new URL(t.calls[2].remote!.mcpUrl).searchParams.get('files')
+    expect(token).toBeTruthy()
+    expect(new URL(t.calls[3].remote!.mcpUrl).searchParams.get('files')).toBe(token)
+    expect(t.files.unregister).not.toHaveBeenCalledWith(token)
+    await t.run(id)
+    expect(await h.db.chat.listQueuedTurns(h.U, t.conversationId)).toHaveLength(0)
+    await t.manager.cancel(t.conversationId)
+    await pending
+    await t.manager.idle()
+    expect(t.cancel).toHaveBeenCalledOnce()
+    expect(t.files.unregister).toHaveBeenCalledWith(token)
+    expect(t.calls).toHaveLength(4)
+    const last = (await t.messages()).at(-1)!
+    expect(last.text).toContain('First')
+    expect(last.meta?.planRun?.status).toBe('cancelled')
+    expect(last.meta?.planRun?.stages.map(s => s.status)).toEqual(['done', 'cancelled', 'cancelled'])
+  })
+
+  it('resumes nested work from private subplans and keeps completed siblings', async () => {
+    const split = JSON.stringify({ kind: 'split', plan: plan('Parts', 2) })
+    const t = await setup('Private', [forward, planned('Compare', 1), split, 'First', 'error', 'Second', checked],
+      true, true, true, false, true)
+    await t.start()
+    await t.manager.idle()
+    await t.run((await t.messages()).at(-1)!.id)
+    await t.manager.idle()
+    const partial = (await t.messages()).at(-1)!
+    expect(partial.meta?.planRun?.stages.map(s => s.id)).toEqual(['s1', 's1/s1', 's1/s2'])
+    await t.run(partial.id, ['s1/s2'])
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(7)
+    expect(t.calls[6].prompt).toContain('First')
+    expect(t.calls[6].prompt).not.toContain('Private')
+    expect((await t.messages()).at(-1)).toMatchObject({ text: 'Together', meta: {
+      costUsd: 0.25, planRun: { status: 'done', runs: 2 } } })
+  })
+
+  it('charges only actual sends up to the shared limit, including the final checker', async () => {
+    const graph = plan('Compare', 1)
+    graph.stages = Array.from({ length: 29 }, (_, index) => ({ ...graph.stages[0], id: 'step-' + index }))
+    const t = await setup('Private', [forward, JSON.stringify({ kind: 'plan', plan: graph }),
+      ...graph.stages.map(stage => stage.id), checked], true, true, true, false, true)
+    await t.start()
+    await t.manager.idle()
+    await t.run((await t.messages()).at(-1)!.id)
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(32)
+    expect((await t.messages()).at(-1)?.meta?.planRun).toMatchObject({ runs: 30, status: 'done' })
+    expect((await t.stages())?.limits?.used.costUsd).toBe(3.75)
+  })
+
+  it('runs without approval in the planning turn and rejects invalid sources', async () => {
+    const t = await setup('Private', [forward, planned('Read', 1), 'Done'], true, true, false, false, true)
+    await t.start()
+    await t.manager.idle()
+    const messages = await t.messages()
+    expect(messages).toHaveLength(3)
+    expect(messages[2].meta?.planRun?.sourceMessageId).toBe(messages[2].id)
+    expect(messages.at(-1)).toMatchObject({ text: 'Done', meta: { answeredBy: { role: 'worker' },
+      planRun: { runs: 3, status: 'done' }, costUsd: 0.375 } })
+    await t.run(messages[0].id)
+    const other = await setup('Other', [forward, planned('Other')])
+    await other.start()
+    await other.manager.idle()
+    const id = (await other.messages()).at(-1)!.id
+    await other.run(id)
+    await t.run(id)
+    expect(t.calls).toHaveLength(3)
+    expect(other.calls).toHaveLength(2)
+  })
 
   it.each([...dispatcherAnswers, ...plannerAnswers])('%s saves one answer and bills each call once', async (id, text, expected) => {
     const dispatch = id.startsWith('D')

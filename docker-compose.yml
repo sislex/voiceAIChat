@@ -65,6 +65,7 @@ services:
       VC_CHAT_MODELS: ${VC_CHAT_MODELS:-}
       # Roles mode is offered per conversation; the catalog and snapshot switches are on by default.
       VC_ROLES_PARALLEL: ${VC_ROLES_PARALLEL:-3}
+      VC_ROLES_EXECUTE: ${VC_ROLES_EXECUTE:-0}
       VC_ROLES_MODE: ${VC_ROLES_MODE:-}
       VC_ROLES_REQUIRE_APPROVAL: ${VC_ROLES_REQUIRE_APPROVAL:-true}
       VC_SHORT_CAPABILITY_CATALOG: ${VC_SHORT_CAPABILITY_CATALOG:-true}

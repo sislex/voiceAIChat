@@ -80,6 +80,7 @@ export interface CapabilityStatus {
  */
 export interface SystemCapabilities {
   rolesMode?: boolean
+  planExecution?: boolean
   stt: CapabilityStatus
   tts: CapabilityStatus
   /** Deployment configuration only; absence preserves legacy client behavior, not an outage signal. */
@@ -846,6 +847,8 @@ export interface TurnTarget {
 }
 
 export interface ActiveTurn extends Partial<TurnTarget> {
+  turnId?: string
+  planRun?: import('./roles').PlanRunState
   conversationId: string
   /** Накопленный частичный текст ответа. */
   partial: string

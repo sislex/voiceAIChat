@@ -1,6 +1,7 @@
 import { guardStudioTurn, recordStudioFailure } from './studio/safety.js'
 import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
+import { runPlanTurn, savedPlan } from './roles/run.js'
 import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -133,6 +134,8 @@ export function enabledContextSkills(skillNames: string[], disabledContext: Iter
 
 export interface TurnManagerDeps {
   rolesMode?: boolean
+  rolesExecute?: boolean
+  rolesParallel?: number
   rolesRequireApproval?: boolean
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
@@ -367,6 +370,7 @@ async function loadAttachment(
 
 export interface StartTurnRequest {
   answerWithModel?: { messageId: string }
+  runPlan?: { messageId: string; retry?: string[]; skip?: string[] }
   dispatch?: import('@voicechat/shared').DispatchRecheckRequest
   /** Internal origin marker for skipped dispatch diagnostics only. */
   labRun?: boolean
@@ -496,6 +500,8 @@ interface TurnState {
   /** Накопленные счётчики токенов хода (живой счётчик под сообщением). */
   usage?: TurnUsage
   roleUsage?: TurnMeta
+  planRun?: TurnMeta['planRun']
+  planWork?: Promise<RoleRoute>
   claudeSessionId?: string
   /** Ход завершён (done/error/flush) — поздние события CLI игнорируются. */
   done: boolean
@@ -670,7 +676,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await rejectStart(conv ? TARIFF_DENIED : CONVERSATION_GONE)
       return
     }
-    if (req.answerWithModel !== undefined) {
+    const saved = req.runPlan !== undefined ? await savedPlan(deps, req) : undefined
+    if (req.runPlan !== undefined && !saved) return rejectStart('plan_not_found')
+    if (req.answerWithModel !== undefined || saved) {
       const repeat = await repeatRequest(deps, req)
       if (!repeat) return rejectStart('message_not_found')
       originalRequest = req = repeat
@@ -786,7 +794,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     const action = req.segments.length === 1 ? req.segments[0]?.text.trim() : undefined
-    if (!req.answerWithModel && conv.assistantKind === 'make' && !req.fromQueue && !req.queueOnly && !req.delegation && req.messageId &&
+    if (!saved && !req.answerWithModel && conv.assistantKind === 'make' && !req.fromQueue && !req.queueOnly && !req.delegation && req.messageId &&
         (action === '/dismiss' || (req.answerQuestionId && action === CLOSE_FORM))) {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
       if (question && (!req.answerQuestionId || req.answerQuestionId === question.id) &&
@@ -809,7 +817,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     if (backgroundStop && !turns.has(conversationId) && (!entitlements.userId || deps.accounting!.hasPendingUser(entitlements.userId))) {
-      if (req.answerWithModel) return rejectStart(ACCOUNTING_PENDING_MESSAGE)
+      if (saved || req.answerWithModel) return rejectStart(ACCOUNTING_PENDING_MESSAGE)
       // Another conversation can reserve this user after dispatchNext's check and
       // before this admission. Restore the extracted work without marking it failed.
       if (req.fromQueue && req.messageId) {
@@ -850,7 +858,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)
         || (!req.fromQueue && queueStarting.has(conversationId)) || hasWaitingQueue) {
       if (isolation) throw Error('Lab conversation busy')
-      if (req.answerWithModel) return rejectStart('В беседе уже идёт ход или есть очередь.')
+      if (saved || req.answerWithModel) return rejectStart('В беседе уже идёт ход или есть очередь.')
       const messageId = req.messageId ?? await deps.db.chat.lastUserMessageId(userId, conversationId)
       if (!messageId) {
         broadcast({ t: 'claude.error', conversationId, message: 'Не удалось поставить вопрос в очередь.' }, userId)
@@ -997,7 +1005,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const first = req.segments[0]
     const input = first?.text.trim() ?? ''
     const replay = pendingReplay(conversationId, req.messageId)
-    const direct = !req.answerWithModel && !isolation && !replay && !req.delegation && !req.assistantContext && !req.answerQuestionId
+    const direct = !saved && !req.answerWithModel && !isolation && !replay && !req.delegation && !req.assistantContext && !req.answerQuestionId
     const explicit = direct && /^\/mode(?:\s|$)/i.test(input)
     const tag = direct && !explicit && conv && !conv.disabledContext?.includes(REQUIRED_ONLY_CONTEXT_ID)
       && (conv.permissionMode ?? settings.permissionMode) !== 'plan'
@@ -1076,7 +1084,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
-    const useRoles = deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
+    const useRoles = !!saved || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
       !req.delegation && !req.labRun && !isolation && !replay && !resume && !answeredQuestion && !req.answerQuestionId
     const dispatchStage = useRoles || req.answerWithModel ? undefined : stages.main('dispatcher')
     const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
@@ -2255,7 +2263,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             contextCalls.observe(meta, provider === 'claude', true)
             modelStage.usage(meta)
           }
-          if (blockedCall()) return
+          if (!routing?.planRun && blockedCall()) return
           const originalText = text
           if (isolation) {
             text = redact(text)
@@ -2311,7 +2319,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (routing) Object.assign(merged, roleMeta(routing, req.messageId))
           if (req.answerWithModel) merged.sourceMessageId = req.messageId
           merged = variables.mask(merged)
-          stages.close('completed', originalText, merged, undefined, text.trim() ? text : turn.partial)
+          stages.close(routing?.planRun?.status === 'cancelled' ? 'cancelled' : 'completed', originalText, merged, undefined, text.trim() ? text : turn.partial)
           // Keep the main stage and its snapshot exclusive of the role calls.
           if (routing && !roleAnswer) merged = withRoleSpend(merged, routing.usage)
           // Ответ сохраняет сервер: клиент мог обновить страницу или уйти.
@@ -2390,7 +2398,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               merged,
               requestedTarget,
               chatOutput.files.length ? chatOutput.files : undefined,
-              undefined,
+              req.runPlan ? undefined : routing?.planRun?.sourceMessageId,
               conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now())
             )
             if (direct && !disabledContext.has('personalization')) {
@@ -2598,24 +2606,40 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let requestBytes = Buffer.byteLength(outbound.prompt) + (bytes(outbound.systemPrompt) ?? 0)
     if (useRoles) {
       const raw = originalRequest.segments.map(segment => segment.text).join(' ')
-      const skip = skipDispatcher(req, raw, !!stand || !!await deps.db.chat.machineStand(userId, conversationId))
-      if (blockedCall()) return
-      assemblyStage.finish('completed')
-      routing = await routeRoles({
-        userId, stages, budget, skip, prices: codexPrices, text: variables.mask(raw),
-        onSpend: usage => {
+      const planner = { provider, model, client } as const
+      const dispatcher = roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner =>
+        countRun(accountedTurn ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession,
+          originModuleId: billingOriginForConversation(conv!) }) : runner))
+      const common = {
+        userId, stages, budget, prices: codexPrices, text: variables.mask(raw), builtin: builtins.text, reasoningEffort,
+        onSpend: (usage: TurnMeta) => {
           if (turn.done) return
           turn.roleUsage = usage
           broadcast({ t: 'claude.usage', conversationId, usage }, userId)
-        },
-        history: variables.mask(plannerHistory || raw), builtin: builtins.text, approval: deps.rolesRequireApproval,
-        planner: { provider, model, client }, reasoningEffort,
-        dispatcher: roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner =>
-          countRun(accountedTurn ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession,
-            originModuleId: billingOriginForConversation(conv!) }) : runner))
-      })
+        }
+      }
+      const skip = saved ? undefined : skipDispatcher(req, raw, !!stand || !!await deps.db.chat.machineStand(userId, conversationId))
       if (blockedCall()) return
-      if (routing.answer) {
+      assemblyStage.finish('completed')
+      if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
+        history: variables.mask(plannerHistory || raw), approval: deps.rolesRequireApproval })
+      const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
+        ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
+      if (source && !turn.done) {
+        turn.planWork = runPlanTurn({ workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, chat: deps.db.chat, conversationId, turnId,
+          target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
+          mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,
+          skip: req.runPlan?.skip, mask: value => variables.mask(value),
+          progress: run => {
+            if (turn.done) return
+            turn.planRun = run
+            broadcast({ t: 'claude.plan', conversationId, turnId, run }, userId)
+          }
+        })
+        routing = await turn.planWork
+      }
+      if (!routing?.planRun && blockedCall()) return
+      if (routing?.answer) {
         await handlers.onDone(routing.answer.text)
         return
       }
@@ -2942,6 +2966,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   async function cancelTurn(conversationId: string, notify: boolean): Promise<TurnState | undefined> {
     const turn = turns.get(conversationId)
     if (!turn) return undefined
+    if (turn.planWork) {
+      turn.stages.budget?.cancellation.abort()
+      await turn.planWork
+      return turn
+    }
     turns.delete(conversationId)
     if (deps.chatModelApi && turn.handle.outcome) {
       turn.stages.budget?.unknownCost('model')
@@ -3271,6 +3300,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         .map(([conversationId, t]) => ({
           conversationId,
           partial: t.partial,
+          ...(t.planRun ? { planRun: t.planRun, turnId: t.turnId, usage: t.roleUsage } : {}),
           provider: t.provider,
           model: t.model,
           execTarget: t.execTarget,

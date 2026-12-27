@@ -85,6 +85,7 @@ export interface ServerConfig {
   /** Register the owner knowledge base modules of docs/kb/modules.md at startup (production only). */
   kbOwnerModules?: boolean
   rolesMode?: boolean
+  rolesExecute?: boolean
   rolesParallel?: number
   rolesRequireApproval?: boolean
   kbRoot: string
@@ -367,6 +368,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     kbRefreshMs: Number(env.VC_KB_REFRESH_MS) > 0 ? Number(env.VC_KB_REFRESH_MS) : 600_000,
     kbModules: env.VC_KB_MODULES,
     rolesRequireApproval: !['0', 'false'].includes(env.VC_ROLES_REQUIRE_APPROVAL ?? ''),
+    rolesExecute: env.VC_ROLES_EXECUTE === '1' || env.VC_ROLES_EXECUTE === 'true',
     rolesParallel: parsePositiveInt(env.VC_ROLES_PARALLEL) ?? 3,
     rolesMode: env.VC_ROLES_MODE === '1' || env.VC_ROLES_MODE === 'true',
     kbOwnerModules: env.VC_KB_OWNER_MODULES === '1',

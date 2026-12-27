@@ -9,7 +9,7 @@ import type { TurnStages } from '../turnStages.js'
 import type { StartTurnRequest, TurnManagerDeps } from '../turns.js'
 
 export async function repeatRequest(deps: TurnManagerDeps, req: StartTurnRequest) {
-  const id = req.answerWithModel?.messageId
+  const id = req.runPlan?.messageId ?? req.answerWithModel?.messageId
   if (req.delegation || req.queueOnly || req.answerQuestionId || typeof id !== 'string' || !id) return
   const source = await deps.db.chat.answerSource(req.userId, req.conversationId, id)
   if (!source) return
@@ -60,7 +60,8 @@ export function roleDispatcher(deps: TurnManagerDeps, configured: string | undef
 }
 
 export interface RoleRoute {
-  answer?: { text: string; request: TurnRequestInfo; role: 'dispatcher' | 'planner' }
+  answer?: { text: string; request: TurnRequestInfo; role: 'dispatcher' | 'planner' | 'worker' | 'checker' }
+  planRun?: TurnMeta['planRun']
   plan?: TurnPlan
   usage: TurnMeta
 }
@@ -77,6 +78,7 @@ export function withRoleSpend(meta: TurnMeta, usage?: TurnMeta): TurnMeta {
 export function roleMeta(routing: RoleRoute, messageId?: string): TurnMeta {
   const { answer, plan } = routing
   const meta: TurnMeta = { ...(plan ? { plan } : {}), ...(messageId ? { sourceMessageId: messageId } : {}) }
+  if (routing.planRun) meta.planRun = routing.planRun
   if (answer) {
     const { provider, model } = answer.request
     Object.assign(meta, routing.usage, { model, request: answer.request, answeredBy: { role: answer.role, provider, model } })
@@ -103,7 +105,7 @@ export function callRole(options: RoleCallOptions, role: keyof typeof ROLE_TIMEO
 }
 
 export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>, client: LlmClient,
-  request: LlmRequest, stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta, timeoutMs: number): Promise<string> {
+  request: LlmRequest, stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta, timeoutMs: number, idleMs?: number): Promise<string> {
   const signal = options.budget.cancellation.signal
   return new Promise((resolve, reject) => {
     let handle: ReturnType<LlmClient['send']> | undefined
@@ -113,6 +115,7 @@ export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>
       if (done) return
       done = true
       clearTimeout(timer)
+      clearTimeout(idle)
       signal.removeEventListener('abort', abort)
       if (failed) reject(Error(result))
       else resolve(result)
@@ -123,10 +126,13 @@ export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>
       try { handle?.cancel() } catch { /* The runner may have disconnected. */ }
     }
     const timer = setTimeout(abort, Math.max(0, Math.min(timeoutMs, options.budget.remaining)))
+    // Each worker owns its silence deadline. Activity never extends the turn budget.
+    const idle = idleMs ? setTimeout(abort, idleMs) : undefined
     if (signal.aborted || timeoutMs <= 0 || options.budget.limit()) return abort()
     signal.addEventListener('abort', abort, { once: true })
     const record = (data?: TurnMeta) => {
       if (done || !data) return
+      idle?.refresh()
       Object.assign(usage, data)
       if (data.codexThreadUsage) Object.assign(usage, codexTurnUsage(data.codexThreadUsage, null))
       usage.costUsd = data.costUsd ?? data.claudeSessionCostUsd ?? usage.costUsd
@@ -139,11 +145,16 @@ export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>
       handle = client.send(request, {
         onActivity(entry) {
           if (done || stage.row.kind !== 'worker') return
+          idle?.refresh()
           options.stages.activity(entry, stage)
           if (options.budget.limit()) abort()
         },
-        onSession() {},
-        onDelta(delta) { deltas += delta },
+        onSession() { if (!done) idle?.refresh() },
+        onDelta(delta) {
+          if (done) return
+          idle?.refresh()
+          deltas += delta
+        },
         onUsage: record,
         onDone(text, meta) { record(meta); settle(text || deltas) },
         onError(message) { settle(message, true) }
