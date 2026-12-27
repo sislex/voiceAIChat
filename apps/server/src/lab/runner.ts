@@ -322,7 +322,8 @@ export function createLab(deps: LabDeps): Lab {
     const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId, undefined, state.billingSession?.tenantId)
     run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
-    const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget, state.demoSource)
+    const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget, state.demoSource,
+      machine === 'none' ? undefined : await deps.db.machines.agentName(machine) ?? undefined)
     if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
     const taskSeconds = task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS

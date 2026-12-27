@@ -36,13 +36,13 @@ export class LabEffects {
   get blocked() { return this.isolation.blockedEffects.length > 0 }
   get preventsRetry() { return this.blocked || !!this.isolation.allowedEffects?.length }
   private pending = new Set<Promise<unknown>>()
-  private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string, readonly demo = false) {}
+  private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string, readonly demo = false, readonly machineName?: string) {}
 
-  static async create(id: string, rehearsal: boolean, replay: boolean, execTarget?: string, demo = false) {
+  static async create(id: string, rehearsal: boolean, replay: boolean, execTarget?: string, demo = false, machineName?: string) {
     // An implicit operator default must never grant command access.
     const machine = !replay && !rehearsal && execTarget?.trim() && execTarget !== 'none' && execTarget === execTarget.trim()
       ? execTarget : undefined
-    const run = new LabEffects(id, await LabSandbox.create(), rehearsal, replay, machine, demo)
+    const run = new LabEffects(id, await LabSandbox.create(), rehearsal, replay, machine, demo, machine ? machineName : undefined)
     active.set(id, run)
     return run
   }
@@ -98,8 +98,10 @@ export class LabEffects {
     const machine = this.machine
     const remote = slot === 'remote' && name === 'bash' && remoteAgent === machine
     const operator = slot === 'kbMcpUrl' && name === 'operator_machine_exec'
-    if (machine && (remote || operator) &&
-        (args.machine === undefined || args.machine === machine) &&
+    // The tool schema offers a machine name or id. Both only confirm the selected machine: dispatch is pinned to it.
+    const selected = args.machine === undefined || args.machine === machine ||
+      (!!this.machineName && args.machine === this.machineName)
+    if (machine && (remote || operator) && selected &&
         (args.agentId === undefined || args.agentId === machine)) {
       // Count before forwarding: a lost response must not trigger another command.
       this.isolation.allowedEffects ??= []
