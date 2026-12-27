@@ -6,7 +6,7 @@
 
 import {
   INTERNAL_MAKE_SERVICE_PATH, MakeHub, buildTaskMakeSources, createRpcClient,
-  type MakeBrowserTarget, type MakeService
+  type MakeBrowserTarget, type MakeService, type MakeWorkspaceFocus
 } from '@voicechat/make-contracts'
 import type { AdminMakeStats } from '@voicechat/shared'
 import type { MakeFileInfo } from '@voicechat/make-contracts/make'
@@ -19,18 +19,7 @@ export interface RemoteMakeOptions {
   fetchImpl?: typeof fetch
 }
 
-export interface MakeWorkspaceFocus {
-  target: 'project' | 'stand' | 'unknown'
-  standId?: string
-  standTitle?: string
-  window?: unknown
-}
-
-export interface MakeFocusService {
-  workspaceFocus?(conversationId: string): Promise<MakeWorkspaceFocus>
-}
-
-export interface RemoteMake { service: MakeService & MakeFocusService; hub: MakeHub }
+export interface RemoteMake { service: MakeService; hub: MakeHub }
 
 export function createRemoteMake(opts: RemoteMakeOptions): RemoteMake {
   const rpc = createRpcClient({ baseUrl: opts.makeUrl, token: opts.token, path: INTERNAL_MAKE_SERVICE_PATH, fetchImpl: opts.fetchImpl })
