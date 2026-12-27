@@ -25,7 +25,7 @@ describe('персональный доступ к моделям', () => {
     expect(allowedModels(access, 'codex')).toHaveLength(CODEX_MODELS.length - 1)
     const claudeAccess = [{ provider: 'claude' as const, modelId: 'opus[1m]' }]
     expect(isModelAllowedForUser(claudeAccess, 'claude', 'opus[1m]')).toBe(false)
-    expect(clampModel(claudeAccess, 'claude', 'opus[1m]')).toBe('default')
+    expect(clampModel(claudeAccess, 'claude', 'opus[1m]')).toBe('fable')
     const providerAccess = [{ provider: 'codex' as const, modelId: '*' }]
     expect(allowedModels(providerAccess, 'codex')).toEqual([])
   })
@@ -78,12 +78,14 @@ describe('chat composer model and speed menu', () => {
 
 describe('меню моделей Claude', () => {
   it('повторяет список CLI по порядку и id', () => {
-    expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['default', 'opus[1m]', 'fable', 'sonnet', 'haiku', 'qwen-3.6-35b-a3b-direct'])
+    expect(CLAUDE_MODELS.map((m) => m.id)).toEqual(['opus[1m]', 'fable', 'sonnet', 'haiku', 'qwen-3.6-35b-a3b-direct'])
     expect(CLAUDE_MODELS.map((m) => m.label)).toEqual([
-      'Default (Fable 5.2)', 'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku', 'Qwen 3.6 35B A3B — Ollama на m5'
+      'Opus (1M context)', 'Fable', 'Sonnet', 'Haiku', 'Qwen 3.6 35B A3B — Ollama на m5'
     ])
-    // `default` silently means the most expensive model, so the menu names it.
-    expect(CLAUDE_MODELS.find((m) => m.id === 'default')?.hint).toBe('Fable 5.2')
+    // No hidden default: the removed item is never allowed and never replaced by another model.
+    expect(isModelAllowedForUser([], 'claude', 'default')).toBe(false)
+    expect(clampModel([], 'claude', 'default')).toBeNull()
+    expect(clampModel([], 'claude', '')).toBeNull()
   })
 
   it('нормализует старые значения настроек в пункты меню', () => {
@@ -92,8 +94,9 @@ describe('меню моделей Claude', () => {
     expect(normalizeClaudeModel('opus[1m]')).toBe('opus[1m]')
     expect(normalizeClaudeModel('sonnet-4.5')).toBe('sonnet')
     expect(normalizeClaudeModel('claude-haiku-4-5')).toBe('haiku')
-    expect(normalizeClaudeModel('')).toBe('default')
-    expect(normalizeClaudeModel('gpt-5.5')).toBe('default')
+    expect(normalizeClaudeModel('')).toBe('')
+    expect(normalizeClaudeModel('default')).toBe('')
+    expect(normalizeClaudeModel('gpt-5.5')).toBe('')
   })
 })
 
@@ -147,7 +150,7 @@ describe('меню моделей Codex', () => {
     const access = [{ provider: 'codex' as const, modelId: 'gpt-5.5' },
       { provider: 'codex' as const, modelId: 'gpt-6.2-sol' }]
     expect(clampModel([], 'codex', 'gpt-5.5')).toBe(DEFAULT_CODEX_MODEL)
-    expect(clampModel([], 'codex', '')).toBe(DEFAULT_CODEX_MODEL)
+    expect(clampModel([], 'codex', '')).toBeNull()
     expect(clampModel(access, 'codex', 'gpt-5.5')).toBe('gpt-6.3-astra')
     expect(clampModel([{ provider: 'codex', modelId: '*' }], 'codex', 'gpt-5.5')).toBeNull()
   })

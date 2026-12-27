@@ -645,7 +645,10 @@ The preview gateway removes caller-supplied user identity, cwd, MCP configuratio
 `POST /api/prompt/suggest` удалена; старые `aiAssist*` поля настроек читаются
 совместимо, но раздел настроек, кнопка и клиентские actions помощника отсутствуют.
 `ConversationSettings` редактирует LLM-переопределение конкретного разговора на адресуемой вкладке `/chat/:id/settings/general`: общий `LlmSettingsEditor` показывает исполнитель, провайдер и модель, а `showEngine` сохраняет видимость селектора даже при пустом каталоге персональных engine. Изменение записывает `llmEngineId`, `llmProvider` и `llmModel` только в разговор. Сброс выключает override и при сохранении передаёт для всех трёх полей `null`; это возвращает динамическое наследование эффективных проектных/пользовательских настроек. Вкладка `/chat/:id/settings/context` содержит `ContextInspector`, а legacy `/chat/:id/context` заменяется этим каноническим адресом. У
-Claude это `default` («Default (Fable 5.2)» — модель выбирает сам CLI; Claude Code 2.1.326 резолвит алиас в Fable 5.2, подсказка и цена в `pricing.ts` это повторяют),
+Claude there is no `default` item since 2026-12-27: the owner requires an explicit choice (the alias resolved to a model
+that the menu could not name). `Settings.model` starts empty, `normalizeClaudeModel` reads the old `default` and unknown
+values as `''`, `clampModel`/`deploymentModel` return `null` for a missing choice, and a chat turn answers «Выберите модель»
+without calling the runner. A CI run without a model still uses `DEFAULT_CI_CLAUDE_MODEL`. The Claude items are
 `opus[1m]` («Opus (1M context)»), `fable`, `sonnet`, `haiku`. The current Codex catalog
 is `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`,
 `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,

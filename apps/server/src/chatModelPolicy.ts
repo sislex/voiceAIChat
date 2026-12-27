@@ -1,4 +1,4 @@
-import { CLAUDE_MODELS, CODEX_MODELS, clampModel, isModelAllowedForUser, type LlmProvider, type UserLlmAccess } from '@voicechat/shared'
+import { CLAUDE_MODELS, CODEX_MODELS, clampModel, isModelAllowedForUser, modelChosen, type LlmProvider, type UserLlmAccess } from '@voicechat/shared'
 
 export interface ChatModelSelection { provider: LlmProvider; model: string }
 export type ChatModelPolicy = readonly ChatModelSelection[]
@@ -35,6 +35,7 @@ export function deploymentModelAccess(access: UserLlmAccess[], policy?: ChatMode
 
 /** Unknown or stale requested IDs cannot escape an explicit deployment allowlist. */
 export function deploymentModel(access: UserLlmAccess[], provider: LlmProvider, requested: string, policy?: ChatModelPolicy): string | null {
+  if (!modelChosen(requested)) return null
   if (!policy) return clampModel(access, provider, requested)
   const allowed = policy.filter(item => item.provider === provider && isModelAllowedForUser(access, provider, item.model))
   return allowed.find(item => item.model === requested)?.model ?? allowed[0]?.model ?? null

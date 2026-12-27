@@ -27,7 +27,7 @@ it('requires the current upper estimate before creating paid experiments', async
     expect(bad.json().issues.length).toBeGreaterThan(1)
     const preview = await app.inject({ method: 'POST', url: url + '/validate', payload: spec })
     expect(preview.statusCode).toBe(200)
-    expect(preview.json().variants[0].model).toBe('claude-sonnet-5-5')
+    expect(preview.json().variants[0].model).toBe('claude-sonnet-5-6')
     for (const [model, error] of [['haiku-unknown', 'unknown_model'], ['gemma', 'ambiguous_model']]) {
       const badModel = await app.inject({ method: 'POST', url, payload: { ...spec,
         variants: [{ ...spec.variants[0], model }] } })
@@ -48,7 +48,7 @@ it('requires the current upper estimate before creating paid experiments', async
     expect(queue.json().lanes.claude).toMatchObject({ busy: 0, limit: 3, queued: [] })
     const ok = await app.inject({ method: 'POST', url, payload: { ...spec, confirmedBudgetUsd: estimate.maxCostUsd } })
     expect(ok.statusCode).toBe(201)
-    expect(ok.json().experiment.spec.variants[0].model).toBe('claude-sonnet-5-5')
+    expect(ok.json().experiment.spec.variants[0].model).toBe('claude-sonnet-5-6')
     expect(ok.json().experiment.spec.localFirst).toBe(true)
     expect(ok.json().experiment.spec.confirmedBudgetUsd).toBeUndefined()
     await lab.idle()
