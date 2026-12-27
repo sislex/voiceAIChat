@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseModeCapabilities, type LlmClient, type LlmRequest, type LlmStreamHandlers, type ModeCapabilities } from '@voicechat/shared'
-import { dispatchCapabilities, dispatcherApplies, dispatcherNotice } from './dispatcher.js'
+import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice } from './dispatcher.js'
 
 const capabilities = (parseModeCapabilities({
   instructions: [{ id: 'numbers', title: 'Числа', text: 'Называй числа.' }],
@@ -21,6 +21,14 @@ describe('capability dispatcher', () => {
     expect(dispatcherApplies(undefined, 'выложи dev на прод')).toBe(false)
   })
 
+  it('uses the model of the mode, then Luna, then Haiku', () => {
+    expect(dispatcherModel('claude:sonnet', () => true)).toBe('claude:sonnet')
+    expect(dispatcherModel('', () => true)).toBe('codex:gpt-6-luna')
+    expect(dispatcherModel('codex:closed', model => model !== 'codex:closed')).toBe('codex:gpt-6-luna')
+    expect(dispatcherModel('', model => model.startsWith('claude:'))).toBe('claude:haiku')
+    expect(dispatcherModel('', () => false)).toBeUndefined()
+  })
+
   it('asks a tool-free model and returns its checked choice', async () => {
     const seen: LlmRequest[] = []
     const selection = await dispatchCapabilities(client((handlers, req) => {
@@ -28,7 +36,7 @@ describe('capability dispatcher', () => {
       handlers.onDone('{"scenario":"ship","skills":["prod"],"instructionsOff":["numbers"]}')
     }), 'haiku', capabilities, 'выложи dev на прод', 'u1', model => model === 'codex:sol')
     expect(selection).toEqual({ scenarioId: 'ship', skillIds: ['prod'], instructionsOff: ['numbers'], model: 'codex:sol' })
-    expect(seen[0]).toMatchObject({ model: 'haiku', sessionId: null, executionDisabled: true, permissionMode: 'plan', userId: 'u1' })
+    expect(seen[0]).toMatchObject({ model: 'haiku', sessionId: null, executionDisabled: true, permissionMode: 'plan', userId: 'u1', reasoningEffort: 'low' })
     expect(dispatcherNotice(capabilities, selection!)).toBe('🧭 Диспетчер: сценарий «Выпуск»; навыки: Прод; отключено инструкций: 1; модель codex:sol.')
   })
 
