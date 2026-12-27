@@ -111,7 +111,7 @@ describe('mode capabilities', () => {
     expect(prompt).not.toContain('Сначала prod_status')
     const answer = 'Вот: {"scenario":"ship","skills":["prod","board","ghost"],"instructionsOff":["numbers","secrets"],"reason":"выпуск"}'
     expect(parseDispatcherAnswer(capabilities, answer, model => model === 'claude:haiku'))
-      .toEqual({ scenarioId: 'ship', skillIds: ['board'], instructionsOff: ['numbers'], model: 'claude:haiku', reason: 'выпуск' })
+      .toEqual({ scenarioId: 'ship', skillIds: ['board'], instructionsOff: ['numbers'], reason: 'выпуск' })
     expect(parseDispatcherAnswer(capabilities, '{"scenario":null,"skills":[],"instructionsOff":[]}')).toEqual({ skillIds: [], instructionsOff: [] })
     expect(parseDispatcherAnswer(capabilities, 'не знаю')).toBeNull()
     expect(parseDispatcherAnswer(capabilities, '{broken')).toBeNull()

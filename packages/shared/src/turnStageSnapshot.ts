@@ -20,7 +20,7 @@ export interface SnapshotField<T = string> {
 export type SnapshotContent =
   | { kind: 'model'; orderRevision?: string; blockOrder?: import('./blockOrder').BlockOrder; system: SnapshotField; prompt: SnapshotField; blocks: SnapshotField<SnapshotBlock[]>
       tools: SnapshotField<string[] | null>; response: SnapshotField }
-  | { kind: 'dispatcher'; input: SnapshotField; choice: SnapshotField }
+  | { kind: 'dispatcher' | 'planner'; system?: SnapshotField; input: SnapshotField; choice: SnapshotField }
   | { kind: 'tool'; arguments: SnapshotField; result: SnapshotField }
 
 export type TurnStageSnapshot = SnapshotContent & {

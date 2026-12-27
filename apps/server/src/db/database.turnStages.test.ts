@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { TurnStage } from '@voicechat/shared'
 import { VoiceChatDb } from './database.js'
-import { PG_SCHEMA } from './schemaPg.js'
+import { PG_SCHEMA, postgresColumnUpgradePlan } from './schemaPg.js'
 
 it('includes the stage key and lookup index in PostgreSQL bootstrap', () => {
   expect(PG_SCHEMA.tables.find(sql => sql.includes('EXISTS turn_stages (')))
@@ -9,9 +9,21 @@ it('includes the stage key and lookup index in PostgreSQL bootstrap', () => {
   expect(PG_SCHEMA.sql).toContain('idx_turn_stages_latest')
   expect(PG_SCHEMA.sql).toContain('attached_item_ids_json')
   const table = PG_SCHEMA.tables.find(sql => sql.includes('EXISTS turn_stages ('))
+  expect(PG_SCHEMA.sql).toMatch(/processing\s+TEXT NOT NULL DEFAULT 'normal'/i)
+  expect(table).toContain('parent_stage_id')
   expect(table).toContain('cache_read_tokens')
   expect(table).toContain('cache_creation_tokens')
   expect(PG_SCHEMA.sql).toContain('idx_lab_runs_conversation')
+})
+
+it('upgrades existing PostgreSQL conversation and stage tables', () => {
+  const missing = new Set(['conversations.processing', ...['parent_stage_id', 'depth', 'title', 'mode_name', 'outcome']
+    .map(name => 'turn_stages.' + name)])
+  const existing = PG_SCHEMA.columns.filter(c => !missing.has(c.table + '.' + c.name))
+    .map(c => ({ table_name: c.table, column_name: c.name }))
+  const upgrade = postgresColumnUpgradePlan(PG_SCHEMA.columns, existing)
+  expect(upgrade.keys).toEqual(missing)
+  expect(upgrade.sql).toContain("processing TEXT NOT NULL DEFAULT 'normal'")
 })
 
 it('deduplicates delivery, retains retries and orders turns by their own start', async () => {
@@ -33,6 +45,10 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     expect(await db.chat.turnStages('alice', id, 'old')).toEqual({ turnId: 'old', limits: null, stages: [{ ...row, recovery: null }, { ...retry, recovery: null }] })
     expect((await db.chat.turnStages('alice', id))?.turnId).toBe('new')
     expect(await db.chat.turnStages('bob', id)).toBeNull()
+    const worker: TurnStage = { ...retry, turnId: 'roles', kind: 'worker', stageId: 'work',
+      parentStageId: 'plan', depth: 1, title: 'Review', modeName: 'Read', outcome: 'done' }
+    await db.chat.recordTurnStage(worker, 50)
+    expect((await db.chat.turnStages('alice', id, 'roles'))?.stages).toEqual([{ ...worker, recovery: null }])
     const model: TurnStage = {
       ...retry, kind: 'model', stageId: 'model', attempt: 1, claimCheck: 'unconfirmed',
       cacheReadTokens: 1024, cacheCreationTokens: 0,
@@ -48,6 +64,12 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     const records = await db.chat.studioUsageStages('alice', query, 400)
     expect(records.map(stage => stage.turnId)).toEqual(['old', 'old', 'old'])
     expect(records.find(stage => stage.kind === 'assembly')?.attachedJson).toBe(JSON.stringify(assembly.attachedItemIds))
+    const dispatcher: TurnStage = { ...row, kind: 'dispatcher', stageId: 'dispatcher', outputTokens: 3,
+      cacheReadTokens: 7000, cacheCreationTokens: 23, costUsd: 0.002 }
+    await db.chat.recordTurnStage(dispatcher, 100)
+    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual({ ...dispatcher, recovery: null })
+    expect((await db.chat.studioUsageStages('alice', query, 400)).find(s => s.kind === 'dispatcher'))
+      .toMatchObject({ inputTokens: 7, outputTokens: 3, cacheReadTokens: 7000, cacheCreationTokens: 23, costUsd: 0.002 })
     await db.chat.recordTurnStage(model, 100)
     expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual({ ...model, recovery: null })
   } finally { await db.close() }

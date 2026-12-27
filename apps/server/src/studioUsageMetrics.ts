@@ -21,33 +21,69 @@ export interface UsageStats extends StudioUsageTotals {
 
 export type CountedItem = UsageItem & { stats?: UsageStats }
 
+function auxiliaryCost(stages: UsageStage[]): number | null {
+  let total = 0
+  for (const stage of stages) {
+    const { inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens } = stage
+    const cost = stage.costUsd ?? (inputTokens == null || outputTokens == null ? null :
+      estimateCostUsd(stage.model ?? undefined, { inputTokens, outputTokens,
+        cacheReadTokens: cacheReadTokens ?? undefined, cacheCreationTokens: cacheCreationTokens ?? undefined }))
+    if (cost == null) return null
+    total += cost
+  }
+  return total
+}
+
 export function turnStats(stages: UsageStage[], at: number, meta: TurnMeta = {}) {
   const models = stages.filter(s => s.kind === 'model')
   const last = models[models.length - 1]
-  const sum = (key: 'inputTokens' | 'cacheReadTokens' | 'cacheCreationTokens' | 'outputTokens' | 'inputBytes') =>
-    models.some(s => s[key] != null) ? models.reduce((n, s) => n + (s[key] ?? 0), 0) : null
-  const inputTokens = meta.inputTokens ?? sum('inputTokens')
-  const cacheReadTokens = meta.cacheReadTokens ?? sum('cacheReadTokens')
-  const cacheCreationTokens = meta.cacheCreationTokens ?? sum('cacheCreationTokens')
-  const outputTokens = meta.outputTokens ?? sum('outputTokens')
+  const extra = stages.filter(s => (s.kind === 'dispatcher' || s.kind === 'summary') &&
+    (s.inputTokens != null || s.outputTokens != null || s.costUsd != null || s.cacheReadTokens != null || s.cacheCreationTokens != null))
+  const sum = (rows: UsageStage[], key: 'inputTokens' | 'cacheReadTokens' | 'cacheCreationTokens' | 'outputTokens' | 'inputBytes') =>
+    rows.some(s => s[key] != null) ? rows.reduce((n, s) => n + (s[key] ?? 0), 0) : null
+  const keys = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheCreationTokens'] as const
+  // Some callers supply whole-turn counters, others only the main response.
+  const included = (key: typeof keys[number]) => {
+    const other = sum(extra, key)
+    return other != null && other > 0 && meta[key] === (sum(models, key) ?? 0) + other
+  }
+  const main = (key: typeof keys[number]) => included(key) ? sum(models, key) : meta[key] ?? sum(models, key)
+  const total = (key: typeof keys[number]) => {
+    const other = sum(extra, key)
+    return other == null ? main(key) : (main(key) ?? 0) + other
+  }
+  const inputTokens = total('inputTokens')
+  const cacheReadTokens = total('cacheReadTokens')
+  const cacheCreationTokens = total('cacheCreationTokens')
+  const outputTokens = total('outputTokens')
   const model = meta.resolvedModel || last?.model || meta.model
   const duration = meta.durationMs ?? (last?.durationMs != null ? Math.max(0, last.startedAt + last.durationMs - at) : null)
   const success = last?.status === 'completed' && !models.some(s => s.claimCheck === 'unconfirmed' || s.claimCheck === 'failed')
-  const estimatedCostUsd = inputTokens === null || outputTokens === null ? null :
-    estimateCostUsd(model, { ...meta, inputTokens, outputTokens,
-      cacheReadTokens: cacheReadTokens ?? undefined, cacheCreationTokens: cacheCreationTokens ?? undefined }) ?? null
+  const primary = { ...meta, inputTokens: main('inputTokens') ?? undefined, outputTokens: main('outputTokens') ?? undefined,
+    cacheReadTokens: main('cacheReadTokens') ?? undefined, cacheCreationTokens: main('cacheCreationTokens') ?? undefined }
+  const estimate = primary.inputTokens == null || primary.outputTokens == null ? null : estimateCostUsd(model, primary) ?? null
+  let estimatedCostUsd = estimate
+  let costUsd = meta.costUsd ?? null
+  if (extra.length) {
+    const other = auxiliaryCost(extra)
+    const mainCost = models.length ? estimate : 0
+    estimatedCostUsd = other == null || mainCost == null ? null : mainCost + other
+    // A late settlement can carry just a price, without any token counters.
+    const matchesTotal = costUsd != null && estimatedCostUsd != null && Math.abs(costUsd - estimatedCostUsd) < 1e-12
+    if (!models.length) costUsd ??= other
+    else if (costUsd != null && !keys.some(included) && !matchesTotal) {
+      costUsd = other == null ? null : costUsd + other
+    }
+  }
   const stats: UsageStats = {
     inputTokens, cacheReadTokens, cacheCreationTokens, outputTokens, estimatedFromBytes: false,
-    costUsd: meta.costUsd ?? null, estimatedCostUsd,
-    inputCostEstimateUsd: inputTokens === null ? null : estimateCostUsd(model, {
-      ...meta, inputTokens, outputTokens: 0, cacheReadTokens: cacheReadTokens ?? undefined,
-      cacheCreationTokens: cacheCreationTokens ?? undefined
-    }) ?? null,
+    costUsd, estimatedCostUsd,
+    inputCostEstimateUsd: primary.inputTokens == null ? null : estimateCostUsd(model, { ...primary, outputTokens: 0 }) ?? null,
     inputs: Number(inputTokens !== null), outputs: Number(outputTokens !== null),
     successes: Number(success), outcomes: Number(!!last || stages.some(s => s.status === 'error' || s.status === 'cancelled')),
     duration: duration ?? 0, durations: Number(duration !== null), share: null, appliedAt: null, firstAt: at
   }
-  return { stats, model, requestBytes: sum('inputBytes'), claimCheck: last?.claimCheck, status: last?.status }
+  return { stats, model, requestBytes: sum(models, 'inputBytes'), claimCheck: last?.claimCheck, status: last?.status }
 }
 
 export function assignStats(items: UsageItem[], stats: UsageStats, requestBytes: number | null, covered: number): CountedItem[] {

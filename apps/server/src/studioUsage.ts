@@ -14,6 +14,7 @@ export type UsageStage = {
   cacheReadTokens?: number | null
   cacheCreationTokens?: number | null
   outputTokens?: number | null
+  costUsd?: number | null
   inputBytes?: number | null
   durationMs?: number | null
   attachedJson: string | null

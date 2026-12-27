@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Database from 'better-sqlite3'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -351,7 +351,10 @@ describe('VoiceChatDb — разговоры', () => {
     expect((await db.chat.listConversations(U))[0]).toMatchObject(subtotal)
   })
 
-  it('кэш стоимости переживает повторный показ списка и протухает от правки сообщений', async () => {
+  it('кэш стоимости переживает повторный показ списка и протухает от правки сообщений', async ({ onTestFinished }) => {
+    // Both price writes must invalidate cached totals even within one millisecond.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2030, 0, 1))
+    onTestFinished(() => { clock.mockRestore() })
     const conversation = await db.chat.createConversation(U, 'Кэш стоимости')
     await db.llm.upsertModelPrice({
       provider: 'claude', model: 'cache-model', inputPerMillion: 10,

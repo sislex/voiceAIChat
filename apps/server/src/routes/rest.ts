@@ -175,7 +175,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // This transient input is never inserted into the conversation store.
   const accountPreview = options.accountPreview === true
   const storedConversation: import('@voicechat/shared').Conversation | null | undefined = accountPreview ? {
-    id: STUDIO_PREVIEW_ID, title: '', createdAt: 0, updatedAt: 0, messageCount: 0,
+    id: STUDIO_PREVIEW_ID, processing: 'normal', title: '', createdAt: 0, updatedAt: 0, messageCount: 0,
     scope: 'chat', execTarget: null, lastExecTarget: null, workdir: null, skillNames: [],
     claudeSessionId: null, llmProvider: null, llmModel: null, permissionMode: null,
     reasoningEffort: 'medium', deepThinking: false, assistantMode: 'workspace'
@@ -1016,6 +1016,7 @@ export async function registerRest(
     publishChatHistory?: (userId: string, conversationId: string, messages: import('@voicechat/shared').Message[]) => void | Promise<void>
     fileStorage?: import('../../../../packages/file-storage/src/service.js').FileStorageService
     conversationSummary?: () => ConversationSummaryService | undefined
+    rolesMode?: boolean
     resetThread?: import('../turns.js').TurnManager['resetThread']
     /** Manifest нужен снимку для той же фильтрации capabilities, что и ходу. */
     deployment?: import('@voicechat/shared').DeploymentManifest
@@ -1651,7 +1652,13 @@ export async function registerRest(
     const prodAgentId = process.env.VC_OPERATOR_PROD_AGENT_ID?.trim()
     const execTarget = mode === 'operator' && !conversation.execTarget && prodAgentId && await db.machines.canUseAgent(owner, prodAgentId, conversation.projectId ?? null)
       ? prodAgentId : conversation.execTarget
-    if (selected || execTarget !== conversation.execTarget) await db.chat.setConversationExecTarget(owner,req.params.id,execTarget,undefined,undefined,selected?.provider,selected?.model)
+    const reasoningEffort = sharedMode?.options.reasoningEffort
+    if (selected || reasoningEffort !== undefined || execTarget !== conversation.execTarget) {
+      await db.chat.setConversationExecTarget(
+        owner, req.params.id, execTarget, undefined, undefined, selected?.provider, selected?.model,
+        undefined, undefined, reasoningEffort
+      )
+    }
     await db.chat.setConversationAssistantMode(owner, req.params.id, mode, sharedMode?.id ?? null)
     let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && !required.has(item))
     if (requiredOnly) {
@@ -1833,6 +1840,7 @@ export async function registerRest(
       deepThinking?: boolean
       permissionMode?: string | null
       kbContextMode?: string
+      processing?: unknown
       assistantMode?: string
     }
   }>(
@@ -1841,6 +1849,13 @@ export async function registerRest(
       const userId = uid(req)
       const current = await db.chat.getConversation(userId, req.params.id)
       if (!current) return reply.code(404).send({ error: 'not found' })
+      const processing = req.body.processing
+      if (processing !== undefined && processing !== 'normal' && processing !== 'roles') {
+        return reply.code(400).send({ error: 'invalid_processing' })
+      }
+      if (processing === 'roles' && !opts.rolesMode) {
+        return reply.code(403).send({ error: 'roles_mode_disabled' })
+      }
       if (
         req.body.execTarget !== undefined &&
         req.body.execTarget !== null &&
@@ -1905,6 +1920,7 @@ export async function registerRest(
           typeof req.body.deepThinking === 'boolean' ? req.body.deepThinking : undefined
         )
       }
+      if (processing !== undefined) await db.chat.setConversationProcessing(userId, req.params.id, processing)
       const conversation = await db.chat.getConversation(uid(req), req.params.id)
       if (!conversation) return reply.code(404).send({ error: 'not found' })
       // Журнал контекста: смена настроек разговора — такое же изменение того,

@@ -10,7 +10,7 @@ import { labSavings } from '../../studioUsageSavings.js'
 import { DAY, mergeUsage, usageReport, usageWindow, type UsageBucket as StudioBucket } from '../../studioUsageDaily.js'
 import type { UsageScope } from '@voicechat/shared'
 import { summarizeStudioUsage, type UsageStage } from '../../studioUsage.js'
-import type { StudioUsageQuery, TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
+import type { ProcessingMode, StudioUsageQuery, TurnStage, TurnStagesResponse, TurnStageSnapshot, StageReplaySource, StageReplayResult } from '@voicechat/shared'
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
@@ -48,6 +48,7 @@ interface ConversationRow {
   permission_mode: string | null
   kb_context_mode: string | null
   assistant_mode: string | null
+  processing: ProcessingMode
   shared_mode_id?: string | null
   disabled_context_json: string | null
   project_id: string | null
@@ -307,18 +308,24 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run(`INSERT INTO turn_stages (
       turn_started_at, conversation_id, turn_id, stage_id, attempt, ordinal, kind, started_at,
       duration_ms, provider, model, status, error_reason, input_tokens, output_tokens, input_bytes, output_bytes, tool_name,
-      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, error_message, recovery, limits_json, decision_json
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      claim_check, claims_json, attached_item_ids_json, cache_read_tokens, cache_creation_tokens, cost_usd, error_message, recovery, limits_json, decision_json,
+      parent_stage_id, depth, title, mode_name, outcome, role_data_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`, [
       turnStartedAt, stage.conversationId, stage.turnId, stage.stageId, stage.attempt, stage.ordinal,
       stage.kind, stage.startedAt, stage.durationMs, stage.provider, stage.model, stage.status,
       stage.errorReason, stage.inputTokens, stage.outputTokens, stage.inputBytes, stage.outputBytes, stage.toolName,
       stage.claimCheck ?? null, stage.claims ? JSON.stringify(stage.claims) : null,
       stage.kind === 'assembly' && stage.attachedItemIds ? JSON.stringify(stage.attachedItemIds) : null,
-      stage.kind === 'model' ? stage.cacheReadTokens ?? null : null,
-      stage.kind === 'model' ? stage.cacheCreationTokens ?? null : null,
+      stage.cacheReadTokens ?? null, stage.cacheCreationTokens ?? null,
+      stage.kind === 'dispatcher' || stage.kind === 'summary' ? stage.costUsd ?? null : null,
       stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null,
-      stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null
+      stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null,
+      stage.parentStageId ?? null, stage.depth ?? null, stage.title ?? null, stage.modeName ?? null, stage.outcome ?? null,
+      stage.outcome || stage.reason || stage.planStageId ? JSON.stringify({
+        planStageId: stage.planStageId, reason: stage.reason, planStageCount: stage.planStageCount,
+        planDepth: stage.planDepth, costUsd: stage.costUsd
+      }) : null
     ])
   }
 
@@ -370,7 +377,7 @@ export class ChatRepo extends BaseRepo {
       : "json_extract(s.payload, '$." + name + ".value')"
     return this.sql.all<UsageStage>(`SELECT c.id AS "conversationId", c.tenant_id AS "tenantId", t.turn_id AS "turnId", t.stage_id AS "stageId",
       t.attempt, t.started_at AS "startedAt", t.kind, t.status, t.tool_name AS "toolName",
-      t.model, t.input_tokens AS "inputTokens", t.output_tokens AS "outputTokens",
+      t.model, t.cost_usd AS "costUsd", t.input_tokens AS "inputTokens", t.output_tokens AS "outputTokens",
       t.cache_read_tokens AS "cacheReadTokens", t.cache_creation_tokens AS "cacheCreationTokens",
       t.input_bytes AS "inputBytes", t.duration_ms AS "durationMs", t.claim_check AS "claimCheck",
       t.attached_item_ids_json AS "attachedJson", s.expires_at AS "expiresAt",
@@ -826,10 +833,11 @@ export class ChatRepo extends BaseRepo {
       'SELECT turn_id FROM turn_stages WHERE conversation_id = ? ORDER BY turn_started_at DESC, turn_id DESC LIMIT 1',
       [conversationId]))?.turn_id
     if (!turnId) return { turnId: null, stages: [] }
-    const rows = await this.sql.all<TurnStage & { decisionJson: string | null; limitsJson: string | null; checkValue: TurnStage['claimCheck'] | null; claimsJson: string | null; attachedJson: string | null }>(`SELECT
+    const rows = await this.sql.all<TurnStage & { roleData: string | null; decisionJson: string | null; limitsJson: string | null; checkValue: TurnStage['claimCheck'] | null; claimsJson: string | null; attachedJson: string | null }>(`SELECT
       conversation_id AS "conversationId",
       turn_id AS "turnId",
       stage_id AS "stageId",
+      role_data_json AS "roleData", parent_stage_id AS "parentStageId", depth, title, mode_name AS "modeName", outcome,
       attempt,
       ordinal,
       kind,
@@ -842,14 +850,15 @@ export class ChatRepo extends BaseRepo {
       error_reason AS "errorReason", recovery, limits_json AS "limitsJson", decision_json AS "decisionJson",
       input_tokens AS "inputTokens",
       cache_read_tokens AS "cacheReadTokens",
-      cache_creation_tokens AS "cacheCreationTokens",
+      cache_creation_tokens AS "cacheCreationTokens", cost_usd AS "costUsd",
       output_tokens AS "outputTokens",
       input_bytes AS "inputBytes",
       output_bytes AS "outputBytes",
       tool_name AS "toolName", claim_check AS "checkValue", claims_json AS "claimsJson", attached_item_ids_json AS "attachedJson"
       FROM turn_stages WHERE conversation_id = ? AND turn_id = ? ORDER BY ordinal, attempt`, [conversationId, turnId])
     let limits: TurnLimits | null = null
-    const stages = rows.map(({ checkValue, claimsJson, attachedJson, limitsJson, decisionJson, ...stage }) => {
+    const stages = rows.map(({ roleData, checkValue, claimsJson, attachedJson, limitsJson, decisionJson, ...stage }) => {
+      if (roleData) Object.assign(stage, parseJsonValue(roleData, {}))
       if (stage.kind === 'dispatcher' && decisionJson) {
         const decision = parseJsonValue<TurnStage['decision'] | null>(decisionJson, null)
         if (decision && Array.isArray(decision.candidates)) stage.decision = decision
@@ -860,6 +869,10 @@ export class ChatRepo extends BaseRepo {
       }
       if (stage.status === 'cancelled') stage.errorReason = 'cancelled'
       else if (stage.errorReason || stage.status === 'error') stage.errorReason = errorReason(stage.errorReason ?? 'unknown')
+      if (stage.costUsd == null) delete stage.costUsd
+      for (const key of ['parentStageId', 'depth', 'title', 'modeName', 'outcome'] as const) {
+        if (stage[key] == null) delete stage[key]
+      }
       if (stage.cacheReadTokens == null) delete stage.cacheReadTokens
       if (stage.cacheCreationTokens == null) delete stage.cacheCreationTokens
       if (attachedJson) stage.attachedItemIds = parseJsonValue<string[]>(attachedJson, [])
@@ -950,6 +963,17 @@ export class ChatRepo extends BaseRepo {
     if (!await this.ownsConversation(userId, conversationId)) return null
     const row = await this.sql.get<MessageRow>(`SELECT ${this.messageColumns()} FROM messages WHERE id = ? AND conversation_id = ? AND state = 'published'`, [messageId, conversationId])
     return row ? this.messageRows([row])[0] : null
+  }
+
+  async answerSource(userId: string, conversationId: string, id: string): Promise<Message | null> {
+    const answer = await this.getMessage(userId, conversationId, id)
+    if (answer?.role !== 'ai') return null
+    const sourceId = answer.meta?.sourceMessageId ?? (await this.sql.get<{ id: string }>(`
+      SELECT u.id FROM messages u JOIN messages a ON a.conversation_id = u.conversation_id
+      WHERE a.id = ? AND u.conversation_id = ? AND u.state = 'published' AND u.role <> 'ai'
+        AND u.history_position < a.history_position ORDER BY u.history_position DESC LIMIT 1`, [id, conversationId]))?.id
+    const source = sourceId && await this.getMessage(userId, conversationId, sourceId)
+    return source && source.role !== 'ai' ? source : null
   }
 
   async lastUserMessageId(userId: string, conversationId: string): Promise<string | undefined> {
@@ -1194,7 +1218,7 @@ export class ChatRepo extends BaseRepo {
       ? [REQUIRED_ONLY_CONTEXT_ID]
       : source ? source.disabled.filter(id => isContextToggleable(id) && !settings.requiredContextItems?.includes(id)) : []
     await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, id, userId])
-    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
+    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, processing: 'normal', kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
   }
 
   /** Allocate a Make repository conversation exactly once, with no synthetic chat message or Core project. */
@@ -1697,6 +1721,10 @@ export class ChatRepo extends BaseRepo {
   async restoreTaskChatWorkdir(userId: string, id: string, projectId: string): Promise<Conversation | null> {
     if (!(await this.repos.projects.getProject(userId, projectId))) return null
     return await this.setConversationExecTarget(userId, id, null, null)
+  }
+
+  async setConversationProcessing(userId: string, id: string, processing: ProcessingMode): Promise<void> {
+    await this.sql.run('UPDATE conversations SET processing = ? WHERE id = ? AND user_id = ?', [processing, id, userId])
   }
 
   async setConversationKbContextMode(userId: string, id: string, mode: 'auto' | 'manual' | 'off'): Promise<Conversation | null> {
@@ -3556,6 +3584,7 @@ export class ChatRepo extends BaseRepo {
           : null,
       kbContextMode: row.kb_context_mode === 'manual' || row.kb_context_mode === 'off' ? row.kb_context_mode : 'auto',
       assistantMode: row.assistant_mode === 'chat' || row.assistant_mode === 'make' || row.assistant_mode === 'console' || row.assistant_mode === 'operator' ? row.assistant_mode : 'workspace',
+      processing: row.processing ?? 'normal',
       sharedModeId: row.shared_mode_id ?? null,
       disabledContext: parseJsonValue<string[]>(row.disabled_context_json, []).filter((item): item is string => typeof item === 'string'),
       scope: row.scope === 'kanban' || row.scope === 'make' || row.scope === 'images' || row.scope === 'console' || row.scope === 'playwright-reader' || row.scope === 'web-reader' ? row.scope : 'chat',
