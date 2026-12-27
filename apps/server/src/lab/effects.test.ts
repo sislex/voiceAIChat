@@ -121,6 +121,20 @@ describe('laboratory grants', () => {
     } finally { await close(run) }
   })
 
+  it('accepts the selected machine by name but no other machine and no rehearsal', async () => {
+    const dispatch = vi.fn(async (_args?: Record<string, unknown>) => 'output')
+    const run = await LabEffects.create('named', false, false, 'agent-a', false, 'm6')
+    const rehearsal = await LabEffects.create('named-rehearsal', true, false, 'agent-a', false, 'm6')
+    try {
+      expect(await run.call('remote', 'bash', { command: 'pwd', machine: 'm6' }, dispatch, 'agent-a')).toBe('output')
+      expect(dispatch).toHaveBeenLastCalledWith({ command: 'pwd' })
+      for (const machine of ['m5', 'M6', '', null])
+        expect(await run.call('remote', 'bash', { command: 'pwd', machine }, dispatch, 'agent-a')).toMatchObject({ error: true })
+      await run.call('remote', 'bash', { command: 'pwd', machine: 'm6' }, dispatch, 'agent-b')
+      await rehearsal.call('remote', 'bash', { command: 'pwd', machine: 'm6' }, dispatch, 'agent-a')
+      expect(dispatch).toHaveBeenCalledTimes(1)
+    } finally { await close(run); await close(rehearsal) }
+  })
   it('never promotes an inherited machine, none, rehearsal or stage replay to command access', async () => {
     for (const [target, rehearsal, replay] of [
       [undefined, false, false], ['none', false, false], ['agent-a', true, false], ['agent-a', false, true]
