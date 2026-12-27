@@ -20,7 +20,7 @@ export class TurnStages {
   private ordinal = 0
   private readonly calls: ClaimTool[] = []
   private readonly startedAt: number
-  private readonly pending = new Map<number, { id?: string; observation: Observation }>()
+  private readonly pending = new Map<number, { id?: string; parent?: Observation; observation: Observation }>()
   private current?: Observation
   private summaryCount = 0
 
@@ -49,9 +49,9 @@ export class TurnStages {
     let finished = false
     const usage = (data?: TurnMeta) => {
       if (finished || !data) return
-      if (kind === 'dispatcher' || kind === 'planner' || kind === 'summary') this.budget?.record(stageId + ':' + attempt, data, row.model)
+      if (kind === 'dispatcher' || kind === 'planner' || kind === 'worker' || kind === 'summary') this.budget?.record(stageId + ':' + attempt, data, row.model)
       row.inputTokens = data.inputTokens ?? row.inputTokens
-      if (kind === 'model' || kind === 'planner' || kind === 'dispatcher' || kind === 'summary') {
+      if (kind === 'model' || kind === 'planner' || kind === 'worker' || kind === 'dispatcher' || kind === 'summary') {
         if (data.cacheReadTokens != null) row.cacheReadTokens = data.cacheReadTokens
         if (data.cacheCreationTokens != null) row.cacheCreationTokens = data.cacheCreationTokens
       }
@@ -126,17 +126,23 @@ export class TurnStages {
     }
   }
 
-  activity(entry: ClaudeLogEntry) {
+  activity(entry: ClaudeLogEntry, parent?: Observation) {
+    const source = parent ?? this.current
     if (this.closed) return
     if (entry.kind === 'tool_use') {
       this.budget?.tool()
-      const observation = this.begin('tool', 'tool-' + (this.ordinal + 1), this.current?.row.attempt ?? this.budget?.attempt ?? 1)
+      const observation = this.begin('tool', 'tool-' + (this.ordinal + 1), source?.row.attempt ?? this.budget?.attempt ?? 1)
       const { row } = observation
       observation.snapshot.input = toolPayload(entry)
+      if (parent) {
+        row.parentStageId = parent.row.stageId
+        row.planStageId = parent.row.planStageId
+        row.depth = (parent.row.depth ?? 0) + 1
+      }
       row.toolName = entry.tool ?? null
       row.inputBytes = bytes(entry.detail)
-      row.provider = this.current?.row.provider ?? null
-      row.model = this.current?.row.model ?? null
+      row.provider = source?.row.provider ?? null
+      row.model = source?.row.model ?? null
       // Codex can report a completed item without a separate result event.
       if (!entry.toolUseId) {
         try {
@@ -159,10 +165,10 @@ export class TurnStages {
           }
         } catch { /* Wait for the result event. */ }
       }
-      this.pending.set(row.ordinal, { id: entry.toolUseId, observation })
+      this.pending.set(row.ordinal, { id: entry.toolUseId, parent, observation })
     } else if (entry.kind === 'tool_result') {
       this.budget?.result()
-      const matches = [...this.pending.values()].filter(item => item.id === entry.toolUseId)
+      const matches = [...this.pending.values()].filter(item => item.parent === parent && item.id === entry.toolUseId)
       if (matches.length !== 1) return
       const { observation } = matches[0]!
       this.pending.delete(observation.row.ordinal)

@@ -1,0 +1,187 @@
+import {
+  capabilityInstructions, codexTurnCostUsd, estimateCostUsd, parseWorkerResult, ROLE_LIMITS,
+  type LlmClient, type LlmProvider, type LlmRequest, type ModeCapabilities, type PlanStage,
+  type TurnErrorReason, type TurnMeta, type WorkerResult
+} from '@voicechat/shared'
+import { redact } from '../operator/operatorMcp.js'
+import { dispatcherApplies, dispatchCapabilities } from '../prompt/dispatcher.js'
+import { errorReason, type TurnBudget } from '../turnRecovery.js'
+import type { TurnStages } from '../turnStages.js'
+import { addSpend, sendRole } from './route.js'
+
+type Inputs = ReadonlyMap<string, { title: string; output: string }>
+const INPUT_LIMIT = 48_000
+
+export function stagePrompt(stage: PlanStage, inputs: Inputs) {
+  let remaining = INPUT_LIMIT
+  const values = stage.needs.map(id => {
+    const input = inputs.get(id)
+    if (!input) return '[нет данных]'
+    const value = input.title + '\n' + input.output
+    const part = value.slice(0, remaining)
+    remaining -= part.length
+    return part + (part.length < value.length ? '\n[вход обрезан]' : '')
+  })
+  return [
+    'Задание: ' + stage.task,
+    ...values.map(value => 'Вход: ' + value),
+    'Тип результата: ' + stage.result.type,
+    'Требования:\n' + stage.result.requirements.join('\n'),
+    ...(stage.constraints.length ? ['Запреты:\n' + stage.constraints.join('\n')] : [])
+  ].join('\n\n')
+}
+
+function readOnly(address?: string) {
+  if (!address) return
+  const url = URL.parse(address)
+  if (!url || !['http:', 'https:'].includes(url.protocol)) return
+  url.searchParams.set('ro', '1')
+  return url.href
+}
+
+export function workerRequest(base: LlmRequest, prompt: string, systemPrompt: string, allowBrowser = false): LlmRequest {
+  const { userId, accounting, application, model, reasoningEffort, deepThinking, disallowedTools, textOnly } = base
+  const mcpUrl = readOnly(base.remote?.mcpUrl)
+  const previewMcpUrl = allowBrowser ? readOnly(base.previewMcpUrl) : undefined
+  return {
+    userId, accounting, application, model, reasoningEffort, deepThinking, disallowedTools,
+    sessionId: null, prompt, systemPrompt, systemPromptMode: 'replace',
+    permissionMode: 'plan', readOnlyRemote: true, executionDisabled: true, textOnly,
+    ...(!textOnly && {
+      toolOnly: true,
+      ...(mcpUrl && base.remote && { remote: { mcpUrl, agentName: base.remote.agentName } }),
+      kbMcpUrl: readOnly(base.kbMcpUrl), webMcpUrl: readOnly(base.webMcpUrl),
+      makeMcpUrl: readOnly(base.makeMcpUrl), imageStudioMcpUrl: readOnly(base.imageStudioMcpUrl),
+      ...(previewMcpUrl && { previewMcpUrl, previewSurface: base.previewSurface })
+    })
+  }
+}
+
+interface WorkerOptions {
+  base: LlmRequest & { userId: string }
+  provider: LlmProvider
+  client: LlmClient
+  /** Pass the same roleRunLimit(true) wrapper to all calls in this turn. */
+  wrap: (client: LlmClient) => LlmClient
+  stage: PlanStage
+  inputs: Inputs
+  planStageId: string
+  parentStageId: string
+  depth: number
+  stages: TurnStages
+  budget: TurnBudget
+  builtin: (id: string) => string
+  allowBrowser?: boolean
+  timeoutMs?: number
+  prices?: Parameters<typeof codexTurnCostUsd>[2]
+  mode?: {
+    capabilities: ModeCapabilities
+    dispatcher: { client: LlmClient; provider: LlmProvider; model: string }
+    allowed: (model: string) => boolean
+  }
+}
+
+export type WorkerRun = { usage: TurnMeta; durationMs: number } & (
+  | { ok: true; result: WorkerResult }
+  | { ok: false; reason: TurnErrorReason; error: string }
+)
+
+async function workerSystem(options: WorkerOptions, parent: string, usage: TurnMeta, remaining: number) {
+  const { builtin, mode, stage, budget, stages } = options
+  const system = builtin('builtin.roles.worker')
+  if (!mode) return system
+  const capabilities = { ...mode.capabilities, instructions: [] }
+  if (!dispatcherApplies(capabilities, stage.task)) return system
+  const { client, model, provider } = mode.dispatcher
+  const selectionStage = stages.begin('dispatcher', parent + '-dispatch')
+  Object.assign(selectionStage.row, { model, provider, parentStageId: parent,
+    planStageId: options.planStageId, depth: options.depth + 1 })
+  const selection = await dispatchCapabilities(options.wrap(client), model, capabilities, stage.task,
+    options.base.userId, mode.allowed, Math.min(25_000, remaining), selectionStage, budget.cancellation.signal, undefined, builtin)
+  const row = selectionStage.row
+  for (const key of ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'costUsd'] as const) {
+    if (row[key] != null) usage[key] = row[key]
+  }
+  if (!selection) return system
+  const selected = capabilityInstructions(capabilities, '', selection, builtin)
+    .filter(item => item.id !== 'mode-catalog').map(item => item.text)
+  return [system, ...selected].join('\n\n')
+}
+
+function parseOutput(output: string, stage: PlanStage) {
+  const parsed = parseWorkerResult(output)
+  const text = output.trim()
+  if (!parsed.ok && stage.result.type === 'text' && text && !/^(?:[\[{]|\x60{3}json)|"kind"\s*:/i.test(text))
+    return { ok: true, value: { kind: 'result', summary: text.slice(0, 240), output: text } } as const
+  return parsed
+}
+
+export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
+  const { base, budget, stage, stages, provider, planStageId, parentStageId, depth } = options
+  const started = Date.now()
+  const elapsed = () => Date.now() - started
+  const remaining = () => Math.min(budget.remaining, (options.timeoutMs ?? Infinity) - elapsed())
+  const usage: TurnMeta = {}
+  const id = 'worker-' + planStageId
+  let system = ''
+  let correction = ''
+  for (let attempt = 1; ; attempt++) {
+    const observation = stages.begin('worker', id, attempt)
+    const { row, snapshot } = observation
+    Object.assign(row, { parentStageId, planStageId, depth, title: stage.title, model: base.model, provider })
+    const spend: TurnMeta = {}
+    try {
+      if (depth > ROLE_LIMITS.maxDepth) throw Error('limit_reached')
+      if (budget.stopped) throw Error('cancelled')
+      if (remaining() <= 0) throw Error('timeout')
+      const limit = budget.limit()
+      if (limit) throw Error(limit)
+      if (attempt === 1) system = await workerSystem(options, id, usage, remaining())
+      const prompt = stagePrompt(stage, options.inputs) + correction
+      snapshot.composite = true
+      snapshot.input = prompt
+      snapshot.system = system
+      row.inputBytes = Buffer.byteLength(system + prompt)
+      const request = workerRequest(base, prompt, system, options.allowBrowser)
+      const output = await sendRole(options, options.wrap(options.client), request, observation, spend, usage, remaining())
+      snapshot.output = output
+      row.outputBytes = Buffer.byteLength(output)
+      const parsed = parseOutput(output, stage)
+      if (!parsed.ok) {
+        correction = '\n\nИсправь формат ответа. ' + parsed.error
+        if (attempt === 1) {
+          row.outcome = 'failed'
+          row.errorMessage = parsed.error
+          row.errorReason = 'unknown'
+          row.recovery = 'retry'
+          continue
+        }
+        throw Error(parsed.error)
+      }
+      const result = parsed.value
+      if (result.kind === 'split' && depth >= ROLE_LIMITS.maxDepth) throw Error('limit_reached')
+      row.outcome = result.kind === 'split' ? 'planned' : result.kind === 'result' ? 'done' : 'needs_input'
+      if (result.kind === 'needs_input') row.reason = redact(result.missing.join(', ')).slice(0, 2048)
+      return { ok: true, result, usage, durationMs: elapsed() }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      const reason = errorReason(message)
+      row.outcome = 'failed'
+      row.errorReason = reason
+      row.errorMessage = reason === 'timeout' ? 'Истекло время выполнения задания'
+        : reason === 'cancelled' ? 'Выполнение задания отменено'
+        : reason === 'limit_reached' ? 'Достигнут предел выполнения задания' : redact(message).slice(0, 2048)
+      return { ok: false, reason, error: row.errorMessage, usage, durationMs: elapsed() }
+    } finally {
+      const cost = spend.costUsd ?? (provider === 'codex'
+        ? codexTurnCostUsd(row.model ?? base.model, spend, options.prices ?? []) : estimateCostUsd(row.model ?? base.model, spend))
+      if (cost != null) {
+        row.costUsd = spend.costUsd = cost
+        observation.usage(spend)
+      }
+      addSpend(usage, spend)
+      observation.finish(row.errorReason === 'cancelled' ? 'cancelled' : row.errorReason ? 'error' : 'completed',
+        row.errorReason ?? undefined)
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import {
   claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves, ROLE_LIMITS,
-  type LlmClient, type LlmProvider, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
+  type LlmRequest, type LlmClient, type LlmProvider, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
 } from '@voicechat/shared'
 import { dispatcherModel } from '../prompt/dispatcher.js'
 import { redact } from '../operator/operatorMcp.js'
@@ -94,7 +94,7 @@ export function roleMeta(routing: RoleRoute, messageId?: string): TurnMeta {
   return meta
 }
 
-function addSpend(total: TurnMeta, data: TurnMeta) {
+export function addSpend(total: TurnMeta, data: TurnMeta) {
   for (const key of ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'costUsd'] as const) {
     if (data[key] != null) total[key] = (total[key] ?? 0) + data[key]
   }
@@ -102,6 +102,15 @@ function addSpend(total: TurnMeta, data: TurnMeta) {
 
 function call(options: Options, role: 'dispatcher' | 'planner', target: Target, prompt: string, systemPrompt: string,
   stage: ReturnType<TurnStages['main']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
+  return sendRole(options, target.client, {
+    userId: options.userId, model: target.model, sessionId: null, prompt, systemPrompt,
+    systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan',
+    reasoningEffort: role === 'dispatcher' ? 'low' : options.reasoningEffort
+  }, stage, usage, prior, options.timeoutMs ?? ROLE_TIMEOUT_MS[role])
+}
+
+export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>, client: LlmClient,
+  request: LlmRequest, stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta, timeoutMs: number): Promise<string> {
   const signal = options.budget.cancellation.signal
   return new Promise((resolve, reject) => {
     let handle: ReturnType<LlmClient['send']> | undefined
@@ -116,11 +125,12 @@ function call(options: Options, role: 'dispatcher' | 'planner', target: Target, 
       else resolve(result)
     }
     const abort = () => {
-      if (signal.aborted) stage.row.outcome = 'failed'
-      settle(signal.aborted ? 'cancelled' : 'timeout', true)
+      if (done) return
+      settle(signal.aborted ? 'cancelled' : options.budget.remaining <= 0 ? 'timeout' : options.budget.limit() ?? 'timeout', true)
       try { handle?.cancel() } catch { /* The runner may have disconnected. */ }
     }
-    const timer = setTimeout(abort, Math.max(0, Math.min(options.timeoutMs ?? ROLE_TIMEOUT_MS[role], options.budget.remaining)))
+    const timer = setTimeout(abort, Math.max(0, Math.min(timeoutMs, options.budget.remaining)))
+    if (signal.aborted || timeoutMs <= 0 || options.budget.limit()) return abort()
     signal.addEventListener('abort', abort, { once: true })
     const record = (data?: TurnMeta) => {
       if (done || !data) return
@@ -133,12 +143,12 @@ function call(options: Options, role: 'dispatcher' | 'planner', target: Target, 
       if (options.budget.limit()) abort()
     }
     try {
-      handle = target.client.send({
-        userId: options.userId, model: target.model, sessionId: null, prompt, systemPrompt,
-        systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan',
-        // The dispatcher only recognises trivial requests; the planner keeps the depth the user chose.
-        reasoningEffort: role === 'dispatcher' ? 'low' : options.reasoningEffort
-      }, {
+      handle = client.send(request, {
+        onActivity(entry) {
+          if (done || stage.row.kind !== 'worker') return
+          options.stages.activity(entry, stage)
+          if (options.budget.limit()) abort()
+        },
         onSession() {},
         onDelta(delta) { deltas += delta },
         onUsage: record,
