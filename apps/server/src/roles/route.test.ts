@@ -3,6 +3,7 @@ import type { ChatAccounting } from '../billing/chatAccounting.js'
 import type { PlanRunState } from '@voicechat/shared'
 import { describe, expect, it, vi } from 'vitest'
 import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
+import { recoverPlans } from './journal.js'
 import { plannerText } from './prompts.js'
 import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
@@ -136,6 +137,65 @@ describe('roles turn', () => {
     expect(t.calls[7].prompt).toContain('First')
     expect(t.calls[7].prompt).toContain('Second')
     expect((await t.messages()).at(-1)?.meta?.planRun).toMatchObject({ status: 'done', runs: 2 })
+  })
+
+  it('logs a failed result write without losing the answer or billing twice', async () => {
+    const t = await setup('Private', [forward, planned('Compare'), 'First', 'Second', 'Third', checked],
+      true, true, true, false, true)
+    await t.start()
+    await t.manager.idle()
+    const failure = new Error('test checkpoint failure')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const record = vi.spyOn(h.db.chat, 'recordPlanStageResult').mockRejectedValueOnce(failure)
+    try {
+      await t.run((await t.messages()).at(-1)!.id)
+      await t.manager.idle()
+      expect(warn).toHaveBeenCalledWith('[roles] Unable to checkpoint plan', expect.any(String), failure)
+      expect((await t.messages()).at(-1)).toMatchObject({ text: 'Together',
+        meta: { costUsd: 0.5, planRun: { status: 'done' } } })
+      expect(t.calls).toHaveLength(6)
+    } finally {
+      record.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
+  it.each(['shutdown', 'crash'])('preserves paid work across %s and resumes only on request', async stop => {
+    const replies = [forward, planned('Compare'), 'First', 'Second']
+    const t = await setup('Private', replies, true, true, true, false, true)
+    await t.start()
+    await t.manager.idle()
+    const original = (await t.messages()).at(-1)!
+    const pending = t.run(original.id)
+    await vi.waitFor(() => expect(t.calls).toHaveLength(5))
+    const turnId = t.manager.active(h.U)[0].turnId!
+    const chat = h.db.chat
+    expect((await chat.planStageResults(h.U, t.conversationId, turnId))?.map(r => r.output))
+      .toEqual(['First', 'Second'])
+    if (stop === 'shutdown') await t.manager.flushInterrupted()
+    await Promise.all([recoverPlans(chat), recoverPlans(chat)])
+    await recoverPlans(chat)
+    const recovered = (await t.messages()).filter(m => m.meta?.turnId === turnId)
+    expect(recovered).toHaveLength(1)
+    const [message] = recovered
+    expect(message.text).toContain('First')
+    expect(message.text).toContain('Second')
+    expect(message.meta).toMatchObject({ interrupted: true, costUsd: 0.25, inputTokens: 20,
+      plan: original.meta!.plan, planRun: { status: 'cancelled', sourceMessageId: original.id,
+        stages: [{ status: 'done' }, { status: 'done' }, { status: 'cancelled' }] } })
+    expect(t.calls).toHaveLength(5)
+    // Release the simulated dead worker only after checking startup recovery.
+    if (stop === 'crash') await t.manager.flushInterrupted()
+    await pending
+    await t.manager.idle()
+    replies.push('Third', checked)
+    await t.run(message.id)
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(7)
+    expect(t.calls[5].prompt).toContain('First')
+    expect(t.calls[5].prompt).toContain('Second')
+    expect((await t.messages()).at(-1)?.meta).toMatchObject({ costUsd: 0.25, planRun: { status: 'done', runs: 2 } })
+    expect(await chat.pendingPlans()).toEqual([])
   })
 
   it('restores active progress, rejects duplicate runs and saves completed work on stop', async () => {

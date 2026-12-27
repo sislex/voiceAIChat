@@ -1,6 +1,7 @@
 import { guardStudioTurn, recordStudioFailure } from './studio/safety.js'
 import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
+import { PlanJournal } from './roles/journal.js'
 import { runPlanTurn, savedPlan } from './roles/run.js'
 import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
@@ -503,6 +504,7 @@ interface TurnState {
   usage?: TurnUsage
   roleUsage?: TurnMeta
   planRun?: TurnMeta['planRun']
+  journal?: PlanJournal
   planWork?: Promise<RoleRoute>
   claudeSessionId?: string
   /** Ход завершён (done/error/flush) — поздние события CLI игнорируются. */
@@ -2402,7 +2404,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               merged,
               requestedTarget,
               chatOutput.files.length ? chatOutput.files : undefined,
-              req.runPlan ? undefined : routing?.planRun?.sourceMessageId,
+              turn.journal?.messageId,
               conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now())
             )
             if (direct && !disabledContext.has('personalization')) {
@@ -2630,7 +2632,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
-        turn.planWork = runPlanTurn({ workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, chat: deps.db.chat, conversationId, turnId,
+        turn.journal = new PlanJournal(deps.db.chat, userId, conversationId, turnId,
+          req.runPlan ? randomUUID() : source.sourceMessageId, turn.execTarget)
+        turn.planWork = runPlanTurn({ workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, journal: turn.journal,
           target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,
           skip: req.runPlan?.skip, mask: value => variables.mask(value),
@@ -3245,6 +3249,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     for (const [conversationId, turn] of [...turns]) {
       turns.delete(conversationId)
+      const checkpoint = turn.journal?.interrupt()
+      if (turn.journal) turn.stages.budget?.cancellation.abort()
       if (turn.source.labRun) turn.partial = redact(turn.partial)
       turn.stages.close('cancelled', turn.partial, turn.usage)
       turn.done = true
@@ -3253,10 +3259,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // После restart очередь не должна неожиданно продолжиться вслед за
       // прерванным ответом: пользователь явно выберет дальнейшее действие.
       await deps.db.chat.setTurnQueuePaused(turn.userId, conversationId, true)
+      const plan = await checkpoint
+      if (plan) turn.partial = plan.text
       if (!turn.partial.trim()) continue
       const meta: TurnMeta = {
         // Usage до обрыва — result-событие CLI с итогами уже не придёт.
         ...turn.usage,
+        ...plan?.meta,
         ...(turn.claudeSessionId ? { sessionId: turn.claudeSessionId } : {}),
         turnId: turn.turnId,
         durationMs: now() - turn.startedAt,
@@ -3274,7 +3283,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         timeHHMM(),
         turn.provider,
         meta,
-        turn.execTarget
+        turn.execTarget,
+        undefined,
+        turn.journal?.messageId
       )
       await deps.kbUsage?.attachTurn({
         turnId: turn.turnId,

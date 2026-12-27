@@ -32,6 +32,7 @@ describe.skipIf(!URL)('перенос базы в Postgres', () => {
     await src.tasks.createTask('ann', project.id, { columnId: board.columns[0]!.id, title: 'Задача' })
     await src.chat.recordPlanStageResult('ann', { conversationId: conv.id, turnId: 't', stageId: 's',
       attempt: 1, status: 'done', type: 'text', output: 'answer' })
+    await src.chat.checkpointPlan('ann', conv.id, 't', '{}', [], true)
     await src.close()
 
     const lines: string[] = []
@@ -42,6 +43,7 @@ describe.skipIf(!URL)('перенос базы в Postgres', () => {
 
     const dst = new VoiceChatDb(':memory:', { memoryJournalPath: file + '.memory-deletions', postgres: { url: URL!, schema } })
     await dst.ready
+    expect(await dst.chat.pendingPlans()).toMatchObject([{ turn_id: 't', snapshot_json: '{}' }])
     expect(await dst.chat.planStageResults('ann', conv.id, 't')).toMatchObject([{ stageId: 's', output: 'answer' }])
     expect((await dst.chat.listMessages('ann', conv.id)).map((m) => m.text)).toEqual(Array.from({ length: 7 }, (_, i) => `сообщение ${i}`))
     expect((await dst.tasks.getBoard('ann', project.id))!.tasks.map((t) => t.title)).toEqual(['Задача'])
