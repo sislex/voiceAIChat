@@ -210,6 +210,7 @@ CREATE TABLE IF NOT EXISTS turn_stages (
   recovery TEXT,
   limits_json TEXT,
   decision_json TEXT,
+  role_data_json TEXT,
   parent_stage_id TEXT,
   depth INTEGER,
   title TEXT,

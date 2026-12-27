@@ -11,6 +11,7 @@ export interface SnapshotDraft {
   tools?: string[]
   blocks?: SnapshotBlock[]
   composite?: boolean
+  answer?: string
   orderRevision?: string
   blockOrder?: import('@voicechat/shared').BlockOrder
 }
@@ -116,7 +117,8 @@ export function buildStageSnapshot(row: TurnStage, draft: SnapshotDraft,
       content = { kind: row.kind, arguments: input, result: output }
       break
     case 'dispatcher':
-      content = { kind: row.kind, input, choice: output }
+    case 'planner':
+      content = { kind: row.kind, input, choice: output, ...(draft.system ? { system: field(draft.system) } : {}) }
       break
     default: return null
   }
