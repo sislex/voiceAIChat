@@ -28,7 +28,7 @@ describe('instruction laboratory runner', () => {
   let lab: Lab
   let running = 0
   let peak: Record<string, number>
-  let reply: (model: string, prompt: string) => { text: string; tools: string[]; hang?: boolean; verdict?: TurnStage['claimCheck'] }
+  let reply: (model: string, prompt: string) => { text: string; tools: string[]; hang?: boolean; resolvedModel?: string; verdict?: TurnStage['claimCheck'] }
 
   beforeEach(async () => {
     let id = 0
@@ -55,6 +55,7 @@ describe('instruction laboratory runner', () => {
           live[model]!--
           void db.chat.addMessage(req.userId, req.conversationId, 'ai', answer.text, '00:00', conversation.llmProvider ?? undefined, {
             durationMs: 1200, costUsd: 0.01, inputTokens: 10, outputTokens: 5, model,
+            ...(answer.resolvedModel ? { resolvedModel: answer.resolvedModel } : {}),
             activity: answer.tools.map(tool => ({ kind: 'tool_use' as const, tool, summary: tool, raw: '' }))
           })
         }, 20)
@@ -385,6 +386,15 @@ describe('instruction laboratory runner', () => {
     expect(run).toMatchObject({ status: 'error', result: { model: 'gpt-big', costUsd: 0.01, error: 'Модель gpt-mini здесь недоступна; ответила gpt-big' } })
   })
 
+
+  it('accepts a 1M-context model that the CLI reports without its suffix', async () => {
+    reply = () => ({ text: 'готово', tools: [], resolvedModel: 'claude-opus-5-6' })
+    const experiment = await lab.start('ann', spec({ variants: ['claude-opus-5-6[1m]', 'claude-opus-5-5[1m]'].map((model, i) =>
+      ({ id: 'opus' + i, provider: 'claude' as const, model, assistantMode: 'chat' as const })) }))
+    await lab.idle()
+    const runs = await db.chat.listLabRuns(experiment.id)
+    expect(Object.fromEntries(runs.map(run => [run.variantId, run.status]))).toEqual({ opus0: 'passed', opus1: 'error' })
+  })
 
   it('runs local models one at a time unless the experiment raises their limit', async () => {
     const variants = ['a', 'b', 'c'].map(id => ({ id, provider: 'claude' as const, model: 'qwen-3.6-35b-a3b-direct', assistantMode: 'chat' as const }))

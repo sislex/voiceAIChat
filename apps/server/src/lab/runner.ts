@@ -390,7 +390,9 @@ export function createLab(deps: LabDeps): Lab {
           reply.text, service?.activity ?? reply.meta?.activity ?? [], claimCheck)
         const { toolCalls } = checks
         const model = reply.meta?.resolvedModel || fallback?.[1] || reply.meta?.model
-        const mismatch = model && model !== variant.model && !(variant.provider === 'claude' &&
+        // The CLI reports a 1M-context model without its `[1m]` suffix.
+        const bare = (id: string) => id.replace(/\[1m\]$/, '')
+        const mismatch = model && bare(model) !== bare(variant.model) && !(variant.provider === 'claude' &&
           (variant.model === 'default' || variant.model === normalizeClaudeModel(model)))
         // Codex turns carry tokens but no price: estimate it from the price list when the model is known.
         const estimated = reply.meta?.costUsd == null && reply.meta?.claudeSessionCostUsd == null &&
