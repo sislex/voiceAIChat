@@ -1021,47 +1021,60 @@ export interface MessageSearchResult {
   match: string
 }
 
-/**
- * Алиас модели Claude. В `claude --model` уходит именно алиас — конкретную
- * версию («latest») резолвит сам CLI, поэтому версии тут не фиксируем.
- * There is no `default` item: the user always names the model (owner, 2026-12-27). `opus[1m]` — суффикс окна 1M, который CLI понимает
- * наравне с голым алиасом.
- */
-export type ClaudeModel = 'opus[1m]' | 'fable' | 'sonnet' | 'haiku'
+/** Stable settings keys and the exact model IDs passed to the runner. */
+export type ClaudeModel =
+  | 'claude-opus-5-5'
+  | 'opus[1m]'
+  | 'fable'
+  | 'claude-sonnet-5-5'
+  | 'sonnet'
+  | 'haiku'
+  | 'claude-fable-5-1'
+  | 'claude-haiku-4-5'
+  | 'claude-sonnet-5'
+  | 'claude-opus-5'
+  | 'claude-fable-5'
+  | 'claude-opus-4-8'
+  | 'claude-opus-4-7'
+  | 'claude-opus-4-6'
+  | 'claude-sonnet-4-6'
   | 'qwen-3.6-35b-a3b-direct'
 
-/** Модель Claude для меню настроек. */
 export interface ClaudeModelInfo {
   id: ClaudeModel
-  /** Подпись в меню (как в списке моделей самого CLI). */
   label: string
-  /** Что за этим пунктом стоит — подсказка на наведение. */
   hint?: string
+  cliId?: string
 }
 
-/**
- * Актуальные модели Claude (порядок = порядок в меню `claude`). Подписи
- * отражают версию, которую CLI сейчас резолвит для алиаса; при обновлении CLI
- * меняется только резолв — правим подсказку здесь.
- */
 export const CLAUDE_MODELS: ClaudeModelInfo[] = [
-  { id: 'opus[1m]', label: 'Opus (1M context)', hint: 'Opus 5.6 with 1M context' },
-  { id: 'fable', label: 'Fable', hint: 'Fable 5.2' },
-  { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.6' },
-  { id: 'haiku', label: 'Haiku', hint: 'Haiku 5.5' },
+  // The first entry is the fallback for an unavailable choice.
+  { id: 'opus[1m]', label: 'Opus 5.6', cliId: 'claude-opus-5-6[1m]' },
+  { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+  { id: 'fable', label: 'Fable 5.2', cliId: 'claude-fable-5-2' },
+  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+  { id: 'sonnet', label: 'Sonnet 5.6', cliId: 'claude-sonnet-5-6' },
+  { id: 'haiku', label: 'Haiku 5.5', cliId: 'claude-haiku-5-5' },
+  { id: 'claude-fable-5-1', label: 'Fable 5.1' },
+  { id: 'claude-haiku-4-5', label: 'Haiku 4.5' },
+  { id: 'claude-sonnet-5', label: 'Sonnet 5' },
+  { id: 'claude-opus-5', label: 'Opus 5' },
+  { id: 'claude-fable-5', label: 'Fable 5' },
+  { id: 'claude-opus-4-8', label: 'Opus 4.8' },
+  { id: 'claude-opus-4-7', label: 'Opus 4.7' },
+  { id: 'claude-opus-4-6', label: 'Opus 4.6' },
+  { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
   // Local models name their engine: they are not Claude, they run in Ollama on our machine m5 (owner, 2026-12-24).
   { id: 'qwen-3.6-35b-a3b-direct', label: 'Qwen 3.6 35B A3B — Ollama на m5', hint: 'Not a Claude model: qwen3.6:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
 ]
 
-/**
- * Приводит значение модели из настроек/БД к валидному пункту меню. Терпит
- * старые значения (`opus`, `sonnet-4.5`, `claude-haiku-4-5`) — берёт пункт по
- * префиксу алиаса; неизвестное и прежний `default` → `''` (модель не выбрана). Голый `opus` из прежних настроек
- * ведёт на единственный оставшийся пункт Opus — с окном 1M.
- */
+/** Resolve pinned versions before legacy family aliases. Leave retired defaults unset. */
 export function normalizeClaudeModel(raw: string): ClaudeModel | '' {
-  const exact = CLAUDE_MODELS.find((m) => m.id === raw)
+  const exact = CLAUDE_MODELS.find(m => m.id === raw)
   if (exact) return exact.id
+  const version = ('claude-' + raw.replace(/^claude-/, '')).replace(/(\d)\.(\d)/, '$1-$2').replace(/\[1m\]$/, '')
+  const pinned = CLAUDE_MODELS.find(m => (m.cliId ?? m.id).replace(/\[1m\]$/, '') === version)
+  if (pinned) return pinned.id
   const alias = raw.replace(/^claude-/, '')
   if (alias.startsWith('opus')) return 'opus[1m]'
   if (alias.startsWith('fable')) return 'fable'
@@ -2115,8 +2128,6 @@ export const CODEX_MODELS: CodexModelInfo[] = [
   { id: 'gpt-6-astra', label: 'gpt-6-astra — Previous generation model for complex coding and professional work.' },
   { id: 'gpt-6-sol', label: 'gpt-6-sol — Legacy model for coding and everyday work.' },
   { id: 'gpt-6-luna', label: 'gpt-6-luna — Fast and affordable model for easier tasks.' },
-  { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — Legacy model for coding and everyday work.' },
-  { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — Legacy balanced model for agentic coding.' },
   { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — Legacy fast model for simpler tasks.' },
 ]
 

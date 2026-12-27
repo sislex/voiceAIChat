@@ -649,10 +649,14 @@ Claude there is no `default` item since 2026-12-27: the owner requires an explic
 that the menu could not name). `Settings.model` starts empty, `normalizeClaudeModel` reads the old `default` and unknown
 values as `''`, `clampModel`/`deploymentModel` return `null` for a missing choice, and a chat turn answers «Выберите модель»
 without calling the runner. A CI run without a model still uses `DEFAULT_CI_CLAUDE_MODEL`. The Claude items are
-`opus[1m]` («Opus (1M context)»), `fable`, `sonnet`, `haiku`. The current Codex catalog
+the 15 versions of the Claude CLI menu (owner, 2026-12-27): Opus 5.6, 5.5, 5, 4.8, 4.7, 4.6; Fable 5.2, 5.1, 5;
+Sonnet 5.6, 5.5, 5, 4.6; Haiku 5.5, 4.5. The older setting keys `opus[1m]`, `fable`, `sonnet` and `haiku` stay the IDs of
+the newest versions, and `ClaudeModelInfo.cliId` holds the exact name; the other IDs are exact names themselves.
+`claudeModelAlias` returns the exact name, so the runner never picks a version by a family alias, and a turn adds a warning
+when the runner reports another version. The current Codex catalog
 is `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.1-terra`, `gpt-6.1-sol`,
-`gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
-`gpt-5.6-luna`; the first entry is `DEFAULT_CODEX_MODEL`. `gpt-5.5` is no longer
+`gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-luna`; `gpt-5.6-sol` and `gpt-5.6-terra` left the catalog on 2026-12-27
+(their prices stay for old conversations, a saved choice falls back to the first allowed model); the first entry is `DEFAULT_CODEX_MODEL`. `gpt-5.5` is no longer
 selectable; `gpt-6.3-astra` needs Codex CLI 0.177.3 (runner 0.3.14 or newer).
 The last catalog entry, `gemma-4-31b`, is not an OpenAI model: runner 0.3.16 maps this alias
 (`VC_M5_MODELS`) to Gemma 4 31B served by Ollama on our machine m5 and runs it through the same
@@ -2068,9 +2072,9 @@ details («встроенный запуск CLI на сервере», когд
   пользователю закрыт (`isProviderAllowed`/`firstAllowedProvider`; права —
   deny-list, запись `modelId: '*'` закрывает движок целиком). Снимок показывал
   сохранённое значение, то есть обещал codex тому, у кого он запрещён;
-- **алиас модели.** Ход приводит модель Claude к пункту меню
-  (`claudeModelAlias`), поэтому старое сохранённое «opus» исполняется как
-  «opus[1m]». Снимок печатал сырое значение и называл не ту модель.
+- **алиас модели.** Снимок приводит модель Claude к ID пункта меню
+  (`normalizeClaudeModel`): старое сохранённое «opus» показано как «opus[1m]».
+  Ход отправляет исполнителю точное имя версии (`claudeModelAlias`).
 
 **Тумблер базы знаний сильнее настройки разговора — и в ходе, и в снимке.**
 `turns.ts` считает `kbMode = disabled.has('knowledge-mode') ? 'off' : …`, а

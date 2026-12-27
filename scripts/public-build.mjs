@@ -29,7 +29,7 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const composeFile = join(repository, 'deploy/public/docker-compose.yml')
 
 export const DEFAULTS = {
-  PUBLIC_CHAT_MODELS: 'codex:gpt-5.6-terra,codex:gpt-5.6-luna',
+  PUBLIC_CHAT_MODELS: 'codex:gpt-6.1-terra,codex:gpt-5.6-luna',
   PUBLIC_DAILY_USER_MICRO_USD: '100000',
   PUBLIC_TIME_ZONE: 'Europe/Minsk',
   PUBLIC_STORAGE_QUOTA_BYTES: String(50 * 1024 * 1024),

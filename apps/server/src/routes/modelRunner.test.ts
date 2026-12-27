@@ -55,7 +55,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
     providerRaw.push(String(req.body))
     expect(req.headers.authorization).toBe('Bearer runner-secret')
     if (String(req.body) === '{}') return reply.code(400).send({ error: { type: 'invalid_request_error' } })
-    return { model: 'gpt-5.6-sol', usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 20 } } }
+    return { model: 'gpt-6-sol', usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 20 } } }
   })
   scope.post('/v1/provider/anthropic/v1/messages', async (req, reply) => {
     providerRaw.push(String(req.body))
@@ -119,7 +119,7 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   cleanup.push(() => release?.())
   const url = await app.listen({ port: 0, host: '127.0.0.1' })
   const headers = { authorization: 'Bearer ' + token }
-  const payload = { kind: 'codex', model: 'gpt-5.6-sol', sessionId: null, prompt: 'hello' }
+  const payload = { kind: 'codex', model: 'gpt-6-sol', sessionId: null, prompt: 'hello' }
   // Materialize the legacy signed session exactly as an external Core does.
   const profile = await app.inject({ url: '/api/me/profile', headers })
   expect(profile.statusCode, profile.body).toBe(200)
@@ -212,15 +212,15 @@ it('streams provider bytes before completion and bills token usage including cac
 it('preserves ordinary OpenAI responses and does not charge provider errors without usage', async () => {
   const f = await fixture({ VC_MODEL_API_PROVIDER_PROXY: 'true' })
   const url = '/api/model-runner/v1/provider/openai/responses'
-  const response = await f.app.inject({ method: 'POST', url, headers: f.headers, payload: { model: 'gpt-5.6-sol' } })
+  const response = await f.app.inject({ method: 'POST', url, headers: f.headers, payload: { model: 'gpt-6-sol' } })
   expect(response.statusCode).toBe(200)
-  expect(response.json()).toEqual({ model: 'gpt-5.6-sol', usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 20 } } })
+  expect(response.json()).toEqual({ model: 'gpt-6-sol', usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 20 } } })
   const error = await f.app.inject({ method: 'POST', url, headers: f.headers, payload: {} })
   expect(error.statusCode).toBe(400)
   expect(error.json()).toEqual({ error: { type: 'invalid_request_error' } })
   await vi.waitFor(async () => {
     const usage = await f.app.inject({ url: '/api/me/usage', headers: f.headers })
-    expect(usage.json().tokens).toEqual([expect.objectContaining({ actualMicroUsd: 710, requests: 2 })])
+    expect(usage.json().tokens).toEqual([expect.objectContaining({ actualMicroUsd: 264, requests: 2 })])
   })
 })
 it('fails closed without flag, capability, authentication or balance', async () => {
@@ -324,7 +324,7 @@ it('a second Core uses the first as its runner, with token profile and settled s
   const f = await fixture()
   const caller = new RemoteLlmClient({ kind: 'codex', baseUrl: f.url + '/api/model-runner', token: f.token })
   const result = await new Promise(resolve => caller.send({
-    prompt: 'hello', systemPrompt: 'Use questions blocks', model: 'gpt-5.6-sol', sessionId: null, userId: 'victim',
+    prompt: 'hello', systemPrompt: 'Use questions blocks', model: 'gpt-6-sol', sessionId: null, userId: 'victim',
     remote: { mcpUrl: 'http://caller.invalid/mcp', agentName: 'caller' }, kbMcpUrl: 'http://caller.invalid/kb', cwd: '/secret'
   }, { onDelta() {}, onSession() {}, onDone: text => resolve({ text }), onError: error => resolve({ error }) }))
   expect(result).toEqual({ text: 'Hello from production Core' })
@@ -336,7 +336,7 @@ it('a second Core uses the first as its runner, with token profile and settled s
   await vi.waitFor(async () => {
     const usage = await f.app.inject({ url: '/api/me/usage', headers: f.headers })
     expect(usage.statusCode).toBe(200)
-    expect(usage.json().tokens).toEqual([{ sid: verifyToken(f.token, 'secret')!.sid, tenantId: expect.any(String), requests: 1, actualMicroUsd: 800 }])
+    expect(usage.json().tokens).toEqual([{ sid: verifyToken(f.token, 'secret')!.sid, tenantId: expect.any(String), requests: 1, actualMicroUsd: 300 }])
   })
   // A runner reached with a master token rejects application attribution; the token stays in Billing and the outbox.
   expect(f.bodies[0].accounting).toMatchObject({ userId: expect.any(String), tenantId: expect.any(String) })
@@ -358,7 +358,7 @@ it('a second Core chats over WebSocket using only runner URL and token configura
   cleanup.push(async () => { app.server.closeAllConnections(); await app.close() })
   const token = signToken({ name: 'admin', role: 'admin' }, 'second-secret')
   const settings = await app.inject({ method: 'PUT', url: '/api/settings', headers: { authorization: 'Bearer ' + token },
-    payload: { llmProvider: 'codex', codexModel: 'gpt-5.6-sol' } })
+    payload: { llmProvider: 'codex', codexModel: 'gpt-6-sol' } })
   expect(settings.statusCode, settings.body).toBe(200)
   const conversation = await db.chat.createConversation('admin', 'Remote Core')
   await db.chat.addMessage('admin', conversation.id, 'u1', 'hello', '10:00')
@@ -373,7 +373,7 @@ it('a second Core chats over WebSocket using only runner URL and token configura
     await vi.waitFor(async () => {
       const usage = await upstream.app.inject({ url: '/api/me/usage', headers: upstream.headers })
       expect(usage.json().tokens).toEqual([{ sid: verifyToken(upstream.token, 'secret')!.sid,
-        tenantId: expect.any(String), requests: 1, actualMicroUsd: 800 }])
+        tenantId: expect.any(String), requests: 1, actualMicroUsd: 300 }])
     })
     expect(upstream.bodies[0]).toMatchObject({ textOnly: true, executionDisabled: true })
   } finally { socket.terminate() }
@@ -407,7 +407,7 @@ it('limits concurrent token runs and settles actual usage after cancellation', a
   expect(JSON.parse(cancelled.trim().split('\n').at(-1)!)).toEqual({ t: 'exit', code: null })
   await vi.waitFor(async () => {
     const access = await f.db.identity.getAccountAccess('admin')
-    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(1600)
+    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(600)
   })
 })
 
@@ -422,7 +422,7 @@ it('rate limits a token independently of concurrent runs and filters its model c
   expect(second.json()).toEqual({ error: 'rate_limit_exceeded' })
   const catalog = await f.app.inject({ url: '/api/model-runner/v1/models', headers: f.headers })
   expect(catalog.statusCode).toBe(200)
-  expect(catalog.json().models).toContainEqual(expect.objectContaining({ kind: 'codex', id: 'gpt-5.6-sol' }))
+  expect(catalog.json().models).toContainEqual(expect.objectContaining({ kind: 'codex', id: 'gpt-6-sol' }))
   expect(JSON.stringify(catalog.json())).not.toContain('baseUrl')
   const health = await f.app.inject({ url: '/api/model-runner/v1/health', headers: f.headers })
   expect(health.json()).toMatchObject({ ok: true, bins: { codex: { present: true } }, runs: 0 })
@@ -443,7 +443,7 @@ it('lets the run finish after the calling Core disconnects, settles it and frees
   release()
   await vi.waitFor(async () => {
     const access = await f.db.identity.getAccountAccess('admin')
-    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(800)
+    expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(300)
   }, { timeout: 10_000 })
   const next = await f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run', headers: f.headers, payload: f.payload })
   expect(next.statusCode, next.body).toBe(200)
@@ -462,7 +462,7 @@ it('reports a stopped run as settling while it finishes in the background, then 
   await response
   await vi.waitFor(async () => expect(await client.runOutcome('stopped-run')).toEqual({ state: 'settling' }))
   release()
-  await vi.waitFor(async () => expect(await client.runOutcome('stopped-run')).toEqual({ state: 'done', costUsd: 0.0008 }), { timeout: 10_000 })
+  await vi.waitFor(async () => expect(await client.runOutcome('stopped-run')).toEqual({ state: 'done', costUsd: 0.0003 }), { timeout: 10_000 })
   expect(await client.runOutcome('unknown-run')).toBeUndefined()
   expect((await f.app.inject({ url: '/api/model-runner/v1/run/stopped-run' })).statusCode).not.toBe(200)
 })
@@ -564,7 +564,7 @@ it('relays the runner\'s tool calls back to the application that declared them',
   })
   const caller = new RemoteLlmClient({ kind: 'codex', baseUrl: f.url + '/api/model-runner', token: f.token, transit })
   const result = await new Promise(resolve => caller.send({
-    prompt: 'hello', model: 'gpt-5.6-sol', sessionId: null, permissionMode: 'bypassPermissions', cwd: '/secret',
+    prompt: 'hello', model: 'gpt-6-sol', sessionId: null, permissionMode: 'bypassPermissions', cwd: '/secret',
     attachments: [{ serverPath: '/tmp/a.txt', name: 'a.txt', contentBase64: 'YQ==' }] as never,
     kbMcpUrl: tools.url + '/kb?k=application-secret&turn=1', kbMode: 'manual',
     remote: { mcpUrl: tools.url + '/remote?agent=a&k=application-secret&make=1', agentName: 'Stand machine' }
@@ -605,7 +605,7 @@ it('refuses declared tools without a live transit and stays text-only when the f
   await new Promise(resolve => setTimeout(resolve, 150))
   expect(transit.available()).toBe(false)
   const caller = new RemoteLlmClient({ kind: 'codex', baseUrl: off.url + '/api/model-runner', token: off.token, transit })
-  const result = await new Promise(resolve => caller.send({ prompt: 'hello', model: 'gpt-5.6-sol', sessionId: null, kbMcpUrl: 'http://127.0.0.1:9/kb' },
+  const result = await new Promise(resolve => caller.send({ prompt: 'hello', model: 'gpt-6-sol', sessionId: null, kbMcpUrl: 'http://127.0.0.1:9/kb' },
     { onDelta() {}, onSession() {}, onDone: text => resolve({ text }), onError: error => resolve({ error }) }))
   expect(result).toEqual({ text: 'Hello from production Core' })
   expect(off.bodies[0]).toMatchObject({ textOnly: true, executionDisabled: true })
@@ -637,7 +637,7 @@ it('keeps the transit closed for a model token without the administrator grant',
   expect(refused.json()).toEqual({ error: 'tool_transit_denied' })
   expect(f.bodies).toHaveLength(0)
   const caller = new RemoteLlmClient({ kind: 'codex', baseUrl: f.url + '/api/model-runner', token: f.token, transit })
-  const result = await new Promise(resolve => caller.send({ prompt: 'hello', model: 'gpt-5.6-sol', sessionId: null, kbMcpUrl: 'http://127.0.0.1:9/kb' },
+  const result = await new Promise(resolve => caller.send({ prompt: 'hello', model: 'gpt-6-sol', sessionId: null, kbMcpUrl: 'http://127.0.0.1:9/kb' },
     { onDelta() {}, onSession() {}, onDone: text => resolve({ text }), onError: error => resolve({ error }) }))
   expect(result).toEqual({ text: 'Hello from production Core' })
   expect(f.bodies[0]).toMatchObject({ textOnly: true })
@@ -670,7 +670,7 @@ it('fails a relayed call when the application disconnects instead of hanging the
     status = (await fetch(f.url + transitPath(body.kbMcpUrl), { method: 'POST', body: '{}' })).status
   })
   const caller = new RemoteLlmClient({ kind: 'codex', baseUrl: f.url + '/api/model-runner', token: f.token, transit })
-  const result = await new Promise(resolve => caller.send({ prompt: 'hello', model: 'gpt-5.6-sol', sessionId: null, kbMcpUrl: tools.url + '/kb?k=s' },
+  const result = await new Promise(resolve => caller.send({ prompt: 'hello', model: 'gpt-6-sol', sessionId: null, kbMcpUrl: tools.url + '/kb?k=s' },
     { onDelta() {}, onSession() {}, onDone: text => resolve({ text }), onError: error => resolve({ error }) }))
   expect(result).toEqual({ text: 'Hello from production Core' })
   expect(status).toBe(502)

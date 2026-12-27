@@ -703,6 +703,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let recording: Promise<void> | undefined
     let snapshotRoot: string | undefined
     const version = process.env.VC_RELEASE_VERSION?.trim() || process.env.VC_RELEASE_COMMIT?.trim() || 'development'
+    let pinnedClaude = false
     let assemblyWrite: Promise<void> | undefined
     let assemblyModel: string | undefined
     const resolveAssembly = (name?: string | null) => {
@@ -1153,8 +1154,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     // A replay can carry a concrete runner ID from the source stage.
+    const catalogModel = provider === 'claude' ? CLAUDE_MODELS.find(item => item.id === permittedModel) : undefined
     const model = isolation && selectedModel ? selectedModel
-      : provider === 'claude' ? claudeModelAlias(permittedModel) : permittedModel
+      : catalogModel?.cliId ?? permittedModel
+    // Preserve the approved version even when a legacy runner reports a family alias.
+    pinnedClaude = provider === 'claude' && !isolation && /^claude-(haiku|sonnet|opus|fable)-\d/.test(model)
     assemblyStage.row.provider = provider
     assemblyStage.row.model = model
     // Account defaults are already projected by /api/settings under an explicit deployment policy.
@@ -2231,7 +2235,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           text = variables.mask(text)
           rawMeta = variables.mask(rawMeta)
           const meta = rawMeta ? asTurnSpend(rawMeta) : rawMeta
-          if (isolation && meta?.resolvedModel) modelStage.row.model = meta.resolvedModel
+          if ((isolation || pinnedClaude) && meta?.resolvedModel) modelStage.row.model = meta.resolvedModel
           if (!staged && meta) {
             turn.usage = { ...turn.usage, ...meta }
             recordModelSpend(meta)
@@ -2273,14 +2277,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(deps.make?.turnSnapshot(turnId) ? { makeSnapshotId: deps.make.turnSnapshot(turnId) } : {}),
             // Длительность из CLI, а если её нет — измеряем по стенным часам.
             durationMs: meta?.durationMs ?? now() - startedAt,
-            model: resolvedModel,
+            model: pinnedClaude ? model : resolvedModel,
             // The alias above is what the user picked; this is the model that really answered.
             // `modelUsage` of the result wins over `system/init` (set by the stream parser).
             ...(provider === 'claude' && (meta?.resolvedModel ?? turn.resolvedModel)
               ? { resolvedModel: meta?.resolvedModel ?? turn.resolvedModel } : {}),
             request: {
               ...requestInfo,
-              model: resolvedModel,
+              model: pinnedClaude ? model : resolvedModel,
               ...(initInfo?.tools ? { tools: initInfo.tools } : {}),
               ...(initInfo?.slashCommands ? { slashCommands: initInfo.slashCommands } : {}),
               ...(initInfo?.mcpServers ? { mcpServers: initInfo.mcpServers } : {})
@@ -2298,7 +2302,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const allowedText = inputForm
             ? filteredText + '\n\n' + formatQuestionsBlock(inputForm.questions)
             : ensureUserInputForm(filteredText)
-          let rawText = engineNotice ? `${engineNotice}\n\n${allowedText}` : allowedText
+          const actual = merged.resolvedModel
+          const expected = model.replace(/\[1m\]$/, '')
+          const mismatch = pinnedClaude && actual?.startsWith('claude-') && actual !== expected && actual !== model &&
+            !(actual.startsWith(expected + '-') && /^\d{8}$/.test(actual.slice(expected.length + 1)))
+          const notice = mismatch
+            ? [engineNotice, `⚠️ Запрошена модель «${model}», исполнитель сообщил «${actual}».`].filter(Boolean).join('\n')
+            : engineNotice
+          let rawText = notice ? `${notice}\n\n${allowedText}` : allowedText
           const form = conv?.assistantKind === 'make' && parseQuestions(rawText)
           if (form) {
             if (form.questions.length === 1) {

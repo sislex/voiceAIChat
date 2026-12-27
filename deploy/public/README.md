@@ -170,7 +170,7 @@ must be reachable from the Core container.
 | `postgres` | `postgres:16-alpine` | Core and Identity share database `sislexa`; storage uses its own database `storage` (created by `postgres-init.sql`), because Core's embedded storage tables have the same `storage_*` names |
 | `caddy` | `caddy:2-alpine` | automatic Let's Encrypt for `PUBLIC_DOMAIN` and `www.` |
 
-Defaults (`scripts/public-build.mjs`, `DEFAULTS`): models `codex:gpt-5.6-terra,codex:gpt-5.6-luna`,
+Defaults (`scripts/public-build.mjs`, `DEFAULTS`): models `codex:gpt-6.1-terra,codex:gpt-5.6-luna`,
 daily limit $0.10 per user (`100000` micro-USD, `Europe/Minsk`), storage quota 50 MB per user.
 
 ## Commands

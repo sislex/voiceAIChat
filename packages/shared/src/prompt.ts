@@ -4,7 +4,7 @@ import { parseImages } from './images'
 import type { SttSegmentWire } from './protocol'
 import type { EditorContextPayload, MessageRole, TaskLaunchProposal, TaskLaunchRequest, TurnMeta } from './types'
 import type { PreviewElementPayload } from '@voicechat/browser-contracts/previewInspector'
-import { normalizeClaudeModel } from './types'
+import { CLAUDE_MODELS, normalizeClaudeModel } from './types'
 
 /**
  * Добавляет выбранную DOM-область отдельным структурированным блоком. Данные
@@ -226,5 +226,6 @@ export function buildConversationPromptWithin(
 
 /** Маппинг модели из настроек в алиас модели Claude CLI. */
 export function claudeModelAlias(model: string): string {
-  return normalizeClaudeModel(model)
+  const id = normalizeClaudeModel(model)
+  return CLAUDE_MODELS.find(item => item.id === id)?.cliId ?? id
 }

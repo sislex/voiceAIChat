@@ -33,7 +33,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 import { join } from 'node:path'
 import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, claudeModelAlias, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
+import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import { registerTurnDiagnosis } from './turnDiagnosis.js'
@@ -271,12 +271,10 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
    */
   const wantedEngineId = conversation.llmEngineId ?? projectLlm?.llmEngineId ?? settings.llmEngineId ?? null
   const engineResolution = await db.llm.resolveLlmEngine(wantedEngineId, provider, role)
-  // Модель Claude приводится к алиасу меню тем же `claudeModelAlias`, что и в
-  // ходе: сохранённое старое значение («opus») исполнитель резолвит в «opus[1m]»,
-  // и показывать сырое значение значит называть не ту модель.
+  // Clients match this ID against the menu, so return the catalog ID and not the exact runner version.
   const rawModel = selectedModel ?? (provider === 'codex' ? settings.codexModel : settings.model)
   const permittedModel = options.chatModels ? deploymentModel(llmAccess, provider, rawModel, options.chatModels) ?? '' : rawModel
-  const model = provider === 'claude' && permittedModel ? claudeModelAlias(permittedModel) : permittedModel
+  const model = provider === 'claude' && permittedModel ? normalizeClaudeModel(permittedModel) : permittedModel
   const llmSource = conversation.llmProvider ? 'Разговор' : projectLlm ? 'Проект' : 'Настройки пользователя'
   const llmExplanation = conversation.llmProvider
     ? 'Явное переопределение.'
@@ -878,7 +876,8 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
             call: lastRequest.callInput, turn: lastRequest.turnInput
           }
         } : {}),
-        ...(request?.toolCatalog && request.provider === provider && request.model === model ? {
+        ...(request?.toolCatalog && request.provider === provider &&
+          (provider === 'claude' ? normalizeClaudeModel(request.model) : request.model) === model ? {
           toolCatalog: { count: request.toolCatalog.count, complete: request.toolCatalog.complete,
             approxTokens: approxTokens(request.toolCatalog.chars), at: lastRequest!.time }
         } : {}),
