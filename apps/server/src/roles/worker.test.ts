@@ -51,7 +51,7 @@ it('isolates the task, selects only named dependencies and bounds their combined
   expect(requests).toHaveLength(1)
   expect(JSON.stringify(requests)).not.toContain('SECRET')
   expect(requests[0]).toMatchObject({ sessionId: null, model: 'sonnet', systemPrompt: 'builtin.roles.worker',
-    permissionMode: 'plan', readOnlyRemote: true })
+    permissionMode: 'default', executionDisabled: false, toolOnly: true, readOnlyRemote: true })
   for (const part of ['Даты', '1 мая', stage.task, 'Укажи даты', 'Не публикуй']) expect(requests[0]?.prompt).toContain(part)
   options.inputs.set('c', { title: 'C', output: 'x'.repeat(40_000) })
   const prompt = stagePrompt({ ...stage, needs: ['c', 'c'] }, options.inputs)
@@ -134,4 +134,16 @@ it('dispatches only the task and retains the selected conversation model', async
   expect(requests[1]?.systemPrompt).toContain('ISO-8601')
   expect(requests[1]?.model).toBe('sonnet')
   expect(run.usage.costUsd).toBe(0.02)
+})
+
+it('keeps machine reading available without a native plan mode', () => {
+  const remote = { ...base.remote!, policySummary: 'policy', projectMachines: ['other'] }
+  expect(workerRequest({ ...base, remote }, '', '')).toMatchObject({
+    permissionMode: 'default', executionDisabled: false, toolOnly: true, readOnlyRemote: true,
+    remote: { agentName: 'test', policySummary: 'policy', projectMachines: ['other'] }
+  })
+  expect(workerRequest({ ...base, remote: undefined }, '', '')).toMatchObject({ permissionMode: 'default', executionDisabled: true, toolOnly: true })
+  const text = workerRequest({ ...base, textOnly: true }, '', '')
+  expect(text).toMatchObject({ permissionMode: 'plan', executionDisabled: true, textOnly: true })
+  expect(text.remote).toBeUndefined()
 })
