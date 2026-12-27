@@ -76,7 +76,6 @@ async function startRunner(
 async function turnEvents(client: LlmClient): Promise<ServerMessage[]> {
   const db = new VoiceChatDb(':memory:')
   await db.identity.createUser(U, '', 'admin')
-  await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), model: 'sonnet' })
   const conv = await db.chat.createConversation(U, 'Чат')
   // В реальном потоке клиент сохраняет реплику пользователя до claude.send,
   // и TurnManager для нового разговора собирает prompt именно из истории БД.
@@ -136,7 +135,6 @@ describe('ход модели через исполнителя по HTTP', () =
     try {
       const db = new VoiceChatDb(':memory:')
       await db.identity.createUser(U, '', 'admin')
-      await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), model: 'sonnet' })
       const conv = await db.chat.createConversation(U, 'Чат')
       const turns = createTurnManager({
         db,

@@ -11,9 +11,10 @@ const slots = ['kbMcpUrl', 'historyMcpUrl', 'webMcpUrl', 'previewMcpUrl', 'conso
   'makeMcpUrl', 'imageStudioMcpUrl', 'kanbanMcpUrl'] as const
 type Slot = typeof slots[number] | 'remote'
 const reads: Partial<Record<Slot, string[]>> = {
-  kbMcpUrl: ['search', 'document', 'topics', 'usage', 'machines', 'projects', 'runtime_context', 'user_settings', CAPABILITY_LOAD_TOOL],
+  kbMcpUrl: ['search', 'document', 'topics', 'usage', 'machines', 'projects', 'runtime_context', 'user_settings', 'machine_stands', CAPABILITY_LOAD_TOOL],
   historyMcpUrl: ['history_search', 'history_get', 'attachments_list', 'attachment_read'],
-  kanbanMcpUrl: ['board', 'cards', 'card', 'list_cards', 'get_card', 'list_projects', 'list_columns'],
+  kanbanMcpUrl: ['kanban_context', 'kanban_board', 'kanban_columns', 'kanban_task_get', 'kanban_search_tasks', 'kanban_find_similar',
+    'kanban_operator_queue', 'kanban_run_get', 'kanban_run_log', 'machines_load', 'project_api_get'],
   makeMcpUrl: ['make_list_files', 'make_read_file', 'make_current_context', 'make_attachments_list'],
   webMcpUrl: ['search', 'web_search'],
   remote: ['machines', 'historical_evidence_verify', 'read', 'grep']

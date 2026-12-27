@@ -21,6 +21,12 @@ describe('laboratory grants', () => {
     expect(labEffect('remote', 'bash')).toBe('external')
     expect(labEffect('kbMcpUrl', 'unknown')).toBe('external')
     expect(labEffect('kbMcpUrl', 'constructor')).toBe('external')
+    for (const name of ['kanban_board', 'kanban_search_tasks', 'kanban_operator_queue', 'kanban_run_get', 'machines_load'])
+      expect(labEffect('kanbanMcpUrl', name)).toBe('read')
+    for (const name of ['kanban_task_create', 'kanban_task_move', 'kanban_run_retry', 'kanban_interaction_answer'])
+      expect(labEffect('kanbanMcpUrl', name)).toBe('external')
+    expect(labEffect('kbMcpUrl', 'machine_stands')).toBe('read')
+    expect(labEffect('kbMcpUrl', 'stand_attach')).toBe('external')
   })
 
   it('keeps same-name files private and refuses traversal and symlinks', async () => {

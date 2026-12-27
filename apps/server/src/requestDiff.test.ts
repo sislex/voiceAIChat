@@ -19,7 +19,6 @@ describe('request-diff', () => {
 
   it('compares a recorded turn with the current mode without disclosing text', async () => {
     const { db, U } = h
-    await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), model: 'sonnet' })
     const { id } = await db.chat.createConversation(U, 'History')
     setCapabilityDraft(id, mode('PRIVATE_RULE 🧪'))
     try {
