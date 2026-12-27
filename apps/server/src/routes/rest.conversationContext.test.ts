@@ -159,7 +159,7 @@ describe('REST: conversation Context', () => {
     const project = await db.projects.createProject(U, { name: 'Codex project' })
     await dbSeed.setCiLlmConfig(db, 'project', project.id, {
       provider: 'codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.1-sol',
       mode: 'development',
       clarifyLevel: 'few',
       clarifyMax: 3
@@ -170,10 +170,10 @@ describe('REST: conversation Context', () => {
     const snapshot = (await inj({ method: 'GET', url: `/api/conversations/${conversation.id}/context-snapshot` })).json()
     const llm = snapshot.groups.flatMap((group: { items: Array<{ id: string }> }) => group.items).find((item: { id: string }) => item.id === 'llm')
 
-    expect(snapshot.summary).toMatchObject({ provider: 'codex', model: 'gpt-5.6-sol' })
+    expect(snapshot.summary).toMatchObject({ provider: 'codex', model: 'gpt-6.1-sol' })
     expect(llm).toMatchObject({
       source: 'Проект',
-      description: 'codex · gpt-5.6-sol',
+      description: 'codex · gpt-6.1-sol',
       explanation: 'Унаследовано из настроек проекта.'
     })
   })
@@ -182,7 +182,7 @@ describe('REST: conversation Context', () => {
     const project = await db.projects.createProject(U, { name: 'Project defaults' })
     await dbSeed.setCiLlmConfig(db, 'project', project.id, {
       provider: 'codex',
-      model: 'gpt-5.6-sol',
+      model: 'gpt-6.1-sol',
       mode: 'development',
       clarifyLevel: 'few',
       clarifyMax: 3
@@ -716,7 +716,7 @@ describe('REST: conversation Context', () => {
     await db.identity.createUser('dev-access', 'password', 'developer')
     const token = signToken({ name: 'dev-access', role: 'developer' }, SECRET)
     const conv = (await db.chat.createConversation('dev-access', 'Без codex'))!
-    await db.chat.setConversationExecTarget('dev-access', conv.id, null, null, undefined, 'codex', 'gpt-5.6-sol', null)
+    await db.chat.setConversationExecTarget('dev-access', conv.id, null, null, undefined, 'codex', 'gpt-6.1-sol', null)
     await db.identity.setUserLlmAccess('dev-access', [{ provider: 'codex', modelId: '*' }])
 
     const snap = async (): Promise<{ provider: string; model: string }> =>

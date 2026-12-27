@@ -4546,7 +4546,7 @@ Before starting services, `minimal:dev` runs `npm run build:ui` in the workspace
 `VC_CHAT_REQUIRE_BILLING=true`, Identity and Billing from pinned owner images, the
 `sislex/storage` service plus one `file-storage-node`, one Postgres for Core and Identity, and Caddy
 with automatic certificates for `PUBLIC_DOMAIN`, `www.` and `files.`. `scripts/public-build.mjs`
-holds the shared defaults (Codex `gpt-5.6-terra`/`gpt-5.6-luna`, $0.10 daily limit per user in
+holds the shared defaults (Codex `gpt-6.1-terra`/`gpt-5.6-luna`, $0.10 daily limit per user in
 `Europe/Minsk`, 50 MB storage quota) and four commands: `npm run public:install` (state directory
 with secrets, component tokens for `core,identity,billing` only — `component-installation.mjs
 --applications` — and storage credentials), `public:docker` (Compose project, then `app_config`

@@ -4,11 +4,7 @@ import type { ClaimCheck, TurnStage } from './turnStages'
 import { CLAUDE_MODELS, CODEX_MODELS, type ClaudeModel, type ConversationAssistantMode } from './types'
 
 // Keep the chat menu aliases separate from the concrete IDs pinned by experiments.
-const claudeIds: Record<ClaudeModel, string> = {
-  fable: 'claude-fable-5-2', 'opus[1m]': 'claude-opus-5-6[1m]',
-  sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5',
-  'qwen-3.6-35b-a3b-direct': 'qwen-3.6-35b-a3b-direct'
-}
+const claudeIds = Object.fromEntries(CLAUDE_MODELS.map(m => [m.id, m.cliId ?? m.id])) as Record<ClaudeModel, string>
 
 /** Previous generation: saved experiments pin these IDs and must stay repeatable. */
 const previousClaudeIds = ['claude-opus-5-5[1m]', 'claude-sonnet-5-5']

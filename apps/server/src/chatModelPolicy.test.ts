@@ -3,7 +3,7 @@ import { allowedModels } from '@voicechat/shared'
 import { deploymentModel, deploymentModelAccess, parseChatModelPolicy } from './chatModelPolicy.js'
 import { loadConfig } from './config.js'
 
-const selection = 'codex:gpt-5.6-luna,codex:gpt-5.6-terra,codex:gpt-5.6-sol'
+const selection = 'codex:gpt-5.6-luna,codex:gpt-6.1-terra,codex:gpt-6.1-sol'
 const policy = parseChatModelPolicy(selection)!
 
 describe('deployment model selection', () => {
@@ -13,13 +13,13 @@ describe('deployment model selection', () => {
     expect(allowedModels(access, 'codex').map(item => item.id).sort()).toEqual(policy.map(item => item.model).sort())
     expect(deploymentModel(access, 'codex', 'arbitrary-provider-model', policy)).toBe('gpt-5.6-luna')
     expect(deploymentModel(access, 'claude', 'sonnet', policy)).toBeNull()
-    expect(deploymentModel(access, 'codex', 'gpt-5.6-sol', policy)).toBe('gpt-5.6-sol')
+    expect(deploymentModel(access, 'codex', 'gpt-6.1-sol', policy)).toBe('gpt-6.1-sol')
   })
 
   it('cannot restore a model or provider revoked for the user', () => {
     expect(deploymentModel(deploymentModelAccess([{ provider: 'codex', modelId: 'gpt-5.6-luna' }], policy),
-      'codex', 'gpt-5.6-luna', policy)).toBe('gpt-5.6-terra')
-    expect(deploymentModel(deploymentModelAccess([{ provider: 'codex', modelId: '*' }], policy), 'codex', 'gpt-5.6-sol', policy)).toBeNull()
+      'codex', 'gpt-5.6-luna', policy)).toBe('gpt-6.1-terra')
+    expect(deploymentModel(deploymentModelAccess([{ provider: 'codex', modelId: '*' }], policy), 'codex', 'gpt-6.1-sol', policy)).toBeNull()
   })
 
   it('preserves the legacy catalog when no selector is supplied', () => {

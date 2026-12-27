@@ -5,7 +5,7 @@ import { createTurnManager } from '../turns.js'
 import { parseChatModelPolicy } from '../chatModelPolicy.js'
 import type { LlmClient, LlmRequest } from '../claude/types.js'
 
-const selection = 'codex:gpt-5.6-luna,codex:gpt-5.6-terra,codex:gpt-5.6-sol'
+const selection = 'codex:gpt-5.6-luna,codex:gpt-6.1-terra,codex:gpt-6.1-sol'
 const harness = setupRestHarness({ env: { VC_CHAT_MODELS: selection } })
 
 async function firstTurn(conversationId?: string) {
@@ -33,12 +33,12 @@ it('exposes deployment restrictions on both personal access endpoints and in the
     const response = await inj({ method: 'GET', url })
     expect(response.statusCode).toBe(200)
     expect(allowedModels(response.json(), 'claude')).toEqual([])
-    expect(allowedModels(response.json(), 'codex').map(model => model.id).sort()).toEqual(['gpt-5.6-sol', 'gpt-5.6-terra'])
+    expect(allowedModels(response.json(), 'codex').map(model => model.id).sort()).toEqual(['gpt-6.1-sol', 'gpt-6.1-terra'])
   }
   const conversation = await db.chat.createConversation(U, 'Public chat')
   const snapshot = await inj({ method: 'GET', url: `/api/conversations/${conversation.id}/context-snapshot` })
   expect(snapshot.statusCode).toBe(200)
-  expect(snapshot.json().summary).toMatchObject({ provider: 'codex', model: 'gpt-5.6-terra' })
+  expect(snapshot.json().summary).toMatchObject({ provider: 'codex', model: 'gpt-6.1-terra' })
 })
 
 it('returns the first-turn deployment model for a fresh account without writing its preferences', async () => {
@@ -62,23 +62,23 @@ it('projects PUT responses while persisting only the submitted preference patch'
   expect(changed.json()).toEqual({ ...stored, theme: 'dark', llmProvider: 'codex', codexModel: 'gpt-5.6-luna' })
   expect(await db.settings.getSettings(U)).toEqual({ ...stored, theme: 'dark' })
 
-  const selected = await inj({ method: 'PUT', url: '/api/settings', payload: { llmProvider: 'codex', codexModel: 'gpt-5.6-sol' } })
+  const selected = await inj({ method: 'PUT', url: '/api/settings', payload: { llmProvider: 'codex', codexModel: 'gpt-6.1-sol' } })
   expect(selected.statusCode).toBe(200)
-  expect(selected.json()).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-5.6-sol', theme: 'dark' })
-  expect(await db.settings.getSettings(U)).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-5.6-sol', theme: 'dark' })
-  expect((await firstTurn()).requests[0]?.model).toBe('gpt-5.6-sol')
+  expect(selected.json()).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-6.1-sol', theme: 'dark' })
+  expect(await db.settings.getSettings(U)).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-6.1-sol', theme: 'dark' })
+  expect((await firstTurn()).requests[0]?.model).toBe('gpt-6.1-sol')
 })
 
 it('uses current user revocations and deployment order without persisting the projected model', async () => {
   const { db, inj, U } = harness
   const stored = await db.settings.getSettings(U)
   await db.identity.setUserLlmAccess(U, [{ provider: 'codex', modelId: 'gpt-5.6-luna' }])
-  expect((await inj({ method: 'GET', url: '/api/settings' })).json()).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-5.6-terra' })
+  expect((await inj({ method: 'GET', url: '/api/settings' })).json()).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-6.1-terra' })
   await db.identity.setUserLlmAccess(U, [
-    { provider: 'codex', modelId: 'gpt-5.6-luna' }, { provider: 'codex', modelId: 'gpt-5.6-terra' }
+    { provider: 'codex', modelId: 'gpt-5.6-luna' }, { provider: 'codex', modelId: 'gpt-6.1-terra' }
   ])
-  expect((await inj({ method: 'GET', url: '/api/settings' })).json()).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-5.6-sol' })
-  expect((await firstTurn()).requests[0]?.model).toBe('gpt-5.6-sol')
+  expect((await inj({ method: 'GET', url: '/api/settings' })).json()).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-6.1-sol' })
+  expect((await firstTurn()).requests[0]?.model).toBe('gpt-6.1-sol')
   expect(await db.settings.getSettings(U)).toEqual(stored)
 })
 
@@ -110,16 +110,16 @@ it.each(['allowed', 'wrong-provider', 'wrong-role'] as const)('preserves an expl
 })
 
 it.each([
-  ['codex', 'gpt-5.6-terra', 'gpt-5.6-terra'],
+  ['codex', 'gpt-6.1-terra', 'gpt-6.1-terra'],
   ['codex', 'gpt-6-astra', 'gpt-5.6-luna'],
-  ['claude', 'sonnet', 'gpt-5.6-sol']
+  ['claude', 'sonnet', 'gpt-6.1-sol']
 ] as const)('keeps conversation override %s/%s independent of the effective account default', async (provider, requested, expected) => {
   const { db, inj, U } = harness
-  await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex', codexModel: 'gpt-5.6-sol' })
+  await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'codex', codexModel: 'gpt-6.1-sol' })
   const conversation = await db.chat.createConversation(U, 'Override')
   await db.chat.setConversationExecTarget(U, conversation.id, null, undefined, undefined, provider, requested)
   const account = (await inj({ method: 'GET', url: '/api/settings' })).json()
-  expect(account).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-5.6-sol' })
+  expect(account).toMatchObject({ llmProvider: 'codex', codexModel: 'gpt-6.1-sol' })
   const snapshot = (await inj({ method: 'GET', url: `/api/conversations/${conversation.id}/context-snapshot` })).json()
   expect(snapshot.summary).toMatchObject({ provider: 'codex', model: expected })
   expect((await firstTurn(conversation.id)).requests[0]?.model).toBe(expected)

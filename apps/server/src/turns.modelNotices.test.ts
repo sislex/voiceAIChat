@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { LlmProvider, ServerMessage } from '@voicechat/shared'
+import { CLAUDE_MODELS, type LlmProvider, type ServerMessage } from '@voicechat/shared'
 import type { LlmClient } from './claude/types.js'
 import { VoiceChatDb } from './db/database.js'
 import { createTurnManager, type TurnManagerDeps } from './turns.js'
 import * as dbSeed from './test/seed.js'
 
 const user = 'model-notices'
-const policy = ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'].map(model => ({ provider: 'codex' as const, model }))
+const policy = ['gpt-5.6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol'].map(model => ({ provider: 'codex' as const, model }))
 let db: VoiceChatDb
 let conversationId: string
 beforeEach(async () => {
@@ -16,11 +16,11 @@ beforeEach(async () => {
 })
 afterEach(async () => { await db.close() })
 
-async function reply(options: Partial<TurnManagerDeps> = {}) {
+async function reply(options: Partial<TurnManagerDeps> = {}, reported?: {model: string; resolvedModel: string}) {
   const completions: Promise<void>[] = []
   const send = vi.fn<LlmClient['send']>((_request, handlers) => {
     handlers.onDelta('Synthetic answer')
-    completions.push(Promise.resolve(handlers.onDone('Synthetic answer')))
+    completions.push(Promise.resolve(handlers.onDone('Synthetic answer', reported)))
     return { cancel() {} }
   })
   const turns = createTurnManager({ db, claude: { send }, codex: { send }, chatModels: policy, ...options })
@@ -34,7 +34,7 @@ async function reply(options: Partial<TurnManagerDeps> = {}) {
   expect(send).toHaveBeenCalledOnce()
   const answers = (await db.chat.listMessages(user, conversationId)).filter(message => message.role === 'ai')
   expect(answers).toHaveLength(1)
-  return { request: send.mock.calls[0]![0], text: answers[0]!.text }
+  return { request: send.mock.calls[0]![0], text: answers[0]!.text, meta: answers[0]!.meta }
 }
 
 async function select(provider: LlmProvider, model: string | null) {
@@ -107,4 +107,21 @@ it('retains transport substitution warnings under the deployment model policy', 
   expect(result.text).toContain('Исполнитель «removed-transport» недоступен')
   expect(result.text).not.toContain('Модель «')
   expect(result.text).not.toContain('Движок «')
+})
+
+it.each(CLAUDE_MODELS.filter(m => /^(?:Haiku|Sonnet|Opus)/.test(m.label)))(
+  'sends the exact catalog version for $label', async entry => {
+    await select('claude', entry.id)
+    const result = await reply({ chatModels: undefined })
+    expect(result.request.model).toBe(entry.cliId ?? entry.id)
+  }
+)
+
+it('keeps the requested version and exposes a runner substitution', async () => {
+  await select('claude', 'claude-haiku-4-5')
+  const result = await reply({ chatModels: undefined }, { model: 'haiku', resolvedModel: 'claude-haiku-5-5' })
+  expect(result.request.model).toBe('claude-haiku-4-5')
+  expect(result.meta?.model).toBe('claude-haiku-4-5')
+  expect(result.meta?.resolvedModel).toBe('claude-haiku-5-5')
+  expect(result.text).toContain('Запрошена модель «claude-haiku-4-5», исполнитель сообщил «claude-haiku-5-5»')
 })

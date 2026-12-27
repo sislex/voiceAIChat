@@ -11,7 +11,12 @@ export function isProviderAllowed(access: UserLlmAccess[], provider: LlmProvider
 }
 
 export function isModelAllowedForUser(access: UserLlmAccess[], provider: LlmProvider, model: string): boolean {
-  return model !== 'default' && isProviderAllowed(access, provider) && !access.some((entry) => entry.provider === provider && entry.modelId === model)
+  if (model === 'default' || !isProviderAllowed(access, provider)) return false
+  const key = (id: string) => provider === 'claude'
+    ? (CLAUDE_MODELS.find(item => item.id === id)?.cliId ?? id).replace(/\[1m\]$/, '')
+    : id
+  const target = key(model)
+  return !access.some(entry => entry.provider === provider && key(entry.modelId) === target)
 }
 
 export function allowedModels(access: UserLlmAccess[], provider: LlmProvider): Array<{ id: string; label: string; hint?: string }> {

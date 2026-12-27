@@ -825,9 +825,9 @@ describe('projects: навыки по умолчанию и связанный �
     // Собственных значений нет: чат динамически наследует проект, затем пользователя.
     expect(chat).toMatchObject({ llmEngineId: null, llmProvider: null, llmModel: null })
     expect(await db.ci.getCiLlmConfig('project', p.id) ?? await db.ci.ciLlmDefaultsForUser('alice')).toMatchObject({ provider: 'codex', model: 'gpt-5.6-luna' })
-    await db.settings.saveSettings('alice', { ...DEFAULT_SETTINGS, llmEngineId: engine.id, llmProvider: 'codex', codexModel: 'gpt-5.6-sol' })
+    await db.settings.saveSettings('alice', { ...DEFAULT_SETTINGS, llmEngineId: engine.id, llmProvider: 'codex', codexModel: 'gpt-6.1-sol' })
     expect(await db.chat.getConversation('alice', chat.id)).toMatchObject({ llmEngineId: null, llmProvider: null, llmModel: null })
-    expect(await db.ci.getCiLlmConfig('project', p.id) ?? await db.ci.ciLlmDefaultsForUser('alice')).toMatchObject({ provider: 'codex', model: 'gpt-5.6-sol' })
+    expect(await db.ci.getCiLlmConfig('project', p.id) ?? await db.ci.ciLlmDefaultsForUser('alice')).toMatchObject({ provider: 'codex', model: 'gpt-6.1-sol' })
     const again = (await db.chat.openOrCreateTaskChat('alice', p.id, t.id))!
     expect(again.id).toBe(chat.id) // не плодит второй чат
     expect(again).toMatchObject({ llmEngineId: null, llmProvider: null, llmModel: null })

@@ -47,7 +47,7 @@ describe('orchestrationPlanError', () => {
     expect(orchestrationPlanError([
       { kind: 'run_preparation', title: 'Подготовить', taskId: 't1' },
       { kind: 'wait_column', title: 'Дождаться готовности', taskId: 't1', dependsOn: [0], payload: { semantic: 'ready' } },
-      { kind: 'run_ci', title: 'Разработка', taskId: 't1', dependsOn: [1], payload: { launch: 'parallel', provider: 'codex', model: 'gpt-5.6-sol' } }
+      { kind: 'run_ci', title: 'Разработка', taskId: 't1', dependsOn: [1], payload: { launch: 'parallel', provider: 'codex', model: 'gpt-6.1-sol' } }
     ])).toBeNull()
   })
 

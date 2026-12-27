@@ -1,4 +1,4 @@
-import { instructionContextId, toolNameForContextId, type ChatInstruction, type ConversationContextSnapshot,
+import { instructionContextId, normalizeClaudeModel, toolNameForContextId, type ChatInstruction, type ConversationContextSnapshot,
   type RequestDiff, type RequestDiffReason, type SnapshotItem, type SnapshotToolSchema, type TurnSnapshot } from '@voicechat/shared'
 import { sourceRevision } from './llm/catalogSize.js'
 import type { TurnMode } from './prompt/capabilitySource.js'
@@ -107,8 +107,11 @@ export function requestDiff({ attempt, before }: TurnSnapshot, preview: Conversa
     items.push({ id, source: (old ?? next)!.source, before: old?.revision ?? null, current: next?.revision ?? null, reason })
   }
 
+  // A turn records the exact version, the preview names the menu ID of the same model.
+  const model = (provider: string, id: string | null) => provider === 'claude' && id ? normalizeClaudeModel(id) || id : id
   const modelChanged = before.provider == null ? gap('provider') : before.model == null ? gap('model')
-    : before.provider !== preview.summary.provider || before.model !== preview.summary.model
+    : before.provider !== preview.summary.provider ||
+      model(before.provider, before.model) !== model(preview.summary.provider, preview.summary.model)
   const blockOrderChanged = before.orderRevision == null ? gap('orderRevision') : !recorded ? null
     : before.orderRevision !== (mode?.orderRevision ?? 'legacy') ||
       JSON.stringify(before.blockOrder) !== JSON.stringify(order) ||

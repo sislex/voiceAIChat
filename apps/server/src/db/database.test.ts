@@ -263,9 +263,9 @@ describe('VoiceChatDb — разговоры', () => {
     const conversation = await db.chat.createConversation(U, 'Legacy')
     expect(await db.chat.getConversation(U, conversation.id)).toMatchObject({ reasoningEffort: 'medium', deepThinking: false })
 
-    await db.chat.setConversationExecTarget(U, conversation.id, undefined, undefined, undefined, 'codex', 'gpt-5.6-sol', undefined, undefined, 'high', true)
+    await db.chat.setConversationExecTarget(U, conversation.id, undefined, undefined, undefined, 'codex', 'gpt-6.1-sol', undefined, undefined, 'high', true)
     expect(await db.chat.getConversation(U, conversation.id)).toMatchObject({
-      llmProvider: 'codex', llmModel: 'gpt-5.6-sol', reasoningEffort: 'high', deepThinking: true
+      llmProvider: 'codex', llmModel: 'gpt-6.1-sol', reasoningEffort: 'high', deepThinking: true
     })
   })
 
