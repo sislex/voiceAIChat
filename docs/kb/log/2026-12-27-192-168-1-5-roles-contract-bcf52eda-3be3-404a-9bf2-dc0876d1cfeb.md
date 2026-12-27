@@ -17,6 +17,11 @@ conversation and stage fields. Turn execution is unchanged.
 System capabilities advertise rolesMode only when VC_ROLES_MODE is enabled.
 The conversation PATCH rejects disabled roles before applying other edits.
 
-## Topic
+## Topics
 
-- docs/kb/llm.md (Role processing contract)
+- llm and shared describe the role contract and scheduling.
+- protocol and server-internals cover capability discovery and admission.
+- data-auth and deploy cover migrations and the environment switch.
+- testing-operations lists the focused regression checks.
+
+Reviewed the tracked areas after the implementation commit with the strict KB check.
