@@ -3,7 +3,7 @@ import { redact } from '../operator/operatorMcp.js'
 import { errorReason } from '../turnRecovery.js'
 import type { TurnErrorReason } from '@voicechat/shared'
 // The dispatcher of a shared mode: one tool-free model call before the turn that chooses the
-// scenario, the skills, the optional instructions to leave out and (through the scenario) the model.
+// scenario, the skills and the optional instructions to leave out.
 // Like the prompt suggester it keeps no session and never touches the conversation history.
 
 import { dispatcherPrompt, parseDispatcherAnswer, type CapabilitySelection, type LlmClient, type ModeCapabilities } from '@voicechat/shared'
@@ -114,8 +114,7 @@ export function dispatcherNotice(capabilities: ModeCapabilities, selection: Capa
   const parts = [
     scenario ? `сценарий «${scenario.title}»` : 'без сценария',
     ...(skills.length ? [`навыки: ${skills.join(', ')}`] : []),
-    ...(off.length ? [`отключено инструкций: ${off.length}`] : []),
-    ...(selection.model ? [`модель ${selection.model}`] : [])
+    ...(off.length ? [`отключено инструкций: ${off.length}`] : [])
   ]
   return `🧭 Диспетчер: ${parts.join('; ')}.`
 }
