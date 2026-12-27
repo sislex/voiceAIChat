@@ -1,5 +1,5 @@
 import {
-  claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves, ROLE_LIMITS,
+  claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves,
   type LlmClient, type LlmProvider, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
 } from '@voicechat/shared'
 import { dispatcherModel } from '../prompt/dispatcher.js'
@@ -17,17 +17,7 @@ export async function repeatRequest(deps: TurnManagerDeps, req: StartTurnRequest
     attachments: source.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []), assistantContext: undefined }
 }
 
-/** Share one counter across both roles and any ordinary calls that follow them. */
-export function roleRunLimit(enabled: boolean) {
-  let runs = 0
-  return (client: LlmClient): LlmClient => enabled ? {
-    send(request, handlers) {
-      if (runs >= ROLE_LIMITS.maxRuns) throw Error('limit_reached')
-      runs++
-      return client.send(request, handlers)
-    }
-  } : client
-}
+export { roleRunLimit } from './limit.js'
 
 /** A planner reads the whole history on the user's own model, so it needs far more time than the dispatcher. */
 const ROLE_TIMEOUT_MS = { dispatcher: 25_000, planner: 120_000 } as const

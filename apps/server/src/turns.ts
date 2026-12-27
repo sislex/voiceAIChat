@@ -1141,7 +1141,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       : provider === 'codex' ? deps.codex! : deps.claude
     // A ticket delegation is admitted through the issuing user session, attributed to its application.
     const ticket = req.delegation ? deps.delegation!.referenceTicket(req.delegation) : undefined
-    const countRun = roleRunLimit(!!useRoles)
+    const countRun = useRoles ? budget.roleRuns : roleRunLimit(false)
     const client = countRun(accountedTurn ? deps.accounting!.wrap(selectedClient, { login: userId, session: ticket ? ticket.billingSession : req.billingSession,
       delegatedAuthorization: req.delegation && !ticket ? () => deps.delegation!.billingAuthorization(req.delegation!, conversationId) : undefined,
       application: req.delegation ? deps.delegation!.attribution(req.delegation) : undefined,

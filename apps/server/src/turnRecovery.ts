@@ -1,5 +1,6 @@
 import { TURN_ERROR_REASONS, estimateCostUsd, type RecoveryDecision, type TurnErrorReason,
   type TurnLimits, type CapabilitySelection, type TurnMeta } from '@voicechat/shared'
+import { roleRunLimit } from './roles/limit.js'
 import { turnLimits } from './config.js'
 
 export function errorReason(message: string): TurnErrorReason {
@@ -60,6 +61,25 @@ export class TurnBudget {
   readonly attempt: number
   private readonly configured: TurnLimits['configured']
   private readonly prior: number | null
+  readonly roleRuns = roleRunLimit(true)
+  private readonly reservations = new Map<string, number>()
+  get reservedUsd() {
+    return [...this.reservations.values()].reduce((sum, cost) => sum + cost, 0)
+  }
+
+  /** Reservations affect admission only. Snapshots report actual spend. */
+  reserve(key: string, estimate: number) {
+    if (!Number.isFinite(estimate) || estimate < 0 || this.reservations.has(key) ||
+        this.knownCost() + this.reservedUsd + estimate > this.configured.maxCostUsd) return false
+    this.reservations.set(key, estimate)
+    return true
+  }
+
+  settle(key: string, costUsd?: number) {
+    this.reservations.delete(key)
+    if (costUsd != null) this.record(key, { costUsd })
+  }
+
   private readonly costs = new Map<string, number>()
   private readonly unknown = new Set<string>()
   private tools = 0

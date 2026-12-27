@@ -85,6 +85,7 @@ export interface ServerConfig {
   /** Register the owner knowledge base modules of docs/kb/modules.md at startup (production only). */
   kbOwnerModules?: boolean
   rolesMode?: boolean
+  rolesParallel?: number
   rolesRequireApproval?: boolean
   kbRoot: string
   /** CLI для выборочного semantic reranking; disabled оставляет чистый BM25. */
@@ -366,6 +367,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     kbRefreshMs: Number(env.VC_KB_REFRESH_MS) > 0 ? Number(env.VC_KB_REFRESH_MS) : 600_000,
     kbModules: env.VC_KB_MODULES,
     rolesRequireApproval: !['0', 'false'].includes(env.VC_ROLES_REQUIRE_APPROVAL ?? ''),
+    rolesParallel: parsePositiveInt(env.VC_ROLES_PARALLEL) ?? 3,
     rolesMode: env.VC_ROLES_MODE === '1' || env.VC_ROLES_MODE === 'true',
     kbOwnerModules: env.VC_KB_OWNER_MODULES === '1',
     kbRoot: env.VC_KB_ROOT ?? join(REPO_ROOT, 'docs/kb'),
