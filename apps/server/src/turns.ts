@@ -214,7 +214,7 @@ export interface TurnManagerDeps {
   /** Снимок «что открыто» для инструментов канбана: пишется на старте хода. */
   widgetContexts?: { remember(conversationId: string, turnId: string, context: WidgetAssistantContext): void }
   /** Make глазами хода: контекст проекта в промпт, снимок «До правок» для meta, scope-источники рана (make/service.ts). */
-  make?: Pick<MakeService, 'promptContext' | 'browserTarget' | 'turnSnapshot' | 'taskSources'> & import('./makeBridge/remote.js').MakeFocusService
+  make?: Pick<MakeService, 'promptContext' | 'browserTarget' | 'turnSnapshot' | 'taskSources' | 'workspaceFocus'>
   /** Контекст студии картинок: список галереи + правило показа результата. */
   studioContext?: (conversationId: string) => Promise<string>
   /** Подписанные токены ходов для инструментов превью (`reader/turnToken.ts`): проверяет их любой процесс. */

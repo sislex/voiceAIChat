@@ -133,7 +133,7 @@ it.each(['stand', 'project', 'unknown', 'selected', 'legacy', 'disabled', 'error
       const workspaceFocus = vi.fn(async () => {
         if (mode === 'error') throw Error('unsupported')
         const target = mode === 'project' || mode === 'unknown' ? mode : 'stand' as const
-        return { target, standTitle: 'Demo' } as const
+        return { target, standTitle: 'Demo', window: 'none' } as const
       })
       const makeToolFetch = vi.fn<typeof fetch>(async (_, init) => {
         const name = JSON.parse(String(init?.body)).params.name

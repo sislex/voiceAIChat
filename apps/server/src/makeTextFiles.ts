@@ -84,7 +84,7 @@ export async function makeProjectFilesSnapshot(call: MakeToolCall, limits: MakeS
  */
 export const MAKE_TOOL_SNAPSHOT_LIMITS: MakeSnapshotLimits = { maxFileBytes: 20_000, maxTotalBytes: 40_000, maxFiles: 60 }
 
-type WorkspaceFocus = import('./makeBridge/remote.js').MakeWorkspaceFocus
+type WorkspaceFocus = Omit<import('@voicechat/make-contracts').MakeWorkspaceFocus, 'window'>
 
 async function resolveFocus(read: () => Promise<WorkspaceFocus>): Promise<WorkspaceFocus> {
   const unknown = { target: 'unknown' } as const
