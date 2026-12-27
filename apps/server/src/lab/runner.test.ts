@@ -78,6 +78,7 @@ describe('instruction laboratory runner', () => {
   function roleTrial(hang = false) {
     const cancel = vi.fn()
     const worker = vi.fn()
+    const prompts: string[] = []
     const turns = createTurnManager({ db, rolesMode: true, rolesExecute: true, rolesRequireApproval: true,
       onTurnError: (_, id, message) => trial.turnFailed(id, message),
       claude: { send(request, handlers) {
@@ -90,10 +91,11 @@ describe('instruction laboratory runner', () => {
         } else if (system.includes('Ты планировщик')) {
           text = JSON.stringify({ kind: 'plan', plan: { version: 1, goal: 'Сравнить',
             stages: ['s1', 's2'].map(id => ({ id, title: id, task: 'Проверить', needs: [], constraints: [],
-              access: 'read', result: { type: 'text', requirements: ['Отчёт'] } })) } })
+              access: 'read', ...(id === 's1' ? { material: 'request' } : {}), result: { type: 'text', requirements: ['Отчёт'] } })) } })
           costUsd = 0.25
         } else if (system.includes('Ты исполнитель')) {
           worker(request.model)
+          prompts.push(request.prompt)
           if (hang) return { cancel }
           text = 'Данные'
           costUsd = 0.125
@@ -106,11 +108,11 @@ describe('instruction laboratory runner', () => {
       } }
     })
     const trial = createLab({ db, pollMs: 5, turns })
-    return { trial, turns, worker, cancel }
+    return { trial, turns, worker, cancel, prompts }
   }
 
   it('checks the final partial answer and charges each processing mode separately', async () => {
-    const { trial, turns, worker } = roleTrial()
+    const { trial, turns, worker, prompts } = roleTrial()
     const input = spec({ variants: [{ ...spec().variants[0]!, processing: 'normal' }, roleVariant()] })
     expect(await checkLabSpec(db, 'ann', input)).toMatchObject({ status: 422, error: { error: 'roles_unavailable' } })
     const checked = await checkLabSpec(db, 'ann', input, 'validate', trial.rolesEnabled)
@@ -118,6 +120,8 @@ describe('instruction laboratory runner', () => {
     const experiment = await trial.start('ann', checked.spec)
     await trial.idle()
     await turns.idle()
+    // The plan runs without approval here, so its stages must still get the task text.
+    expect(prompts.filter(prompt => prompt.startsWith('Материал:') && prompt.includes('Сделай'))).toHaveLength(1)
     const runs = await db.chat.listLabRuns(experiment.id)
     expect(runs).toHaveLength(2)
     expect(runs.find(r => r.variantId === 'sonnet')).toMatchObject({ status: 'passed', result: { costUsd: 0.01 } })

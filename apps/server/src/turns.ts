@@ -1240,7 +1240,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // решает, существует ли каталог и можно ли в него перейти.
     const desiredCwd = settings.workdir ?? undefined
     // Approved runs already use repeatRequest. Immediate runs must also use the published upload list.
-    const immediate = useRoles && deps.rolesExecute && !saved && deps.rolesRequireApproval === false && req.messageId
+    // Laboratory runs never wait for a person.
+    const planApproval = req.labRun ? false : deps.rolesRequireApproval
+    const immediate = useRoles && deps.rolesExecute && !saved && planApproval === false && req.messageId
       ? await prepare('исходное сообщение', deps.db.chat.getMessage(userId, conversationId, req.messageId)) : undefined
     const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
     const uploadIds = roleSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
@@ -2634,7 +2636,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (blockedCall()) return
       assemblyStage.finish('completed')
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        history: variables.mask(plannerHistory || raw), approval: req.labRun ? false : deps.rolesRequireApproval })
+        history: variables.mask(plannerHistory || raw), approval: planApproval })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
