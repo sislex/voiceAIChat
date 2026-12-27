@@ -135,9 +135,22 @@ export class LlmRepo extends BaseRepo {
   }
 
   async upsertModelPrice(input: ModelPriceInput): Promise<ModelPrice> {
-    const updatedAt = Date.now()
+    const now = Date.now()
     const tiersJson = JSON.stringify(input.tiers ?? [])
-    await this.sql.run(`INSERT INTO model_prices (provider, model, input_per_million, cached_input_per_million, cache_write_per_million, output_per_million, tiers_json, source_url, effective_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(provider, model) DO UPDATE SET input_per_million=excluded.input_per_million, cached_input_per_million=excluded.cached_input_per_million, cache_write_per_million=excluded.cache_write_per_million, output_per_million=excluded.output_per_million, tiers_json=excluded.tiers_json, source_url=excluded.source_url, effective_at=excluded.effective_at, updated_at=excluded.updated_at`, [input.provider, input.model, input.inputPerMillion, input.cachedInputPerMillion, input.cacheWritePerMillion, input.outputPerMillion, tiersJson, input.sourceUrl, input.effectiveAt, updatedAt])
+    // The conversation cache tracks MAX(updated_at) across all models. Advance it
+    // in the write itself even when successive updates share a clock tick.
+    await this.sql.run(`INSERT INTO model_prices (
+      provider, model, input_per_million, cached_input_per_million, cache_write_per_million,
+      output_per_million, tiers_json, source_url, effective_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+      COALESCE((SELECT MAX(updated_at) + 1 FROM model_prices WHERE updated_at >= ?), ?))
+    ON CONFLICT(provider, model) DO UPDATE SET
+      input_per_million = excluded.input_per_million, cached_input_per_million = excluded.cached_input_per_million,
+      cache_write_per_million = excluded.cache_write_per_million, output_per_million = excluded.output_per_million,
+      tiers_json = excluded.tiers_json, source_url = excluded.source_url,
+      effective_at = excluded.effective_at, updated_at = excluded.updated_at`,
+    [input.provider, input.model, input.inputPerMillion, input.cachedInputPerMillion, input.cacheWritePerMillion,
+      input.outputPerMillion, tiersJson, input.sourceUrl, input.effectiveAt, now, now])
     const row = await this.sql.get(`${this.modelPriceSelect} WHERE provider = ? AND model = ?`, [input.provider, input.model]) as ModelPrice & { tiersJson: string }
     return this.mapModelPrice(row)
   }
