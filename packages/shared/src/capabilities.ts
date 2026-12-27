@@ -9,7 +9,7 @@ import type { ChatInstruction } from './types'
  * - a scenario is a whole task: inputs, steps, the «done» criterion, the skills it relies on and
  *   the models that fit it.
  * The dispatcher is one tool-free model call before the turn that picks the scenario, the skills,
- * the optional instructions to leave out and the model.
+ * and the optional instructions to leave out.
  */
 export const CONDITION_MODES = ['make', 'workspace', 'operator', 'chat', 'console'] as const
 export type ItemCondition = {
@@ -65,7 +65,7 @@ export interface ModeScenario {
   /** Skill ids loaded together with the scenario. */
   skills: string[]
   tools: string[]
-  /** `provider:model` in the order of preference; empty keeps the conversation model. */
+  /** Ordered `provider:model` preferences for role-based use. Ordinary turns keep the user’s model. */
   models: string[]
 }
 
@@ -283,9 +283,14 @@ export function dispatcherPrompt(capabilities: ModeCapabilities, request: string
   ].join('\n')
 }
 
+function scenarioModel(scenario: ModeScenario | undefined, allowed: (model: string) => boolean,
+  allowAutomaticSelection: boolean): string | undefined {
+  return allowAutomaticSelection ? scenario?.models.find(allowed) : undefined
+}
+
 /**
- * Reads the dispatcher answer. Unknown ids are dropped, required instructions are never turned off,
- * the model comes from the scenario list through `allowed`. Null when the answer is not usable:
+ * Reads the dispatcher answer. Unknown ids are dropped and required instructions stay on.
+ * Null when the answer is not usable:
  * the turn then runs with the full set.
  */
 export function parseDispatcherAnswer(capabilities: ModeCapabilities, answer: string,
@@ -299,7 +304,7 @@ export function parseDispatcherAnswer(capabilities: ModeCapabilities, answer: st
   const scenario = typeof value.scenario === 'string' ? capabilities.scenarios.find(item => item.id === value.scenario) : undefined
   const skills = new Set(capabilities.skills.map(item => item.id))
   const optional = new Set(capabilities.instructions.filter(item => !item.required).map(item => item.id))
-  const model = scenario?.models.find(allowed)
+  const model = scenarioModel(scenario, allowed, false)
   return {
     ...(scenario ? { scenarioId: scenario.id } : {}),
     skillIds: ids(value.skills).filter(id => skills.has(id) && !scenario?.skills.includes(id)),

@@ -35,9 +35,9 @@ describe('capability dispatcher', () => {
       seen.push(req)
       handlers.onDone('{"scenario":"ship","skills":["prod"],"instructionsOff":["numbers"]}')
     }), 'haiku', capabilities, 'выложи dev на прод', 'u1', model => model === 'codex:sol')
-    expect(selection).toEqual({ scenarioId: 'ship', skillIds: ['prod'], instructionsOff: ['numbers'], model: 'codex:sol' })
+    expect(selection).toEqual({ scenarioId: 'ship', skillIds: ['prod'], instructionsOff: ['numbers'] })
     expect(seen[0]).toMatchObject({ model: 'haiku', sessionId: null, executionDisabled: true, permissionMode: 'plan', userId: 'u1', reasoningEffort: 'low' })
-    expect(dispatcherNotice(capabilities, selection!)).toBe('🧭 Диспетчер: сценарий «Выпуск»; навыки: Прод; отключено инструкций: 1; модель codex:sol.')
+    expect(dispatcherNotice(capabilities, selection!)).toBe('🧭 Диспетчер: сценарий «Выпуск»; навыки: Прод; отключено инструкций: 1.')
   })
 
   it('keeps the full set when the model fails, answers nonsense or is silent', async () => {

@@ -992,7 +992,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       ? /^(#[\p{L}\p{N}_-]{1,32})\s+([\s\S]+)$/u.exec(input) : null
     const tagged = tag ? settings.contextPresets.filter(m => m.autoTag?.toLowerCase() === tag[1]!.toLowerCase()
       && (m.assistantMode === 'chat' || (m.assistantMode ?? 'workspace') === (conv?.assistantMode ?? 'workspace'))) : []
-    let presetModel = false
     const continuation = !isolation && !replay && !req.delegation && !req.assistantContext
       ? answeredQuestion?.meta?.userInput?.continuation : undefined
     const temporary = continuation?.temporaryMode
@@ -1036,7 +1035,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             if ((provider!=='claude' && provider!=='codex') || (provider==='codex' && !deps.codex) ||
                 !isProviderAllowed(access,provider) || !(provider==='claude'?CLAUDE_MODELS:CODEX_MODELS).some(m=>m.id===model) ||
                 deploymentModel(access,provider,model,deps.chatModels)!==model) throw Error('Модель мода недоступна')
-            presetModel = true
             conv = {...conv,llmProvider:provider,llmModel:model}
           }
         } while (explicit && /^\/mode(?:\s|$)/i.test(task))
@@ -1091,11 +1089,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         dispatchStage.row.model = pairModel
         capabilitySelection = await prepare('диспетчер', dispatchCapabilities(pairProvider === 'codex' ? deps.codex! : deps.claude,
           pairProvider === 'claude' ? claudeModelAlias(pairModel) : pairModel, dispatchCapabilitiesOf, dispatchText, userId, usable, Math.min(25_000, Math.max(0, deadline - Date.now())), dispatchStage, budget.cancellation.signal, req.dispatch, builtins.text))
-      }
-      if ((isolation || presetModel) && capabilitySelection?.model) delete capabilitySelection.model
-      if (capabilitySelection?.model) {
-        const { pairProvider, pairModel } = pairOf(capabilitySelection.model)
-        conv = { ...conv, llmProvider: pairProvider as 'claude' | 'codex', llmModel: pairModel }
       }
     }
     if (budget.stopped) throw new TurnStartTimeout('cancelled')

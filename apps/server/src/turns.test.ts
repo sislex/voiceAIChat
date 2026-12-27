@@ -4316,21 +4316,23 @@ describe('Studio routing on saved requests', () => {
   async function run(text: string, fastRouting?: boolean) {
     const db = await freshDb()
     const { id } = await db.chat.createConversation(U, 'Routing')
+    await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
     setCapabilityDraft(id, {
       dispatcher: { enabled: true, model: 'claude:haiku', ...(fastRouting === undefined ? {} : { fastRouting }) },
       instructions: [], skills: [], scenarios: [{ id: 'report', title: 'Report', when: 'prepare report',
         inputs: [{ name: 'date', required: true, description: 'Report date' }],
-        steps: ['Collect totals'], done: 'Ready', tools: [], skills: [], models: [] }]
+        steps: ['Collect totals'], done: 'Ready', tools: [], skills: [], models: ['claude:sonnet'] }]
     })
     const requests: Pick<LlmRequest, 'prompt' | 'systemPrompt' | 'model'>[] = []
     try {
-      const turns = createTurnManager({ db, claude: {
+      const client: LlmClient = {
         send({ prompt, systemPrompt, model }, handlers) {
           requests.push({ prompt, systemPrompt, model })
-          handlers.onDone('{}')
+          handlers.onDone(text.startsWith('Prepare report') ? '{"scenario":"report"}' : '{}')
           return { cancel() {} }
         }
-      } })
+      }
+      const turns = createTurnManager({ db, claude: client, codex: client })
       await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text }] })
       await turns.idle()
       const stages = (await db.chat.turnStages(U, id))!.stages
@@ -4341,6 +4343,15 @@ describe('Studio routing on saved requests', () => {
     }
   }
 
+
+  it.each([false, true])('keeps the conversation model with fastRouting=%s', async fastRouting => {
+    const { requests } = await run('Prepare report date: today', fastRouting)
+    expect(requests).toHaveLength(fastRouting ? 1 : 2)
+    if (!fastRouting) expect(requests[0]!.model).toContain('haiku')
+    const answer = requests.at(-1)!
+    expect(answer.model).toBe('gpt-6.2-astra')
+    expect(answer.prompt + answer.systemPrompt).toContain('Collect totals')
+  })
   it.each([
     ['What is the capital of Italy?', 'answer', 'simple', ''],
     ['Prepare report date: today', 'scenario', 'standard', 'Collect totals'],
