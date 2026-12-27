@@ -1,6 +1,7 @@
 import { itemEvidence, labEvidence, type EvidenceQuery } from '../../studio/itemEvidence.js'
 import type { TurnSnapshot, TurnSnapshotAfter } from '@voicechat/shared'
 import { stageSnapshotLimits } from '../../config.js'
+import { boundedResult, readyResults, type PlanStageResult } from '../planStageResults.js'
 import { redact } from '../../operator/operatorMcp.js'
 import { requestPieces, digest, packAttempt, unpackAttempt, attemptStage, type AttemptInput } from '../../turnSnapshots.js'
 import { errorReason } from '../../turnRecovery.js'
@@ -618,6 +619,7 @@ export class ChatRepo extends BaseRepo {
     for (const { conversation_id, turn_id } of refs) {
       await this.sql.run('DELETE FROM turn_snapshots WHERE conversation_id = ? AND turn_id = ?', [conversation_id, turn_id])
       await this.sql.run('DELETE FROM turn_stage_snapshots WHERE conversation_id = ? AND turn_id = ?', [conversation_id, turn_id])
+      await this.sql.run('DELETE FROM plan_stage_results WHERE conversation_id = ? AND turn_id = ?', [conversation_id, turn_id])
     }
     if (refs.length) await this.pruneSnapshotBlobs()
   }
@@ -725,7 +727,55 @@ export class ChatRepo extends BaseRepo {
     return attemptStage(id, turnId, saved)
   }
 
+  async recordPlanStageResult(userId: string, result: PlanStageResult): Promise<boolean> {
+    const { conversationId, turnId, stageId, attempt, status, type, costUsd, startedAt, durationMs } = result
+    if (!await this.ownsConversation(userId, conversationId)) return false
+    const { fieldBytes, ttlMs } = stageSnapshotLimits()
+    const { summary, output, error, missingJson, truncated } = boundedResult(result, fieldBytes)
+    const inserted = await this.sql.run(`INSERT INTO plan_stage_results
+      (conversation_id, turn_id, stage_id, attempt, status, result_type, summary, output, missing_json,
+       error, cost_usd, started_at, duration_ms, expires_at, truncated)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`,
+      [conversationId, turnId, stageId, attempt, status, type, summary, output, missingJson,
+        error, costUsd ?? null, startedAt ?? null, durationMs ?? null, Date.now() + ttlMs, Number(truncated)])
+    return inserted.changes > 0
+  }
+
+  async planStageResults(userId: string, conversationId: string, turnId: string, readyOnly = false) {
+    if (!await this.ownsConversation(userId, conversationId)) return null
+    const rows = await this.sql.all<{
+      stage_id: string; attempt: number; status: PlanStageResult['status']; result_type: PlanStageResult['type']
+      summary: string | null; output: string | null; missing_json: string | null; error: string | null
+      cost_usd: number | null; started_at: number | null; duration_ms: number | null; truncated: number
+    }>(`SELECT * FROM plan_stage_results r WHERE conversation_id = ? AND turn_id = ? AND expires_at > ?
+      ${readyOnly ? 'AND ' + readyResults : ''} ORDER BY stage_id, attempt`, [conversationId, turnId, Date.now()])
+    return rows.map(row => ({
+      conversationId, turnId, stageId: row.stage_id, attempt: row.attempt, status: row.status,
+      type: row.result_type, summary: row.summary ?? undefined, output: row.output ?? undefined,
+      missing: row.missing_json ? JSON.parse(row.missing_json) as string[] : undefined,
+      error: row.error ?? undefined, costUsd: row.cost_usd ?? undefined, startedAt: row.started_at ?? undefined,
+      durationMs: row.duration_ms ?? undefined, truncated: Boolean(row.truncated)
+    }))
+  }
+
+  async copyPlanStageResults(userId: string, conversationId: string, fromTurn: string, toTurn: string,
+    excludedStageIds: string[] = []) {
+    if (!await this.ownsConversation(userId, conversationId)) return null
+    const exclude = excludedStageIds.length ? `AND stage_id NOT IN (${excludedStageIds.map(() => '?').join(',')})` : ''
+    const result = await this.sql.run(`INSERT INTO plan_stage_results
+      (conversation_id, turn_id, stage_id, attempt, status, result_type, summary, output, missing_json,
+       error, cost_usd, started_at, duration_ms, expires_at, truncated)
+      SELECT conversation_id, ?, stage_id, attempt, status, result_type, summary, output, missing_json,
+       error, cost_usd, started_at, duration_ms, expires_at, truncated FROM plan_stage_results r
+      WHERE conversation_id = ? AND turn_id = ? AND expires_at > ? AND ${readyResults} ${exclude}
+      ON CONFLICT (turn_id, stage_id, attempt) DO NOTHING`,
+      [toTurn, conversationId, fromTurn, Date.now(), ...excludedStageIds])
+    return result.changes
+  }
+
   async pruneStageSnapshots(now = Date.now()): Promise<void> {
+    await this.sql.run('DELETE FROM plan_stage_results WHERE expires_at <= ?', [now])
     // Retain only the deadline after TTL cleanup, including pre-migration snapshots.
     await this.sql.run(`UPDATE turn_stages SET snapshot_expires_at = (
       SELECT expires_at FROM turn_stage_snapshots s WHERE s.turn_id = turn_stages.turn_id
@@ -2971,10 +3021,12 @@ export class ChatRepo extends BaseRepo {
         [messageId, conversationId]
       )
       if (source?.history_position == null) return
-      await this.sql.run(
-        "DELETE FROM messages WHERE conversation_id = ? AND (history_position >= ? OR state IN ('queued', 'failed'))",
-        [conversationId, source.history_position]
-      )
+      const removed = "conversation_id = ? AND (history_position >= ? OR state IN ('queued', 'failed'))"
+      const args = [conversationId, source.history_position]
+      const rows = await this.sql.all<{ meta: string }>(`SELECT meta FROM messages WHERE ${removed} AND meta IS NOT NULL`, args)
+      const turns = new Set(rows.map(row => parseMeta(row.meta)?.turnId))
+      await this.eraseMemorySnapshots([...turns].flatMap(turn_id => turn_id ? [{ conversation_id: conversationId, turn_id }] : []))
+      await this.sql.run(`DELETE FROM messages WHERE ${removed}`, args)
       await this.sql.run(
         'UPDATE conversations SET claude_session_id = NULL, summary_text = NULL, summary_covers_message_id = NULL, summary_updated_at = NULL, summary_source = NULL, updated_at = ? WHERE id = ?',
         [this.now(), conversationId]
