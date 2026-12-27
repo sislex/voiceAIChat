@@ -3122,7 +3122,8 @@ a substring condition on input, or conflicting allow/deny rules for the same
 condition and action. `kind: behavioral` wraps an existing assertion in `expected`
 or uses `tool_parameters` for JSON argument equality. It uses the normal budget
 and lane. `lab/behavioral.ts` correlates tool results by call ID and reads Codex
-completion evidence. The report distinguishes `tool_defect`, `wrong_tool_choice`
+completion evidence. A failed call followed by a successful call of the same tool
+counts as recovered. The report distinguishes `tool_defect`, `wrong_tool_choice`
 and `false_trigger`. Raw parameters are used in memory for comparison.
 
 Each outcome in `lab_runs.result_json` retains its index and revision map.

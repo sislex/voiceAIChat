@@ -125,6 +125,7 @@ it('correlates parallel results by id and distinguishes selection from tool fail
   const check: LabCheck = { kind: 'tools_called', values: ['read'] }
   expect(behavioralOutcome(check, '', calls, parameters).reason).toBe('tool_defect')
   expect(behavioralOutcome(check, '', calls.slice(1), parameters).reason).toBe('wrong_tool_choice')
+  expect(behavioralOutcome(check, '', [...calls, { tool: 'remote:read', summary: '' }], parameters)).toMatchObject({ passed: true })
   expect(behavioralOutcome({ ...behavior, expected: { kind: 'tool_parameters', tool: 'read', parameters: { path: 'x' } } },
     '', calls, parameters).reason).toBe('tool_defect')
 })

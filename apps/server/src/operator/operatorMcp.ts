@@ -1035,7 +1035,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   server.registerTool('component_tokens', {
     description: descriptionFor(server, 'builtin.tool.kb.component_tokens', 'Оператор: токены компонентов прода, истекающие в ближайшие days дней (пробный прогон ночного продления), и итог последнего ночного продления. FAIL или истекающие при упавшем продлении — дефект.'),
     inputSchema: { days: z.number().int().min(1).max(60).optional() }
-  }, guarded('component_tokens', () => 'component tokens', async (args) => prodOps(['tokens', String(args.days ?? 14)], 240_000)))
+  }, guarded('component_tokens', () => 'component tokens', async (args) => prodOps(['tokens', String(args.days ?? 60)], 240_000)))
 
   // Operator notes: standing owner decisions and facts for this project, kept as project data.
   const NOTES_LIMIT = 100
