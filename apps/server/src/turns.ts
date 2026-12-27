@@ -51,7 +51,7 @@ import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherNotice, DISPATCHER_DEFAULT_MODEL, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
-import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -973,7 +973,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const requested = provider === 'claude' && model ? normalizeClaudeModel(model) : model
       if (!provider || !requested || (provider === 'codex' && !deps.codex) ||
           !isProviderAllowed(access, provider) ||
-          (requested === 'default' && model !== 'default') ||
           deploymentModel(access, provider, requested, deps.chatModels) !== requested) {
         starting.delete(conversationId)
         stages.close('error', undefined, undefined, 'runner_unavailable')
@@ -1148,7 +1147,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const permittedModel = deploymentModel(access, provider, requestedModel, deps.chatModels)
     if (!permittedModel) {
       starting.delete(conversationId)
-      broadcast({ t: 'claude.error', conversationId, message: 'WARNING: Для выбранного движка нет доступных моделей.' }, userId)
+      broadcast({ t: 'claude.error', conversationId, message: modelChosen(requestedModel)
+        ? 'WARNING: Для выбранного движка нет доступных моделей.' : 'WARNING: Выберите модель: запрос не отправлен.' }, userId)
       stages.close('error', undefined, undefined, 'unknown')
       return
     }

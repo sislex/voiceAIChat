@@ -18,6 +18,7 @@ export default defineConfig({
   }],
   test: { exclude: ['**/node_modules/**', '**/.stand/**', ...extra],
     globals: true,
+    setupFiles: ['./src/test/chosenModel.setup.ts'],
     environment: 'node',
     include: ['src/**/*.{test,spec}.ts'],
     // Самый долгий тест пакета — 5 с на свободной машине, но регрессия ходит

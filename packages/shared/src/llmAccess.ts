@@ -11,7 +11,7 @@ export function isProviderAllowed(access: UserLlmAccess[], provider: LlmProvider
 }
 
 export function isModelAllowedForUser(access: UserLlmAccess[], provider: LlmProvider, model: string): boolean {
-  return isProviderAllowed(access, provider) && !access.some((entry) => entry.provider === provider && entry.modelId === model)
+  return model !== 'default' && isProviderAllowed(access, provider) && !access.some((entry) => entry.provider === provider && entry.modelId === model)
 }
 
 export function allowedModels(access: UserLlmAccess[], provider: LlmProvider): Array<{ id: string; label: string; hint?: string }> {
@@ -19,7 +19,14 @@ export function allowedModels(access: UserLlmAccess[], provider: LlmProvider): A
   return models.filter((model) => isModelAllowedForUser(access, provider, model.id))
 }
 
+/** True when the user named a model; `default` is the removed menu item of older settings. */
+export function modelChosen(model: string | null | undefined): model is string {
+  return Boolean(model) && model !== 'default'
+}
+
+/** An unavailable choice falls back to the first allowed model; a missing choice stays missing. */
 export function clampModel(access: UserLlmAccess[], provider: LlmProvider, model: string): string | null {
+  if (!modelChosen(model)) return null
   const models = allowedModels(access, provider)
   return models.find(item => item.id === model)?.id ?? models[0]?.id ?? null
 }

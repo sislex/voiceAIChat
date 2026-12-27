@@ -51,7 +51,7 @@ beforeEach(async () => {
       req.onClaimCheck?.('none')
       await db.chat.addMessage(userId, conversationId, 'ai', wrong ? 'wrong' : 'correct', '00:00',
         conv.llmProvider ?? undefined, { durationMs: skill ? 8 : 10,
-          costUsd: model === 'sonnet' || model === 'claude-sonnet-5-5' ? 1 : model === 'gemma-4-31b' ? 0 : 0.1, model,
+          costUsd: model === 'sonnet' || model === 'claude-sonnet-5-6' ? 1 : model === 'gemma-4-31b' ? 0 : 0.1, model,
           activity: [
             { kind: 'tool_use', tool: 'old', summary: 'bad path', raw: '', toolUseId: 'old' },
             { kind: 'tool_result', summary: '✗', raw: '', toolUseId: 'old' },

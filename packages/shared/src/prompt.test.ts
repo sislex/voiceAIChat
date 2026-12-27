@@ -57,7 +57,7 @@ describe('buildPrompt', () => {
 describe('claudeModelAlias', () => {
   it('маппит настройки в алиасы CLI (в т.ч. новые модели и старые значения)', () => {
     // Пункты меню уходят в `claude --model` как есть, включая суффикс окна 1M.
-    expect(claudeModelAlias('default')).toBe('default')
+    expect(claudeModelAlias('default')).toBe('')
     expect(claudeModelAlias('opus[1m]')).toBe('opus[1m]')
     expect(claudeModelAlias('sonnet')).toBe('sonnet')
     expect(claudeModelAlias('fable')).toBe('fable')
@@ -66,7 +66,7 @@ describe('claudeModelAlias', () => {
     expect(claudeModelAlias('sonnet-4.5')).toBe('sonnet')
     expect(claudeModelAlias('opus-4.5')).toBe('opus[1m]')
     // Неизвестное → пункт «Default (Fable 5.2)», модель выбирает сам CLI.
-    expect(claudeModelAlias('что-то')).toBe('default')
+    expect(claudeModelAlias('что-то')).toBe('')
   })
 })
 

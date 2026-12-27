@@ -1024,11 +1024,10 @@ export interface MessageSearchResult {
 /**
  * Алиас модели Claude. В `claude --model` уходит именно алиас — конкретную
  * версию («latest») резолвит сам CLI, поэтому версии тут не фиксируем.
- * `default` — тот же пункт, что «Default (recommended)» в самом CLI (Claude Code 2.1.326 resolves it to Fable 5.2): модель
- * выбирает Claude Code. `opus[1m]` — суффикс окна 1M, который CLI понимает
+ * There is no `default` item: the user always names the model (owner, 2026-12-27). `opus[1m]` — суффикс окна 1M, который CLI понимает
  * наравне с голым алиасом.
  */
-export type ClaudeModel = 'default' | 'opus[1m]' | 'fable' | 'sonnet' | 'haiku'
+export type ClaudeModel = 'opus[1m]' | 'fable' | 'sonnet' | 'haiku'
   | 'qwen-3.6-35b-a3b-direct'
 
 /** Модель Claude для меню настроек. */
@@ -1036,7 +1035,7 @@ export interface ClaudeModelInfo {
   id: ClaudeModel
   /** Подпись в меню (как в списке моделей самого CLI). */
   label: string
-  /** Что за этим пунктом стоит — подсказка на наведение; у Default её нет. */
+  /** Что за этим пунктом стоит — подсказка на наведение. */
   hint?: string
 }
 
@@ -1046,7 +1045,6 @@ export interface ClaudeModelInfo {
  * меняется только резолв — правим подсказку здесь.
  */
 export const CLAUDE_MODELS: ClaudeModelInfo[] = [
-  { id: 'default', label: 'Default (Fable 5.2)', hint: 'Fable 5.2' },
   { id: 'opus[1m]', label: 'Opus (1M context)', hint: 'Opus 5.6 with 1M context' },
   { id: 'fable', label: 'Fable', hint: 'Fable 5.2' },
   { id: 'sonnet', label: 'Sonnet', hint: 'Sonnet 5.6' },
@@ -1058,10 +1056,10 @@ export const CLAUDE_MODELS: ClaudeModelInfo[] = [
 /**
  * Приводит значение модели из настроек/БД к валидному пункту меню. Терпит
  * старые значения (`opus`, `sonnet-4.5`, `claude-haiku-4-5`) — берёт пункт по
- * префиксу алиаса; неизвестное → `default`. Голый `opus` из прежних настроек
+ * префиксу алиаса; неизвестное и прежний `default` → `''` (модель не выбрана). Голый `opus` из прежних настроек
  * ведёт на единственный оставшийся пункт Opus — с окном 1M.
  */
-export function normalizeClaudeModel(raw: string): ClaudeModel {
+export function normalizeClaudeModel(raw: string): ClaudeModel | '' {
   const exact = CLAUDE_MODELS.find((m) => m.id === raw)
   if (exact) return exact.id
   const alias = raw.replace(/^claude-/, '')
@@ -1069,7 +1067,7 @@ export function normalizeClaudeModel(raw: string): ClaudeModel {
   if (alias.startsWith('fable')) return 'fable'
   if (alias.startsWith('sonnet')) return 'sonnet'
   if (alias.startsWith('haiku')) return 'haiku'
-  return 'default'
+  return ''
 }
 
 /** Роль пользователя приложения (многопользовательский режим web-версии). */
@@ -1684,7 +1682,8 @@ export function onboardingTransition(state: OnboardingState, step: OnboardingSte
 export interface Settings {
   chatFilesBackend?: 'machine' | 'storage'
   onboarding?: OnboardingState | null
-  model: ClaudeModel
+  /** `''` — the user has not chosen a model yet. */
+  model: ClaudeModel | ''
   whisperModel: WhisperModel
   diarization: boolean
   /** id выбранного голоса TTS (реальный id движка; '' — голос по умолчанию). */
@@ -2127,7 +2126,8 @@ export const DEFAULT_CODEX_MODEL = CODEX_MODELS[0].id
 export const DEFAULT_SETTINGS: Settings = {
   // Chat files go to the storage service when it is configured; a machine is an explicit choice.
   chatFilesBackend: 'storage',
-  model: 'default',
+  // Empty until the user picks a model; a turn without a choice is refused.
+  model: '',
   whisperModel: 'large-v3-turbo',
   diarization: true,
   voice: 'ru_RU-ruslan-medium',

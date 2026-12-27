@@ -2,7 +2,7 @@
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
 import type { MemoryRetentionPolicy, MemorySettings } from '@voicechat/shared'
-import { DEFAULT_SETTINGS, normalizeChatInstructions, sanitizeSettingsPatch, applyChatSettingsPatch, createChatSettingsSnapshot, type ChatSettingsSnapshot, type ChatSettingsConflict, type Settings, type OperatorJournalEntry, type SharedMode, builtinOperatorMode, SISLEXA_OPERATOR_MODE_ID } from '@voicechat/shared'
+import { DEFAULT_SETTINGS, normalizeClaudeModel, normalizeChatInstructions, sanitizeSettingsPatch, applyChatSettingsPatch, createChatSettingsSnapshot, type ChatSettingsSnapshot, type ChatSettingsConflict, type Settings, type OperatorJournalEntry, type SharedMode, builtinOperatorMode, SISLEXA_OPERATOR_MODE_ID } from '@voicechat/shared'
 import { BaseRepo } from './base.js'
 import { settingsKey } from './support.js'
 import { accountValues, conversationValues, settingsJson, type Values } from './chatSettings.js'
@@ -197,7 +197,9 @@ export class SettingsRepo extends BaseRepo {
       const generatedFilesTtlDays = Number.isInteger(parsed.generatedFilesTtlDays) && parsed.generatedFilesTtlDays! >= 1 && parsed.generatedFilesTtlDays! <= 3650
         ? parsed.generatedFilesTtlDays!
         : DEFAULT_SETTINGS.generatedFilesTtlDays
-      return { ...DEFAULT_SETTINGS, ...parsed, chatFilesBackend: parsed.chatFilesBackend === 'machine' ? 'machine' : 'storage', generatedFilesTtlDays, personalization: { ...DEFAULT_SETTINGS.personalization, ...parsed.personalization }, chatInstructions: normalizeChatInstructions(parsed.chatInstructions) }
+      // The removed `default` item of older records reads as «no model chosen».
+      const model = normalizeClaudeModel(parsed.model ?? '')
+      return { ...DEFAULT_SETTINGS, ...parsed, model, chatFilesBackend: parsed.chatFilesBackend === 'machine' ? 'machine' : 'storage', generatedFilesTtlDays, personalization: { ...DEFAULT_SETTINGS.personalization, ...parsed.personalization }, chatInstructions: normalizeChatInstructions(parsed.chatInstructions) }
     } catch {
       return { ...DEFAULT_SETTINGS }
     }
