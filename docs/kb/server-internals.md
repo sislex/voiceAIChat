@@ -4008,8 +4008,10 @@ Comparing on real work:
   or unjudged pair waits for a person; the choice of a person is stored beside the automatic verdict. The summary
   averages modes, stage purposes and models. Core does not start pairs yet: scripts of the operator do.
 
-A call longer than 45 seconds answers `running` with an id, because Codex drops a tool call after 60
-seconds. Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
+Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
+A call longer than four minutes answers `running` with an id and is asked for again. Runner 0.3.38 is required: it raises
+the Codex limit of a tool call from 60 s to ten minutes. The limit of 45 s used before cost one more step of the main
+model, with its whole context, for every search and most page checks. `stand_check` and `page_check` run in one step.
 
 Stages receive every service with `ro=1`. KB MCP then registers only the tools `labEffect` calls `read`:
 no releases, no deployment and no stages of its own.
