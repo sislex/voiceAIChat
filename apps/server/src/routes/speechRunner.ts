@@ -2,7 +2,7 @@ import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable, Transform } from 'node:stream'
 import WebSocket from 'ws'
-import type { FastifyInstance, FastifyRequest, RouteOptions } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteOptions } from 'fastify'
 import { SPEECH_RUNNER_API_PREFIX, SPEECH_PROXY_LIMITS, type SpeechProxyKind } from '@voicechat/shared'
 import type { AuthenticateFn } from '@sislexa/identity/server/users/auth'
 import { STT_RUNNER } from '@voicechat/voice-contracts/stt'
@@ -46,18 +46,22 @@ export function speechRunnerBase(runner: Runner): URL | undefined {
     return url
   } catch { return }
 }
+async function runnerHealth(base: URL, runner: Runner) {
+  try {
+    const response = await fetch(new URL('v1/health', base), { headers: { authorization: 'Bearer ' + runner.token },
+      signal: AbortSignal.timeout(2500), redirect: 'error' })
+    const health = await response.json() as { ok?: boolean; whisper?: { available?: boolean }; pairs?: unknown }
+    if (response.ok && health.ok === true) return health
+  } catch { return }
+}
 export async function speechProxyCapabilities(opts: Pick<Options, 'enabled' | 'runners'>, capabilities: readonly string[]): Promise<SpeechProxyKind[]> {
   if (!opts.enabled) return []
   const available = await Promise.all(kinds.map(async kind => {
     if (!tariffAllows(kind, capabilities)) return false
     const base = speechRunnerBase(opts.runners[kind])
     if (!base) return false
-    try {
-      const response = await fetch(new URL('v1/health', base), { headers: { authorization: 'Bearer ' + opts.runners[kind].token },
-        signal: AbortSignal.timeout(2500), redirect: 'error' })
-      const health = await response.json() as { ok?: boolean; whisper?: { available?: boolean } }
-      return response.ok && health.ok === true && (kind !== 'stt' || health.whisper?.available !== false)
-    } catch { return false }
+    const health = await runnerHealth(base, opts.runners[kind])
+    return !!health && (kind !== 'stt' || health.whisper?.available !== false)
   }))
   return kinds.filter((_, i) => available[i])
 }
@@ -81,18 +85,135 @@ function allowedOperation(kind: SpeechProxyKind, method: string, path: string, w
   } catch { return false }
 }
 
+type Contexts = WeakMap<FastifyRequest, { target: URL; release(): void; upstream?: WebSocket }>
+
+function socketProxy(kind: SpeechProxyKind, runner: Runner, contexts: Contexts, sockets: Set<WebSocket>, limit: number):
+  Pick<RouteOptions, 'preValidation' | 'wsHandler'> {
+  return {
+    preValidation: async (req, reply) => {
+      if (req.headers.upgrade?.toLowerCase() !== 'websocket') return
+      const context = contexts.get(req)!
+      try {
+        const target = new URL(context.target)
+        target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:'
+        const upstream = new WebSocket(target, { headers: { authorization: 'Bearer ' + runner.token },
+          handshakeTimeout: 2500, maxPayload: limit, followRedirects: false })
+        context.upstream = upstream
+        sockets.add(upstream)
+        upstream.on('error', () => {})
+        upstream.once('close', () => { sockets.delete(upstream); context.release() })
+        await new Promise<void>((resolve, reject) => {
+          upstream.once('open', () => { upstream.pause(); resolve() })
+          upstream.once('error', reject)
+        })
+      } catch {
+        context.upstream?.terminate()
+        context.release()
+        return reply.code(503).send({ error: 'runner_unavailable' })
+      }
+    },
+    wsHandler: (socket, req) => {
+      const { upstream, release } = contexts.get(req)!
+      if (!upstream || upstream.readyState !== WebSocket.OPEN) { socket.close(1011); release(); return }
+      sockets.add(socket)
+      const stop = () => { socket.terminate(); upstream.terminate(); sockets.delete(socket); release() }
+      const relay = (from: WebSocket, to: WebSocket) => {
+        from.on('message', (data, binary) => {
+          const size = Array.isArray(data) ? data.reduce((n, b) => n + b.length, 0) : data instanceof ArrayBuffer ? data.byteLength : data.length
+          if (size > limit || to.bufferedAmount > limit || to.readyState !== WebSocket.OPEN) { stop(); return }
+          to.send(data, { binary }, error => { if (error) stop() })
+        })
+        from.once('error', stop)
+        from.once('close', stop)
+      }
+      relay(socket, upstream); relay(upstream, socket)
+      if (kind === 'translate') {
+        for (const peer of [socket, upstream]) {
+          let alive = true
+          peer.on('pong', () => { alive = true })
+          const heartbeat = setInterval(() => {
+            if (peer.readyState !== WebSocket.OPEN) return
+            if (!alive) return stop()
+            alive = false
+            peer.ping()
+          }, 30_000)
+          peer.once('close', () => clearInterval(heartbeat))
+        }
+      }
+      upstream.resume()
+    },
+  }
+}
+
+function registerTranslate(app: FastifyInstance, opts: Options, sockets: Set<WebSocket>, limit: number) {
+  const runner = opts.runners.translate
+  const base = speechRunnerBase(runner)
+  const active = new Map<string, number>()
+  const contexts: Contexts = new WeakMap()
+  const allowed = (req: FastifyRequest) => tariffAllows('translate', req.user?.account?.capabilities ?? [])
+
+  const authenticate = async (req: FastifyRequest, reply: FastifyReply) => {
+    const verdict = await opts.authenticate(req)
+    if (!verdict.ok) return reply.code(verdict.status).send({ error: verdict.error })
+    req.user = verdict.user
+  }
+
+  app.get('/api/translate/v1/health', { onRequest: authenticate }, async req => {
+    const offline = { configured: !!base, ok: false, pairs: [] }
+    if (!base) return { ...offline, reason: 'not_configured' }
+    if (!allowed(req)) return { ...offline, reason: 'tariff_denied' }
+    const health = await runnerHealth(base, runner)
+    if (!health) return { ...offline, reason: 'unavailable' }
+    const pairs = Array.isArray(health.pairs) ? health.pairs.flatMap(pair =>
+      typeof pair?.source === 'string' && typeof pair?.target === 'string'
+        ? [{ source: pair.source, target: pair.target }] : []) : []
+    return { configured: true, ok: true, pairs }
+  })
+
+  app.route({
+    method: 'GET', url: '/api/translate/v1/session', exposeHeadRoute: false,
+    onRequest: async (req, reply) => {
+      if (req.headers.upgrade?.toLowerCase() !== 'websocket') return reply.code(426).send({ error: 'upgrade_required' })
+      const { token, tenantId } = req.query as { token?: string; tenantId?: string }
+      if (typeof token === 'string' && !req.headers.authorization) req.headers.authorization = 'Bearer ' + token
+      if (typeof tenantId === 'string') req.headers['x-sislexa-tenant-id'] = tenantId
+      await authenticate(req, reply)
+      if (reply.sent || req.raw.socket.destroyed) return reply
+      if (!allowed(req)) return reply.code(403).send({ error: 'tariff_denied' })
+      if (!base) return reply.code(503).send({ error: 'not_configured' })
+      const key = req.user!.name
+      const count = active.get(key) ?? 0
+      if (count >= 2) return reply.code(429).send({ error: 'limit_exceeded' })
+      active.set(key, count + 1)
+      let released = false
+      const release = () => {
+        if (released) return
+        released = true
+        const remaining = active.get(key)! - 1
+        if (remaining) active.set(key, remaining)
+        else active.delete(key)
+      }
+      contexts.set(req, { target: new URL(TRANSLATE_RUNNER.translate.slice(1), base), release })
+      req.raw.socket.once('close', () => { contexts.get(req)?.upstream?.terminate(); release() })
+    },
+    ...socketProxy('translate', runner, contexts, sockets, limit),
+    handler: async (_req, reply) => reply.code(426).send()
+  })
+}
+
 /** Streams runner bytes; audit records contain identity and transport outcome only. */
 export function registerSpeechRunner(app: FastifyInstance, opts: Options) {
   const active = new Map<string, number>(), windows = new Map<string, { start: number; count: number }>()
   const sockets = new Set<WebSocket>()
   const limit = positive(opts.bodyBytes, SPEECH_PROXY_LIMITS.bodyBytes)
   app.addHook('onClose', async () => { for (const socket of sockets) socket.terminate() })
+  registerTranslate(app, opts, sockets, limit)
   app.register(async scope => {
     scope.removeAllContentTypeParsers()
     scope.addContentTypeParser('*', (_req, payload, done) => done(null, payload))
     for (const kind of kinds) {
       const prefix = SPEECH_RUNNER_API_PREFIX + kind + '/'
-      const contexts = new WeakMap<FastifyRequest, { target: URL; release(): void; upstream?: WebSocket }>()
+      const contexts: Contexts = new WeakMap()
       const route: RouteOptions = {
         method: 'GET',
         exposeHeadRoute: false,
@@ -135,58 +256,7 @@ export function registerSpeechRunner(app: FastifyInstance, opts: Options) {
           contexts.set(req, { target, release })
           reply.raw.once('close', release)
         },
-        preValidation: async (req, reply) => {
-          if (req.headers.upgrade?.toLowerCase() !== 'websocket') return
-          const context = contexts.get(req)!
-          try {
-            const target = new URL(context.target)
-            target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:'
-            const upstream = new WebSocket(target, { headers: { authorization: 'Bearer ' + opts.runners[kind].token },
-              handshakeTimeout: 2500, maxPayload: limit, followRedirects: false })
-            context.upstream = upstream
-            sockets.add(upstream)
-            upstream.on('error', () => {})
-            upstream.once('close', () => { sockets.delete(upstream); context.release() })
-            await new Promise<void>((resolve, reject) => {
-              upstream.once('open', () => { upstream.pause(); resolve() })
-              upstream.once('error', reject)
-            })
-          } catch {
-            context.upstream?.terminate()
-            context.release()
-            return reply.code(503).send({ error: 'runner_unavailable' })
-          }
-        },
-        wsHandler: (socket, req) => {
-          const { upstream, release } = contexts.get(req)!
-          if (!upstream || upstream.readyState !== WebSocket.OPEN) { socket.close(1011); release(); return }
-          sockets.add(socket)
-          const stop = () => { socket.terminate(); upstream.terminate(); sockets.delete(socket); release() }
-          const relay = (from: WebSocket, to: WebSocket) => {
-            from.on('message', (data, binary) => {
-              const size = Array.isArray(data) ? data.reduce((n, b) => n + b.length, 0) : data instanceof ArrayBuffer ? data.byteLength : data.length
-              if (size > limit || to.bufferedAmount > limit || to.readyState !== WebSocket.OPEN) { stop(); return }
-              to.send(data, { binary }, error => { if (error) stop() })
-            })
-            from.once('error', stop)
-            from.once('close', stop)
-          }
-          relay(socket, upstream); relay(upstream, socket)
-          if (kind === 'translate') {
-            for (const peer of [socket, upstream]) {
-              let alive = true
-              peer.on('pong', () => { alive = true })
-              const heartbeat = setInterval(() => {
-                if (peer.readyState !== WebSocket.OPEN) return
-                if (!alive) return stop()
-                alive = false
-                peer.ping()
-              }, 30_000)
-              peer.once('close', () => clearInterval(heartbeat))
-            }
-          }
-          upstream.resume()
-        },
+        ...socketProxy(kind, opts.runners[kind], contexts, sockets, limit),
         handler: async (req, reply) => {
           const { target, release } = contexts.get(req)!
           return new Promise<void>(resolve => {
