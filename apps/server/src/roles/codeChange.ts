@@ -85,6 +85,9 @@ const json = (text: string): Record<string, unknown> => {
 }
 const strings = (value: unknown, limit: number) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && !!item.trim()).slice(0, limit) : []
 
+/** Paths inside remarks such as «components/List.tsx — markup and props». */
+export const namedFiles = (asks: string[]) => [...new Set(asks.flatMap(ask => ask.match(/[\w./@-]+\.(?:[cm]?[jt]sx?|css|scss|html|vue|svelte|py|go|java|rb|php|sql)\b/g) ?? []))].slice(0, 8)
+
 export async function changeCode(options: Options): Promise<ChangeOutcome> {
   const { access, userId, mask } = options
   const usage: TurnMeta = {}
@@ -146,10 +149,21 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const map = await code({ op: 'map', task })
     const first = json(await speaker(options.reader, 'search', 'Поиск: какие файлы смотреть', SEARCH, 'low', SEARCH_MS)(
       `Задача:\n${task}\n\nСтроки кода, похожие на задачу:\n${map.hits}\n\nФайлы (в скобках число строк больших файлов):\n${map.tree}\n\n${FIRST}`))
-    const view = await code({ op: 'look', task, files: strings(first.files, 8), patterns: strings(first.patterns, 12) })
-    const question = `Задача:\n${task}\n\n${view.text}\n\n${SECOND}`
+    const patterns = strings(first.patterns, 12), seenFiles = strings(first.files, 8)
+    let view = (await code({ op: 'look', task, files: seenFiles, patterns })).text
     const locate = async (target: Target, title: string) => {
-      const found = json(await speaker(target, 'search', title, SEARCH, 'low', SEARCH_MS)(question))
+      const ask = speaker(target, 'search', title, SEARCH, 'low', SEARCH_MS)
+      let found = json(await ask(`Задача:\n${task}\n\n${view}\n\n${SECOND}`))
+      // The answer often names the right files it has not seen yet: show them before a costlier model is asked.
+      const named = namedFiles(strings(found.missing, 12)).filter(name => !seenFiles.some(item => item.endsWith(name)))
+      if (named.length && !(Array.isArray(found.places) && found.places.length)) {
+        const more = await code({ op: 'look', task, files: named, patterns })
+        if (more.files?.length) {
+          seenFiles.push(...more.files)
+          view += '\n\nДобавлено по запросу:\n' + more.text
+          found = json(await ask(`Добавлено по твоему запросу.\n\n${more.text}\n\nТеперь ответь на тот же вопрос по всему показанному.\n\n${SECOND}`, title + ', ещё файлы'))
+        }
+      }
       const places = (Array.isArray(found.places) ? found.places : []).flatMap((item: { path?: unknown; from?: unknown; to?: unknown } | null) =>
         typeof item?.path === 'string' && Number.isInteger(item.from) && Number.isInteger(item.to) ? [{ path: item.path, from: item.from as number, to: item.to as number }] : [])
       if (!places.length) throw Error('Место правки не найдено')

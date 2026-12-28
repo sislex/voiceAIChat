@@ -45,7 +45,8 @@ describe('code of a stand', () => {
   })
 
   it('returns the places an editor asks for', () => {
-    expect(run({ op: 'fetch', task, asks: ['Quota.tsx:2-3'] }).text).toBe('=== src/web-ui/src/Quota.tsx:2-3\nexport function Quota() {\n  return <p className="quota-line">Остаток лимита</p>')
+    expect(run({ op: 'look', task, files: ['Quota.tsx'], patterns: [] }).files).toEqual(['src/web-ui/src/Quota.tsx'])
+    expect(run({ op: 'fetch', task, asks: ['Quota.tsx:2-3 — разметка'] }).text).toBe('=== src/web-ui/src/Quota.tsx:2-3\nexport function Quota() {\n  return <p className="quota-line">Остаток лимита</p>')
   })
 
   it('applies exact blocks and reports the rest', () => {

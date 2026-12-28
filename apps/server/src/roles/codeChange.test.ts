@@ -65,6 +65,14 @@ describe('one-call code change', () => {
     expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra', 'astra'])
   })
 
+  it('shows the files the cheap model names before asking the chosen one', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, '{"places":[],"missing":["ui/List.tsx — разметка","стили"]}', PLACES], astra: [EDIT] }, {
+      code: vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: ['src/a.ts'], bad: [] } : { text: input.op === 'look' ? 'вид ' + input.files : 'код', files: input.op === 'look' ? input.files : undefined }) })
+    expect(await run.result).toMatchObject({ done: true })
+    expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'terra', 'astra'])
+    expect(run.requests[3]).toMatchObject({ sessionId: 'session-terra', prompt: expect.stringContaining('вид ui/List.tsx') })
+  })
+
   it('continues one thread for missing code and failed checks and counts it once', async () => {
     const check = vi.fn<StandCodeAccess['check']>().mockResolvedValueOnce({ ok: false, failures: [{ path: 'src/a.test.ts', line: 3, test: 't', message: 'expected two' }] }).mockResolvedValue({ ok: true })
     const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: ['НУЖНО: src/b.ts:1-5 ;; helper', EDIT, EDIT] }, { check })
