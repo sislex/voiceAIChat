@@ -2802,8 +2802,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           hints.push(researchHint)
         }
         turn.closeStageTools = () => { pageCheck?.close(); research?.close() }
-        // Off by default until it is measured in Make; the ordinary route follows whenever it declines or fails.
-        if (process.env.VC_ROLES_CODE_CHANGE === '1' && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
+        // The ordinary route follows whenever it declines or fails.
+        if (process.env.VC_ROLES_CODE_CHANGE !== '0' && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
           && outbound.permissionMode !== 'plan' && !req.labRun && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await editableStands(outbound.makeMcpUrl).catch(() => [])
           if (stands.length && !turn.done) {
