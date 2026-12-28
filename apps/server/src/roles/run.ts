@@ -209,6 +209,8 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
     async runStage(request, ctx) {
       await options.journal.pending
       ctx.signal.throwIfAborted()
+      if (ctx.stage.browser && (!base.previewMcpUrl || base.textOnly))
+        return { kind: 'needs_input', missing: ['В этом ходе нет браузера. Подключите браузер и повторите проверку интерфейса.'] }
       const inputs = new Map<string, { title: string; output: string }>()
       request.inputs.forEach((input, i) => {
         if ('value' in input) inputs.set(ctx.stage.needs[i], { title: ctx.titles[i], output: input.value })
@@ -221,17 +223,22 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
         url.searchParams.delete('files')
         workerBase.remote = { ...base.remote, mcpUrl: url.href }
       }
-      const worker = await runWorker({
-        workspace: workspace && location ? { agentId: location.agentId, cwd: workspace.cwd } : undefined,
-        base: workerBase, material, provider, client: target.client, wrap: client => client,
-        stage: ctx.stage, inputs, planStageId: ctx.path, depth: ctx.depth,
-        parentStageId: ctx.parentId ? 'worker-' + ctx.parentId : 'planner',
-        stages, budget, builtin: options.builtin, prices: options.prices, mode: options.mode,
-        allowBrowser: false, idleMs: options.workerIdleMs
-      })
-      spend(worker.usage)
-      const result = worker.ok ? worker.result : { kind: 'error' as const, error: worker.error }
-      return { ...safe(result), costUsd: worker.usage.costUsd }
+      const check = async (preview?: { url: string; commit: string }) => {
+        ctx.signal.throwIfAborted()
+        const worker = await runWorker({
+          workspace: workspace && location ? { agentId: location.agentId, cwd: workspace.cwd } : undefined,
+          base: workerBase, material, provider, client: target.client, wrap: client => client,
+          stage: ctx.stage, inputs, planStageId: ctx.path, depth: ctx.depth,
+          parentStageId: ctx.parentId ? 'worker-' + ctx.parentId : 'planner',
+          stages, budget, builtin: options.builtin, prices: options.prices, mode: options.mode,
+          preview, idleMs: options.workerIdleMs
+        })
+        spend(worker.usage)
+        const result = worker.ok ? worker.result : { kind: 'error' as const, error: worker.error }
+        return { ...safe(result), costUsd: worker.usage.costUsd }
+      }
+      if (!ctx.stage.browser || !workspace) return check()
+      return workspace.withPreview(check)
     },
     async assemble(_, ctx) {
       await options.journal.pending
@@ -284,6 +291,11 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
   await options.journal.pending
   progress(planRun)
   const role = plan.stages.length === 1 ? 'worker' : 'checker'
-  return { usage, plan, planRun, answer: { role, text: safe(checked.answer) + (run.changes ? '\n\nПравки в рабочей копии ждут подтверждения.' : ''),
+  let text = safe(checked.answer)
+  for (const stage of planRun.stages) {
+    if (stage.checkedCommit && !text.includes(stage.checkedCommit)) text += '\n\nПроверен коммит ' + stage.checkedCommit
+  }
+  if (run.changes && !text.includes('ждут подтверждения')) text += '\n\nПравки в рабочей копии ждут подтверждения.'
+  return { usage, plan, planRun, answer: { role, text,
     request: { provider, model, prompt: plan.goal, promptChars: plan.goal.length, resumed: false } } }
 }

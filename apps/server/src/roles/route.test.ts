@@ -64,7 +64,7 @@ it('reads storage text in chunks and passes the preview through the attachment c
 describe('roles turn', () => {
   const h = setupRestHarness()
   async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false, chatTextOnly = false,
-    planRuntime?: PlanRuntime) {
+    planRuntime?: PlanRuntime, browser = false) {
     const userId = h.U
     const { id: conversationId } = await h.db.chat.createConversation(userId, 'Roles')
     if (roles) await h.db.chat.setConversationProcessing(userId, conversationId, 'roles')
@@ -86,6 +86,7 @@ describe('roles turn', () => {
     } as unknown as ChatAccounting
     const policy = { ...DEFAULT_AGENT_POLICY }
     const manager = createTurnManager({
+      ...(browser && { previewMcpBaseUrl: 'http://localhost/preview?k=test', previewTurns: { issue: () => 'browser' } }),
       chatTextOnly, rolesExecute: execute, planRuntime, rolesWrite: !!planRuntime, ...(execute && { accounting, remoteFileTool: files,
         agents: { isOnline: () => true, nameOf: () => 'Laptop', policyOf: () => policy },
         mcpBaseUrl: 'http://localhost/mcp/remote-bash?k=secret' }),
@@ -97,7 +98,11 @@ describe('roles turn', () => {
           const cwd = new URL(request.remote.mcpUrl).searchParams.get('cwd')!
           const file = join(cwd, 'file')
           const before = readFileSync(file, 'utf8')
-          if (request.readOnlyRemote) reply = 'Read ' + before
+          if (request.previewMcpUrl) {
+            const url = request.systemPrompt?.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]
+            if (!url) throw Error('missing application URL')
+            reply = execFileSync('curl', ['-fsS', url + '/file'], { encoding: 'utf8' })
+          } else if (request.readOnlyRemote) reply = 'Read ' + before
           else writeFileSync(file, before + (reply ?? 'interrupted'))
         }
         if (reply === 'error') void handlers.onError('runner failure')
@@ -125,7 +130,7 @@ describe('roles turn', () => {
 
   const checked = JSON.stringify({ answer: 'Together', complete: true, missing: [] })
 
-  async function writingPlan(replies: string[], text = 'Edit', response?: string) {
+  async function writingPlan(replies: string[], text = 'Edit', response?: string, browser = false) {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'role-run-')))
     onTestFinished(() => rmSync(home, { recursive: true, force: true }))
     const cwd = join(home, 'repo')
@@ -147,7 +152,7 @@ describe('roles turn', () => {
     graph.stages[0].access = graph.stages[1].access = 'write'
     const output = response ?? JSON.stringify({ kind: 'plan', plan: graph })
     replies.unshift(forward, output)
-    const t = await setup(text, replies, true, true, true, false, true, false, runtime)
+    const t = await setup(text, replies, true, true, true, false, true, false, runtime, browser)
     const machine = await h.db.machines.createAgent(h.U, 'Laptop')
     await h.db.chat.setConversationExecTarget(h.U, t.conversationId, machine.id, cwd, undefined, 'claude', 'sonnet')
     await t.start()
@@ -214,6 +219,37 @@ describe('roles turn', () => {
   })
 
 
+  it.each([true, false])('runs the UI check only with a turn browser (%s)', async browser => {
+    const graph = plan('Edit', 2)
+    graph.stages[0].access = 'write'
+    Object.assign(graph.stages[1], { needs: ['s1'], browser: true })
+    const response = JSON.stringify({ kind: 'plan', plan: graph })
+    graph.stages[1].access = 'write'
+    expect(parseRolePlan(JSON.stringify({ kind: 'plan', plan: graph }), { write: true }).ok).toBe(false)
+    const t = await writingPlan(['A', 'read', JSON.stringify({ answer: '{{s1}} {{s2}}', complete: true, missing: [] })],
+      'Edit', response, browser)
+    writeFileSync(join(t.cwd, 'index.html'), 'test')
+    expect(t.calls[1].systemPrompt?.includes('browser: true')).toBe(browser)
+    await t.run(t.original.id)
+    await t.manager.idle()
+    const result = (await t.messages()).at(-1)!
+    expect(result.text).not.toContain('Версия:')
+    expect(result.text.match(/ждут подтверждения/g)).toHaveLength(1)
+    if (!browser) {
+      expect(result.meta?.planRun?.stages).toMatchObject([{ status: 'done' },
+        { status: 'needs_input', missing: [expect.stringContaining('браузера')] }])
+      expect(t.calls).toHaveLength(3)
+      return
+    }
+    const commit = result.meta!.planRun!.changes!.headCommit
+    expect(t.git('show', commit + ':file')).toBe('baseA')
+    expect(t.calls[3].previewMcpUrl).toBe('http://localhost/preview?k=test&turn=browser')
+    expect(t.calls[3].systemPrompt).toContain(commit)
+    expect(t.calls[3].systemPrompt).not.toContain('stands_list')
+    expect(result.text).toContain('baseA')
+    expect(result.text).toContain(commit)
+  }, 30000)
+
   it('checks committed edits in the copy and rewinds subsequent writes on retry', async () => {
     const t = await writingPlan(['A', 'B', 'read', checked, 'C', 'D', 'read', checked])
     await t.run(t.original.id)
@@ -225,7 +261,9 @@ describe('roles turn', () => {
     expect(await h.db.chat.planChange(h.U, t.conversationId, changes.operationId)).toMatchObject({ cwd: t.cwd, status: 'pending' })
     expect(t.calls[4].prompt).toContain('изменено файлов: 1')
     expect(t.calls[5].prompt).toContain('Read baseAB')
-    expect(t.calls[5].systemPrompt).toContain('ждут подтверждения')
+    expect(t.calls[5].systemPrompt).not.toContain('ждут подтверждения')
+    expect(t.calls[5].prompt).not.toContain('Версия:')
+    expect(first.text.match(/ждут подтверждения/g)).toHaveLength(1)
     await t.run(first.id, ['s1'])
     await t.manager.idle()
     const last = (await t.messages()).at(-1)!.meta!.planRun!

@@ -320,6 +320,12 @@ export class ChatRepo extends BaseRepo {
     await this.sql.run('UPDATE plan_workspaces SET closed = 1 WHERE operation_id = ?', [operation])
   }
 
+  async unfinishedPlanWorkspaces() {
+    return this.sql.all<WorkspaceRow>(
+      `SELECT w.* FROM plan_workspaces w LEFT JOIN plan_changes p ON p.operation_id = w.operation_id
+       WHERE w.closed = 0 AND p.operation_id IS NULL AND w.expires_at > ?`, [Date.now()])
+  }
+
   async orphanWorkspaces() {
     await this.sql.run(
       `DELETE FROM plan_workspaces WHERE closed = 1 AND

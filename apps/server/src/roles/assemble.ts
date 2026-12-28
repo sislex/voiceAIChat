@@ -32,6 +32,11 @@ export function insertResults(answer: string, ready: readonly { id: string; outp
   return answer.replace(/\{\{([\w-]+)\}\}/g, (mark, id: string) => outputs.get(id) ?? (known.has(id) ? '' : mark))
 }
 
+/** The footer is for dependent stages, including on retries. */
+export function visibleOutput(raw?: string, commit?: string) {
+  return commit ? raw?.split('\nВерсия: ' + commit + ', изменено файлов: ')[0] : raw
+}
+
 export async function assemble(options: AssembleOptions): Promise<CheckResult> {
   const { plan, parent, run, outputs, target, budget } = options
   const result = parent?.result ?? { type: 'text', requirements: [] }
@@ -41,7 +46,8 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
   for (const stage of plan.stages) {
     const path = parent ? parent.id + '/' + stage.id : stage.id
     const state = states.get(path)
-    const output = state?.status === 'done' ? outputs.get(path) : undefined
+    const raw = state?.status === 'done' ? outputs.get(path) : undefined
+    const output = visibleOutput(raw, state?.change?.commit)
     if (output?.trim()) ready.push({ id: stage.id, title: stage.title, type: stage.result.type, output })
     if (state?.missing?.length) missing.push(...state.missing)
     else if (!output?.trim()) {
@@ -69,7 +75,7 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
   const usage: TurnMeta = {}
   try {
     const system = options.builtin('builtin.roles.checker') + (run.changes
-      ? '\nПравки находятся только в рабочей копии плана и ждут подтверждения. Не утверждай, что они перенесены в папку пользователя.' : '')
+      ? '\nНе упоминай статус правок и их подтверждение, сервер укажет это сам.' : '')
     const prompt = JSON.stringify({ request: parent?.task ?? (plan.stages.some(s => s.material) ? plan.goal : options.text), plan, results: ready, missing, result, changes: run.changes?.files })
     Object.assign(snapshot, { input: prompt, system, composite: true })
     row.inputBytes = Buffer.byteLength(system + prompt)

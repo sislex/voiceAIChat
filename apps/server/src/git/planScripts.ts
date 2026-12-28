@@ -1,3 +1,5 @@
+import { planPreviewCommand } from '../mcp/runProcesses.js'
+import { standCommand } from '../kb/standAgent.js'
 import { shellQuote } from '../util/shell.js'
 import type { GitScript } from './scripts.js'
 
@@ -139,8 +141,25 @@ while IFS= read -r -d '' record; do
 done < "$tmp/stats" > "$tmp/result"
 `
 
+const stopPreview = `
+if [[ -f "$admin/.process-$VC_GIT_PLAN" ]]; then
+  export VC_PLAN_ADMIN="$admin"
+  ${planPreviewCommand(true)}
+  unlink "$admin/.process-$VC_GIT_PLAN"
+fi
+`
+
 const operations = {
-  open: open + prepareDirectory + location,
+  open: open + stopPreview + prepareDirectory + location,
+  stopPreview,
+  preview: `
+[[ "$(g -C "$copy" rev-parse HEAD)" == "$headSha" && "$headSha" == "$VC_PLAN_TARGET" ]] || fail 'Plan version changed'
+cd -P -- "$copy/$prefix"
+[[ "$PWD/" == "$copy/"* ]] || fail 'Unsafe preview directory'
+export VC_PLAN_ADMIN="$admin"
+VC_STAND_PORTS=$( ${standCommand({ op: 'ports' })} )
+export VC_STAND_PORTS
+${planPreviewCommand(false)} > "$tmp/result"`,
   commit, summary,
   history: 'g rev-list --reverse --first-parent "$baseSha..$headSha" > "$tmp/result"',
   paths: 'g diff --no-renames --name-only -z "$headSha^" "$headSha" > "$tmp/result"',
@@ -156,6 +175,7 @@ g -C "$copy" clean -qfd` + prepareDirectory,
   close: String.raw`if [[ -n "${"$"}{VC_EXPECT_BASE:-}" ]]; then
   [[ "$baseSha" == "$VC_EXPECT_BASE" && "$headSha" == "$VC_EXPECT_HEAD" ]] || fail 'Plan commits changed'
 fi
+${stopPreview}
 g worktree remove --force "$copy"
 printf 'delete %s %s\ndelete %s %s\n' "$base" "$baseSha" "$headRef" "$headSha" | g update-ref --stdin`
 }

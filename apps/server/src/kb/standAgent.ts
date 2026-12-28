@@ -143,6 +143,7 @@ async function main() {
     fs.existsSync(join(home, 'stands', name, 'mode.json')))
   if (fs.existsSync(join(home, 'dev/run.sh')) || fs.existsSync(join(home, 'dev/env/core.env'))) names.unshift('dev')
   const minimal = names.includes('minimal') ? null : minimalStand()
+  if (input.op === 'ports') return [...names.map(resolveStand), ...(minimal ? [minimal] : [])].flatMap(s => [s.corePort, s.uiPort])
   if (input.op === 'list') return { stands: await Promise.all([...names.map(resolveStand), ...(minimal ? [minimal] : [])].map(describe)) }
   if (!names.includes(input.stand) && !(minimal && input.stand === 'minimal')) return { error: 'stand_not_found' }
   const stand = names.includes(input.stand) ? resolveStand(input.stand) : minimal

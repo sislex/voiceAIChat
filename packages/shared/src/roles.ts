@@ -13,6 +13,7 @@ export interface PlanStage {
   modeId?: string
   model?: string
   access: 'read' | 'write'
+  browser?: true
 }
 
 export interface TurnPlan {
@@ -32,6 +33,8 @@ export interface PlanStageState {
   needs: string[]
   status: PlanStageStatus
   access?: PlanStage['access']
+  /** HEAD served to a completed browser stage. */
+  checkedCommit?: string
   /** Omitted when the stage made no changes. */
   change?: { commit: string; files: number; additions: number; deletions: number }
   attempt: number
@@ -171,6 +174,8 @@ function validatePlan(plan: Record<string, unknown>, options: PlanParseOptions):
     if (stage.material !== undefined && stage.material !== 'request') return fail(`Этап ${stage.id}: неверный material`)
     if (stage.access !== 'read' && !(options.write === true && stage.access === 'write'))
       return fail(`Этап ${stage.id}: разрешён только доступ read`)
+    if (stage.browser !== undefined && (stage.browser !== true || stage.access !== 'read'))
+      return fail(`Этап ${stage.id}: browser допустим только как true при доступе read`)
     if (!strings(stage.constraints) || !strings(stage.needs)) return fail(`Этап ${stage.id}: неверные constraints или needs`)
     if ((stage.modeId !== undefined && !nonempty(stage.modeId)) || (stage.model !== undefined && !nonempty(stage.model)))
       return fail(`Этап ${stage.id}: неверный modeId или model`)
@@ -181,6 +186,7 @@ function validatePlan(plan: Record<string, unknown>, options: PlanParseOptions):
     stages.push({
       id: stage.id, title: stage.title, task: stage.task, access: stage.access,
       constraints: stage.constraints, needs: stage.needs, result: { type, requirements: result.requirements },
+      ...(stage.browser === true ? { browser: true as const } : {}),
       ...(stage.material === 'request' ? { material: stage.material } : {}),
       ...(stage.modeId ? { modeId: stage.modeId } : {}),
       ...(stage.model ? { model: stage.model } : {})

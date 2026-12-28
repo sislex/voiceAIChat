@@ -92,7 +92,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   function addPlan(plan: TurnPlan, parent?: Job) {
     const path = (id: string) => parent ? parent.state.id + '/' + id : id
     const depth = (parent?.depth ?? 0) + 1
-    if (plan.stages.some(s => s.id.includes('/') || (s.access !== 'read' &&
+    if (plan.stages.some(s => s.id.includes('/') || (s.browser && s.access !== 'read') || (s.access !== 'read' &&
         (s.access !== 'write' || !copy || parent && parent.stage.access !== 'write')) ||
         (parent && (normalized(s.task) === normalized(parent.stage.task) ||
           (s.material === 'request' && parent.stage.material !== 'request'))))) {
@@ -120,6 +120,8 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
         answers.set(id, answer)
         snapshot.status = 'done'
         snapshot.summary = answer.summary
+        const checkedCommit = prior.get(id)?.checkedCommit
+        if (checkedCommit) snapshot.checkedCommit = checkedCommit
         const change = prior.get(id)?.change
         if (change) snapshot.change = change
         const split = previous?.splits.get(id)
@@ -165,8 +167,8 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
     let cost: number | undefined
     try {
       signal.throwIfAborted()
-      if (writer && dirty) {
-        await writer.reset()
+      if (copy && dirty && (writer || job.stage.browser)) {
+        await copy.reset()
         dirty = false
       }
       const invoke = job.children ? options.assemble : options.runStage
@@ -176,6 +178,10 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
         execution: { state, answers, splits }
       })
       cost = response.costUsd
+      if (copy && job.stage.browser && response.kind === 'result' && !budget.stopped) {
+        s.checkedCommit = copy.head
+        response.output += '\nПроверен коммит ' + copy.head
+      }
       if (writer && response.kind === 'result' && !budget.stopped) {
         const change = await writer.commitStage({ stageId: s.id, title: s.title })
         if (change) {
@@ -230,16 +236,16 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
       if (job.state.status === 'waiting' &&
           (job.children ?? job.state.needs).every(id => answers.has(id) || skip.has(id))) queue.add(job)
     }
-    // A ready writer is a barrier. Later readers cannot overtake it.
+    // Writers and browser checks need a stable copy and exclusive access to the turn browser.
     for (const job of queue) {
       if (budget.stopped || unsafe || writing || active.size >= parallel) break
       const { stage, state: s, children } = job
-      const exclusive = !children && stage.access === 'write'
+      const exclusive = !children && (stage.access === 'write' || !!stage.browser)
       if (exclusive && active.size) break
       const dependencies = children ?? s.needs
       const request: StageRequest = {
         task: stage.task, constraints: [...stage.constraints], result: structuredClone(stage.result),
-        inputs: dependencies.map(input), allowSplit: !children && job.depth < ROLE_LIMITS.maxDepth
+        inputs: dependencies.map(input), allowSplit: !children && !stage.browser && job.depth < ROLE_LIMITS.maxDepth
       }
       const key = 'role:' + crypto.randomUUID()
       const amount = estimate(request, model, priced ? spent / priced : 0)

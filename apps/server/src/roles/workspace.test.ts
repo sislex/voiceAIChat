@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
@@ -38,6 +40,43 @@ function fixture() {
   const open = () => new PlanWorkspace(runtime).open(location)
   return { src, git, runtime, location, open, home }
 }
+
+it.each(['success', 'failure', 'cancel', 'timeout'] as const)('stops only the plan preview on %s', async outcome => {
+  const { open, src } = fixture()
+  writeFileSync(join(src, 'package.json'), JSON.stringify({ scripts: { dev: 'node server.cjs' } }))
+  writeFileSync(join(src, 'server.cjs'), `
+    require('node:http').createServer((req, res) => res.end(String(process.pid)))
+      .listen(Number(process.env.PORT), process.env.HOST)
+  `)
+  const neighbor = createServer((_, res) => res.end('alive'))
+  neighbor.listen(0, '127.0.0.1')
+  await once(neighbor, 'listening')
+  onTestFinished(() => { neighbor.close() })
+  const address = neighbor.address()
+  if (!address || typeof address === 'string') throw Error('missing neighbor')
+  const copy = await open()
+  let pid = 0
+  let url = ''
+  const result = copy.withPreview(async preview => {
+    url = preview.url
+    pid = Number(await (await fetch(url)).text())
+    if (outcome === 'failure') throw Error('failed')
+    if (outcome === 'cancel') AbortSignal.abort().throwIfAborted()
+    if (outcome === 'timeout') {
+      const timeout = AbortSignal.timeout(10)
+      await once(timeout, 'abort')
+      timeout.throwIfAborted()
+    }
+    return 'ok'
+  })
+  if (outcome === 'success') await expect(result).resolves.toBe('ok')
+  else await expect(result).rejects.toThrow()
+  expect(pid).toBeGreaterThan(1)
+  expect(() => process.kill(pid, 0)).toThrow()
+  await expect(fetch(url)).rejects.toThrow()
+  expect(await (await fetch('http://127.0.0.1:' + address.port)).text()).toBe('alive')
+  await copy.close()
+}, 30000)
 
 it.each(['ci', 'install'])('detaches borrowed modules before npm %s', async verb => {
   const { src, location, open } = fixture()

@@ -98,6 +98,21 @@ it('uses the original worktree location when settings change before publication'
   expect(target?.cwd).toBe(file(''))
 })
 
+it('stops an interrupted browser on recovery without discarding the retry copy', async () => {
+  const { db, id, service, stored, copy } = await fixture()
+  const planId = (await stored())!.operationId
+  const row = (await db.chat.planChange('alice', id, planId))!
+  await db.chat.beginPlanWorkspace('alice', id, 'retry', { planId, agentId: row.agent_id, cwd: row.cwd })
+  writeFileSync(join(copy.cwd, 'index.html'), 'preview')
+  await copy.commitStage({ stageId: 'page', title: 'Page' })
+  await copy.withPreview(async ({ url }) => {
+    expect(await (await fetch(url)).text()).toBe('preview')
+    await service.maintain()
+    await expect(fetch(url)).rejects.toThrow()
+    expect(existsSync(copy.root)).toBe(true)
+  })
+}, 30000)
+
 it('removes expired interrupted worktrees without change operations', async () => {
   const { db, id, service, stored, copy } = await fixture()
   const planId = (await stored())!.operationId

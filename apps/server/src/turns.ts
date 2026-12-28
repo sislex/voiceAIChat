@@ -2641,7 +2641,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => req.labRun ? undefined : planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        history: variables.mask(plannerHistory || raw), approval: planApproval, write: async () => !!await resolveWrite() })
+        browser: !!outbound.previewMcpUrl, history: variables.mask(plannerHistory || raw), approval: planApproval, write: async () => !!await resolveWrite() })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {

@@ -4,6 +4,7 @@ import {
   type TurnErrorReason, type TurnMeta, type WorkerResult
 } from '@voicechat/shared'
 import { redact } from '../operator/operatorMcp.js'
+import { uiTestingInstructions } from '../prompt/chatInstructionFilter.js'
 import { dispatcherApplies, dispatchCapabilities } from '../prompt/dispatcher.js'
 import { errorReason, type TurnBudget } from '../turnRecovery.js'
 import type { TurnStages } from '../turnStages.js'
@@ -74,12 +75,15 @@ export function workerRequest(base: LlmRequest, prompt: string, systemPrompt: st
   access: PlanStage['access'] = 'read', workspace?: WorkerWorkspace): LlmRequest {
   const { userId, accounting, application, model, reasoningEffort, deepThinking, disallowedTools, textOnly } = base
   const mcpUrl = remoteAddress(base, access, workspace)
-  const previewMcpUrl = allowBrowser ? readOnly(base.previewMcpUrl) : undefined
+  // Browser actions need an interactive endpoint. Keep every other service read-only.
+  const preview = allowBrowser && access === 'read' && base.previewMcpUrl ? URL.parse(base.previewMcpUrl) : null
+  preview?.searchParams.delete('ro')
+  const previewMcpUrl = preview && /^https?:$/.test(preview.protocol) ? preview.href : undefined
   return {
     userId, accounting, application, model, reasoningEffort, deepThinking, disallowedTools,
     sessionId: null, prompt, systemPrompt, systemPromptMode: 'replace',
     // toolOnly removes local tools. Only the copy's remote endpoint may accept writes.
-    permissionMode: textOnly ? 'plan' : 'default', readOnlyRemote: access === 'read', executionDisabled: !mcpUrl || !!textOnly, textOnly,
+    permissionMode: textOnly ? 'plan' : 'default', readOnlyRemote: access === 'read', executionDisabled: (!mcpUrl && !previewMcpUrl) || !!textOnly, textOnly,
     ...(!textOnly && {
       toolOnly: true,
       ...(mcpUrl && base.remote && { remote: { mcpUrl, agentName: base.remote.agentName,
@@ -107,7 +111,7 @@ interface WorkerOptions {
   stages: TurnStages
   budget: TurnBudget
   builtin: (id: string) => string
-  allowBrowser?: boolean
+  preview?: { url: string; commit: string }
   timeoutMs?: number
   idleMs?: number
   prices?: Parameters<typeof codexTurnCostUsd>[2]
@@ -127,7 +131,12 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
   const { builtin, mode, stage, budget, stages } = options
   const system = builtin(stage.access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker') +
     (options.workspace && stage.access === 'read'
-      ? '\n\nТекущий каталог — отдельная копия с правками предыдущих этапов. В ней можно запускать сборку, тесты и другие проверки. Исходные файлы не исправляй: изменения этого этапа не сохраняются, о проблемах сообщи в output.' : '')
+      ? '\n\nТекущий каталог — отдельная копия с правками предыдущих этапов. В ней можно запускать сборку, тесты и другие проверки. Исходные файлы не исправляй: изменения этого этапа не сохраняются, о проблемах сообщи в output.' : '') +
+    (stage.browser ? '\n\n' + [
+      'Тестирование UI. Используй браузер и тестовые данные. Не меняй реальные данные. Если проверка недоступна, сообщи об этом.',
+      ...(options.preview ? ['Открой приложение из рабочей копии ' + options.preview.url + ' (коммит ' + options.preview.commit + ').'] : []),
+      ...uiTestingInstructions(builtin)
+    ].join('\n') : '')
   if (!mode) return system
   const capabilities = { ...mode.capabilities, instructions: [] }
   if (!dispatcherApplies(capabilities, stage.task)) return system
@@ -181,7 +190,7 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
       // Validate the copy before the optional capability dispatcher calls a model.
       const request = repair
         ? workerRequest({ ...base, textOnly: true }, prompt, system)
-        : workerRequest(base, prompt, system, options.allowBrowser, stage.access, options.workspace)
+        : workerRequest(base, prompt, system, stage.browser, stage.access, options.workspace)
       if (attempt === 1) system = await workerSystem(options, id, usage, remaining())
       request.systemPrompt = system
       snapshot.composite = true

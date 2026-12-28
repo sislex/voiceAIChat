@@ -186,8 +186,20 @@ export class PlanChangeService {
     return { path, diff: data.subarray(0, limit).toString(), truncated: data.length > limit }
   }
 
+  private recoveredPreviews = new Set<string>()
+
   async maintain() {
     const { db, runtime, turns } = this.deps
+    // Interrupted plans remain available for retry until expiry. Stop their servers now.
+    for (const row of await db.chat.unfinishedPlanWorkspaces()) {
+      if (this.recoveredPreviews.has(row.operation_id) || !runtime.isOnline(row.agent_id) ||
+          turns.active(row.user_id).some(t => t.conversationId === row.conversation_id)) continue
+      try {
+        const stop = planScript(row.operation_id, 'stopPreview', {}, 0)
+        await this.run(row, buildShellCommand(stop.script, row.cwd, { ...gitBaseEnv(), ...stop.env }))
+        this.recoveredPreviews.add(row.operation_id)
+      } catch { /* Retry when the machine is reachable. */ }
+    }
     for (const row of await db.chat.orphanWorkspaces()) {
       try {
         if (!runtime.isOnline(row.agent_id) || turns.active(row.user_id).some(t => t.conversationId === row.conversation_id)) continue

@@ -2,6 +2,7 @@ import {
   claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves,
   type LlmClient, type LlmProvider, type LlmRequest, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
 } from '@voicechat/shared'
+import { plannerBrowserText } from './prompts.js'
 import { dispatcherModel } from '../prompt/dispatcher.js'
 import { redact } from '../operator/operatorMcp.js'
 import { errorReason, type TurnBudget } from '../turnRecovery.js'
@@ -34,6 +35,7 @@ type Options = {
   planner: Target
   builtin: (id: string) => string
   approval?: boolean
+  browser?: boolean
   write?: boolean | (() => Promise<boolean>)
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
@@ -202,7 +204,8 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
     try {
       const write = !dispatch && (typeof options.write === 'function' ? await options.write() : options.write)
       const system = options.builtin('builtin.roles.' + role) +
-        (write ? '\n\n' + options.builtin('builtin.roles.planner-write') : '')
+        (write ? '\n\n' + options.builtin('builtin.roles.planner-write') : '') +
+        (write && options.browser ? '\n' + plannerBrowserText : '')
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
       const output = await callRole(options, role, target, prompt, system, stage, usage, result.usage)

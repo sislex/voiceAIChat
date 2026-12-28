@@ -1,6 +1,7 @@
 import type { LlmProvider, PlanRunState, TurnMeta, TurnPlan } from '@voicechat/shared'
 import type { PlanStageResult } from '../db/planStageResults.js'
 import type { TurnManagerDeps } from '../turns.js'
+import { visibleOutput } from './assemble.js'
 import type { PlanExecution } from './execute.js'
 
 type Chat = TurnManagerDeps['db']['chat']
@@ -23,7 +24,7 @@ function interrupted(snapshot: Snapshot, turnId: string, outputs: Map<string, st
     planRun: { ...planRun, stages, status: 'cancelled', costUsd: usage.costUsd ?? planRun.costUsd } }
   const ready = stages.filter(s => s.status === 'done' && outputs.has(s.id))
   const text = ready.filter(s => !ready.some(parent => s.id.startsWith(parent.id + '/')))
-    .map(s => s.title + '\n' + outputs.get(s.id)).join('\n\n') || 'Нет готовых результатов.'
+    .map(s => s.title + '\n' + visibleOutput(outputs.get(s.id), s.change?.commit)).join('\n\n') || 'Нет готовых результатов.'
   return { text, meta }
 }
 

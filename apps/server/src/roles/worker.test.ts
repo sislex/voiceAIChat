@@ -129,7 +129,9 @@ it('allows only read endpoints and requires a browser grant', () => {
   const request = workerRequest(base, '', '', true)
   const urls = JSON.stringify(request).match(/https:[^"]+/g)!
   expect(urls).toHaveLength(6)
-  for (const value of urls) expect(new URL(value).searchParams.getAll('ro')).toEqual(['1'])
+  expect(request.previewMcpUrl).toBe('https://example.org/tools?token=abc')
+  for (const value of urls.filter(url => url !== request.previewMcpUrl))
+    expect(new URL(value).searchParams.getAll('ro')).toEqual(['1'])
   expect(JSON.stringify(request)).not.toContain('SECRET')
 })
 

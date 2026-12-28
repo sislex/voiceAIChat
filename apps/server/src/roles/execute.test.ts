@@ -20,6 +20,18 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+it('serializes the turn browser even for independent stages', async () => {
+  const events: string[] = []
+  const opts = options(...['a', 'b'].map(id => ({ ...stage(id), browser: true as const })))
+  await executePlan({ ...opts, parallel: 3, runStage: async r => {
+    events.push(r.task)
+    await wait(10)
+    events.push('end ' + r.task)
+    return answer('ok')
+  } })
+  expect(events).toEqual(['a', 'end a', 'b', 'end b'])
+})
+
 it('drains readers before a writer and resets failures before admitting the next job', async () => {
   const write = (id: string): PlanStage => ({ ...stage(id), access: 'write' })
   const log: string[] = []

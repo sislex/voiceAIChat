@@ -82,6 +82,16 @@ export class PlanWorkspace {
         // Drop a partial UTF-8 character at the 200 KiB boundary.
         return new StringDecoder('utf8').write(data)
       },
+      async withPreview<T>(check: (preview: { url: string; commit: string }) => Promise<T>) {
+        const commit = head
+        try {
+          const url = (await run('preview', { VC_PLAN_TARGET: commit })).toString().trim()
+          if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Invalid plan preview URL')
+          return await check({ url, commit })
+        } finally {
+          await run('stopPreview')
+        }
+      },
       async close() { await run('close') }
     }
   }

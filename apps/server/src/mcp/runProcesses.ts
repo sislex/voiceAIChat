@@ -23,8 +23,16 @@ export interface ProcessScope {
 export const RUN_PROCESS_HELPER = String.raw`
 import os, sys, json, subprocess, signal, time, fcntl
 request=json.loads(sys.argv[1])
-root=request['root']
-if not os.path.isabs(root) or os.path.realpath(root)!=root or '/tasks/' not in root:
+preview=request.get('planPreview',False)
+if preview:
+    # The verified Git worktree admin directory is outside the stage's files.
+    request['runId']=os.environ['VC_GIT_PLAN']
+    root=os.path.realpath(os.environ['VC_PLAN_ADMIN'])
+    with open(root+'/sislexa-plan') as marker:
+        if marker.read().strip()!=request['runId']: raise RuntimeError('foreign_plan')
+else:
+    root=request['root']
+if not os.path.isabs(root) or os.path.realpath(root)!=root or (not preview and '/tasks/' not in root):
     raise RuntimeError('process_root_not_canonical')
 def command(args):
     p=subprocess.run(args,capture_output=True,text=True,timeout=30,env=dict(os.environ,LC_ALL='C'))
@@ -55,6 +63,7 @@ def listening(pids):
     for line in command(['lsof','-nP','-a','-p',','.join(map(str,pids)),'-iTCP','-sTCP:LISTEN','-Fpn']).splitlines():
         if line.startswith('p') and line[1:].isdigit(): pid=int(line[1:])
         elif line.startswith('n') and pid:
+            if preview and not line.startswith('n127.0.0.1:'): continue
             try: result.setdefault(pid,set()).add(int(line.rsplit(':',1)[1]))
             except ValueError: pass
     return {pid:sorted(values) for pid,values in result.items()}
@@ -135,7 +144,7 @@ def sweep():
     st=os.stat(root)
     if request.get('identity') and request['identity']!=str(st.st_dev)+':'+str(st.st_ino):
         raise RuntimeError('process_root_identity_changed')
-    rows=table(); cwd=locations()
+    rows=table(); cwd={} if request.get('runId') else locations()
     excluded={os.getpid()}; parent=os.getppid()
     while parent in rows and parent not in excluded:
         excluded.add(parent); parent=rows[parent]['ppid']
@@ -165,6 +174,12 @@ def sweep():
                     if (time.time()-started)*1000<request.get('maxAgeMs',1800000): continue
                 records[pid]=dict(rows[pid],cwd=path,ports=ports(pid))
     count=stop(list(records.values()))
+    if preview:
+        # Wait for the supervisor's last snapshot before removing the registry.
+        signal.alarm(15)
+        with open(root+'/sislexa-plan') as marker:
+            fcntl.flock(marker,fcntl.LOCK_EX)
+        return
     stop_gradle({r['cwd'] for r in records.values()})
     if count:
         fd=os.open(root+'/.process-cleanup.log',os.O_WRONLY|os.O_APPEND|os.O_CREAT|os.O_NOFOLLOW,0o600)
@@ -180,6 +195,42 @@ else:
     env['GRADLE_USER_HOME']=root+'/.gradle-'+run
     env['GRADLE_OPTS']=env.get('GRADLE_OPTS','')+' -Dorg.gradle.daemon=false -Dkotlin.compiler.execution.strategy=in-process'
     env['ORG_GRADLE_PROJECT_kotlin.compiler.execution.strategy']='in-process'
+    if preview:
+        import socket
+        request['cwd']=os.getcwd()
+        reserved={8787,25273,28787,31787,35273,*json.loads(os.environ['VC_STAND_PORTS'])}
+        for _ in range(32):
+            with socket.socket() as sock:
+                sock.bind(('127.0.0.1',0))
+                port=sock.getsockname()[1]
+            if port not in reserved: break
+        else: raise RuntimeError('reserved_port')
+        env.update(HOST='127.0.0.1',PORT=str(port),BROWSER='none')
+        scripts={}
+        if os.path.isfile('package.json'):
+            with open('package.json') as f: scripts=json.load(f).get('scripts',{})
+        if 'dev' in scripts:
+            request['script']='exec npm run dev'
+            if 'vite' in scripts['dev']: request['script']+=' -- --host "$HOST" --port "$PORT" --strictPort'
+            elif 'next dev' in scripts['dev']: request['script']+=' -- --hostname "$HOST" --port "$PORT"'
+        elif os.path.isfile('index.html'):
+            request['script']='exec python3 -m http.server "$PORT" --bind "$HOST"'
+        else: raise RuntimeError('missing_dev_script')
+        # Keep the existing supervisor and its deadline alive after the agent RPC returns.
+        reader,ready=os.pipe()
+        if os.fork():
+            os.close(ready)
+            address=os.read(reader,128)
+            if not address: raise RuntimeError('preview_start_failed')
+            print(address.decode())
+            sys.exit(0)
+        os.close(reader)
+        lease=open(root+'/sislexa-plan')
+        fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        os.setsid()
+        null=os.open(os.devnull,os.O_RDWR)
+        for fd in (0,1,2): os.dup2(null,fd)
+        startup=time.time()+30
     child=None; aborted=False
     def abort(signum,frame):
         global aborted
@@ -191,19 +242,32 @@ else:
             records=snapshot(child.pid,known)
             update(run,scope,records,deadline)
             code=child.poll()
+            if preview and ready is not None:
+                if any(port in r['ports'] and same(r,table()) for r in records):
+                    os.write(ready,('http://127.0.0.1:'+str(port)).encode())
+                    os.close(ready); ready=None
+                elif time.time()>=startup: aborted=True
             if code is not None or aborted or time.time()>=deadline:
                 records=snapshot(child.pid,known)
                 update(run,scope,records,deadline)
                 break
-            time.sleep(1)
+            time.sleep(.25 if preview else 1)
         if aborted or time.time()>=deadline or not request.get('retain'):
             stop(records)
-            stop_gradle({request['cwd'],*[r['cwd'] for r in records]})
+            if not preview: stop_gradle({request['cwd'],*[r['cwd'] for r in records]})
         sys.exit(124 if time.time()>=deadline else 130 if aborted else code)
     finally:
         if child is not None and child.poll() is None:
             stop(snapshot(child.pid,known))
 `
+
+/** Only called from the verified plan script. Never sweep by directory or port. */
+export function planPreviewCommand(stop: boolean): string {
+  return 'python3 -c ' + quote(RUN_PROCESS_HELPER) + ' ' + quote(JSON.stringify({
+    mode: stop ? 'sweep' : 'run', planPreview: true, scope: 'browser',
+    stage: 'browser', timeoutMs: 30 * 60_000, terminationGraceMs: 1500
+  }))
+}
 
 export function processCommand(script: string, cwd: string, env: Record<string, string>, timeoutMs: number, scope: ProcessScope): string {
   return 'python3 -c ' + quote(RUN_PROCESS_HELPER) + ' ' + quote(JSON.stringify({
