@@ -1,0 +1,66 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { parseStandCode, standCodeScript, type StandCodeInput } from './standCode.js'
+
+let root: string
+const put = (name: string, text: string) => { mkdirSync(dirname(join(root, name)), { recursive: true }); writeFileSync(join(root, name), text) }
+const run = (input: StandCodeInput) => {
+  const { script, env } = standCodeScript(input)
+  return parseStandCode(execFileSync('/bin/sh', ['-c', script], { cwd: root, env: { ...process.env, ...env }, encoding: 'utf8' }))!
+}
+const task = 'В src/web-ui покажи подробности лимита'
+
+beforeAll(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'stand-code-')))
+  put('src/web-ui/src/Quota.tsx', "import { a } from './a'\nexport function Quota() {\n  return <p className=\"quota-line\">Остаток лимита</p>\n}\n")
+  put('src/web-ui/src/quota.css', '.quota-line { color: red; }\n')
+  put('src/web-ui/src/Quota.test.tsx', "import { it } from 'vitest'\nit('shows', () => {\n  screen('Остаток лимита')\n})\n")
+  put('src/web-ui/src/crlf.ts', 'const one = 1\r\nconst two = 2\r\n')
+  put('src/api/src/quota.ts', '// лимита\nexport const quota = 1\n')
+  for (const repo of ['web-ui', 'api']) execFileSync('git', ['init', '-q'], { cwd: join(root, 'src', repo) })
+})
+afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+describe('code of a stand', () => {
+  it('maps only the repository the task names', () => {
+    const named = run({ op: 'map', task })
+    expect(named.hits).toContain('src/web-ui/src/Quota.tsx:3')
+    expect(named.tree).not.toContain('src/api')
+    expect(run({ op: 'map', task: 'Покажи подробности лимита' }).tree).toContain('src/api/src/: quota.ts')
+  })
+
+  it('shows the chosen files and the matches of patterns', () => {
+    const { text, files } = run({ op: 'look', task, files: ['src/web-ui/src/Quota.tsx', '../../etc/passwd'], patterns: ['quota-line|nothing', '(a+)+$'] })
+    expect(files).toEqual(['src/web-ui/src/Quota.tsx'])
+    expect(text).toContain('src/web-ui/src/quota.css:1 .quota-line')
+  })
+
+  it('adds styles and the nearest test to the named places', () => {
+    const { files, text } = run({ op: 'cut', task, places: [{ path: 'src/web-ui/src/Quota.tsx', from: 3, to: 3 }], texts: ['Остаток лимита'], missing: [] })
+    expect(files).toEqual(['src/web-ui/src/Quota.tsx', 'src/web-ui/src/quota.css', 'src/web-ui/src/Quota.test.tsx'])
+    expect(text).toContain("screen('Остаток лимита')")
+  })
+
+  it('returns the places an editor asks for', () => {
+    expect(run({ op: 'fetch', task, asks: ['Quota.tsx:2-3'] }).text).toBe('=== src/web-ui/src/Quota.tsx:2-3\nexport function Quota() {\n  return <p className="quota-line">Остаток лимита</p>')
+  })
+
+  it('applies exact blocks and reports the rest', () => {
+    symlinkSync(tmpdir(), join(root, 'out'))
+    const result = run({ op: 'apply', edits: [
+      { path: 'src/web-ui/src/crlf.ts', find: 'const two = 2\n', put: 'const two = $&\n' },
+      { path: 'src/web-ui/src/new.ts', find: '', put: 'export {}\n' },
+      { path: 'src/web-ui/src/crlf.ts', find: 'const', put: 'let' },
+      { path: '../escape.ts', find: '', put: 'x' },
+      { path: 'out/escape.ts', find: '', put: 'x' },
+      { path: 'src/web-ui/.git/hooks/pre-commit', find: '', put: 'x' }
+    ] })
+    expect(result.done).toEqual(['src/web-ui/src/crlf.ts', 'src/web-ui/src/new.ts'])
+    expect(result.bad?.map(item => item.why)).toEqual(['найдено раз: 2', 'путь вне стенда', 'путь вне стенда', 'путь вне стенда'])
+    expect(readFileSync(join(root, 'src/web-ui/src/crlf.ts'), 'utf8')).toBe('const one = 1\r\nconst two = $&\r\n')
+    expect(existsSync(join(root, 'src/web-ui/.git/hooks/pre-commit'))).toBe(false)
+  })
+})

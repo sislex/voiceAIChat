@@ -1,0 +1,304 @@
+// Runs on the machine of a stand through `node -e` (see standCode.ts); plain Node without dependencies.
+// Shows a model the code it needs in one or two calls and applies its edits: no model reads files itself.
+const fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib')
+const { execFileSync } = require('node:child_process')
+const input = JSON.parse(zlib.gunzipSync(Buffer.from(process.env.VC_CODE_INPUT, 'base64')).toString())
+const SOURCE = /\.([cm]?[jt]sx?|css|scss|html|vue|svelte|py|go|java|rb|php|sql)$/
+const NOISE = /(^|\/)(node_modules|dist|build|vendor|coverage|artifacts|\.git)\/|\.min\.|\.d\.ts$|\.snap$/
+const TEST = /\.(test|spec|stories)\.|(^|\/)(tests?|__tests__)\/|fixtures?\./
+const MAX_FILE = 600_000, BLOCK = 160
+const slash = value => value.split(path.sep).join('/')
+const root = fs.realpathSync(process.cwd())
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|VC_)/.test(key)))
+const git = (cwd, ...args) => execFileSync('git', ['--no-optional-locks', '-c', 'core.quotepath=false', ...args], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'], env })
+const inside = file => file === root || file.startsWith(root + path.sep)
+const indent = line => line.match(/^ */)[0].length
+
+function finish(result) { process.stdout.write('\n==VC:code==\n' + zlib.gzipSync(JSON.stringify(result)).toString('base64') + '\n==VC:done==\n') }
+
+function repositories() {
+  try { if (inside(fs.realpathSync(git(root, 'rev-parse', '--show-toplevel').trim()))) return [root] } catch { /* The stand folder holds several repositories. */ }
+  const found = []
+  const walk = (dir, depth) => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.name === '.git') found.push(dir)
+      else if (item.isDirectory() && depth < 4 && item.name !== 'node_modules' && !item.name.startsWith('.')) walk(path.join(dir, item.name), depth + 1)
+    }
+  }
+  walk(root, 1)
+  return found.slice(0, 10)
+}
+
+/** Source files of the stand with paths from its folder. A task that names repositories is searched only there. */
+function index() {
+  const all = repositories()
+  const task = String(input.task ?? '').toLowerCase()
+  // A bare word such as «make» may be about the product, so only a path or a compound name counts.
+  const names = new Set([...task.matchAll(/[\w./-]+/g)].flatMap(([word]) => { word = word.replace(/[./]+$/, ''); return [word, ...(word.includes('-') ? word.split('/') : [])] }))
+  const named = all.filter(repo => repo !== root && (names.has(slash(path.relative(root, repo)).toLowerCase()) || (path.basename(repo).includes('-') && names.has(path.basename(repo).toLowerCase()))))
+  const files = []
+  for (const repo of named.length ? named : all) for (const name of git(repo, 'ls-files', '-z', '-co', '--exclude-standard').split('\0')) {
+    if (!SOURCE.test(name) || NOISE.test(name)) continue
+    const file = path.join(repo, name)
+    try {
+      const stat = fs.lstatSync(file)
+      if (!stat.isFile() || stat.size > MAX_FILE) continue
+    } catch { continue }
+    const text = fs.readFileSync(file, 'utf8')
+    files.push({ path: slash(path.relative(root, file)), text, lines: text.split('\n'), test: TEST.test(name) })
+  }
+  return files
+}
+
+/** Blocks at indent 0 and 2 with their extent: enough to point at a function or a hook inside a large component. */
+function outline(file) {
+  if (/\.s?css$/.test(file.path)) return file.lines.flatMap((line, i) => /\{/.test(line) ? [{ from: i + 1, to: i + 1, name: line.trim().slice(0, 90) }] : [])
+  const start = /^( {0,2})(?:export )?(?:default )?(?:(?:async|public|private|static|readonly) )*(?:function|const|class|interface|type|let|enum|def|func|useEffect|useLayoutEffect|return|describe|it|test|[\w#]+\([^)]*\)[^;]*\{$)\b/
+  return file.lines.flatMap((line, i) => {
+    if (!start.test(line) && !/^ {0,2}(?:async |private |public )*[\w#]+\(.*\{$/.test(line)) return []
+    const own = indent(line)
+    let end = i
+    for (let j = i + 1; j < file.lines.length; j++) {
+      const next = file.lines[j]
+      if (!next.trim()) continue
+      if (indent(next) < own || (indent(next) === own && !/^[)\]}]/.test(next.trim()))) break
+      end = j
+    }
+    return [{ from: i + 1, to: end + 1, name: line.trim().slice(0, 100) }]
+  })
+}
+
+/** The smallest block around a line that is worth showing: an element, a handler or a hook, judged by indentation. */
+function around(file, line, min = 4, max = 90) {
+  const { lines } = file
+  let best = null, at = line - 1
+  while (at >= 0 && at < lines.length) {
+    const base = indent(lines[at])
+    let end = at
+    for (let j = at + 1; j < lines.length; j++) {
+      if (!lines[j].trim()) continue
+      const own = indent(lines[j])
+      if (own < base || (own === base && !/^([)\]}]|<\/|\/>|>)/.test(lines[j].trim()))) break
+      end = j
+    }
+    const size = end - at + 1
+    if (size > max) break
+    best = [at + 1, end + 1]
+    if (size >= Math.max(min, 12) && end >= line - 1) break
+    let up = at - 1
+    while (up >= 0 && (!lines[up].trim() || indent(lines[up]) >= base)) up--
+    at = up
+  }
+  return best ?? [Math.max(1, line - 5), Math.min(lines.length, line + 5)]
+}
+
+const stem = word => { word = word.toLowerCase(); return /[а-яё]/.test(word) ? word.slice(0, word.length > 5 ? Math.max(4, word.length - 3) : 4) : word }
+const STOP = new Set('нужно сделай стенд репозиторий который которая которые когда этого чтобы также сначала сразу всегда виден видно если только более можно должен должна'.split(' ').map(stem))
+function terms(task, files) {
+  const names = new Set(files.map(file => file.path.split('/').slice(0, 2)).flat().map(name => name.toLowerCase()))
+  return [...new Set((task.match(/[\p{L}][\p{L}\d]{3,}/gu) ?? []).filter(word => !names.has(word.toLowerCase())).map(stem))].filter(word => !STOP.has(word)).slice(0, 60)
+}
+
+/** Lines of the interface and comments that share rare words with the task. */
+function hits(files, words, limit = 60, perFile = 6) {
+  const code = files.filter(file => !file.test).map(file => ({ file, lower: file.lines.map(line => line.toLowerCase()) }))
+  const weight = new Map(words.map(word => [word, Math.log(1 + code.length / (1 + code.filter(({ file }) => (file.lowerText ??= file.text.toLowerCase()).includes(word)).length))]))
+  const rows = []
+  for (const { file, lower } of code) lower.forEach((line, i) => {
+    let score = 0, count = 0
+    for (const word of words) if (line.includes(word)) { score += weight.get(word); count++ }
+    if (count) rows.push({ path: file.path, line: i + 1, score: score * (1 + .5 * (count - 1)), text: file.lines[i].trim().slice(0, 170) })
+  })
+  rows.sort((a, b) => b.score - a.score)
+  const seen = new Map(), out = []
+  for (const row of rows) {
+    const count = (seen.get(row.path) ?? 0) + 1
+    seen.set(row.path, count)
+    if (count <= perFile) out.push(row)
+    if (out.length === limit) break
+  }
+  return out
+}
+
+/** Patterns come from a model: only alternatives and simple wildcards work, so a pattern cannot hang the search. */
+function matcher(pattern) {
+  const parts = String(pattern).replace(/^\(\?i\)/, '').slice(0, 200).split('|').map(part => part
+    .replace(/\\[bB]|\(\?[:=!]|[\^$()]/g, '').replace(/\\s[*+]?|\\W[*+]?/g, ' ').replace(/\\(.)/g, '$1').toLowerCase()
+    .split(/\.[*+]\??|\[[^\]]*\][*+?]?/).filter(Boolean)).filter(part => part.join('').trim().length > 1)
+  return line => {
+    const lower = line.toLowerCase()
+    return parts.some(part => { let at = 0; return part.every(text => { const found = lower.indexOf(text, at); at = found + text.length; return found >= 0 }) })
+  }
+}
+function grep(files, pattern, { tests = false, limit = 14 } = {}) {
+  const match = matcher(pattern), out = []
+  for (const file of files) if (file.test === tests) file.lines.forEach((line, i) => { if (match(line)) out.push({ path: file.path, line: i + 1, text: line.trim().slice(0, 170) }) })
+  return { rows: out.slice(0, limit), total: out.length }
+}
+const show = rows => rows.map(row => `${row.path}:${row.line} ${row.text}`).join('\n')
+
+/** File names by folder. Of a large stand only the folders that share words with the task are listed in full. */
+function tree(files, found, limit = 60_000) {
+  const dirs = new Map()
+  for (const file of files) if (!file.test) {
+    const at = file.path.lastIndexOf('/'), dir = file.path.slice(0, Math.max(0, at)) || '.'
+    if (!dirs.has(dir)) dirs.set(dir, [])
+    dirs.get(dir).push(file.path.slice(at + 1) + (file.lines.length > 400 ? `(${file.lines.length})` : ''))
+  }
+  const near = new Map()
+  for (const row of found) { const dir = row.path.slice(0, row.path.lastIndexOf('/')); near.set(dir, (near.get(dir) ?? 0) + row.score) }
+  const rows = [...dirs].map(([dir, names]) => ({ dir, text: dir + '/: ' + names.join(' '), score: near.get(dir) ?? 0 }))
+  let size = 0
+  const kept = new Set([...rows].sort((a, b) => b.score - a.score).filter(row => (size += row.text.length) <= limit).map(row => row.dir))
+  const rest = rows.filter(row => !kept.has(row.dir)).map(row => row.dir)
+  return rows.filter(row => kept.has(row.dir)).map(row => row.text).join('\n') + (rest.length ? '\nДругие папки: ' + rest.join(' ').slice(0, 6000) : '')
+}
+
+function look(files, by) {
+  const picked = [...new Set(input.files)].filter(name => by.has(name)).slice(0, 8).map(name => by.get(name)), patterns = input.patterns.slice(0, 12)
+  const match = patterns.map(matcher)
+  const found = patterns.map(pattern => { const { rows, total } = grep(files, pattern); return `## ${pattern} — всего ${total}\n${show(rows)}` })
+  const maps = picked.map(file => file.text.length < 7000
+    ? `## ${file.path} целиком\n${file.lines.map((line, i) => `${i + 1} ${line}`).join('\n')}`
+    : `## ${file.path}, ${file.lines.length} строк, блоки\n${outline(file).filter(block => file.lines.length < 1200 || block.to - block.from > 2 || match.some(test => test(block.name))).map(block => `${block.from}-${block.to} ${block.name}`).join('\n').slice(0, 22_000)}`)
+  // Inside a component of hundreds of lines a list of functions says nothing about the markup: show the blocks around the matches.
+  for (const file of picked) {
+    if (file.text.length < 7000) continue
+    const blocks = outline(file), nested = new Map()
+    for (const pattern of patterns) for (const row of grep([file], pattern, { tests: file.test, limit: 60 }).rows) {
+      if (blocks.some(block => block.from <= row.line && block.to >= row.line && block.to - block.from < 90)) continue
+      const [from, to] = around(file, row.line)
+      if (!nested.has(from)) nested.set(from, `${from}-${to} ${file.lines[from - 1].trim().slice(0, 90)}${row.line !== from ? ' … ' + row.text.slice(0, 90) : ''}`)
+    }
+    if (nested.size) maps.push(`## ${file.path}, разметка и вложенные блоки\n${[...nested.values()].slice(0, 70).join('\n')}`)
+  }
+  return { text: `Найденные строки:\n${found.join('\n')}\n\nФайлы:\n${maps.join('\n\n')}`.slice(0, 120_000), files: picked.map(file => file.path) }
+}
+
+/** What an editor asked for: `path:from-to`, a path, or words to search for. */
+function fetchCode(files, by, asks, limit = 40_000) {
+  const out = []
+  let size = 0
+  const add = (file, from, to) => {
+    const text = `=== ${file.path}:${from}-${to}\n${file.lines.slice(from - 1, to).join('\n')}`
+    if (out.some(part => part.path === file.path && part.from <= from && part.to >= to) || size + text.length > limit) return
+    size += text.length
+    out.push({ path: file.path, from, to, text })
+  }
+  for (const ask of asks) {
+    const place = /^`?([\w./@-]+\.\w+)(?::(\d+)(?:-(\d+))?)?`?$/.exec(ask.trim())
+    const file = place && (by.get(place[1]) ?? files.find(item => item.path.endsWith('/' + place[1])))
+    if (file) {
+      const from = Math.min(file.lines.length, Math.max(1, Number(place[2] ?? 1))), to = Number(place[3] ?? (place[2] ? from + 60 : 260))
+      add(file, from, Math.max(from, Math.min(file.lines.length, to, from + 260)))
+    } else for (const row of grep(files, ask, { limit: 4 }).rows) add(by.get(row.path), ...around(by.get(row.path), row.line, 8, 110))
+  }
+  return out
+}
+
+/** The named ranges widened to whole blocks and merged; styles, imports and the nearest tests are added here. */
+function cut(files, by, budget = 90_000, testCount = 2) {
+  const want = new Map(), places = input.places.filter(place => by.has(place.path)).slice(0, 40), texts = (input.texts ?? []).filter(text => text.length > 3).slice(0, 20)
+  const add = (name, from, to) => { if (!want.has(name)) want.set(name, []); want.get(name).push([from, to]) }
+  for (const place of places) {
+    const file = by.get(place.path)
+    let from = Math.max(1, Math.min(place.from, file.lines.length)), to = Math.max(from, Math.min(place.to, file.lines.length, from + BLOCK + 99))
+    if (file.text.length < 6000) { from = 1; to = file.lines.length } else {
+      const block = outline(file).filter(item => item.from <= from && item.to >= to && item.to - item.from < 220).sort((a, b) => (a.to - a.from) - (b.to - b.from))[0]
+      if (block) ({ from, to } = block)
+    }
+    add(place.path, from, to)
+  }
+  const code = [...want].flatMap(([name, ranges]) => ranges.map(([from, to]) => by.get(name).lines.slice(from - 1, to).join('\n'))).join('\n')
+  const classes = [...new Set([...code.matchAll(/class(?:Name)?=(?:"([^"]+)"|\{`([^`]+)`)/g)].flatMap(match => (match[1] ?? match[2]).split(/[\s${}?:'"]+/)).filter(name => /^[a-z][\w-]{4,}$/.test(name)))]
+  for (const file of files.filter(file => /\.s?css$/.test(file.path) && !want.has(file.path) && file.text.length < 5000 && classes.some(name => file.text.includes('.' + name))).slice(0, 3)) add(file.path, 1, file.lines.length)
+  const base = name => name.split('/').at(-1), touched = [...want.keys()].map(name => base(name).replace(/\.\w+$/, ''))
+  const rare = new Map(texts.map(text => [text, 1 / Math.sqrt(1 + files.filter(file => file.test && file.text.includes(text)).length)]))
+  const tests = files.filter(file => /\.(test|spec)\./.test(file.path)).flatMap(file => outline(file).filter(block => /^(it|test)\b/.test(block.name)).flatMap(block => {
+    const body = file.lines.slice(block.from - 1, block.to).join('\n'), score = texts.reduce((sum, text) => sum + (body.includes(text) ? rare.get(text) : 0), 0)
+    return score ? [{ ...block, file, score: score + (touched.some(name => base(file.path).startsWith(name + '.')) ? .3 : 0) }] : []
+  })).sort((a, b) => b.score - a.score).slice(0, testCount)
+  for (const { file, from, to } of tests) {
+    if (!want.has(file.path)) add(file.path, 1, Math.max(1, file.lines.findIndex(line => /^(describe|it|test)\b/.test(line))))
+    add(file.path, from, to)
+  }
+  for (const name of touched) {
+    const file = files.find(file => base(file.path).startsWith(name + '.') && /\.(test|spec)\./.test(file.path) && file.text.length < 6000)
+    if (file) want.set(file.path, [[1, file.lines.length]])
+  }
+  for (const name of new Set(places.map(place => place.path))) {
+    const last = by.get(name).lines.findLastIndex((line, i) => i < 200 && /from ['"][^'"]+['"]|^import /.test(line))
+    if (last >= 0) add(name, 1, last < 45 ? last + 1 : 20)
+  }
+  let size = 0
+  const parts = [], dropped = []
+  for (const [name, ranges] of want) {
+    const file = by.get(name), merged = []
+    for (const [from, to] of ranges.sort((a, b) => a[0] - b[0])) {
+      const last = merged.at(-1)
+      if (last && from <= last[1] + 8) last[1] = Math.max(last[1], to); else merged.push([from, to])
+    }
+    for (const [from, to] of merged) {
+      const text = `=== ${name}:${from}-${to} из ${file.lines.length}\n${file.lines.slice(from - 1, to).join('\n')}`
+      if (size + text.length > budget) { dropped.push(`${name}:${from}-${to}`); continue }
+      size += text.length
+      parts.push({ path: name, from, to, text })
+    }
+  }
+  const more = fetchCode(files, by, (input.missing ?? []).slice(0, 6), 16_000).filter(item => !parts.some(part => part.path === item.path && part.from <= item.from && part.to >= item.to))
+  return { text: [...parts, ...more].map(part => part.text).join('\n\n'), files: [...want.keys()], dropped }
+}
+
+/** Every block must match once; what does not is returned to the model and nothing is guessed. */
+function apply() {
+  const bad = [], done = new Set(), created = new Set()
+  for (const { path: name, find, put } of input.edits) {
+    const fail = why => bad.push({ path: name, find, put, why })
+    const file = path.resolve(root, name)
+    let parent = path.dirname(file)
+    while (!fs.existsSync(parent) && parent !== path.dirname(parent)) parent = path.dirname(parent)
+    if (!inside(file) || file === root || !inside(fs.realpathSync(parent)) || /(^|\/)(\.git|node_modules)(\/|$)/i.test(slash(path.relative(root, file)))) { fail('путь вне стенда'); continue }
+    const exists = fs.existsSync(file)
+    if (exists && !fs.lstatSync(file).isFile()) { fail('это не файл'); continue }
+    if (!find.trim()) {
+      if (exists) { fail('файл уже есть'); continue }
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, put, { flag: 'wx' })
+      created.add(name)
+    } else {
+      if (!exists) { fail('файла нет'); continue }
+      const raw = fs.readFileSync(file, 'utf8'), crlf = raw.includes('\r\n'), text = crlf ? raw.replaceAll('\r\n', '\n') : raw
+      const count = text.split(find).length - 1
+      if (count !== 1) { fail('найдено раз: ' + count); continue }
+      const next = text.replace(find, () => put)
+      fs.writeFileSync(file, crlf ? next.replaceAll('\n', '\r\n') : next)
+    }
+    done.add(name)
+  }
+  return { done: [...done], created: [...created], bad }
+}
+
+function errorCode(by) {
+  const shown = new Map()
+  for (const { path: name, line } of input.errors) {
+    const file = by.get(name)
+    if (!file || !line) continue
+    const block = outline(file).filter(item => item.from <= line && item.to >= line && item.to - item.from < 120 && item.to > item.from + 1).sort((a, b) => (a.to - a.from) - (b.to - b.from))[0]
+    const from = block?.from ?? Math.max(1, line - 15), to = block?.to ?? Math.min(file.lines.length, line + 15)
+    shown.set(name + from, `=== ${name}:${from}-${to}\n${file.lines.slice(from - 1, to).join('\n')}`)
+  }
+  return { text: [...shown.values()].join('\n\n').slice(0, 45_000) }
+}
+
+try {
+  if (input.op === 'apply') finish(apply())
+  else {
+    const files = index(), by = new Map(files.map(file => [file.path, file]))
+    if (!files.length) finish({ error: 'no_code' })
+    else if (input.op === 'map') { const found = hits(files, terms(input.task, files)); finish({ hits: show(found), tree: tree(files, found) }) }
+    else if (input.op === 'look') finish(look(files, by))
+    else if (input.op === 'cut') finish(cut(files, by))
+    else if (input.op === 'fetch') finish({ text: fetchCode(files, by, input.asks.slice(0, 16)).map(part => part.text).join('\n\n') })
+    else finish(errorCode(by))
+  }
+} catch (error) { finish({ error: String(error && error.message || error).slice(0, 400) }) }

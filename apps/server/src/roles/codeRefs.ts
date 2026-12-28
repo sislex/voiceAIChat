@@ -1,3 +1,5 @@
+import type { ChangeStand } from './codeChange.js'
+
 /** A place in the code of a stand that a reading stage found; the model names it, the server supplies the text. */
 export interface CodeRef { stand: string; path: string; from: number; to: number; note: string }
 
@@ -20,22 +22,34 @@ export function parseCodeRefs(text: string): CodeRef[] {
 
 export type ReadLines = (ref: CodeRef) => Promise<string>
 
-/** Exact lines through the read-only Make endpoint of the turn, so the stand rules and access checks stay in Make. */
-export function makeLineReader(address: string, fetchImpl: typeof fetch = fetch): ReadLines {
+/** A read-only tool of Make for this turn, so the stand rules and access checks stay in Make. */
+export async function makeTool(address: string, name: string, args: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<unknown> {
   const url = new URL(address)
   url.searchParams.set('ro', '1')
-  return async ref => {
-    const response = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(15_000),
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stand_files',
-        arguments: { stand: /^\d+$/.test(ref.stand) ? Number(ref.stand) : ref.stand, action: 'read', path: ref.path, offset: ref.from, limit: ref.to - ref.from + 1 } } }) })
-    const raw = await response.text()
-    const body = raw.trimStart().startsWith('{') ? raw : /^data: (.*)$/m.exec(raw)?.[1] ?? ''
-    const result = (JSON.parse(body) as { result?: { isError?: boolean; content?: Array<{ text?: string }> } }).result
-    const text = result?.content?.[0]?.text ?? ''
-    if (!result || result.isError) throw Error(text || 'read failed')
-    return (JSON.parse(text) as { content: string }).content
+  const response = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(15_000),
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })
+  const raw = await response.text()
+  const body = raw.trimStart().startsWith('{') ? raw : /^data: (.*)$/m.exec(raw)?.[1] ?? ''
+  const result = (JSON.parse(body) as { result?: { isError?: boolean; content?: Array<{ text?: string }> } }).result
+  const text = result?.content?.[0]?.text ?? ''
+  if (!result || result.isError) throw Error(text || 'read failed')
+  return JSON.parse(text)
+}
+
+export function makeLineReader(address: string, fetchImpl: typeof fetch = fetch): ReadLines {
+  return async ref => (await makeTool(address, 'stand_files', { stand: /^\d+$/.test(ref.stand) ? Number(ref.stand) : ref.stand,
+    action: 'read', path: ref.path, offset: ref.from, limit: ref.to - ref.from + 1 }, fetchImpl) as { content: string }).content
+}
+
+/** Library stands with a folder that the user marked for development: the only ones an assistant may write to. */
+export async function editableStands(address: string, fetchImpl: typeof fetch = fetch): Promise<ChangeStand[]> {
+  const { stands, markers } = await makeTool(address, 'stands_list', {}, fetchImpl) as {
+    stands: Array<{ id: string; number?: number; name?: string; url?: string; machineId?: string | null; folder?: string | null; builtIn?: boolean }>
+    markers?: { develop?: string[] }
   }
+  return stands.flatMap(item => !item.builtIn && item.number && item.machineId && item.folder && markers?.develop?.includes(item.id)
+    ? [{ number: item.number, name: item.name ?? '', url: item.url, machineId: item.machineId, folder: item.folder }] : [])
 }
 
 /** The answer of the stage followed by the source of every place it named, as it is in the file now. */

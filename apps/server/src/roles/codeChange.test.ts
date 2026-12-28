@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { LlmClient, LlmRequest } from '@voicechat/shared'
+import { TurnBudget } from '../turnRecovery.js'
+import { TurnStages } from '../turnStages.js'
+import { changeCode, parseEdits, type StandCodeAccess } from './codeChange.js'
+
+const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
+const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
+const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
+const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
+
+function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[]) {
+  const requests: LlmRequest[] = [], rows: Array<{ stageId: string; inputTokens?: number | null }> = []
+  const target = (model: string) => {
+    let calls = 0
+    const client: LlmClient = { send(request, handlers) {
+      requests.push(request)
+      const text = answers[model]?.shift()
+      if (text === undefined) { handlers.onError('no answer'); return { cancel() {} } }
+      calls++
+      handlers.onSession?.('session-' + model)
+      const thread = { inputTokens: 100 * calls, cacheReadTokens: 50 * (calls - 1), outputTokens: 10 * calls, cacheCreationTokens: 0 }
+      handlers.onDone(text, { ...thread, codexThreadUsage: thread })
+      return { cancel() {} }
+    } }
+    return { provider: 'codex' as const, model, client }
+  }
+  const code = vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: input.edits.map(item => item.path), bad: [] } : { text: 'код', hits: '', tree: '' })
+  const check = vi.fn<StandCodeAccess['check']>(async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }))
+  const look = page && vi.fn(async () => ({ status: 'done' as const, text: page.shift()! }))
+  const result = changeCode({
+    userId: 'u', text: 'Поменяй one на two', history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
+    access: { code, check, ...access }, dispatcher: target('luna'), reader: target('terra'), editor: target('astra'), page: look,
+    stages: new TurnStages('c', 't', async stage => { rows.push(stage) }, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value
+  })
+  return { result, requests, rows, code, check, look }
+}
+
+describe('one-call code change', () => {
+  it('reads edits, also for a new file', () => {
+    expect(parseEdits('@@@ a.ts\n<<<<<<< НАЙТИ\nx\n=======\n>>>>>>>\n@@@ b.ts\n<<<<<<< НАЙТИ\n=======\ny\n>>>>>>>')).toEqual([
+      { path: 'a.ts', find: 'x\n', put: '' }, { path: 'b.ts', find: '', put: 'y\n' }])
+  })
+
+  it('finds, edits and checks in four calls without the conversation', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, {}, ['ПРОШЛО: видно'])
+    const result = await run.result
+    expect(result).toMatchObject({ done: true })
+    expect(result.done && result.text).toContain('пройдено тестов: 3')
+    expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra'])
+    expect(run.requests[3]!.prompt).toContain('не трогай b')
+    expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
+  })
+
+  it('leaves unclear requests to the ordinary route before reading any code', async () => {
+    const run = setup({ luna: ['{"kind":"forward","reason":"вопрос"}'] })
+    expect(await run.result).toMatchObject({ done: false, reason: 'вопрос', note: undefined })
+    expect(run.code).not.toHaveBeenCalled()
+  })
+
+  it('asks the chosen model when the cheap one finds nothing', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, '{"places":[]}'], astra: [PLACES, EDIT] })
+    expect(await run.result).toMatchObject({ done: true })
+    expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra', 'astra'])
+  })
+
+  it('continues one thread for missing code and failed checks and counts it once', async () => {
+    const check = vi.fn<StandCodeAccess['check']>().mockResolvedValueOnce({ ok: false, failures: [{ path: 'src/a.test.ts', line: 3, test: 't', message: 'expected two' }] }).mockResolvedValue({ ok: true })
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: ['НУЖНО: src/b.ts:1-5 ;; helper', EDIT, EDIT] }, { check })
+    const result = await run.result
+    expect(result).toMatchObject({ done: true })
+    expect(run.code).toHaveBeenCalledWith('u', expect.anything(), expect.objectContaining({ op: 'fetch', asks: ['src/b.ts:1-5', 'helper'] }))
+    expect(run.requests.slice(3).map(item => item.sessionId)).toEqual([null, 'session-astra', 'session-astra'])
+    expect(run.requests[5]!.prompt).toContain('expected two')
+    // astra: 300 total, 100 of them cached; luna 100; two separate terra threads: 100 and 200 with 50 cached.
+    expect(result.usage).toMatchObject({ inputTokens: 550, cacheReadTokens: 150, outputTokens: 70 })
+  })
+
+  it('tells the ordinary route what is already written when checks keep failing', async () => {
+    const check = vi.fn(async () => ({ ok: false, errors: [{ path: 'src/a.ts', line: 1, column: 1, code: 'TS1', message: 'bad', changed: true }] }))
+    const result = await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, EDIT, EDIT, EDIT] }, { check }).result
+    expect(result).toMatchObject({ done: false, reason: 'Проверка не пройдена' })
+    expect(!result.done && result.note).toMatch(/src\/a\.ts[\s\S]*bad/)
+    expect(check).toHaveBeenCalledTimes(4)
+  })
+
+  it('repairs what the page check found', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, EDIT] }, {}, ['НЕ ПРОШЛО: пусто', 'ПРОШЛО'])
+    expect(await run.result).toMatchObject({ done: true })
+    expect(run.look).toHaveBeenCalledTimes(2)
+  })
+})
