@@ -81,6 +81,7 @@ export interface CapabilityStatus {
 export interface SystemCapabilities {
   rolesMode?: boolean
   planExecution?: boolean
+  planWrites?: boolean
   stt: CapabilityStatus
   tts: CapabilityStatus
   /** Deployment configuration only; absence preserves legacy client behavior, not an outage signal. */
