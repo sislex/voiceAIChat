@@ -47,20 +47,36 @@ function readOnly(address?: string) {
   return url.href
 }
 
-export function workerRequest(base: LlmRequest, prompt: string, systemPrompt: string, allowBrowser = false): LlmRequest {
+interface WorkerWorkspace { agentId: string; cwd: string }
+
+function remoteAddress(base: LlmRequest, access: PlanStage['access'], workspace?: WorkerWorkspace) {
+  if (!workspace && access === 'read') return readOnly(base.remote?.mcpUrl)
+  const address = readOnly(base.remote?.mcpUrl)
+  if (!workspace?.agentId.trim() || !workspace.cwd.trim() || !address || base.textOnly)
+    throw Error('Для этапа нужна рабочая копия плана на доступной машине')
+  const url = new URL(address)
+  url.searchParams.set('agent', workspace.agentId)
+  url.searchParams.set('cwd', workspace.cwd)
+  url.searchParams.set('root', workspace.cwd)
+  url.searchParams.set('plan', '1')
+  if (access === 'write') url.searchParams.delete('ro')
+  return url.href
+}
+
+export function workerRequest(base: LlmRequest, prompt: string, systemPrompt: string, allowBrowser = false,
+  access: PlanStage['access'] = 'read', workspace?: WorkerWorkspace): LlmRequest {
   const { userId, accounting, application, model, reasoningEffort, deepThinking, disallowedTools, textOnly } = base
-  const mcpUrl = readOnly(base.remote?.mcpUrl)
+  const mcpUrl = remoteAddress(base, access, workspace)
   const previewMcpUrl = allowBrowser ? readOnly(base.previewMcpUrl) : undefined
   return {
     userId, accounting, application, model, reasoningEffort, deepThinking, disallowedTools,
     sessionId: null, prompt, systemPrompt, systemPromptMode: 'replace',
-    // Native plan mode rejects every MCP call (Claude) or drops the machine (Codex). Reading is enforced
-    // by ro=1 on each address and by toolOnly, which removes the local shell and file tools.
-    permissionMode: textOnly ? 'plan' : 'default', readOnlyRemote: true, executionDisabled: !mcpUrl || !!textOnly, textOnly,
+    // toolOnly removes local tools. Only the copy's remote endpoint may accept writes.
+    permissionMode: textOnly ? 'plan' : 'default', readOnlyRemote: access === 'read', executionDisabled: !mcpUrl || !!textOnly, textOnly,
     ...(!textOnly && {
       toolOnly: true,
       ...(mcpUrl && base.remote && { remote: { mcpUrl, agentName: base.remote.agentName,
-        policySummary: base.remote.policySummary, projectMachines: base.remote.projectMachines } }),
+        policySummary: base.remote.policySummary, projectMachines: workspace ? undefined : base.remote.projectMachines } }),
       kbMcpUrl: readOnly(base.kbMcpUrl), webMcpUrl: readOnly(base.webMcpUrl),
       makeMcpUrl: readOnly(base.makeMcpUrl), imageStudioMcpUrl: readOnly(base.imageStudioMcpUrl),
       ...(previewMcpUrl && { previewMcpUrl, previewSurface: base.previewSurface })
@@ -75,6 +91,7 @@ interface WorkerOptions {
   /** Pass the same roleRunLimit(true) wrapper to all calls in this turn. */
   wrap: (client: LlmClient) => LlmClient
   stage: PlanStage
+  workspace?: WorkerWorkspace
   inputs: Inputs
   material?: ReturnType<typeof requestMaterial>
   planStageId: string
@@ -101,7 +118,7 @@ export type WorkerRun = { usage: TurnMeta; durationMs: number } & (
 
 async function workerSystem(options: WorkerOptions, parent: string, usage: TurnMeta, remaining: number) {
   const { builtin, mode, stage, budget, stages } = options
-  const system = builtin('builtin.roles.worker')
+  const system = builtin(stage.access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker')
   if (!mode) return system
   const capabilities = { ...mode.capabilities, instructions: [] }
   if (!dispatcherApplies(capabilities, stage.task)) return system
@@ -122,7 +139,7 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
 }
 
 function parseOutput(output: string, stage: PlanStage) {
-  const parsed = parseWorkerResult(output)
+  const parsed = parseWorkerResult(output, { write: stage.access === 'write' })
   const text = output.trim()
   if (!parsed.ok && stage.result.type === 'text' && text && !/^(?:[\[{]|\x60{3}json)|"kind"\s*:/i.test(text))
     return { ok: true, value: { kind: 'result', summary: text.slice(0, 240), output: text } } as const
@@ -149,21 +166,29 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
       if (remaining() <= 0) throw Error('timeout')
       const limit = budget.limit()
       if (limit) throw Error(limit)
+      const repair = stage.access === 'write' && attempt > 1
+      const material = !repair && stage.material === 'request' ? options.material : undefined
+      const prompt = repair ? correction : (material?.prefix ?? '') + stagePrompt(stage, options.inputs) + correction
+      // Validate the copy before the optional capability dispatcher calls a model.
+      const request = repair
+        ? workerRequest({ ...base, textOnly: true }, prompt, system)
+        : workerRequest(base, prompt, system, options.allowBrowser, stage.access, options.workspace)
       if (attempt === 1) system = await workerSystem(options, id, usage, remaining())
-      const material = stage.material === 'request' ? options.material : undefined
-      const prompt = (material?.prefix ?? '') + stagePrompt(stage, options.inputs) + correction
+      request.systemPrompt = system
       snapshot.composite = true
       snapshot.input = prompt
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
-      const request = workerRequest(base, prompt, system, options.allowBrowser)
       if (material?.attachments?.length) request.attachments = material.attachments
       const output = await sendRole(options, options.wrap(options.client), request, observation, spend, usage, remaining(), options.idleMs)
       snapshot.output = output
       row.outputBytes = Buffer.byteLength(output)
       const parsed = parseOutput(output, stage)
       if (!parsed.ok) {
-        correction = '\n\nИсправь формат ответа. ' + parsed.error
+        correction = stage.access === 'write'
+          ? 'Исправь только формат первого ответа. Не выполняй задание повторно и не меняй файлы. ' +
+            parsed.error + '\nПервый ответ:\n' + output
+          : '\n\nИсправь формат ответа. ' + parsed.error
         if (attempt === 1) {
           row.outcome = 'failed'
           row.errorMessage = parsed.error

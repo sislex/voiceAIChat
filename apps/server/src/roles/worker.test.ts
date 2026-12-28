@@ -19,6 +19,55 @@ const base = {
   consoleMcpUrl: 'SECRET', historyMcpUrl: 'SECRET', kanbanMcpUrl: 'SECRET'
 }
 
+const workspace = { agentId: 'copy-agent', cwd: '/copy dir' }
+const writer = { ...stage, access: 'write' as const }
+
+it('preserves the serialized read request without a copy', () => {
+  const ro = 'https://example.org/tools?token=abc&ro=1'
+  expect(JSON.stringify(workerRequest(base, 'task', 'system'))).toBe(JSON.stringify({
+    userId: 'u', model: 'sonnet', sessionId: null, prompt: 'task', systemPrompt: 'system', systemPromptMode: 'replace',
+    permissionMode: 'default', readOnlyRemote: true, executionDisabled: false, toolOnly: true,
+    remote: { mcpUrl: ro, agentName: 'test' }, kbMcpUrl: ro, webMcpUrl: ro, makeMcpUrl: ro, imageStudioMcpUrl: ro
+  }))
+})
+
+it.each(['read', 'write'] as const)('scopes %s to the copy and keeps other services read-only', async access => {
+  const { options, requests } = setup('Done')
+  const remote = { ...base.remote, mcpUrl: url + '&agent=user&cwd=/user&root=/user&root=/other', projectMachines: ['other'] }
+  await runWorker({ ...options, base: { ...base, remote }, stage: { ...stage, access }, workspace })
+  const req = requests[0]
+  expect(req).toMatchObject({ toolOnly: true, readOnlyRemote: access === 'read', executionDisabled: false,
+    systemPrompt: access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker' })
+  const params = new URL(req.remote!.mcpUrl).searchParams
+  expect(params.getAll('root')).toEqual([workspace.cwd])
+  expect(params.get('cwd')).toBe(workspace.cwd)
+  expect(params.get('agent')).toBe(workspace.agentId)
+  expect(params.get('plan')).toBe('1')
+  expect(params.getAll('ro')).toEqual(access === 'read' ? ['1'] : [])
+  expect(req.remote!.projectMachines).toBeUndefined()
+  for (const address of [req.kbMcpUrl, req.webMcpUrl, req.makeMcpUrl, req.imageStudioMcpUrl])
+    expect(new URL(address!).searchParams.getAll('ro')).toEqual(['1'])
+})
+
+it('fails before sending a writer without a copy', async () => {
+  const { options, requests } = setup('Done')
+  expect(await runWorker({ ...options, stage: writer })).toMatchObject({ ok: false, error: expect.stringContaining('рабочая копия') })
+  expect(requests).toHaveLength(0)
+})
+
+it('repairs only the first answer without tools and accepts mixed splits', async () => {
+  const first = '{"kind":"result","output":"edited file"'
+  const split = { kind: 'split', plan: { version: 1, goal: 'check', stages: [stage, { ...writer, id: 's2' }] } }
+  const { options, requests } = setup(first, JSON.stringify(split))
+  expect(await runWorker({ ...options, stage: writer, workspace })).toMatchObject({ ok: true, result: { kind: 'split' } })
+  expect(requests).toHaveLength(2)
+  const repair = requests[1]
+  expect(repair.prompt).toContain(first)
+  expect(repair.prompt).not.toContain(stage.task)
+  expect(repair).toMatchObject({ textOnly: true, executionDisabled: true })
+  expect(JSON.stringify(repair)).not.toMatch(/McpUrl|remote|attachments/)
+})
+
 function setup(...answers: string[]) {
   const budget = new TurnBudget()
   const rows: TurnStage[] = []
