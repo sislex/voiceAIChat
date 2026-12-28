@@ -165,6 +165,9 @@ services:
       VC_LLM_RUNNER_CODEX_URL: ${VC_LLM_RUNNER_CODEX_URL:-http://runner-work:8790}
       VC_LLM_RUNNER_TOKEN: ${VC_LLM_RUNNER_TOKEN:-voicechat-runner-local-token}
       # An explicit empty URL disables an unconfigured voice client.
+      # Live speech translation; the Translator tool stays hidden while the URL is empty.
+      VC_TRANSLATE_RUNNER_URL: ${VC_TRANSLATE_RUNNER_URL:-}
+      VC_TRANSLATE_RUNNER_TOKEN: ${VC_TRANSLATE_RUNNER_TOKEN:-}
       VC_TTS_RUNNER_URL: ${VC_TTS_RUNNER_URL-http://tts-runner:8791}
       VC_TTS_RUNNER_TOKEN: ${VC_TTS_RUNNER_TOKEN:-voicechat-tts-local-token}
       VC_STT_RUNNER_URL: ${VC_STT_RUNNER_URL-http://stt-runner:8791}
