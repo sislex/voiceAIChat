@@ -511,7 +511,8 @@ export function registerRemoteBashMcp(
                 const verdict = evaluatePlanCopyCommand(command, req.query.cwd!)
                 if (!verdict.allowed) throw Error(verdict.reason)
               }
-              if (readOnly) {
+              // A checking stage builds and tests inside the isolated copy; executePlan discards its leftovers.
+              if (readOnly && !planCopy) {
                 const verdict = evaluatePlanModeCommand(command)
                 if (!verdict.allowed) {
                   return {

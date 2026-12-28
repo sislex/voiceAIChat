@@ -118,7 +118,9 @@ export type WorkerRun = { usage: TurnMeta; durationMs: number } & (
 
 async function workerSystem(options: WorkerOptions, parent: string, usage: TurnMeta, remaining: number) {
   const { builtin, mode, stage, budget, stages } = options
-  const system = builtin(stage.access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker')
+  const system = builtin(stage.access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker') +
+    (options.workspace && stage.access === 'read'
+      ? '\n\nТекущий каталог — отдельная копия с правками предыдущих этапов. В ней можно запускать сборку, тесты и другие проверки. Исходные файлы не исправляй: изменения этого этапа не сохраняются, о проблемах сообщи в output.' : '')
   if (!mode) return system
   const capabilities = { ...mode.capabilities, instructions: [] }
   if (!dispatcherApplies(capabilities, stage.task)) return system
