@@ -50,6 +50,29 @@ describe('UserStands', () => {
     }
   })
 
+  it('searches tracked and new files of the stand and skips ignored ones', async () => {
+    const { folder, stands: s } = stands([{ agentId: 'm1', name: 'Mac', access: 'read' }])
+    const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' })
+    const grep = async (operation: Omit<Extract<UserStandGitOperation, { op: 'grep' }>, 'op'>) =>
+      (await s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation: { op: 'grep', ...operation } }) as { git: { matches: unknown[]; truncated: boolean } }).git
+    sh('git init -q && mkdir -p src/ui dist && echo dist > .gitignore')
+    writeFileSync(path.join(folder, 'src/ui/a.ts'), 'one\nconst label = "Привет: $(x)"\n')
+    writeFileSync(path.join(folder, 'notes.md'), 'привет: $(x)\n')
+    writeFileSync(path.join(folder, 'dist/a.js'), 'Привет: $(x)\n')
+    sh('git add src .gitignore')
+    const code = { path: 'src/ui/a.ts', line: 2, text: 'const label = "Привет: $(x)"' }
+    expect(await grep({ query: 'Привет: $(x)' })).toMatchObject({ ok: true, truncated: false, matches: expect.arrayContaining([code]) })
+    expect((await grep({ query: 'LABEL', glob: '*.ts' })).matches).toEqual([code])
+    expect((await grep({ query: 'label', path: 'src', glob: 'ui/*.ts' })).matches).toEqual([code])
+    expect((await grep({ query: 'label', path: 'src/ui/a.ts' })).matches).toEqual([code])
+    expect((await grep({ query: 'label', glob: '*.md' })).matches).toEqual([])
+    expect((await grep({ query: '(x)', path: '.' })).matches).toHaveLength(2)
+    writeFileSync(path.join(folder, 'big.txt'), 'needle '.repeat(60_000) + '\n' + 'needle\n'.repeat(400))
+    const big = await grep({ query: 'needle' })
+    expect(big.truncated).toBe(true)
+    expect(JSON.stringify(big.matches).length).toBeLessThan(20_000)
+  })
+
   it('aborts a conflicting dev merge, preserves HEAD and restricts pushes', async () => {
     const { folder, stands: s } = stands()
     const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' }).trim()
