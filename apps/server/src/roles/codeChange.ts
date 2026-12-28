@@ -220,25 +220,29 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     if (gate.check !== false && options.page && steps && !/^нет\.?$/i.test(steps)) {
       const look = async () => {
         options.progress?.('Проверка страницы')
-        let answer = await options.page!({ task: `Проверь изменение на стенде ${stand.number}${stand.url ? ': ' + stand.url : ''}. Просьба пользователя: ${options.text.slice(0, 1500)}\nЧто сделано: ${summary}\nПроверка: ${steps}\nПервой строкой ответа напиши «ПРОШЛО», «НЕ ПРОШЛО» или «НЕ ПРОВЕРЕНО», затем коротко, что видно.` })
+        let answer = await options.page!({ task: `Проверь изменение на стенде ${stand.number}${stand.url ? ': ' + stand.url : ''}. Просьба пользователя: ${options.text.slice(0, 1500)}\nЧто сделано: ${summary}\nПроверка: ${steps}\nПервой строкой ответа напиши «ПРОШЛО», «НЕ ПРОШЛО» или «НЕ ПРОВЕРЕНО», затем коротко, что видно. Если нужной части нет из-за выключенного приложения, прав или данных стенда, это «НЕ ПРОВЕРЕНО»: назови причину. Тестовые записи не удаляй и разрешения на это не спрашивай, только назови их.` })
         while (answer.status === 'running' && !options.budget.stopped) answer = await options.page!({ id: answer.id })
         return answer.status === 'done' ? answer.text ?? '' : 'НЕ ПРОВЕРЕНО\n' + (answer.text ?? '')
       }
       seen = await look()
       if (/^\W*НЕ ПРОШЛО/i.test(seen)) {
-        const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если не хватает кода, попроси его через НУЖНО. Если дело не в этой правке, ответь без блоков.\n\n${seen.slice(0, 4000)}`, 'Исправление по странице')
+        const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если не хватает кода, попроси его через НУЖНО. Если дело не в этой правке, а в настройках, правах или данных стенда, ответь без блоков одной строкой «ИТОГ: причина».\n\n${seen.slice(0, 4000)}`, 'Исправление по странице')
         if (await write(fix)) {
           await verify()
           if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
           seen = await look()
         }
-        if (/^\W*НЕ ПРОШЛО/i.test(seen)) return back('Проверка страницы не пройдена', `${note ?? ''}\nТипы и тесты прошли. Проверка страницы: ${seen.slice(0, 3000)}`)
+        // One repair, then an honest report: the stand itself often lacks what the check needs, and a search for that costs more than the change.
+        if (/^\W*НЕ ПРОШЛО/i.test(seen)) {
+          const cause = tail(fix, 'ИТОГ')
+          seen += cause && cause !== summary ? '\n\nПосле попытки исправить: ' + cause : ''
+        }
       }
     }
     const tests = result?.runs?.filter(item => item.check === 'tests').reduce((sum, item) => sum + (item.total ?? 0), 0) ?? 0
     const checked = passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
     return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked,
-      seen ? 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
+      seen ? (/^\W*НЕ ПРОШЛО/i.test(seen) ? '⚠️ ' : '') + 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
   } catch (error) {
     return back((error instanceof Error ? error.message : String(error)).slice(0, 500), note)
   }

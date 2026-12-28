@@ -90,4 +90,11 @@ describe('one-call code change', () => {
     expect(run.code).toHaveBeenCalledWith('u', expect.anything(), expect.objectContaining({ op: 'fetch', asks: ['src/c.ts'] }))
     expect(run.look).toHaveBeenCalledTimes(2)
   })
+
+  it('reports a page that still fails instead of starting an expensive search', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'ИТОГ: На стенде выключены проекты.'] }, {}, ['НЕ ПРОШЛО: нет полей'])
+    const result = await run.result
+    expect(result.done && result.text).toMatch(/⚠️ Проверка страницы\. НЕ ПРОШЛО: нет полей[\s\S]*выключены проекты/)
+    expect(run.look).toHaveBeenCalledTimes(1)
+  })
 })
