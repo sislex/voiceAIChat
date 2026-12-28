@@ -1202,20 +1202,17 @@ With an active [local stand binding](../machines.md#local-stands-in-chat),
 an ordinary workspace turn skips the project checkout refresh. Task workspaces
 keep their existing machine and checkout selection.
 
-Для Git-проекта сервер до первого LLM-вызова подготовки и перед ходом в обычном
-проектном чате синхронизирует одну общую рабочую копию на выбранной машине через
-`ensureProjectMainCurrent`. Пустой или отсутствующий каталог он сначала клонирует
-по `gitUrl` (`projectWorkdir` после привязки машины пуст — см. machines.md), затем
-требует чистое дерево и текущую базовую ветку,
-явно обновляет `refs/remotes/origin/<base>`, делает `merge --ff-only` и сверяет
-локальный SHA с remote SHA. Поэтому если `origin/main` ушёл вперёд, локальный
-`main` обновляется в каждой новой попытке подготовки; dirty checkout, другая
-ветка или расхождение историй останавливают попытку до исследования. Отказ по
-грязному дереву с 2026-09-04 называет виновников: путь копии, число записей
-`git status --porcelain --untracked-files=all` и первые пять из них (учитываются
-и неотслеживаемые файлы, поэтому мешать может, например, оставленный лог
-сборки). Merge-ран к этому отношения не имеет — он работает в отдельном
-merge-клоне, а не в общей копии проекта, и следов в ней не оставляет.
+Before task preparation or a regular project chat turn, `ensureProjectMainCurrent`
+refreshes the shared checkout on the selected machine. It clones an empty or
+missing directory from `gitUrl`, stashes local changes including untracked files,
+and returns the checkout to the base branch. A successful fetch less than two
+minutes old can be reused if the remote ref still exists. Fetch errors, unsafe
+cleanup, failed checkout, divergent history or a SHA mismatch stop preparation.
+
+The script uses `fetch --quiet --no-tags` and `merge --ff-only --no-stat` so a
+large update cannot crowd out the optional `AUTOHEAL` notice and required
+`BASE_SHA` with file statistics. See [shared checkout](../machines.md#managed-git-workspace-разговора).
+Merge runs use a separate clone.
 
 К самому отказу сервер прикладывает **готовое исправление**: `claude.error`
 несёт поле `fix { label, prompt, skipProjectSync }`, клиент рисует кнопку прямо
@@ -1528,8 +1525,9 @@ HEAD, dirty-состояние и совпадение HEAD с одноимён�
 `refs/heads/${base}:refs/remotes/origin/${base}`, после чего merge идёт от
 `refs/remotes/origin/${base}`. Фигурные скобки существенны: запись
 `$base:refs` неоднозначно разбирается shell и в zsh приводила к склеенной ссылке
-вида `refs/heads/mainefs/remotes/origin/main`. До fetch проверяются чистое дерево
-и совпадение текущей ветки с базовой.
+вида `refs/heads/mainefs/remotes/origin/main`. Local changes are stashed before fetch.
+The script checks the current branch after the fetch step and switches back
+to the base branch if needed.
 
 Существующий каталог считается checkout только после успешного
 `git rev-parse --is-inside-work-tree`. Для нового полного development-рана

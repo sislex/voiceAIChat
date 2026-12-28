@@ -2836,7 +2836,10 @@ to run on every turn; over a slow link it added 8–9 s to each answer (measured
 1.7 s). The script now keeps a stamp `<git-dir>/vc-autosync-fetch-<branch>` and reuses a fetch that
 succeeded less than two minutes ago. Everything local still runs on each turn: the status check,
 the automatic stash, the return to the base branch and the fast-forward to the already fetched ref.
-A copy without the remote ref always fetches.
+A copy without the remote ref always fetches. The script uses `fetch --quiet --no-tags`
+and `merge --ff-only --no-stat` to keep file statistics out of the agent's 200 KiB
+output buffer. It emits the optional `AUTOHEAL` and required `BASE_SHA` only after
+verifying that HEAD equals the remote ref.
 
 The turn `onError` handler runs without an awaiting caller. A conversation deleted while its turn
 is failing rejects the queue writes (`conversation not found`); the handler catches that, logs
