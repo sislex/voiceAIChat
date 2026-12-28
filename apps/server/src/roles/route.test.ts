@@ -19,9 +19,9 @@ import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
 import { dispatcherAnswers, plannerAnswers, plannerForwards, plans, writeForwards, writePlans, comparisonGraph } from './cases.js'
 import * as routing from './route.js'
-import { routeRoles, skipDispatcher } from './route.js'
+import { cleanCandidate, cleanPlan, PLANNER_HISTORY_LIMIT, plannerContext, routeRoles, skipDispatcher } from './route.js'
 
-const forward = JSON.stringify({ kind: 'forward', reason: 'Нужна история' })
+const forward = JSON.stringify({ kind: 'forward', reason: 'Нужна история', plan: true })
 const answer = (text: string) => JSON.stringify({ kind: 'answer', text })
 const plan = (goal: string, count = 3) => ({
   version: 1, goal, stages: comparisonGraph.slice(0, count).map(stage => ({
@@ -312,10 +312,12 @@ describe('roles turn', () => {
 
     it('keeps the ordinary route when the dispatcher forwards or answers', async () => {
       for (const reply of [forward, answer('Готово')]) {
-        const t = await page(request, [reply, forward, 'Обычный ответ'])
+        const direct = reply !== forward
+        const t = await page(request, direct ? [reply, 'Обычный ответ'] : [reply, forward, 'Обычный ответ'])
         await t.start()
         await t.manager.idle()
-        expect(t.calls[1].systemPrompt).toContain(plannerText)
+        expect(t.calls).toHaveLength(direct ? 2 : 3)
+        expect(t.calls.some(call => call.systemPrompt?.includes(plannerText))).toBe(!direct)
         expect((await t.messages()).at(-1)?.text).toBe('Обычный ответ')
       }
     })
@@ -447,7 +449,7 @@ describe('roles turn', () => {
   it.each([true, false])('isolates material and restores it on retry after later messages (textOnly=%s)', async textOnly => {
     const graph = plan('Review', 2)
     Object.assign(graph.stages[0], { material: 'request' })
-    const text = 'BEGIN' + 'x'.repeat(60_000) + 'END'
+    const text = 'Составь план. BEGIN' + 'x'.repeat(60_000) + 'END'
     const t = await setup(text, [JSON.stringify({ kind: 'plan', plan: graph }), 'First', 'Second', checked, 'Again', checked],
       true, true, true, true, true, textOnly)
     await t.start()
@@ -478,11 +480,11 @@ describe('roles turn', () => {
   it('marks truncation in the worker prompt and persisted stage state on immediate execution', async () => {
     const graph = plan('Review', 1)
     Object.assign(graph.stages[0], { material: 'request' })
-    const t = await setup('x'.repeat(200_000) + 'END', [JSON.stringify({ kind: 'plan', plan: graph }), 'Done'],
+    const t = await setup('Составь план ' + 'x'.repeat(199_987) + 'END', [JSON.stringify({ kind: 'plan', plan: graph }), 'Done'],
       true, true, false, false, true)
     await t.start()
     await t.manager.idle()
-    expect(t.calls[1].prompt).toContain('x'.repeat(200_000) + '\n[материал обрезан]')
+    expect(t.calls[1].prompt).toContain('x'.repeat(199_987) + '\n[материал обрезан]')
     expect(t.calls[1].prompt).not.toContain('END')
     expect((await t.messages()).at(-1)?.meta?.planRun?.stages[0]).toMatchObject({ materialTruncated: true })
   })
@@ -774,7 +776,7 @@ describe('roles turn', () => {
   })
 
   it('resubmits the saved request and upload once without duplicating the user message', async () => {
-    const t = await setup('Read it', [planned('Read'), 'Done'], true, true, true, true)
+    const t = await setup('Read it by a plan', [planned('Read'), 'Done'], true, true, true, true)
     await t.start()
     await t.manager.idle()
     expect(t.calls).toHaveLength(1)
@@ -786,13 +788,42 @@ describe('roles turn', () => {
     await t.manager.idle()
     expect(t.resolveUpload.mock.calls[0]).toContain('original')
     expect(t.calls).toHaveLength(2)
-    expect(t.calls[1]?.prompt).toContain('Read it')
+    expect(t.calls[1]?.prompt).toContain('Read it by a plan')
     expect(t.calls[1]?.prompt).not.toContain('Проверка s1')
     expect((await t.messages()).map(m => m.text)).toEqual([...previous.map(m => m.text), 'Done'])
   })
 
+  it('does not pay for the planner when the dispatcher sees no plan', async () => {
+    const direct = JSON.stringify({ kind: 'forward', reason: 'Нужно исправить файл' })
+    const t = await setup('Исправь ошибку при открытии пустого списка', [direct, 'Done'])
+    await t.start()
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(2)
+    expect(t.calls[1].prompt).toContain('Previous answer')
+    const stages = (await t.stages())!.stages
+    expect(stages.some(stage => stage.kind === 'planner')).toBe(false)
+    expect((await t.messages()).at(-1)).toMatchObject({ text: 'Done', meta: { costUsd: 0.25 } })
+  })
+
+  it('sends a short request the dispatcher cannot answer straight to the main model', async () => {
+    const t = await setup('Read it', ['Done'], true, true, true, true)
+    await t.start()
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(1)
+    expect((await t.messages()).at(-1)?.text).toBe('Done')
+  })
+
+  it('asks the dispatcher about a plan for a long request with a link', async () => {
+    const text = 'Смотри https://example.org ' + 'подробность '.repeat(200)
+    const t = await setup(text, [forward, planned('Работа')])
+    await t.start()
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(2)
+    expect((await t.messages()).at(-1)?.meta?.plan).toEqual(plan('Работа'))
+  })
+
   it.each(['error', 'invalid', '{"kind":"plan","plan":{}}', planned('Read')])('falls through on %s', async output => {
-    const t = await setup('Read it', ['invalid', output, 'Done'], true, true, false)
+    const t = await setup('Составь план и прочитай', ['invalid', output, 'Done'], true, true, false)
     await t.start()
     await t.manager.idle()
     expect(t.calls).toHaveLength(3)
@@ -831,7 +862,7 @@ it('stops timed-out roles and returns control to the main model', async () => {
   const stages = new TurnStages('c', 't', async () => {}, () => {})
   const target = { provider: 'claude' as const, model: 'haiku', client: { send: () => ({ cancel }) } }
   const route = await routeRoles({ userId: 'u', budget, stages, dispatcher: target, planner: target,
-    text: 'Hi', history: 'History', builtin: () => 'System', timeoutMs: 1 })
+    text: 'Составь план', history: 'History', builtin: () => 'System', timeoutMs: 1 })
   expect(cancel).toHaveBeenCalledTimes(2)
   expect(route.answer).toBeUndefined()
 })
@@ -843,4 +874,22 @@ it('uses only structural signals to skip dispatch', () => {
   expect(skipDispatcher(req, 'https://example.org', false)).toBeTruthy()
   expect(skipDispatcher(req, 'Привет', true)).toBeTruthy()
   expect(skipDispatcher(req, dispatcherAnswers[7][1], false)).toBeUndefined()
+})
+
+it('gives the planner the latest part of a long conversation', () => {
+  expect(plannerContext('Короткая беседа', 'Просьба')).toBe('Короткая беседа')
+  const history = Array.from({ length: 4_000 }, (_, i) => 'Сообщение ' + i).join('\n')
+  const context = plannerContext(history, 'Просьба')
+  expect(context.length).toBeLessThan(PLANNER_HISTORY_LIMIT + 200)
+  expect(context).toMatch(/^\[начало беседы опущено[^\n]+\]\nСообщение \d+\n/)
+  expect(context.endsWith('Сообщение 3999')).toBe(true)
+})
+
+it('takes the open page as the address of a check that names none', () => {
+  const req = { userId: 'u', conversationId: 'c', segments: [] }
+  const page = 'http://localhost:1234/shop'
+  expect(cleanCandidate(req, 'Проверь, что поиск находит книгу')).toBe(false)
+  expect(cleanCandidate(req, 'Проверь, что поиск находит книгу', page)).toBe(true)
+  expect(cleanPlan('Проверь поиск', page).stages[0].task).toBe('Проверь поиск\n\nОткрытая страница: ' + page)
+  expect(cleanPlan('Проверь http://localhost:9/', page).stages[0].task).toBe('Проверь http://localhost:9/')
 })

@@ -38,6 +38,8 @@ type Options = {
   browser?: boolean
   /** A self-contained page check may run without the conversation. */
   clean?: boolean
+  /** Address open in the browser of the conversation, for a page check that names none. */
+  page?: string
   write?: boolean | (() => Promise<boolean | { message: string }>)
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
@@ -65,15 +67,33 @@ const CONVERSATION_REFERENCE = new RegExp([
 const CLEAN_REQUEST_LIMIT = 6_000
 
 /** Only an explicit address makes a page check independent of the conversation. */
-export function cleanCandidate(request: StartTurnRequest, text: string) {
+export function cleanCandidate(request: StartTurnRequest, text: string, page?: string) {
   return !request.attachments?.length && request.assistantContext?.selection == null &&
-    text.length <= CLEAN_REQUEST_LIMIT && PAGE_ADDRESS.test(text) && PAGE_CHECK.test(text) && !CONVERSATION_REFERENCE.test(text)
+    text.length <= CLEAN_REQUEST_LIMIT && PAGE_ADDRESS.test(page ? text + ' ' + page : text) && PAGE_CHECK.test(text) && !CONVERSATION_REFERENCE.test(text)
+}
+
+/** The open page matters only to a request that names no address of its own. */
+const withPage = (text: string, page?: string) => page && !PAGE_ADDRESS.test(text) ? text + '\n\nОткрытая страница: ' + page : text
+
+const PLAN_REQUEST = /(?<!\p{L})(?:план(?!шет|к|ет)\p{L}*|этап\p{L}*|подзадач\p{L}*|разбей|раздели\s+(?:на|работу|задач)\p{L}*|plan|stages?|subtasks?)(?!\p{L})/iu
+/** A shorter request the dispatcher cannot answer goes to the main model without any extra call. */
+const DIRECT_LIMIT = 1_500
+const DISPATCH_LIMIT = 6_000
+
+/** The planner judges the size of the work from the request and the latest messages, not from the whole conversation. */
+export const PLANNER_HISTORY_LIMIT = 24_000
+export function plannerContext(history: string, request: string) {
+  const limit = Math.max(PLANNER_HISTORY_LIMIT, request.length + 8_000)
+  if (history.length <= limit) return history
+  const tail = history.slice(-limit)
+  const line = tail.indexOf('\n')
+  return '[начало беседы опущено; если для плана нужно именно оно, выбери forward]\n' + (line < 0 || line > 2_000 ? tail : tail.slice(line + 1))
 }
 
 /** The request goes to the worker word for word: nothing is lost in a retelling. */
-export function cleanPlan(text: string): TurnPlan {
+export function cleanPlan(text: string, page?: string): TurnPlan {
   return { version: 1, goal: text, stages: [{
-    id: 's1', title: 'Проверка страницы', task: text, access: 'read', browser: true, clean: true, needs: [], constraints: [],
+    id: 's1', title: 'Проверка страницы', task: withPage(text, page), access: 'read', browser: true, clean: true, needs: [], constraints: [],
     result: { type: 'text', requirements: ['Ответ в том виде, о котором просят. По каждому проверенному пункту — итог и что наблюдалось.'] }
   }] }
 }
@@ -220,17 +240,22 @@ function requestsFileChanges(text: string) {
 
 export async function routeRoles(options: Options): Promise<RoleRoute> {
   const result: RoleRoute = { usage: {} }
+  const planAsked = PLAN_REQUEST.test(options.text)
+  // A dispatcher that cannot answer is still worth its price when a long request may need a plan.
+  const dispatchSkipped = !!options.skip && !options.clean && (planAsked || options.text.length <= DIRECT_LIMIT)
+  let planner = planAsked
   for (const role of ['dispatcher', 'planner'] as const) {
     if (options.budget.stopped || options.budget.limit()) break
     const stage = options.stages.main(role)
     const { row, snapshot } = stage
     const target = options[role]
     const dispatch = role === 'dispatcher'
+    if (!dispatch && !planner) break
     if (!dispatch) Object.assign(row, { parentStageId: 'dispatcher', depth: 1 })
-    const prompt = dispatch ? options.text : options.history
+    const prompt = dispatch ? withPage(options.text.slice(0, DISPATCH_LIMIT), options.clean ? options.page : undefined) : options.history
     snapshot.input = prompt
     snapshot.composite = true
-    if (!target || (dispatch && options.skip && !options.clean)) {
+    if (!target || (dispatch && dispatchSkipped)) {
       row.reason = options.skip ?? 'Нет доступной модели диспетчера'
       row.outcome = 'forwarded'
       stage.finish('skipped')
@@ -258,7 +283,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       const value = parsed.value
       if (value.kind === 'clean') {
         if (!options.clean) throw Error('Проверка без беседы в этом ходе недоступна')
-        result.plan = cleanPlan(options.text)
+        result.plan = cleanPlan(options.text, options.page)
         row.outcome = 'planned'
         row.reason = 'Проверка страницы без истории беседы'
         row.planStageCount = row.planDepth = 1
@@ -278,6 +303,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       if (value.kind === 'forward') {
         row.outcome = 'forwarded'
         row.reason = redact(value.reason).slice(0, 2048)
+        if (dispatch && 'plan' in value) planner = true
         continue
       }
       if (value.kind === 'plan') {

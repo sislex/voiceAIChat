@@ -101,7 +101,8 @@ export interface CheckResult {
 
 type Answer = { kind: 'answer'; text: string }
 type Forward = { kind: 'forward'; reason: string }
-export type RoleDispatchResult = Answer | Forward | { kind: 'clean' }
+/** `plan` asks for the planner: without it the request goes straight to the main model. */
+export type RoleDispatchResult = Answer | (Forward & { plan?: true }) | { kind: 'clean' }
 export type RolePlanResult = Answer | Forward | { kind: 'plan'; plan: TurnPlan }
 export const ROLE_LIMITS = { maxRuns: 30, maxDepth: 10, maxChangedFiles: 300 } as const
 
@@ -139,7 +140,8 @@ export function parseRoleDispatch(text: string): Parsed<RoleDispatchResult> {
   if (value.kind === 'answer') return answer(value)
   if (value.kind === 'clean') return { ok: true, value: { kind: 'clean' } }
   if (value.kind !== 'forward') return fail('Ожидался ответ answer или forward')
-  return forward(value)
+  const parsed = forward(value)
+  return parsed.ok && value.plan === true ? { ok: true, value: { ...parsed.value, plan: true } } : parsed
 }
 
 function forward(value: Record<string, unknown>): Parsed<Forward> {

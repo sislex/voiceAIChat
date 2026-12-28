@@ -4,7 +4,7 @@ import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.j
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
-import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -2668,8 +2668,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const planBrowser = !!outbound.previewMcpUrl && ['web-recorder', 'playwright-reader', 'make'].includes(conv?.assistantKind ?? '')
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
-      if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw), history: variables.mask(plannerHistory || raw), approval: planApproval,
+      const openPage = (makeBrowser?.available ? makeBrowser.session : conv?.assistantKind === 'make' ? null : conv)?.previewUrl ?? undefined
+      if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher, page: openPage && variables.mask(openPage),
+        browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval: planApproval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false
           const access = await resolveWrite()
