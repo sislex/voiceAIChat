@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
 import { recoverPlans } from './journal.js'
 import { storageMaterial } from './run.js'
-import { plannerNoBrowserText, plannerText, plannerWriteText } from './prompts.js'
+import { plannerNoBrowserText, plannerReadBrowserText, plannerText, plannerWriteText } from './prompts.js'
 import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
 import { TurnBudget } from '../turnRecovery.js'
@@ -264,6 +264,13 @@ describe('roles turn', () => {
     })
   })
 
+
+  it.each(['panel', false] as const)('tells a read-only planner about the browser of the conversation (%s)', async browser => {
+    const t = await setup('Проверь страницу отдельным этапом', [forward, planned('Проверка', 1)], true, true, true, false, true, false, undefined, browser)
+    await t.start()
+    await t.manager.idle()
+    expect(t.calls[1].systemPrompt).toBe(plannerText + (browser ? '\n\n' + plannerReadBrowserText : ''))
+  })
 
   it.each(['panel', 'tool', false] as const)('runs the UI check only in a conversation with a browser panel (%s)', async browser => {
     const graph = plan('Edit', 2)
