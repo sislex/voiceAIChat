@@ -63,8 +63,9 @@ export interface CheckResult {
 }
 
 type Answer = { kind: 'answer'; text: string }
-export type RoleDispatchResult = Answer | { kind: 'forward'; reason: string }
-export type RolePlanResult = Answer | { kind: 'plan'; plan: TurnPlan }
+type Forward = { kind: 'forward'; reason: string }
+export type RoleDispatchResult = Answer | Forward
+export type RolePlanResult = Answer | Forward | { kind: 'plan'; plan: TurnPlan }
 export const ROLE_LIMITS = { maxRuns: 30, maxDepth: 10 } as const
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -94,6 +95,10 @@ export function parseRoleDispatch(text: string): Parsed<RoleDispatchResult> {
   if (!value) return fail('Некорректный JSON ответа диспетчера')
   if (value.kind === 'answer') return answer(value)
   if (value.kind !== 'forward') return fail('Ожидался ответ answer или forward')
+  return forward(value)
+}
+
+function forward(value: Record<string, unknown>): Parsed<Forward> {
   if (!nonempty(value.reason)) return fail('Не указана причина передачи запроса')
   return { ok: true, value: { kind: 'forward', reason: value.reason } }
 }
@@ -104,8 +109,9 @@ export function parseRolePlan(text: string): Parsed<RolePlanResult> {
   const value = response(text)
   if (!value) return fail('Некорректный JSON ответа планировщика')
   if (value.kind === 'answer') return answer(value)
+  if (value.kind === 'forward') return forward(value)
   const plan = value.plan
-  if (value.kind !== 'plan' || !object(plan)) return fail('Ожидался ответ answer или plan')
+  if (value.kind !== 'plan' || !object(plan)) return fail('Ожидался ответ answer, forward или plan')
   const parsed = validatePlan(plan)
   return parsed.ok ? { ok: true, value: { kind: 'plan', plan: parsed.value } } : parsed
 }

@@ -10,7 +10,7 @@ import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { dispatcherAnswers, plannerAnswers, plans, comparisonGraph } from './cases.js'
+import { dispatcherAnswers, plannerAnswers, plannerForwards, plans, comparisonGraph } from './cases.js'
 import * as routing from './route.js'
 import { routeRoles, skipDispatcher } from './route.js'
 
@@ -354,8 +354,8 @@ describe('roles turn', () => {
     expect(stages?.stages.at(-1)).toMatchObject({ outcome: 'answered', costUsd: 0.125, cacheReadTokens: 8, cacheCreationTokens: 2 })
   })
 
-  it('A01 leaves the previous answer available to the main model even with no planner history', async () => {
-    const [, text, goal] = plans[0]
+  it('leaves the previous answer available to the main model even with no planner history', async () => {
+    const [text, goal] = ['А теперь покороче', 'Сократить предыдущий ответ']
     const t = await setup(text, [forward, planned(goal, 1), 'Short'], true, true, false)
     const run = routing.routeRoles
     const stub = vi.spyOn(routing, 'routeRoles').mockImplementationOnce(options => run({ ...options, history: text }))
@@ -367,21 +367,35 @@ describe('roles turn', () => {
     expect((await t.messages()).at(-1)).toMatchObject({ text: 'Short', meta: { plan: plan(goal, 1) } })
   })
 
-  it.each(plans)('%s stores a validated plan without executing it', async (id, text, goal, counts) => {
-    const t = await setup(text, [forward, planned(goal, counts[0])])
+  it.each(plannerForwards)('%s goes to the ordinary model with tools and history, without a plan', async (_id, text, reason) => {
+    const t = await setup(text, [forward, JSON.stringify({ kind: 'forward', reason }), 'Done'], true, true, false, false, true)
+    await t.start()
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(3)
+    expect(t.calls[2]).not.toMatchObject({ textOnly: true })
+    expect(t.calls[2]?.prompt).toContain(text)
+    const last = (await t.messages()).at(-1)!
+    expect(last).toMatchObject({ text: 'Done', meta: { costUsd: 0.375 } })
+    expect(last.meta).not.toHaveProperty('plan')
+    expect(last.meta).not.toHaveProperty('planRun')
+    expect((await t.stages())?.stages.find(stage => stage.kind === 'planner')).toMatchObject({ outcome: 'forwarded', reason })
+  })
+
+  it.each(plans)('%s stores a validated plan without executing it', async (_id, text, goal, count) => {
+    const t = await setup(text, [forward, planned(goal, count)])
     await t.start()
     await t.manager.idle()
     const message = (await t.messages()).at(-1)!
     expect(message.text).toContain('Проверка s1')
-    expect(message.meta?.plan).toEqual(plan(goal, counts[0]))
+    expect(message.meta?.plan).toEqual(plan(goal, count))
     expect(t.calls).toHaveLength(2)
     const stages = await t.stages()
     expect(stages?.stages.at(-1)).toMatchObject({ parentStageId: 'dispatcher', outcome: 'planned',
-      planStageCount: counts[0], planDepth: counts[0] === 3 ? 2 : 1 })
+      planStageCount: count, planDepth: count === 3 ? 2 : 1 })
     expect(await h.db.chat.stageSnapshot(h.U, t.conversationId, stages!.turnId!, 'planner')).toMatchObject({
       kind: 'planner', input: { value: expect.stringContaining(text) }, choice: { value: expect.stringContaining(goal) }
     })
-    if (id === 'A07' || id === 'A08') expect(message.meta?.plan?.stages).toMatchObject(comparisonGraph)
+    if (count === 3) expect(message.meta?.plan?.stages).toMatchObject(comparisonGraph)
   })
 
   it('resubmits the saved request and upload once without duplicating the user message', async () => {

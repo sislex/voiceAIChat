@@ -3934,6 +3934,13 @@ and is told not to report that as a gap. The planner does not add a stage that o
 results, puts the required answer format into `goal`, and carries the user's working
 instructions (tool, command, machine, path) into each stage task.
 
+The planner has three outcomes: `answer`, `forward` and `plan`. `forward` hands the request
+to the ordinary turn: the same model with history, tools and write access, no plan in the
+message, planner spend included in the turn total. It is the default for file reading,
+small checks and code changes. A plan is only for an explicit request or for at least two
+large independent read-only parts, because measured stages cost 2.5-6 times more without
+better answers. Prompt cases live in `roles/cases.ts`.
+
 Laboratory runs skip plan approval. The same condition (`planApproval` in `turns.ts`)
 decides whether the request material is prepared, otherwise stages stop with missing input.
 
