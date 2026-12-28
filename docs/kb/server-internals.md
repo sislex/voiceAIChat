@@ -3944,6 +3944,18 @@ small checks and code changes. A plan is only for an explicit request or for at 
 large independent read-only parts, because measured stages cost 2.5-6 times more without
 better answers. Prompt cases live in `roles/cases.ts`.
 
+The planner runs on the user's own model, so it is not called by default (2026-12-28). The
+dispatcher adds `"plan": true` to `forward` for an explicit plan request or at least two large
+parts; `PLAN_REQUEST` in `route.ts` calls the planner for the words «план», «этап» even when the
+dispatcher is skipped or fails. Any other forwarded request goes straight to the main model.
+A request the dispatcher cannot answer (attachment, link, stand, over 400 characters) makes no
+extra call up to 1,500 characters; a longer one is shown to the dispatcher only for this
+decision. `plannerContext` gives the planner the last 24,000 characters of the conversation.
+
+A page check that names an address runs without the conversation (`cleanCandidate`,
+`cleanPlan`). Without an address in the request, the page open in the browser of the
+conversation is used and is written into the stage task.
+
 Laboratory runs skip plan approval. The same condition (`planApproval` in `turns.ts`)
 decides whether the request material is prepared, otherwise stages stop with missing input.
 

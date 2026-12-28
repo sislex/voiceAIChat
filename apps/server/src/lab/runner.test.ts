@@ -86,7 +86,7 @@ describe('instruction laboratory runner', () => {
         let text = 'готово'
         let costUsd = 0.01
         if (system.includes('Ты диспетчер')) {
-          text = JSON.stringify({ kind: 'forward', reason: 'План' })
+          text = JSON.stringify({ kind: 'forward', reason: 'План', plan: true })
           costUsd = 0.125
         } else if (system.includes('Ты планировщик')) {
           text = JSON.stringify({ kind: 'plan', plan: { version: 1, goal: 'Сравнить',
