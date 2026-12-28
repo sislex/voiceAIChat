@@ -2546,6 +2546,9 @@ runner then also needs `VC_BROWSER_ALLOW_LOOPBACK=1`). Calls of one session are
 serialized. Without a runner the op answers `stand_proxy_unavailable`. The Make
 core RPC route accepts 4 MiB bodies so 2 MiB stand files fit base64.
 
+Measured on 2026-12-28 (GPT-6.3 Astra, two runs each): for a narrow code question a direct stand search costs
+$0.255 and 42 s, `research` $0.284 and 108 s. The hint therefore offers `research` for wide searches only.
+
 ## Stand delivery to dev
 
 Core owns the concrete routes registered by `routes/standDeliveries.ts`:
