@@ -2163,6 +2163,10 @@ The summary REST refresh bypasses the threshold. Thread reset adds a persisted,
 bounded deterministic fallback if refresh leaves uncovered messages; see
 [Session cost and summary reset](llm.md#session-cost-and-summary-reset).
 
+A batch gets 120 s in the background and 60 s when the user waits for it; every finished batch is saved, so a
+later failure keeps it. The emergency summary keeps the known facts without nesting its own headers. Before
+2026-12-28 a batch had 30 s, both runners timed out on long conversations and facts were lost.
+
 ## Account profile query path
 
 `GET /api/me/profile` runs its independent reads concurrently. Conversation
