@@ -5,7 +5,7 @@ import type { UserStandGitRequest, UserStandGitOperation, UserStandGitResult } f
 export type { UserStandGitOperation, UserStandGitResult } from '@voicechat/shared'
 import type { GithubService } from '../github/service.js'
 import { maskGithubSecrets } from '../github/security.js'
-import { isSafeRepoRelativePath, isValidGitBranchName, normalizeCommitMessage, parseGitGrep, splitGitSections } from '@voicechat/shared'
+import { isSafeRepoRelativePath, isValidGitBranchName, normalizeCommitMessage, parseGitGrep, splitGitSections, GIT_MAX_GREP } from '@voicechat/shared'
 import type { MachineAccessLevel } from '@sislexa/agent-contracts'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
@@ -63,6 +63,7 @@ const gitOperation = z.discriminatedUnion('op', [
 export const USER_STAND_GIT_OUTPUT_MAX = 200_000
 /** In base64 it still fits USER_STAND_GIT_OUTPUT_MAX. */
 const USER_STAND_GREP_BYTES = 120_000
+const USER_STAND_GREP_REPOS = 12
 
 /** `files` variants share `op`, so operations validate as a plain union; RPC args are `[userId, operation]`. */
 export const userStandOperationSchema = z.union([
@@ -340,6 +341,7 @@ export class UserStands {
       const role = (await this.deps.db.identity.getUser(user))?.role
       if (!role || !hasProjectPermission(role, 'repository:write')) userStandError('machine_forbidden')
     }
+    if (git.op === 'grep') return this.grep(user, op, git)
     const root = (await this.deps.previews.check(user, op.machineId, op.folder, '.').catch(translate)).root
     const script = userStandGitScript(git, user)
     const command = buildShellCommand(script.script, root, { ...gitBaseEnv(), ...script.env, VC_GIT_ROOT: root })
@@ -373,13 +375,23 @@ export class UserStands {
       const diff = sections.diff ?? ''
       return { op: 'diff', ok: true, branch: current, diff, truncated: result.output.length > USER_STAND_GIT_OUTPUT_MAX }
     }
-    if (git.op === 'grep') {
-      const found = Buffer.from(sections.grep ?? '', 'base64')
-      const { matches, truncated } = parseGitGrep(found.toString('utf8'))
-      return { op: 'grep', ok: true, branch: current, matches, truncated: truncated || found.length >= USER_STAND_GREP_BYTES }
-    }
     if (git.op === 'commit') return { op: 'commit', ok: true, branch: current, commit: /[0-9a-f]{7,40}/.exec(sections.sha ?? '')?.[0] }
     return { op: git.op, ok: true, branch: current ?? ('name' in git ? git.name : null) }
+  }
+
+  /** A search changes nothing, so it takes no Git lock and never waits for a gate or a push. */
+  private async grep(user: string, op: { machineId: string; folder: string }, git: Extract<UserStandGitOperation, { op: 'grep' }>): Promise<UserStandGitResult> {
+    const target = await this.deps.previews.check(user, op.machineId, op.folder, git.path ?? '.').catch(translate)
+    const wanted = git.path === '.' ? '' : (git.path ?? '').replace(/\/$/, '')
+    const [base, name] = target.directory ? [wanted, ''] : [wanted.split('/').slice(0, -1).join('/'), wanted.split('/').at(-1)!]
+    const cwd = target.directory ? target.target : target.target.replace(/[\\/][^\\/]*$/, '')
+    const script = grepScript(git.query, name ? ':(literal)' + name : git.glob ? ':(glob)' + (git.glob.includes('/') ? '' : '**/') + git.glob : '.')
+    const command = buildShellCommand(script.script, cwd, { ...gitBaseEnv(), ...script.env })
+    const verdict = await this.deps.gate?.({ command, userId: user, projectId: null, source: 'console' })
+    if (verdict && !verdict.allowed) userStandError('stand_command_forbidden')
+    const result = await this.deps.machines.exec(op.machineId, command, 60_000, undefined, { source: 'console', userId: user }).catch(() => userStandError('machine_unavailable'))
+    if (result.timedOut || result.exitCode !== 0) return { op: 'grep', ok: false, output: result.timedOut ? 'timeout' : 'search_failed' }
+    return grepResult(result.output, base)
   }
 }
 
@@ -458,11 +470,42 @@ async function remoteResult(git: RemoteGit, user: string, github: Deps['github']
 }
 
 /**
+ * Search in the current folder: in its repository, or in every repository inside a folder that only holds
+ * several of them. Files outside Git (data, logs, private keys of a stand) are never searched.
+ * Each output line is `<base64 of git grep -z> <repository folder>`.
+ */
+function grepScript(query: string, spec: string): GitScript {
+  const search = (bytes: number) => `${READ} grep --untracked -I -n -i -F -z -e "$VC_GIT_QUERY" -- "$VC_GIT_PATH" | head -c ${bytes} | base64 | tr -d '\\n'`
+  return { env: { VC_GIT_QUERY: query, VC_GIT_PATH: spec }, script: [
+    `inside=$(${READ} rev-parse --is-inside-work-tree) || inside=no`,
+    mark('grep'),
+    `if [ "$inside" = true ]; then ${search(USER_STAND_GREP_BYTES)}; printf ' %s\\n' .; else`,
+    `find . -maxdepth 4 -name node_modules -prune -o -name .git -print | head -n ${USER_STAND_GREP_REPOS} | while IFS= read -r found; do`,
+    `dir=\${found%/.git}; (cd "$dir" && ${search(USER_STAND_GREP_BYTES / USER_STAND_GREP_REPOS)}); printf ' %s\\n' "$dir"; done; fi`,
+    mark('done')
+  ].join('\n') }
+}
+
+function grepResult(output: string, base: string): UserStandGitResult {
+  const rows = (splitGitSections(output).grep ?? '').split('\n').flatMap(row => {
+    const space = row.indexOf(' ')
+    return space < 0 ? [] : [{ found: Buffer.from(row.slice(0, space), 'base64'), dir: row.slice(space + 1).replace(/^\.\/?/, '') }]
+  })
+  if (!rows.length) userStandError('not_a_repository')
+  const limit = rows.length > 1 ? USER_STAND_GREP_BYTES / USER_STAND_GREP_REPOS : USER_STAND_GREP_BYTES
+  const all = rows.map(({ found, dir }) => ({ ...parseGitGrep(found.toString('utf8')), cut: found.length >= limit, prefix: [base, dir].filter(Boolean).join('/') }))
+  // Repositories share the limit, so a common word in the first one does not hide the others.
+  const each = Math.ceil(GIT_MAX_GREP / Math.max(1, all.filter(repo => repo.matches.length).length))
+  return { op: 'grep', ok: true, truncated: all.some(repo => repo.truncated || repo.cut || repo.matches.length > each),
+    matches: all.flatMap(repo => repo.matches.slice(0, each).map(match => ({ ...match, path: repo.prefix ? repo.prefix + '/' + match.path : match.path }))) }
+}
+
+/**
  * Script for one stand Git operation. User data only travels in `VC_GIT_*` variables (see
  * git/scripts.ts); no redirections, so read operations also run on read-only machine shares.
  * Exit 64 = the folder is not the root of a Git repository.
  */
-export function userStandGitScript(git: UserStandGitOperation, user: string): GitScript {
+export function userStandGitScript(git: Exclude<UserStandGitOperation, { op: 'grep' }>, user: string): GitScript {
   const guard = [
     `top=$(${READ} rev-parse --show-toplevel) || { printf '%s\\n' 'not_a_repository'; exit 64; }`,
     `[ "$top" -ef "$VC_GIT_ROOT" ] || { printf '%s\\n' 'not_a_repository'; exit 64; }`
@@ -472,12 +515,6 @@ export function userStandGitScript(git: UserStandGitOperation, user: string): Gi
   if (git.op === 'status') return wrap({ env: {}, script: [...branchSection, mark('status'), `${READ} status --porcelain=v1 --untracked-files=all`, mark('done')].join('\n') })
   if (git.op === 'branches') return wrap({ env: {}, script: [...branchSection, mark('branches'), `${READ} for-each-ref --format='%(HEAD) %(refname:short)' refs/heads`, mark('done')].join('\n') })
   if (git.op === 'diff') return wrap({ env: { VC_GIT_PATH: git.path ?? '.' }, script: [...branchSection, mark('diff'), `${READ} diff --no-color HEAD -- "$VC_GIT_PATH"`, mark('done')].join('\n') })
-  if (git.op === 'grep') {
-    const dir = git.path && git.path !== '.' ? git.path + '/' : ''
-    const spec = git.glob ? `:(glob)${dir}${git.glob.includes('/') ? git.glob : '**/' + git.glob}` : git.path ?? '.'
-    return wrap({ env: { VC_GIT_QUERY: git.query, VC_GIT_PATH: spec }, script: [...branchSection, mark('grep'),
-      `${READ} grep --untracked -I -n -i -F -z -e "$VC_GIT_QUERY" -- "$VC_GIT_PATH" | head -c ${USER_STAND_GREP_BYTES} | base64 | tr -d '\\n'`, "printf '\\n'", mark('done')].join('\n') })
-  }
   if (git.op === 'sync_dev' || git.op === 'push' || git.op === 'merge_dev') return wrap(remoteScript(git, user))
   if (git.op === 'checkout') return wrap(checkoutScript(git.name))
   if (git.op === 'create_branch') return wrap(createBranchScript(git.name, git.from ?? 'HEAD'))

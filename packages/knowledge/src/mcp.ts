@@ -17,6 +17,8 @@ export interface KbToolEntry {
   onSkillLoaded?: (id: string, text: string) => void
   /** Present while the turn may hand a page check to a separate clean stage. */
   pageCheck?: () => ((input: { task?: string; id?: string }) => Promise<{ status: string; id?: string; text?: string }>) | undefined
+  /** Present while the turn may hand search and reading to a separate read-only stage. */
+  research?: () => ((input: { task?: string; id?: string }) => Promise<{ status: string; id?: string; text?: string }>) | undefined
   userId: string
   /**
    * Чат хода. `null` — ход CI-рана без связанного чата: инструменты работают

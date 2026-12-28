@@ -128,6 +128,26 @@ describe('kbMcp — инструменты базы знаний', () => {
     expect((await call('page_check', { id: 'x' })).isError).toBe(true)
   })
 
+  it('lists projects briefly and gives one of them in full by id', async () => {
+    const { id } = await db.projects.createProject(U, { name: 'Alpha' })
+    await makeApp()
+    const list = JSON.parse((await call('projects', {})).text) as Array<Record<string, unknown>>
+    expect(Object.keys(list.find(item => item.id === id)!).sort()).toEqual(['gitUrl', 'id', 'machines', 'members', 'name'].filter(key => key in list.find(item => item.id === id)!))
+    expect(JSON.parse((await call('projects', { projectId: id })).text)).toMatchObject({ id, name: 'Alpha', members: expect.any(Array) })
+    expect((await call('projects', { projectId: 'missing' })).isError).toBe(true)
+  })
+
+  it('gives a read-only stage neither releases nor stages of its own', async () => {
+    const run = async () => ({ status: 'done', text: 'ok' })
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId: null, turnId: 't1', pageCheck: () => run, research: () => run })
+    await makeApp()
+    const names = async (query?: string) => ((await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, query)).json() as { result: { tools: Array<{ name: string }> } }).result.tools.map(tool => tool.name)
+    expect(await names()).toEqual(expect.arrayContaining(['research', 'page_check', 'deploy_prod']))
+    const stage = await names(`?k=${SECRET}&turn=${TURN}&ro=1`)
+    expect(stage).toEqual(expect.arrayContaining(['search', 'document', 'topics', 'usage']))
+    for (const name of ['deploy_prod', 'release_create', 'release_deploy', 'research', 'page_check']) expect(stage).not.toContain(name)
+  })
+
   it('отклоняет отдельный KB-инструмент, выключенный конфигурацией разговора', async () => {
     kbToolBroker.register(TURN, {
       userId: U,
