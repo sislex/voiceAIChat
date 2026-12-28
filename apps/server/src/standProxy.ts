@@ -231,6 +231,14 @@ export class StandProxy {
       return { url: lease.origin + '/', expiresAt: lease.expiresAt }
     })
   }
+  /** The address of the stand behind a proxied page of this user, so that nobody takes the lease port for another site. */
+  standOf(user: string, page: string): string | undefined {
+    let url: URL
+    try { url = new URL(page) } catch { return }
+    const lease = [...this.leases.values()].find(item => item.user === user && item.origin === url.origin && item.expiresAt > this.now())
+    if (!lease) return
+    return isExternal(lease.target) ? lease.target.origin : 'http://localhost:' + lease.target.gatewayPort
+  }
   private async forward(lease: Lease, req: IncomingMessage, res?: ServerResponse, socket?: Duplex, head?: Buffer): Promise<void> {
     const deny = (code: number) => { if (res) { res.writeHead(code); res.end() } else socket?.end('HTTP/1.1 ' + code + ' Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n') }
     const path = (req.url ?? '').split('?')[0]!

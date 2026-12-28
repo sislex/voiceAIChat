@@ -112,6 +112,14 @@ describe('stand proxy policy', () => {
       expect(standHeaders({ origin }, 'key', 'https://core:8790', 9000).origin).toBe(origin)
     }
   })
+  it('tells which stand is behind a proxied page of its user', async () => {
+    const proxy = new StandProxy(deps()); cleanup.push(() => proxy.close())
+    const { url } = await proxy.access('alice', 'p', 's', '127.0.0.1:25273')
+    expect(proxy.standOf('alice', url + '#/chat')).toBe('http://localhost:' + ports[3])
+    expect(proxy.standOf('bob', url)).toBeUndefined()
+    expect(proxy.standOf('alice', 'http://127.0.0.1:25273/')).toBeUndefined()
+    expect(proxy.standOf('alice', 'not a page')).toBeUndefined()
+  })
   it('checks membership before Kanban, fails disabled, registers outside projects', async () => {
     const d = deps(); d.ports = []; const proxy = new StandProxy(d); cleanup.push(() => proxy.close())
     d.member.mockResolvedValue(false)
