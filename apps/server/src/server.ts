@@ -21,7 +21,7 @@ import { createVerifiedChatApplicationContext, CHAT_PERMISSIONS, APPLICATION_ASS
 import { createDelegationIntrospectionClient } from '@sislexa/identity/client/delegation'
 import type { DelegationIntrospectionClient } from '@sislexa/identity/contracts/index'
 import { ChatDelegation, DELEGATION_HEADER, DelegationDenied, registerChatDelegation, rejectsAttribution } from './auth/delegation.js'
-import type { ChatDelegationReference, LabExperimentSpec } from '@voicechat/shared'
+import type { UserStandCheckResult, ChatDelegationReference, LabExperimentSpec } from '@voicechat/shared'
 import { registerBrowserUi } from './browserUi/routes.js'
 import { registerAccountAccess, commandAccessError, CONVERSATION_GONE, TARIFF_DENIED, userHasCapability } from './accountAccess.js'
 import { registerHttpDiagnostics, requestIdOf, REQUEST_ID_HEADER } from './httpDiagnostics.js'
@@ -2199,6 +2199,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
   const turnManager: TurnManager = settledTurns = createTurnManager({
     rolesExecute: opts.config.rolesExecute, rolesWrite: opts.config.rolesWrite, planRuntime: agentRegistry, rolesParallel: opts.config.rolesParallel, rolesReadModel: opts.config.rolesReadModel,
+    standCode: {
+      code: (user, stand, input) => userStands.code(user, stand, input),
+      check: async (user, stand, files) => (await userStands.userStand(user, { op: 'check', machineId: stand.machineId, folder: stand.folder, files }) as { check: UserStandCheckResult }).check
+    },
     rolesMode: opts.config.rolesMode, rolesRequireApproval: opts.config.rolesRequireApproval,
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,

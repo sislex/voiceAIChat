@@ -15,6 +15,7 @@ import type { CommandGate } from '../agents/commandGate.js'
 import { buildShellCommand } from '../util/shell.js'
 import { checkoutScript, commitScript, createBranchScript, gitBaseEnv, type GitScript } from '../git/scripts.js'
 import { parseStandCheck, standCheckResultSchema, standCheckScript, STAND_CHECK_EXEC_MS } from './standCheck.js'
+import { parseStandCode, standCodeScript, STAND_CODE_EXEC_MS, type StandCodeInput, type StandCodeResult } from './standCode.js'
 import { standResearchOperationSchema, standResearchResultSchema, type StandResearch, type StandResearchOperation, type StandResearchResult } from './standResearch.js'
 
 // Make "stands library": user-scoped stands (no project) with a folder, a start command and a
@@ -400,6 +401,24 @@ export class UserStands {
     const result = await this.deps.machines.exec(op.machineId, command, STAND_CHECK_EXEC_MS, undefined, { source: 'console', userId: user }).catch(() => userStandError('machine_unavailable'))
     if (result.exitCode === 78) return { ok: false, error: 'node_unavailable' }
     return parseStandCheck(result.output) ?? { ok: false, error: result.timedOut ? 'timeout' : 'check_failed' }
+  }
+
+  /** Code for a model and its edits (roles/codeChange.ts). Core calls it directly; Make has no such operation. */
+  async code(user: string, stand: { machineId: string; folder: string }, input: StandCodeInput): Promise<StandCodeResult> {
+    const mutates = input.op === 'apply'
+    await this.machine(user, stand.machineId, mutates)
+    if (mutates) {
+      const role = (await this.deps.db.identity.getUser(user))?.role
+      if (!role || !hasProjectPermission(role, 'repository:write')) userStandError('machine_forbidden')
+    }
+    const root = (await this.deps.previews.check(user, stand.machineId, stand.folder, '.').catch(translate)).root
+    const { script, env } = standCodeScript(input)
+    const command = buildShellCommand(script, root, env)
+    const verdict = await this.deps.gate?.({ command, userId: user, projectId: null, source: 'console' })
+    if (verdict && !verdict.allowed) userStandError('stand_command_forbidden')
+    const result = await this.deps.machines.exec(stand.machineId, command, STAND_CODE_EXEC_MS, undefined, { source: 'console', userId: user }).catch(() => userStandError('machine_unavailable'))
+    if (result.exitCode === 78) return { error: 'node_unavailable' }
+    return parseStandCode(result.output) ?? { error: result.timedOut ? 'timeout' : 'code_failed' }
   }
 
   /** A search changes nothing, so it takes no Git lock and never waits for a gate or a push. */

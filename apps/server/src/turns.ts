@@ -7,7 +7,8 @@ import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial 
 import { searchBase } from './roles/worker.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
 import { pageCheckHint, researchHint } from './roles/stageToolText.js'
-import { makeLineReader, withSource } from './roles/codeRefs.js'
+import { editableStands, makeLineReader, withSource } from './roles/codeRefs.js'
+import { changeCode, type StandCodeAccess } from './roles/codeChange.js'
 import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -147,6 +148,8 @@ export interface TurnManagerDeps {
   rolesParallel?: number
   /** `provider:model` for read-only plan stages. */
   rolesReadModel?: string
+  /** Code of a stand for the one-call edit (roles/codeChange.ts). */
+  standCode?: StandCodeAccess
   rolesRequireApproval?: boolean
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
@@ -2799,6 +2802,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           hints.push(researchHint)
         }
         turn.closeStageTools = () => { pageCheck?.close(); research?.close() }
+        // Off by default until it is measured in Make; the ordinary route follows whenever it declines or fails.
+        if (process.env.VC_ROLES_CODE_CHANGE === '1' && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
+          && outbound.permissionMode !== 'plan' && !req.labRun && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
+          const stands = await editableStands(outbound.makeMcpUrl).catch(() => [])
+          if (stands.length && !turn.done) {
+            const change = await changeCode({ ...common, stands, access: deps.standCode, dispatcher, reader, editor: planner, page: pageCheck?.run,
+              history: variables.mask(plannerHistory), mask: value => variables.mask(value),
+              onSpend: spent => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } })
+            addSpend(usage, change.usage)
+            if (turn.done) return
+            if (change.done) {
+              const text = redact(change.text)
+              routing.answer = { text, role: 'worker', request: { provider, model, prompt: raw, promptChars: raw.length, resumed: false } }
+              await handlers.onDone(text)
+              return
+            }
+            if (change.note) hints.push(redact(change.note))
+          }
+        }
         const hint = hints.map(text => '\n\n' + text).join('')
         outbound.prompt += hint
         requestBytes += Buffer.byteLength(hint)
