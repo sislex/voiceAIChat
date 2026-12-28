@@ -27,7 +27,7 @@ import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
 import type { ConversationHistory, MachineStandBinding } from '@voicechat/shared'
 import { labPageFilter } from './labPage.js'
-import { labOutcome, type LabRunQuery } from '@voicechat/shared'
+import { labOutcome, type LabRunQuery, type ModePair, type PairWinner } from '@voicechat/shared'
 import type { LabExperiment, LabExperimentSpec, LabExperimentStatus, LabRun, LabRunResult, LabRunStatus } from '@voicechat/shared'
 import type { ConversationContextUsage } from '@voicechat/shared'
 
@@ -2110,6 +2110,29 @@ export class ChatRepo extends BaseRepo {
         throw Error('studio_trial_conflict')
       return experiment
     })
+  }
+
+  /** Statistics of paired runs outlive their conversations: copies are removed after the choice. */
+  async addModePair(userId: string, pair: Omit<ModePair, 'id' | 'createdAt' | 'person'>): Promise<ModePair> {
+    const { auto, ...data } = pair
+    const saved: ModePair = { ...pair, id: this.newId(), createdAt: this.now(), person: null }
+    await this.sql.run('INSERT INTO mode_pairs (id, user_id, created_at, conversation_id, pair_json, auto_json) VALUES (?, ?, ?, ?, ?, ?)',
+      [saved.id, userId, saved.createdAt, pair.conversationId ?? null, JSON.stringify(data), auto ? JSON.stringify(auto) : null])
+    return saved
+  }
+
+  async listModePairs(userId: string, limit = 500): Promise<ModePair[]> {
+    const rows = await this.sql.all<{ id: string; created_at: number; pair_json: string; auto_json: string | null; person_json: string | null }>(
+      'SELECT id, created_at, pair_json, auto_json, person_json FROM mode_pairs WHERE user_id = ? ORDER BY created_at DESC, id LIMIT ?', [userId, limit])
+    return rows.map(row => ({ ...JSON.parse(row.pair_json) as Omit<ModePair, 'id' | 'createdAt' | 'auto' | 'person'>, id: row.id, createdAt: Number(row.created_at),
+      auto: parseJsonValue<ModePair['auto']>(row.auto_json, null), person: parseJsonValue<ModePair['person']>(row.person_json, null) }))
+  }
+
+  /** The automatic verdict stays beside the choice of the person: the difference shows how often it is wrong. */
+  async chooseModePair(userId: string, id: string, winner: PairWinner, reason: string): Promise<boolean> {
+    const { changes } = await this.sql.run('UPDATE mode_pairs SET person_json = ? WHERE id = ? AND user_id = ?',
+      [JSON.stringify({ winner, by: 'person', reason, at: this.now() }), id, userId])
+    return changes > 0
   }
 
   async createLabExperiment(userId: string, spec: LabExperimentSpec, runs: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source'> & { result?: LabRunResult }>): Promise<LabExperiment> {
