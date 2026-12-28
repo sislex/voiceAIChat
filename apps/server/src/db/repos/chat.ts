@@ -447,7 +447,7 @@ export class ChatRepo extends BaseRepo {
       stage.claimCheck ?? null, stage.claims ? JSON.stringify(stage.claims) : null,
       stage.kind === 'assembly' && stage.attachedItemIds ? JSON.stringify(stage.attachedItemIds) : null,
       stage.cacheReadTokens ?? null, stage.cacheCreationTokens ?? null,
-      stage.kind === 'dispatcher' || stage.kind === 'summary' ? stage.costUsd ?? null : null,
+      stage.kind === 'model' || stage.kind === 'dispatcher' || stage.kind === 'summary' ? stage.costUsd ?? null : null,
       stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null,
       stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null,
       stage.parentStageId ?? null, stage.depth ?? null, stage.title ?? null, stage.modeName ?? null, stage.outcome ?? null,
@@ -1100,7 +1100,7 @@ export class ChatRepo extends BaseRepo {
     const recorded = new Set(stored.map(row => Number(row.attempt)))
     for (const row of stored) {
       const models = stages.filter(s => s.kind === 'model' && s.attempt === Number(row.attempt))
-      if (models.length === 1 && row.cost != null) models[0]!.costUsd = row.cost
+      if (models.length === 1 && row.cost != null) models[0]!.costUsd ??= row.cost
     }
     const numbers = new Set(stages.filter(s => s.kind !== 'summary' && s.kind !== 'tool').map(s => s.attempt))
     for (const n of recorded) numbers.add(n)

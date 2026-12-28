@@ -58,6 +58,7 @@ export class TurnStages {
       }
       row.outputTokens = data.outputTokens ?? row.outputTokens
       row.model = data.resolvedModel || (data.model === 'default' && row.model ? row.model : data.model) || row.model
+      if (kind === 'model' && data.costUsd != null) row.costUsd = data.costUsd
       if (kind === 'dispatcher' || kind === 'summary') {
         if (data.costUsd != null) row.costUsd = data.costUsd
         else if (row.inputTokens != null && row.outputTokens != null) {

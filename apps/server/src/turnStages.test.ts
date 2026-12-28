@@ -15,6 +15,15 @@ it.each(['dispatcher', 'summary'] as const)('prices %s using the resolved model 
   expect(rows[0]?.costUsd).toBeCloseTo((2 * 2.5 + 10 * 15 + 8000 * 0.25) / 1e6, 10)
 })
 
+it.each([undefined, 0, 0.125])('keeps the model turn cost %s without estimating it from tokens', costUsd => {
+  const rows: TurnStage[] = []
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {})
+  stages.main('model').usage({ model: 'unpriced', inputTokens: 10, outputTokens: 3, costUsd })
+  stages.close('completed', 'ok', { durationMs: 42 })
+  expect(rows).toHaveLength(1)
+  expect(rows[0]?.costUsd).toBe(costUsd)
+})
+
 it('matches concurrent calls by id and records no raw content', async () => {
   const rows: TurnStage[] = []
   const pending: Promise<void>[] = []

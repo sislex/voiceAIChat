@@ -713,6 +713,32 @@ describe('roles turn', () => {
     expect((await t.messages()).at(-1)).toMatchObject({ text: 'Short', meta: { plan: plan(goal, 1) } })
   })
 
+  it('prices a Codex handoff separately from dispatcher and planner calls', async () => {
+    const [, text, reason] = plannerForwards[0]!
+    const userId = h.U
+    await h.db.settings.saveSettings(userId, {
+      ...await h.db.settings.getSettings(userId), llmProvider: 'codex', codexModel: 'gpt-6-luna'
+    })
+    const { id: conversationId } = await h.db.chat.createConversation(userId, 'Codex roles')
+    await h.db.chat.setConversationProcessing(userId, conversationId, 'roles')
+    const replies = [forward, JSON.stringify({ kind: 'forward', reason }), 'Done']
+    const client: LlmClient = { send(_, handlers) {
+      const reply = replies.shift()!
+      void handlers.onDone(reply, reply === 'Done'
+        ? { codexThreadUsage: { inputTokens: 1000, cacheReadTokens: 800, outputTokens: 10, cacheCreationTokens: 0 } }
+        : { costUsd: 0.125 })
+      return { cancel: vi.fn() }
+    } }
+    const manager = createTurnManager({ db: h.db, claude: client, codex: client, rolesMode: true })
+    await manager.start({ userId, conversationId, segments: [{ speakerId: 1, text }] })
+    await manager.idle()
+    const stages = (await h.db.chat.turnStages(userId, conversationId))!.stages
+    const total = (await h.db.chat.listMessages(userId, conversationId)).at(-1)?.meta?.costUsd
+    expect(stages.find(stage => stage.kind === 'model')?.costUsd).toBeCloseTo(33 / 1e6, 10)
+    expect(total).toBeCloseTo(0.25 + 33 / 1e6, 10)
+    expect(stages.reduce((sum, stage) => sum + (stage.costUsd ?? 0), 0)).toBeCloseTo(total!, 10)
+  })
+
   it.each(plannerForwards)('%s goes to the ordinary model with tools and history, without a plan', async (_id, text, reason) => {
     const t = await setup(text, [forward, JSON.stringify({ kind: 'forward', reason }), 'Done'], true, true, false, false, true)
     await t.start()
@@ -724,7 +750,10 @@ describe('roles turn', () => {
     expect(last).toMatchObject({ text: 'Done', meta: { costUsd: 0.375 } })
     expect(last.meta).not.toHaveProperty('plan')
     expect(last.meta).not.toHaveProperty('planRun')
-    expect((await t.stages())?.stages.find(stage => stage.kind === 'planner')).toMatchObject({ outcome: 'forwarded', reason })
+    const stages = (await t.stages())!.stages
+    expect(stages.find(stage => stage.kind === 'planner')).toMatchObject({ outcome: 'forwarded', reason })
+    expect(stages.find(stage => stage.kind === 'model')?.costUsd).toBe(0.125)
+    expect(stages.reduce((sum, stage) => sum + (stage.costUsd ?? 0), 0)).toBeCloseTo(last.meta!.costUsd!, 10)
   })
 
   it.each(plans)('%s stores a validated plan without executing it', async (_id, text, goal, count) => {

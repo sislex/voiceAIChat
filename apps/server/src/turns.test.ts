@@ -817,7 +817,7 @@ describe('turns: расход хода Codex', () => {
   })
 
   it('uses the new model rate for the resumed thread delta', async () => {
-    const { db, run, replies } = await setupCodex()
+    const { db, conv, run, replies } = await setupCodex()
     await run()
     await db.llm.upsertModelPrice({
       provider: 'codex', model: 'gpt-6-sol', inputPerMillion: 3, cachedInputPerMillion: 1,
@@ -830,6 +830,9 @@ describe('turns: расход хода Codex', () => {
     expect(messages[1].meta).toMatchObject({
       model: 'gpt-6-sol', inputTokens: 300, cacheReadTokens: 1_200, outputTokens: 20, costUsd: 2340 / 1e6
     })
+    const stages = (await db.chat.turnStages(U, conv.id))!.stages
+    expect(stages.find(stage => stage.kind === 'model')?.costUsd).toBe(2340 / 1e6)
+    expect(stages.reduce((sum, stage) => sum + (stage.costUsd ?? 0), 0)).toBeCloseTo(messages[1].meta!.costUsd!, 10)
     db.close()
   })
 
@@ -2764,7 +2767,9 @@ describe('turns: управляемая персистентная очеред�
         expect(await db.chat.lastClaudeSessionCost(id, sid)).toBe(amount)
       }
       expect(await db.chat.lastClaudeSessionCost(id, randomUUID())).toBeNull()
-      expect((await db.chat.turnStages(U, id))?.limits?.used.costUsd).toBe(0.049)
+      const stages = await db.chat.turnStages(U, id)
+      expect(stages?.limits?.used.costUsd).toBe(0.049)
+      expect(stages?.stages.find(stage => stage.kind === 'model')?.costUsd).toBe(0.049)
       expect((await db.chat.listMessages(U, id)).at(-1)?.meta?.costUsd).toBe(0.049)
       const report = await db.chat.studioUsageReport(U, { scope: 'work', period: 'all' }, Date.now() + 100)
       expect(report.totals.costUsd).toBeCloseTo(0.086, 10)

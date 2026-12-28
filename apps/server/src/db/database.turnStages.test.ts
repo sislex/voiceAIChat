@@ -71,7 +71,10 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     expect((await db.chat.studioUsageStages('alice', query, 400)).find(s => s.kind === 'dispatcher'))
       .toMatchObject({ inputTokens: 7, outputTokens: 3, cacheReadTokens: 7000, cacheCreationTokens: 23, costUsd: 0.002 })
     await db.chat.recordTurnStage(model, 100)
-    expect((await db.chat.turnStages('alice', id, 'old'))?.stages).toContainEqual({ ...model, recovery: null })
+    await db.chat.recordTurnStage({ ...model, attempt: 2, costUsd: 0.125 }, 100)
+    const result = await db.chat.turnStages('alice', id, 'old')
+    expect(result?.stages).toContainEqual({ ...model, recovery: null })
+    expect(result?.stages).toContainEqual({ ...model, attempt: 2, costUsd: 0.125, recovery: null })
   } finally { await db.close() }
 })
 
