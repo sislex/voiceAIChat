@@ -115,6 +115,19 @@ describe('kbMcp — инструменты базы знаний', () => {
     expect(body.result.tools.map((t) => t.name).sort()).toEqual(['deploy_prod', 'document', 'machines', 'projects', 'release_create', 'release_deploy', 'release_status', 'runtime_context', 'search', 'topics', 'usage', 'user_settings', 'variables_list'])
   })
 
+  it('offers page_check only while the turn has a checker', async () => {
+    const check = vi.fn(async (input: { task?: string; id?: string }) => input.id
+      ? { status: 'error', text: 'no such check' } : { status: 'done', text: '1 — да' })
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId: null, turnId: 't1', pageCheck: () => check })
+    await makeApp()
+    const list = (await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).json() as { result: { tools: Array<{ name: string }> } }
+    expect(list.result.tools.map(tool => tool.name)).toContain('page_check')
+    const done = await call('page_check', { task: 'Проверь' })
+    expect(done.isError).not.toBe(true)
+    expect(JSON.parse(done.text)).toEqual({ status: 'done', text: '1 — да' })
+    expect((await call('page_check', { id: 'x' })).isError).toBe(true)
+  })
+
   it('отклоняет отдельный KB-инструмент, выключенный конфигурацией разговора', async () => {
     kbToolBroker.register(TURN, {
       userId: U,

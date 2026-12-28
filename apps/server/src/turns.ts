@@ -4,7 +4,9 @@ import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.j
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
-import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { createPageCheck, type PageCheck } from './roles/pageCheck.js'
+import { pageCheckHint } from './roles/pageCheckTool.js'
+import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -188,6 +190,7 @@ export interface TurnManagerDeps {
       projectId: string | null
       turnId: string
       onSkillLoaded?: (id: string, text: string) => void
+      pageCheck?: () => PageCheck | undefined
       disabledTools?: Array<'search' | 'document' | 'topics'>
       runtimeContext?: {
         projectName?: string
@@ -534,6 +537,7 @@ interface TurnState {
   kbToolToken: string | null
   historyToolGrantId: string | null
   closeWeb?: () => void
+  closePageCheck?: () => void
   /** Токен бинарного файлового контекста remote:image. */
   remoteFileToken: string | null
   source: StartTurnRequest
@@ -1663,6 +1667,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     const loadedSkills = new Map<string, string>()
     let kbMcpUrl: string | undefined
+    let pageCheck: ReturnType<typeof createPageCheck> | undefined
     if (!req.delegation && await prepare('статус базы знаний', kbToolAvailable())) {
       if (!makeChat && !staged) {
         prompt += '\n\n' + MACHINE_STAND_HINT
@@ -1672,6 +1677,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       kbToolToken = randomUUID()
       kbMcpUrl = `${deps.kbMcpBaseUrl}&turn=${encodeURIComponent(kbToolToken)}`
       deps.kbTool?.register(kbToolToken, {
+        pageCheck: () => pageCheck?.check,
         onSkillLoaded: (id, text) => loadedSkills.set(instructionContextId('mode-skill-' + id), sourceRevision(text.trim())),
         userId,
         conversationId,
@@ -2745,6 +2751,19 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         await handlers.onDone(routing.answer.text)
         return
       }
+      // The main model edits the page; a separate clean stage checks it and returns only the conclusion.
+      if (deps.rolesExecute && planBrowser && !outbound.textOnly && outbound.kbMcpUrl && !turn.done) {
+        const reader = readTarget(deps, planner, usable, accounted) ?? planner
+        const usage = (routing ??= { usage: {} }).usage
+        pageCheck = createPageCheck({ ...common, base: { ...outbound, userId, model: reader.model }, provider: reader.provider,
+          client: reader.client, wrap: client => client, idleMs: TURN_START_TIMEOUT_MS, page: openPage && variables.mask(openPage),
+          mask: value => variables.mask(value),
+          onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
+          mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined })
+        turn.closePageCheck = pageCheck.close
+        outbound.prompt += '\n\n' + pageCheckHint
+        requestBytes += Buffer.byteLength('\n\n' + pageCheckHint)
+      }
     }
     // Make flows manage child deadlines internally and suppress Codex session events.
     if (!staged) turn.startupTimer = setTimeout(() => {
@@ -2937,7 +2956,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * хода (готово, ошибка, отмена, остановка сервера) — иначе каждый отменённый
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
-  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'closePageCheck' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
     turn.releaseBuiltins?.()
     turn.releaseBuiltins = undefined
     turn.releaseCatalog?.()
@@ -2946,6 +2965,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     clearTimeout(turn.limitTimer)
     turn.closeWeb?.()
     turn.closeWeb = undefined
+    turn.closePageCheck?.()
+    turn.closePageCheck = undefined
     if (turn.kbToolToken) {
       deps.kbTool?.unregister(turn.kbToolToken)
       turn.kbToolToken = null
