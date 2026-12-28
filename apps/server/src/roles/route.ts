@@ -2,7 +2,7 @@ import {
   claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves,
   type LlmClient, type LlmProvider, type LlmRequest, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
 } from '@voicechat/shared'
-import { plannerBrowserText, plannerNoBrowserText, plannerReadBrowserText } from './prompts.js'
+import { dispatcherCleanText, plannerBrowserText, plannerNoBrowserText, plannerReadBrowserText } from './prompts.js'
 import { dispatcherModel } from '../prompt/dispatcher.js'
 import { redact } from '../operator/operatorMcp.js'
 import { errorReason, type TurnBudget } from '../turnRecovery.js'
@@ -36,6 +36,8 @@ type Options = {
   builtin: (id: string) => string
   approval?: boolean
   browser?: boolean
+  /** A self-contained page check may run without the conversation. */
+  clean?: boolean
   write?: boolean | (() => Promise<boolean | { message: string }>)
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
@@ -50,6 +52,24 @@ export function skipDispatcher(request: StartTurnRequest, text: string, stand: b
   if (Array.from(text).length > 400) return 'Просьба длиннее 400 знаков'
   if (/(?:[a-z][\w+.-]*:\/\/|www\.|mailto:|\[[^\]]+\]\([^)]+\)|(?:[\p{L}\d-]+\.)+(?:[\p{L}]{2,}\/|com\b|org\b|net\b|io\b|ru\b|рф(?!\p{L})))/iu.test(text))
     return 'В просьбе есть ссылка'
+}
+
+const PAGE_ADDRESS = /https?:\/\/\S/iu
+const PAGE_CHECK = /провер|протест|убедись|check|test|verify/iu
+const CLEAN_REQUEST_LIMIT = 6_000
+
+/** Only an explicit address makes a page check independent of the conversation. */
+export function cleanCandidate(request: StartTurnRequest, text: string) {
+  return !request.attachments?.length && request.assistantContext?.selection == null &&
+    text.length <= CLEAN_REQUEST_LIMIT && PAGE_ADDRESS.test(text) && PAGE_CHECK.test(text)
+}
+
+/** The request goes to the worker word for word: nothing is lost in a retelling. */
+export function cleanPlan(text: string): TurnPlan {
+  return { version: 1, goal: text, stages: [{
+    id: 's1', title: 'Проверка страницы', task: text, access: 'read', browser: true, clean: true, needs: [], constraints: [],
+    result: { type: 'text', requirements: ['Ответ в том виде, о котором просят. По каждому проверенному пункту — итог и что наблюдалось.'] }
+  }] }
 }
 
 export function roleDispatcher(deps: TurnManagerDeps, configured: string | undefined,
@@ -204,7 +224,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
     const prompt = dispatch ? options.text : options.history
     snapshot.input = prompt
     snapshot.composite = true
-    if (!target || (dispatch && options.skip)) {
+    if (!target || (dispatch && options.skip && !options.clean)) {
       row.reason = options.skip ?? 'Нет доступной модели диспетчера'
       row.outcome = 'forwarded'
       stage.finish('skipped')
@@ -220,6 +240,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       const system = options.builtin('builtin.roles.' + role) +
         (write ? '\n\n' + options.builtin('builtin.roles.planner-write') : '') +
         (write ? '\n' + (options.browser ? plannerBrowserText : plannerNoBrowserText)
+          : dispatch ? options.clean ? '\n\n' + dispatcherCleanText : ''
           : options.browser ? '\n\n' + plannerReadBrowserText : '')
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
@@ -229,6 +250,20 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output, { write: true })
       if (!parsed.ok) throw Error(parsed.error)
       const value = parsed.value
+      if (value.kind === 'clean') {
+        if (!options.clean) throw Error('Проверка без беседы в этом ходе недоступна')
+        result.plan = cleanPlan(options.text)
+        row.outcome = 'planned'
+        row.reason = 'Проверка страницы без истории беседы'
+        row.planStageCount = row.planDepth = 1
+        break
+      }
+      // A request the dispatcher was not meant to answer is only checked for a clean run.
+      if (dispatch && options.skip && value.kind === 'answer') {
+        row.outcome = 'forwarded'
+        row.reason = options.skip
+        continue
+      }
       if (value.kind === 'plan' && !write && value.plan.stages.some(stage => stage.access === 'write')) {
         row.outcome = 'forwarded'
         row.reason = denial ?? 'Запись файлов в плане недоступна для этого хода.'

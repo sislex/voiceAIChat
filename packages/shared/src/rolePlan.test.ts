@@ -127,3 +127,11 @@ it('requires every stage to finish for a done outcome', () => {
   expect(planRunStatus([state('a', 'done'), state('b', 'error')])).toBe('partial')
   expect(planRunStatus([state('a', 'needs_input')])).toBe('partial')
 })
+
+it('accepts a clean page check and keeps its mark only with a browser', () => {
+  expect(parseRoleDispatch('{"kind":"clean"}')).toEqual({ ok: true, value: { kind: 'clean' } })
+  const stage = { id: 's1', title: 'T', task: 'T', access: 'read', clean: true, needs: [], constraints: [], result: { type: 'text', requirements: ['R'] } }
+  const parse = (extra: object) => parseRolePlan(JSON.stringify({ kind: 'plan', plan: { version: 1, goal: 'G', stages: [{ ...stage, ...extra }] } }))
+  expect(parse({ browser: true })).toMatchObject({ value: { plan: { stages: [{ clean: true }] } } })
+  expect(JSON.stringify(parse({}))).not.toContain('clean')
+})

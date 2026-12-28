@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
 import { recoverPlans } from './journal.js'
 import { storageMaterial } from './run.js'
-import { plannerNoBrowserText, plannerReadBrowserText, plannerText, plannerWriteText } from './prompts.js'
+import { cleanCheckText, dispatcherCleanText, dispatcherText, plannerNoBrowserText, plannerReadBrowserText, plannerText, plannerWriteText, workerText } from './prompts.js'
 import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
 import { TurnBudget } from '../turnRecovery.js'
@@ -270,6 +270,67 @@ describe('roles turn', () => {
     await t.start()
     await t.manager.idle()
     expect(t.calls[1].systemPrompt).toBe(plannerText + (browser ? '\n\n' + plannerReadBrowserText : ''))
+  })
+
+  describe('clean page check', () => {
+    const request = 'Проверь страницу http://localhost:1234/ : поиск находит книгу, счётчик верный'
+    const clean = JSON.stringify({ kind: 'clean' })
+    const result = JSON.stringify({ kind: 'result', summary: 'Готово', output: '1 — да' })
+    const page = (text: string, replies: string[], browser: 'panel' | false = 'panel', file = false) =>
+      setup(text, replies, true, true, true, file, true, false, undefined, browser)
+
+    it('gives the worker the request word for word and only the browser', async () => {
+      const t = await page(request, [clean, result])
+      await t.start()
+      await t.manager.idle()
+      expect(t.calls).toHaveLength(2)
+      expect(t.calls[0].systemPrompt).toBe(dispatcherText + '\n\n' + dispatcherCleanText)
+      const worker = t.calls[1]
+      expect(worker.prompt).toContain('Задание: ' + request)
+      expect(worker.prompt).not.toContain('Previous answer')
+      expect(worker.systemPrompt).toBe(workerText + '\n\n' + cleanCheckText)
+      expect(worker).toMatchObject({ sessionId: null, systemPromptMode: 'replace', toolOnly: true })
+      expect(worker.previewMcpUrl).toBe('http://localhost/preview?k=test&turn=browser')
+      for (const key of ['remote', 'kbMcpUrl', 'webMcpUrl', 'makeMcpUrl', 'imageStudioMcpUrl'] as const) expect(worker[key]).toBeUndefined()
+      const answer = (await t.messages()).at(-1)!
+      expect(answer.text).toBe('1 — да')
+      expect(answer.meta).toMatchObject({ answeredBy: { role: 'worker' }, planRun: { status: 'done' }, costUsd: 0.25 })
+    })
+
+    it('answers with the conversation when the request is unclear without it', async () => {
+      const t = await page(request, [clean, JSON.stringify({ kind: 'needs_input', missing: ['Какая книга'] }), 'Полный ответ'])
+      await t.start()
+      await t.manager.idle()
+      expect(t.calls).toHaveLength(3)
+      expect(t.calls[2].prompt).toContain('Previous answer')
+      const answer = (await t.messages()).at(-1)!
+      expect(answer.text).toBe('Полный ответ')
+      expect(answer.meta?.planRun).toBeUndefined()
+      expect(answer.meta?.costUsd).toBeCloseTo(0.375)
+      expect(await h.db.chat.pendingPlans()).toEqual([])
+    })
+
+    it('keeps the ordinary route when the dispatcher forwards or answers', async () => {
+      for (const reply of [forward, answer('Готово')]) {
+        const t = await page(request, [reply, forward, 'Обычный ответ'])
+        await t.start()
+        await t.manager.idle()
+        expect(t.calls[1].systemPrompt).toContain(plannerText)
+        expect((await t.messages()).at(-1)?.text).toBe('Обычный ответ')
+      }
+    })
+
+    it.each([
+      ['no browser', request, false, false],
+      ['an attachment', request, 'panel', true],
+      ['no address', 'Проверь страницу библиотеки', 'panel', false],
+      ['no check', 'Открой http://localhost:1234/ и исправь кнопку', 'panel', false]
+    ] as const)('is not offered with %s', async (_, text, browser, file) => {
+      const t = await page(text, [forward, forward, 'Обычный ответ'], browser, file)
+      await t.start()
+      await t.manager.idle()
+      expect(t.calls.some(call => call.systemPrompt?.includes(dispatcherCleanText))).toBe(false)
+    })
   })
 
   it.each(['panel', 'tool', false] as const)('runs the UI check only in a conversation with a browser panel (%s)', async browser => {

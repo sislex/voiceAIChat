@@ -8,8 +8,11 @@ import { uiTestingInstructions } from '../prompt/chatInstructionFilter.js'
 import { dispatcherApplies, dispatchCapabilities } from '../prompt/dispatcher.js'
 import { errorReason, type TurnBudget } from '../turnRecovery.js'
 import type { TurnStages } from '../turnStages.js'
+import { cleanCheckText } from './prompts.js'
 import { addSpend, sendRole } from './route.js'
 
+/** A clean check works from its request; more skills than this only lengthen every call. */
+const CLEAN_SKILLS = 2
 type Inputs = ReadonlyMap<string, { title: string; output: string }>
 const INPUT_LIMIT = 48_000
 export const MATERIAL_LIMIT = 200_000
@@ -38,6 +41,12 @@ export function stagePrompt(stage: PlanStage, inputs: Inputs) {
     'Требования:\n' + stage.result.requirements.join('\n'),
     ...(stage.constraints.length ? ['Запреты:\n' + stage.constraints.join('\n')] : [])
   ].join('\n\n')
+}
+
+/** A clean page check has no use for the terminal, files, knowledge base or project. */
+export function cleanBase(base: LlmRequest): LlmRequest {
+  const { remote: _remote, kbMcpUrl: _kb, webMcpUrl: _web, makeMcpUrl: _make, imageStudioMcpUrl: _studio, ...rest } = base
+  return rest
 }
 
 function readOnly(address?: string) {
@@ -132,13 +141,13 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
   const system = builtin(stage.access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker') +
     (options.workspace && stage.access === 'read'
       ? '\n\nТекущий каталог — отдельная копия с правками предыдущих этапов. В ней можно запускать сборку, тесты и другие проверки. Исходные файлы не исправляй: изменения этого этапа не сохраняются, о проблемах сообщи в output.' : '') +
-    (stage.browser ? '\n\n' + [
+    (stage.clean ? '\n\n' + cleanCheckText : stage.browser ? '\n\n' + [
       'Тестирование UI. Используй браузер и тестовые данные. Не меняй реальные данные. Если проверка недоступна, сообщи об этом.',
       ...(options.preview ? ['Открой приложение из рабочей копии ' + options.preview.url + ' (коммит ' + options.preview.commit + ').'] : []),
       ...uiTestingInstructions(builtin)
     ].join('\n') : '')
   if (!mode) return system
-  const capabilities = { ...mode.capabilities, instructions: [] }
+  const capabilities = { ...mode.capabilities, instructions: [], ...(stage.clean && { scenarios: [] }) }
   if (!dispatcherApplies(capabilities, stage.task)) return system
   const { client, model, provider } = mode.dispatcher
   const selectionStage = stages.begin('dispatcher', parent + '-dispatch')
@@ -151,6 +160,7 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
     if (row[key] != null) usage[key] = row[key]
   }
   if (!selection) return system
+  if (stage.clean) selection.skillIds = selection.skillIds.slice(0, CLEAN_SKILLS)
   const selected = capabilityInstructions(capabilities, '', selection, builtin)
     .filter(item => item.id !== 'mode-catalog').map(item => item.text)
   return [system, ...selected].join('\n\n')
@@ -165,7 +175,8 @@ function parseOutput(output: string, stage: PlanStage) {
 }
 
 export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
-  const { base, budget, stage, stages, provider, planStageId, parentStageId, depth } = options
+  const base = options.stage.clean ? { ...cleanBase(options.base), userId: options.base.userId } : options.base
+  const { budget, stage, stages, provider, planStageId, parentStageId, depth } = options
   const started = Date.now()
   const elapsed = () => Date.now() - started
   const remaining = () => Math.min(budget.remaining, (options.timeoutMs ?? Infinity) - elapsed())
