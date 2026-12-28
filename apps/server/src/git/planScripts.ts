@@ -2,7 +2,7 @@ import { shellQuote } from '../util/shell.js'
 import type { GitScript } from './scripts.js'
 
 const setup = String.raw`
-set -eu
+set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 export GIT_AUTHOR_NAME=Sislexa GIT_COMMITTER_NAME=Sislexa
 export GIT_AUTHOR_EMAIL=plan@sislexa.invalid GIT_COMMITTER_EMAIL=plan@sislexa.invalid
@@ -33,6 +33,9 @@ verify() {
   done < "$tmp/list"
   "$found" || fail 'Unregistered plan worktree'
   [[ -f "$copy/.git" && ! -L "$copy/.git" ]] || fail 'Invalid plan worktree'
+  common=$(g rev-parse --path-format=absolute --git-common-dir)
+  other=$(g -C "$copy" rev-parse --path-format=absolute --git-common-dir)
+  [[ "$common" -ef "$other" ]] || fail 'Foreign repository'
   admin=$(g -C "$copy" rev-parse --absolute-git-dir)
   printf '%s\n' "$copy/.git" | cmp -s - "$admin/gitdir" || fail 'Invalid worktree backlink'
   printf '%s\n' "$VC_GIT_PLAN" | cmp -s - "$admin/sislexa-plan" || fail 'Foreign worktree'
@@ -43,8 +46,9 @@ verify() {
 
 snapshot() (
   export GIT_INDEX_FILE="$tmp/index"
-  g read-tree "$1"
-  g add -A -- . ':(exclude,glob)**/node_modules' ':(exclude,glob)**/node_modules/**'
+  # Command substitution may clear errexit. Never commit a partial index.
+  g read-tree "$1" || exit 1
+  g add -A -- . ':(exclude,glob)**/node_modules' ':(exclude,glob)**/node_modules/**' || exit 1
   g write-tree
 )
 `
@@ -66,23 +70,37 @@ else
   admin=$(g -C "$copy" rev-parse --absolute-git-dir)
   printf '%s\n' "$VC_GIT_PLAN" > "$admin/sislexa-plan"
 fi
+`
+const prepareDirectory = String.raw`
+# A previous stage may have replaced a directory with a symlink.
+dest=$copy
+while IFS= read -r -d / part; do
+  dest="$dest/$part"
+  [[ ! -L "$dest" ]] || fail 'Unsafe plan subdirectory'
+  if [[ ! -d "$dest" ]]; then mkdir -- "$dest"; fi
+done <<< "$prefix"
 
 link_modules() {
   from=$1
   dest=$2
+  if [[ -L "$dest/node_modules" && $(readlink "$dest/node_modules") == "$from/node_modules" ]]; then
+    unlink "$dest/node_modules"
+  fi
   [[ -d "$from/node_modules" && ! -e "$dest/node_modules" && ! -L "$dest/node_modules" ]] || return 0
   matched=false
   for lock in package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb; do
     if [[ -e "$from/$lock" || -e "$dest/$lock" ]]; then
+      [[ -f "$from/$lock" && -f "$dest/$lock" ]] || return 0
       cmp -s "$from/$lock" "$dest/$lock" || return 0
       matched=true
     fi
   done
   if "$matched"; then ln -s "$from/node_modules" "$dest/node_modules"; fi
 }
-mkdir -p -- "$copy/$prefix"
 link_modules "$src" "$copy"
 if [[ -n "$prefix" ]]; then link_modules "$src/$prefix" "$copy/$prefix"; fi
+`
+const location = String.raw`
 printf '%s\0%s\0%s\0%s' "$copy" "$copy/$prefix" "$baseSha" "$headSha" > "$tmp/result"
 `
 
@@ -122,9 +140,10 @@ done < "$tmp/stats" > "$tmp/result"
 `
 
 const operations = {
-  open, commit, summary,
+  open: open + prepareDirectory + location,
+  commit, summary,
   reset: `g -C "$copy" reset --quiet --hard "$headSha"
-g -C "$copy" clean -qfd`,
+g -C "$copy" clean -qfd` + prepareDirectory,
   diff: `g --literal-pathspecs diff --no-renames --no-ext-diff --no-textconv --no-color "$baseSha" "$headSha" -- "$VC_GIT_PATH" > "$tmp/result"`,
   close: String.raw`g worktree remove --force "$copy"
 printf 'delete %s %s\ndelete %s %s\n' "$base" "$baseSha" "$headRef" "$headSha" | g update-ref --stdin`

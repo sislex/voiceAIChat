@@ -130,6 +130,34 @@ it('refuses symlinks outside the plans directory and foreign registered copies',
   expect(existsSync(join(plan.root, 'a'))).toBe(true)
 })
 
+it('rejects a different repository at a stale registered path', async () => {
+  const { open, home, location } = fixture()
+  const plan = await open()
+  renameSync(plan.root, join(home, 'moved'))
+  const other = fixture()
+  // Use the same HOME and UUID to create another valid plan with its own marker.
+  location.cwd = other.src
+  const replacement = await open()
+  await expect(plan.close()).rejects.toThrow('Foreign repository')
+  expect(existsSync(join(replacement.root, 'a'))).toBe(true)
+})
+
+it('restores eligible dependency links on reset and rejects a redirected subdirectory', async () => {
+  const { open, home, src, location } = fixture()
+  mkdirSync(join(src, 'node_modules'))
+  location.cwd = join(src, 'sub')
+  mkdirSync(location.cwd)
+  const plan = await open()
+  await plan.reset()
+  expect(realpathSync(join(plan.root, 'node_modules'))).toBe(join(src, 'node_modules'))
+  writeFileSync(join(src, 'package-lock.json'), 'new lock')
+  await open()
+  expect(existsSync(join(plan.root, 'node_modules'))).toBe(false)
+  rmSync(plan.cwd, { recursive: true })
+  symlinkSync(home, plan.cwd)
+  await expect(open()).rejects.toThrow('Unsafe plan subdirectory')
+})
+
 it('bounds summaries and text diffs', async () => {
   const plan = await fixture().open()
   for (let i = 0; i < 301; i++) writeFileSync(join(plan.root, String(i)), 'line')
