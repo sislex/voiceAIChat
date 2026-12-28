@@ -1697,7 +1697,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     value.stt.configured = Boolean(sttClient || opts.sttEngine)
     value.tts.configured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
     if (opts.config.rolesMode) value.rolesMode = true
-    if (opts.config.rolesMode && opts.config.rolesExecute) value.planExecution = true
+    if (opts.config.rolesMode && opts.config.rolesExecute) {
+      value.planExecution = true
+      if (opts.config.rolesWrite) value.planWrites = true
+    }
     value.analytics = { configured: Boolean(managedAnalytics) }
     return value
   }
@@ -2194,7 +2197,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // The laboratory is created after the operator tools are wired; they reach it through this reference.
   let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
   const turnManager: TurnManager = settledTurns = createTurnManager({
-    rolesExecute: opts.config.rolesExecute, rolesParallel: opts.config.rolesParallel,
+    rolesExecute: opts.config.rolesExecute, rolesWrite: opts.config.rolesWrite, planRuntime: agentRegistry, rolesParallel: opts.config.rolesParallel,
     rolesMode: opts.config.rolesMode, rolesRequireApproval: opts.config.rolesRequireApproval,
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,

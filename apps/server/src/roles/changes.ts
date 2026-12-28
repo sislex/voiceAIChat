@@ -44,7 +44,7 @@ const offline = () => new GitError(409, 'machine_offline', 'Машина не в
 export class PlanChangeService {
   constructor(private readonly deps: Dependencies) {}
 
-  private async run(row: PlanChangeRow, command: string, projectId?: string | null) {
+  private async run(row: Pick<PlanChangeRow, 'agent_id' | 'user_id'>, command: string, projectId?: string | null) {
     const { runtime, gate } = this.deps
     const meta = { source: 'console' as const, userId: row.user_id }
     const verdict = await gate?.({ command, projectId, ...meta })
@@ -187,6 +187,17 @@ export class PlanChangeService {
   }
 
   async maintain() {
+    const { db, runtime, turns } = this.deps
+    for (const row of await db.chat.orphanWorkspaces()) {
+      try {
+        if (!runtime.isOnline(row.agent_id) || turns.active(row.user_id).some(t => t.conversationId === row.conversation_id)) continue
+        const close = planScript(row.operation_id, 'close', {}, 0)
+        await this.run(row, buildShellCommand(close.script, row.cwd, { ...gitBaseEnv(), ...close.env }))
+        await db.chat.forgetWorkspace(row.operation_id)
+      } catch {
+        // Retain the location until the machine confirms removal.
+      }
+    }
     for (const row of await this.deps.db.chat.pendingChangeMaintenance()) {
       try {
         if (row.expires_at > Date.now()) await this.recover(row)
@@ -197,7 +208,8 @@ export class PlanChangeService {
             VC_EXPECT_BASE: row.base_commit, VC_EXPECT_HEAD: row.head_commit
           }, 0)
           await this.run(row, buildShellCommand(close.script, row.cwd, { ...gitBaseEnv(), ...close.env }), projectId)
-          await this.deps.db.chat.forgetExpiredChange(row.operation_id)
+          await db.chat.forgetExpiredChange(row.operation_id)
+          await db.chat.forgetWorkspace(row.operation_id)
         }
       } catch {
         // Keep unavailable machines queued for the next sweep.

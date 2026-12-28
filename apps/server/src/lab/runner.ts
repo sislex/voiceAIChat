@@ -399,6 +399,11 @@ export function createLab(deps: LabDeps): Lab {
       // The turn saves the reply with its duration once it has ended, however it ended.
       if (reply && reply.role === 'ai' && (reply.meta?.durationMs != null || reply.meta?.interrupted || reply.meta?.stopped)) {
         // Tool activity is stored beside the message, not in its history row.
+        if (variant.processing === 'roles' && reply.meta?.plan?.stages.some(stage => stage.access === 'write')) {
+          terminal.add(run)
+          await finish(run, 'error', { durationMs: now() - startedAt, error: reply.text, costUsd: reply.meta.costUsd })
+          break
+        }
         const service = await deps.db.chat.messageServiceData(userId, conversation.id, reply.id)
         // The deployment answers with another model when the requested one is not allowed there; such a
         // reply says nothing about the variant, so it is an error, not a result.

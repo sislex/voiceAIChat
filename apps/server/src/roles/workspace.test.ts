@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
+import { planShellCommand } from '../mcp/remoteBashMcp.js'
 import { PlanWorkspace } from './workspace.js'
 
 const stage = { stageId: 'one', title: "Test ' $(exit 1)" }
@@ -37,6 +38,24 @@ function fixture() {
   const open = () => new PlanWorkspace(runtime).open(location)
   return { src, git, runtime, location, open, home }
 }
+
+it.each(['ci', 'install'])('detaches borrowed modules before npm %s', async verb => {
+  const { src, location, open } = fixture()
+  location.cwd = join(src, 'pkg')
+  mkdirSync(location.cwd)
+  for (const dir of [src, location.cwd]) {
+    mkdirSync(join(dir, 'node_modules'))
+    writeFileSync(join(dir, 'node_modules', 'sentinel'), 'safe')
+    writeFileSync(join(dir, 'package.json'), '{"name":"example","version":"1.0.0"}')
+    writeFileSync(join(dir, 'package-lock.json'), '{"lockfileVersion":3,"packages":{"":{}}}')
+  }
+  const copy = await open()
+  for (const dir of [copy.root, copy.cwd]) expect(realpathSync(join(dir, 'node_modules'))).toContain(src)
+  execFileSync('bash', ['-c', planShellCommand('npm ' + verb + ' --offline --ignore-scripts --no-audit', copy.cwd)])
+  for (const dir of [src, location.cwd])
+    expect(readFileSync(join(dir, 'node_modules', 'sentinel'), 'utf8')).toBe('safe')
+  for (const dir of [copy.root, copy.cwd]) expect(existsSync(join(dir, 'node_modules', 'sentinel'))).toBe(false)
+})
 
 it('snapshots disk contents without touching the original index, status, refs or files', async () => {
   const { src, git, open, location } = fixture()
@@ -79,6 +98,7 @@ it('commits only changes, suppresses hooks and reports literal paths and binary 
   const result = await plan.commitStage(stage)
   expect(result).toEqual({ commit: plan.head, files: 3, additions: 1, deletions: 1 })
   expect(git('show', '-s', '--format=%an', plan.head).trim()).toBe('Sislexa')
+  await expect(plan.reset(git('rev-parse', 'HEAD').trim())).rejects.toThrow('Foreign plan commit')
   expect(await plan.commitStage(stage)).toBeUndefined()
   expect((await open()).head).toBe(result?.commit)
   const summary = await plan.summary()

@@ -68,8 +68,9 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
   Object.assign(row, { provider: target.provider, model: target.model, depth, parentStageId: parent?.id })
   const usage: TurnMeta = {}
   try {
-    const system = options.builtin('builtin.roles.checker')
-    const prompt = JSON.stringify({ request: parent?.task ?? (plan.stages.some(s => s.material) ? plan.goal : options.text), plan, results: ready, missing, result })
+    const system = options.builtin('builtin.roles.checker') + (run.changes
+      ? '\nПравки находятся только в рабочей копии плана и ждут подтверждения. Не утверждай, что они перенесены в папку пользователя.' : '')
+    const prompt = JSON.stringify({ request: parent?.task ?? (plan.stages.some(s => s.material) ? plan.goal : options.text), plan, results: ready, missing, result, changes: run.changes?.files })
     Object.assign(snapshot, { input: prompt, system, composite: true })
     row.inputBytes = Buffer.byteLength(system + prompt)
     if (!options.metered) run.runs++

@@ -55,7 +55,13 @@ export class PlanWorkspace {
         head = commit
         return { commit, files: Number(files), additions: Number(additions), deletions: Number(deletions) }
       },
-      async reset() { await run('reset') },
+      async history() { return (await run('history')).toString().split('\n').filter(Boolean) },
+      async paths() { return (await run('paths')).toString().split('\0').filter(Boolean) },
+      async reset(target = head) {
+        if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(target)) throw Error('Invalid plan commit')
+        await run('reset', { VC_PLAN_TARGET: target })
+        head = target
+      },
       async summary() {
         const records = (await run('summary')).toString().split('\0')
         const files = []

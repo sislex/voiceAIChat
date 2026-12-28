@@ -321,6 +321,19 @@ CREATE TABLE IF NOT EXISTS snapshot_refs (
   FOREIGN KEY (conversation_id, turn_id, attempt) REFERENCES turn_snapshots(conversation_id, turn_id, attempt) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_snapshot_refs_hash ON snapshot_refs(hash);
+-- Outlives the conversation so offline machines can be cleaned up later.
+CREATE TABLE IF NOT EXISTS plan_workspaces (
+  operation_id TEXT PRIMARY KEY,
+  closed INTEGER NOT NULL DEFAULT 0,
+  conversation_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  cwd TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_plan_workspace_message ON plan_workspaces(conversation_id, message_id);
+
 CREATE TABLE IF NOT EXISTS plan_changes (
   operation_id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,

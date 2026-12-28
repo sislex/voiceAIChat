@@ -4,6 +4,7 @@ import {
 import type { StartTurnRequest, TurnManagerDeps } from '../turns.js'
 import { redact } from '../operator/operatorMcp.js'
 import { addSpend, type RoleCallOptions, type RoleRoute, type Target } from './route.js'
+import { PlanWorkspace, type PlanRuntime, type PlanLocation } from './workspace.js'
 import { executePlan, type PlanExecution } from './execute.js'
 import type { PlanJournal } from './journal.js'
 import { assemble } from './assemble.js'
@@ -39,13 +40,13 @@ export async function storageMaterial(paths: string[], read: (path: string, offs
   return { text: blocks.join('\n\n'), images }
 }
 
-function validated(plan: unknown): TurnPlan | undefined {
-  const parsed = parseRolePlan(JSON.stringify({ kind: 'plan', plan }))
+function validated(plan: unknown, write = false): TurnPlan | undefined {
+  const parsed = parseRolePlan(JSON.stringify({ kind: 'plan', plan }), { write })
   if (parsed.ok && parsed.value.kind === 'plan' && !parsed.value.plan.stages.some(s => s.id.includes('/')))
     return parsed.value.plan
 }
 
-type Source = { plan: TurnPlan; sourceMessageId: string; previous?: PlanExecution }
+type Source = { plan: TurnPlan; sourceMessageId: string; previous?: PlanExecution; location?: PlanLocation }
 
 export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): Promise<Source | undefined> {
   const { userId, conversationId, runPlan } = req
@@ -59,28 +60,30 @@ export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): P
   const state = message.meta?.planRun
   const original = !message.meta?.plan && state
     ? await chat.getMessage(userId, conversationId, state.sourceMessageId) : undefined
-  const plan = validated(message.meta?.plan ?? (original?.role === 'ai' && original.meta?.plan))
+  const plan = validated(message.meta?.plan ?? (original?.role === 'ai' && original.meta?.plan), deps.rolesWrite)
   if (!plan) return
   const known = new Set(state?.stages.map(s => s.id) ?? plan.stages.map(s => s.id))
   if ([...retry, ...skip].some(id => !known.has(id)) || retry.some(id => skip.includes(id))) return
   const source: Source = { plan, sourceMessageId: messageId }
   if (!state || !message.meta?.turnId) return source
 
+  if (plan.stages.some(s => s.access === 'write')) {
+    const row = await chat.planWorkspace(conversationId, messageId)
+    if (row) source.location = { agentId: row.agent_id, cwd: row.cwd, planId: row.operation_id }
+    else if (state.changes) return
+  }
   const previous: PlanExecution = { state, answers: new Map(), splits: new Map() }
   const invalid = new Set([...retry, ...skip])
-  // A changed input also invalidates its consumers and enclosing assemblies.
-  for (const id of invalid) {
-    for (const stage of state.stages) {
-      if (stage.id === id && stage.parentId) invalid.add(stage.parentId)
-      if (stage.needs.includes(id)) invalid.add(stage.id)
-    }
+  for (const id of [...invalid]) {
+    for (const stage of state.stages) if (stage.id.startsWith(id + '/')) invalid.add(stage.id)
   }
   const rows = await chat.planStageResults(userId, conversationId, message.meta.turnId)
   for (const row of rows ?? []) {
     if (!row.output || row.truncated) continue
     if (row.attempt === 0 && row.status === 'waiting') {
       try {
-        const split = validated(JSON.parse(row.output))
+        const parent = state.stages.find(s => s.id === row.stageId)
+        const split = validated(JSON.parse(row.output), deps.rolesWrite && parent?.access === 'write')
         if (split) previous.splits.set(row.stageId, split)
       } catch { /* Regenerate a damaged subplan. */ }
     } else if (row.status === 'done' && !invalid.has(row.stageId) &&
@@ -88,11 +91,47 @@ export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): P
       previous.answers.set(row.stageId, { kind: 'result', summary: row.summary ?? '', output: row.output })
     }
   }
+  invalidate(previous, invalid)
   return { ...source, previous }
+}
+
+// Discard downstream outputs, including any children computed from an invalid input.
+function invalidate(previous: PlanExecution, ids: Set<string>) {
+  for (const id of ids) {
+    previous.answers.delete(id)
+    for (const stage of previous.state.stages) {
+      if (stage.id === id && stage.parentId) ids.add(stage.parentId)
+      if (stage.needs.includes(id)) {
+        ids.add(stage.id)
+        for (const child of previous.state.stages) if (child.id.startsWith(stage.id + '/')) ids.add(child.id)
+      }
+    }
+  }
+}
+
+async function restore(copy: Awaited<ReturnType<PlanWorkspace['open']>>, previous: PlanExecution) {
+  const commits = await copy.history()
+  const byCommit = new Map(previous.state.stages.flatMap(s => s.change ? [[s.change.commit, s.id] as const] : []))
+  // A crash can leave a commit ahead of the last durable checkpoint.
+  const lost = new Set([...byCommit].filter(([sha]) => !commits.includes(sha)).map(([, id]) => id))
+  invalidate(previous, lost)
+  let target = copy.base
+  let rewind = false
+  for (const sha of commits) {
+    const id = byCommit.get(sha)
+    if (!id || !previous.answers.has(id)) rewind = true
+    if (!rewind) target = sha
+    else if (id) invalidate(previous, new Set([id]))
+  }
+  await copy.reset(target)
 }
 
 interface Options extends RoleCallOptions, Source {
   journal: PlanJournal
+  runtime?: PlanRuntime
+  agentId?: string | null
+  cwd?: string
+  lab?: boolean
   text: string
   target: Target
   base: LlmRequest
@@ -119,10 +158,31 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
     addSpend(usage, data)
     options.onSpend?.({ ...usage })
   }
+  let workspace: Awaited<ReturnType<PlanWorkspace['open']>> | undefined
+  let location: PlanLocation | undefined
+  if (plan.stages.some(s => s.access === 'write')) {
+    const fail = (text: string): RoleRoute => ({ usage, plan, answer: { role: 'planner', text,
+      request: { provider, model, prompt: plan.goal, promptChars: plan.goal.length, resumed: false } } })
+    if (options.lab) return fail('Лаборатория пока не поддерживает этапы с записью файлов.')
+    const { runtime, agentId, cwd } = options
+    if (!runtime || !agentId || !cwd || !base.remote || base.textOnly)
+      return fail('Для записи выберите доступную машину и папку с репозиторием Git.')
+    location = options.location ?? { agentId, cwd, planId: crypto.randomUUID() }
+    if (location.agentId !== agentId || location.cwd !== cwd)
+      return fail('Для продолжения выберите исходную машину и папку плана.')
+    try {
+      workspace = await new PlanWorkspace(runtime).open(location)
+      await options.journal.track(location)
+      if (options.previous) await restore(workspace, options.previous)
+    } catch (error) {
+      return fail('Не удалось открыть рабочую копию плана. ' + (error instanceof Error && error.message.startsWith('Перед повтором')
+        ? error.message : 'Проверьте доступность машины и папку Git.'))
+    }
+  }
   const persistedPlan = safe(plan)
   budget.beginModel()
   const execution = await executePlan({
-    ...options, model, metered: true, materialTruncated: options.material?.truncated,
+    ...options, workspace, model, metered: true, materialTruncated: options.material?.truncated,
     onChange(state, execution) {
       const run = safe({ ...state, status: 'running' as const })
       options.journal.checkpoint(persistedPlan, run, usage, provider, model, execution)
@@ -144,6 +204,7 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
         workerBase.remote = { ...base.remote, mcpUrl: url.href }
       }
       const worker = await runWorker({
+        workspace: workspace && location ? { agentId: location.agentId, cwd: workspace.cwd } : undefined,
         base: workerBase, material, provider, client: target.client, wrap: client => client,
         stage: ctx.stage, inputs, planStageId: ctx.path, depth: ctx.depth,
         parentStageId: ctx.parentId ? 'worker-' + ctx.parentId : 'planner',
@@ -172,8 +233,18 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
   const update = () => {
     run.runs = budget.roleRuns.count()
     const current = safe({ ...run, status: 'running' as const })
+    delete current.changes
     options.journal.checkpoint(persistedPlan, current, usage, provider, model, execution)
     progress(current)
+  }
+  if (workspace && location && (run.status === 'done' || run.status === 'partial')) {
+    const { files, truncated } = await workspace.summary()
+    if (files.length) run.changes = {
+      operationId: location.planId, status: 'pending', baseCommit: workspace.base, headCommit: workspace.head,
+      files: files.map(({ status, ...file }) => ({ ...file,
+        status: status === 'A' ? 'added' : status === 'D' ? 'deleted' : 'modified' })),
+      ...(truncated ? { truncated: true } : {})
+    }
   }
   budget.roleRuns.observe(update)
   const checked = await assemble({ ...options, metered: true, run, outputs: outputs(execution) })
@@ -183,11 +254,18 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
   if (budget.stopped) run.status = 'cancelled'
   else if (budget.limit()) run.status = 'budget_exhausted'
   else if (!checked.complete && run.status === 'done') run.status = 'partial'
+  if (run.status === 'cancelled' || run.status === 'budget_exhausted') delete run.changes
+  else if (workspace && location && !run.changes) {
+    try {
+      await workspace.close()
+      await options.journal.markClosed(location.planId)
+    } catch { /* Maintenance retries unavailable machines. */ }
+  }
   const planRun = safe(run)
   options.journal.checkpoint(persistedPlan, planRun, usage, provider, model, execution)
   await options.journal.pending
   progress(planRun)
   const role = plan.stages.length === 1 ? 'worker' : 'checker'
-  return { usage, plan, planRun, answer: { role, text: safe(checked.answer),
+  return { usage, plan, planRun, answer: { role, text: safe(checked.answer) + (run.changes ? '\n\nПравки в рабочей копии ждут подтверждения.' : ''),
     request: { provider, model, prompt: plan.goal, promptChars: plan.goal.length, resumed: false } } }
 }

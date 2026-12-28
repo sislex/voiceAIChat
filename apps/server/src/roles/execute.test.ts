@@ -20,6 +20,27 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+it('drains readers before a writer and resets failures before admitting the next job', async () => {
+  const write = (id: string): PlanStage => ({ ...stage(id), access: 'write' })
+  const log: string[] = []
+  const workspace = {
+    head: 'base', paths: vi.fn(),
+    reset: async () => { await wait(5); log.push('reset') },
+    commitStage: async () => { log.push('commit'); return undefined }
+  }
+  const opts = options(stage('a'), stage('b'), write('c'), write('d'), stage('e'))
+  const { state } = await executePlan({ ...opts, workspace, runStage: async r => {
+    log.push(r.task)
+    await wait(5)
+    log.push('end ' + r.task)
+    if (r.task === 'c') throw Error('failure')
+    if (r.task === 'e') return split(write('forbidden'))
+    return answer('ok')
+  } })
+  expect(log).toEqual(['a', 'b', 'end a', 'end b', 'c', 'end c', 'reset', 'd', 'end d', 'commit', 'e', 'end e'])
+  expect(state.stages.map(s => s.status)).toEqual(['done', 'done', 'error', 'done', 'error'])
+})
+
 it('allows a child to request material only through an opted-in parent', async () => {
   for (const enabled of [false, true]) {
     const parent = stage('parent')

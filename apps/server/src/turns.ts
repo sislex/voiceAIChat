@@ -137,6 +137,8 @@ export function enabledContextSkills(skillNames: string[], disabledContext: Iter
 export interface TurnManagerDeps {
   rolesMode?: boolean
   rolesExecute?: boolean
+  rolesWrite?: boolean
+  planRuntime?: import('./roles/workspace.js').PlanRuntime
   rolesParallel?: number
   rolesRequireApproval?: boolean
   chatModels?: ChatModelPolicy
@@ -2637,7 +2639,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (blockedCall()) return
       assemblyStage.finish('completed')
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        history: variables.mask(plannerHistory || raw), approval: planApproval })
+        history: variables.mask(plannerHistory || raw), approval: planApproval, write: deps.rolesWrite && deps.rolesExecute })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
@@ -2662,6 +2664,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.journal = new PlanJournal(deps.db.chat, userId, conversationId, turnId,
           req.runPlan ? randomUUID() : source.sourceMessageId, turn.execTarget)
         turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0,
+          runtime: deps.planRuntime, lab: !!req.labRun, agentId: target, cwd: conv?.workspace?.path ?? snapshotRoot,
           workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, journal: turn.journal,
           target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,

@@ -16,6 +16,7 @@ interface Snapshot {
 
 function interrupted(snapshot: Snapshot, turnId: string, outputs: Map<string, string>) {
   const { usage, plan, planRun, model } = snapshot
+  delete planRun.changes
   const stages = planRun.stages.map(stage => stage.status === 'running' || stage.status === 'waiting'
     ? { ...stage, status: 'cancelled' as const } : stage)
   const meta: TurnMeta = { ...usage, turnId, model, interrupted: true, plan,
@@ -58,6 +59,12 @@ export class PlanJournal {
   constructor(private readonly chat: Chat, private readonly userId: string,
     private readonly conversationId: string, private readonly turnId: string,
     readonly messageId: string, private readonly execTarget: string | null) {}
+
+  async track(location: import('./workspace.js').PlanLocation) {
+    await this.chat.beginPlanWorkspace(this.userId, this.conversationId, this.messageId, location)
+  }
+
+  markClosed(planId: string) { return this.chat.markWorkspaceClosed(planId) }
 
   checkpoint(plan: TurnPlan, planRun: PlanRunState, usage: TurnMeta, provider: LlmProvider, model: string,
     { answers, splits }: PlanExecution) {

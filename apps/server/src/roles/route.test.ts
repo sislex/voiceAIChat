@@ -1,3 +1,9 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { onTestFinished } from 'vitest'
+import type { PlanRuntime } from './workspace.js'
 import { DEFAULT_AGENT_POLICY } from '@sislexa/agent-contracts'
 import type { ChatAccounting } from '../billing/chatAccounting.js'
 import type { PlanRunState } from '@voicechat/shared'
@@ -49,7 +55,8 @@ it('reads storage text in chunks and passes the preview through the attachment c
 
 describe('roles turn', () => {
   const h = setupRestHarness()
-  async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false, chatTextOnly = false) {
+  async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false, chatTextOnly = false,
+    planRuntime?: PlanRuntime) {
     const userId = h.U
     const { id: conversationId } = await h.db.chat.createConversation(userId, 'Roles')
     if (roles) await h.db.chat.setConversationProcessing(userId, conversationId, 'roles')
@@ -70,13 +77,20 @@ describe('roles turn', () => {
       } })
     } as unknown as ChatAccounting
     const manager = createTurnManager({
-      chatTextOnly, rolesExecute: execute, ...(execute && { accounting, remoteFileTool: files,
+      chatTextOnly, rolesExecute: execute, planRuntime, rolesWrite: !!planRuntime, ...(execute && { accounting, remoteFileTool: files,
         agents: { isOnline: () => true, nameOf: () => 'Laptop', policyOf: () => DEFAULT_AGENT_POLICY },
         mcpBaseUrl: 'http://localhost/mcp/remote-bash?k=secret' }),
       db: h.db, rolesMode: enabled, rolesRequireApproval: approval, resolveUpload,
       claude: { send(request, handlers) {
         calls.push(request)
-        const reply = replies.shift()
+        let reply = replies.shift()
+        if (planRuntime && request.remote) {
+          const cwd = new URL(request.remote.mcpUrl).searchParams.get('cwd')!
+          const file = join(cwd, 'file')
+          const before = readFileSync(file, 'utf8')
+          if (request.readOnlyRemote) reply = 'Read ' + before
+          else writeFileSync(file, before + (reply ?? 'interrupted'))
+        }
         if (reply === 'error') void handlers.onError('runner failure')
         else if (reply !== undefined) {
           const usage = { inputTokens: 10, outputTokens: 3, cacheReadTokens: 8, cacheCreationTokens: 2, costUsd: 0.125 }
@@ -97,6 +111,96 @@ describe('roles turn', () => {
   }
 
   const checked = JSON.stringify({ answer: 'Together', complete: true, missing: [] })
+
+  async function writingPlan(replies: string[]) {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'role-run-')))
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+    const cwd = join(home, 'repo')
+    mkdirSync(cwd)
+    const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: '1' }
+    const git = (...args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim()
+    git('init', '-q')
+    writeFileSync(join(cwd, 'file'), 'base')
+    git('add', '.')
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init')
+    const runtime: PlanRuntime = {
+      isOnline: () => true, platformOf: () => process.platform,
+      async exec(_agent, command) {
+        const r = spawnSync('bash', ['-c', command], { env, encoding: 'utf8' })
+        return { output: r.stdout + r.stderr, exitCode: r.status, timedOut: false }
+      }
+    }
+    const graph = plan('Edit')
+    graph.stages[0].access = graph.stages[1].access = 'write'
+    replies.unshift(forward, JSON.stringify({ kind: 'plan', plan: graph }))
+    const t = await setup('Edit', replies, true, true, true, false, true, false, runtime)
+    const machine = await h.db.machines.createAgent(h.U, 'Laptop')
+    await h.db.chat.setConversationExecTarget(h.U, t.conversationId, machine.id, cwd, undefined, 'claude', 'sonnet')
+    await t.start()
+    await t.manager.idle()
+    return { ...t, cwd, git, original: (await t.messages()).at(-1)! }
+  }
+
+  it('checks committed edits in the copy and rewinds subsequent writes on retry', async () => {
+    const t = await writingPlan(['A', 'B', 'read', checked, 'C', 'D', 'read', checked])
+    await t.run(t.original.id)
+    await t.manager.idle()
+    const first = (await t.messages()).at(-1)!
+    expect(first.meta?.planRun).toMatchObject({ status: 'done', runs: 4, costUsd: 0.5,
+      changes: { status: 'pending', files: [{ path: 'file', status: 'modified' }] } })
+    const changes = first.meta!.planRun!.changes!
+    expect(await h.db.chat.planChange(h.U, t.conversationId, changes.operationId)).toMatchObject({ cwd: t.cwd, status: 'pending' })
+    expect(t.calls[4].prompt).toContain('изменено файлов: 1')
+    expect(t.calls[5].prompt).toContain('Read baseAB')
+    expect(t.calls[5].systemPrompt).toContain('ждут подтверждения')
+    await t.run(first.id, ['s1'])
+    await t.manager.idle()
+    const last = (await t.messages()).at(-1)!.meta!.planRun!
+    expect(last.changes?.operationId).toBe(changes.operationId)
+    expect((await t.messages()).find(m => m.id === first.id)?.meta?.planRun?.changes).toBeUndefined()
+    expect(last.runs).toBe(4)
+    expect(t.calls.at(-1)?.prompt).toContain('Read baseCD')
+    expect(t.git('rev-list', '--count', changes.baseCommit + '..' + last.changes!.headCommit)).toBe('2')
+    expect(readFileSync(join(t.cwd, 'file'), 'utf8')).toBe('base')
+  }, 20000)
+
+  it('stops before any worker call when the selected folder is no longer a repository', async () => {
+    const t = await writingPlan([])
+    rmSync(join(t.cwd, '.git'), { recursive: true })
+    await t.run(t.original.id)
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(2)
+    expect((await t.messages()).at(-1)?.text).toContain('Не удалось открыть рабочую копию')
+  })
+
+  it('discards the files of a failed writer before the next independent writer', async () => {
+    const t = await writingPlan(['error', 'B', checked])
+    await t.run(t.original.id)
+    await t.manager.idle()
+    const run = (await t.messages()).at(-1)?.meta?.planRun
+    expect(run?.stages.map(s => s.status)).toEqual(['error', 'done', 'waiting'])
+    expect(run?.changes?.status).toBe('pending')
+    expect(t.git('show', run!.changes!.headCommit + ':file')).toBe('baseB')
+  }, 15000)
+
+  it('restores a cancelled writer from the journal without repeating the committed stage', async () => {
+    const replies = ['A']
+    const t = await writingPlan(replies)
+    const pending = t.run(t.original.id)
+    await vi.waitFor(() => expect(t.calls).toHaveLength(4), { timeout: 5000 })
+    await recoverPlans(h.db.chat)
+    const interrupted = (await t.messages()).at(-1)!
+    expect(interrupted.meta?.planRun?.stages[1].status).toBe('cancelled')
+    expect(interrupted.meta?.planRun?.changes).toBeUndefined()
+    await t.manager.flushInterrupted()
+    await pending
+    await t.manager.idle()
+    replies.push('B', 'read', checked)
+    await t.run(interrupted.id)
+    await t.manager.idle()
+    expect(t.calls.at(-1)?.prompt).toContain('Read baseAB')
+    expect((await t.messages()).at(-1)?.meta?.planRun).toMatchObject({ status: 'done', runs: 3, changes: { status: 'pending' } })
+  }, 20000)
 
   it.each([true, false])('isolates material and restores it on retry after later messages (textOnly=%s)', async textOnly => {
     const graph = plan('Review', 2)

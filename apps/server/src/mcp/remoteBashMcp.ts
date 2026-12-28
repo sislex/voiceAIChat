@@ -52,6 +52,25 @@ export function quoteCwd(cwd: string, platform?: string): string {
   return normalized.replace(/'/g, `'"'"'`)
 }
 
+/** Detach borrowed dependencies before a package manager can follow the link. */
+export function planShellCommand(command: string, cwd: string) {
+  const start = "cd -- '" + quoteCwd(cwd) + "' || exit 1\n"
+  if (!/\b(?:npm\s+(?:ci|i|install)|(?:pnpm|yarn|bun)\s+(?:install|add|remove))\b/i.test(command))
+    return start + command
+  return start + `plan_root=$(git rev-parse --show-toplevel) || exit 1
+plan_project=$PWD
+detach_modules() {
+  for dir in "$PWD" "$plan_root" "$plan_project"; do
+    case "$dir/" in
+      "$plan_root/"*) if [ -L "$dir/node_modules" ]; then unlink "$dir/node_modules" || exit 1; fi ;;
+    esac
+  done
+}
+detach_modules
+cd() { command cd "$@" && detach_modules; }
+` + command
+}
+
 function quoteShell(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`
 }
@@ -524,7 +543,7 @@ export function registerRemoteBashMcp(
               // Kanban supplies ownership; policy/file-read checks above still inspect the original command.
               const processRoot = cwd && req.query.run && target.agentId === agentId ? processTaskRoot(cwd) : null
               const shellCommand = planCopy
-                ? `cd -- '${quoteCwd(cwd!, registry.platformOf(agentId))}' || exit 1\n${command}`
+                ? planShellCommand(command, cwd!)
                 : processRoot
                 ? processCommand(command, cwd!, {}, timeoutMs, { root: processRoot, runId: req.query.run!, stage: req.query.stage ?? 'model', retain: true })
                 : cwd ? `cd -- '${quoteCwd(cwd, registry.platformOf(target.agentId))}' && ${command}` : command

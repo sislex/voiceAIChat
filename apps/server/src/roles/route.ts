@@ -34,6 +34,7 @@ type Options = {
   planner: Target
   builtin: (id: string) => string
   approval?: boolean
+  write?: boolean
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
   timeoutMs?: number
@@ -199,13 +200,17 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
     row.model = target.model
     const usage: TurnMeta = {}
     try {
-      const system = options.builtin('builtin.roles.' + role)
+      let system = options.builtin('builtin.roles.' + role)
+      if (!dispatch && options.write) {
+        system = system.replace(/^8\. В текущей версии access всегда read\..*$/m, '') +
+          '\nДля изменения файлов назначай access "write", для чтения и проверки "read". Правки в рабочей копии требуют подтверждения пользователя.'
+      }
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
       const output = await callRole(options, role, target, prompt, system, stage, usage, result.usage)
       snapshot.output = output
       row.outputBytes = Buffer.byteLength(output)
-      const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output)
+      const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output, { write: !!options.write })
       if (!parsed.ok) throw Error(parsed.error)
       const value = parsed.value
       if (value.kind === 'forward') {

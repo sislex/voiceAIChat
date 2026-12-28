@@ -75,11 +75,11 @@ describe('instruction laboratory runner', () => {
 
   const roleVariant = () => ({ ...spec().variants[0]!, id: 'roles', processing: 'roles' as const })
 
-  function roleTrial(hang = false) {
+  function roleTrial(hang = false, rolesWrite = false) {
     const cancel = vi.fn()
     const worker = vi.fn()
     const prompts: string[] = []
-    const turns = createTurnManager({ db, rolesMode: true, rolesExecute: true, rolesRequireApproval: true,
+    const turns = createTurnManager({ db, rolesMode: true, rolesExecute: true, rolesWrite, rolesRequireApproval: true,
       onTurnError: (_, id, message) => trial.turnFailed(id, message),
       claude: { send(request, handlers) {
         const system = request.systemPrompt ?? ''
@@ -91,7 +91,7 @@ describe('instruction laboratory runner', () => {
         } else if (system.includes('Ты планировщик')) {
           text = JSON.stringify({ kind: 'plan', plan: { version: 1, goal: 'Сравнить',
             stages: ['s1', 's2'].map(id => ({ id, title: id, task: 'Проверить', needs: [], constraints: [],
-              access: 'read', ...(id === 's1' ? { material: 'request' } : {}), result: { type: 'text', requirements: ['Отчёт'] } })) } })
+              access: rolesWrite ? 'write' : 'read', ...(id === 's1' ? { material: 'request' } : {}), result: { type: 'text', requirements: ['Отчёт'] } })) } })
           costUsd = 0.25
         } else if (system.includes('Ты исполнитель')) {
           worker(request.model)
@@ -134,6 +134,16 @@ describe('instruction laboratory runner', () => {
     const history = await db.chat.recentLabCosts('ann')
     expect(estimateLab(spec({ variants: [checked.spec.variants[0]!] }), history).costUsd).toBe(0.01)
     expect(estimateLab(spec({ variants: [selected] }), history).costUsd).toBe(0.875)
+  })
+
+  it('rejects write plans without running workers or retrying the experiment', async () => {
+    const { trial, turns, worker } = roleTrial(false, true)
+    const exp = await trial.start('ann', spec({ variants: [roleVariant()] }))
+    await trial.idle()
+    await turns.idle()
+    expect(worker).not.toHaveBeenCalled()
+    expect(await db.chat.listLabRuns(exp.id)).toMatchObject([{ status: 'error',
+      result: { error: expect.stringContaining('Лаборатория'), costUsd: 0.375 } }])
   })
 
   it('stops active plan workers when the experiment is cancelled', async () => {

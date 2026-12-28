@@ -142,7 +142,15 @@ done < "$tmp/stats" > "$tmp/result"
 const operations = {
   open: open + prepareDirectory + location,
   commit, summary,
-  reset: `g -C "$copy" reset --quiet --hard "$headSha"
+  history: 'g rev-list --reverse --first-parent "$baseSha..$headSha" > "$tmp/result"',
+  paths: 'g diff --no-renames --name-only -z "$headSha^" "$headSha" > "$tmp/result"',
+  reset: `if [[ -n "$VC_PLAN_TARGET" && "$VC_PLAN_TARGET" != "$headSha" ]]; then
+  g rev-list --first-parent "$baseSha..$headSha" > "$tmp/history"
+  [[ "$VC_PLAN_TARGET" == "$baseSha" ]] || grep -Fxq -- "$VC_PLAN_TARGET" "$tmp/history" || fail 'Foreign plan commit'
+  g update-ref "$headRef" "$VC_PLAN_TARGET" "$headSha"
+  headSha=$VC_PLAN_TARGET
+fi
+g -C "$copy" reset --quiet --hard "$headSha"
 g -C "$copy" clean -qfd` + prepareDirectory,
   diff: `g --literal-pathspecs diff --no-renames --no-ext-diff --no-textconv --no-color "$baseSha" "$headSha" -- "$VC_GIT_PATH" > "$tmp/result"`,
   close: String.raw`if [[ -n "${"$"}{VC_EXPECT_BASE:-}" ]]; then

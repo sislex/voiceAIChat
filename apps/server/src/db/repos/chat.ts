@@ -267,7 +267,74 @@ export interface PlanChangeRow {
   user_id: string
 }
 
+interface WorkspaceRow {
+  operation_id: string
+  conversation_id: string
+  message_id: string
+  user_id: string
+  agent_id: string
+  cwd: string
+  expires_at: number
+}
+
 export class ChatRepo extends BaseRepo {
+  async planWorkspace(conversation: string, message: string) {
+    return this.sql.get<WorkspaceRow>(
+      'SELECT * FROM plan_workspaces WHERE conversation_id = ? AND message_id = ?', [conversation, message])
+  }
+
+  async trackWorkspace(user: string, conversation: string, message: string,
+    { planId, agentId, cwd }: import('../../roles/workspace.js').PlanLocation) {
+    await this.sql.run(
+      `INSERT INTO plan_workspaces (operation_id, user_id, conversation_id, message_id, agent_id, cwd, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(operation_id) DO UPDATE SET
+       message_id = excluded.message_id, expires_at = excluded.expires_at, closed = 0`,
+      [planId, user, conversation, message, agentId, cwd, Date.now() + stageSnapshotLimits().ttlMs])
+  }
+
+  async beginPlanWorkspace(user: string, conversation: string, message: string,
+    location: import('../../roles/workspace.js').PlanLocation) {
+    await this.sql.transaction(async () => {
+      const row = await this.planChange(user, conversation, location.planId)
+      if (row) {
+        const retired = await this.sql.run(
+          `DELETE FROM plan_changes WHERE operation_id = ? AND updated_at = ?
+           AND status IN ('pending','reverted','failed','conflict')`, [location.planId, row.updated_at])
+        if (!retired.changes) throw Error('Перед повтором отмените применение правок плана')
+        // Old messages must not offer to apply a newer version under the same UUID.
+        const old = await this.sql.get<{ meta: string }>(
+          'SELECT meta FROM messages WHERE id = ? AND conversation_id = ?', [row.message_id, conversation])
+        const meta = old && parseMeta(old.meta)
+        if (meta?.planRun?.changes?.operationId === location.planId) {
+          delete meta.planRun.changes
+          await this.sql.run('UPDATE messages SET meta = ? WHERE id = ? AND conversation_id = ?',
+            [JSON.stringify(meta), row.message_id, conversation])
+        }
+      }
+      await this.trackWorkspace(user, conversation, message, location)
+    })
+  }
+
+  async markWorkspaceClosed(operation: string) {
+    // Keep the plan UUID available if a no-op plan is retried.
+    await this.sql.run('UPDATE plan_workspaces SET closed = 1 WHERE operation_id = ?', [operation])
+  }
+
+  async orphanWorkspaces() {
+    await this.sql.run(
+      `DELETE FROM plan_workspaces WHERE closed = 1 AND
+       (expires_at <= ? OR NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = plan_workspaces.conversation_id))`,
+      [Date.now()])
+    return this.sql.all<WorkspaceRow>(
+      `SELECT w.* FROM plan_workspaces w LEFT JOIN conversations c ON c.id = w.conversation_id
+       LEFT JOIN plan_changes p ON p.operation_id = w.operation_id
+       WHERE w.closed = 0 AND p.operation_id IS NULL AND (c.id IS NULL OR w.expires_at <= ?)`, [Date.now()])
+  }
+
+  async forgetWorkspace(operation: string) {
+    await this.sql.run('DELETE FROM plan_workspaces WHERE operation_id = ?', [operation])
+  }
+
   async planChange(user: string, conversation: string, operation: string) {
     return this.sql.get<PlanChangeRow>(
       `SELECT p.*, c.user_id FROM plan_changes p JOIN conversations c ON c.id = p.conversation_id
@@ -2924,11 +2991,13 @@ export class ChatRepo extends BaseRepo {
         await this.sql.run('DELETE FROM plan_runs WHERE turn_id = ? AND conversation_id = ?', [meta.turnId, conversationId])
         const changes = meta.planRun.changes
         if (changes?.status === 'pending') {
-          const chat = await this.getConversation(userId, conversationId)
-          const agent = execTarget ?? chat?.execTarget
-          const cwd = chat?.workspace?.path ?? chat?.workdir
+          const workspace = await this.planWorkspace(conversationId, id)
+          const chat = workspace ? undefined : await this.getConversation(userId, conversationId)
+          const agent = workspace?.agent_id ?? execTarget ?? chat?.execTarget
+          const cwd = workspace?.cwd ?? chat?.workspace?.path ?? chat?.workdir
           if (!agent || agent === 'none' || !cwd || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(changes.operationId))
             throw new Error('Invalid plan workspace')
+          if (!workspace) await this.trackWorkspace(userId, conversationId, id, { planId: changes.operationId, agentId: agent, cwd })
           await this.sql.run(
             `INSERT INTO plan_changes (operation_id, conversation_id, turn_id, message_id, agent_id, cwd,
               base_commit, head_commit, status, files_json, updated_at, expires_at)

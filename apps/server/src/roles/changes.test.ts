@@ -10,7 +10,7 @@ import { VoiceChatDb } from '../db/database.js'
 import { PlanWorkspace } from './workspace.js'
 import { registerPlanChanges } from './changes.js'
 
-async function fixture(postgres = false, many = false) {
+async function fixture(postgres = false, many = false, move = false) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'plan-')))
   const cwd = join(home, 'repo')
   mkdirSync(cwd)
@@ -65,12 +65,17 @@ async function fixture(postgres = false, many = false) {
   rmSync(join(copy.cwd, 'b'))
   if (many) for (let i = 0; i < 301; i++) writeFileSync(join(copy.cwd, 'z' + i), 'new')
   await copy.commitStage({ stageId: 'edit', title: 'Changes' })
+  const messageId = randomUUID()
+  if (move) {
+    await db.chat.beginPlanWorkspace('alice', id, messageId, { agentId, cwd, planId: operationId })
+    await db.chat.setConversationExecTarget('alice', id, agentId, home)
+  }
   const message = await db.chat.addMessage('alice', id, 'ai', 'Answer', '10:00', 'claude', {
     turnId: 'turn', planRun: {
       sourceMessageId: 'source', runs: 1, status: 'done', stages: [],
       changes: { operationId, status: 'pending', files: [], baseCommit: copy.base, headCommit: copy.head }
     }
-  })
+  }, undefined, undefined, messageId)
   app.decorateRequest('user', null)
   app.addHook('preHandler', async req => {
     req.user = { name: req.headers.authorization ?? 'alice', role: 'admin' } as NonNullable<typeof req.user>
@@ -86,6 +91,35 @@ async function fixture(postgres = false, many = false) {
   runtime.exec.mockClear()
   return { app, url, git, file, db, id, post, stored, runtime, turns, service, interrupt, copy }
 }
+
+it('uses the original worktree location when settings change before publication', async () => {
+  const { db, id, stored, file } = await fixture(false, false, true)
+  const target = await db.chat.planChange('alice', id, (await stored())!.operationId)
+  expect(target?.cwd).toBe(file(''))
+})
+
+it('removes expired interrupted worktrees without change operations', async () => {
+  const { db, id, service, stored, copy } = await fixture()
+  const planId = (await stored())!.operationId
+  const row = (await db.chat.planChange('alice', id, planId))!
+  await db.chat.beginPlanWorkspace('alice', id, 'retry', { planId, agentId: row.agent_id, cwd: row.cwd })
+  await db['sql'].run('UPDATE plan_workspaces SET expires_at = 0')
+  await service.maintain()
+  expect(existsSync(copy.root)).toBe(false)
+  expect(await db.chat.orphanWorkspaces()).toEqual([])
+})
+
+it('retains the worktree location across conversation deletion and offline cleanup', async () => {
+  const { db, id, service, runtime, copy } = await fixture()
+  await db.chat.deleteConversation('alice', id)
+  runtime.isOnline = () => false
+  await service.maintain()
+  expect(existsSync(copy.root)).toBe(true)
+  runtime.isOnline = () => true
+  await service.maintain()
+  expect(existsSync(copy.root)).toBe(false)
+  expect(await db.chat.orphanWorkspaces()).toEqual([])
+})
 
 for (const postgres of [false, true]) {
   it.skipIf(postgres && !process.env.VC_TEST_DB_URL)('applies once, keeps index and branch, guards revert and reapplies on ' +

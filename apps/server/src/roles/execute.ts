@@ -14,7 +14,7 @@ export type StageRequest = Pick<PlanStage, 'task' | 'constraints' | 'result'> & 
 type Context = {
   signal: AbortSignal
   model: string
-  access: 'read'
+  access: PlanStage['access']
   stage: PlanStage
   path: string
   parentId?: string
@@ -43,6 +43,7 @@ export interface ExecuteOptions {
   budget: TurnBudget
   materialTruncated?: boolean
   parallel?: number
+  workspace?: Pick<Awaited<ReturnType<import('./workspace.js').PlanWorkspace['open']>>, 'head' | 'commitStage' | 'paths' | 'reset'>
   previous?: PlanExecution
   skip?: readonly string[]
   onChange?: (state: PlanRunState, execution: PlanExecution) => void
@@ -78,6 +79,10 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   const answers = new Map<string, Answer>()
   const splits = new Map<string, TurnPlan>()
   const prior = new Map(previous?.state.stages.map(s => [s.id, s]))
+  const copy = options.workspace
+  let writing = false
+  let unsafe = false
+  const queue = new Set<Job>()
   const active = new Set<Promise<void>>()
   let priced = 0
   let spent = 0
@@ -85,7 +90,8 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   function addPlan(plan: TurnPlan, parent?: Job) {
     const path = (id: string) => parent ? parent.state.id + '/' + id : id
     const depth = (parent?.depth ?? 0) + 1
-    if (plan.stages.some(s => s.id.includes('/') || s.access !== 'read' ||
+    if (plan.stages.some(s => s.id.includes('/') || (s.access !== 'read' &&
+        (s.access !== 'write' || !copy || parent && parent.stage.access !== 'write')) ||
         (parent && (normalized(s.task) === normalized(parent.stage.task) ||
           (s.material === 'request' && parent.stage.material !== 'request'))))) {
       throw Error('Invalid stage')
@@ -101,6 +107,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
         id, parentId: parent?.state.id, title: stage.title, needs: stage.needs.map(path),
         status: 'waiting', attempt: prior.get(id)?.attempt ?? 0
       }
+      if (copy) snapshot.access = stage.access
       if (stage.material && prior.get(id)?.materialTruncated && (answer || previous?.splits.has(id)))
         snapshot.materialTruncated = true
       const job: Job = { stage, state: snapshot, depth }
@@ -111,6 +118,10 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
         answers.set(id, answer)
         snapshot.status = 'done'
         snapshot.summary = answer.summary
+        const change = prior.get(id)?.change
+        if (change) snapshot.change = change
+        const split = previous?.splits.get(id)
+        if (copy && split) addPlan(split, job)
       } else {
         const split = previous?.splits.get(id)
         if (split) addPlan(split, job)
@@ -147,16 +158,26 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
     s.attempt++
     if (!options.metered) state.runs++
     emit()
+    const writer = !job.children && job.stage.access === 'write' ? copy : undefined
+    const before = writer?.head
     let cost: number | undefined
     try {
       signal.throwIfAborted()
       const invoke = job.children ? options.assemble : options.runStage
       const response = await invoke(request, {
-        model, signal, access: 'read', stage: job.stage, depth: job.depth, path: s.id, parentId: s.parentId,
+        model, signal, access: job.children ? 'read' : job.stage.access, stage: job.stage, depth: job.depth, path: s.id, parentId: s.parentId,
         titles: (job.children ?? s.needs).map(id => jobs.get(id)!.stage.title),
         execution: { state, answers, splits }
       })
       cost = response.costUsd
+      if (writer && response.kind === 'result' && !budget.stopped) {
+        const change = await writer.commitStage({ stageId: s.id, title: s.title })
+        if (change) {
+          const paths = await writer.paths()
+          response.output += '\nВерсия: ' + change.commit + ', изменено файлов: ' + change.files + '\n' + paths.join('\n')
+          s.change = change
+        }
+      }
       if (response.kind === 'error') {
         s.status = 'error'
         s.error = redact(response.error).slice(0, 2048)
@@ -165,6 +186,15 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
       s.status = 'error'
       s.error = 'Не удалось выполнить этап'
     } finally {
+      if (writer && (!answers.has(s.id) || budget.stopped)) {
+        delete s.change
+        try { await writer.reset(before) }
+        catch {
+          unsafe = true
+          s.status = 'error'
+          s.error = 'Не удалось восстановить рабочую копию плана'
+        }
+      }
       budget.settle(key, options.metered ? undefined : cost)
       if (cost != null) {
         priced++
@@ -188,12 +218,18 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   let exhausted = false
   do {
     exhausted = false
+    if (!copy) queue.clear()
     for (const job of jobs.values()) {
-      if (budget.stopped || active.size >= parallel) break
+      if (job.state.status === 'waiting' &&
+          (job.children ?? job.state.needs).every(id => answers.has(id) || skip.has(id))) queue.add(job)
+    }
+    // A ready writer is a barrier. Later readers cannot overtake it.
+    for (const job of queue) {
+      if (budget.stopped || unsafe || writing || active.size >= parallel) break
       const { stage, state: s, children } = job
-      if (s.status !== 'waiting') continue
+      const exclusive = !children && stage.access === 'write'
+      if (exclusive && active.size) break
       const dependencies = children ?? s.needs
-      if (!dependencies.every(id => answers.has(id) || skip.has(id))) continue
       const request: StageRequest = {
         task: stage.task, constraints: [...stage.constraints], result: structuredClone(stage.result),
         inputs: dependencies.map(input), allowSplit: !children && job.depth < ROLE_LIMITS.maxDepth
@@ -209,7 +245,12 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
         exhausted = true
         break
       }
-      const pending = run(job, request, key).finally(() => active.delete(pending))
+      queue.delete(job)
+      writing = exclusive
+      const pending = run(job, request, key).finally(() => {
+        if (exclusive) writing = false
+        active.delete(pending)
+      })
       active.add(pending)
     }
     if (!active.size) break
@@ -217,6 +258,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   } while (true)
 
   if (options.metered) budget.roleRuns.observe()
+  if (unsafe) throw Error('Не удалось восстановить рабочую копию плана')
   if (budget.stopped) {
     for (const s of state.stages) if (s.status === 'waiting') s.status = 'cancelled'
     state.status = 'cancelled'
