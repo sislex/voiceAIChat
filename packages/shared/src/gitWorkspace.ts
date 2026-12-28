@@ -298,6 +298,17 @@ export type UserStandGitOperation =
 
 export type UserStandGitRequest = { op: 'git'; machineId: string; folder: string; operation: UserStandGitOperation }
 
+/** Types and tests of the changed files of a stand folder, run on its machine; the answer holds only the errors. */
+export interface UserStandCheckRequest { op: 'check'; machineId: string; folder: string; checks?: Array<'types' | 'tests'>; files?: string[] }
+export interface UserStandCheckResult {
+  ok: boolean; error?: string; files?: string[]; skipped?: string[]
+  runs?: Array<{ check: 'types' | 'tests'; dir: string; status: 'ok' | 'failed' | 'none' | 'no_tests' | 'timeout'; seconds?: number; total?: number; failed?: number }>
+  /** `changed`: the error is in a changed file; another file may have been broken before the change. */
+  errors?: Array<{ path: string; line: number; column: number; code: string; message: string; changed: boolean }>
+  failures?: Array<{ path: string; line?: number; test: string; message: string }>
+  more?: number
+}
+
 export interface UserStandGitResult {
   op: UserStandGitOperation['op']; ok: boolean; branch?: string | null; files?: Array<{ path: string; status: string }>
   branches?: Array<{ name: string; current: boolean }>; commit?: string; diff?: string; matches?: Array<{ path: string; line: number; text: string }>; truncated?: boolean; output?: string
