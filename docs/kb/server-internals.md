@@ -3989,7 +3989,7 @@ Two KB MCP tools of a roles turn hand work to a separate read-only stage on the 
   text (`roles/codeRefs.ts`), so the stage does not spend output tokens on copying code. With Make the stage gets only `stands_list` and
   `stand_files` (`searchBase`): no other service, no hints of theirs, no choice of mode skills.
 
-`research` is off unless `VC_ROLES_RESEARCH=1`. Its first version, which copied fragments itself, was measured on 2026-12-28 with GPT-6.3 Astra, two runs each, all
+`research` is off unless `VC_ROLES_RESEARCH=1`. The main model calls it only when a search and three reads of its own did not settle the place, or several subsystems are involved: a small edit is found faster without a separate stage. Its first version, which copied fragments itself, was measured on 2026-12-28 with GPT-6.3 Astra, two runs each, all
 answers right: a narrow code question costs $0.255 and 42 s directly, $0.284 and 108 s through `research`; a wide
 question $0.52 and 113 s directly, $0.524 and 216 s through `research`. The main model re-reads its own request at
 every step, so a cheaper reader does not pay off. What does: the dispatcher's own answer to a simple message
