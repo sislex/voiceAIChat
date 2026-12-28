@@ -11,7 +11,7 @@ const base = {
   previewMcpUrl: url, historyMcpUrl: 'SECRET', kanbanMcpUrl: 'SECRET'
 }
 
-function setup(waitMs?: number, research = false) {
+function setup(waitMs?: number, research = false, problem?: () => Promise<string | undefined>) {
   const requests: LlmRequest[] = []
   const handlers: LlmStreamHandlers[] = []
   const rows: TurnStage[] = []
@@ -21,7 +21,7 @@ function setup(waitMs?: number, research = false) {
   const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {}, Date.now, undefined, undefined, budget)
   const client: LlmClient = { send(request, h) { requests.push(request); handlers.push(h); return { cancel } } }
   const page = createStageTool({ kind: research ? 'research' : 'check', plan: research ? researchStage : pageCheckStage('http://localhost:1/open'), base, client, provider: 'claude', wrap: value => value, stages, budget, waitMs,
-    builtin: id => id, mask: value => value, onSpend: usage => { spent.push(usage) } })
+    problem, builtin: id => id, mask: value => value, onSpend: usage => { spent.push(usage) } })
   const reply = async (text: string) => {
     await vi.waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     handlers.shift()!.onDone(JSON.stringify({ kind: 'result', summary: 'Готово', output: text }), { inputTokens: 10, outputTokens: 3, costUsd: 0.05 })
@@ -45,6 +45,17 @@ describe('page check', () => {
     expect(request.previewMcpUrl).toContain('https://example.org')
     for (const key of ['remote', 'kbMcpUrl', 'makeMcpUrl', 'webMcpUrl', 'imageStudioMcpUrl'] as const) expect(request[key]).toBeUndefined()
     expect(t.spent).toMatchObject([{ costUsd: 0.05 }])
+  })
+
+  it('calls no model while the browser is not connected', async () => {
+    let problem: string | undefined = 'Превью не открыто'
+    const t = setup(undefined, false, async () => problem)
+    expect(await t.run({ task: 'Проверь' })).toEqual({ status: 'error', text: 'Превью не открыто' })
+    expect(t.requests).toHaveLength(0)
+    problem = undefined
+    const result = t.run({ task: 'Проверь' })
+    await t.reply('ok')
+    expect(await result).toEqual({ status: 'done', text: 'ok' })
   })
 
   it('answers «running» before the tool timeout and gives the result by id, one check at a time', async () => {
