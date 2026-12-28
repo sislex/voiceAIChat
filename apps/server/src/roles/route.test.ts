@@ -64,7 +64,7 @@ it('reads storage text in chunks and passes the preview through the attachment c
 describe('roles turn', () => {
   const h = setupRestHarness()
   async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false, chatTextOnly = false,
-    planRuntime?: PlanRuntime, browser: 'panel' | 'tool' | false = false) {
+    planRuntime?: PlanRuntime, browser: 'panel' | 'tool' | false = false, rolesReadModel?: string) {
     const userId = h.U
     const { id: conversationId } = await h.db.chat.createConversation(userId, 'Roles', browser === 'panel' ? 'web-recorder' : null)
     if (roles) await h.db.chat.setConversationProcessing(userId, conversationId, 'roles')
@@ -87,7 +87,7 @@ describe('roles turn', () => {
     const policy = { ...DEFAULT_AGENT_POLICY }
     const manager = createTurnManager({
       ...(browser && { previewMcpBaseUrl: 'http://localhost/preview?k=test', previewTurns: { issue: () => 'browser' } }),
-      chatTextOnly, rolesExecute: execute, planRuntime, rolesWrite: !!planRuntime, ...(execute && { accounting, remoteFileTool: files,
+      chatTextOnly, rolesExecute: execute, planRuntime, rolesWrite: !!planRuntime, rolesReadModel, ...(execute && { accounting, remoteFileTool: files,
         agents: { isOnline: () => true, nameOf: () => 'Laptop', policyOf: () => policy },
         mcpBaseUrl: 'http://localhost/mcp/remote-bash?k=secret' }),
       db: h.db, rolesMode: enabled, rolesRequireApproval: approval, resolveUpload,
@@ -295,6 +295,32 @@ describe('roles turn', () => {
       const answer = (await t.messages()).at(-1)!
       expect(answer.text).toBe('1 — да')
       expect(answer.meta).toMatchObject({ answeredBy: { role: 'worker' }, planRun: { status: 'done' }, costUsd: 0.25 })
+    })
+
+    it('runs on the cheaper model and repeats a failed stage on the chosen one', async () => {
+      const cheap = 'claude:haiku'
+      for (const [replies, models, costUsd] of [
+        [[clean, result], ['claude-haiku-5-5'], 0.25],
+        [[clean, 'error', result], ['claude-haiku-5-5', 'claude-opus-5-6[1m]'], 0.25]
+      ] as const) {
+        const t = await setup(request, [...replies], true, true, true, false, true, false, undefined, 'panel', cheap)
+        await h.db.chat.setConversationExecTarget(h.U, t.conversationId, null, null, undefined, 'claude', 'opus[1m]')
+        await t.start()
+        await t.manager.idle()
+        expect(t.calls.slice(1).map(call => call.model)).toEqual(models)
+        const answer = (await t.messages()).at(-1)!
+        expect(answer).toMatchObject({ text: '1 — да', meta: { costUsd } })
+        const workers = (await t.stages())!.stages.filter(stage => stage.kind === 'worker')
+        expect(workers.map(stage => stage.model)).toEqual(models)
+      }
+    })
+
+    it('never replaces the chosen model with a costlier one', async () => {
+      const t = await setup(request, [clean, result], true, true, true, false, true, false, undefined, 'panel', 'claude:opus[1m]')
+      await h.db.chat.setConversationExecTarget(h.U, t.conversationId, null, null, undefined, 'claude', 'haiku')
+      await t.start()
+      await t.manager.idle()
+      expect(t.calls[1].model).toBe('claude-haiku-5-5')
     })
 
     it('answers with the conversation when the request is unclear without it', async () => {

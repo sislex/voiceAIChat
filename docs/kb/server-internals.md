@@ -3956,6 +3956,12 @@ A page check that names an address runs without the conversation (`cleanCandidat
 `cleanPlan`). Without an address in the request, the page open in the browser of the
 conversation is used and is written into the stage task.
 
+`VC_ROLES_READ_MODEL` (`provider:model`, empty by default) runs read-only stages, including the
+clean page check, on that model when `readTarget` finds it cheaper than the chosen one and the
+user and the deployment allow it. Stages with images and stages that write stay on the chosen
+model. A failed stage is repeated once on the chosen model and both attempts are counted. On a
+ten-point page check GPT-6 Luna matched GPT-6.3 Astra (10/10) for 0.013 $ instead of 0.28 $.
+
 Laboratory runs skip plan approval. The same condition (`planApproval` in `turns.ts`)
 decides whether the request material is prepared, otherwise stages stop with missing input.
 

@@ -58,7 +58,7 @@ describe('buildPrompt', () => {
 
 describe('claudeModelAlias', () => {
   it('pins the 15 distinct Claude versions', () => {
-    const ids = CLAUDE_MODELS.filter(m => !m.id.startsWith('qwen-')).map(m => m.id)
+    const ids = CLAUDE_MODELS.filter(m => !/^(qwen|inkling)-/.test(m.id)).map(m => m.id)
     expect(new Set(ids).size).toBe(15)
     expect(normalizeClaudeModel('default-opus-5-5')).toBe('')
     expect(ids.map(claudeModelAlias)).toEqual([

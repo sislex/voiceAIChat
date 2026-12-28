@@ -88,6 +88,8 @@ export interface ServerConfig {
   rolesExecute?: boolean
   rolesWrite?: boolean
   rolesParallel?: number
+  /** `provider:model` for read-only plan stages; used only when it is cheaper than the chosen model. */
+  rolesReadModel?: string
   rolesRequireApproval?: boolean
   kbRoot: string
   /** CLI для выборочного semantic reranking; disabled оставляет чистый BM25. */
@@ -374,6 +376,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     rolesWrite: env.VC_ROLES_WRITE === '1' || env.VC_ROLES_WRITE === 'true',
     rolesExecute: env.VC_ROLES_EXECUTE === '1' || env.VC_ROLES_EXECUTE === 'true',
     rolesParallel: parsePositiveInt(env.VC_ROLES_PARALLEL) ?? 3,
+    rolesReadModel: env.VC_ROLES_READ_MODEL?.trim() || undefined,
     rolesMode: env.VC_ROLES_MODE === '1' || env.VC_ROLES_MODE === 'true',
     kbOwnerModules: env.VC_KB_OWNER_MODULES === '1',
     kbRoot: env.VC_KB_ROOT ?? join(REPO_ROOT, 'docs/kb'),
