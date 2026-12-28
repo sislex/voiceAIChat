@@ -82,6 +82,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   runtime_context: {},
   user_settings: {},
   usage: { unit: z.enum(['hour', 'day', 'week']).default('day'), from: z.number().optional(), to: z.number().optional(), conversationId: z.string().optional() },
+  page_check: { task: z.string().max(4_000).optional(), id: z.string().max(32).optional() },
   capability_load: { id: z.string().trim().min(1).max(48) },
   deploy_prod: { confirmationCode: z.string().max(32).optional() },
   projects: {},

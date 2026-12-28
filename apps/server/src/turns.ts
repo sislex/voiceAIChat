@@ -4,7 +4,9 @@ import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.j
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
-import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { createPageCheck, type PageCheck } from './roles/pageCheck.js'
+import { pageCheckHint } from './roles/pageCheckTool.js'
+import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -188,6 +190,7 @@ export interface TurnManagerDeps {
       projectId: string | null
       turnId: string
       onSkillLoaded?: (id: string, text: string) => void
+      pageCheck?: () => PageCheck | undefined
       disabledTools?: Array<'search' | 'document' | 'topics'>
       runtimeContext?: {
         projectName?: string
@@ -495,6 +498,8 @@ function turnInputTokens(meta: TurnMeta): number | null {
 }
 
 const TURN_START_TIMEOUT_MS = 90_000
+const ROLES_HISTORY_CHARS = 40_000
+const SHORT_HISTORY_HINT = 'Ниже только последние сообщения беседы. Если для ответа нужно сказанное раньше, найди это через history_search и прочитай через history_get, не переспрашивай.'
 
 class TurnStartTimeout extends Error {}
 
@@ -534,6 +539,7 @@ interface TurnState {
   kbToolToken: string | null
   historyToolGrantId: string | null
   closeWeb?: () => void
+  closePageCheck?: () => void
   /** Токен бинарного файлового контекста remote:image. */
   remoteFileToken: string | null
   source: StartTurnRequest
@@ -1311,9 +1317,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // ```image — созданная картинка показывается прямо в сообщении.
     let knowledgeRevision: string | undefined
     let kbContext: TurnRequestInfo['kbContext']
+    // Every roles turn starts without a thread and reads its history again at every step.
+    // The latest messages are enough: older ones stay within reach of the history tools.
+    const shortHistory = useRoles && isWorkspaceAssistantMode(conv?.assistantMode) && deps.historyMcpBaseUrl && deps.historyTool &&
+      !effectiveDisabledContext(conv?.disabledContext ?? [], new Set(settings.requiredContextItems ?? [])).has('mcp-history')
+      ? Number(process.env.VC_ROLES_HISTORY_CHARS) || ROLES_HISTORY_CHARS : undefined
     const coldHistory = replay || command || (sessionId && !chatFilesEnabled) ? null
       : await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
-          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))
+          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths, shortHistory))
     // Direct turns can start before the first message is published. Attachment labels
     // alone do not mean the history already contains the incoming segments.
     const useSegments = !req.messageId && !coldHistory?.count && !conv?.summary?.text?.trim()
@@ -1325,6 +1336,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (exchange.length) conversationPrompt = coldStartPrompt(exchange,
         conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
     }
+    if (shortHistory && coldHistory?.truncated && !useSegments) conversationPrompt = SHORT_HISTORY_HINT + '\n\n' + conversationPrompt
     const plannerHistory = conversationPrompt
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
@@ -1473,7 +1485,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection, builtins.text), disabledContext),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
+        // Without a dispatcher choice the roles turn still gets the short catalog: full texts load by id.
+        capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text), disabledContext),
       conv,
       kanbanTurn
     )
@@ -1663,6 +1677,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     const loadedSkills = new Map<string, string>()
     let kbMcpUrl: string | undefined
+    let pageCheck: ReturnType<typeof createPageCheck> | undefined
     if (!req.delegation && await prepare('статус базы знаний', kbToolAvailable())) {
       if (!makeChat && !staged) {
         prompt += '\n\n' + MACHINE_STAND_HINT
@@ -1672,6 +1687,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       kbToolToken = randomUUID()
       kbMcpUrl = `${deps.kbMcpBaseUrl}&turn=${encodeURIComponent(kbToolToken)}`
       deps.kbTool?.register(kbToolToken, {
+        pageCheck: () => pageCheck?.check,
         onSkillLoaded: (id, text) => loadedSkills.set(instructionContextId('mode-skill-' + id), sourceRevision(text.trim())),
         userId,
         conversationId,
@@ -2745,6 +2761,19 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         await handlers.onDone(routing.answer.text)
         return
       }
+      // The main model edits the page; a separate clean stage checks it and returns only the conclusion.
+      if (deps.rolesExecute && planBrowser && !outbound.textOnly && outbound.kbMcpUrl && !turn.done) {
+        const reader = readTarget(deps, planner, usable, accounted) ?? planner
+        const usage = (routing ??= { usage: {} }).usage
+        pageCheck = createPageCheck({ ...common, base: { ...outbound, userId, model: reader.model }, provider: reader.provider,
+          client: reader.client, wrap: client => client, idleMs: TURN_START_TIMEOUT_MS, page: openPage && variables.mask(openPage),
+          mask: value => variables.mask(value),
+          onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
+          mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined })
+        turn.closePageCheck = pageCheck.close
+        outbound.prompt += '\n\n' + pageCheckHint
+        requestBytes += Buffer.byteLength('\n\n' + pageCheckHint)
+      }
     }
     // Make flows manage child deadlines internally and suppress Codex session events.
     if (!staged) turn.startupTimer = setTimeout(() => {
@@ -2937,7 +2966,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * хода (готово, ошибка, отмена, остановка сервера) — иначе каждый отменённый
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
-  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'closePageCheck' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
     turn.releaseBuiltins?.()
     turn.releaseBuiltins = undefined
     turn.releaseCatalog?.()
@@ -2946,6 +2975,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     clearTimeout(turn.limitTimer)
     turn.closeWeb?.()
     turn.closeWeb = undefined
+    turn.closePageCheck?.()
+    turn.closePageCheck = undefined
     if (turn.kbToolToken) {
       deps.kbTool?.unregister(turn.kbToolToken)
       turn.kbToolToken = null

@@ -12,6 +12,7 @@ import { registerMachineStands } from './machineStands.js'
 import { activeSharedMode } from '../sharedModes/access.js'
 import { conversationVariables, secureTools, TurnVariables } from '../studio/turnVariables.js'
 import { turnMode } from '../prompt/capabilitySource.js'
+import { PAGE_CHECK_LIMIT, PAGE_CHECK_TOOL, pageCheckDescription } from '../roles/pageCheckTool.js'
 import { CAPABILITY_LOAD_TOOL, capabilityText, skillText, modeHasCapabilities, type ModeCapabilities } from '@voicechat/shared'
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
@@ -180,6 +181,17 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         description: 'Переменные и секреты беседы. Значения доступны только для обычных переменных.',
         annotations: { readOnlyHint: true }
       }, async () => ({ content: [{ type: 'text', text: JSON.stringify(variables.list()) }] }))
+      const pageCheck = entry?.pageCheck?.()
+      if (pageCheck) {
+        server.registerTool(PAGE_CHECK_TOOL, {
+          description: descriptionFor(server, 'builtin.tool.kb.page_check', pageCheckDescription),
+          inputSchema: { task: z.string().max(PAGE_CHECK_LIMIT).optional(), id: z.string().max(32).optional() },
+          annotations: { readOnlyHint: true }
+        }, async input => {
+          const result = await pageCheck(input)
+          return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], ...(result.status === 'error' ? { isError: true } : {}) }
+        })
+      }
       const modeCapabilities = entry?.conversationId && opts.db ? await conversationCapabilities(opts.db, entry.userId, entry.conversationId, builtins).catch(() => null) : null
       if (modeCapabilities) {
         server.registerTool(CAPABILITY_LOAD_TOOL, {
