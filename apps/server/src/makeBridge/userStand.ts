@@ -5,7 +5,7 @@ import type { UserStandGitRequest, UserStandGitOperation, UserStandGitResult } f
 export type { UserStandGitOperation, UserStandGitResult } from '@voicechat/shared'
 import type { GithubService } from '../github/service.js'
 import { maskGithubSecrets } from '../github/security.js'
-import { isSafeRepoRelativePath, isValidGitBranchName, normalizeCommitMessage, splitGitSections } from '@voicechat/shared'
+import { isSafeRepoRelativePath, isValidGitBranchName, normalizeCommitMessage, parseGitGrep, splitGitSections } from '@voicechat/shared'
 import type { MachineAccessLevel } from '@sislexa/agent-contracts'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
@@ -55,11 +55,14 @@ const gitOperation = z.discriminatedUnion('op', [
   z.object({ op: z.literal('create_branch'), name: branch, from: branch.optional() }).strict(),
   z.object({ op: z.literal('commit'), message: z.string().min(1).max(4000), files: z.array(filePath).min(1).max(200).optional() }).strict(),
   z.object({ op: z.literal('diff'), path: relative.optional() }).strict(),
+  z.object({ op: z.literal('grep'), query: z.string().min(1).max(500).regex(/^[^\r\n\0]+$/), path: relative.optional(), glob: z.string().min(1).max(200).regex(/^[^:\r\n\0][^\r\n\0]*$/).optional() }).strict(),
   z.object({ op: z.literal('sync_dev') }).strict(),
   z.object({ op: z.literal('push'), name: branch.optional() }).strict(),
   z.object({ op: z.literal('merge_dev'), name: branch.optional(), projectRef: machineId.optional() }).strict()
 ])
 export const USER_STAND_GIT_OUTPUT_MAX = 200_000
+/** In base64 it still fits USER_STAND_GIT_OUTPUT_MAX. */
+const USER_STAND_GREP_BYTES = 120_000
 
 /** `files` variants share `op`, so operations validate as a plain union; RPC args are `[userId, operation]`. */
 export const userStandOperationSchema = z.union([
@@ -90,7 +93,7 @@ export const userStandResultSchema = z.union([
   z.object({ content: z.string(), encoding: z.enum(['utf8', 'base64']) }).strict(),
   z.object({ ok: z.literal(true) }).strict(),
   z.object({ git: z.object({
-    op: z.enum(['status', 'branches', 'checkout', 'create_branch', 'commit', 'diff', 'sync_dev', 'push', 'merge_dev']), ok: z.boolean(),
+    op: z.enum(['status', 'branches', 'checkout', 'create_branch', 'commit', 'diff', 'grep', 'sync_dev', 'push', 'merge_dev']), ok: z.boolean(),
     prNumber: z.number().int().positive().optional(), mergeSha: z.string().optional(),
     gate: z.object({ command: z.string(), ok: z.boolean(), exitCode: z.number().int().nullable() }).strict().optional(),
     branch: z.string().nullable().optional(), files: z.array(z.object({ path: z.string(), status: z.string() }).strict()).optional(),
@@ -331,7 +334,7 @@ export class UserStands {
    */
   private async git(user: string, op: Extract<UserStandOperation, { op: 'git' }>): Promise<UserStandGitResult> {
     const git = op.operation
-    const mutates = !['status', 'branches', 'diff'].includes(git.op)
+    const mutates = !['status', 'branches', 'diff', 'grep'].includes(git.op)
     await this.machine(user, op.machineId, mutates)
     if (mutates) {
       const role = (await this.deps.db.identity.getUser(user))?.role
@@ -369,6 +372,11 @@ export class UserStands {
     if (git.op === 'diff') {
       const diff = sections.diff ?? ''
       return { op: 'diff', ok: true, branch: current, diff, truncated: result.output.length > USER_STAND_GIT_OUTPUT_MAX }
+    }
+    if (git.op === 'grep') {
+      const found = Buffer.from(sections.grep ?? '', 'base64')
+      const { matches, truncated } = parseGitGrep(found.toString('utf8'))
+      return { op: 'grep', ok: true, branch: current, matches, truncated: truncated || found.length >= USER_STAND_GREP_BYTES }
     }
     if (git.op === 'commit') return { op: 'commit', ok: true, branch: current, commit: /[0-9a-f]{7,40}/.exec(sections.sha ?? '')?.[0] }
     return { op: git.op, ok: true, branch: current ?? ('name' in git ? git.name : null) }
@@ -464,6 +472,12 @@ export function userStandGitScript(git: UserStandGitOperation, user: string): Gi
   if (git.op === 'status') return wrap({ env: {}, script: [...branchSection, mark('status'), `${READ} status --porcelain=v1 --untracked-files=all`, mark('done')].join('\n') })
   if (git.op === 'branches') return wrap({ env: {}, script: [...branchSection, mark('branches'), `${READ} for-each-ref --format='%(HEAD) %(refname:short)' refs/heads`, mark('done')].join('\n') })
   if (git.op === 'diff') return wrap({ env: { VC_GIT_PATH: git.path ?? '.' }, script: [...branchSection, mark('diff'), `${READ} diff --no-color HEAD -- "$VC_GIT_PATH"`, mark('done')].join('\n') })
+  if (git.op === 'grep') {
+    const dir = git.path && git.path !== '.' ? git.path + '/' : ''
+    const spec = git.glob ? `:(glob)${dir}${git.glob.includes('/') ? git.glob : '**/' + git.glob}` : git.path ?? '.'
+    return wrap({ env: { VC_GIT_QUERY: git.query, VC_GIT_PATH: spec }, script: [...branchSection, mark('grep'),
+      `${READ} grep --untracked -I -n -i -F -z -e "$VC_GIT_QUERY" -- "$VC_GIT_PATH" | head -c ${USER_STAND_GREP_BYTES} | base64 | tr -d '\\n'`, "printf '\\n'", mark('done')].join('\n') })
+  }
   if (git.op === 'sync_dev' || git.op === 'push' || git.op === 'merge_dev') return wrap(remoteScript(git, user))
   if (git.op === 'checkout') return wrap(checkoutScript(git.name))
   if (git.op === 'create_branch') return wrap(createBranchScript(git.name, git.from ?? 'HEAD'))

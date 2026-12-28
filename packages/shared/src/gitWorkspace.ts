@@ -286,6 +286,8 @@ export type UserStandGitOperation =
   | { op: 'status' }
   | { op: 'branches' }
   | { op: 'diff'; path?: string }
+  /** Case-insensitive fixed-string search over tracked and new files; ignored files are skipped. */
+  | { op: 'grep'; query: string; path?: string; glob?: string }
   | { op: 'checkout'; name: string }
   | { op: 'create_branch'; name: string; from?: string }
   | { op: 'commit'; message: string; files?: string[] }
@@ -297,7 +299,7 @@ export type UserStandGitRequest = { op: 'git'; machineId: string; folder: string
 
 export interface UserStandGitResult {
   op: UserStandGitOperation['op']; ok: boolean; branch?: string | null; files?: Array<{ path: string; status: string }>
-  branches?: Array<{ name: string; current: boolean }>; commit?: string; diff?: string; truncated?: boolean; output?: string
+  branches?: Array<{ name: string; current: boolean }>; commit?: string; diff?: string; matches?: Array<{ path: string; line: number; text: string }>; truncated?: boolean; output?: string
   prNumber?: number
   mergeSha?: string
   gate?: { command: string; ok: boolean; exitCode: number | null }

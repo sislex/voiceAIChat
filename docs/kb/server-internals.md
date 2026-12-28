@@ -2464,6 +2464,9 @@ in `gitWorkspace.ts`. Remote operations use machine Git credentials and return
 fixed failure codes in `output` without transport or npm logs. They reject
 detached HEAD, main and dev.
 
+- `grep {query, path?, glob?}` searches a fixed string in tracked and new files (ignored files
+  are skipped) and returns `matches` (path, line, text), at most 200 lines or 120 KB; more sets
+  `truncated`. A read share is enough. Make exposes it as `stand_files` action `search`.
 - `sync_dev` requires a clean tree, fetches origin/dev and merges without editing
   the message. A conflict returns `conflict` with `files` after aborting the merge.
 - `push {name?}` publishes HEAD to the same branch in origin. Outside `stand/*`
