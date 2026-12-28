@@ -307,6 +307,35 @@ export interface StorageLinkInfo {
   permission: StoragePermission
 }
 
+/** Saved browser transcripts. The collection and item paths also serve Core chats.
+ * Select this scope for GET list, PATCH title and DELETE folder.
+ * PUT transcript requires If-None-Match: * or the last quoted ETag in If-Match.
+ * PUT and GET return the ETag. Audio bodies are binary and support byte ranges.
+ */
+export const MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024
+export const SAVED_CONVERSATIONS = {
+  scope: 'conversations',
+  list: '/api/conversations?scope=conversations',
+  item: (id: string) => `/api/conversations/${id}?scope=conversations`,
+  transcript: (id: string) => `/api/conversations/${id}/transcript`,
+  audio: (id: string, recordingId: string) => `/api/conversations/${id}/audio/${recordingId}`,
+} as const
+export interface SavedTranscript {
+  version: 1
+  id: string
+  title?: string
+  [field: string]: unknown
+}
+export interface SavedConversation {
+  id: string
+  title: string
+  updatedAt: number
+  /** Total folder size in bytes. */
+  size: number
+  hasAudio: boolean
+}
+export type RenameSavedConversation = { title: string }
+
 /**
  * Core REST surface. File bodies are raw bytes (`Content-Type` = file mime type);
  * `PUT .../file` accepts `If-Match: <revision>` and `If-None-Match: *` (create only).
