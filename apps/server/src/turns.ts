@@ -2769,7 +2769,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (deps.rolesExecute && !outbound.textOnly && outbound.kbMcpUrl && !turn.done) {
         const reader = readTarget(deps, planner, usable, accounted) ?? planner
         const usage = (routing ??= { usage: {} }).usage
-        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan'], more: Pick<Parameters<typeof createStageTool>[0], 'finish' | 'trials'> = {}) => createStageTool({ ...common, ...more, kind, plan,
+        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan'], more: Pick<Parameters<typeof createStageTool>[0], 'finish' | 'trials' | 'waitForTrials'> = {}) => createStageTool({ ...common, ...more, kind, plan,
           base: { ...outbound, userId, model: reader.model }, provider: reader.provider,
           client: reader.client, wrap: client => client, idleMs: TURN_START_TIMEOUT_MS, mask: value => variables.mask(value),
           onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
@@ -2783,7 +2783,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // in words, cost the same as a search by the main model and took twice as long.
         if (process.env.VC_ROLES_RESEARCH === '1' && (outbound.makeMcpUrl || outbound.remote)) {
           const makeUrl = outbound.makeMcpUrl
-          research = tool('research', researchStage, { trials: stageTrials(deps, usable, accounted),
+          research = tool('research', researchStage, { trials: stageTrials(deps, usable, accounted), waitForTrials: process.env.VC_STAGE_TRIALS_WAIT === '1',
             ...(makeUrl ? { finish: text => withSource(text, makeLineReader(makeUrl)) } : {}) })
           hints.push(researchHint)
         }

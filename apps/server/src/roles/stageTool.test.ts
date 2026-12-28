@@ -121,6 +121,7 @@ describe('page check', () => {
     expect(quick.requests[0]).toMatchObject({ model: 'quick', readOnlyRemote: true })
     tool.close()
     expect(slow.cancel).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(rows.find(row => row.planStageId === 'research-1-trial2')).toMatchObject({ model: 'slow', status: 'cancelled' }))
     expect(rows.filter(row => row.planStageId === 'research-1-trial1').at(-1)).toMatchObject({ model: 'quick', provider: 'codex', status: 'completed', costUsd: 0.01, answer: 'стенд 2, b.ts:1-2 — там' })
   })
 })

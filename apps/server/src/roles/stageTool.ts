@@ -24,11 +24,13 @@ interface Options extends Omit<Worker, 'stage' | 'inputs' | 'planStageId' | 'par
    * the journal keeps them for comparison. Only for stages that change nothing and share nothing.
    */
   trials?: Array<{ provider: Worker['provider']; model: string; client: LlmClient }>
+  /** For measurements: answer only when every trial has finished. In normal work a trial never delays the turn. */
+  waitForTrials?: boolean
 }
 
 /** A separate read-only stage the main model calls as a tool. One call at a time: a page check shares the browser with the main model. */
 export function createStageTool(options: Options): { run: StageTool; close: () => void } {
-  const { kind, plan, mask, onSpend, waitMs = STAGE_TOOL_WAIT_MS, finish, trials = [], ...worker } = options
+  const { kind, plan, mask, onSpend, waitMs = STAGE_TOOL_WAIT_MS, finish, trials = [], waitForTrials, ...worker } = options
   let count = 0
   let closed = false
   let running: { id: string; result: Promise<StageToolResult> } | undefined
@@ -38,24 +40,29 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
     cancel = () => handle.cancel()
     return handle
   } }
-  const trialHandles = new Set<{ cancel: () => void }>()
-  const startTrials = (task: string, id: string) => trials.forEach((trial, index) => {
+  const trialStops = new Set<() => void>()
+  const startTrials = (task: string, id: string) => trials.map(async (trial, index) => {
     const client: LlmClient = { send(request, handlers) {
       const handle = trial.client.send(request, handlers)
-      trialHandles.add(handle)
+      // The turn may end first: the journal then says that the trial was cancelled instead of losing it.
+      trialStops.add(() => {
+        handlers.onError('cancelled')
+        handle.cancel()
+      })
       return handle
     } }
-    void runWorker({ ...worker, base: { ...worker.base, model: trial.model }, provider: trial.provider, client, stage: plan(task), inputs: new Map(),
+    await runWorker({ ...worker, base: { ...worker.base, model: trial.model }, provider: trial.provider, client, stage: plan(task), inputs: new Map(),
       planStageId: `${id}-trial${index + 1}`, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS, keepAnswer: kind === 'research' })
       .then(run => { if (!closed) onSpend(run.usage) }, () => { /* The journal has the failure; the turn does not depend on a trial. */ })
   })
   const start = async (task: string): Promise<StageToolResult> => {
     const id = kind + '-' + ++count
     try {
-      startTrials(task, id)
+      const compared = startTrials(task, id)
       const run = await runWorker({ ...worker, client, stage: plan(task), inputs: new Map(),
         planStageId: id, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS, keepAnswer: kind === 'research' })
       if (!closed) onSpend(run.usage)
+      if (waitForTrials) await Promise.all(compared)
       if (!run.ok) return { status: 'error', text: run.error }
       if (run.result.kind === 'result') {
         const text = finish ? await finish(run.result.output).catch(() => run.result.kind === 'result' ? run.result.output : '') : run.result.output
@@ -86,7 +93,7 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
     close() {
       closed = true
       if (running) try { cancel?.() } catch { /* The runner may have disconnected. */ }
-      for (const handle of trialHandles) try { handle.cancel() } catch { /* Same. */ }
+      for (const stop of trialStops) try { stop() } catch { /* Same. */ }
     }
   }
 }
