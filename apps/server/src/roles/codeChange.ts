@@ -62,9 +62,9 @@ export const editorText = `Ты вносишь правку в код. Инст�
 новые строки
 >>>>>>>
 Блоков может быть много. Новый файл — пустая часть НАЙТИ. Бери короткие фрагменты: не переписывай неизменённые строки.
-Если без другого кода правка невозможна, ответь только: НУЖНО: затем через « ;; » точные места «путь/к/файлу.tsx:120-180» или имена для поиска. Попросить можно один раз, поэтому назови всё сразу.
+Если без другого кода правка невозможна, ответь только: НУЖНО: затем через « ;; » точные места «путь/к/файлу.tsx:120-180» или имена для поиска. На каждом шаге попросить можно один раз, поэтому назови всё сразу.
 В конце две строки:
-ИТОГ: одно-два предложения для пользователя, что изменилось.
+ИТОГ: одно-два предложения для пользователя, что изменилось. О тестах и проверках не пиши: их выполнит и опишет сервер.
 СТРАНИЦА: как проверить в браузере — что открыть, что нажать и что должно быть видно, до пяти пунктов в одной строке; «нет», если на странице ничего не видно.`
 
 export function parseEdits(text: string): CodeEdit[] {
@@ -163,13 +163,16 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       return locate(options.editor, 'Поиск: точные места, выбранная модель')
     })
 
-    const edit = speaker(options.editor, 'edit', 'Правка', editorText)
-    let answer = await edit(`Задача:\n${task}\n\nКак устроено (вывод поиска, может ошибаться):\n${found.summary}\n\nКод:\n${found.text}`)
-    if (/^\s*НУЖНО:/.test(answer)) {
-      const asks = answer.replace(/^\s*НУЖНО:/, '').split(/;;|\n/).map(item => item.trim()).filter(Boolean).slice(0, 16)
+    const editor = speaker(options.editor, 'edit', 'Правка', editorText)
+    // Every step may ask for more code once: a page check often leads to a place the search had no reason to show.
+    const edit = async (prompt: string, title = 'Правка') => {
+      const text = await editor(prompt, title)
+      if (!/^\s*НУЖНО:/.test(text)) return text
+      const asks = text.replace(/^\s*НУЖНО:/, '').split(/;;|\n/).map(item => item.trim()).filter(Boolean).slice(0, 16)
       const more = await code({ op: 'fetch', task, asks })
-      answer = await edit(`Добавлено по запросу, больше просить нельзя. Теперь правка целиком в том же формате.\n\n${more.text || '[ничего не найдено]'}`, 'Правка после дозапроса')
+      return editor(`Добавлено по запросу, на этом шаге больше просить нельзя. Теперь правка целиком в том же формате.\n\n${more.text || '[ничего не найдено]'}`, title + ' после дозапроса')
     }
+    const answer = await edit(`Задача:\n${task}\n\nКак устроено (вывод поиска, может ошибаться):\n${found.summary}\n\nКод:\n${found.text}`)
     const summary = tail(answer, 'ИТОГ'), steps = tail(answer, 'СТРАНИЦА')
     const files = new Set<string>()
     let bad: NonNullable<StandCodeResult['bad']> = []
@@ -181,6 +184,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       if (result.error) throw Error('Правка не записана: ' + result.error)
       bad = result.bad ?? []
       for (const name of result.done ?? []) files.add(name)
+      if (result.done?.length) options.progress?.('Правка: изменено файлов — ' + files.size)
       if (files.size) note = `Автоматическая правка уже изменила файлы стенда ${stand.number}: ${[...files].join(', ')}. Не начинай заново: доведи её до конца.`
       return result.done?.length ?? 0
     }
@@ -192,6 +196,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         options.progress?.('Проверка: типы и тесты')
         result = files.size ? mask(await access.check(userId, stand, [...files])) : { ok: false }
         const errors = [...(result.errors ?? []).map(item => ({ ...item, name: item.code })), ...(result.failures ?? []).map(item => ({ ...item, name: item.test }))]
+        options.progress?.(errors.length ? 'Проверка: ошибок — ' + errors.length : result.ok ? 'Проверка: типы и тесты прошли' : 'Проверка: к этим файлам нет проверок')
         if (!bad.length && (result.ok || !errors.length)) return
         if (round > FIX_ROUNDS) return
         const near = errors.length ? await code({ op: 'errors', task, errors: errors.map(({ path, line }) => ({ path, line })) }) : { text: '' }
@@ -221,7 +226,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       }
       seen = await look()
       if (/^\W*НЕ ПРОШЛО/i.test(seen)) {
-        const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если дело не в этой правке, ответь без блоков.\n\n${seen.slice(0, 4000)}`, 'Исправление по странице')
+        const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если не хватает кода, попроси его через НУЖНО. Если дело не в этой правке, ответь без блоков.\n\n${seen.slice(0, 4000)}`, 'Исправление по странице')
         if (await write(fix)) {
           await verify()
           if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)

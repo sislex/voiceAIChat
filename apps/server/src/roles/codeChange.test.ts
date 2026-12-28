@@ -85,8 +85,9 @@ describe('one-call code change', () => {
   })
 
   it('repairs what the page check found', async () => {
-    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, EDIT] }, {}, ['НЕ ПРОШЛО: пусто', 'ПРОШЛО'])
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'НУЖНО: src/c.ts', EDIT] }, {}, ['НЕ ПРОШЛО: пусто', 'ПРОШЛО'])
     expect(await run.result).toMatchObject({ done: true })
+    expect(run.code).toHaveBeenCalledWith('u', expect.anything(), expect.objectContaining({ op: 'fetch', asks: ['src/c.ts'] }))
     expect(run.look).toHaveBeenCalledTimes(2)
   })
 })
