@@ -175,6 +175,8 @@ interface Options extends RoleCallOptions, Source {
   browser?: boolean
   text: string
   target: Target
+  /** Cheaper model for read-only stages; the chosen model repeats a stage it failed. */
+  readTarget?: Target
   base: LlmRequest
   material?: Parameters<typeof runWorker>[0]['material']
   hasUploads?: boolean
@@ -246,15 +248,25 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
       }
       const check = async (preview?: { url: string; commit: string }) => {
         ctx.signal.throwIfAborted()
-        const worker = await runWorker({
+        // A stage makes at most two attempts per model.
+        const run = (chosen: Target, priorAttempts = 0) => runWorker({
+          priorAttempts,
           workspace: workspace && location ? { agentId: location.agentId, cwd: workspace.cwd } : undefined,
-          base: workerBase, material, provider, client: target.client, wrap: client => client,
+          base: { ...workerBase, model: chosen.model }, material, provider: chosen.provider, client: chosen.client, wrap: client => client,
           stage: ctx.stage, inputs, planStageId: ctx.path, depth: ctx.depth,
           parentStageId: ctx.parentId ? 'worker-' + ctx.parentId : 'planner',
           stages, budget, builtin: options.builtin, prices: options.prices, mode: options.mode,
           preview, idleMs: options.workerIdleMs
         })
-        spend(worker.usage)
+        const cheap = ctx.stage.access === 'read' && !material?.attachments?.length ? options.readTarget : undefined
+        let worker = await run(cheap ?? target)
+        if (cheap && !worker.ok && !budget.stopped && !budget.limit() && !['cancelled', 'limit_reached'].includes(worker.reason)) {
+          spend(worker.usage)
+          const failed = worker.usage
+          worker = await run(target, 2)
+          spend(worker.usage)
+          addSpend(worker.usage, failed)
+        } else spend(worker.usage)
         const result = worker.ok ? worker.result : { kind: 'error' as const, error: worker.error }
         return { ...safe(result), costUsd: worker.usage.costUsd }
       }

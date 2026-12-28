@@ -4,7 +4,7 @@ import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.j
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
-import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -141,6 +141,8 @@ export interface TurnManagerDeps {
   rolesWrite?: boolean
   planRuntime?: import('./roles/workspace.js').PlanRuntime
   rolesParallel?: number
+  /** `provider:model` for read-only plan stages. */
+  rolesReadModel?: string
   rolesRequireApproval?: boolean
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
@@ -2650,9 +2652,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (useRoles) {
       const raw = originalRequest.segments.map(segment => segment.text).join(' ')
       const planner = { provider, model, client } as const
-      const dispatcher = roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner =>
+      const accounted = (runner: LlmClient) =>
         countRun(accountedTurn ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession,
-          originModuleId: billingOriginForConversation(conv!) }) : runner))
+          originModuleId: billingOriginForConversation(conv!) }) : runner)
+      const dispatcher = roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, accounted)
       const common = {
         userId, stages, budget, prices: codexPrices, text: variables.mask(raw), builtin: builtins.text, reasoningEffort,
         onSpend: (usage: TurnMeta) => {
@@ -2711,7 +2714,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0,
           writeAccess, browser: planBrowser,
           workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, journal: turn.journal,
-          target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
+          target: planner, readTarget: readTarget(deps, planner, usable, accounted), base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,
           skip: req.runPlan?.skip, mask: value => variables.mask(value),
           progress: run => {

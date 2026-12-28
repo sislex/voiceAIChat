@@ -122,6 +122,8 @@ interface WorkerOptions {
   builtin: (id: string) => string
   preview?: { url: string; commit: string }
   timeoutMs?: number
+  /** Attempts already recorded for this stage by another model. */
+  priorAttempts?: number
   idleMs?: number
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   mode?: {
@@ -142,7 +144,7 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
     (options.workspace && stage.access === 'read'
       ? '\n\nТекущий каталог — отдельная копия с правками предыдущих этапов. В ней можно запускать сборку, тесты и другие проверки. Исходные файлы не исправляй: изменения этого этапа не сохраняются, о проблемах сообщи в output.' : '') +
     (stage.clean ? '\n\n' + cleanCheckText : stage.browser ? '\n\n' + [
-      'Тестирование UI. Используй браузер и тестовые данные. Не меняй реальные данные. Если проверка недоступна, сообщи об этом.',
+      'Тестирование UI. Используй браузер и тестовые данные: доступ только для чтения относится к файлам, а формы на странице заполнять можно. Не меняй реальные данные. Если проверка недоступна, сообщи об этом.',
       ...(options.preview ? ['Открой приложение из рабочей копии ' + options.preview.url + ' (коммит ' + options.preview.commit + ').'] : []),
       ...uiTestingInstructions(builtin)
     ].join('\n') : '')
@@ -150,7 +152,7 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
   const capabilities = { ...mode.capabilities, instructions: [], ...(stage.clean && { scenarios: [] }) }
   if (!dispatcherApplies(capabilities, stage.task)) return system
   const { client, model, provider } = mode.dispatcher
-  const selectionStage = stages.begin('dispatcher', parent + '-dispatch')
+  const selectionStage = stages.begin('dispatcher', parent + '-dispatch', 1 + (options.priorAttempts ?? 0))
   Object.assign(selectionStage.row, { model, provider, parentStageId: parent,
     planStageId: options.planStageId, depth: options.depth + 1 })
   const selection = await dispatchCapabilities(options.wrap(client), model, capabilities, stage.task,
@@ -185,7 +187,7 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
   let system = ''
   let correction = ''
   for (let attempt = 1; ; attempt++) {
-    const observation = stages.begin('worker', id, attempt)
+    const observation = stages.begin('worker', id, attempt + (options.priorAttempts ?? 0))
     const { row, snapshot } = observation
     Object.assign(row, { parentStageId, planStageId, depth, title: stage.title, model: base.model, provider })
     const spend: TurnMeta = {}

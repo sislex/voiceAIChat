@@ -108,6 +108,21 @@ export function roleDispatcher(deps: TurnManagerDeps, configured: string | undef
     : { provider: 'claude', model: claudeModelAlias(model), client: wrap(deps.claude) }
 }
 
+/** Read-only stages may run on a cheaper model; it never replaces the chosen model with a costlier one. */
+export function readTarget(deps: TurnManagerDeps, chosen: Target, usable: (value: string) => boolean,
+  wrap: (client: LlmClient) => LlmClient): Target | undefined {
+  const pair = deps.rolesReadModel
+  if (!pair || !usable(pair)) return
+  const provider = pair.split(':')[0] === 'codex' ? 'codex' as const : 'claude' as const
+  const model = pair.slice(pair.indexOf(':') + 1)
+  // A stage mostly re-reads its own context: the weights follow a measured page check.
+  const price = (value: string) => estimateCostUsd(value, { inputTokens: 100_000, cacheReadTokens: 900_000, outputTokens: 10_000 })
+  const own = price(chosen.model), cheap = price(model)
+  if (own == null || cheap == null || cheap >= own) return
+  return provider === 'codex' ? { provider, model, client: wrap(deps.codex!) }
+    : { provider, model: claudeModelAlias(model), client: wrap(deps.claude) }
+}
+
 export interface RoleRoute {
   answer?: { text: string; request: TurnRequestInfo; role: 'dispatcher' | 'planner' | 'worker' | 'checker' }
   planRun?: TurnMeta['planRun']
