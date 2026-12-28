@@ -2769,7 +2769,7 @@ export class ChatRepo extends BaseRepo {
   }
 
   async takeQueuedTurn(userId: string, conversationId: string, id?: string, publish = true): Promise<{ id: string; messageId: string; payload: QueueTurnPayload; message: Message } | null> {
-    return await this.sql.transaction(async () => {
+    const taken = await this.sql.transaction(async () => {
       const row = (await this.sql.get(`SELECT id, message_id, payload FROM conversation_turn_queue
          WHERE user_id = ? AND conversation_id = ? AND status = 'queued'
            AND (? IS NULL OR id = ?)
@@ -2778,15 +2778,21 @@ export class ChatRepo extends BaseRepo {
       if(!await this.admitStudioTurn(userId,conversationId,row.message_id))return null
       const position = ((await this.sql.get(`SELECT COALESCE(MAX(history_position), 0) + 1 AS position FROM messages WHERE conversation_id = ? AND state = 'published'`, [conversationId])) as { position: number }).position
       const parentId = await this.activeLeafId(conversationId)
-      await this.sql.run(`UPDATE messages SET state = 'published', history_position = ?, parent_message_id = ?, branch_selected = 1 WHERE id = ? AND conversation_id = ? AND state = 'queued'`, [position, parentId, row.message_id, conversationId])
+      // A returned item stays published until an edit moves it to another branch; the user still expects it to run.
+      await this.sql.run(`UPDATE messages SET state = 'published', history_position = ?, parent_message_id = ?, branch_selected = 1
+         WHERE id = ? AND conversation_id = ? AND state IN ('queued','branched')`, [position, parentId, row.message_id, conversationId])
       await this.sql.run(`DELETE FROM conversation_turn_queue WHERE id = ?`, [row.id])
       const message = await this.getMessage(userId, conversationId, row.message_id)
-      if (!message) throw new Error('queued message not found')
+      // The message is gone (deleted with its branch): the item is dropped and the caller takes the next one.
+      if (!message) return 'gone' as const
       if (!publish) {
         await this.sql.run(`UPDATE messages SET state = 'queued', history_position = NULL WHERE id = ? AND conversation_id = ?`, [row.message_id, conversationId])
       }
       return { id: row.id, messageId: row.message_id, payload: JSON.parse(row.payload) as QueueTurnPayload, message }
     })
+    if (taken !== 'gone') return taken
+    console.warn('[queue] dropped an item without a message', conversationId)
+    return id ? null : await this.takeQueuedTurn(userId, conversationId, undefined, publish)
   }
 
   async markQueuedTurnFailed(userId: string, conversationId: string, messageId: string, reason?: string): Promise<void> {
