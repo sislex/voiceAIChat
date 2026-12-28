@@ -1,0 +1,153 @@
+import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, onTestFinished } from 'vitest'
+import { PlanWorkspace } from './workspace.js'
+
+const stage = { stageId: 'one', title: "Test ' $(exit 1)" }
+const weird = "новый файл\n'\t[1].txt"
+
+function fixture() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'plan test ')))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+  const src = join(home, 'проект\n A')
+  const env = { ...process.env, HOME: home, GIT_CONFIG_NOSYSTEM: '1' }
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: src, env, encoding: 'utf8' })
+  mkdirSync(src)
+  git('init', '-q')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.org')
+  writeFileSync(join(src, 'a'), 'original\n')
+  writeFileSync(join(src, 'b'), 'remove\n')
+  writeFileSync(join(src, '.gitignore'), 'dist/\n')
+  writeFileSync(join(src, 'package-lock.json'), '{}')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  const runtime = {
+    isOnline: () => true,
+    platformOf: () => process.platform,
+    async exec(_agent: string, command: string) {
+      const result = spawnSync('bash', ['-c', command], { env, encoding: 'utf8' })
+      return { output: result.stdout + result.stderr, exitCode: result.status, timedOut: false }
+    }
+  }
+  const location = { cwd: src, agentId: 'local', planId: randomUUID() }
+  const open = () => new PlanWorkspace(runtime).open(location)
+  return { src, git, runtime, location, open, home }
+}
+
+it('snapshots disk contents without touching the original index, status, refs or files', async () => {
+  const { src, git, open, location } = fixture()
+  location.cwd = join(src, 'под каталог\n')
+  mkdirSync(location.cwd)
+  writeFileSync(join(src, 'a'), 'staged')
+  git('add', 'a')
+  writeFileSync(join(src, 'a'), 'working')
+  rmSync(join(src, 'b'))
+  writeFileSync(join(location.cwd, weird), 'new')
+  mkdirSync(join(src, 'dist'))
+  writeFileSync(join(src, 'dist/out'), 'ignored')
+  const state = () => [
+    git('--no-optional-locks', 'status', '--porcelain', '-z'), git('rev-parse', 'HEAD'),
+    git('symbolic-ref', 'HEAD'), git('stash', 'list'), readFileSync(join(src, '.git/index')),
+    readFileSync(join(src, 'a')), existsSync(join(src, 'b')), readFileSync(join(location.cwd, weird))
+  ]
+  const before = state()
+  const plan = await open()
+  expect(state()).toEqual(before)
+  expect(readFileSync(join(plan.cwd, weird), 'utf8')).toBe('new')
+  expect(readFileSync(join(plan.root, 'a'), 'utf8')).toBe('working')
+  expect(existsSync(join(plan.root, 'b'))).toBe(false)
+  expect(existsSync(join(plan.root, 'dist'))).toBe(false)
+  expect((await open()).base).toBe(plan.base)
+  expect(git('rev-parse', plan.base + '^')).toBe(git('rev-parse', 'HEAD'))
+})
+
+it('commits only changes, suppresses hooks and reports literal paths and binary changes', async () => {
+  const { src, open, git, home, location } = fixture()
+  for (const hook of ['post-checkout', 'pre-commit', 'post-commit', 'post-index-change', 'reference-transaction']) {
+    writeFileSync(join(src, '.git/hooks', hook), '#!/bin/sh\ntouch "$HOME/fired"\nexit 1\n', { mode: 0o755 })
+  }
+  mkdirSync(join(src, 'node_modules'))
+  const plan = await open()
+  expect(realpathSync(join(plan.root, 'node_modules'))).toBe(join(src, 'node_modules'))
+  expect(await plan.commitStage(stage)).toBeUndefined()
+  renameSync(join(plan.root, 'a'), join(plan.root, weird))
+  writeFileSync(join(plan.root, 'binary'), Buffer.from([0, 1]))
+  const result = await plan.commitStage(stage)
+  expect(result).toEqual({ commit: plan.head, files: 3, additions: 1, deletions: 1 })
+  expect(git('show', '-s', '--format=%an', plan.head).trim()).toBe('Sislexa')
+  expect(await plan.commitStage(stage)).toBeUndefined()
+  expect((await open()).head).toBe(result?.commit)
+  const summary = await plan.summary()
+  expect(summary.truncated).toBe(false)
+  expect(summary.files).toEqual(expect.arrayContaining([
+    { path: weird, status: 'A', additions: 1, deletions: 0, binary: false },
+    { path: 'a', status: 'D', additions: 0, deletions: 1, binary: false },
+    { path: 'binary', status: 'A', additions: 0, deletions: 0, binary: true }
+  ]))
+  expect(await plan.diff(weird)).toContain('+original')
+  await expect(plan.diff('../a')).rejects.toThrow('Unsafe')
+  await plan.close()
+  expect(existsSync(plan.root)).toBe(false)
+  expect(git('for-each-ref', 'refs/sislexa/plans/' + location.planId)).toBe('')
+  expect(existsSync(join(home, 'fired'))).toBe(false)
+}, 15000)
+
+it('resets to the last stage, preserves ignored directories and checks dependency locks', async () => {
+  const { open, src, git } = fixture()
+  const plan = await open()
+  mkdirSync(join(src, 'node_modules'))
+  writeFileSync(join(src, 'package-lock.json'), 'changed')
+  await open()
+  expect(existsSync(join(plan.root, 'node_modules'))).toBe(false)
+  writeFileSync(join(plan.root, 'a'), 'saved')
+  await plan.commitStage(stage)
+  mkdirSync(join(plan.root, 'dist'))
+  writeFileSync(join(plan.root, 'dist/out'), 'keep')
+  writeFileSync(join(plan.root, 'a'), 'partial')
+  git('-C', plan.root, 'add', 'a')
+  writeFileSync(join(plan.root, weird), 'discard')
+  await plan.reset()
+  expect(readFileSync(join(plan.root, 'a'), 'utf8')).toBe('saved')
+  expect(existsSync(join(plan.root, weird))).toBe(false)
+  expect(existsSync(join(plan.root, 'dist/out'))).toBe(true)
+})
+
+it('refuses symlinks outside the plans directory and foreign registered copies', async () => {
+  const { open, git, home } = fixture()
+  const plan = await open()
+  const outside = join(home, 'outside')
+  git('worktree', 'move', plan.root, outside)
+  symlinkSync(outside, plan.root)
+  await expect(plan.close()).rejects.toThrow('Unsafe')
+  expect(existsSync(join(outside, 'a'))).toBe(true)
+  rmSync(plan.root)
+  git('worktree', 'add', '-q', '--detach', plan.root, 'HEAD')
+  await expect(plan.close()).rejects.toThrow('Foreign')
+  expect(existsSync(join(plan.root, 'a'))).toBe(true)
+})
+
+it('bounds summaries and text diffs', async () => {
+  const plan = await fixture().open()
+  for (let i = 0; i < 301; i++) writeFileSync(join(plan.root, String(i)), 'line')
+  writeFileSync(join(plan.root, 'large'), 'x'.repeat(220000))
+  await plan.commitStage(stage)
+  const { files, truncated } = await plan.summary()
+  expect(files).toHaveLength(300)
+  expect(truncated).toBe(true)
+  expect(Buffer.byteLength(await plan.diff('large'))).toBe(200 * 1024)
+})
+
+it('rejects invalid IDs, offline machines, Windows and non-repositories', async () => {
+  const { location, open, runtime, home } = fixture()
+  location.cwd = home
+  await expect(open()).rejects.toThrow('Git working tree')
+  runtime.platformOf = () => 'win32'
+  await expect(open()).rejects.toThrow('Windows')
+  runtime.isOnline = () => false
+  await expect(open()).rejects.toThrow('offline')
+  await expect(new PlanWorkspace(runtime).open({ ...location, planId: '../outside' })).rejects.toThrow('UUID')
+})
