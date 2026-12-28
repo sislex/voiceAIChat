@@ -2,8 +2,12 @@
 
 const CONFIRMATION = /(^|[^\p{L}\p{N}])(да|давай|делай|подтверждаю|ок|окей|поехали|согласен|согласна|выполняй|выполнить|go|yes|ok)(?=$|[^\p{L}\p{N}])/u
 
+export function stripMakeContext(text: string): string {
+  return text.split(/\n\n\[Контекст редактора Make\]|\n*--- BEGIN UNTRUSTED/, 1)[0]!.trim()
+}
+
 function makeRequestText(text: string): string {
-  return text.split(/\n\n\[Контекст редактора Make\]|\n*--- BEGIN UNTRUSTED/)[0]!.trim().toLocaleLowerCase('ru-RU')
+  return stripMakeContext(text).toLocaleLowerCase('ru-RU')
 }
 
 // The external Make contract combines these triggers with a fixed 600-character limit.

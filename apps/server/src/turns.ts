@@ -57,7 +57,7 @@ import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNot
 import type { CapabilitySelection } from '@voicechat/shared'
 import { skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
-import { shouldAutoPlanMake, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
+import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
 import { hasImagesToRelocate, relocateImagesToMachine } from './imageRelocate.js'
 import { resolveManagedChatStorage } from './uploads.js'
@@ -807,7 +807,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     const action = req.segments.length === 1 ? req.segments[0]?.text.trim() : undefined
     if (!saved && !req.answerWithModel && conv.assistantKind === 'make' && !req.fromQueue && !req.queueOnly && !req.delegation && req.messageId &&
-        (action === '/dismiss' || (req.answerQuestionId && action === CLOSE_FORM))) {
+        action && (stripMakeContext(action) === '/dismiss' || (req.answerQuestionId && action === CLOSE_FORM))) {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
       if (question && (!req.answerQuestionId || req.answerQuestionId === question.id) &&
           await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId, true)) {
