@@ -14,6 +14,8 @@ export interface PlanStage {
   model?: string
   access: 'read' | 'write'
   browser?: true
+  /** A self-contained page check: the worker gets the request and the browser, nothing else. */
+  clean?: true
 }
 
 export interface TurnPlan {
@@ -99,7 +101,7 @@ export interface CheckResult {
 
 type Answer = { kind: 'answer'; text: string }
 type Forward = { kind: 'forward'; reason: string }
-export type RoleDispatchResult = Answer | Forward
+export type RoleDispatchResult = Answer | Forward | { kind: 'clean' }
 export type RolePlanResult = Answer | Forward | { kind: 'plan'; plan: TurnPlan }
 export const ROLE_LIMITS = { maxRuns: 30, maxDepth: 10, maxChangedFiles: 300 } as const
 
@@ -135,6 +137,7 @@ export function parseRoleDispatch(text: string): Parsed<RoleDispatchResult> {
   const value = response(text)
   if (!value) return fail('Некорректный JSON ответа диспетчера')
   if (value.kind === 'answer') return answer(value)
+  if (value.kind === 'clean') return { ok: true, value: { kind: 'clean' } }
   if (value.kind !== 'forward') return fail('Ожидался ответ answer или forward')
   return forward(value)
 }
@@ -187,6 +190,7 @@ function validatePlan(plan: Record<string, unknown>, options: PlanParseOptions):
       id: stage.id, title: stage.title, task: stage.task, access: stage.access,
       constraints: stage.constraints, needs: stage.needs, result: { type, requirements: result.requirements },
       ...(stage.browser === true ? { browser: true as const } : {}),
+      ...(stage.clean === true && stage.browser === true ? { clean: true as const } : {}),
       ...(stage.material === 'request' ? { material: stage.material } : {}),
       ...(stage.modeId ? { modeId: stage.modeId } : {}),
       ...(stage.model ? { model: stage.model } : {})

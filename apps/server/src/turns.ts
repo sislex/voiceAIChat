@@ -4,7 +4,7 @@ import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.j
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
-import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -2647,7 +2647,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        browser: planBrowser, history: variables.mask(plannerHistory || raw), approval: planApproval,
+        browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw), history: variables.mask(plannerHistory || raw), approval: planApproval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false
           const access = await resolveWrite()
@@ -2698,6 +2698,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
         })
         routing = await turn.planWork
+        // Without the conversation the request was unclear: answer it the ordinary way, with the history.
+        if (!saved && source.plan.stages[0].clean && routing.planRun?.stages[0]?.status === 'needs_input' && !turn.done && !budget.stopped) {
+          await turn.journal.drop()
+          turn.journal = turn.planWork = turn.planRun = undefined
+          routing = { usage: routing.usage }
+        }
       }
       if (!routing?.planRun && blockedCall()) return
       if (routing?.answer) {

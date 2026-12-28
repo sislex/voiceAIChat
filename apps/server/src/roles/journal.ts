@@ -104,6 +104,13 @@ export class PlanJournal {
     })
   }
 
+  /** The plan gave way to an ordinary answer, so a restart must not publish it. */
+  async drop() {
+    this.closed = true
+    await this.pending
+    await this.chat.recoverPlan(this.turnId, this.conversationId, async () => {})
+  }
+
   async interrupt() {
     this.closed = true
     await this.pending
