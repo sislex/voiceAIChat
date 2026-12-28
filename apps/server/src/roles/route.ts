@@ -1,7 +1,8 @@
 import {
-  claudeModelAlias, codexTurnCostUsd, codexTurnUsage, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves,
+  claudeModelAlias, codexTurnCostUsd, estimateCostUsd, parseRoleDispatch, parseRolePlan, planWaves,
   type LlmClient, type LlmProvider, type LlmRequest, type ReasoningEffort, type TurnMeta, type TurnPlan, type TurnRequestInfo
 } from '@voicechat/shared'
+import { runUsage } from '../llm/runUsage.js'
 import { dispatcherCleanText, plannerBrowserText, plannerNoBrowserText, plannerReadBrowserText } from './prompts.js'
 import { dispatcherModel } from '../prompt/dispatcher.js'
 import { redact } from '../operator/operatorMcp.js'
@@ -218,8 +219,7 @@ export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>
     const record = (data?: TurnMeta) => {
       if (done || !data) return
       idle?.refresh()
-      Object.assign(usage, data)
-      if (data.codexThreadUsage) Object.assign(usage, codexTurnUsage(data.codexThreadUsage, null))
+      Object.assign(usage, runUsage(data))
       usage.costUsd = data.costUsd ?? data.claudeSessionCostUsd ?? usage.costUsd
       stage.row.costUsd = usage.costUsd
       stage.usage(usage)

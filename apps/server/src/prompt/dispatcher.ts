@@ -1,6 +1,7 @@
 import { modelDecision, skippedDispatch } from './dispatchRanking.js'
 import { redact } from '../operator/operatorMcp.js'
 import { errorReason } from '../turnRecovery.js'
+import { runUsage } from '../llm/runUsage.js'
 import type { TurnErrorReason } from '@voicechat/shared'
 // The dispatcher of a shared mode: one tool-free model call before the turn that chooses the
 // scenario, the skills and the optional instructions to leave out.
@@ -86,10 +87,10 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
         {
           onSession: async () => {},
           onDelta: async (delta) => { text += delta },
-          onUsage: observation?.usage,
+          onUsage: data => observation?.usage(runUsage(data)),
           onDone: async (final, meta) => {
             if (observation) {
-              observation.usage(meta)
+              observation.usage(runUsage(meta))
               observation.row.outputBytes = Buffer.byteLength(final || text)
             }
             finish(parseDispatcherAnswer(capabilities, final || text, allowed))

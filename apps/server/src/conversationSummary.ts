@@ -1,5 +1,6 @@
 import { redact } from './operator/operatorMcp.js'
 import { errorReason } from './turnRecovery.js'
+import { runUsage } from './llm/runUsage.js'
 import type { TurnStages } from './turnStages.js'
 import type { Conversation, LlmClient, Message } from '@voicechat/shared'
 import type { VoiceChatDb } from './db/database.js'
@@ -145,11 +146,11 @@ export function createConversationSummaryService(deps: {
                   permissionMode: 'plan', textOnly: true, executionDisabled: true
                 }, {
                   onDelta: () => {}, onSession: () => {},
-                  onUsage: observation?.usage,
+                  onUsage: data => observation?.usage(runUsage(data)),
                   onDone: (text, meta) => {
                     signal?.removeEventListener('abort', abort)
                     clearTimeout(timer)
-                    observation?.usage(meta)
+                    observation?.usage(runUsage(meta))
                     if (observation) observation.row.outputBytes = Buffer.byteLength(text)
                     resolve(text)
                   },
