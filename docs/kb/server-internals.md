@@ -2147,11 +2147,12 @@ deduplicated background run with the cheapest configured runner model. Each call
 has a fresh session, plan permission, disabled execution and no tools. It folds
 messages oldest first in 20,000-character batches, truncating each message text
 to 2,000 characters. Prior and generated summaries are capped at 8,000 characters;
-generated summaries also retain the 1,500-word limit. The full prompt is capped
+the prompt asks for at most 900 words, which fit. The full prompt is capped
 at 32,000 characters. Each failed or empty response retries once through the
 other configured runner (Codex Luna primary, Claude Haiku secondary when both
-exist). Each attempt times out after 30 seconds and cancels its runner handle.
-Successful completion persists the final boundary atomically and emits
+exist). Each attempt times out after 120 seconds in the background or 60 seconds when the user waits for it
+(thread reset), and cancels its runner handle. The boundary moves after every finished batch, so a later
+failure keeps that work. Successful completion emits
 `chat.conversation`. Per-attempt failures emit structured JSON directly to stdout:
 `conversation_summary_failed`, conversation id, model, error class/message,
 batch message count and prompt characters, without attaching history or prompts.
@@ -2163,9 +2164,8 @@ The summary REST refresh bypasses the threshold. Thread reset adds a persisted,
 bounded deterministic fallback if refresh leaves uncovered messages; see
 [Session cost and summary reset](llm.md#session-cost-and-summary-reset).
 
-A batch gets 120 s in the background and 60 s when the user waits for it; every finished batch is saved, so a
-later failure keeps it. The emergency summary keeps the known facts without nesting its own headers. Before
-2026-12-28 a batch had 30 s, both runners timed out on long conversations and facts were lost.
+The emergency summary keeps the known facts without nesting its own headers. Before 2026-12-28 an attempt had
+30 s while a full batch takes 30–40 s: both runners timed out on long conversations and facts were lost.
 
 ## Account profile query path
 
