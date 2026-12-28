@@ -7,6 +7,7 @@ const MODEL_WINDOWS: ReadonlyArray<[RegExp, number]> = [
   [/^claude-/i, 200_000],
   // Ollama on machine m5 serves Gemma with OLLAMA_CONTEXT_LENGTH=131072.
   [/^gemma-/i, 131_072],
+  [/^(qwen-|gpt-oss-|inkling-)/i, 131_072],
   [/^gpt-(6\.2-sol|6\.1-terra|6\.1-sol)$/i, 500_000],
   [/^gpt-(6|5\.6)([.-]|$)/i, 272_000],
   [/^(gpt-5|codex)/i, 400_000]
