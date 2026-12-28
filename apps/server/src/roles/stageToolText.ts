@@ -1,12 +1,13 @@
 export const PAGE_CHECK_TOOL = 'page_check'
-/** Below the default tool timeout of Codex (60 s): a longer call answers «running» and is asked for again. */
-export const STAGE_TOOL_WAIT_MS = 45_000
+/** Runner 0.3.38 lets a call last ten minutes. An answer «running» costs one more step of the main model with its whole context. */
+export const STAGE_TOOL_WAIT_MS = 4 * 60_000
 export const STAGE_TOOL_LIMIT = 4_000
 export const STAGE_TOOL_TIMEOUT_MS = 6 * 60_000
 
 /** Goes with every request of the turn, so it only names the tool; the rules are in the tool description. */
 export const pageCheckHint = 'Страницу после правок проверяй инструментом mcp__kb__page_check, а не браузером сам: это в несколько раз дешевле. ' +
-  'Сценарии и навыки самой проверки не загружай: их получит исполнитель.'
+  'Сценарии и навыки самой проверки не загружай: их получит исполнитель. ' +
+  'После правки вызови stand_check и page_check вместе, в одном шаге: они не мешают друг другу.'
 export const pageCheckDescription = 'Проверить страницу в браузере после правок. Отдельный исполнитель без беседы и файлов откроет страницу, ' +
   'выполнит проверку и вернёт вывод. В task укажи адрес страницы, что изменилось, начальное состояние, если оно важно, ширину окна и нумерованный список: что сделать и что должно получиться. ' +
   'Если пришло status: running, вызови ещё раз с полученным id. Пока проверка идёт, браузер не трогай. ' +
