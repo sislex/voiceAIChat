@@ -1039,7 +1039,8 @@ export type ClaudeModel =
   | 'claude-opus-4-7'
   | 'claude-opus-4-6'
   | 'claude-sonnet-4-6'
-  | 'qwen-3.6-35b-a3b-direct'
+  | 'qwen-4-35b-a3b-direct'
+  | 'inkling-2-mini-direct'
 
 export interface ClaudeModelInfo {
   id: ClaudeModel
@@ -1066,7 +1067,8 @@ export const CLAUDE_MODELS: ClaudeModelInfo[] = [
   { id: 'claude-opus-4-6', label: 'Opus 4.6' },
   { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
   // Local models name their engine: they are not Claude, they run in Ollama on our machine m5 (owner, 2026-12-24).
-  { id: 'qwen-3.6-35b-a3b-direct', label: 'Qwen 3.6 35B A3B — Ollama на m5', hint: 'Not a Claude model: qwen3.6:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
+  { id: 'qwen-4-35b-a3b-direct', label: 'Qwen 4 35B A3B — Ollama на m5', hint: 'Not a Claude model: qwen4:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
+  { id: 'inkling-2-mini-direct', label: 'Inkling 2 mini 26B — Ollama на m5', hint: 'Not a Claude model: inkling-2-mini:26b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
 ]
 
 /** Resolve pinned versions before legacy family aliases. Leave retired defaults unset. */

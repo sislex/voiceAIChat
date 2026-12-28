@@ -530,6 +530,8 @@ INSERT OR IGNORE INTO model_prices (provider, model, input_per_million, cached_i
   ('claude','gemma-4-12b-direct',0,0,0,0,'[]','https://ollama.com/library/gemma4',1798000000000,1798000000000),
   ('claude','gemma-4-31b-mlx-direct',0,0,0,0,'[]','https://ollama.com/library/gemma4',1798000000000,1798000000000),
   ('claude','qwen-3.6-35b-a3b-direct',0,0,0,0,'[]','https://ollama.com/library/qwen3.6',1798000000000,1798000000000),
+  ('claude','qwen-4-35b-a3b-direct',0,0,0,0,'[]','https://ollama.com/library/qwen4',1798000000000,1798000000000),
+  ('claude','inkling-2-mini-direct',0,0,0,0,'[]','https://ollama.com/library/inkling-2-mini',1798000000000,1798000000000),
   ('claude','gpt-oss-20b-direct',0,0,0,0,'[]','https://ollama.com/library/gpt-oss',1798000000000,1798000000000),
   ('codex','gpt-5.5',5,0.5,0,30,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),
   ('codex','gpt-5.5-pro',30,0,0,180,'[]','https://developers.openai.com/api/docs/pricing',1785801600000,1785801600000),
