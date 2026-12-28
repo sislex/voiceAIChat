@@ -128,6 +128,15 @@ describe('kbMcp — инструменты базы знаний', () => {
     expect((await call('page_check', { id: 'x' })).isError).toBe(true)
   })
 
+  it('lists projects briefly and gives one of them in full by id', async () => {
+    const { id } = await db.projects.createProject(U, { name: 'Alpha' })
+    await makeApp()
+    const list = JSON.parse((await call('projects', {})).text) as Array<Record<string, unknown>>
+    expect(Object.keys(list.find(item => item.id === id)!).sort()).toEqual(['gitUrl', 'id', 'machines', 'members', 'name'].filter(key => key in list.find(item => item.id === id)!))
+    expect(JSON.parse((await call('projects', { projectId: id })).text)).toMatchObject({ id, name: 'Alpha', members: expect.any(Array) })
+    expect((await call('projects', { projectId: 'missing' })).isError).toBe(true)
+  })
+
   it('gives a read-only stage neither releases nor stages of its own', async () => {
     const run = async () => ({ status: 'done', text: 'ok' })
     kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId: null, turnId: 't1', pageCheck: () => run, research: () => run })

@@ -272,17 +272,26 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       })
 
       server.registerTool('projects', {
-        description: descriptionFor(server, 'builtin.tool.kb.projects', 'Проекты, где владелец текущего хода участник: участники, машины, доска и безопасные настройки CI.'),
-        inputSchema: {}
-      }, async () => {
+        description: descriptionFor(server, 'builtin.tool.kb.projects', 'Проекты, где владелец текущего хода участник: id, название, репозиторий, число участников и машин. С projectId — один проект целиком: участники, машины, доска и безопасные настройки CI.'),
+        inputSchema: { projectId: z.string().trim().min(1).max(200).optional() }
+      }, async ({ projectId }) => {
         if (!entry || !opts.db) return noContext
-        const projects = (await Promise.all((await opts.db.projects.listProjects(entry.userId)).map(async (summary) => {
-          const project = await opts.db!.projects.getProject(entry.userId, summary.id)
+        const read = async (id: string) => {
+          const project = await opts.db!.projects.getProject(entry.userId, id)
           if (!project) return null
           const { ciExecAuthRef: _secret, ...safe } = project
           return safe
-        }))).filter(Boolean)
-        return { content: [{ type: 'text', text: JSON.stringify(projects, null, 2) }] }
+        }
+        if (projectId) {
+          const project = await read(projectId)
+          return project ? { content: [{ type: 'text', text: JSON.stringify(project) }] }
+            : { content: [{ type: 'text', text: 'Проект недоступен владельцу текущего хода.' }], isError: true }
+        }
+        // Full settings of a few dozen projects take hundreds of kilobytes of the model context.
+        const projects = (await Promise.all((await opts.db.projects.listProjects(entry.userId)).map(summary => read(summary.id))))
+          .flatMap(project => project ? [{ id: project.id, name: project.name, gitUrl: project.gitUrl,
+            members: project.members.length, machines: project.machines.length }] : [])
+        return { content: [{ type: 'text', text: JSON.stringify(projects) }] }
       })
 
       }

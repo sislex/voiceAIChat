@@ -86,7 +86,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   research: { task: z.string().max(4_000).optional(), id: z.string().max(32).optional() },
   capability_load: { id: z.string().trim().min(1).max(48) },
   deploy_prod: { confirmationCode: z.string().max(32).optional() },
-  projects: {},
+  projects: { projectId: z.string().trim().min(1).max(200).optional() },
   machine_stands: { machine },
   stand_attach: { machine, stand: z.union([machine, z.number().int()]) },
   stand_detach: {},
