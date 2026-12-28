@@ -1,3 +1,4 @@
+import { goesPastDispatcher } from './route.js'
 import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -918,4 +919,11 @@ it('takes the open page as the address of a check that names none', () => {
   expect(cleanCandidate(req, 'Проверь, что поиск находит книгу', page)).toBe(true)
   expect(cleanPlan('Проверь поиск', page).stages[0].task).toBe('Проверь поиск\n\nОткрытая страница: ' + page)
   expect(cleanPlan('Проверь http://localhost:9/', page).stages[0].task).toBe('Проверь http://localhost:9/')
+})
+
+it('does not take the quoted name of a section for a request to plan', () => {
+  const long = ' Подробности: ' + 'слово '.repeat(300)
+  const request = { attachments: ['x'] } as never
+  expect(goesPastDispatcher(request, 'В разделе «Этапы» покажи цену.' + long)).toBe(false)
+  expect(goesPastDispatcher(request, 'Разбей на этапы.' + long)).toBe(true)
 })

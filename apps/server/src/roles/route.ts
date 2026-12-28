@@ -79,13 +79,15 @@ export function cleanCandidate(request: StartTurnRequest, text: string, page?: s
 const withPage = (text: string, page?: string) => page && !PAGE_ADDRESS.test(text) ? text + '\n\nОткрытая страница: ' + page : text
 
 const PLAN_REQUEST = /(?<!\p{L})(?:план(?!шет|к|ет)\p{L}*|этап\p{L}*|подзадач\p{L}*|разбей|раздели\s+(?:на|работу|задач)\p{L}*|plan|stages?|subtasks?)(?!\p{L})/iu
+/** A quoted name of a section, such as «Этапы», asks for nothing. */
+const asksPlan = (text: string) => PLAN_REQUEST.test(text.replace(/«[^»]*»|"[^"\n]*"|“[^”]*”/g, ' '))
 /** A shorter request the dispatcher cannot answer goes to the main model without any extra call. */
 const DIRECT_LIMIT = 1_500
 const DISPATCH_LIMIT = 6_000
 
 /** Known before the prompt is built: the role dispatcher will not run and the main model answers or plans. */
 export function goesPastDispatcher(request: StartTurnRequest, text: string) {
-  return !!skipDispatcher(request, text, false) && (PLAN_REQUEST.test(text) || text.length <= DIRECT_LIMIT)
+  return !!skipDispatcher(request, text, false) && (asksPlan(text) || text.length <= DIRECT_LIMIT)
     // Any address makes the candidate wider than the real one, so a clean check keeps its dispatcher.
     && !cleanCandidate(request, text, 'https://page')
 }
@@ -276,7 +278,7 @@ function requestsFileChanges(text: string) {
 
 export async function routeRoles(options: Options): Promise<RoleRoute> {
   const result: RoleRoute = { usage: {} }
-  const planAsked = PLAN_REQUEST.test(options.text)
+  const planAsked = asksPlan(options.text)
   // A dispatcher that cannot answer is still worth its price when a long request may need a plan.
   const dispatchSkipped = !!options.skip && !options.clean && (planAsked || options.text.length <= DIRECT_LIMIT)
   let planner = planAsked

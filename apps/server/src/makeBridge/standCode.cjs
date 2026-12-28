@@ -154,8 +154,10 @@ function tree(files, found, limit = 60_000) {
   return rows.filter(row => kept.has(row.dir)).map(row => row.text).join('\n') + (rest.length ? '\nДругие папки: ' + rest.join(' ').slice(0, 6000) : '')
 }
 
+const find = (files, by, name) => by.get(name) ?? files.find(item => item.path.endsWith('/' + name))
+
 function look(files, by) {
-  const picked = [...new Set(input.files)].filter(name => by.has(name)).slice(0, 8).map(name => by.get(name)), patterns = input.patterns.slice(0, 12)
+  const picked = [...new Set(input.files.map(name => find(files, by, name)).filter(Boolean))].slice(0, 8), patterns = input.patterns.slice(0, 12)
   const match = patterns.map(matcher)
   const found = patterns.map(pattern => { const { rows, total } = grep(files, pattern); return `## ${pattern} — всего ${total}\n${show(rows)}` })
   const maps = picked.map(file => file.text.length < 7000
@@ -186,8 +188,9 @@ function fetchCode(files, by, asks, limit = 40_000) {
     out.push({ path: file.path, from, to, text })
   }
   for (const ask of asks) {
-    const place = /^`?([\w./@-]+\.\w+)(?::(\d+)(?:-(\d+))?)?`?$/.exec(ask.trim())
-    const file = place && (by.get(place[1]) ?? files.find(item => item.path.endsWith('/' + place[1])))
+    // Models add a remark after the path; without a file of that name the whole text is searched.
+    const place = /([\w./@-]+\.\w+)(?::(\d+)(?:-(\d+))?)?/.exec(ask)
+    const file = place && find(files, by, place[1])
     if (file) {
       const from = Math.min(file.lines.length, Math.max(1, Number(place[2] ?? 1))), to = Number(place[3] ?? (place[2] ? from + 60 : 260))
       add(file, from, Math.max(from, Math.min(file.lines.length, to, from + 260)))
