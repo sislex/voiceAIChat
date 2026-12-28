@@ -3076,7 +3076,15 @@ describe('turns: управляемая персистентная очеред�
     } finally { await db.close() }
   })
 
-  it.each(['Да, продолжить', 'Закрыть без ответа', '/dismiss'])('handles Make form action %s', async action => {
+  const editorContext = '\n\n[Контекст редактора Make] Выбрана корзина'
+  it.each([
+    { action: 'Да, продолжить', kind: 'answer' },
+    { action: 'Закрыть без ответа', kind: 'close' },
+    { action: '/dismiss', kind: 'dismiss' },
+    { action: '/dismiss' + editorContext, kind: 'dismiss' },
+    { action: '/dismiss в тексте' + editorContext, kind: 'queued' },
+    { action: '/DISMISS' + editorContext, kind: 'queued' }
+  ])('handles Make form action $action', async ({ action, kind }) => {
     const db = await freshDb()
     try {
       const { id } = await db.chat.createConversation(U, 'Make', 'make')
@@ -3098,9 +3106,16 @@ describe('turns: управляемая персистентная очеред�
       await turns.idle()
       const question = await db.chat.pendingUserInput(U, id)
       expect(question?.text).toContain('Закрыть без ответа')
-      await send(action, action === '/dismiss' ? undefined : question!.id)
+      await send(action, kind === 'answer' || kind === 'close' ? question!.id : undefined)
+      if (kind === 'queued') {
+        expect((await db.chat.pendingUserInput(U, id))?.id).toBe(question!.id)
+        expect(await db.chat.listQueuedTurns(U, id)).toHaveLength(1)
+        expect(llm.requests).toHaveLength(1)
+        return
+      }
       expect(await db.chat.pendingUserInput(U, id)).toBeUndefined()
-      if (action === 'Да, продолжить') {
+      expect(await db.chat.listQueuedTurns(U, id)).toEqual([])
+      if (kind === 'answer') {
         expect(llm.requests[1]?.model).toContain('haiku')
         expect(llm.requests[1]?.prompt).toContain('Продолжить проверку?')
         expect(llm.requests[1]?.prompt).not.toContain('unrelated history')
