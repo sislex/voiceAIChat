@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   blockedBy, parseCheckResult, parseRoleDispatch, parseRolePlan, parseWorkerResult,
-  planRunStatus, planWaves, readyStages, ROLE_LIMITS, type PlanStage, type PlanStageState, type TurnPlan
+  planChangedFiles, planRunStatus, planWaves, readyStages, ROLE_LIMITS, type PlanStage, type PlanStageState, type TurnPlan
 } from './roles'
 
 function stage(id: string, ...needs: string[]): PlanStage {
@@ -33,6 +33,27 @@ it('schedules independent stages together, including forward references', () => 
   expect(planWaves(parsed.value.plan)).toEqual([[a, b], [c], [d]])
 })
 
+it('requires explicit write permission for each plan and worker split', () => {
+  const { plan } = reply([stage('a'), { ...stage('b', 'a'), access: 'write' }])
+  for (const [kind, parse] of [['plan', parseRolePlan], ['split', parseWorkerResult]] as const) {
+    const value = { kind, plan }
+    const text = JSON.stringify(value)
+    const denied = { ok: false, error: 'Этап b: разрешён только доступ read' }
+    expect(parse(text)).toEqual(denied)
+    expect(parse(text, { write: false })).toEqual(denied)
+    expect(parse(text, { write: true })).toEqual({ ok: true, value })
+    expect(parse(text.replace('"write"', '"admin"'), { write: true }).ok).toBe(false)
+  }
+})
+
+it('marks a file list as truncated only when it exceeds 300 entries', () => {
+  const files = Array.from({ length: 300 }, (_, i) => ({
+    path: String(i), status: 'added' as const, additions: 1, deletions: 0
+  }))
+  expect(planChangedFiles(files)).toStrictEqual({ files })
+  expect(planChangedFiles([...files, { ...files[0], path: 'extra' }])).toEqual({ files, truncated: true })
+})
+
 const limit = Array.from({ length: ROLE_LIMITS.maxRuns }, (_, i) => stage(String(i)))
 it('accepts exactly the stage limit', () => {
   expect(parseRolePlan(JSON.stringify(reply(limit))).ok).toBe(true)
@@ -44,7 +65,6 @@ it.each([
   { stages: [stage('a', 'missing')], reason: /needs/ },
   { stages: [stage('a'), stage('a')], reason: /Повтор/ },
   { stages: [{ ...stage('a'), task: ' ' }], reason: /задание/ },
-  { stages: [{ ...stage('a'), access: 'write' }], reason: /read/ },
   { stages: [{ ...stage('a'), result: { type: 'files', requirements: [] } }], reason: /требования/ },
   { stages: [{ ...stage('a'), result: { type: 'files', requirements: [' '] } }], reason: /требования/ },
   { stages: [...limit, stage('extra')], reason: /30/ }

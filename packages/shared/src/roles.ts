@@ -12,7 +12,7 @@ export interface PlanStage {
   needs: string[]
   modeId?: string
   model?: string
-  access: 'read'
+  access: 'read' | 'write'
 }
 
 export interface TurnPlan {
@@ -31,6 +31,9 @@ export interface PlanStageState {
   /** Dependencies at the same level. */
   needs: string[]
   status: PlanStageStatus
+  access?: PlanStage['access']
+  /** Omitted when the stage made no changes. */
+  change?: { commit: string; files: number; additions: number; deletions: number }
   attempt: number
   startedAt?: number
   durationMs?: number
@@ -42,11 +45,40 @@ export interface PlanStageState {
   error?: string
 }
 
+export interface PlanChangedFile {
+  path: string
+  status: 'added' | 'modified' | 'deleted'
+  additions: number
+  deletions: number
+  binary?: boolean
+}
+
+export interface PlanChanges {
+  operationId: string
+  status: 'pending' | 'applying' | 'applied' | 'reverting' | 'reverted' | 'conflict' | 'failed'
+  baseCommit: string
+  headCommit: string
+  /** At most ROLE_LIMITS.maxChangedFiles entries. */
+  files: PlanChangedFile[]
+  truncated?: true
+  conflicts?: string[]
+  error?: string
+}
+
+/** POST /api/conversations/:id/plan-changes/:operationId */
+export interface PlanChangesRequest { action: 'apply' | 'revert' }
+export interface PlanChangesResponse { changes: PlanChanges }
+
+/** GET /api/conversations/:id/plan-changes/:operationId/diff */
+export interface PlanChangesDiffQuery { path: string }
+export interface PlanChangesDiffResponse { path: string; diff: string; truncated: boolean }
+
 export interface PlanRunState {
   /** Assistant message containing the plan. */
   sourceMessageId: string
   status: 'running' | 'done' | 'partial' | 'budget_exhausted' | 'cancelled'
   stages: PlanStageState[]
+  changes?: PlanChanges
   runs: number
   costUsd?: number
 }
@@ -66,7 +98,13 @@ type Answer = { kind: 'answer'; text: string }
 type Forward = { kind: 'forward'; reason: string }
 export type RoleDispatchResult = Answer | Forward
 export type RolePlanResult = Answer | Forward | { kind: 'plan'; plan: TurnPlan }
-export const ROLE_LIMITS = { maxRuns: 30, maxDepth: 10 } as const
+export const ROLE_LIMITS = { maxRuns: 30, maxDepth: 10, maxChangedFiles: 300 } as const
+
+export function planChangedFiles(files: readonly PlanChangedFile[]): Pick<PlanChanges, 'files' | 'truncated'> {
+  return files.length > ROLE_LIMITS.maxChangedFiles
+    ? { files: files.slice(0, ROLE_LIMITS.maxChangedFiles), truncated: true }
+    : { files: [...files] }
+}
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string }
 const fail = (error: string) => ({ ok: false, error } as const)
@@ -105,18 +143,20 @@ function forward(value: Record<string, unknown>): Parsed<Forward> {
 
 const resultTypes: readonly StageDataType[] = ['text', 'files', 'findings', 'verdict', 'table']
 
-export function parseRolePlan(text: string): Parsed<RolePlanResult> {
+interface PlanParseOptions { write?: boolean }
+
+export function parseRolePlan(text: string, options: PlanParseOptions = {}): Parsed<RolePlanResult> {
   const value = response(text)
   if (!value) return fail('Некорректный JSON ответа планировщика')
   if (value.kind === 'answer') return answer(value)
   if (value.kind === 'forward') return forward(value)
   const plan = value.plan
   if (value.kind !== 'plan' || !object(plan)) return fail('Ожидался ответ answer, forward или plan')
-  const parsed = validatePlan(plan)
+  const parsed = validatePlan(plan, options)
   return parsed.ok ? { ok: true, value: { kind: 'plan', plan: parsed.value } } : parsed
 }
 
-function validatePlan(plan: Record<string, unknown>): Parsed<TurnPlan> {
+function validatePlan(plan: Record<string, unknown>, options: PlanParseOptions): Parsed<TurnPlan> {
   if (plan.version !== 1 || !nonempty(plan.goal)) return fail('Нужны версия плана 1 и непустая цель')
   if (!Array.isArray(plan.stages) || !plan.stages.length || plan.stages.length > ROLE_LIMITS.maxRuns)
     return fail(`В плане должно быть от 1 до ${ROLE_LIMITS.maxRuns} этапов`)
@@ -129,7 +169,8 @@ function validatePlan(plan: Record<string, unknown>): Parsed<TurnPlan> {
     ids.add(stage.id)
     if (!nonempty(stage.title) || !nonempty(stage.task)) return fail(`Этап ${stage.id}: нужны название и задание`)
     if (stage.material !== undefined && stage.material !== 'request') return fail(`Этап ${stage.id}: неверный material`)
-    if (stage.access !== 'read') return fail(`Этап ${stage.id}: разрешён только доступ read`)
+    if (stage.access !== 'read' && !(options.write === true && stage.access === 'write'))
+      return fail(`Этап ${stage.id}: разрешён только доступ read`)
     if (!strings(stage.constraints) || !strings(stage.needs)) return fail(`Этап ${stage.id}: неверные constraints или needs`)
     if ((stage.modeId !== undefined && !nonempty(stage.modeId)) || (stage.model !== undefined && !nonempty(stage.model)))
       return fail(`Этап ${stage.id}: неверный modeId или model`)
@@ -169,7 +210,7 @@ export function planWaves(plan: TurnPlan): PlanStage[][] {
   return waves
 }
 
-export function parseWorkerResult(text: string): Parsed<WorkerResult> {
+export function parseWorkerResult(text: string, options: PlanParseOptions = {}): Parsed<WorkerResult> {
   const value = response(text)
   if (!value) return fail('Некорректный JSON ответа исполнителя')
   if (value.kind === 'result') {
@@ -184,7 +225,7 @@ export function parseWorkerResult(text: string): Parsed<WorkerResult> {
   }
   if (value.kind === 'split') {
     if (!object(value.plan)) return fail('Для разбиения этапа нужен план')
-    const parsed = validatePlan(value.plan)
+    const parsed = validatePlan(value.plan, options)
     return parsed.ok ? { ok: true, value: { kind: 'split', plan: parsed.value } } : parsed
   }
   return fail('Ожидался ответ result, needs_input или split')

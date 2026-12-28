@@ -16,7 +16,11 @@ it('supports legacy sends and saved answers alongside full plan snapshots', () =
   }
   expect(SERVER_MESSAGE_TYPES).toContain(event.t)
   const saved: TurnMeta = { ...meta, planRun: event.run }
-  expect(saved.planRun?.sourceMessageId).toBe(request.runPlan?.messageId)
+  const restored: TurnMeta = JSON.parse(JSON.stringify(saved))
+  expect(restored.planRun?.sourceMessageId).toBe(request.runPlan?.messageId)
+  expect(restored.planRun?.changes).toBeUndefined()
+  expect(restored.planRun?.stages[0].access).toBeUndefined()
+  expect(restored.planRun?.stages[0].change).toBeUndefined()
 })
 
 describe('контракт протокола', () => {
