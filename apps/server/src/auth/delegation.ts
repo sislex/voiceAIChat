@@ -166,7 +166,10 @@ export function registerChatDelegation(app: FastifyInstance, authority?: ChatDel
   })
   app.addHook('preHandler', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return
-    if (/^\/api\/(conversations|chat)(?:\/|$)/.test(req.url.split('?')[0]!) && (rejectsAttribution(req.body) || rejectsAttribution(req.query))) return reply.code(400).send({ error: 'untrusted_attribution' })
+    // Storage payloads are opaque bytes or live streams, never chat authority.
+    const storageBody = req.routeOptions.url === '/api/conversations/:id/transcript' ||
+      req.routeOptions.url === '/api/conversations/:id/audio/:recordingId'
+    if (!storageBody && /^\/api\/(conversations|chat)(?:\/|$)/.test(req.url.split('?')[0]!) && (rejectsAttribution(req.body) || rejectsAttribution(req.query))) return reply.code(400).send({ error: 'untrusted_attribution' })
     const token = req.headers[DELEGATION_HEADER]
     if (typeof token === 'undefined') return
     if (!authority || typeof token !== 'string' || !req.user) return reply.code(403).send({ error: 'delegation_denied' })

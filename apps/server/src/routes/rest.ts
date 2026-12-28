@@ -18,7 +18,8 @@ import { recheckDispatch, validDispatchRequest } from '../prompt/dispatchRanking
 import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from '../chatModelPolicy.js'
 import { CONVERSATION_GONE } from '../accountAccess.js'
 import { effectiveCapabilities } from '../deploymentApplications.js'
-import { storageError } from '../fileStorage/routes.js'
+import { SAVED_CONVERSATIONS } from '@voicechat/shared/fileStorage'
+import { savedConversationRequest, storageError } from '../fileStorage/routes.js'
 import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileStorage/chatSpace.js'
 import { conversationHistory } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
@@ -1137,6 +1138,7 @@ export async function registerRest(
   app.get<{ Querystring: { scope?: string; projectId?: string; groupId?: string; includeCompleted?: string; since?: string; beforeAt?: string; beforeId?: string; limit?: string } }>(
     REST.conversations,
     async (req, reply) => {
+      if (req.query.scope === SAVED_CONVERSATIONS.scope) return savedConversationRequest(opts.fileStorage, req, reply)
       const scope = req.query.scope === undefined ? 'chat' : parseConversationScope(req.query.scope)
       if (!scope || (scope === 'kanban' && !req.query.projectId)) return reply.code(400).send({ error: 'valid scope and kanban projectId are required' })
       const num = (value: string | undefined): number | undefined => {
@@ -1828,6 +1830,7 @@ export async function registerRest(
 
   app.patch<{
     Params: { id: string }
+    Querystring: { scope?: string }
     Body: {
       title?: string
       execTarget?: string | null
@@ -1846,6 +1849,7 @@ export async function registerRest(
   }>(
     '/api/conversations/:id',
     async (req, reply) => {
+      if (req.query.scope === SAVED_CONVERSATIONS.scope) return savedConversationRequest(opts.fileStorage, req, reply)
       const userId = uid(req)
       const current = await db.chat.getConversation(userId, req.params.id)
       if (!current) return reply.code(404).send({ error: 'not found' })
@@ -2100,7 +2104,8 @@ export async function registerRest(
     } catch (error) { return storageError(reply, error) }
   })
 
-  app.delete<{ Params: { id: string } }>('/api/conversations/:id', async (req, reply) => {
+  app.delete<{ Params: { id: string }; Querystring: { scope?: string } }>('/api/conversations/:id', async (req, reply) => {
+    if (req.query.scope === SAVED_CONVERSATIONS.scope) return savedConversationRequest(opts.fileStorage, req, reply)
     try {
       const userId = uid(req)
       const existed = opts.fileStorage ? await db.chat.getConversation(userId, req.params.id) : null
