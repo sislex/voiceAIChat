@@ -1102,7 +1102,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     db,
     // Prefer Codex; retry failed chunks once through the other configured runner.
     client: opts.codex || opts.config.llmRunnerCodexUrl ? codex : claude,
-    model: opts.codex || opts.config.llmRunnerCodexUrl ? 'gpt-5.6-luna' : 'haiku',
+    model: opts.codex || opts.config.llmRunnerCodexUrl ? 'gpt-6-luna' : 'haiku',
     fallback: (opts.codex || opts.config.llmRunnerCodexUrl) && (opts.claude || opts.config.llmRunnerClaudeUrl)
       ? { client: claude, model: 'haiku' } : undefined,
     publish: async (userId, conversation) => {

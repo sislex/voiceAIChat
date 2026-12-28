@@ -6,6 +6,7 @@ import type { VoiceChatDb } from './db/database.js'
 
 export const SUMMARY_MESSAGE_THRESHOLD = 40
 export const SUMMARY_PROMPT_CHARS = 32_000
+/** About 1,100 Russian words: the prompt asks for 900, so the end is not cut off. */
 const SUMMARY_TEXT_CHARS = 8_000
 const MESSAGE_CHARS = 2_000
 const HISTORY_CHARS = 20_000
@@ -71,7 +72,7 @@ export interface ConversationSummaryService {
 
 const SUMMARY_INSTRUCTIONS = `Update the rolling conversation summary below using the new messages. Preserve useful prior facts.
 Include decisions, chosen styles and tokens, open tasks, and names of files and components. Be factual and concise.
-Return only the updated summary, at most 1,500 words. Do not use tools.`
+Return only the updated summary, at most 900 words. Do not use tools.`
 
 function summaryPrompt(previous: Conversation['summary'], messages: Message[]): string {
   const history = messages.map(excerpt).join('\n\n')
