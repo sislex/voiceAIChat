@@ -3058,6 +3058,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     dispatching.add(conversationId)
     try { await dispatchNextLocked(userId, conversationId, approvedId, answerQuestion) }
+    catch (error) {
+      // Background callers do not await this: an escaped error would stop the whole server.
+      console.error('[queue] dispatch failed', conversationId, error)
+      broadcast({ t: 'claude.error', conversationId, message: 'Не удалось запустить сообщение из очереди. Отправьте его ещё раз.' }, userId)
+    }
     finally {
       dispatching.delete(conversationId)
       if (dispatchAgain.delete(conversationId)) track(dispatchNext(userId, conversationId))
