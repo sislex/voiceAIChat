@@ -18,6 +18,10 @@ author: unknown
 ## Куда занесено
 
 - docs/kb/llm.md (Planning code changes in role turns)
+- docs/kb/architecture.md (Authorization for saved role plans)
+- docs/kb/machines.md (Borrowed dependencies in role worktrees)
+- docs/kb/server-internals.md (Role planner decisions with write access)
+- Reviewed docs/kb/features/ci-runner.md. The task process wrapper is unchanged.
 
 ## Открытые вопросы / что осталось
 
