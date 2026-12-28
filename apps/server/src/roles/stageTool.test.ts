@@ -112,9 +112,9 @@ describe('page check', () => {
       return { client, requests, cancel }
     }
     const main = model('стенд 2, a.ts:1-2 — тут'), quick = model('стенд 2, b.ts:1-2 — там'), slow = model()
-    const tool = createStageTool({ kind: 'research', plan: researchStage, base, client: main.client, provider: 'claude', wrap: client => client, parent: undefined, stages, budget,
-      builtin: (id: string) => id, mask: (value: never) => value, onSpend: usage => { spent.push(usage) }, finish: async text => text + ' + исходник',
-      trials: [{ provider: 'codex', model: 'quick', client: quick.client }, { provider: 'claude', model: 'slow', client: slow.client }] } as never)
+    const tool = createStageTool({ kind: 'research', plan: researchStage, base, client: main.client, provider: 'claude', wrap: client => client, stages, budget,
+      builtin: id => id, mask: value => value, onSpend: usage => { spent.push(usage) }, finish: async text => text + ' + исходник',
+      trials: [{ provider: 'codex', model: 'quick', client: quick.client }, { provider: 'claude', model: 'slow', client: slow.client }] })
     expect(await tool.run({ task: 'Найди меню' })).toEqual({ status: 'done', text: 'стенд 2, a.ts:1-2 — тут + исходник' })
     await vi.waitFor(() => expect(spent).toHaveLength(2))
     expect([quick, slow].map(item => item.requests[0]?.prompt)).toEqual([main.requests[0]!.prompt, main.requests[0]!.prompt])
