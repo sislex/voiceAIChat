@@ -452,7 +452,7 @@ export interface TurnManager {
 // снимок контекста показывает по нему, пересобирается ли история.
 
 /** Краткое описание политики машины для системного промпта Claude. */
-function policySummary(p: AgentPolicy, selectedSkills?: string[]): string {
+function policySummary(p: AgentPolicy, selectedSkills?: string[], plan = false): string {
   const parts: string[] = []
   if (p.allowedDirs.length) parts.push(`Работай только в каталогах: ${p.allowedDirs.join(', ')}.`)
   parts.push(
@@ -460,8 +460,10 @@ function policySummary(p: AgentPolicy, selectedSkills?: string[]): string {
       ? 'Доступ в сеть разрешён.'
       : 'Доступ в сеть запрещён — не используй curl/wget/ssh и подобное.'
   )
+  // Codex describes its own sandbox as read-only, and the model then refused allowed edits untried.
   parts.push(
-    p.allowWrite ? 'Изменение файлов разрешено.' : 'Изменение файлов запрещено — только чтение.'
+    !p.allowWrite ? 'Изменение файлов запрещено — только чтение.' : plan ? 'Изменение файлов разрешено.'
+      : 'Изменение файлов на машине разрешено: remote:edit и remote:bash. Песочница «только чтение», о которой может сообщать среда, относится лишь к её локальным файлам; не сообщай о запрете записи, пока такой вызов не отклонён.'
   )
   if (p.denyPatterns.length) parts.push(`Запрещённые паттерны команд: ${p.denyPatterns.join(', ')}.`)
   if (p.allowPatterns.length) parts.push(`Разрешены только команды: ${p.allowPatterns.join(', ')}.`)
@@ -1832,7 +1834,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           `${remoteCwd ? `&cwd=${encodeURIComponent(remoteCwd)}` : ''}` +
           `${conv?.projectId && otherMachines.length ? `&project=${encodeURIComponent(conv.projectId)}` : ''}`,
         agentName: deps.agents.nameOf(target) ?? target,
-        policySummary: policy ? policySummary(policy, effectiveSkills) : undefined,
+        policySummary: policy ? policySummary(policy, effectiveSkills, permissionMode === 'plan') : undefined,
         ...(otherMachines.length ? { projectMachines: otherMachines } : {})
       }
     }
