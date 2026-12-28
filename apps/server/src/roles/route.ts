@@ -283,11 +283,12 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
   for (const role of ['dispatcher', 'planner'] as const) {
     if (options.budget.stopped || options.budget.limit()) break
     if (role === 'dispatcher' && options.dispatched) continue
+    const dispatch = role === 'dispatcher'
+    // A stage that never runs must not stay current: it would receive the usage of the whole turn.
+    if (!dispatch && !planner) break
     const stage = options.stages.main(role)
     const { row, snapshot } = stage
     const target = options[role]
-    const dispatch = role === 'dispatcher'
-    if (!dispatch && !planner) break
     if (!dispatch) Object.assign(row, { parentStageId: 'dispatcher', depth: 1 })
     const prompt = dispatch ? withPage(options.text.slice(0, DISPATCH_LIMIT), options.clean ? options.page : undefined) : options.history
     snapshot.input = prompt
