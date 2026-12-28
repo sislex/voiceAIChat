@@ -46,9 +46,6 @@ const SKIP_REQUEST = new Set(['host', 'connection', 'content-length', 'transfer-
 // `set-cookie` fetch склеивает в одну строку — переносим отдельно через getSetCookie().
 const SKIP_RESPONSE = new Set(['connection', 'content-length', 'transfer-encoding', 'content-encoding', 'keep-alive', 'set-cookie'])
 
-/** A tool call may wait for the machine: `stand_check` answers within 170 s. */
-const MCP_TIMEOUT_MS = 200_000
-
 export const MAKE_PROXY_BODY_LIMIT = 56 * 1024 * 1024
 
 export function registerMakeProxy(app: FastifyInstance, opts: MakeProxyOptions): void {
@@ -83,7 +80,7 @@ export function registerServiceProxy(app: FastifyInstance, opts: ServiceProxyOpt
         headers,
         body: hasBody ? new Uint8Array(body!) : undefined,
         redirect: 'manual',
-        signal: AbortSignal.timeout(opts.timeoutMs ?? (req.url.startsWith('/mcp/') ? MCP_TIMEOUT_MS : 60_000))
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 60_000)
       })
     } catch (error) {
       req.log.error({ err: error }, `[${opts.name}-proxy] процесс ${opts.name} недоступен`)
