@@ -1,6 +1,11 @@
 import { storageBytes } from '../../../../packages/file-storage/src/client.js'
 import Fastify from 'fastify'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { SAVED_CONVERSATIONS as api } from '@voicechat/shared/fileStorage'
+import { registerRest } from '../routes/rest.js'
+import { registerChatDelegation } from '../auth/delegation.js'
+import { ChatLayout } from './chatLayout.js'
+import { orphanChatSpaces } from './chatSpace.js'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { createFileStorageService } from '../../../../packages/file-storage/src/service.js'
 import { StorageServiceError } from '../../../../packages/file-storage/src/errors.js'
@@ -11,6 +16,7 @@ import { createThumbnailGenerator } from './thumbnail.js'
 import { Readable } from 'node:stream'
 import { brotliDecompressSync, gzipSync } from 'node:zlib'
 
+let raw: ReturnType<typeof createFileStorageService>
 let db: VoiceChatDb
 let app: import('fastify').FastifyInstance
 let capacity = 60e9
@@ -48,6 +54,7 @@ beforeEach(async () => {
     const name = req.headers.authorization
     if (name) req.user = {name, role: name === 'owner' ? 'admin' : 'developer'}
   })
+  raw = service
   registerFileStorageRoutes(app, service)
   await app.ready()
 })
@@ -55,6 +62,92 @@ afterEach(async () => {await app.close(); await db.close()})
 const call = (method: 'GET'|'POST'|'PUT'|'PATCH'|'DELETE', url: string, user = 'owner', payload?: object|string, headers = {}) =>
   app.inject({method, url, payload, headers: {...(user ? {authorization: user} : {}), ...headers}})
 const space = async () => (await call('POST', '/api/storage/spaces', 'owner', {kind: 'personal', title: 'Files'})).json().id as string
+
+it('saves versioned transcripts and ranged audio independently of chat ownership and cleanup', async () => {
+  await app.close()
+  app = Fastify()
+  const lookup = vi.fn(async () => null)
+  const layout = new ChatLayout(raw, db.settings, lookup)
+  let tenantId = 'tenant'
+  app.addHook('onRequest', async req => {
+    req.user = { name: req.headers.authorization!, role: 'developer', account: { tenantId } } as typeof req.user
+  })
+  registerChatDelegation(app)
+  registerFileStorageRoutes(app, layout.service)
+  await registerRest(app, db, '.', { fileStorage: layout.service })
+  await app.ready()
+  quota = 10000
+  const id = randomUUID(), item = api.item(id), transcript = api.transcript(id), audio = api.audio(id, randomUUID())
+  const initial = { id, version: 1, title: 'Встреча', phrases: [{ applicationId: 'opaque' }] }
+  const create = () => call('PUT', transcript, 'owner', initial, { 'if-none-match': '*' })
+  const record = () => call('PUT', audio, 'owner', 'abcdef', { 'content-type': 'audio/webm' })
+  expect((await record()).statusCode).toBe(409)
+  expect((await call('PUT', transcript, 'owner', { ...initial, id: randomUUID() })).statusCode).toBe(400)
+  expect((await call('GET', api.audio(id, 'bad'))).statusCode).toBe(400)
+  expect((await call('GET', api.transcript('bad'))).statusCode).toBe(400)
+  expect((await call('PUT', transcript, 'owner', initial)).statusCode).toBe(409)
+  quota = 1
+  expect((await create()).statusCode).toBe(413)
+  expect((await call('GET', api.list)).json()).toEqual([])
+  quota = 10000
+  const first = await create()
+  expect(first.statusCode, first.body).toBe(204)
+  expect((await create()).statusCode).toBe(409)
+  const update = (title: string) => call('PUT', transcript, 'owner', { ...initial, title }, { 'if-match': first.headers.etag })
+  const next = await update('Second')
+  expect(next.statusCode).toBe(204)
+  expect((await update('Stale')).statusCode).toBe(409)
+  const read = await call('GET', transcript)
+  expect(read.headers.etag).toBe(next.headers.etag)
+  expect(read.json()).toEqual({ ...initial, title: 'Second' })
+  expect((await record()).statusCode).toBe(204)
+  const range = await call('GET', audio, 'owner', undefined, { range: 'bytes=1-3' })
+  expect(range.statusCode).toBe(206)
+  expect(range.body).toBe('bcd')
+  expect((await call('GET', api.list)).json()).toEqual([{ id, title: 'Second', size: read.rawPayload.length + 6,
+    updatedAt: expect.any(Number), hasAudio: true }])
+  expect((await layout.migrate('owner')).spaces).toEqual([])
+  expect(await orphanChatSpaces(layout.service, 'owner', async () => Boolean(await lookup()))).toEqual([])
+  expect(lookup).not.toHaveBeenCalled()
+  for (const user of ['stranger', 'owner']) {
+    tenantId = 'other'
+    expect((await call('GET', api.list, user)).json()).toEqual([])
+    for (const url of [audio, transcript]) expect((await call('GET', url, user)).statusCode).toBe(404)
+    if (user === 'owner') {
+      expect((await record()).statusCode).toBe(404)
+      expect((await create()).statusCode).toBe(404)
+    }
+    expect((await call('DELETE', audio, user)).statusCode).toBe(404)
+    expect((await call('DELETE', item, user)).statusCode).toBe(404)
+    expect((await call('PATCH', item, user, { title: 'Foreign' })).statusCode).toBe(404)
+    expect((await call('PUT', transcript, user, initial, { 'if-match': next.headers.etag })).statusCode).toBe(404)
+  }
+  tenantId = 'tenant'
+  expect((await call('PATCH', item, 'owner', { title: 'Renamed' })).statusCode).toBe(204)
+  const [space] = (await call('GET', '/api/storage/spaces')).json()
+  expect(space).toMatchObject({ title: 'Разговоры', folders: [{ folder: 'conversations/' + id, title: 'Renamed', fileCount: 2 }] })
+  const manage = (action: string) => call('POST', '/api/storage/spaces/' + encodeURIComponent(space.folders[0].id) + '/folder',
+    'owner', { action, path: '', count: 2, value: 'Storage' })
+  tenantId = 'other'
+  expect((await call('GET', '/api/storage/spaces')).json()).toEqual([])
+  expect((await manage('delete')).statusCode).toBe(404)
+  for (const key of [space.id, space.folders[0].id]) {
+    expect((await call('GET', '/api/storage/spaces/' + encodeURIComponent(key) + '/files')).statusCode).toBe(404)
+  }
+  tenantId = 'tenant'
+  expect((await manage('rename')).statusCode).toBe(204)
+  expect((await call('GET', api.list)).json()[0].title).toBe('Storage')
+  expect((await call('DELETE', audio)).statusCode).toBe(204)
+  expect((await call('GET', api.list)).json()[0].hasAudio).toBe(false)
+  expect((await record()).statusCode).toBe(204)
+  expect((await manage('delete')).statusCode).toBe(204)
+  expect((await raw.usage('owner')).usedBytes).toBe(0)
+  expect((await create()).statusCode).toBe(204)
+  expect((await record()).statusCode).toBe(204)
+  expect((await call('DELETE', item)).statusCode).toBe(204)
+  expect((await raw.usage('owner')).usedBytes).toBe(0)
+  expect((await create()).statusCode).toBe(204)
+})
 
 it('requires the current revision when deleting a migration source', async () => {
   const id = await space(), url = '/api/storage/spaces/' + id + '/file?path=source.txt'

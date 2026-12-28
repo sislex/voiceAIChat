@@ -71,7 +71,7 @@ export async function deleteChatSpaces(storage: FileStorageService, userId: stri
 export async function orphanChatSpaces(storage: FileStorageService, userId: string, conversationExists: (conversationId: string) => Promise<boolean>): Promise<StorageSpace[]> {
   const orphans: StorageSpace[] = []
   for (const space of await storage.listSpaces(userId)) {
-    if (space.kind !== 'chat' || space.ownerId !== userId || !space.ref || space.ref.startsWith('tool:')) continue
+    if (space.kind !== 'chat' || space.ownerId !== userId || !space.ref || space.ref.startsWith('tool:') || space.ref.startsWith('talk:')) continue
     if (!await conversationExists(space.ref)) orphans.push(space)
   }
   return orphans

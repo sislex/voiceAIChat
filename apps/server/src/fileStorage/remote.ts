@@ -10,6 +10,7 @@ import type { FileStorageConfig } from './config.js'
 type Json = Record<string, unknown> | unknown[]
 const tenantContext = new AsyncLocalStorage<{ tenantId?: string; role?: string }>()
 /** `role` lets the storage service apply its own admin checks (cluster, quota administration). */
+export const storageTenant = () => tenantContext.getStore()?.tenantId
 export function withStorageTenant<T>(tenantId: string | undefined, run: () => Promise<T>, role?: string): Promise<T> {
   return tenantContext.run({ tenantId, role }, run)
 }
