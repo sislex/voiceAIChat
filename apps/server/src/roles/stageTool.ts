@@ -24,15 +24,15 @@ interface Options extends Omit<Worker, 'stage' | 'inputs' | 'planStageId' | 'par
    * the journal keeps them for comparison. Only for stages that change nothing and share nothing.
    */
   trials?: Array<{ provider: Worker['provider']; model: string; client: LlmClient }>
-  /** Asked before every task: a text means the stage cannot work now, so no model is called. */
-  problem?: () => Promise<string | undefined>
+  /** Asked before every task: `problem` means the stage cannot work now, so no model is called; `fact` opens its task. */
+  prepare?: () => Promise<{ problem?: string; fact?: string } | undefined>
   /** For measurements: answer only when every trial has finished. In normal work a trial never delays the turn. */
   waitForTrials?: boolean
 }
 
 /** A separate read-only stage the main model calls as a tool. One call at a time: a page check shares the browser with the main model. */
 export function createStageTool(options: Options): { run: StageTool; close: () => void } {
-  const { kind, plan, mask, onSpend, waitMs = STAGE_TOOL_WAIT_MS, finish, trials = [], waitForTrials, problem, ...worker } = options
+  const { kind, plan, mask, onSpend, waitMs = STAGE_TOOL_WAIT_MS, finish, trials = [], waitForTrials, prepare, ...worker } = options
   let count = 0
   let closed = false
   let running: { id: string; result: Promise<StageToolResult> } | undefined
@@ -57,9 +57,10 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
       planStageId: `${id}-trial${index + 1}`, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS, keepAnswer: kind === 'research' })
       .then(run => { if (!closed) onSpend(run.usage) }, () => { /* The journal has the failure; the turn does not depend on a trial. */ })
   })
-  const start = async (task: string): Promise<StageToolResult> => {
-    const blocked = await problem?.().catch(() => undefined)
-    if (blocked) return { status: 'error', text: blocked }
+  const start = async (request: string): Promise<StageToolResult> => {
+    const ready = await prepare?.().catch(() => undefined)
+    if (ready?.problem) return { status: 'error', text: ready.problem }
+    const task = ready?.fact ? ready.fact + '\n\n' + request : request
     const id = kind + '-' + ++count
     try {
       const compared = startTrials(task, id)

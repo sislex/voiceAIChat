@@ -167,6 +167,7 @@ import { registerInternalRoutes } from './routes/internal.js'
 import { registerWebMcp, WEB_PATH } from './mcp/webMcp.js'
 import { buildPublicMcpUrl } from './mcp/publicBase.js'
 import { createSession } from './session.js'
+import { previewFact } from './roles/previewFact.js'
 import { recoverPlans } from './roles/journal.js'
 import { registerPlanChanges } from './roles/changes.js'
 import { createTurnManager, type TurnManager } from './turns.js'
@@ -2298,10 +2299,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     widgetContexts,
     make: make.service,
     previewTurns: createPreviewTurnTokens(mcpSecret),
-    previewProblem: async (userId, conversationId) => {
-      const outcome = await previewRelay.request(userId, conversationId, { kind: 'read', limit: 1 }, 5_000)
-      return !outcome.ok && /^Панель Web Reader не (подключена|ответила)/.test(outcome.error ?? '')
-        ? 'Превью Make не открыто, проверка страницы сейчас невозможна. Не повторяй её в этом ходе: скажи об этом в ответе и попроси открыть превью.' : undefined
+    previewState: async (userId, conversationId) => {
+      const outcome = await previewRelay.request(userId, conversationId, { kind: 'status' }, 5_000)
+      if (!outcome.ok) return /^Панель Web Reader не (подключена|ответила)/.test(outcome.error ?? '')
+        ? { problem: 'Превью Make не открыто, проверка страницы сейчас невозможна. Не повторяй её в этом ходе: скажи об этом в ответе и попроси открыть превью.' } : undefined
+      return previewFact(outcome.result, page => standProxy.standOf(userId, page))
     },
     remoteFileTool: remoteFileBroker,
     onAuthError: (userId, provider, message) => { authStatus.reportRunError(userId, provider, message) },

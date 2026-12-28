@@ -4012,8 +4012,10 @@ Each tool runs one task at a time, its cost joins the turn, and it stops with th
 A call longer than four minutes answers `running` with an id and is asked for again. Runner 0.3.38 is required: it raises
 the Codex limit of a tool call from 60 s to ten minutes. The limit of 45 s used before cost one more step of the main
 model, with its whole context, for every search and most page checks. `stand_check` and `page_check` run in one step. In Make `page_check` first asks the preview panel
-for one character (`previewProblem`): without an open panel it answers at once instead of starting a stage that can
-only find that out (two such attempts took 90 s in a paired run).
+for its status (`previewState`): without an open panel it answers at once instead of starting a stage that can
+only find that out (two such attempts took 90 s in a paired run). With an open panel the task opens with the stand
+behind the proxy address (`StandProxy.standOf`, `roles/previewFact.ts`): a clean stage took the lease port for another
+site and refused the check, so one check cost three stages.
 
 Stages receive every service with `ro=1`. KB MCP then registers only the tools `labEffect` calls `read`:
 no releases, no deployment and no stages of its own.
