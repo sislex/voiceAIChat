@@ -48,6 +48,7 @@ import { conversationContextUsage } from '@voicechat/shared'
 import { leanOmissions, makeFlow, makeFlowClient } from './makeFlow.js'
 import { instructionsForMakeTesting, turnChatInstructions } from './prompt/chatInstructionFilter.js'
 import { applyRequiredOnly, compileModeContext, fixedSources, routeSelection, studioDefaults } from './prompt/modeAssembly.js'
+import { threadPrompt } from './prompt/threadContext.js'
 import { requestLayout } from './prompt/requestOrder.js'
 import { TurnVariables } from './studio/turnVariables.js'
 import { StudioVariables } from './studio/variables.js'
@@ -184,6 +185,7 @@ export interface TurnManagerDeps {
       conversationId: string
       projectId: string | null
       turnId: string
+      onSkillLoaded?: (id: string, text: string) => void
       disabledTools?: Array<'search' | 'document' | 'topics'>
       runtimeContext?: {
         projectName?: string
@@ -1657,6 +1659,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return false // сломанный индекс = инструмента нет, ход продолжается
       }
     }
+    const loadedSkills = new Map<string, string>()
     let kbMcpUrl: string | undefined
     if (!req.delegation && await prepare('статус базы знаний', kbToolAvailable())) {
       if (!makeChat && !staged) {
@@ -1667,6 +1670,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       kbToolToken = randomUUID()
       kbMcpUrl = `${deps.kbMcpBaseUrl}&turn=${encodeURIComponent(kbToolToken)}`
       deps.kbTool?.register(kbToolToken, {
+        onSkillLoaded: (id, text) => loadedSkills.set(instructionContextId('mode-skill-' + id), sourceRevision(text.trim())),
         userId,
         conversationId,
         projectId: conv?.projectId ?? null,
@@ -1893,6 +1897,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       prompt = textOnlyTurn ? layout.system : layout.prompt
       if (textOnlyTurn) conversationPrompt = layout.prompt
     }
+    const requestSessionId = chatFilesEnabled ? null : sessionId
+    // Separate system fields are not persisted by the provider. Only ordinary
+    // message prompts can inherit a successful turn's manifest.
+    const canReuse = layout && !textOnlyTurn && !isolation && !staged && !flow && !command && !useRoles && !chatFilesEnabled
+    const threadKey = (sid: string) => sourceRevision([provider, sid, conv?.assistantMode, conv?.sharedModeId, turnSharedMode?.orderRevision])
+    const last = canReuse && requestSessionId
+      ? (await prepare('контекст треда', deps.db.chat.lastMessageRequest(userId, conversationId)))?.request : undefined
+    const previous = requestSessionId && last?.threadContext?.key === threadKey(requestSessionId) ? last : undefined
+    const thread = canReuse && layout ? threadPrompt({
+      prompt, parts: layout.parts, previous, required: requiredContext, capabilities: dispatchCapabilitiesOf, files: makeToolFiles
+    }) : undefined
+    if (thread) prompt = thread.prompt
     if (consoleMcpUrl && deps.remoteFileTool) {
       if (!remoteFileToken) {
         remoteFileToken = randomUUID()
@@ -1984,7 +2000,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // `turn.completed`, so the turn's own spend is the difference from the
     // previous priced reply of this thread. The baseline is read before the
     // turn starts: the live counter and the saved meta then share it.
-    const requestSessionId = chatFilesEnabled ? null : sessionId
     const previousThreadUsage = provider === 'codex' && requestSessionId
       ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
     const codexPrices = provider === 'codex' || (useRoles && deps.codex) ? await prepare('тарифы Codex', deps.db.llm.listModelPrices()) : []
@@ -2205,7 +2220,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // Only the ordinary client receives this prompt unchanged. A staged run
     // can rewrite it independently for each node.
-    if (!replay && !staged && !req.delegation && (turnSharedMode?.blockOrder || (outbound.systemPrompt ?? outbound.prompt).startsWith(compiled.text))) {
+    if (thread) requestInfo.contextDelivery = thread.delivery
+    if (!replay && !staged && !req.delegation && (thread || turnSharedMode?.blockOrder || (outbound.systemPrompt ?? outbound.prompt).startsWith(compiled.text))) {
       requestInfo.contextManifest = (layout?.blocks ?? compiled.blocks).map(({ itemIds, title, revision }) => ({
         itemIds, title, revision: revision!
       }))
@@ -2329,6 +2345,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               ? { resolvedModel: meta?.resolvedModel ?? turn.resolvedModel } : {}),
             request: {
               ...requestInfo,
+              ...(thread && threadId && (!requestSessionId || requestSessionId === threadId) ? {
+                threadContext: {
+                  key: threadKey(threadId), skills: Object.fromEntries([...thread.skills, ...loadedSkills]),
+                  files: thread.fileRevision
+                }
+              } : {}),
               model: pinnedClaude ? model : resolvedModel,
               ...(initInfo?.tools ? { tools: initInfo.tools } : {}),
               ...(initInfo?.slashCommands ? { slashCommands: initInfo.slashCommands } : {}),
@@ -2766,7 +2788,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (staged?.kind === 'sequence') builtins.text('builtin.mode.sequence')
       if (staged?.kind === 'make') builtins.text('builtin.mode.make')
       if (staged?.kind === 'parallel' && !staged.graph) builtins.text('builtin.mode.parallel')
-      const sentIds = new Set(compiled.blocks.flatMap(block => block.itemIds))
+      const sentIds = new Set(thread ? thread.parts.flatMap(part => part.block?.itemIds ?? []) : compiled.blocks.flatMap(block => block.itemIds))
       builtins.recordOperator(dispatchCapabilitiesOf, sentIds)
       if (!sentIds.has(instructionContextId('mode-catalog'))) builtins.applied.delete('builtin.mode.catalog')
       if (!sentIds.has(instructionContextId('make-ui-qa')) && !(qaInstruction && staged && staged.kind !== 'make')) {
@@ -2789,12 +2811,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     modelStage.snapshot.orderRevision = replay?.orderRevision ?? turnSharedMode?.orderRevision ?? 'legacy'
     try {
       const selectedScenario = dispatchCapabilitiesOf?.scenarios.find(item => item.id === capabilitySelection?.scenarioId)
-      const skillBytes = selectedScenario?.skills.map(id => {
+      const sentSkills = thread?.scenarioSkills ?? selectedScenario?.skills ?? []
+      const skillBytes = sentSkills.map(id => {
         const skill = dispatchCapabilitiesOf?.skills.find(item => item.id === id)
         return skill ? Buffer.byteLength(skillText(skill)) : 0
       })
       modelStage.snapshot.blocks = replay?.blocks ?? requestBlocks(outbound.systemPrompt ?? '', outbound.prompt, compiled,
-        selectedScenario && { ...selectedScenario, skillBytes }, layout?.parts)
+        selectedScenario && { ...selectedScenario, skills: sentSkills, skillBytes }, thread?.parts ?? layout?.parts)
     } catch { modelStage.snapshot.composite = true }
     if (blockedCall()) return
     recording = (async () => {

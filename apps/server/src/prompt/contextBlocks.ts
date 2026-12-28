@@ -21,7 +21,7 @@ export function approxTokens(chars: number): number {
 }
 
 /** Блок с посчитанным размером — форма, в которой его ждёт снимок контекста. */
-export function promptBlock(itemIds: string[], title: string, text: string): ContextPromptBlock {
+export function promptBlock(itemIds: string[], title: string, text: string): ContextPromptBlock & { revision: string } {
   const revision = createHash('sha256').update(JSON.stringify([itemIds,text])).digest('hex')
   return { itemIds, title, text, revision, chars: text.length, approxTokens: approxTokens(text.length) }
 }
@@ -258,14 +258,15 @@ export function compileContext(input: ContextBlocksInput, runtime?: {
 
 type Stamp = Pick<ContextPromptBlock, 'itemIds' | 'title' | 'revision'>
 
-export function compareContextBlocks(previous: Stamp[] | undefined, current: Stamp[]) {
+export function compareContextBlocks(previous: Stamp[] | undefined, current: Stamp[],
+  delivery?: import('@voicechat/shared').TurnRequestInfo['contextDelivery']) {
   // Missing legacy data must remain distinct from an explicitly empty prompt.
   if (!Array.isArray(previous) || [...previous, ...current].some(block =>
     !block || typeof block.title !== 'string' || typeof block.revision !== 'string' ||
     !/^[a-f0-9]{64}$/.test(block.revision) || !Array.isArray(block.itemIds) ||
     !block.itemIds.every((id: unknown) => typeof id === 'string'))) return null
 
-  const key = (block: Stamp) => JSON.stringify(block.itemIds)
+  const key = (block: Pick<Stamp, 'itemIds'>) => JSON.stringify(block.itemIds)
   const remaining = previous.map((block, index) => ({ block, from: index + 1, key: key(block) }))
   const rows: Array<{title: string; before?: string; after?: string; from?: number; to?: number}> = []
   current.forEach((block, index) => {
@@ -275,5 +276,13 @@ export function compareContextBlocks(previous: Stamp[] | undefined, current: Sta
     rows.push({ title: block.title, before: old?.block.revision, after: block.revision, from: old?.from, to: index + 1 })
   })
   for (const {block, from} of remaining) rows.push({title: block.title, before: block.revision, from})
+  if (Array.isArray(delivery)) {
+    const labels = { sent: 'отправлено', inThread: 'уже в треде', revoked: 'отменено' }
+    const statuses = new Map(delivery.map(item => [key(item), item.status]))
+    for (const row of rows) {
+      const status = row.from && statuses.get(key(previous[row.from - 1]!))
+      if (status) row.title += ' · ' + labels[status]
+    }
+  }
   return rows
 }

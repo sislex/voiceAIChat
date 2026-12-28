@@ -710,6 +710,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const lastTurn: ContextLastTurn | null = request
     ? {
         at: lastRequest!.time,
+        ...(request.contextDelivery ? { contextDelivery: request.contextDelivery } : {}),
         provider: request.provider,
         model: request.model,
         prompt: request.prompt,
@@ -875,7 +876,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
         ...(stages.length ? { stageChecks: stages.map(stage => ({
           title: stage.title, attempt: stage.attempt, model: stage.model, approxTokens: approxTokens(stage.chars),
           blocks: compareContextBlocks(stage.manifest, previewBlocks)
-        })) } : request ? { blockCheck: compareContextBlocks(request.contextManifest, previewBlocks) } : {}),
+        })) } : request ? { blockCheck: compareContextBlocks(request.contextManifest, previewBlocks, request.contextDelivery) } : {}),
         ...(request && lastRequest && (lastRequest.callInput != null || lastRequest.turnInput != null) ? {
           lastInput: {
             model: request.model, prompt: approxTokens(request.promptChars), resumed: request.resumed,
