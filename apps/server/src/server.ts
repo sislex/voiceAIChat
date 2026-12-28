@@ -2525,9 +2525,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         detach: (ptyId) => agentRegistry.ptyDetach(ptyId),
         kill: (ptyId) => agentRegistry.ptyKill(ptyId)
       },
-      // Живая канбан-доска: чтение снапшота (с проверкой членства) + подписка на изменения.
+      // Live board: membership check + change subscriptions.
       board: {
-        getBoard: async (projectId, includeCompleted) => await db.tasks.getBoard(user.name, projectId, { includeCompleted }),
+        canAccess: async (projectId) => await db.projects.isProjectMember(user.name, projectId),
         subscribe: kanban.service.board.subscribe,
         subscribePreparationRuns: kanban.service.board.subscribePreparationRuns,
         subscribeTaskRepositories: kanban.service.board.subscribeTaskRepositories,
