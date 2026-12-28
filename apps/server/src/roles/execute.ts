@@ -82,6 +82,8 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
   const copy = options.workspace
   let writing = false
   let unsafe = false
+  // Checks may leave build output or stray edits; they must not enter the next writer's commit.
+  let dirty = false
   const queue = new Set<Job>()
   const active = new Set<Promise<void>>()
   let priced = 0
@@ -163,6 +165,10 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
     let cost: number | undefined
     try {
       signal.throwIfAborted()
+      if (writer && dirty) {
+        await writer.reset()
+        dirty = false
+      }
       const invoke = job.children ? options.assemble : options.runStage
       const response = await invoke(request, {
         model, signal, access: job.children ? 'read' : job.stage.access, stage: job.stage, depth: job.depth, path: s.id, parentId: s.parentId,
@@ -186,6 +192,7 @@ export async function executePlan(options: ExecuteOptions): Promise<PlanExecutio
       s.status = 'error'
       s.error = 'Не удалось выполнить этап'
     } finally {
+      if (copy && !writer && !job.children) dirty = true
       if (writer && (!answers.has(s.id) || budget.stopped)) {
         delete s.change
         try { await writer.reset(before) }

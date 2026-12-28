@@ -187,6 +187,13 @@ it.skipIf(process.platform === 'win32')('confines plan tools to the copy and all
     expect(exec).not.toHaveBeenCalled()
     expect((await call('bash', { command: 'npm run check > /tmp/check.log' })).isError).toBeFalsy()
     expect(exec.mock.calls[0][1]).toContain("cd -- '" + cwd + "' || exit 1\nnpm run check")
+    // A checking stage may build and test in the copy, yet Git and paths outside stay closed.
+    expect((await call('bash', { command: 'npm test' }, '&ro=1')).isError).toBeFalsy()
+    expect(exec.mock.lastCall?.[1]).toContain('npm test')
+    exec.mockClear()
+    for (const command of ['git commit -am x', 'touch /outside'])
+      expect((await call('bash', { command }, '&ro=1')).isError, command).toBe(true)
+    expect(exec).not.toHaveBeenCalled()
   } finally {
     await app.close()
     rmSync(cwd, { recursive: true, force: true })
