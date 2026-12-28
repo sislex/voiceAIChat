@@ -701,6 +701,16 @@ CREATE TABLE IF NOT EXISTS lab_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_lab_runs_experiment ON lab_runs(experiment_id);
 CREATE INDEX IF NOT EXISTS idx_lab_runs_conversation ON lab_runs(conversation_id, experiment_id);
+CREATE TABLE IF NOT EXISTS mode_pairs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  conversation_id TEXT,
+  pair_json TEXT NOT NULL,
+  auto_json TEXT,
+  person_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_mode_pairs_user ON mode_pairs(user_id, created_at);
 CREATE TABLE IF NOT EXISTS turn_diagnosis_confirmations (
   turn_id TEXT NOT NULL,
   stage_id TEXT NOT NULL,

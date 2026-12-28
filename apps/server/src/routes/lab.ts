@@ -1,3 +1,4 @@
+import { registerModePairRoutes } from './modePairs.js'
 import { studioChecks } from '../lab/checkSchema.js'
 import { checkCatalog } from '../lab/checkCatalog.js'
 import { registerCoverage } from '../lab/coverage.js'
@@ -240,6 +241,8 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
     if (typeof task === 'string') return reply.code(task === 'not_found' ? 404 : 400).send({ error: task })
     return task
   })
+
+  registerModePairRoutes(app, db)
 
   app.get('/api/lab/queue', async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store')

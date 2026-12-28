@@ -4,7 +4,7 @@ import { parseModeCapabilities, ROLE_LIMITS, type LlmClient, type LlmRequest, ty
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
 import { roleRunLimit } from './route.js'
-import { requestMaterial, runWorker, stagePrompt, workerRequest } from './worker.js'
+import { requestMaterial, runWorker, searchBase, stagePrompt, workerRequest } from './worker.js'
 
 const stage: PlanStage = {
   id: 's1', title: 'Проверка', task: 'Проверь данные отчёта', access: 'read', needs: [],
@@ -213,4 +213,15 @@ it('keeps machine reading available without a native plan mode', () => {
   const text = workerRequest({ ...base, textOnly: true }, '', '')
   expect(text).toMatchObject({ permissionMode: 'plan', executionDisabled: true, textOnly: true })
   expect(text.remote).toBeUndefined()
+})
+
+it('leaves a code search two tools of the stands and nothing of the other services', () => {
+  const url = 'https://example.org/mcp?k=s&conv=c'
+  const base = { model: 'm', userId: 'u', prompt: '', sessionId: null, kbMcpUrl: url, webMcpUrl: url, imageStudioMcpUrl: url, previewMcpUrl: url, remote: { agentName: 'a', mcpUrl: url } }
+  const search = searchBase({ ...base, makeMcpUrl: url })
+  const request = workerRequest(search, 'p', 's')
+  expect(new URL(request.makeMcpUrl!).search).toBe('?k=s&conv=c&tools=stands_list%2Cstand_files&ro=1')
+  for (const key of ['kbMcpUrl', 'webMcpUrl', 'imageStudioMcpUrl', 'previewMcpUrl', 'remote'] as const) expect(request[key]).toBeUndefined()
+  // Without Make the machine is the only place to look.
+  expect(searchBase(base)).toBe(base)
 })

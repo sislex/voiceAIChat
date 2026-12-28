@@ -4,9 +4,11 @@ import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.j
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
+import { searchBase } from './roles/worker.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
 import { pageCheckHint, researchHint } from './roles/stageToolText.js'
-import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { makeLineReader, withSource } from './roles/codeRefs.js'
+import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -499,7 +501,8 @@ function turnInputTokens(meta: TurnMeta): number | null {
 }
 
 const TURN_START_TIMEOUT_MS = 90_000
-const ROLES_HISTORY_CHARS = 40_000
+/** The model reads this again at every step of the turn; a paired run of 2026-12-29 sent 50 KB of history to a request that needed none of it. */
+const ROLES_HISTORY_CHARS = 12_000
 const SHORT_HISTORY_HINT = 'Ниже только последние сообщения беседы. Если для ответа нужно сказанное раньше, найди это через history_search и прочитай через history_get, не переспрашивай.'
 
 class TurnStartTimeout extends Error {}
@@ -2768,19 +2771,23 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (deps.rolesExecute && !outbound.textOnly && outbound.kbMcpUrl && !turn.done) {
         const reader = readTarget(deps, planner, usable, accounted) ?? planner
         const usage = (routing ??= { usage: {} }).usage
-        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan']) => createStageTool({ ...common, kind, plan,
+        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan'], more: Partial<Pick<Parameters<typeof createStageTool>[0], 'finish' | 'trials' | 'waitForTrials' | 'mode' | 'base'>> = {}) => createStageTool({ ...common, kind, plan,
           base: { ...outbound, userId, model: reader.model }, provider: reader.provider,
           client: reader.client, wrap: client => client, idleMs: TURN_START_TIMEOUT_MS, mask: value => variables.mask(value),
           onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
-          mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined })
+          mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined, ...more })
         const hints: string[] = []
         if (planBrowser) {
           pageCheck = tool('check', pageCheckStage(openPage && variables.mask(openPage)))
           hints.push(pageCheckHint)
         }
-        // Off by default: measured, a separate search costs the same and takes twice as long (docs/kb/server-internals.md).
+        // Off by default until measured (docs/kb/server-internals.md): the first version, which described the places
+        // in words, cost the same as a search by the main model and took twice as long.
         if (process.env.VC_ROLES_RESEARCH === '1' && (outbound.makeMcpUrl || outbound.remote)) {
-          research = tool('research', researchStage)
+          const makeUrl = outbound.makeMcpUrl
+          // A search needs no skills of the mode: choosing them took five seconds of every call.
+          research = tool('research', researchStage, { mode: undefined, base: searchBase({ ...outbound, userId, model: reader.model }), trials: stageTrials(deps, usable, accounted), waitForTrials: process.env.VC_STAGE_TRIALS_WAIT === '1',
+            ...(makeUrl ? { finish: text => withSource(text, makeLineReader(makeUrl)) } : {}) })
           hints.push(researchHint)
         }
         turn.closeStageTools = () => { pageCheck?.close(); research?.close() }

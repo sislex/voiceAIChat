@@ -14,6 +14,7 @@ import { addSpend, sendRole } from './route.js'
 /** A clean check works from its request; more skills than this only lengthen every call. */
 const CLEAN_SKILLS = 2
 type Inputs = ReadonlyMap<string, { title: string; output: string }>
+const ANSWER_CHARS = 12_000
 const INPUT_LIMIT = 48_000
 export const MATERIAL_LIMIT = 200_000
 
@@ -55,6 +56,17 @@ function readOnly(address?: string) {
   if (!url || !['http:', 'https:'].includes(url.protocol)) return
   url.searchParams.set('ro', '1')
   return url.href
+}
+
+/**
+ * A search of code needs two tools. With the full set every step carried 44 descriptions of Make tools (30 KB)
+ * and hints of the workshop, pictures and the knowledge base, none of which the search may use.
+ */
+export function searchBase<T extends LlmRequest>(base: T): T {
+  if (!base.makeMcpUrl || !URL.canParse(base.makeMcpUrl)) return base
+  const url = new URL(base.makeMcpUrl)
+  url.searchParams.set('tools', 'stands_list,stand_files')
+  return { ...cleanBase(base), previewMcpUrl: undefined, makeMcpUrl: url.href } as T
 }
 
 interface WorkerWorkspace { agentId: string; cwd: string }
@@ -125,6 +137,8 @@ interface WorkerOptions {
   /** Attempts already recorded for this stage by another model. */
   priorAttempts?: number
   idleMs?: number
+  /** Keep the answer in the journal row. */
+  keepAnswer?: boolean
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   mode?: {
     capabilities: ModeCapabilities
@@ -232,6 +246,7 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
       const result = parsed.value
       if (result.kind === 'split' && depth >= ROLE_LIMITS.maxDepth) throw Error('limit_reached')
       row.outcome = result.kind === 'split' ? 'planned' : result.kind === 'result' ? 'done' : 'needs_input'
+      if (options.keepAnswer) row.answer = redact(result.kind === 'result' ? result.output : JSON.stringify(result)).slice(0, ANSWER_CHARS)
       if (result.kind === 'needs_input') row.reason = redact(result.missing.join(', ')).slice(0, 2048)
       return { ok: true, result, usage, durationMs: elapsed() }
     } catch (error) {

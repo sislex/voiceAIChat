@@ -3984,14 +3984,29 @@ Two KB MCP tools of a roles turn hand work to a separate read-only stage on the 
 (`roles/stageTool.ts`); the stage gets only the task and returns only its conclusion:
 
 - `page_check`, when the turn has a browser: a clean browser stage checks a page after an edit.
-- `research`, optional, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
-  knowledge base, and returns paths, lines and exact fragments ready for an edit.
+- `research`, optional, when the turn has Make or a machine: a stage searches the code and names places as
+  `stand 2, path:12-40 — why`; the server reads those lines through the read-only Make address and adds their exact
+  text (`roles/codeRefs.ts`), so the stage does not spend output tokens on copying code. With Make the stage gets only `stands_list` and
+  `stand_files` (`searchBase`): no other service, no hints of theirs, no choice of mode skills.
 
-`research` is off unless `VC_ROLES_RESEARCH=1`. Measured on 2026-12-28 with GPT-6.3 Astra, two runs each, all
+`research` is off unless `VC_ROLES_RESEARCH=1`. Its first version, which copied fragments itself, was measured on 2026-12-28 with GPT-6.3 Astra, two runs each, all
 answers right: a narrow code question costs $0.255 and 42 s directly, $0.284 and 108 s through `research`; a wide
 question $0.52 and 113 s directly, $0.524 and 216 s through `research`. The main model re-reads its own request at
 every step, so a cheaper reader does not pay off. What does: the dispatcher's own answer to a simple message
 ($0.0005 against $0.032), `page_check` and the short history.
+
+Comparing on real work:
+
+- `VC_STAGE_TRIALS=codex:gpt-6-luna,claude:haiku` (up to three) gives every `research` task to these models as well,
+  on the same input. Their answers stay in the journal (`role_data_json.answer`, stage id `research-1-trial1`) and never
+  reach the main model; a trial the turn outlived is recorded as cancelled. `VC_STAGE_TRIALS_WAIT=1` waits for them
+  (measurements only). Every trial is paid for, so both are for development stands.
+- A pair is one Make request run in the ordinary and the roles mode at once, each on its own stand. Core keeps the
+  statistics: `GET/POST /api/lab/pairs`, `POST /api/lab/pairs/:id/choice` (`routes/modePairs.ts`, table `mode_pairs`,
+  contract and rules in `packages/shared/src/modePairs.ts`). The rule drops a variant with new errors, then takes the
+  verdict of a blind judge, then the cheaper one, and the faster one when prices differ by less than 5 %. An unchecked
+  or unjudged pair waits for a person; the choice of a person is stored beside the automatic verdict. The summary
+  averages modes, stage purposes and models. Core does not start pairs yet: scripts of the operator do.
 
 A call longer than 45 seconds answers `running` with an id, because Codex drops a tool call after 60
 seconds. Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
@@ -4000,7 +4015,7 @@ Stages receive every service with `ro=1`. KB MCP then registers only the tools `
 no releases, no deployment and no stages of its own.
 
 A roles turn has no saved thread, so every model step reads the whole prompt again. It therefore
-carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (40,000 by default) plus the
+carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (12,000 by default) plus the
 summary, with a hint to use the history tools, and the short catalog of mode skills. Without the
 history tools the full budget applies.
 

@@ -98,4 +98,30 @@ describe('page check', () => {
     expect(request.previewMcpUrl).toBeUndefined()
     expect(t.rows.some(row => row.planStageId === 'research-1')).toBe(true)
   })
+
+  it('gives the same task to trial models, keeps their answers in the journal and out of the turn', async () => {
+    const rows: TurnStage[] = [], spent: TurnMeta[] = [], budget = new TurnBudget()
+    const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {}, Date.now, undefined, undefined, budget)
+    const model = (answer?: string) => {
+      const requests: LlmRequest[] = [], cancel = vi.fn()
+      const client: LlmClient = { send(request, h) {
+        requests.push(request)
+        if (answer) void h.onDone(JSON.stringify({ kind: 'result', summary: 'x', output: answer }), { costUsd: 0.01 })
+        return { cancel }
+      } }
+      return { client, requests, cancel }
+    }
+    const main = model('стенд 2, a.ts:1-2 — тут'), quick = model('стенд 2, b.ts:1-2 — там'), slow = model()
+    const tool = createStageTool({ kind: 'research', plan: researchStage, base, client: main.client, provider: 'claude', wrap: client => client, stages, budget,
+      builtin: id => id, mask: value => value, onSpend: usage => { spent.push(usage) }, finish: async text => text + ' + исходник',
+      trials: [{ provider: 'codex', model: 'quick', client: quick.client }, { provider: 'claude', model: 'slow', client: slow.client }] })
+    expect(await tool.run({ task: 'Найди меню' })).toEqual({ status: 'done', text: 'стенд 2, a.ts:1-2 — тут + исходник' })
+    await vi.waitFor(() => expect(spent).toHaveLength(2))
+    expect([quick, slow].map(item => item.requests[0]?.prompt)).toEqual([main.requests[0]!.prompt, main.requests[0]!.prompt])
+    expect(quick.requests[0]).toMatchObject({ model: 'quick', readOnlyRemote: true })
+    tool.close()
+    expect(slow.cancel).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(rows.find(row => row.planStageId === 'research-1-trial2')).toMatchObject({ model: 'slow', status: 'cancelled' }))
+    expect(rows.filter(row => row.planStageId === 'research-1-trial1').at(-1)).toMatchObject({ model: 'quick', provider: 'codex', status: 'completed', costUsd: 0.01, answer: 'стенд 2, b.ts:1-2 — там' })
+  })
 })
