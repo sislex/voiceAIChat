@@ -56,12 +56,18 @@ export function skipDispatcher(request: StartTurnRequest, text: string, stand: b
 
 const PAGE_ADDRESS = /https?:\/\/\S/iu
 const PAGE_CHECK = /провер|протест|убедись|check|test|verify/iu
+/** Words that point at the conversation. A false match only costs the ordinary route. */
+const CONVERSATION_REFERENCE = new RegExp([
+  '(?:последн|недавн|прошл|предыдущ|внес[её]нн|сделанн|новы[ехм])\\p{L}*\\s+(?:правк|изменени|исправлени|верси|обновлени|доработк|раз(?!\\p{L})|сообщени|ответ)',
+  'договорил|обсуждал|обсудил|(?:как|о ч[её]м)\\s+(?:я\\s+)?(?:писал|говорил|просил)', 'то же самое|тот же|те же|ещ[её] раз|снова|повторно|(?:как|указанн\\p{L}*|описанн\\p{L}*)\\s+выше',
+  '(?:latest|recent|previous|last)\\s+(?:changes?|fix(?:es)?|version|message)|\\bagain\\b|as (?:discussed|agreed)|\\babove\\b'
+].join('|'), 'iu')
 const CLEAN_REQUEST_LIMIT = 6_000
 
 /** Only an explicit address makes a page check independent of the conversation. */
 export function cleanCandidate(request: StartTurnRequest, text: string) {
   return !request.attachments?.length && request.assistantContext?.selection == null &&
-    text.length <= CLEAN_REQUEST_LIMIT && PAGE_ADDRESS.test(text) && PAGE_CHECK.test(text)
+    text.length <= CLEAN_REQUEST_LIMIT && PAGE_ADDRESS.test(text) && PAGE_CHECK.test(text) && !CONVERSATION_REFERENCE.test(text)
 }
 
 /** The request goes to the worker word for word: nothing is lost in a retelling. */
