@@ -2204,7 +2204,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     rolesExecute: opts.config.rolesExecute, rolesWrite: opts.config.rolesWrite, planRuntime: agentRegistry, rolesParallel: opts.config.rolesParallel, rolesReadModel: opts.config.rolesReadModel,
     standCode: {
       code: (user, stand, input) => userStands.code(user, stand, input),
-      check: async (user, stand, files) => (await userStands.userStand(user, { op: 'check', machineId: stand.machineId, folder: stand.folder, files }) as { check: UserStandCheckResult }).check
+      check: async (user, stand, files, checks) => (await userStands.userStand(user, { op: 'check', machineId: stand.machineId, folder: stand.folder, files, ...(checks && { checks }) }) as { check: UserStandCheckResult }).check
     },
     rolesMode: opts.config.rolesMode, rolesRequireApproval: opts.config.rolesRequireApproval,
     chatTextOnly: opts.config.chatTextOnly,

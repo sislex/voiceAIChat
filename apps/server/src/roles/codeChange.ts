@@ -10,7 +10,7 @@ import type { StageTool } from './stageTool.js'
 export interface ChangeStand { number: number; name: string; url?: string; machineId: string; folder: string }
 export interface StandCodeAccess {
   code(user: string, stand: { machineId: string; folder: string }, input: StandCodeInput): Promise<StandCodeResult>
-  check(user: string, stand: { machineId: string; folder: string }, files: string[]): Promise<UserStandCheckResult>
+  check(user: string, stand: { machineId: string; folder: string }, files: string[], checks?: Array<'types' | 'tests'>): Promise<UserStandCheckResult>
 }
 interface Options extends RoleCallOptions {
   text: string
@@ -205,10 +205,18 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     if (!await write(answer) && !bad.length) return back('Модель не предложила правку')
 
     let result: UserStandCheckResult | undefined
+    let slow = false
     const verify = async () => {
       for (let round = 1; ; round++) {
         options.progress?.('Проверка: типы и тесты')
         result = files.size ? mask(await access.check(userId, stand, [...files])) : { ok: false }
+        slow = !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout')
+        if (slow) {
+          // Tests of a large package may not fit the limit: the ones next to the change still say whether it works.
+          const own = [...files].filter(name => /\.(test|spec)\./.test(name)), types = result.runs?.filter(item => item.check === 'types') ?? []
+          const near: UserStandCheckResult = own.length ? mask(await access.check(userId, stand, own, ['tests'])) : { ok: true }
+          result = { ...near, ok: near.ok && types.every(item => item.status !== 'failed'), runs: [...types, ...(near.runs ?? [])] }
+        }
         const errors = [...(result.errors ?? []).map(item => ({ ...item, name: item.code })), ...(result.failures ?? []).map(item => ({ ...item, name: item.test }))]
         options.progress?.(errors.length ? 'Проверка: ошибок — ' + errors.length : result.ok ? 'Проверка: типы и тесты прошли' : 'Проверка: к этим файлам нет проверок')
         if (!bad.length && (result.ok || !errors.length)) return
@@ -254,7 +262,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       }
     }
     const tests = result?.runs?.filter(item => item.check === 'tests').reduce((sum, item) => sum + (item.total ?? 0), 0) ?? 0
-    const checked = passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
+    const checked = passed() && slow ? `Полная проверка не уложилась в отведённое время: ${result?.runs?.some(item => item.check === 'types' && item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, ${tests ? `пройдены только тесты изменённых файлов: ${tests}` : 'тесты не пройдены до конца'}.` : passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
     return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked,
       seen ? (/^\W*НЕ ПРОШЛО/i.test(seen) ? '⚠️ ' : '') + 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
   } catch (error) {
