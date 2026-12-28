@@ -2298,6 +2298,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     widgetContexts,
     make: make.service,
     previewTurns: createPreviewTurnTokens(mcpSecret),
+    previewProblem: async (userId, conversationId) => {
+      const outcome = await previewRelay.request(userId, conversationId, { kind: 'read', limit: 1 }, 5_000)
+      return !outcome.ok && /^Панель Web Reader не (подключена|ответила)/.test(outcome.error ?? '')
+        ? 'Превью Make не открыто, проверка страницы сейчас невозможна. Не повторяй её в этом ходе: скажи об этом в ответе и попроси открыть превью.' : undefined
+    },
     remoteFileTool: remoteFileBroker,
     onAuthError: (userId, provider, message) => { authStatus.reportRunError(userId, provider, message) },
     onTurnError: (_userId, conversationId, message) => { labTurnFailed?.(conversationId, message) }

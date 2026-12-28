@@ -236,6 +236,8 @@ export interface TurnManagerDeps {
   studioContext?: (conversationId: string) => Promise<string>
   /** Подписанные токены ходов для инструментов превью (`reader/turnToken.ts`): проверяет их любой процесс. */
   previewTurns?: { issue(entry: { userId: string; conversationId: string }): string }
+  /** Why the preview panel of a conversation cannot act now; undefined when it answers. */
+  previewProblem?: (userId: string, conversationId: string) => Promise<string | undefined>
   /** Резолв id вложения → локальный путь либо уже прочитанные байты с машины. */
   resolveUpload?: (id: string, userId: string, options?: { conversationId: string; storageTools: boolean }) => string | LlmAttachment | null | undefined | Promise<string | LlmAttachment | null | undefined>
   /** Короткоживущий контекст вложений для бинарного remote:image. */
@@ -2774,14 +2776,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (deps.rolesExecute && !outbound.textOnly && outbound.kbMcpUrl && !turn.done) {
         const reader = readTarget(deps, planner, usable, accounted) ?? planner
         const usage = (routing ??= { usage: {} }).usage
-        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan'], more: Partial<Pick<Parameters<typeof createStageTool>[0], 'finish' | 'trials' | 'waitForTrials' | 'mode' | 'base'>> = {}) => createStageTool({ ...common, kind, plan,
+        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan'], more: Partial<Pick<Parameters<typeof createStageTool>[0], 'finish' | 'trials' | 'waitForTrials' | 'mode' | 'base' | 'problem'>> = {}) => createStageTool({ ...common, kind, plan,
           base: { ...outbound, userId, model: reader.model }, provider: reader.provider,
           client: reader.client, wrap: client => client, idleMs: TURN_START_TIMEOUT_MS, mask: value => variables.mask(value),
           onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined, ...more })
         const hints: string[] = []
         if (planBrowser) {
-          pageCheck = tool('check', pageCheckStage(openPage && variables.mask(openPage)))
+          pageCheck = tool('check', pageCheckStage(openPage && variables.mask(openPage)),
+            // Without the panel a check only finds that out, after half a minute and a model call.
+            conv?.assistantKind === 'make' && !makeBrowser?.available && deps.previewProblem
+              ? { problem: () => deps.previewProblem!(userId, conversationId) } : {})
           hints.push(pageCheckHint)
         }
         // Off by default until measured (docs/kb/server-internals.md): the first version, which described the places
