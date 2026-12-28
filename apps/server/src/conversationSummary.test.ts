@@ -24,6 +24,31 @@ async function seeded(count: number) {
 }
 
 describe('rolling conversation summary', () => {
+  it('keeps finished batches when a later one fails and continues from them', async () => {
+    const { db, conversation } = await seeded(1)
+    try {
+      for (let index = 0; index < 24; index++) await db.chat.addMessage('alice', conversation.id, 'u1', `long ${index} `.padEnd(2_000, 'x'), '')
+      const runner = fakeRunner(['First part', new Error('down'), 'Second part', 'Third part'])
+      const service = createConversationSummaryService({ db, client: runner.client, model: 'primary', logError: () => {} })
+      const partial = await service.refresh('alice', conversation.id)
+      expect(partial?.summary?.text).toBe('First part')
+      const before = (await db.chat.summaryMessages('alice', conversation.id))!.messages.length
+      expect(before).toBeGreaterThan(0)
+      expect(before).toBeLessThan(25)
+      await service.refresh('alice', conversation.id)
+      expect(runner.requests[2]!.prompt).toContain('PREVIOUS SUMMARY:\nFirst part')
+      expect((await db.chat.summaryMessages('alice', conversation.id))!.messages).toEqual([])
+    } finally { await db.close() }
+  })
+
+  it('does not nest one emergency summary inside another', () => {
+    const message = { id: 'm1', role: 'u1', text: 'Fact', time: '' } as unknown as Parameters<typeof fallbackSummary>[1][number]
+    const first = fallbackSummary({ text: 'Known facts', coversUntilMessageId: 'm0', updatedAt: 1 }, [message])
+    const second = fallbackSummary(first, [message])
+    expect(second.text.match(/PREVIOUS SUMMARY:/g)).toHaveLength(1)
+    expect(second.text).toContain('Known facts')
+  })
+
   it('retries the other runner and emits structured JSON without conversation text', async () => {
     const { db, conversation } = await seeded(2)
     const primary = fakeRunner([new Error('runner unavailable')])
@@ -84,7 +109,7 @@ describe('rolling conversation summary', () => {
         fallback: { client: secondary.client, model: 'secondary' }, logError: vi.fn()
       })
       const result = service.refresh('alice', conversation.id)
-      await vi.advanceTimersByTimeAsync(30_000)
+      await vi.advanceTimersByTimeAsync(60_000)
       expect((await result)?.summary?.text).toBe('Recovered')
       expect(cancel).toHaveBeenCalledOnce()
     } finally { vi.useRealTimers(); await db.close() }

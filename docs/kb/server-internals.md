@@ -2163,6 +2163,10 @@ The summary REST refresh bypasses the threshold. Thread reset adds a persisted,
 bounded deterministic fallback if refresh leaves uncovered messages; see
 [Session cost and summary reset](llm.md#session-cost-and-summary-reset).
 
+A batch gets 120 s in the background and 60 s when the user waits for it; every finished batch is saved, so a
+later failure keeps it. The emergency summary keeps the known facts without nesting its own headers. Before
+2026-12-28 a batch had 30 s, both runners timed out on long conversations and facts were lost.
+
 ## Account profile query path
 
 `GET /api/me/profile` runs its independent reads concurrently. Conversation
@@ -3976,6 +3980,9 @@ Two KB MCP tools of a roles turn hand work to a separate read-only stage on the 
 - `page_check`, when the turn has a browser: a clean browser stage checks a page after an edit.
 - `research`, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
   knowledge base, and returns paths, lines and exact fragments ready for an edit.
+
+Measured on 2026-12-28 (GPT-6.3 Astra, two runs each): for a narrow code question a direct stand search costs
+$0.255 and 42 s, `research` $0.284 and 108 s. The hint therefore offers `research` for wide searches only.
 
 A call longer than 45 seconds answers `running` with an id, because Codex drops a tool call after 60
 seconds. Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.

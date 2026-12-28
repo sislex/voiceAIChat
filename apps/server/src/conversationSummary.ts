@@ -9,6 +9,10 @@ export const SUMMARY_PROMPT_CHARS = 32_000
 const SUMMARY_TEXT_CHARS = 8_000
 const MESSAGE_CHARS = 2_000
 const HISTORY_CHARS = 20_000
+/** A full batch (27k characters) took both runners longer than 30 s, so long conversations never got a real summary. */
+const BACKGROUND_TIMEOUT_MS = 120_000
+/** The user waits for this one: a thread reset or a turn that starts a new thread. */
+const FOREGROUND_TIMEOUT_MS = 60_000
 
 function excerpt(message: Message): string {
   return `[${message.id}] ${message.role}: ${message.text.slice(0, MESSAGE_CHARS)}`
@@ -16,7 +20,9 @@ function excerpt(message: Message): string {
 
 /** Deterministic emergency context: prior facts followed by newest messages first. */
 export function fallbackSummary(previous: Conversation['summary'], messages: Message[]): NonNullable<Conversation['summary']> {
-  let text = `PREVIOUS SUMMARY:\n${previous?.text.slice(0, 4_000) ?? '(none)'}\n\nRECENT MESSAGES (newest first):\n`
+  // The previous text may itself be a fallback: its headers must not pile up.
+  const known = previous?.text.replace(/^(?:PREVIOUS SUMMARY:\s*)+/, '').slice(0, 6_000)
+  let text = `PREVIOUS SUMMARY:\n${known || '(none)'}\n\nRECENT MESSAGES (newest first):\n`
   for (let index = messages.length - 1; index >= 0 && text.length < 12_000; index--) {
     text += excerpt(messages[index]!) + '\n\n'
   }
@@ -99,11 +105,12 @@ export function createConversationSummaryService(deps: {
     if (!snapshot || snapshot.messages.length === 0) return snapshot ? await deps.db.chat.getConversation(userId, conversationId) : null
     const minimum = retryAt.get(conversationId) ?? SUMMARY_MESSAGE_THRESHOLD
     if (!force && snapshot.messages.length < minimum) return await deps.db.chat.getConversation(userId, conversationId)
-    const last = snapshot.messages.at(-1)!
+    let left = snapshot.messages.length
     try {
       let previous = snapshot.summary
-      let summaryText = ''
+      let conversation: Conversation | null = null
       for (const batch of chunks(snapshot.messages)) {
+        let summaryText = ''
         const prompt = summaryPrompt(previous, batch).slice(0, SUMMARY_PROMPT_CHARS)
         let succeeded = false
         const observe = stages?.summaryBatch()
@@ -128,7 +135,7 @@ export function createConversationSummaryService(deps: {
                 error.name = 'SummaryTimeout'
                 reject(error)
                 try { handle?.cancel() } catch { /* Timeout already rejected the attempt. */ }
-              }, Math.min(30_000, budget?.remaining ?? 30_000))
+              }, Math.min(force ? FOREGROUND_TIMEOUT_MS : BACKGROUND_TIMEOUT_MS, budget?.remaining ?? Infinity))
               signal?.addEventListener('abort', abort, { once: true })
               try {
                 handle = runner.client.send({
@@ -174,15 +181,15 @@ export function createConversationSummaryService(deps: {
         }
         if (!succeeded) throw new Error('summary runners failed')
         previous = { text: summaryText, coversUntilMessageId: batch.at(-1)!.id, updatedAt: now() }
+        // Saved per batch: a later failure keeps what is already summarized.
+        conversation = await deps.db.chat.setConversationSummary(userId, conversationId, previous)
+        left -= batch.length
       }
-      const conversation = await deps.db.chat.setConversationSummary(userId, conversationId, {
-        text: summaryText, coversUntilMessageId: last.id, updatedAt: now()
-      })
       retryAt.delete(conversationId)
       if (conversation) await deps.publish?.(userId, conversation)
       return conversation
     } catch {
-      retryAt.set(conversationId, snapshot.messages.length + SUMMARY_MESSAGE_THRESHOLD)
+      retryAt.set(conversationId, left + SUMMARY_MESSAGE_THRESHOLD)
       return await deps.db.chat.getConversation(userId, conversationId)
     }
   }
