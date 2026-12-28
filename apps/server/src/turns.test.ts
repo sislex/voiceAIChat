@@ -1494,6 +1494,7 @@ describe('turns: рабочий каталог разговора принадл
     await runTurn(rec.client, db, conv.id)
 
     expect(rec.last()?.remote?.mcpUrl).toContain(`cwd=${encodeURIComponent('/root/dir-on-machine')}`)
+    expect(rec.last()?.remote?.policySummary).toContain('разрешено: remote:edit и remote:bash. Песочница «только чтение»')
     db.close()
   })
 
@@ -1509,6 +1510,7 @@ describe('turns: рабочий каталог разговора принадл
     await runTurn(rec.client, db, conv.id)
 
     expect(rec.last()?.permissionMode).toBe('default')
+    expect(rec.last()?.remote?.policySummary).not.toContain('Песочница')
     expect(rec.last()?.readOnlyRemote).toBe(true)
     expect(rec.last()?.remote?.mcpUrl).toContain('&ro=1')
     db.close()
