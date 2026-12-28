@@ -54,7 +54,7 @@ it('requires the current upper estimate before creating paid experiments', async
     await lab.idle()
     expect(start).toHaveBeenCalledTimes(2)
     const local = await app.inject({ method: 'POST', url, payload: { ...spec,
-      variants: [{ ...spec.variants[0], model: 'qwen-3.6-35b-a3b-direct' }] } })
+      variants: [{ ...spec.variants[0], model: 'qwen-4-35b-a3b-direct' }] } })
     expect(local.statusCode).toBe(201)
     await lab.idle()
     expect(start).toHaveBeenCalledTimes(4)

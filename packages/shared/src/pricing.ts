@@ -102,6 +102,8 @@ const OPENAI_PRICES: Record<string, { short: ModelPrice; long: ModelPrice }> = {
   'gemma-4-12b-direct': { short: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, long: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
   'gemma-4-31b-mlx-direct': { short: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, long: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
   'qwen-3.6-35b-a3b-direct': { short: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, long: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
+  'qwen-4-35b-a3b-direct': { short: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, long: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
+  'inkling-2-mini-direct': { short: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, long: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
   'gpt-oss-20b-direct': { short: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }, long: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } },
   'gpt-5.5': { short: { input: 5, cacheRead: 0.5, cacheWrite: 0, output: 30 }, long: { input: 10, cacheRead: 1, cacheWrite: 0, output: 45 } },
   'gpt-5.4': { short: { input: 2.5, cacheRead: 0.25, cacheWrite: 0, output: 15 }, long: { input: 5, cacheRead: 0.5, cacheWrite: 0, output: 22.5 } },
