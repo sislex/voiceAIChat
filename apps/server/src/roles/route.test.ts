@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
 import { recoverPlans } from './journal.js'
 import { storageMaterial } from './run.js'
-import { plannerText, plannerWriteText } from './prompts.js'
+import { plannerNoBrowserText, plannerText, plannerWriteText } from './prompts.js'
 import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
 import { TurnBudget } from '../turnRecovery.js'
@@ -64,9 +64,9 @@ it('reads storage text in chunks and passes the preview through the attachment c
 describe('roles turn', () => {
   const h = setupRestHarness()
   async function setup(text: string, replies: string[], enabled = true, roles = true, approval = true, file = false, execute = false, chatTextOnly = false,
-    planRuntime?: PlanRuntime, browser = false) {
+    planRuntime?: PlanRuntime, browser: 'panel' | 'tool' | false = false) {
     const userId = h.U
-    const { id: conversationId } = await h.db.chat.createConversation(userId, 'Roles')
+    const { id: conversationId } = await h.db.chat.createConversation(userId, 'Roles', browser === 'panel' ? 'web-recorder' : null)
     if (roles) await h.db.chat.setConversationProcessing(userId, conversationId, 'roles')
     const messages = () => h.db.chat.listMessages(userId, conversationId)
     await h.db.chat.addMessage(userId, conversationId, 'ai', 'Previous answer', '09:00')
@@ -130,7 +130,7 @@ describe('roles turn', () => {
 
   const checked = JSON.stringify({ answer: 'Together', complete: true, missing: [] })
 
-  async function writingPlan(replies: string[], text = 'Edit', response?: string, browser = false) {
+  async function writingPlan(replies: string[], text = 'Edit', response?: string, browser: 'panel' | 'tool' | false = false) {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'role-run-')))
     onTestFinished(() => rmSync(home, { recursive: true, force: true }))
     const cwd = join(home, 'repo')
@@ -161,7 +161,7 @@ describe('roles turn', () => {
   }
   it.each(writeForwards)('%s forwards small edits even when writes are available', async (_, text, reason) => {
     const t = await writingPlan(['Done'], text, JSON.stringify({ kind: 'forward', reason }))
-    expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText)
+    expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText + '\n' + plannerNoBrowserText)
     expect(t.calls).toHaveLength(3)
     expect(t.original.text).toBe('Done')
     expect(t.original.meta?.plan).toBeUndefined()
@@ -172,7 +172,7 @@ describe('roles turn', () => {
     graph.stages.forEach((stage, i) => { stage.access = access[i] })
     if (access[1] === 'read' && access[0] === 'write') graph.stages[1].needs = ['s1']
     const t = await writingPlan([], text, JSON.stringify({ kind: 'plan', plan: graph }))
-    expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText)
+    expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText + '\n' + plannerNoBrowserText)
     expect(t.original.meta?.plan).toEqual(graph)
     expect(t.original.text).toContain('Проверка s1')
     expect(t.calls).toHaveLength(2)
@@ -219,7 +219,7 @@ describe('roles turn', () => {
   })
 
 
-  it.each([true, false])('runs the UI check only with a turn browser (%s)', async browser => {
+  it.each(['panel', 'tool', false] as const)('runs the UI check only in a conversation with a browser panel (%s)', async browser => {
     const graph = plan('Edit', 2)
     graph.stages[0].access = 'write'
     Object.assign(graph.stages[1], { needs: ['s1'], browser: true })
@@ -229,13 +229,13 @@ describe('roles turn', () => {
     const t = await writingPlan(['A', 'read', JSON.stringify({ answer: '{{s1}} {{s2}}', complete: true, missing: [] })],
       'Edit', response, browser)
     writeFileSync(join(t.cwd, 'index.html'), 'test')
-    expect(t.calls[1].systemPrompt?.includes('browser: true')).toBe(browser)
+    expect(t.calls[1].systemPrompt?.includes('В этой беседе нет браузера')).toBe(browser !== 'panel')
     await t.run(t.original.id)
     await t.manager.idle()
     const result = (await t.messages()).at(-1)!
     expect(result.text).not.toContain('Версия:')
     expect(result.text.match(/ждут подтверждения/g)).toHaveLength(1)
-    if (!browser) {
+    if (browser !== 'panel') {
       expect(result.meta?.planRun?.stages).toMatchObject([{ status: 'done' },
         { status: 'needs_input', missing: [expect.stringContaining('браузера')] }])
       expect(t.calls).toHaveLength(3)
