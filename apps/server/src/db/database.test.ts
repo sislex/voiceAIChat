@@ -1438,6 +1438,26 @@ describe('VoiceChatDb — персистентная очередь ходов',
     rmSync(dir, { recursive: true, force: true })
   })
 
+  it('runs a queued item whose message moved to another branch and drops one whose message is gone', async () => {
+    const db = makeDb()
+    await db.identity.createUser(U, '', 'admin')
+    const conversation = await db.chat.createConversation(U, 'queue')
+    const payload = { segments: [{ speakerId: 1, text: 'x' }] }
+    const root = await db.chat.addMessage(U, conversation.id, 'u1', 'Начало', '10:00')
+    const returned = await db.chat.addMessage(U, conversation.id, 'u1', 'Возвращён в очередь', '10:01')
+    const lost = await db.chat.addMessage(U, conversation.id, 'u1', 'Удалён', '10:02')
+    const last = await db.chat.addMessage(U, conversation.id, 'u1', 'Последний', '10:03')
+    for (const message of [lost, returned, last]) await db.chat.enqueueTurn(U, conversation.id, message.id, payload)
+    const sql = (db.chat as unknown as { sql: { run(query: string, args: unknown[]): Promise<unknown> } }).sql
+    await sql.run("UPDATE messages SET state = 'branched', history_position = 2, branch_selected = 0 WHERE id = ?", [returned.id])
+    await sql.run('DELETE FROM messages WHERE id = ?', [lost.id])
+    expect((await db.chat.takeQueuedTurn(U, conversation.id))?.messageId).toBe(returned.id)
+    expect((await db.chat.takeQueuedTurn(U, conversation.id))?.messageId).toBe(last.id)
+    expect(await db.chat.takeQueuedTurn(U, conversation.id)).toBeNull()
+    expect((await db.chat.listMessages(U, conversation.id)).map(message => message.id)).toEqual([root.id, returned.id, last.id])
+    await db.close()
+  })
+
   it('редактирует на месте, удаляет без возможности последующего запуска и хранит паузу', async () => {
     const db = makeDb()
     await db.identity.createUser(U, '', 'admin')
