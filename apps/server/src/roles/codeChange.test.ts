@@ -2,14 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, parseEdits, type StandCodeAccess } from './codeChange.js'
+import { changeCode, pageNames, parseEdits, pinnedPlaces, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
 const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
 const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
 
-function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[]) {
+function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two') {
   const requests: LlmRequest[] = [], rows: Array<{ title?: string }> = []
   const target = (model: string) => {
     let calls = 0
@@ -29,7 +29,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
   const check = vi.fn<StandCodeAccess['check']>(async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }))
   const look = page && vi.fn(async () => ({ status: 'done' as const, text: page.shift()! }))
   const result = changeCode({
-    userId: 'u', text: 'Поменяй one на two', history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
+    userId: 'u', text, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
     access: { code, check, ...access }, dispatcher: target('luna'), reader: target('terra'), editor: target('astra'), page: look,
     stages: new TurnStages('c', 't', async stage => { rows.push(stage) }, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value
   })
@@ -71,6 +71,17 @@ describe('one-call code change', () => {
     expect(await run.result).toMatchObject({ done: true })
     expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'terra', 'astra'])
     expect(run.requests[3]).toMatchObject({ sessionId: 'session-terra', prompt: expect.stringContaining('вид ui/List.tsx') })
+  })
+
+  it('opens the picked element without the first search call', async () => {
+    const text = 'Измени элемент main#app > div.vinner > div.mode-menu.model-speed-menu:nth-of-type(2) («gpt») (VoiceBar, packages/ui/src/VoiceBar.tsx:1446): открывай справа'
+    expect(pinnedPlaces(text)).toEqual([{ path: 'packages/ui/src/VoiceBar.tsx', line: 1446 }])
+    expect(pageNames(text)).toEqual(['VoiceBar', 'model-speed-menu', 'mode-menu', 'vinner'])
+    const run = setup({ luna: [GATE], terra: [PLACES], astra: [EDIT] }, {
+      code: vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: ['src/a.ts'], bad: [] } : { text: input.op === 'fetch' ? 'меню' : 'код', files: input.op === 'look' ? input.files : undefined }) }, undefined, text)
+    expect(await run.result).toMatchObject({ done: true })
+    expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'astra'])
+    expect(run.requests[1]!.prompt).toContain('указал пользователь:\nменю')
   })
 
   it('continues one thread for missing code and failed checks and counts it once', async () => {

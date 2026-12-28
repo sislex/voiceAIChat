@@ -88,6 +88,15 @@ const strings = (value: unknown, limit: number) => Array.isArray(value) ? value.
 /** Paths inside remarks such as «components/List.tsx — markup and props». */
 export const namedFiles = (asks: string[]) => [...new Set(asks.flatMap(ask => ask.match(/[\w./@-]+\.(?:[cm]?[jt]sx?|css|scss|html|vue|svelte|py|go|java|rb|php|sql)\b/g) ?? []))].slice(0, 8)
 
+/** `path/File.tsx:120` in the request: Make writes it for an element picked on the page. */
+export const pinnedPlaces = (text: string) => [...text.matchAll(/([\w./@-]+\/[\w.-]+\.(?:[cm]?[jt]sx?|vue|svelte|html|css|scss)):(\d+)/g)].slice(0, 4).map(match => ({ path: match[1]!, line: Number(match[2]) }))
+/** Component and the nearest classes of a picked element: enough to find its styles and parents. */
+export function pageNames(text: string): string[] {
+  const component = /\(([A-Z]\w+), [\w./@-]+:\d+\)/.exec(text)?.[1]
+  const classes = [...text.matchAll(/(?:^|\s)[a-z][\w-]*(?:#[\w-]+)?((?:\.[a-z][\w-]+)+)(?=:nth|\s|$)/gm)].flatMap(match => match[1]!.split('.').filter(Boolean))
+  return [...new Set([...(component ? [component] : []), ...classes.reverse()])].slice(0, 8)
+}
+
 export async function changeCode(options: Options): Promise<ChangeOutcome> {
   const { access, userId, mask } = options
   const usage: TurnMeta = {}
@@ -146,11 +155,15 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       return mask(result)
     }
 
-    const map = await code({ op: 'map', task })
-    const first = json(await speaker(options.reader, 'search', 'Поиск: какие файлы смотреть', SEARCH, 'low', SEARCH_MS)(
+    // An element picked on the page comes with its source file and line: the server opens it without asking a model.
+    const pins = pinnedPlaces(options.text), marks = pageNames(options.text)
+    const pinned = pins.length ? await code({ op: 'look', task, files: pins.map(item => item.path), patterns: marks }) : undefined
+    const shown = pinned?.files?.length ? await code({ op: 'fetch', task, asks: pins.map(item => `${item.path}:${Math.max(1, item.line - 40)}-${item.line + 60}`) }) : undefined
+    const map = shown ? undefined : await code({ op: 'map', task })
+    const first: Record<string, unknown> = !map ? { files: pinned!.files, patterns: marks } : json(await speaker(options.reader, 'search', 'Поиск: какие файлы смотреть', SEARCH, 'low', SEARCH_MS)(
       `Задача:\n${task}\n\nСтроки кода, похожие на задачу:\n${map.hits}\n\nФайлы (в скобках число строк больших файлов):\n${map.tree}\n\n${FIRST}`))
     const patterns = strings(first.patterns, 12), seenFiles = strings(first.files, 8)
-    let view = (await code({ op: 'look', task, files: seenFiles, patterns })).text
+    let view = shown ? `Место, на которое указал пользователь:\n${shown.text}\n\n${pinned!.text}` : (await code({ op: 'look', task, files: seenFiles, patterns })).text
     const locate = async (target: Target, title: string) => {
       const ask = speaker(target, 'search', title, SEARCH, 'low', SEARCH_MS)
       let found = json(await ask(`Задача:\n${task}\n\n${view}\n\n${SECOND}`))
