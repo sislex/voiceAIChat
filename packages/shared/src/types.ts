@@ -1427,6 +1427,8 @@ export interface TurnRequestInfo {
   sourceVersions?: SourceVersions
   contextStages?: Array<{ resultRevision?: string; title: string; attempt: number; model: string; chars: number; manifest: NonNullable<TurnRequestInfo['contextManifest']> }>
   contextManifest?: Array<{ itemIds: string[]; title: string; revision: string }>
+  contextDelivery?: Array<{ itemIds: string[]; title: string; status: 'sent' | 'inThread' | 'revoked' }>
+  threadContext?: { key: string; skills: Record<string, string>; files?: string }
   toolCatalog?: Partial<ToolCatalogBytes> & { chars: number; count: number; complete: boolean }
   /** Движок хода. */
   provider: LlmProvider
@@ -2008,6 +2010,7 @@ export interface AgentsChainResult {
  * Данные берутся из `meta.request` сохранённого ответа, ничего не досчитывается.
  */
 export interface ContextLastTurn {
+  contextDelivery?: TurnRequestInfo['contextDelivery']
   /** Когда получен ответ (метка сообщения). */
   at: string
   provider: LlmProvider

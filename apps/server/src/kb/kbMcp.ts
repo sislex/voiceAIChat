@@ -12,7 +12,7 @@ import { registerMachineStands } from './machineStands.js'
 import { activeSharedMode } from '../sharedModes/access.js'
 import { conversationVariables, secureTools, TurnVariables } from '../studio/turnVariables.js'
 import { turnMode } from '../prompt/capabilitySource.js'
-import { CAPABILITY_LOAD_TOOL, capabilityText, modeHasCapabilities, type ModeCapabilities } from '@voicechat/shared'
+import { CAPABILITY_LOAD_TOOL, capabilityText, skillText, modeHasCapabilities, type ModeCapabilities } from '@voicechat/shared'
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
 import { registerOperatorApi } from '../operator/operatorApi.js'
@@ -188,6 +188,14 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
           annotations: { readOnlyHint: true }
         }, async ({ id }) => {
           const text = variables.template(capabilityText(modeCapabilities, id))
+          if (text && entry?.onSkillLoaded) {
+            const scenario = modeCapabilities.scenarios.find(item => item.id === id)
+            for (const skill of modeCapabilities.skills) {
+              if (skill.id === id || scenario?.skills.includes(skill.id)) {
+                entry.onSkillLoaded(skill.id, variables.template(skillText(skill)))
+              }
+            }
+          }
           return text
             ? { content: [{ type: 'text' as const, text }] }
             : { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'capability_not_found', available: [...modeCapabilities.scenarios, ...modeCapabilities.skills].map(item => item.id) }) }], isError: true }

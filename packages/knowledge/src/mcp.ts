@@ -14,6 +14,7 @@ export const KB_DOCUMENT_CHAR_CAP = 8000
  * модели в CI-ране — ci/modelHooks.ts).
  */
 export interface KbToolEntry {
+  onSkillLoaded?: (id: string, text: string) => void
   userId: string
   /**
    * Чат хода. `null` — ход CI-рана без связанного чата: инструменты работают
