@@ -31,7 +31,9 @@ export function instructionsForMakeTesting(
   operatorUnavailable?: string | null,
   /** What the dispatcher chose for this turn; without it the mode sends every instruction and the whole catalog. */
   selection?: CapabilitySelection | null,
-  builtin?: (id: string) => string
+  builtin?: (id: string) => string,
+  /** The turn needs the catalog only as a way to the texts the dispatcher left out. */
+  catalogIds = false
 ): ChatInstruction[] {
   // The text of a shared mode joins every turn of a conversation the mode is applied to.
   if (sharedMode?.instructions.trim()) {
@@ -42,7 +44,7 @@ export function instructionsForMakeTesting(
   }
   // Instructions, the chosen scenario and skills, then one line for every other skill and scenario.
   if (modeHasCapabilities(sharedMode?.capabilities)) {
-    items = [...items, ...capabilityInstructions(sharedMode.capabilities, sharedMode.name, selection, builtin, shortCapabilityCatalogEnabled())]
+    items = [...items, ...capabilityInstructions(sharedMode.capabilities, sharedMode.name, selection, builtin, shortCapabilityCatalogEnabled() && (catalogIds ? 'ids' : true))]
   }
   // Operator mode carries its own instruction; the inspector shows the same item the turn sends.
   // The capabilities of the turn already hold the operator rules; only «tools are not offered» is still said.

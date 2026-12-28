@@ -4442,10 +4442,11 @@ it.each(['daily','weekly','monthly'])('blocks %s quota before calling the shared
 })
 
 describe('Studio routing on saved requests', () => {
-  async function run(text: string, fastRouting?: boolean) {
+  async function run(text: string, fastRouting?: boolean, roles = false) {
     const db = await freshDb()
     const { id } = await db.chat.createConversation(U, 'Routing')
     await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
+    if (roles) await db.chat.setConversationProcessing(U, id, 'roles')
     setCapabilityDraft(id, {
       dispatcher: { enabled: true, model: 'claude:haiku', ...(fastRouting === undefined ? {} : { fastRouting }) },
       instructions: [], skills: [], scenarios: [{ id: 'report', title: 'Report', when: 'prepare report',
@@ -4461,7 +4462,7 @@ describe('Studio routing on saved requests', () => {
           return { cancel() {} }
         }
       }
-      const turns = createTurnManager({ db, claude: client, codex: client })
+      const turns = createTurnManager({ db, claude: client, codex: client, rolesMode: roles })
       await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text }] })
       await turns.idle()
       const stages = (await db.chat.turnStages(U, id))!.stages
@@ -4473,6 +4474,17 @@ describe('Studio routing on saved requests', () => {
   }
 
 
+  it('chooses the texts of the mode for a roles request too long for the role dispatcher', async () => {
+    const { requests } = await run('Prepare report date: today. ' + 'x'.repeat(400), undefined, true)
+    expect(requests).toHaveLength(2)
+    expect(requests[0]!.model).toContain('haiku')
+    expect(requests[1]!.prompt + requests[1]!.systemPrompt).toContain('Collect totals')
+    // The rest of the mode is named by ids only.
+    const other = await run('Fix the button. ' + 'x'.repeat(400), undefined, true)
+    const sent = other.requests[1]!.prompt + other.requests[1]!.systemPrompt
+    expect(sent).toMatch(/capability_load[^\n]*: report\./)
+    expect(sent).not.toContain('report — Report')
+  })
   it.each([false, true])('keeps the conversation model with fastRouting=%s', async fastRouting => {
     const { requests } = await run('Prepare report date: today', fastRouting)
     expect(requests).toHaveLength(fastRouting ? 1 : 2)

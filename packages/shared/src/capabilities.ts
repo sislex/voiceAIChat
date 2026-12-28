@@ -213,7 +213,14 @@ export function capabilityText(capabilities: ModeCapabilities, id: string): stri
   return scenario ? scenarioText(scenario, capabilities, true) : null
 }
 
-function shortCapabilityCatalogText(capabilities: ModeCapabilities, loaded: ReadonlySet<string>): string {
+/** `ids` is for a turn whose skills the dispatcher already chose: the rest only has to stay reachable. */
+export type CapabilityCatalogKind = boolean | 'ids'
+
+function shortCapabilityCatalogText(capabilities: ModeCapabilities, loaded: ReadonlySet<string>, idsOnly = false): string {
+  if (idsOnly) {
+    const ids = [...capabilities.scenarios, ...capabilities.skills].filter(item => !loaded.has(item.id)).map(item => item.id)
+    return ids.length ? `Нужные тексты мода уже выбраны. Остальные сценарии и навыки загружай через ${CAPABILITY_LOAD_TOOL}, только если без них не обойтись: ${ids.join(', ')}.` : ''
+  }
   const rows = [...capabilities.scenarios, ...capabilities.skills]
     .filter(item => !loaded.has(item.id))
     .map(item => `${item.id} — ${item.title.replace(/[\r\n]+/g, ' ')}`)
@@ -237,7 +244,7 @@ export function capabilityCatalogText(capabilities: ModeCapabilities, loaded: Re
  * Prompt entries of the mode for one turn: instructions, the texts the dispatcher chose and the
  * catalog of everything else. Without a selection every instruction stays and nothing is preloaded.
  */
-export function capabilityInstructions(capabilities: ModeCapabilities, modeName: string, selection?: CapabilitySelection | null, builtin?: (id: string) => string, shortCatalog = true): ChatInstruction[] {
+export function capabilityInstructions(capabilities: ModeCapabilities, modeName: string, selection?: CapabilitySelection | null, builtin?: (id: string) => string, shortCatalog: CapabilityCatalogKind = true): ChatInstruction[] {
   const off = new Set(selection?.instructionsOff ?? [])
   const out: ChatInstruction[] = capabilities.instructions
     .filter(item => item.required || !off.has(item.id))
@@ -259,7 +266,7 @@ export function capabilityInstructions(capabilities: ModeCapabilities, modeName:
       description: `Навык мода «${modeName}», выбран для этого хода.`, text: skillText(skill) })
   }
   const catalog = selection && shortCatalog
-    ? shortCapabilityCatalogText(capabilities, loaded)
+    ? shortCapabilityCatalogText(capabilities, loaded, shortCatalog === 'ids')
     : capabilityCatalogText(capabilities, loaded, builtin)
   if (catalog) out.push({ id: 'mode-catalog', title: 'Сценарии и навыки мода', enabled: true,
     description: `Каталог мода «${modeName}»: описания, полный текст подгружается по необходимости.`, text: catalog })

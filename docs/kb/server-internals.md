@@ -4017,9 +4017,11 @@ Stages receive every service with `ro=1`. KB MCP then registers only the tools `
 no releases, no deployment and no stages of its own.
 
 A roles turn has no saved thread, so every model step reads the whole prompt again. It therefore
-carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (12,000 by default) plus the
-summary, with a hint to use the history tools, and the short catalog of mode skills. Without the
-history tools the full budget applies.
+carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (12,000 by default, half of
+that next to a conversation summary, which is as long itself) plus the summary, with a hint to use the
+history tools, and the short catalog of mode skills. Without the history tools the full budget applies.
+When the role dispatcher is known to be skipped (`goesPastDispatcher`), the dispatcher of the mode runs
+instead: it chooses the skills and turns off optional instructions, and the catalog shrinks to ids.
 
 Laboratory runs skip plan approval. The same condition (`planApproval` in `turns.ts`)
 decides whether the request material is prepared, otherwise stages stop with missing input.
