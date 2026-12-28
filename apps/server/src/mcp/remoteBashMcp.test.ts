@@ -1,4 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
+import { execSync } from 'node:child_process'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createLab } from '../lab/runner.js'
 import { VoiceChatDb } from '../db/database.js'
 import Fastify, { type FastifyInstance } from 'fastify'
@@ -146,6 +150,48 @@ async function rpc(
   })
   return { statusCode: res.statusCode, json: () => res.json() }
 }
+
+it.skipIf(process.platform === 'win32')('confines plan tools to the copy and allows project checks', async () => {
+  const cwd = mkdtempSync(join(realpathSync(tmpdir()), 'plan-copy-'))
+  const fsRead = vi.fn(async () => ({ dataBase64: Buffer.from('old').toString('base64') }))
+  const fsWrite = vi.fn()
+  const exec = vi.fn(async (_id: string, command: string) => {
+    const output = command.startsWith('node -e ') ? execSync(command, { encoding: 'utf8', stdio: 'pipe' }) : ''
+    return { exitCode: 0, timedOut: false, output }
+  })
+  const app = await makeApp({ exec, fsRead, fsWrite, platformOf: () => 'darwin' } as unknown as AgentRegistry)
+  const query = '?k=' + SECRET + '&agent=a1&plan=1&cwd=' + encodeURIComponent(cwd) + '&root=' + encodeURIComponent(cwd)
+  async function call(name: string, args: object, extra = '') {
+    const res = await rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, query + extra)
+    return (res.json() as { result: { isError?: boolean } }).result
+  }
+  try {
+    symlinkSync(tmpdir(), join(cwd, 'escape'))
+    const edit = { oldString: 'old', newString: 'new', pattern: 'old' }
+    for (const name of ['read', 'grep', 'edit']) {
+      for (const path of ['../file', '/outside', 'escape/file'])
+        expect((await call(name, { ...edit, path })).isError, name + path).toBe(true)
+      expect((await call(name, { ...edit, path: 'file', machine: 'other' })).isError).toBe(true)
+    }
+    expect(fsRead).not.toHaveBeenCalled()
+    expect((await call('edit', { ...edit, path: 'file' }, '&ro=1')).isError).toBe(true)
+    expect(fsWrite).not.toHaveBeenCalled()
+    expect((await call('edit', { ...edit, path: 'file', machine: 'a1' })).isError).toBeFalsy()
+    expect(fsWrite).toHaveBeenCalledWith('a1', join(cwd, 'file'), Buffer.from('new').toString('base64'))
+    exec.mockClear()
+    for (const command of ['git commit', 'git checkout .', 'git reset', 'git push', 'git -C . worktree add x',
+      'git config user.name x', 'git stash', 'git clean -fd', 'git rebase main', 'git merge main',
+      'git diff --output=/outside', 'cd /outside', 'cd ..', 'echo bad >> "/outside"', 'touch /outside'])
+      expect((await call('bash', { command })).isError, command).toBe(true)
+    expect((await call('bash', { command: 'pwd', machine: 'other' })).isError).toBe(true)
+    expect(exec).not.toHaveBeenCalled()
+    expect((await call('bash', { command: 'npm run check > /tmp/check.log' })).isError).toBeFalsy()
+    expect(exec.mock.calls[0][1]).toContain("cd -- '" + cwd + "' || exit 1\nnpm run check")
+  } finally {
+    await app.close()
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
 
 it('wraps Kanban task commands with persisted process ownership after the command policy check', async () => {
   let dispatched = ''

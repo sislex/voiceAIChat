@@ -22,7 +22,7 @@ import type { ToolOutputLimits } from '@voicechat/shared'
 import { conversationVariables, secureTools, TurnVariables } from '../studio/turnVariables.js'
 import { AgentFsError } from '../agents/registry.js'
 import type { MachinesService } from '../machines/service.js'
-import { evaluatePlanModeCommand } from './planMode.js'
+import { evaluatePlanCopyCommand, evaluatePlanModeCommand } from './planMode.js'
 import { bashFileReadRejection, evaluateBashFileRead } from './bashFileRead.js'
 import { processCommand, processTaskRoot } from './runProcesses.js'
 
@@ -269,14 +269,17 @@ export function registerRemoteBashMcp(
     scope.addContentTypeParser('*', (_req, _payload, done) => {
       done(null, undefined)
     })
-    scope.post<{ Querystring: { agent?: string; k?: string; cwd?: string; root?: string | string[]; ro?: string; project?: string; files?: string; conv?: string; evidence?: string; run?: string; stage?: string; make?: string; turn?: string } }>(
+    scope.post<{ Querystring: { agent?: string; k?: string; cwd?: string; root?: string | string[]; ro?: string; plan?: string; project?: string; files?: string; conv?: string; evidence?: string; run?: string; stage?: string; make?: string; turn?: string } }>(
       REMOTE_BASH_MCP_PATH,
       async (req, reply) => {
         if (req.query.k !== secret) return reply.code(403).send({ error: 'forbidden' })
         const agentId = req.query.agent ?? ''
+        const planCopy = req.query.plan === '1'
+        if (planCopy && (!agentId || !req.query.cwd || req.query.root !== req.query.cwd))
+          return reply.code(400).send({ error: 'Plan copy requires one root matching cwd and an agent' })
         const makeScoped = req.query.make === '1'
         const machineTools = !makeScoped || Boolean(agentId && req.query.cwd)
-        const safePath = async (target: { agentId: string; cwd?: string }, path: string) => makeScoped
+        const safePath = async (target: { agentId: string; cwd?: string }, path: string) => makeScoped || planCopy
           ? confinedPath(registry, target.agentId, target.cwd, remotePath(target.cwd, path))
           : remotePath(target.cwd, path, rootsFor(target))
         /**
@@ -318,7 +321,10 @@ export function registerRemoteBashMcp(
          */
         const resolveMachine = (machine?: string): { agentId: string; cwd?: string } => {
           const wanted = machine?.trim()
-          if (!wanted) return { agentId, cwd: req.query.cwd }
+          if (planCopy && wanted && wanted !== agentId &&
+              !machines.some(m => m.agentId === agentId && m.name === wanted))
+            throw Error('Для этапа доступна только машина рабочей копии плана')
+          if (planCopy || !wanted) return { agentId, cwd: req.query.cwd }
           const found = machines.filter((m) => m.agentId === wanted || m.name === wanted)
           if (!found.length) {
             const known = machines.map((m) => `«${m.name}»`).join(', ')
@@ -347,11 +353,11 @@ export function registerRemoteBashMcp(
         // Тип — Record, а не объект с необязательным полем: `machine?: undefined`
         // ломает совместимость с ZodRawShape (index signature не терпит undefined).
         const machineParam: Record<string, z.ZodOptional<z.ZodString>> = {}
-        if (machines.length) {
+        if (machines.length || planCopy) {
           machineParam.machine = z
             .string()
             .optional()
-            .describe('Имя или id другой машины проекта (см. инструмент machines); без него — выбранная машина')
+            .describe(planCopy ? 'Только машина рабочей копии' : 'Имя или id другой машины проекта (см. инструмент machines); без него — выбранная машина')
         }
 
         // Отмена команды именно этого запроса при обрыве (claude убит на barge-in),
@@ -397,19 +403,19 @@ export function registerRemoteBashMcp(
             return register(name, config, simulate as typeof handler)
           }
         }
-        if (conversationId && (rehearsal || labEffects(conversationId))) {
+        if (!planCopy && conversationId && (rehearsal || labEffects(conversationId))) {
           // Advertise the schema only. The lab gateway owns the private file handler.
           server.registerTool('write', {
             description: descriptionFor(server, 'builtin.tool.remote.write', 'Записать файл'), inputSchema: { path: z.string(), content: z.string(), ...machineParam }
           }, async () => ({ content: [], isError: true }))
         }
-        if (context && !makeScoped && req.query.files) {
+        if (!planCopy && context && !makeScoped && req.query.files) {
           const turn = context.scope(req.query.files)
           if (turn && turn.conversationId === req.query.conv) {
             await registerScreenTools(server, registry, context.db, turn, agentId, readOnly, context.ttsClient)
           }
         }
-        server.registerTool(
+        if (!planCopy) server.registerTool(
           'historical_evidence_verify',
           {
             description: descriptionFor(server, 'builtin.tool.remote.historical_evidence_verify', 'Сверяет SHA256 исходного исторического журнала, явно разрешённого текущему рану. Возвращает только хеш и размер, без содержимого и приватных путей. Требует подключённого источника и действующих полномочий рана.'),
@@ -482,6 +488,10 @@ export function registerRemoteBashMcp(
                 const listing = await registry.fsList(target.agentId, await safePath(target, match[2] ?? '.'))
                 return { content: [{ type: 'text' as const, text: trimToolOutput(JSON.stringify(listing), toolLimits.bashChars).text }] }
               }
+              if (planCopy) {
+                const verdict = evaluatePlanCopyCommand(command, req.query.cwd!)
+                if (!verdict.allowed) throw Error(verdict.reason)
+              }
               if (readOnly) {
                 const verdict = evaluatePlanModeCommand(command)
                 if (!verdict.allowed) {
@@ -513,7 +523,9 @@ export function registerRemoteBashMcp(
               const timeoutMs = Math.min(timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
               // Kanban supplies ownership; policy/file-read checks above still inspect the original command.
               const processRoot = cwd && req.query.run && target.agentId === agentId ? processTaskRoot(cwd) : null
-              const shellCommand = processRoot
+              const shellCommand = planCopy
+                ? `cd -- '${quoteCwd(cwd!, registry.platformOf(agentId))}' || exit 1\n${command}`
+                : processRoot
                 ? processCommand(command, cwd!, {}, timeoutMs, { root: processRoot, runId: req.query.run!, stage: req.query.stage ?? 'model', retain: true })
                 : cwd ? `cd -- '${quoteCwd(cwd, registry.platformOf(target.agentId))}' && ${command}` : command
               const res = await registry.exec(target.agentId, shellCommand, timeoutMs + (processRoot ? 15_000 : 0), abort.signal, { source: 'chat', conversationId: req.query.conv ?? null, ...(variables.sensitive ? { sensitive: true } : {}) })
@@ -559,7 +571,7 @@ export function registerRemoteBashMcp(
               // An attachment of the current turn is addressed by the path printed in the prompt
               // (`storage:<space>/<path>` with file storage) and lives outside any machine cwd.
               const requested = path.trim()
-              const attachment = (req.query.files && fileContexts ? fileContexts(req.query.files) ?? [] : []).find((item) =>
+              const attachment = (!planCopy && req.query.files && fileContexts ? fileContexts(req.query.files) ?? [] : []).find((item) =>
                 item.uploadId === requested || item.path === requested || item.name === requested || imageName(item.path) === requested)
               if (attachment) {
                 return {
@@ -580,7 +592,7 @@ export function registerRemoteBashMcp(
           }
         )
 
-        server.registerTool(
+        if (!planCopy) server.registerTool(
           'image',
           {
             description:
@@ -759,7 +771,7 @@ export function registerRemoteBashMcp(
 
         // Список машин проекта — только у хода с проектом: вне проекта модель
         // видит прежний набор инструментов и не гадает про недоступное.
-        if (machines.length) {
+        if (!planCopy && machines.length) {
           server.registerTool(
             'machines',
             {
@@ -794,7 +806,7 @@ export function registerRemoteBashMcp(
           )
         }
 
-        if (makeScoped && req.query.conv && makeFiles && await makeFiles.available(req.query.conv)) {
+        if (!planCopy && makeScoped && req.query.conv && makeFiles && await makeFiles.available(req.query.conv)) {
           const conversation = req.query.conv
           const writeAllowed = () => { if (readOnly) throw new Error('Read-only plan: file transfers are forbidden') }
           const success = () => ({ content: [{ type: 'text' as const, text: 'File transferred' }] })
