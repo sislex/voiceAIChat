@@ -58,6 +58,17 @@ function readOnly(address?: string) {
   return url.href
 }
 
+/**
+ * A search of code needs two tools. With the full set every step carried 44 descriptions of Make tools (30 KB)
+ * and hints of the workshop, pictures and the knowledge base, none of which the search may use.
+ */
+export function searchBase<T extends LlmRequest>(base: T): T {
+  if (!base.makeMcpUrl || !URL.canParse(base.makeMcpUrl)) return base
+  const url = new URL(base.makeMcpUrl)
+  url.searchParams.set('tools', 'stands_list,stand_files')
+  return { ...cleanBase(base), previewMcpUrl: undefined, makeMcpUrl: url.href } as T
+}
+
 interface WorkerWorkspace { agentId: string; cwd: string }
 
 export function writableRemote(base: LlmRequest) {

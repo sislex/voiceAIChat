@@ -3986,7 +3986,8 @@ Two KB MCP tools of a roles turn hand work to a separate read-only stage on the 
 - `page_check`, when the turn has a browser: a clean browser stage checks a page after an edit.
 - `research`, optional, when the turn has Make or a machine: a stage searches the code and names places as
   `stand 2, path:12-40 — why`; the server reads those lines through the read-only Make address and adds their exact
-  text (`roles/codeRefs.ts`), so the stage does not spend output tokens on copying code.
+  text (`roles/codeRefs.ts`), so the stage does not spend output tokens on copying code. With Make the stage gets only `stands_list` and
+  `stand_files` (`searchBase`): no other service, no hints of theirs, no choice of mode skills.
 
 `research` is off unless `VC_ROLES_RESEARCH=1`. Its first version, which copied fragments itself, was measured on 2026-12-28 with GPT-6.3 Astra, two runs each, all
 answers right: a narrow code question costs $0.255 and 42 s directly, $0.284 and 108 s through `research`; a wide
@@ -4014,7 +4015,7 @@ Stages receive every service with `ro=1`. KB MCP then registers only the tools `
 no releases, no deployment and no stages of its own.
 
 A roles turn has no saved thread, so every model step reads the whole prompt again. It therefore
-carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (40,000 by default) plus the
+carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (12,000 by default) plus the
 summary, with a hint to use the history tools, and the short catalog of mode skills. Without the
 history tools the full budget applies.
 
