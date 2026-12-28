@@ -4011,8 +4011,9 @@ Comparing on real work:
 Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
 A call longer than four minutes answers `running` with an id and is asked for again. Runner 0.3.38 is required: it raises
 the Codex limit of a tool call from 60 s to ten minutes. The limit of 45 s used before cost one more step of the main
-model, with its whole context, for every search and most page checks. `stand_check` and `page_check` run in one step. One task covers the whole page check with every width: paired runs spent
-up to three stages on what one could do. In Make `page_check` first asks the preview panel
+model, with its whole context, for every search and most page checks. `stand_check` and `page_check` run in one step. One task covers the whole page check, up to five points:
+the scenario at one width and only measurements at the narrow one; a repeat checks only the corrected point. Three full
+widths took 154 s and their repeat 185 s in a paired run. In Make `page_check` first asks the preview panel
 for its status (`previewState`): without an open panel it answers at once instead of starting a stage that can
 only find that out (two such attempts took 90 s in a paired run). With an open panel the task opens with the stand
 behind the proxy address (`StandProxy.standOf`, `roles/previewFact.ts`): a clean stage took the lease port for another
