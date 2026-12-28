@@ -123,6 +123,18 @@ export function readTarget(deps: TurnManagerDeps, chosen: Target, usable: (value
     : { provider, model: claudeModelAlias(model), client: wrap(deps.claude) }
 }
 
+const MAX_TRIALS = 3
+/** `VC_STAGE_TRIALS=codex:gpt-6-luna,claude:haiku`: models that get every reading stage as well, to compare them on real work. */
+export function stageTrials(deps: TurnManagerDeps, usable: (value: string) => boolean, wrap: (client: LlmClient) => LlmClient,
+  configured = process.env.VC_STAGE_TRIALS ?? ''): Target[] {
+  return [...new Set(configured.split(',').map(item => item.trim()).filter(Boolean))].filter(usable).slice(0, MAX_TRIALS).flatMap((pair): Target[] => {
+    const provider = pair.startsWith('codex:') ? 'codex' as const : 'claude' as const
+    const model = pair.slice(pair.indexOf(':') + 1)
+    if (provider === 'codex') return deps.codex ? [{ provider, model, client: wrap(deps.codex) }] : []
+    return [{ provider, model: claudeModelAlias(model), client: wrap(deps.claude) }]
+  })
+}
+
 export interface RoleRoute {
   answer?: { text: string; request: TurnRequestInfo; role: 'dispatcher' | 'planner' | 'worker' | 'checker' }
   planRun?: TurnMeta['planRun']

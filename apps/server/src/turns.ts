@@ -6,7 +6,8 @@ import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
 import { pageCheckHint, researchHint } from './roles/stageToolText.js'
-import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { makeLineReader, withSource } from './roles/codeRefs.js'
+import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -2768,7 +2769,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (deps.rolesExecute && !outbound.textOnly && outbound.kbMcpUrl && !turn.done) {
         const reader = readTarget(deps, planner, usable, accounted) ?? planner
         const usage = (routing ??= { usage: {} }).usage
-        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan']) => createStageTool({ ...common, kind, plan,
+        const tool = (kind: string, plan: Parameters<typeof createStageTool>[0]['plan'], more: Pick<Parameters<typeof createStageTool>[0], 'finish' | 'trials'> = {}) => createStageTool({ ...common, ...more, kind, plan,
           base: { ...outbound, userId, model: reader.model }, provider: reader.provider,
           client: reader.client, wrap: client => client, idleMs: TURN_START_TIMEOUT_MS, mask: value => variables.mask(value),
           onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
@@ -2778,9 +2779,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           pageCheck = tool('check', pageCheckStage(openPage && variables.mask(openPage)))
           hints.push(pageCheckHint)
         }
-        // Off by default: measured, a separate search costs the same and takes twice as long (docs/kb/server-internals.md).
+        // Off by default until measured (docs/kb/server-internals.md): the first version, which described the places
+        // in words, cost the same as a search by the main model and took twice as long.
         if (process.env.VC_ROLES_RESEARCH === '1' && (outbound.makeMcpUrl || outbound.remote)) {
-          research = tool('research', researchStage)
+          const makeUrl = outbound.makeMcpUrl
+          research = tool('research', researchStage, { trials: stageTrials(deps, usable, accounted),
+            ...(makeUrl ? { finish: text => withSource(text, makeLineReader(makeUrl)) } : {}) })
           hints.push(researchHint)
         }
         turn.closeStageTools = () => { pageCheck?.close(); research?.close() }

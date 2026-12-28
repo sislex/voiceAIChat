@@ -17,11 +17,18 @@ interface Options extends Omit<Worker, 'stage' | 'inputs' | 'planStageId' | 'par
   mask: <T>(value: T) => T
   onSpend: (usage: TurnMeta) => void
   waitMs?: number
+  /** Changes the answer for the main model; the journal keeps what the stage itself wrote. */
+  finish?: (text: string) => Promise<string>
+  /**
+   * Trial variants: the same task goes to these models at the same time. Their answers never reach the main model,
+   * the journal keeps them for comparison. Only for stages that change nothing and share nothing.
+   */
+  trials?: Array<{ provider: Worker['provider']; model: string; client: LlmClient }>
 }
 
 /** A separate read-only stage the main model calls as a tool. One call at a time: a page check shares the browser with the main model. */
 export function createStageTool(options: Options): { run: StageTool; close: () => void } {
-  const { kind, plan, mask, onSpend, waitMs = STAGE_TOOL_WAIT_MS, ...worker } = options
+  const { kind, plan, mask, onSpend, waitMs = STAGE_TOOL_WAIT_MS, finish, trials = [], ...worker } = options
   let count = 0
   let closed = false
   let running: { id: string; result: Promise<StageToolResult> } | undefined
@@ -31,13 +38,29 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
     cancel = () => handle.cancel()
     return handle
   } }
+  const trialHandles = new Set<{ cancel: () => void }>()
+  const startTrials = (task: string, id: string) => trials.forEach((trial, index) => {
+    const client: LlmClient = { send(request, handlers) {
+      const handle = trial.client.send(request, handlers)
+      trialHandles.add(handle)
+      return handle
+    } }
+    void runWorker({ ...worker, base: { ...worker.base, model: trial.model }, provider: trial.provider, client, stage: plan(task), inputs: new Map(),
+      planStageId: `${id}-trial${index + 1}`, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS })
+      .then(run => { if (!closed) onSpend(run.usage) }, () => { /* The journal has the failure; the turn does not depend on a trial. */ })
+  })
   const start = async (task: string): Promise<StageToolResult> => {
+    const id = kind + '-' + ++count
     try {
+      startTrials(task, id)
       const run = await runWorker({ ...worker, client, stage: plan(task), inputs: new Map(),
-        planStageId: kind + '-' + ++count, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS })
+        planStageId: id, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS })
       if (!closed) onSpend(run.usage)
       if (!run.ok) return { status: 'error', text: run.error }
-      if (run.result.kind === 'result') return { status: 'done', text: mask(run.result.output) }
+      if (run.result.kind === 'result') {
+        const text = finish ? await finish(run.result.output).catch(() => run.result.kind === 'result' ? run.result.output : '') : run.result.output
+        return { status: 'done', text: mask(text) }
+      }
       return { status: 'needs_input', text: run.result.kind === 'needs_input' ? mask(run.result.missing.join('\n')) : 'Сузь задание: в нём больше одного вопроса.' }
     } catch (error) { return { status: 'error', text: error instanceof Error ? error.message : String(error) } }
   }
@@ -63,18 +86,21 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
     close() {
       closed = true
       if (running) try { cancel?.() } catch { /* The runner may have disconnected. */ }
+      for (const handle of trialHandles) try { handle.cancel() } catch { /* Same. */ }
     }
   }
 }
 
 export function pageCheckStage(page?: string) { return (task: string): PlanStage => cleanPlan(task, page).stages[0] }
 
-/** Facts from files, logs and the knowledge base; every service the stage gets is read-only. */
+/** Finds the places a change needs; every service the stage gets is read-only. The server adds the source of the places it names. */
 export function researchStage(task: string): PlanStage {
-  return { id: 's1', title: 'Поиск и чтение', task, access: 'read', needs: [], material: undefined,
-    constraints: ['Ничего не меняй и не запускай. Сначала ищи, потом читай только нужные строки, а не файлы целиком.'],
+  return { id: 's1', title: 'Поиск мест в коде', task, access: 'read', needs: [], material: undefined,
+    constraints: ['Ничего не меняй и не запускай. Начинай с поиска по всей папке, потом читай только строки вокруг найденного, а не файлы целиком.', 'Код в ответ не переписывай: его по номерам строк подставит сервер.'],
     result: { type: 'text', requirements: [
-      'Сначала ответ на вопрос. Затем по каждому найденному месту: путь и строки, имя функции или компонента, точный фрагмент исходного текста с отступами, без сокращений и номеров строк, и что с ним связано.',
-      'Отделяй увиденное от предположений. Чего не нашёл, назови и скажи, где искал. Если без беседы задание неоднозначно, верни needs_input с тем, чего не хватает.'
+      'Сначала вывод в 1–3 предложениях: как это устроено и что нужно менять.',
+      'Затем каждое место отдельной строкой точно в таком виде: «стенд 2, путь/от/папки/стенда.tsx:120-168 — что здесь и зачем». Диапазон охватывает всю функцию, блок разметки или стиль, который придётся менять, но не больше 160 строк. Не больше 12 мест, самые важные первыми.',
+      'Включи всё, без чего правку не сделать: само место, обработчики и состояние, типы и импорты, похожий готовый образец, стили и тесты.',
+      'Отделяй увиденное от предположений. Чего не нашёл, назови. Если без беседы задание неоднозначно, верни needs_input с тем, чего не хватает.'
     ] } }
 }
