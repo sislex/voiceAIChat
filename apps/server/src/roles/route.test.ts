@@ -324,6 +324,9 @@ describe('roles turn', () => {
       ['no browser', request, false, false],
       ['an attachment', request, 'panel', true],
       ['no address', 'Проверь страницу библиотеки', 'panel', false],
+      ['a reference to recent changes', 'Проверь на http://localhost:1234/, что последние правки работают', 'panel', false],
+      ['a reference to an agreement', 'Проверь http://localhost:1234/ по плану, о котором договорились', 'panel', false],
+      ['a repeated check', 'Проверь ещё раз http://localhost:1234/ на ширине 390', 'panel', false],
       ['no check', 'Открой http://localhost:1234/ и исправь кнопку', 'panel', false]
     ] as const)('is not offered with %s', async (_, text, browser, file) => {
       const t = await page(text, [forward, forward, 'Обычный ответ'], browser, file)
