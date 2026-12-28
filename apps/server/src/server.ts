@@ -2180,12 +2180,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     baseUrl: opts.config.modelApiProviderUrl, runnerToken: opts.config.llmRunnerToken })
   const speechProxy = { enabled: opts.config.speechApiProxy, runners: {
     stt: { url: opts.config.sttRunnerUrl, token: opts.config.sttRunnerToken },
-    tts: { url: opts.config.ttsRunnerUrl, token: opts.config.ttsRunnerToken }
+    tts: { url: opts.config.ttsRunnerUrl, token: opts.config.ttsRunnerToken },
+    translate: { url: opts.config.translateRunnerUrl, token: opts.config.translateRunnerToken }
   } }
   registerSpeechRunner(app, { ...speechProxy, authenticate, token: modelTokens.token })
   registerModelRunner(app, { db, webGrant, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
-    speechProxy: async req => (await speechProxyCapabilities(speechProxy)).filter(kind =>
-      req.user?.account?.capabilities.includes(kind === 'stt' ? 'voice.stt' : 'voice.tts')),
+    speechProxy: async req => speechProxyCapabilities(speechProxy, req.user?.account?.capabilities ?? []),
     ...(opts.config.modelApiProviderProxy && opts.config.modelApiProviderUrl && opts.config.llmRunnerToken
       ? { providerProxy: () => runnerProviderProxy(opts.config.modelApiProviderUrl!, opts.config.llmRunnerToken!) } : {}),
     ...(toolTransitHub ? { transit: toolTransitHub, transitAllowed: (sid: string) => db.llm.modelTokenToolTransit(sid) } : {}),

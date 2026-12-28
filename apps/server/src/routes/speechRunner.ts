@@ -19,9 +19,16 @@ interface Options {
   requestsPerMinute?: number
   bodyBytes?: number
 }
-const kinds: SpeechProxyKind[] = ['stt', 'tts']
+const kinds: SpeechProxyKind[] = ['stt', 'tts', 'translate']
+const TRANSLATE_RUNNER = { health: '/v1/health', voices: '/v1/voices', translate: '/v1/translate' } as const
+const requiredCapabilities = {
+  stt: ['voice.stt'], tts: ['voice.tts'], translate: ['voice.stt', 'voice.tts']
+} as const
+function tariffAllows(kind: SpeechProxyKind, capabilities: readonly string[]) {
+  return requiredCapabilities[kind].every(value => capabilities.includes(value))
+}
 const positive = (n: number | undefined, fallback: number) => Number.isSafeInteger(n) && n! > 0 ? n! : fallback
-const excluded = new Set(['authorization', 'cookie', 'set-cookie', 'x-api-key', 'host', 'connection',
+const excluded = new Set(['authorization', 'sec-websocket-protocol', 'cookie', 'set-cookie', 'x-api-key', 'host', 'connection',
   'keep-alive', 'transfer-encoding', 'te', 'trailer', 'upgrade', 'proxy-authorization', 'proxy-authenticate', 'location'])
 function headers(input: IncomingHttpHeaders) {
   const connection = String(input.connection ?? '').toLowerCase().split(',').map(s => s.trim())
@@ -39,9 +46,10 @@ export function speechRunnerBase(runner: Runner): URL | undefined {
     return url
   } catch { return }
 }
-export async function speechProxyCapabilities(opts: Pick<Options, 'enabled' | 'runners'>): Promise<SpeechProxyKind[]> {
+export async function speechProxyCapabilities(opts: Pick<Options, 'enabled' | 'runners'>, capabilities: readonly string[]): Promise<SpeechProxyKind[]> {
   if (!opts.enabled) return []
   const available = await Promise.all(kinds.map(async kind => {
+    if (!tariffAllows(kind, capabilities)) return false
     const base = speechRunnerBase(opts.runners[kind])
     if (!base) return false
     try {
@@ -56,6 +64,9 @@ export async function speechProxyCapabilities(opts: Pick<Options, 'enabled' | 'r
 
 /** Default-deny by method, contract path and transport, before URL normalization. */
 function allowedOperation(kind: SpeechProxyKind, method: string, path: string, websocket: boolean): boolean {
+  if (kind === 'translate') return method === 'GET' && (websocket
+    ? path === TRANSLATE_RUNNER.translate
+    : path === TRANSLATE_RUNNER.health || path === TRANSLATE_RUNNER.voices)
   if (websocket) return kind === 'stt' && method === 'GET' && path === STT_RUNNER.transcribe
   if (kind === 'stt') return method === 'GET' && (path === STT_RUNNER.health || path === STT_RUNNER.models)
   if (method === 'GET' && (path === TTS_RUNNER.health || path === TTS_RUNNER.voices)) return true
@@ -93,7 +104,7 @@ export function registerSpeechRunner(app: FastifyInstance, opts: Options) {
           const token = opts.token(req)
           if (!token) return reply.code(403).send({ error: 'token_scope_denied' })
           if (!opts.enabled) return reply.code(503).send({ error: 'speech_proxy_unavailable' })
-          if (!req.user.account?.capabilities.includes(kind === 'stt' ? 'voice.stt' : 'voice.tts'))
+          if (!tariffAllows(kind, req.user.account?.capabilities ?? []))
             return reply.code(403).send({ error: 'tariff_denied' })
           const runnerPath = '/' + req.raw.url!.slice(prefix.length).split('?')[0]
           if (!allowedOperation(kind, req.method, runnerPath, req.headers.upgrade?.toLowerCase() === 'websocket'))
@@ -161,6 +172,19 @@ export function registerSpeechRunner(app: FastifyInstance, opts: Options) {
             from.once('close', stop)
           }
           relay(socket, upstream); relay(upstream, socket)
+          if (kind === 'translate') {
+            for (const peer of [socket, upstream]) {
+              let alive = true
+              peer.on('pong', () => { alive = true })
+              const heartbeat = setInterval(() => {
+                if (peer.readyState !== WebSocket.OPEN) return
+                if (!alive) return stop()
+                alive = false
+                peer.ping()
+              }, 30_000)
+              peer.once('close', () => clearInterval(heartbeat))
+            }
+          }
           upstream.resume()
         },
         handler: async (req, reply) => {

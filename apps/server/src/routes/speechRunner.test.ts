@@ -16,7 +16,7 @@ import { registerSpeechRunner, speechProxyCapabilities, speechRunnerBase } from 
 const cleanup: Array<() => Promise<unknown>> = []
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.restoreAllMocks() })
 const user = { name: 'owner', role: 'developer', account: { tenantId: 'tenant', capabilities: ['voice.stt', 'voice.tts'] } } as SessionUser
-async function fixture(options: { enabled?: boolean; denied?: boolean; url?: string; rate?: number; concurrency?: number; bodyBytes?: number } = {}) {
+async function fixture(options: { translateUrl?: string; missing?: 'voice.stt' | 'voice.tts'; enabled?: boolean; denied?: boolean; url?: string; rate?: number; concurrency?: number; bodyBytes?: number } = {}) {
   const calls: Array<{ url: string; auth?: string; body: string }> = []
   const runner = Fastify()
   await runner.register(websocket)
@@ -45,31 +45,117 @@ async function fixture(options: { enabled?: boolean; denied?: boolean; url?: str
       } else socket.send(data, { binary })
     })
   })
+  const frames: Array<[boolean, string]> = []
+  let runnerHeaders: import('node:http').IncomingHttpHeaders = {}
+  runner.get('/v1/translate', { websocket: true }, (socket, req) => {
+    runnerHeaders = req.headers
+    socket.on('message', (data, binary) => {
+      frames.push([binary, (data as Buffer).toString('hex')])
+      socket.send(data, { binary })
+    })
+  })
   const runnerUrl = await runner.listen({ host: '127.0.0.1', port: 0 })
   cleanup.push(() => runner.close())
   const app = Fastify()
   await app.register(websocket)
+  const capabilities = user.account!.capabilities.filter(value => !options.denied && value !== options.missing)
   const authority = modelTokenAuthority(async req => {
     const value = req.headers.authorization
     if (!value) return { ok: false, status: 401, error: 'unauthorized' }
     if (value === 'Bearer model-secret' && !req.url.startsWith('/api/model-runner/v1/'))
       return { ok: false, status: 403, error: 'token_scope_denied' }
-    return { ok: true, user: options.denied ? { ...user, account: { ...user.account!, capabilities: [] } } : user,
+    return { ok: true, user: { ...user, account: { ...user.account!, capabilities } },
       access: value === 'Bearer wrong-secret' ? 'read' : value === 'Bearer full-secret' ? 'full' : 'models', sid: 'token-id', tenantId: 'tenant' }
   }, async () => undefined)
   authority.register(app)
   const config = { enabled: options.enabled ?? true, runners: {
-    stt: { url: options.url ?? runnerUrl, token: 'runner-secret' }, tts: { url: options.url ?? runnerUrl, token: 'runner-secret' }
+    stt: { url: options.url ?? runnerUrl, token: 'runner-secret' }, tts: { url: options.url ?? runnerUrl, token: 'runner-secret' },
+    translate: { url: options.translateUrl === 'fake' ? runnerUrl : options.translateUrl, token: 'translate-secret' }
   } }
   registerSpeechRunner(app, { ...config, authenticate: authority.authenticate, token: authority.token,
     requestsPerMinute: options.rate, concurrency: options.concurrency, bodyBytes: options.bodyBytes })
   const url = await app.listen({ host: '127.0.0.1', port: 0 })
   cleanup.push(() => app.close())
-  return { app, url, calls, config, requests }
+  return { app, url, calls, config, requests, capabilities, frames, get runnerHeaders() { return runnerHeaders } }
 }
 const auth = { authorization: 'Bearer model-secret' }
 const path = '/api/speech-runner/v1/stt/v1/health'
 describe('speech runner API', () => {
+  const translate = '/api/speech-runner/v1/translate/v1/'
+  it('preserves ordered translation frames and isolates credentials across the upgrade', async () => {
+    const f = await fixture({ translateUrl: 'fake' })
+    expect(await speechProxyCapabilities(f.config, f.capabilities)).toEqual(['stt', 'tts', 'translate'])
+    const voices = await f.app.inject({ url: translate + 'voices', headers: { authorization: 'Bearer full-secret' } })
+    expect(voices.json()).toEqual([{ id: 'voice', label: 'Voice' }])
+    const socket = new WebSocket(f.url.replace('http:', 'ws:') + translate + 'translate',
+      ['sislexa-translate', 'sislexa-bearer.model-secret'])
+    const upgrade = once(socket, 'upgrade')
+    await once(socket, 'open')
+    try {
+      expect(socket.protocol).toBe('sislexa-translate')
+      expect(JSON.stringify((await upgrade)[0].headers)).not.toContain('translate-secret')
+      expect(f.runnerHeaders.authorization).toBe('Bearer translate-secret')
+      expect(JSON.stringify(f.runnerHeaders)).not.toContain('model-secret')
+      const values = [JSON.stringify({ t: 'start', schemaVersion: 1, runId: 'r', sourceLanguage: 'th',
+        targetLanguage: 'ru', speech: true, format: { encoding: 'pcm_s16le', sampleRate: 16000, channels: 1 } }),
+        Buffer.from([255, 0, 1, 2]), '{"t":"flush", "runId":"r"}', Buffer.from([0, 128]), '{"t":"end","runId":"r"}']
+      const received: Array<[boolean, string]> = []
+      socket.on('message', (data: Buffer, binary) => received.push([binary, data.toString('hex')]))
+      for (const value of values) socket.send(value)
+      const expected = values.map(value => [Buffer.isBuffer(value), Buffer.from(value).toString('hex')])
+      await vi.waitFor(() => expect(received).toEqual(expected))
+      expect(f.frames).toEqual(expected)
+    } finally { socket.close(); await once(socket, 'close') }
+  })
+  it('keeps both translation peers alive through ten minutes of silence', async () => {
+    const f = await fixture({ translateUrl: 'fake' })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const socket = new WebSocket(f.url.replace('http:', 'ws:') + translate + 'translate', { headers: auth })
+    try {
+      await once(socket, 'open')
+      const ping = WebSocket.prototype.ping
+      const pongs: Promise<unknown>[] = []
+      vi.spyOn(WebSocket.prototype, 'ping').mockImplementation(function (this: WebSocket) {
+        pongs.push(once(this, 'pong'))
+        ping.call(this)
+      })
+      for (let i = 0; i < 21; i++) {
+        vi.advanceTimersByTime(30_000)
+        expect(pongs).toHaveLength(2)
+        await Promise.all(pongs.splice(0))
+      }
+      const reply = once(socket, 'message')
+      socket.send('still here')
+      expect((await reply)[0].toString()).toBe('still here')
+    } finally {
+      vi.useRealTimers()
+      socket.terminate()
+    }
+  })
+  it.each(['voice.stt', 'voice.tts'] as const)('denies translation without %s', async missing => {
+    const f = await fixture({ translateUrl: 'fake', missing })
+    const response = await f.app.inject({ url: translate + 'health', headers: auth })
+    expect(response.statusCode).toBe(403)
+    expect(response.json()).toEqual({ error: 'tariff_denied' })
+    expect(f.requests).toEqual([])
+    expect(await speechProxyCapabilities(f.config, f.capabilities)).toEqual([missing === 'voice.stt' ? 'tts' : 'stt'])
+  })
+  it.each([undefined, 'http://127.0.0.1:1'])('isolates missing or offline translation (%s)', async translateUrl => {
+    const f = await fixture({ translateUrl })
+    const response = await f.app.inject({ url: translate + 'health', headers: auth })
+    expect(response.statusCode).toBe(503)
+    expect(response.json()).toEqual({ error: 'runner_unavailable' })
+    const socket = new WebSocket(f.url.replace('http:', 'ws:') + translate + 'translate', { headers: auth })
+    socket.on('error', () => {})
+    const [, reply] = await once(socket, 'unexpected-response')
+    reply.resume()
+    socket.terminate()
+    expect(reply.statusCode).toBe(503)
+    expect(await speechProxyCapabilities(f.config, f.capabilities)).toEqual(['stt', 'tts'])
+    for (const kind of ['stt', 'tts']) {
+      expect((await f.app.inject({ url: path.replace('/stt/', '/' + kind + '/'), headers: auth })).statusCode).toBe(200)
+    }
+  })
   it('authenticates models/full tokens and rejects missing, other scope and tariff denial', async () => {
     const { app } = await fixture()
     expect((await app.inject({ url: path })).statusCode).toBe(401)
@@ -82,7 +168,7 @@ describe('speech runner API', () => {
   it('passes health and HTTP bytes without leaking client credentials in calls or logs', async () => {
     const log = vi.spyOn(console, 'info').mockImplementation(() => {})
     const { app, calls, config } = await fixture()
-    expect(await speechProxyCapabilities(config)).toEqual(['stt', 'tts'])
+    expect(await speechProxyCapabilities(config, user.account!.capabilities)).toEqual(['stt', 'tts'])
     const response = await app.inject({ method: 'POST', url: '/api/speech-runner/v1/tts/v1/runs?mode=1',
       headers: { ...auth, 'content-type': 'text/plain', cookie: 'private', 'x-api-key': 'private' }, payload: 'speech-content' })
     expect(response.statusCode).toBe(201)
@@ -155,6 +241,11 @@ describe('speech runner API', () => {
   it('denies runner mutations and unknown method/path combinations before contacting the runner', async () => {
     const { url, requests } = await fixture()
     const operations = [
+      ['translate', 'GET', '/v1/translate'],
+      ['translate', 'GET', '/v1/models'],
+      ['translate', 'POST', '/v1/runs'],
+      ['translate', 'HEAD', '/v1/voices'],
+      ['translate', 'DELETE', '/v1/health'],
       ['tts', 'DELETE', TTS_RUNNER.voices + '/voice'],
       ['stt', 'DELETE', STT_RUNNER.models + '/small'],
       ['stt', 'POST', STT_RUNNER.models + '/small/download'],
@@ -195,9 +286,9 @@ describe('speech runner API', () => {
       expect(requests).toEqual([])
     }
   })
-  it('rejects WebSocket upgrades except STT transcription before contacting the runner', async () => {
+  it('rejects WebSocket upgrades on forbidden paths before contacting the runner', async () => {
     const { url, requests } = await fixture()
-    for (const operation of ['tts' + TTS_RUNNER.health, 'tts' + STT_RUNNER.transcribe, 'stt' + STT_RUNNER.models]) {
+    for (const operation of ['translate/v1/health', 'translate/v1/voices', 'translate/v1/transcribe', 'tts' + TTS_RUNNER.health, 'tts' + STT_RUNNER.transcribe, 'stt' + STT_RUNNER.models]) {
       const socket = new WebSocket(url.replace('http:', 'ws:') + '/api/speech-runner/v1/' + operation, { headers: auth })
       socket.on('error', () => {})
       await new Promise<void>((resolve, reject) => {
@@ -237,12 +328,12 @@ describe('speech runner API', () => {
   it('returns sanitized 503 when disabled or unavailable including WebSocket handshake', async () => {
     const disabled = await fixture({ enabled: false })
     expect((await disabled.app.inject({ url: path, headers: auth })).json()).toEqual({ error: 'speech_proxy_unavailable' })
-    expect(await speechProxyCapabilities(disabled.config)).toEqual([])
+    expect(await speechProxyCapabilities(disabled.config, disabled.capabilities)).toEqual([])
     const offline = await fixture({ url: 'http://127.0.0.1:1' })
     const response = await offline.app.inject({ url: path, headers: auth })
     expect(response.statusCode).toBe(503)
     expect(response.json()).toEqual({ error: 'runner_unavailable' })
-    expect(await speechProxyCapabilities(offline.config)).toEqual([])
+    expect(await speechProxyCapabilities(offline.config, offline.capabilities)).toEqual([])
     const socket = new WebSocket(offline.url.replace('http:', 'ws:') + '/api/speech-runner/v1/stt/v1/transcribe', { headers: auth })
     socket.on('error', () => {})
     await new Promise<void>(resolve => socket.once('unexpected-response', (_req, reply) => {

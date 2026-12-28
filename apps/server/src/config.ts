@@ -206,6 +206,8 @@ export interface ServerConfig {
   ttsRunnerUrl?: string
   /** Обязательный Bearer-токен TTS Runner. */
   ttsRunnerToken?: string
+  translateRunnerUrl?: string
+  translateRunnerToken?: string
   /** Внутренний STT Runner; сервер никогда не открывает его браузеру. */
   sttRunnerUrl?: string
   sttRunnerToken?: string
@@ -440,6 +442,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmRunnerConnectTimeoutMs: parsePositiveInt(env.VC_LLM_RUNNER_TIMEOUT_MS),
     ttsRunnerUrl: env.VC_TTS_RUNNER_URL,
     ttsRunnerToken: env.VC_TTS_RUNNER_TOKEN,
+    translateRunnerUrl: env.VC_TRANSLATE_RUNNER_URL,
+    translateRunnerToken: env.VC_TRANSLATE_RUNNER_TOKEN,
     sttRunnerUrl: env.VC_STT_RUNNER_URL,
     sttRunnerToken: env.VC_STT_RUNNER_TOKEN,
     sttRunnerConnectTimeoutMs: parsePositiveInt(env.VC_STT_RUNNER_TIMEOUT_MS),

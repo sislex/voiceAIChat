@@ -16,10 +16,11 @@ test('speech is discovered from Core and explicit settings survive', async () =>
   const initial = 'PUBLIC_CHAT_MODEL_API=true\nPUBLIC_RUNNER_URL=https://core.example/api/model-runner\nPUBLIC_RUNNER_TOKEN=secret\n'
   try {
     writeFileSync(file, initial)
-    await applySpeechApi(state, async () => ({ capabilities: { speechProxy: ['stt', 'tts'] } }))
+    await applySpeechApi(state, async () => ({ capabilities: { speechProxy: ['stt', 'tts', 'translate'] } }))
     const env = parseEnv(readFileSync(file, 'utf8'))
     assert.equal(env.PUBLIC_STT_RUNNER_URL, 'https://core.example/api/speech-runner/v1/stt')
     assert.equal(env.PUBLIC_TTS_RUNNER_TOKEN, 'secret')
+    assert.equal(env.PUBLIC_TRANSLATE_RUNNER_URL, undefined)
     assert.match(configureSql(env).join('\n'), /voice.stt/)
     await applySpeechApi(state, async () => ({}))
     assert.equal(parseEnv(readFileSync(file, 'utf8')).PUBLIC_STT_RUNNER_URL, undefined)
