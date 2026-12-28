@@ -99,7 +99,8 @@ export const userStandResultSchema = z.union([
     gate: z.object({ command: z.string(), ok: z.boolean(), exitCode: z.number().int().nullable() }).strict().optional(),
     branch: z.string().nullable().optional(), files: z.array(z.object({ path: z.string(), status: z.string() }).strict()).optional(),
     branches: z.array(z.object({ name: z.string(), current: z.boolean() }).strict()).optional(),
-    commit: z.string().optional(), diff: z.string().optional(), truncated: z.boolean().optional(), output: z.string().optional()
+    commit: z.string().optional(), diff: z.string().optional(), truncated: z.boolean().optional(), output: z.string().optional(),
+    matches: z.array(z.object({ path: z.string(), line: z.number().int(), text: z.string() }).strict()).optional()
   }).strict() }).strict(),
   standResearchResultSchema
 ])

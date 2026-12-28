@@ -6,7 +6,7 @@ import path from 'node:path'
 import type { UserStandGitOperation } from './userStand.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ProjectPreviews } from './projectPreview.js'
-import { UserStands, externalUserStandId, userStandId } from './userStand.js'
+import { UserStands, externalUserStandId, userStandId, userStandResultSchema } from './userStand.js'
 import { LocalMakeCore } from './localCore.js'
 import { createMakeCoreDispatcher } from './coreRpc.js'
 import { StandProxy } from '../standProxy.js'
@@ -54,7 +54,8 @@ describe('UserStands', () => {
     const { folder, stands: s } = stands([{ agentId: 'm1', name: 'Mac', access: 'read' }])
     const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' })
     const grep = async (operation: Omit<Extract<UserStandGitOperation, { op: 'grep' }>, 'op'>) =>
-      (await s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation: { op: 'grep', ...operation } }) as { git: { matches: unknown[]; truncated: boolean } }).git
+      // Make receives the result through this schema, so a field missing there fails every search.
+      (userStandResultSchema.parse(await s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation: { op: 'grep', ...operation } })) as { git: { matches: unknown[]; truncated: boolean } }).git
     sh('git init -q && mkdir -p src/ui dist && echo dist > .gitignore')
     writeFileSync(path.join(folder, 'src/ui/a.ts'), 'one\nconst label = "Привет: $(x)"\n')
     writeFileSync(path.join(folder, 'notes.md'), 'привет: $(x)\n')
@@ -84,7 +85,7 @@ describe('UserStands', () => {
   it('aborts a conflicting dev merge, preserves HEAD and restricts pushes', async () => {
     const { folder, stands: s } = stands()
     const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' }).trim()
-    const git = (operation: UserStandGitOperation) => s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation })
+    const git = async (operation: UserStandGitOperation) => userStandResultSchema.parse(await s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation }))
     sh('git init -q -b main && git config user.name test && git config user.email test@example.com && git init -q --bare ../origin && git remote add origin ../origin && echo base > a && git add a && git commit -qm base')
     for (const name of ['main', 'dev']) {
       if (name === 'dev') sh('git checkout -qb dev')
