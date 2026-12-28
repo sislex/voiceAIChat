@@ -1,7 +1,7 @@
 import { setCapabilityDraft } from './prompt/capabilitySource.js'
 import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
-import type { PageCheck } from './roles/pageCheck.js'
+import type { StageTool } from './roles/stageTool.js'
 import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
@@ -2209,7 +2209,7 @@ describe('turns: MCP-инструменты базы знаний и режим�
     await db.chat.setConversationProcessing(U, conv.id, 'roles')
     await db.chat.setConversationKbContextMode(U, conv.id, 'manual')
     const sent: LlmRequest[] = []
-    let entry: { pageCheck?: () => PageCheck | undefined } | undefined
+    let entry: { pageCheck?: () => StageTool | undefined } | undefined
     let checked: unknown
     const client: LlmClient = { send(req, h) {
       if (req.textOnly) { void h.onDone('{"kind":"forward","reason":"Правка"}'); return { cancel() {} } }

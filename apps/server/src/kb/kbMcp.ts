@@ -12,7 +12,8 @@ import { registerMachineStands } from './machineStands.js'
 import { activeSharedMode } from '../sharedModes/access.js'
 import { conversationVariables, secureTools, TurnVariables } from '../studio/turnVariables.js'
 import { turnMode } from '../prompt/capabilitySource.js'
-import { PAGE_CHECK_LIMIT, PAGE_CHECK_TOOL, pageCheckDescription } from '../roles/pageCheckTool.js'
+import { labEffect } from '../lab/effects.js'
+import { PAGE_CHECK_TOOL, pageCheckDescription, RESEARCH_TOOL, researchDescription, STAGE_TOOL_LIMIT } from '../roles/stageToolText.js'
 import { CAPABILITY_LOAD_TOOL, capabilityText, skillText, modeHasCapabilities, type ModeCapabilities } from '@voicechat/shared'
 import { registerReleaseTools, type ReleaseBridge } from './releaseMcp.js'
 import { operatorContext, registerOperatorTools, type OperatorDeps } from '../operator/operatorMcp.js'
@@ -89,7 +90,7 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
     scope.addContentTypeParser('*', (_req, _payload, done) => {
       done(null, undefined)
     })
-    scope.post<{ Querystring: { k?: string; turn?: string } }>(KB_MCP_PATH, async (req, reply) => {
+    scope.post<{ Querystring: { k?: string; turn?: string; ro?: string } }>(KB_MCP_PATH, async (req, reply) => {
       if (req.query.k !== secret) return reply.code(403).send({ error: 'forbidden' })
       const entry = kbToolBroker.get(req.query.turn ?? '')
 
@@ -98,6 +99,13 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
 
       const server = new McpServer({ name: 'kb', version: '1.0.0' })
       const builtins = bindBuiltinTools(server, req.query)
+      const stageReader = req.query.ro === '1'
+      if (stageReader) {
+        // A stage reads for the main model: it gets no releases, no conversation settings and no stages of its own.
+        const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown
+        server.registerTool = ((name: string, ...rest: unknown[]) =>
+          labEffect('kbMcpUrl', name) === 'read' ? register(name, ...rest) : undefined) as typeof server.registerTool
+      }
       const variables = entry?.conversationId && opts.db && !entry.coreReadOnly
         ? await conversationVariables(opts.db, entry.userId, entry.conversationId) : new TurnVariables()
       if (variables.sensitive) secureTools(server, variables, false)
@@ -181,14 +189,17 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         description: 'Переменные и секреты беседы. Значения доступны только для обычных переменных.',
         annotations: { readOnlyHint: true }
       }, async () => ({ content: [{ type: 'text', text: JSON.stringify(variables.list()) }] }))
-      const pageCheck = entry?.pageCheck?.()
-      if (pageCheck) {
-        server.registerTool(PAGE_CHECK_TOOL, {
-          description: descriptionFor(server, 'builtin.tool.kb.page_check', pageCheckDescription),
-          inputSchema: { task: z.string().max(PAGE_CHECK_LIMIT).optional(), id: z.string().max(32).optional() },
+      const stageTools = stageReader ? [] : [
+        { name: PAGE_CHECK_TOOL, run: entry?.pageCheck?.(), description: pageCheckDescription },
+        { name: RESEARCH_TOOL, run: entry?.research?.(), description: researchDescription }
+      ]
+      for (const { name, run, description } of stageTools) if (run) {
+        server.registerTool(name, {
+          description: descriptionFor(server, 'builtin.tool.kb.' + name, description),
+          inputSchema: { task: z.string().max(STAGE_TOOL_LIMIT).optional(), id: z.string().max(32).optional() },
           annotations: { readOnlyHint: true }
         }, async input => {
-          const result = await pageCheck(input)
+          const result = await run(input)
           return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], ...(result.status === 'error' ? { isError: true } : {}) }
         })
       }
