@@ -2640,10 +2640,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const skip = saved ? undefined : skipDispatcher(req, raw, !!stand || !!await deps.db.chat.machineStand(userId, conversationId))
       if (blockedCall()) return
       assemblyStage.finish('completed')
+      // Only these conversations have a browser panel; elsewhere the tool could never connect.
+      const planBrowser = !!outbound.previewMcpUrl && ['web-recorder', 'playwright-reader', 'make'].includes(conv?.assistantKind ?? '')
       const resolveWrite = () => req.labRun ? undefined : planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        browser: !!outbound.previewMcpUrl, history: variables.mask(plannerHistory || raw), approval: planApproval, write: async () => !!await resolveWrite() })
+        browser: planBrowser, history: variables.mask(plannerHistory || raw), approval: planApproval, write: async () => !!await resolveWrite() })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
@@ -2677,7 +2679,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.journal = new PlanJournal(deps.db.chat, userId, conversationId, turnId,
           req.runPlan ? randomUUID() : source.sourceMessageId, turn.execTarget)
         turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0,
-          writeAccess,
+          writeAccess, browser: planBrowser,
           workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, journal: turn.journal,
           target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,

@@ -152,6 +152,7 @@ async function restore(copy: Awaited<ReturnType<PlanWorkspace['open']>>, previou
 interface Options extends RoleCallOptions, Source {
   journal: PlanJournal
   writeAccess?: Awaited<ReturnType<typeof planWriteAccess>>
+  browser?: boolean
   text: string
   target: Target
   base: LlmRequest
@@ -209,8 +210,8 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
     async runStage(request, ctx) {
       await options.journal.pending
       ctx.signal.throwIfAborted()
-      if (ctx.stage.browser && (!base.previewMcpUrl || base.textOnly))
-        return { kind: 'needs_input', missing: ['В этом ходе нет браузера. Подключите браузер и повторите проверку интерфейса.'] }
+      if (ctx.stage.browser && (!options.browser || base.textOnly))
+        return { kind: 'needs_input', missing: ['В этой беседе нет браузера, интерфейс не проверен. Такая проверка работает в беседах Web Reader и Make.'] }
       const inputs = new Map<string, { title: string; output: string }>()
       request.inputs.forEach((input, i) => {
         if ('value' in input) inputs.set(ctx.stage.needs[i], { title: ctx.titles[i], output: input.value })
