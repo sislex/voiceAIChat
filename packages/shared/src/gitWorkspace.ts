@@ -285,7 +285,8 @@ export function isProtectedGitBranch(name: string): boolean {
 export type UserStandGitOperation =
   | { op: 'status' }
   | { op: 'branches' }
-  | { op: 'diff'; path?: string }
+  | { op: 'diff'; path?: string; commit?: string }
+  | { op: 'log'; path?: string; query?: string }
   /** Case-insensitive fixed-string search over tracked and new files; ignored files are skipped. */
   | { op: 'grep'; query: string; path?: string; glob?: string }
   | { op: 'checkout'; name: string }
