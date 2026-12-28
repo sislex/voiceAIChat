@@ -3978,11 +3978,14 @@ Two KB MCP tools of a roles turn hand work to a separate read-only stage on the 
 (`roles/stageTool.ts`); the stage gets only the task and returns only its conclusion:
 
 - `page_check`, when the turn has a browser: a clean browser stage checks a page after an edit.
-- `research`, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
+- `research`, optional, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
   knowledge base, and returns paths, lines and exact fragments ready for an edit.
 
-Measured on 2026-12-28 (GPT-6.3 Astra, two runs each): for a narrow code question a direct stand search costs
-$0.255 and 42 s, `research` $0.284 and 108 s. The hint therefore offers `research` for wide searches only.
+`research` is off unless `VC_ROLES_RESEARCH=1`. Measured on 2026-12-28 with GPT-6.3 Astra, two runs each, all
+answers right: a narrow code question costs $0.255 and 42 s directly, $0.284 and 108 s through `research`; a wide
+question $0.52 and 113 s directly, $0.524 and 216 s through `research`. The main model re-reads its own request at
+every step, so a cheaper reader does not pay off. What does: the dispatcher's own answer to a simple message
+($0.0005 against $0.032), `page_check` and the short history.
 
 A call longer than 45 seconds answers `running` with an id, because Codex drops a tool call after 60
 seconds. Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
