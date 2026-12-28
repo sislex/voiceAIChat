@@ -1,14 +1,17 @@
+import { hasProjectPermission } from '@sislexa/identity/server/users/auth'
+import { gitBaseEnv } from '../git/scripts.js'
+import { buildShellCommand } from '../util/shell.js'
 import {
-  parseRolePlan, type PlanRunState, type TurnPlan, type TurnMeta, type LlmRequest
+  parseRolePlan, type Conversation, type PlanRunState, type TurnPlan, type TurnMeta, type LlmRequest
 } from '@voicechat/shared'
 import type { StartTurnRequest, TurnManagerDeps } from '../turns.js'
 import { redact } from '../operator/operatorMcp.js'
 import { addSpend, type RoleCallOptions, type RoleRoute, type Target } from './route.js'
-import { PlanWorkspace, type PlanRuntime, type PlanLocation } from './workspace.js'
+import { PlanWorkspace, type PlanLocation } from './workspace.js'
 import { executePlan, type PlanExecution } from './execute.js'
 import type { PlanJournal } from './journal.js'
 import { assemble } from './assemble.js'
-import { MATERIAL_LIMIT, runWorker } from './worker.js'
+import { MATERIAL_LIMIT, runWorker, writableRemote } from './worker.js'
 import type { readChatFile } from '../fileStorage/chatRead.js'
 
 /** Read only message-bound storage paths, sharing the normal per-turn read and byte limits. */
@@ -40,6 +43,26 @@ export async function storageMaterial(paths: string[], read: (path: string, offs
   return { text: blocks.join('\n\n'), images }
 }
 
+export const PLAN_WRITE_DENIED = 'Запись файлов в этом плане недоступна. Проверьте права, режим беседы, машину и папку Git.'
+
+// Resolve the target from this turn, never from a saved plan or a model response.
+export async function planWriteAccess(deps: TurnManagerDeps, userId: string, conversation: Conversation | null,
+  agentId: string | null | undefined, cwd: string | undefined, base: LlmRequest) {
+  const runtime = deps.planRuntime
+  if (!deps.rolesWrite || !deps.rolesExecute || !runtime || !agentId || !cwd || !conversation ||
+      conversation.workspace?.readOnly || conversation.permissionMode === 'plan' || !writableRemote(base) ||
+      !runtime.isOnline(agentId) || runtime.platformOf(agentId) === 'win32' ||
+      deps.agents?.policyOf(agentId)?.allowWrite === false) return
+  const role = (await deps.db.identity.getUser(userId))?.role
+  if (!role || !hasProjectPermission(role, 'repository:write') ||
+      !await deps.db.machines.canWriteAgent(userId, agentId, conversation.projectId)) return
+  try {
+    const command = buildShellCommand('git rev-parse --show-toplevel', cwd, gitBaseEnv())
+    const result = await runtime.exec(agentId, command, 10_000)
+    if (!result.timedOut && result.exitCode === 0 && result.output.trim()) return { runtime, agentId, cwd }
+  } catch { /* An unreachable repository still permits read-only planning. */ }
+}
+
 function validated(plan: unknown, write = false): TurnPlan | undefined {
   const parsed = parseRolePlan(JSON.stringify({ kind: 'plan', plan }), { write })
   if (parsed.ok && parsed.value.kind === 'plan' && !parsed.value.plan.stages.some(s => s.id.includes('/')))
@@ -50,7 +73,7 @@ type Source = { plan: TurnPlan; sourceMessageId: string; previous?: PlanExecutio
 
 export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): Promise<Source | undefined> {
   const { userId, conversationId, runPlan } = req
-  if (!deps.rolesMode || !deps.rolesExecute || !runPlan || req.answerWithModel || req.delegation ||
+  if (!deps.rolesMode || !runPlan || req.answerWithModel || req.delegation ||
       req.labRun || req.fromQueue || typeof runPlan.messageId !== 'string') return
   const { messageId, retry = [], skip = [] } = runPlan
   if (![retry, skip].every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string'))) return
@@ -60,8 +83,8 @@ export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): P
   const state = message.meta?.planRun
   const original = !message.meta?.plan && state
     ? await chat.getMessage(userId, conversationId, state.sourceMessageId) : undefined
-  const plan = validated(message.meta?.plan ?? (original?.role === 'ai' && original.meta?.plan), deps.rolesWrite)
-  if (!plan) return
+  const plan = validated(message.meta?.plan ?? (original?.role === 'ai' && original.meta?.plan), true)
+  if (!plan || (!deps.rolesExecute && !plan.stages.some(s => s.access === 'write'))) return
   const known = new Set(state?.stages.map(s => s.id) ?? plan.stages.map(s => s.id))
   if ([...retry, ...skip].some(id => !known.has(id)) || retry.some(id => skip.includes(id))) return
   const source: Source = { plan, sourceMessageId: messageId }
@@ -83,7 +106,7 @@ export async function savedPlan(deps: TurnManagerDeps, req: StartTurnRequest): P
     if (row.attempt === 0 && row.status === 'waiting') {
       try {
         const parent = state.stages.find(s => s.id === row.stageId)
-        const split = validated(JSON.parse(row.output), deps.rolesWrite && parent?.access === 'write')
+        const split = validated(JSON.parse(row.output), parent?.access === 'write')
         if (split) previous.splits.set(row.stageId, split)
       } catch { /* Regenerate a damaged subplan. */ }
     } else if (row.status === 'done' && !invalid.has(row.stageId) &&
@@ -128,10 +151,7 @@ async function restore(copy: Awaited<ReturnType<PlanWorkspace['open']>>, previou
 
 interface Options extends RoleCallOptions, Source {
   journal: PlanJournal
-  runtime?: PlanRuntime
-  agentId?: string | null
-  cwd?: string
-  lab?: boolean
+  writeAccess?: Awaited<ReturnType<typeof planWriteAccess>>
   text: string
   target: Target
   base: LlmRequest
@@ -163,10 +183,8 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
   if (plan.stages.some(s => s.access === 'write')) {
     const fail = (text: string): RoleRoute => ({ usage, plan, answer: { role: 'planner', text,
       request: { provider, model, prompt: plan.goal, promptChars: plan.goal.length, resumed: false } } })
-    if (options.lab) return fail('Лаборатория пока не поддерживает этапы с записью файлов.')
-    const { runtime, agentId, cwd } = options
-    if (!runtime || !agentId || !cwd || !base.remote || base.textOnly)
-      return fail('Для записи выберите доступную машину и папку с репозиторием Git.')
+    if (!options.writeAccess) return fail(PLAN_WRITE_DENIED)
+    const { runtime, agentId, cwd } = options.writeAccess
     location = options.location ?? { agentId, cwd, planId: crypto.randomUUID() }
     if (location.agentId !== agentId || location.cwd !== cwd)
       return fail('Для продолжения выберите исходную машину и папку плана.')

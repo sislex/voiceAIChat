@@ -34,7 +34,7 @@ type Options = {
   planner: Target
   builtin: (id: string) => string
   approval?: boolean
-  write?: boolean
+  write?: boolean | (() => Promise<boolean>)
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
   timeoutMs?: number
@@ -200,19 +200,22 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
     row.model = target.model
     const usage: TurnMeta = {}
     try {
-      let system = options.builtin('builtin.roles.' + role)
-      if (!dispatch && options.write) {
-        system = system.replace(/^8\. В текущей версии access всегда read\..*$/m, '') +
-          '\nДля изменения файлов назначай access "write", для чтения и проверки "read". Правки в рабочей копии требуют подтверждения пользователя.'
-      }
+      const write = !dispatch && (typeof options.write === 'function' ? await options.write() : options.write)
+      const system = options.builtin('builtin.roles.' + role) +
+        (write ? '\n\n' + options.builtin('builtin.roles.planner-write') : '')
       snapshot.system = system
       row.inputBytes = Buffer.byteLength(system + prompt)
       const output = await callRole(options, role, target, prompt, system, stage, usage, result.usage)
       snapshot.output = output
       row.outputBytes = Buffer.byteLength(output)
-      const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output, { write: !!options.write })
+      const parsed = dispatch ? parseRoleDispatch(output) : parseRolePlan(output, { write: true })
       if (!parsed.ok) throw Error(parsed.error)
       const value = parsed.value
+      if (value.kind === 'plan' && !write && value.plan.stages.some(stage => stage.access === 'write')) {
+        row.outcome = 'forwarded'
+        row.reason = 'Запись файлов в плане недоступна для этого хода.'
+        continue
+      }
       if (value.kind === 'forward') {
         row.outcome = 'forwarded'
         row.reason = redact(value.reason).slice(0, 2048)

@@ -55,8 +55,10 @@ export function quoteCwd(cwd: string, platform?: string): string {
 /** Detach borrowed dependencies before a package manager can follow the link. */
 export function planShellCommand(command: string, cwd: string) {
   const start = "cd -- '" + quoteCwd(cwd) + "' || exit 1\n"
-  if (!/\b(?:npm\s+(?:ci|i|install)|(?:pnpm|yarn|bun)\s+(?:install|add|remove))\b/i.test(command))
-    return start + command
+  // Options can precede the verb and yarn defaults to install. Keep the link
+  // only for known non-installing invocations, including in compound commands.
+  const managers = /\b(?:npm|pnpm|yarn|bun)\b(?![ \t]+(?:test|run[ \t]+(?:build|test|check))(?=[ \t\r\n;&|)]|$))/i
+  if (!managers.test(command)) return start + command
   return start + `plan_root=$(git rev-parse --show-toplevel) || exit 1
 plan_project=$PWD
 detach_modules() {

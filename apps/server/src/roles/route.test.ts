@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,12 +12,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { parseRolePlan, planWaves, type LlmClient } from '@voicechat/shared'
 import { recoverPlans } from './journal.js'
 import { storageMaterial } from './run.js'
-import { plannerText } from './prompts.js'
+import { plannerText, plannerWriteText } from './prompts.js'
 import { setupRestHarness } from '../routes/restHarness.js'
 import { createTurnManager } from '../turns.js'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { dispatcherAnswers, plannerAnswers, plannerForwards, plans, comparisonGraph } from './cases.js'
+import { dispatcherAnswers, plannerAnswers, plannerForwards, plans, writeForwards, writePlans, comparisonGraph } from './cases.js'
 import * as routing from './route.js'
 import { routeRoles, skipDispatcher } from './route.js'
 
@@ -29,6 +30,13 @@ const plan = (goal: string, count = 3) => ({
   }))
 })
 const planned = (goal: string, count?: number) => JSON.stringify({ kind: 'plan', plan: plan(goal, count) })
+
+it('preserves the original read-only planner except for discoverable context', () => {
+  const rule = ' Если неизвестны только путь, файл, машина, название или другие сведения, которые исполнитель может выяснить сам, выбирай forward.'
+  expect(plannerText).toContain(rule)
+  expect(createHash('sha256').update(plannerText.replace(rule, '')).digest('hex'))
+    .toBe('cdb42f34d6a32ed7b53fde584712910439d4dd80eb3206406eca3473dd82e9b2')
+})
 
 it('schedules the planner example as two independent checks followed by a comparison', () => {
   const example = plannerText.split('\n\n').find(block => block.startsWith('Пример для просьбы'))
@@ -76,15 +84,16 @@ describe('roles turn', () => {
         return client.send(request, handlers)
       } })
     } as unknown as ChatAccounting
+    const policy = { ...DEFAULT_AGENT_POLICY }
     const manager = createTurnManager({
       chatTextOnly, rolesExecute: execute, planRuntime, rolesWrite: !!planRuntime, ...(execute && { accounting, remoteFileTool: files,
-        agents: { isOnline: () => true, nameOf: () => 'Laptop', policyOf: () => DEFAULT_AGENT_POLICY },
+        agents: { isOnline: () => true, nameOf: () => 'Laptop', policyOf: () => policy },
         mcpBaseUrl: 'http://localhost/mcp/remote-bash?k=secret' }),
       db: h.db, rolesMode: enabled, rolesRequireApproval: approval, resolveUpload,
       claude: { send(request, handlers) {
         calls.push(request)
         let reply = replies.shift()
-        if (planRuntime && request.remote) {
+        if (planRuntime && request.remote && new URL(request.remote.mcpUrl).searchParams.has('plan')) {
           const cwd = new URL(request.remote.mcpUrl).searchParams.get('cwd')!
           const file = join(cwd, 'file')
           const before = readFileSync(file, 'utf8')
@@ -105,14 +114,18 @@ describe('roles turn', () => {
     const retry = (messageId: string) => manager.start({ ...base, segments: [], answerWithModel: { messageId } })
     const stages = () => h.db.chat.turnStages(userId, conversationId)
     const progress: PlanRunState[] = []
-    manager.subscribe(event => { if (event.t === 'claude.plan') progress.push(event.run) })
+    const errors: string[] = []
+    manager.subscribe(event => {
+      if (event.t === 'claude.plan') progress.push(event.run)
+      if (event.t === 'claude.error') errors.push(event.message)
+    })
     const run = (messageId: string, retry?: string[]) => manager.start({ ...base, segments: [], runPlan: { messageId, retry } })
-    return { manager, messages, files, progress, billed, run, calls, start, stages, retry, resolveUpload, cancel, conversationId, source }
+    return { policy, errors, manager, messages, files, progress, billed, run, calls, start, stages, retry, resolveUpload, cancel, conversationId, source }
   }
 
   const checked = JSON.stringify({ answer: 'Together', complete: true, missing: [] })
 
-  async function writingPlan(replies: string[]) {
+  async function writingPlan(replies: string[], text = 'Edit', response?: string) {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'role-run-')))
     onTestFinished(() => rmSync(home, { recursive: true, force: true }))
     const cwd = join(home, 'repo')
@@ -132,14 +145,74 @@ describe('roles turn', () => {
     }
     const graph = plan('Edit')
     graph.stages[0].access = graph.stages[1].access = 'write'
-    replies.unshift(forward, JSON.stringify({ kind: 'plan', plan: graph }))
-    const t = await setup('Edit', replies, true, true, true, false, true, false, runtime)
+    const output = response ?? JSON.stringify({ kind: 'plan', plan: graph })
+    replies.unshift(forward, output)
+    const t = await setup(text, replies, true, true, true, false, true, false, runtime)
     const machine = await h.db.machines.createAgent(h.U, 'Laptop')
     await h.db.chat.setConversationExecTarget(h.U, t.conversationId, machine.id, cwd, undefined, 'claude', 'sonnet')
     await t.start()
     await t.manager.idle()
-    return { ...t, cwd, git, original: (await t.messages()).at(-1)! }
+    return { ...t, machine, output, cwd, git, original: (await t.messages()).at(-1)! }
   }
+  it.each(writeForwards)('%s forwards small edits even when writes are available', async (_, text, reason) => {
+    const t = await writingPlan(['Done'], text, JSON.stringify({ kind: 'forward', reason }))
+    expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText)
+    expect(t.calls).toHaveLength(3)
+    expect(t.original.text).toBe('Done')
+    expect(t.original.meta?.plan).toBeUndefined()
+  })
+
+  it.each(writePlans)('%s shows the requested plan with the expected access', async (_, text, access) => {
+    const graph = plan(text, access.length)
+    graph.stages.forEach((stage, i) => { stage.access = access[i] })
+    if (access[1] === 'read' && access[0] === 'write') graph.stages[1].needs = ['s1']
+    const t = await writingPlan([], text, JSON.stringify({ kind: 'plan', plan: graph }))
+    expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText)
+    expect(t.original.meta?.plan).toEqual(graph)
+    expect(t.original.text).toContain('Проверка s1')
+    expect(t.calls).toHaveLength(2)
+  })
+
+  it.each(['plan', 'workspace', 'policy', 'tester', 'machine grant'])('blocks saved writes and forwards new ones after losing access (%s)', async denial => {
+    const replies: string[] = []
+    const t = await writingPlan(replies)
+    expect(t.original.meta?.plan).toBeDefined()
+    if (denial === 'plan') {
+      await h.db.chat.setConversationExecTarget(h.U, t.conversationId, t.machine.id, t.cwd, undefined, 'claude', 'sonnet', 'plan')
+    } else if (denial === 'workspace') {
+      const get = h.db.chat.getConversation.bind(h.db.chat)
+      const spy = vi.spyOn(h.db.chat, 'getConversation').mockImplementation(async (...args) => {
+        const chat = await get(...args)
+        return chat && { ...chat, workspace: { mode: 'shared_main', readOnly: true, path: t.cwd,
+          baseSha: 'a'.repeat(40), branch: 'main', state: 'ready', diagnostic: null } }
+      })
+      onTestFinished(() => { spy.mockRestore() })
+    } else if (denial === 'policy') t.policy.allowWrite = false
+    else if (denial === 'tester') {
+      const user = await h.db.identity.getUser(h.U)
+      const spy = vi.spyOn(h.db.identity, 'getUser').mockResolvedValue({ ...user!, role: 'tester' })
+      onTestFinished(() => { spy.mockRestore() })
+    } else {
+      const spy = vi.spyOn(h.db.machines, 'canWriteAgent').mockResolvedValue(false)
+      onTestFinished(() => { spy.mockRestore() })
+    }
+    await t.run(t.original.id)
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(2)
+    expect(t.errors.at(-1)).toContain('Запись файлов')
+    replies.push(forward, t.output, 'Done')
+    const next = await h.db.chat.addMessage(h.U, t.conversationId, 'u1', 'Edit again', '09:03')
+    await t.manager.start({ userId: h.U, conversationId: t.conversationId, messageId: next.id,
+      segments: [{ speakerId: 1, text: next.text }] })
+    await t.manager.idle()
+    expect(t.calls[3].systemPrompt).toBe(plannerText)
+    expect(t.calls).toHaveLength(5)
+    expect((await t.messages()).at(-1)?.meta?.plan).toBeUndefined()
+    expect((await t.stages())?.stages.find(stage => stage.kind === 'planner')).toMatchObject({
+      outcome: 'forwarded', reason: expect.stringContaining('Запись файлов')
+    })
+  })
+
 
   it('checks committed edits in the copy and rewinds subsequent writes on retry', async () => {
     const t = await writingPlan(['A', 'B', 'read', checked, 'C', 'D', 'read', checked])
@@ -170,8 +243,22 @@ describe('roles turn', () => {
     await t.run(t.original.id)
     await t.manager.idle()
     expect(t.calls).toHaveLength(2)
-    expect((await t.messages()).at(-1)?.text).toContain('Не удалось открыть рабочую копию')
+    expect(t.errors.at(-1)).toContain('папку Git')
   })
+
+  it('checks access again before continuing a plan with saved changes', async () => {
+    const t = await writingPlan(['A', 'B', 'read', checked])
+    await t.run(t.original.id)
+    await t.manager.idle()
+    const previous = (await t.messages()).at(-1)!
+    expect(previous.meta?.planRun?.changes?.status).toBe('pending')
+    const calls = t.calls.length
+    t.policy.allowWrite = false
+    await t.run(previous.id, ['s1'])
+    await t.manager.idle()
+    expect(t.calls).toHaveLength(calls)
+    expect(t.errors.at(-1)).toContain('Запись файлов')
+  }, 20_000)
 
   it('discards the files of a failed writer before the next independent writer', async () => {
     const t = await writingPlan(['error', 'B', checked])

@@ -49,6 +49,11 @@ it.each(['read', 'write'] as const)('scopes %s to the copy and keeps other servi
     expect(new URL(address!).searchParams.getAll('ro')).toEqual(['1'])
 })
 
+it('never upgrades a read-only turn to a writer', () => {
+  const remote = { ...base.remote, mcpUrl: url + '&ro=1' }
+  expect(() => workerRequest({ ...base, remote }, 'task', 'system', false, 'write', workspace)).toThrow('запрещена')
+})
+
 it('fails before sending a writer without a copy', async () => {
   const { options, requests } = setup('Done')
   expect(await runWorker({ ...options, stage: writer })).toMatchObject({ ok: false, error: expect.stringContaining('рабочая копия') })

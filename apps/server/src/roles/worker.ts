@@ -49,8 +49,15 @@ function readOnly(address?: string) {
 
 interface WorkerWorkspace { agentId: string; cwd: string }
 
+export function writableRemote(base: LlmRequest) {
+  const url = base.remote && URL.parse(base.remote.mcpUrl)
+  return !!url && ['http:', 'https:'].includes(url.protocol) && !base.textOnly && !base.readOnlyRemote &&
+    base.permissionMode !== 'plan' && !url.searchParams.getAll('ro').includes('1')
+}
+
 function remoteAddress(base: LlmRequest, access: PlanStage['access'], workspace?: WorkerWorkspace) {
   if (!workspace && access === 'read') return readOnly(base.remote?.mcpUrl)
+  if (access === 'write' && !writableRemote(base)) throw Error('Запись файлов в этом ходе запрещена')
   const address = readOnly(base.remote?.mcpUrl)
   if (!workspace?.agentId.trim() || !workspace.cwd.trim() || !address || base.textOnly)
     throw Error('Для этапа нужна рабочая копия плана на доступной машине')

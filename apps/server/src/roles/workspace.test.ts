@@ -57,6 +57,33 @@ it.each(['ci', 'install'])('detaches borrowed modules before npm %s', async verb
   for (const dir of [copy.root, copy.cwd]) expect(existsSync(join(dir, 'node_modules', 'sentinel'))).toBe(false)
 })
 
+it('protects borrowed dependencies from manager options, aliases and implicit installs', async () => {
+  const { src, open } = fixture()
+  const original = join(src, 'node_modules')
+  mkdirSync(original)
+  writeFileSync(join(original, 'sentinel'), 'safe')
+  writeFileSync(join(src, 'package.json'), JSON.stringify({
+    name: 'sample', scripts: { test: 'test -f node_modules/sentinel', build: 'test -f node_modules/sentinel' }
+  }))
+  const copy = await open()
+  const run = (command: string, prefix = '') => execFileSync('bash', ['-c', prefix + planShellCommand(command, copy.cwd)])
+  for (const command of ['npm test', 'npm run build']) run(command)
+
+  // Simulate each manager writing through a surviving link, without network or global installs.
+  const managers = ['npm', 'pnpm', 'yarn', 'bun']
+  const stubs = managers.map(name => name + '() { mkdir -p node_modules && echo changed > node_modules/sentinel; }\n').join('')
+  const verbs = 'i install ci add uninstall remove rm un update up upgrade prune dedupe link rebuild install-test ci-test'.split(' ')
+  const link = join(copy.cwd, 'node_modules')
+  for (const command of ['npm -w pkg install', 'npm --prefix . ci', 'yarn', 'npm test && yarn',
+    ...managers.flatMap(name => verbs.map(verb => name + ' ' + verb))]) {
+    run(command, stubs)
+    expect(readFileSync(join(original, 'sentinel'), 'utf8'), command).toBe('safe')
+    expect(realpathSync(link), command).toBe(link)
+    rmSync(link, { recursive: true })
+    symlinkSync(original, link)
+  }
+}, 30_000)
+
 it('snapshots disk contents without touching the original index, status, refs or files', async () => {
   const { src, git, open, location } = fixture()
   location.cwd = join(src, 'под каталог\n')

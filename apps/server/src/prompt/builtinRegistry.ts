@@ -3,7 +3,7 @@ import { standardInstructionText, toolHint, MACHINE_STAND_HINT, type BuiltinItem
 import { CHAT_TITLE_INSTRUCTION } from '../chatTitle.js'
 import { OPERATOR_CAPABILITY_SET } from '../operator/operatorCapabilities.js'
 import { OPERATOR_WITHOUT_PROJECT_NOTE } from '../turnGuards.js'
-import { checkerText, dispatcherText, plannerText, workerText, writerText } from '../roles/prompts.js'
+import { checkerText, dispatcherText, plannerText, plannerWriteText, workerText, writerText } from '../roles/prompts.js'
 import { toolDefaults } from './builtinTools.js'
 
 export type Definition = Omit<BuiltinItem, 'revision' | 'hash' | 'overridden'> & { defaultText: string }
@@ -41,6 +41,7 @@ add("builtin.personal", "instruction", "apps/server/src/prompt/contextBlocks.ts"
 add("builtin.dispatch.role", "dispatcherPrompt", "packages/shared/src/capabilities.ts", "Ты диспетчер. Не отвечай на просьбу и не выполняй её. Выбери, что понадобится ассистенту для этой просьбы.")
 add('builtin.roles.dispatcher', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', dispatcherText, true)
 add('builtin.roles.planner', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', plannerText, true)
+add('builtin.roles.planner-write', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', plannerWriteText, true)
 add('builtin.roles.checker', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', checkerText, true)
 add('builtin.roles.worker', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', workerText, true)
 add('builtin.roles.writer', 'dispatcherPrompt', 'apps/server/src/roles/prompts.ts', writerText, true)

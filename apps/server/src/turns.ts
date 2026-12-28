@@ -3,7 +3,7 @@ import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
-import { runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
+import { PLAN_WRITE_DENIED, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
 import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -2638,11 +2638,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const skip = saved ? undefined : skipDispatcher(req, raw, !!stand || !!await deps.db.chat.machineStand(userId, conversationId))
       if (blockedCall()) return
       assemblyStage.finish('completed')
+      const resolveWrite = () => req.labRun ? undefined : planWriteAccess(deps, userId, conv, target,
+        conv?.workspace?.path ?? snapshotRoot, outbound)
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        history: variables.mask(plannerHistory || raw), approval: planApproval, write: deps.rolesWrite && deps.rolesExecute })
+        history: variables.mask(plannerHistory || raw), approval: planApproval, write: async () => !!await resolveWrite() })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
+        const writes = source.plan.stages.some(stage => stage.access === 'write')
+        const writeAccess = writes ? await resolveWrite() : undefined
+        if (turn.done) return
+        if (saved && writes && !writeAccess) {
+          // A denied plan must not enqueue the original request for ordinary model recovery.
+          stages.close('error', undefined, undefined, 'unknown', undefined, 'stop', PLAN_WRITE_DENIED)
+          finish()
+          return rejectStart(PLAN_WRITE_DENIED)
+        }
         const sourceText = saved ? raw : roleSource?.text
         let material
         if (sourceText !== undefined && source.plan.stages.some(stage => stage.material)) {
@@ -2664,7 +2675,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.journal = new PlanJournal(deps.db.chat, userId, conversationId, turnId,
           req.runPlan ? randomUUID() : source.sourceMessageId, turn.execTarget)
         turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0,
-          runtime: deps.planRuntime, lab: !!req.labRun, agentId: target, cwd: conv?.workspace?.path ?? snapshotRoot,
+          writeAccess,
           workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, journal: turn.journal,
           target: planner, base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined,

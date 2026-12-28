@@ -136,14 +136,14 @@ describe('instruction laboratory runner', () => {
     expect(estimateLab(spec({ variants: [selected] }), history).costUsd).toBe(0.875)
   })
 
-  it('rejects write plans without running workers or retrying the experiment', async () => {
+  it('forwards unavailable write plans without running workers or retrying the experiment', async () => {
     const { trial, turns, worker } = roleTrial(false, true)
     const exp = await trial.start('ann', spec({ variants: [roleVariant()] }))
     await trial.idle()
     await turns.idle()
     expect(worker).not.toHaveBeenCalled()
-    expect(await db.chat.listLabRuns(exp.id)).toMatchObject([{ status: 'error',
-      result: { error: expect.stringContaining('Лаборатория'), costUsd: 0.375 } }])
+    expect(await db.chat.listLabRuns(exp.id)).toMatchObject([{ status: 'passed',
+      result: { answer: expect.stringContaining('готово'), costUsd: 0.385 } }])
   })
 
   it('stops active plan workers when the experiment is cancelled', async () => {
