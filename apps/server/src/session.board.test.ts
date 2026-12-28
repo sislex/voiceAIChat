@@ -9,7 +9,7 @@ it('board events are gated by membership alone', async () => {
   const canAccess = vi.fn(async (projectId: string) => projectId === 'mine')
   const handlers = createSession({
     user: { name: 'alice', role: 'developer' },
-    turns: { subscribe: () => () => {}, resumeQueues: vi.fn(async () => {}) },
+    turns: { subscribe: () => () => {}, active: () => [], resumeQueues: vi.fn(async () => {}) },
     board: {
       canAccess, subscribe: subscribe('board'), subscribePreparationRuns: subscribe('preparation'), subscribeImprovements: subscribe('improvements'),
       subscribeTaskRepositories: subscribe('repositories'), subscribeQaStages: subscribe('qa'), subscribeReleases: subscribe('releases')
