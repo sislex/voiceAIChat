@@ -2472,6 +2472,9 @@ in `gitWorkspace.ts`. Remote operations use machine Git credentials and return
 fixed failure codes in `output` without transport or npm logs. They reject
 detached HEAD, main and dev.
 
+- The `check` operation (not Git) runs `makeBridge/standCheck.cjs` on the stand machine: types of the packages with
+  changed files and the tests that import them. The program travels gzipped in a variable, answers in base64 between
+  `==VC:check==` marks, needs write access to the machine and passes the command gate. Limit 150 s, exec 170 s.
 - `grep {query, path?, glob?}` searches a fixed string in tracked and new files (ignored files
   are skipped) and returns `matches` (path, line, text), at most 200 lines or 120 KB; more sets
   `truncated`. A read share is enough. Make exposes it as `stand_files` action `search`.

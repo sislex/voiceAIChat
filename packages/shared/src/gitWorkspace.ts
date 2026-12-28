@@ -302,7 +302,7 @@ export type UserStandGitRequest = { op: 'git'; machineId: string; folder: string
 export interface UserStandCheckRequest { op: 'check'; machineId: string; folder: string; checks?: Array<'types' | 'tests'>; files?: string[] }
 export interface UserStandCheckResult {
   ok: boolean; error?: string; files?: string[]; skipped?: string[]
-  runs?: Array<{ check: 'types' | 'tests'; dir: string; status: 'ok' | 'failed' | 'none' | 'timeout'; seconds?: number; total?: number; failed?: number }>
+  runs?: Array<{ check: 'types' | 'tests'; dir: string; status: 'ok' | 'failed' | 'none' | 'no_tests' | 'timeout'; seconds?: number; total?: number; failed?: number }>
   /** `changed`: the error is in a changed file; another file may have been broken before the change. */
   errors?: Array<{ path: string; line: number; column: number; code: string; message: string; changed: boolean }>
   failures?: Array<{ path: string; line?: number; test: string; message: string }>

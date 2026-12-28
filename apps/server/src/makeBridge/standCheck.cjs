@@ -129,7 +129,7 @@ async function checkTests(dir, files) {
   fs.rmSync(report, { force: true })
   if (result.timedOut) return { status: 'timeout', seconds: result.seconds, failures: [] }
   if (!data) return result.code ? { status: 'failed', seconds: result.seconds, total: 0, failed: 0, failures: [{ path: relative(dir), test: 'vitest', message: result.output.trim().slice(-600) }] }
-    : { status: 'ok', seconds: result.seconds, total: 0, failed: 0, failures: [] }
+    : { status: 'no_tests', seconds: result.seconds, total: 0, failed: 0, failures: [] }
   const failures = data.testResults.flatMap(suite => {
     const file = path.resolve(suite.name)
     const at = text => {
@@ -149,7 +149,7 @@ async function checkTests(dir, files) {
     const text = plain(result.output)
     failures.push({ path: relative(dir), test: 'vitest', message: text.slice(Math.max(0, text.search(/Error: /))).trim().slice(0, 600) })
   }
-  return { status: failures.length || result.code ? 'failed' : 'ok', seconds: result.seconds, total: data.numTotalTests, failed: data.numFailedTests, failures }
+  return { status: failures.length || result.code ? 'failed' : data.numTotalTests ? 'ok' : 'no_tests', seconds: result.seconds, total: data.numTotalTests, failed: data.numFailedTests, failures }
 }
 
 async function main() {
@@ -192,7 +192,7 @@ async function main() {
     const errors = types.flatMap(item => item.errors).sort((a, b) => Number(b.changed) - Number(a.changed)), failures = tests.flatMap(item => item.failures)
     const lines = [...types.map(({ errors: list, ...item }) => ({ check: 'types', ...item, failed: list.length })), ...tests.map(({ failures: _list, ...item }) => ({ check: 'tests', ...item }))]
     finish({
-      ok: lines.length > 0 && lines.every(item => item.status === 'ok' || item.status === 'none') && lines.some(item => item.status === 'ok'),
+      ok: lines.length > 0 && lines.every(item => !['failed', 'timeout'].includes(item.status)) && lines.some(item => item.status === 'ok'),
       files: [...changed].map(relative).slice(0, 60), skipped: skipped.slice(0, 20), runs: lines,
       errors: errors.slice(0, MAX_ERRORS), failures: failures.slice(0, MAX_FAILURES),
       more: Math.max(0, errors.length - MAX_ERRORS) + Math.max(0, failures.length - MAX_FAILURES) + Math.max(0, groups.size - own.length)

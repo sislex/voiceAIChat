@@ -13,7 +13,7 @@ const PROGRAM = gzipSync(readFileSync(new URL('./standCheck.cjs', import.meta.ur
 export const standCheckResultSchema = z.object({
   ok: z.boolean(), error: z.string().max(1000).optional(),
   files: z.array(z.string()).optional(), skipped: z.array(z.string()).optional(),
-  runs: z.array(z.object({ check: z.enum(['types', 'tests']), dir: z.string(), status: z.enum(['ok', 'failed', 'none', 'timeout']),
+  runs: z.array(z.object({ check: z.enum(['types', 'tests']), dir: z.string(), status: z.enum(['ok', 'failed', 'none', 'no_tests', 'timeout']),
     seconds: z.number().optional(), total: z.number().int().optional(), failed: z.number().int().optional() }).strict()).optional(),
   errors: z.array(z.object({ path: z.string(), line: z.number().int(), column: z.number().int(), code: z.string(), message: z.string(), changed: z.boolean() }).strict()).optional(),
   failures: z.array(z.object({ path: z.string(), line: z.number().int().optional(), test: z.string(), message: z.string() }).strict()).optional(),

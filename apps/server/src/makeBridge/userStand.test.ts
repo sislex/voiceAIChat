@@ -73,6 +73,8 @@ describe('UserStands', () => {
     writeFileSync(path.join(pkg, 'src/sum.ts'), 'export const sum = (a: number, b: number): number => b + a\n')
     expect(await check()).toMatchObject({ ok: true, errors: [], failures: [], runs: expect.arrayContaining([expect.objectContaining({ check: 'tests', status: 'ok', total: 1 })]) })
     expect(await check({ checks: ['types'], files: ['packages/a/src/sum.ts'] })).toMatchObject({ ok: true, runs: [{ check: 'types', status: 'ok' }] })
+    writeFileSync(path.join(pkg, 'src/alone.ts'), 'export const alone = 1\n')
+    expect((await check({ checks: ['tests'], files: ['packages/a/src/alone.ts'] })).runs).toMatchObject([{ check: 'tests', status: 'no_tests', total: 0 }])
     await expect(check({ files: ['../x.ts'] })).rejects.toThrow()
   }, 60_000)
 
