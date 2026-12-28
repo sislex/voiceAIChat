@@ -385,7 +385,7 @@ fetch_stamp="$(git -C "$repo" rev-parse --absolute-git-dir)/vc-autosync-fetch-$(
 if [ -n "$(find "$fetch_stamp" -mmin -2 2>/dev/null)" ] && git -C "$repo" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null 2>&1; then
   :
 else
-  git -C "$repo" fetch --no-tags origin "refs/heads/\${base}:refs/remotes/origin/\${base}"
+  git -C "$repo" fetch --quiet --no-tags origin "refs/heads/\${base}:refs/remotes/origin/\${base}"
   : > "$fetch_stamp"
 fi
 current="$(git -C "$repo" branch --show-current)"
@@ -398,7 +398,7 @@ if [ "$current" != "$base" ]; then
   git -C "$repo" checkout "$base" >/dev/null 2>&1 || git -C "$repo" checkout -B "$base" "refs/remotes/origin/$base" >/dev/null 2>&1 || { echo "Копия проекта $repo стоит на «\${head_label}», переключить её на $base не удалось" >&2; exit 67; }
   if [ -z "$notice" ]; then notice="копия возвращена на $base с ветки «\${head_label}»"; else notice="$notice; копия возвращена на $base с ветки «\${head_label}»"; fi
 fi
-git -C "$repo" merge --ff-only "refs/remotes/origin/$base"
+git -C "$repo" merge --ff-only --no-stat "refs/remotes/origin/$base"
 local_sha="$(git -C "$repo" rev-parse HEAD)"
 remote_sha="$(git -C "$repo" rev-parse "refs/remotes/origin/$base")"
 test "$local_sha" = "$remote_sha" || { echo "Локальная ветка $base не совпадает с origin/$base после fast-forward" >&2; exit 68; }

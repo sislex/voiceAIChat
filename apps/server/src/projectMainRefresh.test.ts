@@ -2,7 +2,8 @@
 // скрипт ядра, который исполняет машина проекта. Живёт в ядре, потому что копию обновляет ядро —
 // канбан только просит об этом портом `KanbanCore.ensureProjectMainCurrent`.
 import { describe, it, expect } from 'vitest'
-import { execFileSync, execSync } from 'node:child_process'
+import { execFileSync, execSync, spawnSync } from 'node:child_process'
+import { syncProjectWithRetry } from './projectSync.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,8 +17,9 @@ describe('синхронизация общей базовой ветки пер
     expect(script).not.toMatch(/(?:^|\n)status=/)
     expect(script).toContain('origin "refs/heads/${base}:refs/remotes/origin/${base}"')
     expect(script).not.toContain('$base:refs')
-    expect(script.indexOf(' fetch --no-tags origin ')).toBeLessThan(script.indexOf(' merge --ff-only '))
-    expect(script).toContain('merge --ff-only "refs/remotes/origin/$base"')
+    const fetch = script.indexOf(' fetch --quiet --no-tags origin ')
+    expect(fetch).toBeGreaterThan(-1)
+    expect(fetch).toBeLessThan(script.indexOf(' merge --ff-only --no-stat "refs/remotes/origin/$base"'))
     expect(script).toContain('test "$local_sha" = "$remote_sha"')
   })
 
@@ -40,6 +42,63 @@ describe('синхронизация общей базовой ветки пер
     git('clone', '--branch', 'main', origin, checkout)
     return { root, origin, seed, checkout, head: git('-C', seed, 'rev-parse', 'HEAD'), git }
   }
+
+  it('keeps AUTOHEAL and BASE_SHA within the 200 KiB agent limit on a large fast-forward', async () => {
+    const { root, seed, checkout, head, git } = seedSharedCheckout('vc-large-ff-')
+    try {
+      const cap = 200 * 1024
+      for (let i = 0; i < 1000; i++) {
+        writeFileSync(join(seed, `${i}-${'x'.repeat(180)}.txt`), 'new\n')
+      }
+      git('-C', seed, 'add', '.')
+      git('-C', seed, 'commit', '-m', 'large update')
+      git('-C', seed, 'push', 'origin', 'main')
+      const target = git('-C', seed, 'rev-parse', 'HEAD')
+      expect(Buffer.byteLength(git('-C', seed, 'diff', '--stat', '--summary', head, target))).toBeGreaterThan(cap)
+      writeFileSync(join(checkout, 'scratch.txt'), 'local')
+      const { status, stdout, stderr } = spawnSync('/bin/sh', ['-c', projectMainRefreshScript(checkout, 'main')])
+      expect(status).toBe(0)
+      expect(git('-C', checkout, 'rev-parse', 'HEAD')).toBe(target)
+      const output = Buffer.concat([stderr, stdout])
+      const result = await syncProjectWithRetry(async () => ({
+        exitCode: status, timedOut: false, output: output.subarray(0, cap).toString()
+      }))
+      expect(result.baseSha).toBe(target)
+      expect(result.autoHealed).toContain('scratch.txt')
+      expect(output.length).toBeLessThanOrEqual(cap)
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  }, 30_000)
+
+  it('preserves fetch errors and never reports a SHA on failure', () => {
+    const { root, checkout, git } = seedSharedCheckout('vc-fetch-error-')
+    try {
+      git('-C', checkout, 'remote', 'set-url', 'origin', join(root, 'missing.git'))
+      const result = spawnSync('/bin/sh', ['-c', projectMainRefreshScript(checkout, 'main')], { encoding: 'utf8' })
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain('missing.git')
+      expect(result.stdout).not.toContain('BASE_SHA=')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('rejects both a local-only commit and divergent history', () => {
+    const { root, seed, checkout, git } = seedSharedCheckout('vc-diverged-')
+    try {
+      git('-C', checkout, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'local')
+      const script = projectMainRefreshScript(checkout, 'main')
+      const ahead = spawnSync('/bin/sh', ['-c', script], { encoding: 'utf8' })
+      expect(ahead.status).toBe(68)
+      expect(ahead.stderr).toContain('не совпадает с origin/main')
+      expect(ahead.stdout).not.toContain('BASE_SHA=')
+
+      git('-C', seed, 'commit', '--allow-empty', '-m', 'remote')
+      git('-C', seed, 'push', 'origin', 'main')
+      rmSync(join(checkout, '.git', 'vc-autosync-fetch-main'))
+      const diverged = spawnSync('/bin/sh', ['-c', script], { encoding: 'utf8' })
+      expect(diverged.status).not.toBe(0)
+      expect(diverged.stderr).not.toBe('')
+      expect(diverged.stdout).not.toContain('BASE_SHA=')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
 
   // @testCase TC-3
   it('prepares a conversation checkout from origin/dev while main has a different history', () => {
@@ -213,6 +272,7 @@ describe('синхронизация общей базовой ветки пер
       // Повторный вызов на уже склонированном каталоге — обычный fast-forward, без клона.
       const again = execSync(projectMainRefreshScript(empty, 'main', origin), { shell: '/bin/sh', stdio: 'pipe', encoding: 'utf8' })
       expect(again).toContain(`BASE_SHA=${remoteHead}`)
+      expect(again).not.toContain('AUTOHEAL=')
 
       // Без gitUrl пустой каталог — прежняя ошибка «не Git-репозиторий».
       const noUrl = join(root, 'projects', 'p3', 'worktree')
