@@ -1464,14 +1464,17 @@ offline-машина и ошибка fetch блокируют ход вмест�
 Уже созданный `task_workspace` не переключается на main: его feature-веткой
 управляет CI lifecycle.
 
-The agent caps command output at 200 KiB (`agents/registry.ts`). A large
-fast-forward can exceed that limit with file statistics alone, hiding both
-result lines even when Git exits successfully. `projectMainRefreshScript`
-uses `fetch --quiet --no-tags` and `merge --ff-only --no-stat` to keep normal
-output small while preserving Git errors. Only after HEAD matches
-`refs/remotes/origin/<base>` does it print the optional `AUTOHEAL` notice and
-`BASE_SHA`. `syncProjectWithRetry` rejects a successful exit without a
-40-character SHA.
+The agent caps one non-streaming command result at 200 KiB in
+`apps/server/src/agents/registry.ts`; after the cap is crossed it appends the
+truncation marker and ignores later chunks. A large fast-forward can therefore
+finish successfully while its file statistics push the final `AUTOHEAL` and
+`BASE_SHA` lines out of the result. `projectMainRefreshScript` in
+`apps/server/src/server.ts` uses `fetch --quiet --no-tags` and
+`merge --ff-only --no-stat` to keep successful output small without suppressing
+Git errors. It prints the optional recovery notice and required SHA only after
+HEAD exactly matches `refs/remotes/origin/<base>`. `syncProjectWithRetry` in
+`apps/server/src/projectSync.ts` still treats exit code 0 without a full
+40-character `BASE_SHA` as an error.
 
 Источники грязи в этой копии закрыты по одному: Make-push удалён, а Make-чат
 вообще не получает доступа к машине (`turns.ts`, флаг `makeChat`; подробности —

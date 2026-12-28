@@ -1203,16 +1203,21 @@ an ordinary workspace turn skips the project checkout refresh. Task workspaces
 keep their existing machine and checkout selection.
 
 Before task preparation or a regular project chat turn, `ensureProjectMainCurrent`
-refreshes the shared checkout on the selected machine. It clones an empty or
-missing directory from `gitUrl`, stashes local changes including untracked files,
-and returns the checkout to the base branch. A successful fetch less than two
-minutes old can be reused if the remote ref still exists. Fetch errors, unsafe
-cleanup, failed checkout, divergent history or a SHA mismatch stop preparation.
+refreshes the shared checkout on the selected machine. The script in
+`apps/server/src/server.ts` clones an empty or missing directory from `gitUrl`,
+stashes local changes including untracked files, and then fetches. A successful
+fetch less than two minutes old can be reused when the remote ref still exists.
+After fetch it returns a checkout left on another branch to the base branch and
+runs `merge --ff-only --no-stat`. Fetch errors, unsafe cleanup, failed checkout,
+divergent history or a SHA mismatch stop preparation.
 
-The script uses `fetch --quiet --no-tags` and `merge --ff-only --no-stat` so a
-large update cannot crowd out the optional `AUTOHEAL` notice and required
-`BASE_SHA` with file statistics. See [shared checkout](../machines.md#managed-git-workspace-разговора).
-Merge runs use a separate clone.
+The quiet no-tags fetch and stat-free fast-forward keep a large update from
+crowding the optional `AUTOHEAL` notice and required `BASE_SHA` out of the
+agent's 200 KiB command-result buffer. Both markers are emitted only after HEAD
+matches `refs/remotes/origin/<base>`; `apps/server/src/projectSync.ts` rejects a
+successful command without the full SHA. See
+[shared checkout](../machines.md#managed-git-workspace-разговора). Merge runs
+use a separate clone.
 
 К самому отказу сервер прикладывает **готовое исправление**: `claude.error`
 несёт поле `fix { label, prompt, skipProjectSync }`, клиент рисует кнопку прямо
