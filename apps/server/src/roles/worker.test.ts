@@ -37,7 +37,7 @@ it.each(['read', 'write'] as const)('scopes %s to the copy and keeps other servi
   await runWorker({ ...options, base: { ...base, remote }, stage: { ...stage, access }, workspace })
   const req = requests[0]
   expect(req).toMatchObject({ toolOnly: true, readOnlyRemote: access === 'read', executionDisabled: false,
-    systemPrompt: access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker' })
+    systemPrompt: access === 'write' ? 'builtin.roles.writer' : expect.stringMatching(/^builtin\.roles\.worker\n\n.*копия.*сборку, тесты/) })
   const params = new URL(req.remote!.mcpUrl).searchParams
   expect(params.getAll('root')).toEqual([workspace.cwd])
   expect(params.get('cwd')).toBe(workspace.cwd)

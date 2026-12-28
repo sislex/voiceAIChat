@@ -3946,3 +3946,56 @@ decides whether the request material is prepared, otherwise stages stop with mis
 
 Measured on production with gpt-6.1-terra: short self-contained tasks gain no quality from
 stages and cost 4-6 times more; see the comparison in the hybrid mode plan.
+
+## Role plans with file changes
+
+File-changing stages are opt-in: Core accepts and advertises them only when role
+mode, plan execution and `VC_ROLES_WRITE` are enabled. A plan containing `write`
+opens one `PlanWorkspace` on the machine and Git directory selected for the
+conversation before any stage call. All readers and writers in that plan use the
+copy. Readers may run together; a ready writer waits for active readers, then
+blocks later readers until its result is committed or the copy is reset. A split
+may contain `write` only below a write parent. Laboratory role runs reject such
+plans. The orchestration is in `apps/server/src/roles/run.ts` and
+`apps/server/src/roles/execute.ts`.
+
+`PlanWorkspace` in `apps/server/src/roles/workspace.ts` is the remote Git-copy
+adapter. It opens or resumes a copy under one operation UUID, exposes the plan
+base and mutable head, commits one successful write stage, lists that commit's
+paths and the aggregate summary, returns first-parent history, resets to the
+current head or to a validated commit belonging to the plan, serves bounded
+per-file diffs and closes the copy. A failed, cancelled, timed-out,
+input-requesting or splitting writer is reset to its pre-stage head before
+another stage can start. Successful consumers receive the commit, changed-file
+count and paths. Package-manager commands in a plan copy detach borrowed
+`node_modules` symlinks before installation; see
+`apps/server/src/mcp/remoteBashMcp.ts`.
+
+Saved-plan recovery loads durable stage outputs and compares their recorded
+change commits with the copy's first-parent history. It invalidates explicitly
+retried stages, descendants and consumers, rewinds to the last still-valid
+commit, and reruns the invalid suffix, including later writers. A server restart
+marks running or waiting stages cancelled through the journal; continuing uses
+the same workspace UUID, machine and directory. Cancelled or budget-exhausted
+plans keep the copy but publish no apply operation.
+
+Only a `done` or `partial` plan with a non-empty aggregate diff publishes
+`planRun.changes`. Saving the answer creates `plan_changes`: the durable
+apply/revert operation keyed by the workspace UUID, with original machine,
+directory, base/head commits, normalized file summary, status, conflicts,
+error and expiry. `PlanChangeService` checks ownership and repository-write
+permission, serializes mutation with the Git workspace lock, recovers uncertain
+apply/revert results by observation, provides bounded file diffs, and updates
+the originating message. Changes remain in the isolated copy until the user
+confirms apply; the checker is explicitly told not to claim otherwise. See
+`apps/server/src/roles/changes.ts`, `apps/server/src/db/repos/chat.ts` and
+`apps/server/src/db/schema.ts`.
+
+The separate `plan_workspaces` record retains operation UUID, user,
+conversation/message IDs, original machine and directory before a
+`plan_changes` row exists and deliberately has no conversation foreign key.
+This lets cleanup close an expired interrupted copy or a copy orphaned by
+conversation deletion. A completed no-diff plan closes immediately. Maintenance
+keeps the location when the machine is offline and retries later; after confirmed
+removal it forgets the workspace record. Expired published changes are closed
+only after access and lock checks and then both records are removed.

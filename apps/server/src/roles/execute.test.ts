@@ -37,7 +37,8 @@ it('drains readers before a writer and resets failures before admitting the next
     if (r.task === 'e') return split(write('forbidden'))
     return answer('ok')
   } })
-  expect(log).toEqual(['a', 'b', 'end a', 'end b', 'c', 'end c', 'reset', 'd', 'end d', 'commit', 'e', 'end e'])
+  // The first reset drops what the readers left behind, the second one the failed writer.
+  expect(log).toEqual(['a', 'b', 'end a', 'end b', 'reset', 'c', 'end c', 'reset', 'd', 'end d', 'commit', 'e', 'end e'])
   expect(state.stages.map(s => s.status)).toEqual(['done', 'done', 'error', 'done', 'error'])
 })
 
