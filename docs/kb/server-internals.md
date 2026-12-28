@@ -3966,11 +3966,18 @@ model. A failed stage is repeated once on the chosen model and both attempts are
 ten-point page check GPT-6.1 Terra was right in all six runs for 0.05-0.08 $ against 0.28 $ on
 GPT-6.3 Astra; GPT-6 Luna cost 0.01 $ but was wrong in two runs of six, so production uses Terra.
 
-`page_check` (KB MCP, `roles/pageCheck.ts`) exists only in a roles turn with a browser. The main
-model edits the page and calls it with a task; a clean browser stage on the read model checks the page
-and returns only its conclusion. A check longer than 45 seconds answers `running` with an id, because
-Codex drops a tool call after 60 seconds. One check runs at a time, its cost joins the turn, and it
-stops with the turn.
+Two KB MCP tools of a roles turn hand work to a separate read-only stage on the read model
+(`roles/stageTool.ts`); the stage gets only the task and returns only its conclusion:
+
+- `page_check`, when the turn has a browser: a clean browser stage checks a page after an edit.
+- `research`, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
+  knowledge base, and returns paths, lines and exact fragments ready for an edit.
+
+A call longer than 45 seconds answers `running` with an id, because Codex drops a tool call after 60
+seconds. Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
+
+Stages receive every service with `ro=1`. KB MCP then registers only the tools `labEffect` calls `read`:
+no releases, no deployment and no stages of its own.
 
 A roles turn has no saved thread, so every model step reads the whole prompt again. It therefore
 carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (40,000 by default) plus the
