@@ -2778,8 +2778,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           pageCheck = tool('check', pageCheckStage(openPage && variables.mask(openPage)))
           hints.push(pageCheckHint)
         }
-        // Only a project has files worth a separate search.
-        if (outbound.makeMcpUrl || outbound.remote) {
+        // Off by default: measured, a separate search costs the same and takes twice as long (docs/kb/server-internals.md).
+        if (process.env.VC_ROLES_RESEARCH === '1' && (outbound.makeMcpUrl || outbound.remote)) {
           research = tool('research', researchStage)
           hints.push(researchHint)
         }

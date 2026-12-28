@@ -2147,11 +2147,12 @@ deduplicated background run with the cheapest configured runner model. Each call
 has a fresh session, plan permission, disabled execution and no tools. It folds
 messages oldest first in 20,000-character batches, truncating each message text
 to 2,000 characters. Prior and generated summaries are capped at 8,000 characters;
-generated summaries also retain the 1,500-word limit. The full prompt is capped
+the prompt asks for at most 900 words, which fit. The full prompt is capped
 at 32,000 characters. Each failed or empty response retries once through the
 other configured runner (Codex Luna primary, Claude Haiku secondary when both
-exist). Each attempt times out after 30 seconds and cancels its runner handle.
-Successful completion persists the final boundary atomically and emits
+exist). Each attempt times out after 120 seconds in the background or 60 seconds when the user waits for it
+(thread reset), and cancels its runner handle. The boundary moves after every finished batch, so a later
+failure keeps that work. Successful completion emits
 `chat.conversation`. Per-attempt failures emit structured JSON directly to stdout:
 `conversation_summary_failed`, conversation id, model, error class/message,
 batch message count and prompt characters, without attaching history or prompts.
@@ -2163,9 +2164,8 @@ The summary REST refresh bypasses the threshold. Thread reset adds a persisted,
 bounded deterministic fallback if refresh leaves uncovered messages; see
 [Session cost and summary reset](llm.md#session-cost-and-summary-reset).
 
-A batch gets 120 s in the background and 60 s when the user waits for it; every finished batch is saved, so a
-later failure keeps it. The emergency summary keeps the known facts without nesting its own headers. Before
-2026-12-28 a batch had 30 s, both runners timed out on long conversations and facts were lost.
+The emergency summary keeps the known facts without nesting its own headers. Before 2026-12-28 an attempt had
+30 s while a full batch takes 30–40 s: both runners timed out on long conversations and facts were lost.
 
 ## Account profile query path
 
@@ -3978,11 +3978,14 @@ Two KB MCP tools of a roles turn hand work to a separate read-only stage on the 
 (`roles/stageTool.ts`); the stage gets only the task and returns only its conclusion:
 
 - `page_check`, when the turn has a browser: a clean browser stage checks a page after an edit.
-- `research`, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
+- `research`, optional, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
   knowledge base, and returns paths, lines and exact fragments ready for an edit.
 
-Measured on 2026-12-28 (GPT-6.3 Astra, two runs each): for a narrow code question a direct stand search costs
-$0.255 and 42 s, `research` $0.284 and 108 s. The hint therefore offers `research` for wide searches only.
+`research` is off unless `VC_ROLES_RESEARCH=1`. Measured on 2026-12-28 with GPT-6.3 Astra, two runs each, all
+answers right: a narrow code question costs $0.255 and 42 s directly, $0.284 and 108 s through `research`; a wide
+question $0.52 and 113 s directly, $0.524 and 216 s through `research`. The main model re-reads its own request at
+every step, so a cheaper reader does not pay off. What does: the dispatcher's own answer to a simple message
+($0.0005 against $0.032), `page_check` and the short history.
 
 A call longer than 45 seconds answers `running` with an id, because Codex drops a tool call after 60
 seconds. Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
