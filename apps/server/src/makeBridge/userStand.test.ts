@@ -82,6 +82,23 @@ describe('UserStands', () => {
     expect(JSON.stringify(big.matches).length).toBeLessThan(20_000)
   })
 
+  it('reads the history and one commit of a repository', async () => {
+    const { folder, stands: s } = stands([{ agentId: 'm1', name: 'Mac', access: 'read' }])
+    const git = async (operation: UserStandGitOperation) => (userStandResultSchema.parse(await s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation })) as { git: { ok: boolean; output?: string; diff?: string } }).git
+    const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' })
+    sh('git init -q && git config user.name Ann && git config user.email a@example.com')
+    expect(await git({ op: 'log' })).toMatchObject({ ok: true, output: 'No commits' })
+    sh('echo one > a && git add a && git commit -qm "Rename Translator" && echo two > b && git add b && git commit -qm "Add b"')
+    expect((await git({ op: 'log' })).output).toMatch(/^[0-9a-f]+ \d{4}-\d\d-\d\d Ann: Add b\n[0-9a-f]+ \S+ Ann: Rename Translator$/)
+    expect((await git({ op: 'log', path: 'a' })).output).not.toContain('Add b')
+    const found = (await git({ op: 'log', query: 'translator' })).output!
+    expect(found.split('\n')).toHaveLength(1)
+    const shown = (await git({ op: 'diff', commit: found.split(' ')[0]! })).diff
+    expect(shown).toContain('Rename Translator')
+    expect(shown).toContain('+one')
+    await expect(git({ op: 'diff', commit: '--output=x' })).rejects.toThrow()
+  })
+
   it('aborts a conflicting dev merge, preserves HEAD and restricts pushes', async () => {
     const { folder, stands: s } = stands()
     const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' }).trim()

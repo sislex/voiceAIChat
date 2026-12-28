@@ -2533,6 +2533,9 @@ and binary types stream untouched. `Access-Control-Allow-Origin` equal to the
 upstream origin and CSP sources naming it are rewritten too. Machine-tunnel
 leases are unchanged.
 
+Stand Git also reads history: `log` returns the latest 30 commits as text in `output` (`path` and a string in
+the message narrow it), `diff` with `commit` shows that commit. Both are read-only like `status`.
+
 Stand research: `{ op: 'research', conversationId, stand, url, navigate?, reload?, action }`
 (`makeBridge/standResearch.ts`, `StandResearch`) runs one read-only browser-runner
 `research` command (`tree`, `styles`, `screenshot`, `network`, `resource`; wire

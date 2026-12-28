@@ -54,7 +54,8 @@ const gitOperation = z.discriminatedUnion('op', [
   z.object({ op: z.literal('checkout'), name: branch }).strict(),
   z.object({ op: z.literal('create_branch'), name: branch, from: branch.optional() }).strict(),
   z.object({ op: z.literal('commit'), message: z.string().min(1).max(4000), files: z.array(filePath).min(1).max(200).optional() }).strict(),
-  z.object({ op: z.literal('diff'), path: relative.optional() }).strict(),
+  z.object({ op: z.literal('diff'), path: relative.optional(), commit: z.string().regex(/^[0-9a-f]{4,40}$/).optional() }).strict(),
+  z.object({ op: z.literal('log'), path: relative.optional(), query: z.string().min(1).max(500).regex(/^[^\r\n\0]+$/).optional() }).strict(),
   z.object({ op: z.literal('grep'), query: z.string().min(1).max(500).regex(/^[^\r\n\0]+$/), path: relative.optional(), glob: z.string().min(1).max(200).regex(/^[^:\r\n\0][^\r\n\0]*$/).optional() }).strict(),
   z.object({ op: z.literal('sync_dev') }).strict(),
   z.object({ op: z.literal('push'), name: branch.optional() }).strict(),
@@ -94,7 +95,7 @@ export const userStandResultSchema = z.union([
   z.object({ content: z.string(), encoding: z.enum(['utf8', 'base64']) }).strict(),
   z.object({ ok: z.literal(true) }).strict(),
   z.object({ git: z.object({
-    op: z.enum(['status', 'branches', 'checkout', 'create_branch', 'commit', 'diff', 'grep', 'sync_dev', 'push', 'merge_dev']), ok: z.boolean(),
+    op: z.enum(['status', 'branches', 'checkout', 'create_branch', 'commit', 'diff', 'log', 'grep', 'sync_dev', 'push', 'merge_dev']), ok: z.boolean(),
     prNumber: z.number().int().positive().optional(), mergeSha: z.string().optional(),
     gate: z.object({ command: z.string(), ok: z.boolean(), exitCode: z.number().int().nullable() }).strict().optional(),
     branch: z.string().nullable().optional(), files: z.array(z.object({ path: z.string(), status: z.string() }).strict()).optional(),
@@ -336,7 +337,7 @@ export class UserStands {
    */
   private async git(user: string, op: Extract<UserStandOperation, { op: 'git' }>): Promise<UserStandGitResult> {
     const git = op.operation
-    const mutates = !['status', 'branches', 'diff', 'grep'].includes(git.op)
+    const mutates = !['status', 'branches', 'diff', 'log', 'grep'].includes(git.op)
     await this.machine(user, op.machineId, mutates)
     if (mutates) {
       const role = (await this.deps.db.identity.getUser(user))?.role
@@ -372,6 +373,7 @@ export class UserStands {
       const branches = (sections.branches ?? '').split('\n').filter(Boolean).map(line => ({ name: line.slice(2), current: line.startsWith('*') }))
       return { op: 'branches', ok: true, branch: current, branches }
     }
+    if (git.op === 'log') return { op: 'log', ok: true, branch: current, output: (sections.log ?? '').trimEnd() || 'No commits' }
     if (git.op === 'diff') {
       const diff = sections.diff ?? ''
       return { op: 'diff', ok: true, branch: current, diff, truncated: result.output.length > USER_STAND_GIT_OUTPUT_MAX }
@@ -515,7 +517,11 @@ export function userStandGitScript(git: Exclude<UserStandGitOperation, { op: 'gr
   const wrap = (body: GitScript, after: string[] = []): GitScript => ({ env: body.env, script: [...guard, body.script, ...after].join('\n') })
   if (git.op === 'status') return wrap({ env: {}, script: [...branchSection, mark('status'), `${READ} status --porcelain=v1 --untracked-files=all`, mark('done')].join('\n') })
   if (git.op === 'branches') return wrap({ env: {}, script: [...branchSection, mark('branches'), `${READ} for-each-ref --format='%(HEAD) %(refname:short)' refs/heads`, mark('done')].join('\n') })
-  if (git.op === 'diff') return wrap({ env: { VC_GIT_PATH: git.path ?? '.' }, script: [...branchSection, mark('diff'), `${READ} diff --no-color HEAD -- "$VC_GIT_PATH"`, mark('done')].join('\n') })
+  if (git.op === 'diff') return wrap({ env: { VC_GIT_PATH: git.path ?? '.', VC_GIT_COMMIT: git.commit ?? '' }, script: [...branchSection, mark('diff'),
+    git.commit ? `${READ} show --no-color --no-ext-diff --format='%h %ad %an%n%B' --date=short "$VC_GIT_COMMIT^{commit}" -- "$VC_GIT_PATH"` : `${READ} diff --no-color HEAD -- "$VC_GIT_PATH"`, mark('done')].join('\n') })
+  // A repository without commits has no HEAD: git log fails there, the answer is an empty list.
+  if (git.op === 'log') return wrap({ env: { VC_GIT_PATH: git.path ?? '.', VC_GIT_QUERY: git.query ?? '' }, script: [...branchSection, mark('log'),
+    `if ${READ} rev-parse -q --verify HEAD >/dev/null; then ${READ} log -n 30 --no-color --format='%h %ad %an: %s' --date=short ${git.query ? '-i -F --grep="$VC_GIT_QUERY" ' : ''}-- "$VC_GIT_PATH"; fi`, mark('done')].join('\n') })
   if (git.op === 'sync_dev' || git.op === 'push' || git.op === 'merge_dev') return wrap(remoteScript(git, user))
   if (git.op === 'checkout') return wrap(checkoutScript(git.name))
   if (git.op === 'create_branch') return wrap(createBranchScript(git.name, git.from ?? 'HEAD'))
