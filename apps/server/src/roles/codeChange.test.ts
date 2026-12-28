@@ -10,7 +10,7 @@ const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
 const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
 
 function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[]) {
-  const requests: LlmRequest[] = [], rows: Array<{ stageId: string; inputTokens?: number | null }> = []
+  const requests: LlmRequest[] = [], rows: Array<{ title?: string }> = []
   const target = (model: string) => {
     let calls = 0
     const client: LlmClient = { send(request, handlers) {
@@ -49,6 +49,7 @@ describe('one-call code change', () => {
     expect(result.done && result.text).toContain('пройдено тестов: 3')
     expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra'])
     expect(run.requests[3]!.prompt).toContain('не трогай b')
+    expect(run.rows.map(row => row.title)).toEqual(['Разбор просьбы', 'Поиск: какие файлы смотреть', 'Поиск: точные места', 'Правка'])
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
   })
 
