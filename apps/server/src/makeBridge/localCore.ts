@@ -79,8 +79,12 @@ export class LocalMakeCore implements MakeCore {
     const projectId = conversation.projectId ?? null
     const detail = projectId ? await this.deps.db.projects.getProject(userId, projectId) : null
     const project = detail ? (() => {
-      const { ciExecAuthRef: _secret, ...safe } = detail
-      return safe
+      const { ciExecAuthRef: _secret, machines, ...safe } = detail
+      // Storages and directory plans of every machine took 80 % of the answer that a model reads.
+      return { ...safe, machines: (machines ?? []).map(machine => ({
+        agentId: machine.agentId, name: machine.name, online: machine.online, canUse: machine.canUse,
+        path: machine.directories?.projectWorkdir.path || machine.path
+      })) }
     })() : null
     return {
       conversation: { id: conversation.id, title: conversation.title, projectId },

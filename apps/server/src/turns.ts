@@ -498,6 +498,8 @@ function turnInputTokens(meta: TurnMeta): number | null {
 }
 
 const TURN_START_TIMEOUT_MS = 90_000
+const ROLES_HISTORY_CHARS = 40_000
+const SHORT_HISTORY_HINT = 'Ниже только последние сообщения беседы. Если для ответа нужно сказанное раньше, найди это через history_search и прочитай через history_get, не переспрашивай.'
 
 class TurnStartTimeout extends Error {}
 
@@ -1315,9 +1317,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // ```image — созданная картинка показывается прямо в сообщении.
     let knowledgeRevision: string | undefined
     let kbContext: TurnRequestInfo['kbContext']
+    // Every roles turn starts without a thread and reads its history again at every step.
+    // The latest messages are enough: older ones stay within reach of the history tools.
+    const shortHistory = useRoles && isWorkspaceAssistantMode(conv?.assistantMode) && deps.historyMcpBaseUrl && deps.historyTool &&
+      !effectiveDisabledContext(conv?.disabledContext ?? [], new Set(settings.requiredContextItems ?? [])).has('mcp-history')
+      ? Number(process.env.VC_ROLES_HISTORY_CHARS) || ROLES_HISTORY_CHARS : undefined
     const coldHistory = replay || command || (sessionId && !chatFilesEnabled) ? null
       : await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
-          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))
+          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths, shortHistory))
     // Direct turns can start before the first message is published. Attachment labels
     // alone do not mean the history already contains the incoming segments.
     const useSegments = !req.messageId && !coldHistory?.count && !conv?.summary?.text?.trim()
@@ -1329,6 +1336,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (exchange.length) conversationPrompt = coldStartPrompt(exchange,
         conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
     }
+    if (shortHistory && coldHistory?.truncated && !useSegments) conversationPrompt = SHORT_HISTORY_HINT + '\n\n' + conversationPrompt
     const plannerHistory = conversationPrompt
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
@@ -1477,7 +1485,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv), capabilitySelection, builtins.text), disabledContext),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
+        // Without a dispatcher choice the roles turn still gets the short catalog: full texts load by id.
+        capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text), disabledContext),
       conv,
       kanbanTurn
     )
