@@ -4,7 +4,7 @@ import { validDispatchRequest } from './prompt/dispatchRanking.js'
 // Сами ходы LLM живут в процесс-глобальном TurnManager и переживают обрыв
 // соединения: обновление страницы не отменяет генерацию ответа.
 
-import type { Board, ServerMessage, SessionUser, SystemCapabilities, CcItem, CxItem, WidgetSurfaceSnapshot, WidgetUiActionResult } from '@voicechat/shared'
+import type { ServerMessage, SessionUser, SystemCapabilities, CcItem, CxItem, WidgetSurfaceSnapshot, WidgetUiActionResult } from '@voicechat/shared'
 import type { AgentInfo } from '@sislexa/agent-contracts'
 import type { PreviewActionResult } from '@voicechat/browser-contracts/previewActions'
 import type { WsHandlers } from './ws.js'
@@ -56,9 +56,9 @@ export interface SessionDeps {
     list(): Promise<AgentInfo[]>
     subscribe(cb: () => Promise<void>): () => void
   }
-  /** Живая канбан-доска проекта: снапшот (с проверкой членства) + подписка на изменения. */
+  /** Live board of a project: membership check + change subscriptions. */
   board?: {
-    getBoard(projectId: string, includeCompleted?: boolean): Promise<Board | null>
+    canAccess(projectId: string): Promise<boolean>
     subscribe(cb: (projectId: string) => void): () => void
     subscribePreparationRuns(cb: (update: { userId: string; projectId: string; taskId: string; runId: string }) => void): () => void
     subscribeTaskRepositories(cb: (update: { projectId: string; taskId: string }) => Promise<void>): () => void
@@ -245,7 +245,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
           ctx.send({ t: 'preparation.run.updated', projectId: update.projectId, taskId: update.taskId, runId: update.runId })
         })
         unsubTaskRepositories = deps.board.subscribeTaskRepositories(async (update) => {
-          if (!await deps.board?.getBoard(update.projectId, false)) return
+          if (!await deps.board?.canAccess(update.projectId)) return
           ctx.send({ t: 'task.repositories.updated', projectId: update.projectId, taskId: update.taskId })
         })
         // Улучшения смотрят на открытой доске — адресуем кадр её подписчику.
@@ -255,12 +255,12 @@ export function createSession(deps: SessionDeps): WsHandlers {
         })
         // Гейт тот же, что у репозиториев: кадр уходит только тем, кому доска видна.
         unsubQaStages = deps.board.subscribeQaStages(async (update) => {
-          if (!await deps.board?.getBoard(update.projectId, false)) return
+          if (!await deps.board?.canAccess(update.projectId)) return
           ctx.send({ t: 'qa.stage.updated', projectId: update.projectId, taskId: update.taskId, stage: update.stage })
         })
         // Release Center открыт у участников проекта — тот же гейт видимости доски.
         unsubReleases = deps.board.subscribeReleases?.(async (update) => {
-          if (!await deps.board?.getBoard(update.projectId, false)) return
+          if (!await deps.board?.canAccess(update.projectId)) return
           ctx.send({ t: 'release.updated', projectId: update.projectId, releaseId: update.releaseId, status: update.status })
         }) ?? null
       }
@@ -427,8 +427,8 @@ export function createSession(deps: SessionDeps): WsHandlers {
           break
 
         case 'board.subscribe': {
-          // getBoard сохраняет действующую проверку членства, но снапшот по WS не отправляется.
-          if (!await deps.board?.getBoard(msg.projectId, false)) break
+          // Membership only: the snapshot is never sent over WS, and building it for a check starves the database pool.
+          if (!await deps.board?.canAccess(msg.projectId)) break
           boardProjectId = msg.projectId
           break
         }

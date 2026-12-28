@@ -1374,6 +1374,10 @@ because Codex uses it as the sandbox.
 
 ## WebSocket `/ws`
 
+Board, QA, repository and release events are gated by `board.canAccess` (one
+`project_members` lookup). Until 2026-12-29 the gate built the whole board, three
+queries per CI run, for every event in every open socket.
+
 The transport `open` event precedes authenticated session setup. `claude.active`
 confirms the turn subscription, but Kanban notification subscriptions are added
 only after `resumeQueues` and the agents-list await. `eventsDelivery.test.ts`
