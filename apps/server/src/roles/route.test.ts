@@ -159,6 +159,51 @@ describe('roles turn', () => {
     await t.manager.idle()
     return { ...t, machine, output, cwd, git, original: (await t.messages()).at(-1)! }
   }
+  it.each([
+    ['noFolder', 'выберите папку Git в настройках беседы', 'рабочая папка не выбрана'],
+    ['notGit', 'выберите папку Git в настройках беседы', 'не найден репозиторий Git'],
+    ['offline', 'подключите её', 'не в сети'],
+    ['windows', 'выберите машину', 'Windows'],
+    ['policy', 'разрешите запись', 'настройками машины'],
+    ['permission', 'запросите доступ', 'недостаточных прав'],
+    ['planMode', 'смените режим', 'режиме «План»'],
+  ])('explains %s on a read-only proposal without disclosing the target', async (reason, action, cause) => {
+    const exec = vi.fn(async () => ({ exitCode: 1, output: 'fatal: /private/repo', timedOut: false }))
+    const text = reason === 'noFolder' ? 'Файлы менять можно, проект в /some/project' : 'Исправь ошибку в проекте'
+    const t = await setup(text, [forward, planned('Review')], true, true, true, false, true, false, {
+      exec, isOnline: () => reason !== 'offline', platformOf: () => reason === 'windows' ? 'win32' : 'linux'
+    })
+    const machine = await h.db.machines.createAgent(h.U, 'HiddenMachine')
+    await h.db.chat.setConversationExecTarget(h.U, t.conversationId, machine.id,
+      reason === 'noFolder' ? null : '/private/repo', undefined, 'claude', 'sonnet', reason === 'planMode' ? 'plan' : undefined)
+    if (reason === 'policy') t.policy.allowWrite = false
+    if (reason === 'permission') {
+      const spy = vi.spyOn(h.db.machines, 'canWriteAgent').mockResolvedValue(false)
+      onTestFinished(() => { spy.mockRestore() })
+    }
+    await t.start()
+    await t.manager.idle()
+    const result = (await t.messages()).at(-1)!
+    expect(result.meta?.plan).toEqual(plan('Review'))
+    expect(result.text).toContain(cause)
+    expect(result.text).toContain(action)
+    expect(result.text).not.toMatch(/HiddenMachine|Laptop|private|some\/project|fatal/)
+    expect(result.text).not.toContain(machine.id)
+    expect(exec).toHaveBeenCalledTimes(reason === 'notGit' ? 1 : 0)
+    expect(t.calls).toHaveLength(2)
+    expect(t.calls[1].systemPrompt).toBe(plannerText)
+  })
+
+  it.each(['Проверь файлы и сравни подходы', 'Найди ошибки, не меняй файлы', 'Создай план проверки кода', 'Добавь в ответ список файлов', 'Объясни, как изменить код без правок'])(
+    'does not warn about writes for %s', async text => {
+      const t = await setup(text, [forward, planned('Review')], true, true, true, false, true, false, {
+        exec: vi.fn(), isOnline: () => true, platformOf: () => 'linux'
+      })
+      await t.start()
+      await t.manager.idle()
+      expect((await t.messages()).at(-1)?.text).toBe('Review\n1. Проверка s1\n2. Проверка s2\n3. Проверка s3')
+    })
+
   it.each(writeForwards)('%s forwards small edits even when writes are available', async (_, text, reason) => {
     const t = await writingPlan(['Done'], text, JSON.stringify({ kind: 'forward', reason }))
     expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText + '\n' + plannerNoBrowserText)
@@ -174,7 +219,8 @@ describe('roles turn', () => {
     const t = await writingPlan([], text, JSON.stringify({ kind: 'plan', plan: graph }))
     expect(t.calls[1].systemPrompt).toBe(plannerText + '\n\n' + plannerWriteText + '\n' + plannerNoBrowserText)
     expect(t.original.meta?.plan).toEqual(graph)
-    expect(t.original.text).toContain('Проверка s1')
+    expect(t.original.text).toBe([text, ...graph.stages.map((s, i) => (i + 1) + '. ' + s.title)].join('\n'))
+    expect(t.calls[1].prompt).toContain(text)
     expect(t.calls).toHaveLength(2)
   })
 

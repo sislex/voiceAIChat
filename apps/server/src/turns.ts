@@ -3,7 +3,7 @@ import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
-import { PLAN_WRITE_DENIED, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
+import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
 import { repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, routeRoles, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -1809,7 +1809,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!makeChat && target && deps.agents && deps.mcpBaseUrl) {
       if (!deps.agents.isOnline(target)) {
         starting.delete(conversationId)
-        broadcast({ t: 'claude.error', conversationId, message: `Выбранная машина «${deps.agents.nameOf(target) ?? target}» offline` }, userId)
+        const message = saved?.plan.stages.some(stage => stage.access === 'write')
+          ? writeDenials.offline : `Выбранная машина «${deps.agents.nameOf(target) ?? target}» offline`
+        broadcast({ t: 'claude.error', conversationId, message }, userId)
         stages.close('error', undefined, undefined, 'runner_unavailable')
         return
       }
@@ -2642,21 +2644,26 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       assemblyStage.finish('completed')
       // Only these conversations have a browser panel; elsewhere the tool could never connect.
       const planBrowser = !!outbound.previewMcpUrl && ['web-recorder', 'playwright-reader', 'make'].includes(conv?.assistantKind ?? '')
-      const resolveWrite = () => req.labRun ? undefined : planWriteAccess(deps, userId, conv, target,
+      const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher,
-        browser: planBrowser, history: variables.mask(plannerHistory || raw), approval: planApproval, write: async () => !!await resolveWrite() })
+        browser: planBrowser, history: variables.mask(plannerHistory || raw), approval: planApproval,
+        write: async () => {
+          if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false
+          const access = await resolveWrite()
+          return access.allowed || access
+        } })
       const source = saved ?? (deps.rolesExecute && routing?.plan && !routing.answer
         ? { plan: routing.plan, sourceMessageId: randomUUID() } : undefined)
       if (source && !turn.done) {
         const writes = source.plan.stages.some(stage => stage.access === 'write')
         const writeAccess = writes ? await resolveWrite() : undefined
         if (turn.done) return
-        if (saved && writes && !writeAccess) {
+        if (saved && writeAccess && !writeAccess.allowed) {
           // A denied plan must not enqueue the original request for ordinary model recovery.
-          stages.close('error', undefined, undefined, 'unknown', undefined, 'stop', PLAN_WRITE_DENIED)
+          stages.close('error', undefined, undefined, 'unknown', undefined, 'stop', writeAccess.message)
           finish()
-          return rejectStart(PLAN_WRITE_DENIED)
+          return rejectStart(writeAccess.message)
         }
         const sourceText = saved ? raw : roleSource?.text
         let material

@@ -43,24 +43,44 @@ export async function storageMaterial(paths: string[], read: (path: string, offs
   return { text: blocks.join('\n\n'), images }
 }
 
-export const PLAN_WRITE_DENIED = 'Запись файлов в этом плане недоступна. Проверьте права, режим беседы, машину и папку Git.'
+export const writeDenials = {
+  noFolder: 'Запись файлов недоступна, потому что рабочая папка не выбрана — выберите папку Git в настройках беседы.',
+  notGit: 'Запись файлов недоступна, потому что в рабочей папке не найден репозиторий Git — выберите папку Git в настройках беседы.',
+  offline: 'Запись файлов недоступна, потому что машина не в сети — подключите её и повторите запрос.',
+  windows: 'Запись файлов в этапах не поддерживается на Windows — выберите машину с Linux или macOS.',
+  policy: 'Запись файлов запрещена настройками машины — разрешите запись на машине или выберите другую.',
+  permission: 'Запись файлов недоступна из-за недостаточных прав — запросите доступ на запись у администратора.',
+  planMode: 'Запись файлов отключена в режиме «План» — смените режим в настройках беседы.',
+}
+
+function denied(reason: keyof typeof writeDenials) {
+  return { allowed: false as const, reason, message: writeDenials[reason] }
+}
 
 // Resolve the target from this turn, never from a saved plan or a model response.
 export async function planWriteAccess(deps: TurnManagerDeps, userId: string, conversation: Conversation | null,
   agentId: string | null | undefined, cwd: string | undefined, base: LlmRequest) {
   const runtime = deps.planRuntime
-  if (!deps.rolesWrite || !deps.rolesExecute || !runtime || !agentId || !cwd || !conversation ||
-      conversation.workspace?.readOnly || conversation.permissionMode === 'plan' || !writableRemote(base) ||
-      !runtime.isOnline(agentId) || runtime.platformOf(agentId) === 'win32' ||
-      deps.agents?.policyOf(agentId)?.allowWrite === false) return
+  if (!deps.rolesWrite || !deps.rolesExecute || !conversation) return denied('permission')
+  if (conversation.permissionMode === 'plan' || base.permissionMode === 'plan') return denied('planMode')
+  if (!cwd) return denied('noFolder')
+  if (!agentId || !runtime) return denied('offline')
   const role = (await deps.db.identity.getUser(userId))?.role
-  if (!role || !hasProjectPermission(role, 'repository:write') ||
-      !await deps.db.machines.canWriteAgent(userId, agentId, conversation.projectId)) return
+  if (conversation.workspace?.readOnly || !role || !hasProjectPermission(role, 'repository:write') ||
+      !await deps.db.machines.canWriteAgent(userId, agentId, conversation.projectId)) return denied('permission')
+  if (!runtime.isOnline(agentId)) return denied('offline')
+  if (runtime.platformOf(agentId) === 'win32') return denied('windows')
+  if (deps.agents?.policyOf(agentId)?.allowWrite === false) return denied('policy')
+  if (!writableRemote(base)) return denied('permission')
   try {
     const command = buildShellCommand('git rev-parse --show-toplevel', cwd, gitBaseEnv())
     const result = await runtime.exec(agentId, command, 10_000)
-    if (!result.timedOut && result.exitCode === 0 && result.output.trim()) return { runtime, agentId, cwd }
-  } catch { /* An unreachable repository still permits read-only planning. */ }
+    if (result.timedOut) return denied('offline')
+    if (result.exitCode !== 0 || !result.output.trim()) return denied('notGit')
+    return { allowed: true as const, runtime, agentId, cwd }
+  } catch {
+    return denied('offline')
+  }
 }
 
 function validated(plan: unknown, write = false): TurnPlan | undefined {
@@ -184,7 +204,7 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
   if (plan.stages.some(s => s.access === 'write')) {
     const fail = (text: string): RoleRoute => ({ usage, plan, answer: { role: 'planner', text,
       request: { provider, model, prompt: plan.goal, promptChars: plan.goal.length, resumed: false } } })
-    if (!options.writeAccess) return fail(PLAN_WRITE_DENIED)
+    if (!options.writeAccess?.allowed) return fail(options.writeAccess?.message ?? writeDenials.permission)
     const { runtime, agentId, cwd } = options.writeAccess
     location = options.location ?? { agentId, cwd, planId: crypto.randomUUID() }
     if (location.agentId !== agentId || location.cwd !== cwd)

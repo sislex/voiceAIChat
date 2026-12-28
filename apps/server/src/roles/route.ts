@@ -36,7 +36,7 @@ type Options = {
   builtin: (id: string) => string
   approval?: boolean
   browser?: boolean
-  write?: boolean | (() => Promise<boolean>)
+  write?: boolean | (() => Promise<boolean | { message: string }>)
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
   timeoutMs?: number
@@ -180,6 +180,18 @@ export function finishRole(options: RoleCallOptions, target: Target, stage: Retu
   stage.finish(options.budget.stopped ? 'cancelled' : row.errorReason ? 'error' : 'completed', row.errorReason ?? undefined)
 }
 
+// Only the current request can trigger a notice; history and model output are not instructions.
+function requestsFileChanges(text: string) {
+  if (/без (?:изменений|правок)|только (?:отч[её]т|анализ|чтение)|read[- ]only|do not (?:edit|modify|change)/iu.test(text)) return false
+  const actions = /(?<![\p{L}])(измени(?:те)?|поменяй|меняй|исправь|поправь|отредактируй|обнови|добавь|удали|переименуй|реализуй|внедри|внеси|создай|перепиши|сохрани|запиши|edit|modify|change|update|fix|implement|rename|delete|create)(?!\p{L})/giu
+  for (const action of text.matchAll(actions)) {
+    if (/^\s+(?:план|отч[её]т|список|описание|таблицу|в ответ|к ответу|a plan)(?!\p{L})/iu.test(text.slice(action.index + action[0].length))) continue
+    if (!/(?:^|\s)(?:не|как|don’t|don't|how to)\s+$/iu.test(text.slice(0, action.index))) return true
+  }
+  return /(?:можно|разрешаю|нужно|надо|можешь)\s+(?:менять|изменять|изменить|править|редактировать|исправить|вносить (?:правки|изменения))/iu.test(text)
+    || /(?:менять|править|редактировать)(?: файлы| код)? (?:можно|разрешаю|разрешено)/iu.test(text)
+}
+
 export async function routeRoles(options: Options): Promise<RoleRoute> {
   const result: RoleRoute = { usage: {} }
   for (const role of ['dispatcher', 'planner'] as const) {
@@ -202,7 +214,9 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
     row.model = target.model
     const usage: TurnMeta = {}
     try {
-      const write = !dispatch && (typeof options.write === 'function' ? await options.write() : options.write)
+      const access = !dispatch && (typeof options.write === 'function' ? await options.write() : options.write)
+      const write = access === true
+      const denial = typeof access === 'object' ? access.message : undefined
       const system = options.builtin('builtin.roles.' + role) +
         (write ? '\n\n' + options.builtin('builtin.roles.planner-write') : '') +
         (write ? '\n' + (options.browser ? plannerBrowserText : plannerNoBrowserText) : '')
@@ -216,7 +230,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
       const value = parsed.value
       if (value.kind === 'plan' && !write && value.plan.stages.some(stage => stage.access === 'write')) {
         row.outcome = 'forwarded'
-        row.reason = 'Запись файлов в плане недоступна для этого хода.'
+        row.reason = denial ?? 'Запись файлов в плане недоступна для этого хода.'
         continue
       }
       if (value.kind === 'forward') {
@@ -231,8 +245,9 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
         row.planDepth = planWaves(value.plan).length
         if (options.approval === false) break
       } else row.outcome = 'answered'
-      const text = value.kind === 'answer' ? value.text : [value.plan.goal,
+      let text = value.kind === 'answer' ? value.text : [value.plan.goal,
         ...value.plan.stages.map((s, i) => (i + 1) + '. ' + s.title)].join('\n')
+      if (value.kind === 'plan' && denial && requestsFileChanges(options.text)) text += '\n\n' + denial
       snapshot.answer = text
       result.answer = { text, role, request: {
         provider: target.provider, model: row.model, prompt: system + '\n' + prompt,
