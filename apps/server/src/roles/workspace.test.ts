@@ -63,18 +63,21 @@ it('protects borrowed dependencies from manager options, aliases and implicit in
   mkdirSync(original)
   writeFileSync(join(original, 'sentinel'), 'safe')
   writeFileSync(join(src, 'package.json'), JSON.stringify({
-    name: 'sample', scripts: { test: 'test -f node_modules/sentinel', build: 'test -f node_modules/sentinel' }
+    name: 'sample', scripts: { test: 'test -f node_modules/sentinel', build: 'test -f node_modules/sentinel', 'lint:css': 'test -f node_modules/sentinel', 'test:ci': 'test -f node_modules/sentinel' }
   }))
   const copy = await open()
   const run = (command: string, prefix = '') => execFileSync('bash', ['-c', prefix + planShellCommand(command, copy.cwd)])
-  for (const command of ['npm test', 'npm run build']) run(command)
+  for (const command of ['npm test', 'npm run build', 'npm run -s lint:css', 'npm run test:ci', 'npm --prefix . run lint:css', 'npm -v', 'npm test && npm run build']) {
+    run(command)
+    expect(realpathSync(join(copy.cwd, 'node_modules')), command).toBe(realpathSync(original))
+  }
 
   // Simulate each manager writing through a surviving link, without network or global installs.
   const managers = ['npm', 'pnpm', 'yarn', 'bun']
   const stubs = managers.map(name => name + '() { mkdir -p node_modules && echo changed > node_modules/sentinel; }\n').join('')
   const verbs = 'i install ci add uninstall remove rm un update up upgrade prune dedupe link rebuild install-test ci-test'.split(' ')
   const link = join(copy.cwd, 'node_modules')
-  for (const command of ['npm -w pkg install', 'npm --prefix . ci', 'yarn', 'npm test && yarn',
+  for (const command of ['npm -w pkg install', 'npm --prefix . ci', 'yarn', 'npm test && yarn', 'npm run build; npm ci', 'npm -s install', 'npm run setup', 'npm run deps:install', 'npm run ci',
     ...managers.flatMap(name => verbs.map(verb => name + ' ' + verb))]) {
     run(command, stubs)
     expect(readFileSync(join(original, 'sentinel'), 'utf8'), command).toBe('safe')
