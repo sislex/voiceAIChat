@@ -46,7 +46,7 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
       return handle
     } }
     void runWorker({ ...worker, base: { ...worker.base, model: trial.model }, provider: trial.provider, client, stage: plan(task), inputs: new Map(),
-      planStageId: `${id}-trial${index + 1}`, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS })
+      planStageId: `${id}-trial${index + 1}`, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS, keepAnswer: kind === 'research' })
       .then(run => { if (!closed) onSpend(run.usage) }, () => { /* The journal has the failure; the turn does not depend on a trial. */ })
   })
   const start = async (task: string): Promise<StageToolResult> => {
@@ -54,7 +54,7 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
     try {
       startTrials(task, id)
       const run = await runWorker({ ...worker, client, stage: plan(task), inputs: new Map(),
-        planStageId: id, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS })
+        planStageId: id, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS, keepAnswer: kind === 'research' })
       if (!closed) onSpend(run.usage)
       if (!run.ok) return { status: 'error', text: run.error }
       if (run.result.kind === 'result') {

@@ -16,6 +16,8 @@ export interface ActionClaim {
 export interface TurnStage {
   parentStageId?: string
   planStageId?: string
+  /** What a stage called as a tool answered; kept to compare models on the same task. */
+  answer?: string
   reason?: string
   planStageCount?: number
   planDepth?: number
