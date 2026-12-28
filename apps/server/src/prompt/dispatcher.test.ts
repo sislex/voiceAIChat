@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseModeCapabilities, type LlmClient, type LlmRequest, type LlmStreamHandlers, type ModeCapabilities } from '@voicechat/shared'
+import { TurnStages } from '../turnStages.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice } from './dispatcher.js'
 
 const capabilities = (parseModeCapabilities({
@@ -38,6 +39,17 @@ describe('capability dispatcher', () => {
     expect(selection).toEqual({ scenarioId: 'ship', skillIds: ['prod'], instructionsOff: ['numbers'] })
     expect(seen[0]).toMatchObject({ model: 'haiku', sessionId: null, executionDisabled: true, permissionMode: 'plan', userId: 'u1', reasoningEffort: 'low' })
     expect(dispatcherNotice(capabilities, selection!)).toBe('🧭 Диспетчер: сценарий «Выпуск»; навыки: Прод; отключено инструкций: 1.')
+  })
+
+  it('counts cached input of a Codex call once', async () => {
+    const stage = new TurnStages('c', 't', async () => {}, () => {}).begin('dispatcher')
+    stage.row.model = 'gpt-6-luna'
+    const thread = { inputTokens: 9723, outputTokens: 35, cacheReadTokens: 3968, cacheCreationTokens: 0 }
+    await dispatchCapabilities(client(handlers => {
+      handlers.onUsage?.({ ...thread, codexThreadUsage: thread } as never)
+      handlers.onDone('{"scenario":null,"skills":[],"instructionsOff":[]}', { ...thread, codexThreadUsage: thread })
+    }), 'gpt-6-luna', capabilities, 'выложи dev на прод', 'u1', () => true, 1000, stage)
+    expect(stage.row).toMatchObject({ inputTokens: 5755, cacheReadTokens: 3968, outputTokens: 35 })
   })
 
   it('keeps the full set when the model fails, answers nonsense or is silent', async () => {
