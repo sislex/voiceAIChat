@@ -145,7 +145,10 @@ const operations = {
   reset: `g -C "$copy" reset --quiet --hard "$headSha"
 g -C "$copy" clean -qfd` + prepareDirectory,
   diff: `g --literal-pathspecs diff --no-renames --no-ext-diff --no-textconv --no-color "$baseSha" "$headSha" -- "$VC_GIT_PATH" > "$tmp/result"`,
-  close: String.raw`g worktree remove --force "$copy"
+  close: String.raw`if [[ -n "${"$"}{VC_EXPECT_BASE:-}" ]]; then
+  [[ "$baseSha" == "$VC_EXPECT_BASE" && "$headSha" == "$VC_EXPECT_HEAD" ]] || fail 'Plan commits changed'
+fi
+g worktree remove --force "$copy"
 printf 'delete %s %s\ndelete %s %s\n' "$base" "$baseSha" "$headRef" "$headSha" | g update-ref --stdin`
 }
 

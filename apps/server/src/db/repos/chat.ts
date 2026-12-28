@@ -249,7 +249,62 @@ function stoppedByUser(meta: unknown): boolean {
   } catch { return false }
 }
 
+export interface PlanChangeRow {
+  operation_id: string
+  conversation_id: string
+  turn_id: string
+  message_id: string
+  agent_id: string
+  cwd: string
+  base_commit: string
+  head_commit: string
+  status: import('@voicechat/shared').PlanChanges['status']
+  files_json: string
+  conflicts_json: string | null
+  error: string | null
+  updated_at: number
+  expires_at: number
+  user_id: string
+}
+
 export class ChatRepo extends BaseRepo {
+  async planChange(user: string, conversation: string, operation: string) {
+    return this.sql.get<PlanChangeRow>(
+      `SELECT p.*, c.user_id FROM plan_changes p JOIN conversations c ON c.id = p.conversation_id
+       WHERE c.user_id = ? AND p.conversation_id = ? AND p.operation_id = ?`, [user, conversation, operation])
+  }
+
+  async pendingChangeMaintenance() {
+    return this.sql.all<PlanChangeRow>(
+      `SELECT p.*, c.user_id FROM plan_changes p JOIN conversations c ON c.id = p.conversation_id
+       WHERE p.expires_at <= ? OR p.status IN ('applying', 'reverting')`, [Date.now()])
+  }
+
+  async forgetExpiredChange(id: string) {
+    await this.sql.run('DELETE FROM plan_changes WHERE operation_id = ? AND expires_at <= ?', [id, Date.now()])
+  }
+
+  async transitionPlanChange(row: PlanChangeRow, changes: import('@voicechat/shared').PlanChanges, claim?: () => Promise<void>) {
+    return this.sql.transaction(async () => {
+      const updatedAt = Math.max(Date.now(), Number(row.updated_at) + 1)
+      const result = await this.sql.run(
+        `UPDATE plan_changes SET status = ?, conflicts_json = ?, error = ?, updated_at = ?
+         WHERE operation_id = ? AND status = ? AND updated_at = ?`,
+        [changes.status, changes.conflicts ? JSON.stringify(changes.conflicts) : null, changes.error ?? null,
+          updatedAt, row.operation_id, row.status, row.updated_at])
+      if (!result.changes) return
+      await claim?.()
+      const message = await this.sql.get<{ meta: string }>(
+        'SELECT meta FROM messages WHERE id = ? AND conversation_id = ?', [row.message_id, row.conversation_id])
+      const meta = message?.meta && parseMeta(message.meta)
+      if (!meta || !meta.planRun) throw new Error('Plan message missing')
+      meta.planRun.changes = changes
+      await this.sql.run('UPDATE messages SET meta = ? WHERE id = ? AND conversation_id = ?',
+        [JSON.stringify(meta), row.message_id, row.conversation_id])
+      return { run: meta.planRun, updatedAt }
+    })
+  }
+
   private async experienceAccess(user: string, conversationId: string) {
     const row = await this.sql.get<{ project_id: string | null }>(
       'SELECT project_id FROM conversations WHERE user_id = ? AND id = ?', [user, conversationId])
@@ -2867,6 +2922,20 @@ export class ChatRepo extends BaseRepo {
     await this.sql.transaction(async () => {
       if (role === 'ai' && meta?.planRun && meta.turnId) {
         await this.sql.run('DELETE FROM plan_runs WHERE turn_id = ? AND conversation_id = ?', [meta.turnId, conversationId])
+        const changes = meta.planRun.changes
+        if (changes?.status === 'pending') {
+          const chat = await this.getConversation(userId, conversationId)
+          const agent = execTarget ?? chat?.execTarget
+          const cwd = chat?.workspace?.path ?? chat?.workdir
+          if (!agent || agent === 'none' || !cwd || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(changes.operationId))
+            throw new Error('Invalid plan workspace')
+          await this.sql.run(
+            `INSERT INTO plan_changes (operation_id, conversation_id, turn_id, message_id, agent_id, cwd,
+              base_commit, head_commit, status, files_json, updated_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+            [changes.operationId, conversationId, meta.turnId, id, agent, cwd, changes.baseCommit, changes.headCommit,
+              JSON.stringify({ files: changes.files, truncated: changes.truncated }), createdAt, createdAt + 14 * 86400_000])
+        }
       }
       const parentId = await this.activeLeafId(conversationId)
       const position = ((await this.sql.get(`SELECT COALESCE(MAX(history_position), 0) + 1 AS position FROM messages WHERE conversation_id = ?`, [conversationId])) as { position: number }).position

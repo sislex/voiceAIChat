@@ -427,6 +427,7 @@ export interface TurnManager {
    * Подписка на события ходов (token/done/error/log). Слушатель получает id
    * владельца хода — сессия форвардит клиенту только события своего пользователя.
    */
+  publishPlan?(userId: string, conversationId: string, turnId: string, run: NonNullable<TurnMeta['planRun']>): void
   subscribe(listener: (m: ServerMessage, ownerUserId: string) => void): () => void
   /** Снапшот активных ходов пользователя (для claude.active при подключении). */
   active(userId: string): ActiveTurn[]
@@ -3342,6 +3343,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     resumeAfterAccounting,
     flushInterrupted,
     idle: async () => { while (inflight.size) await Promise.all([...inflight]) },
+    publishPlan(userId, conversationId, turnId, run) {
+      broadcast({ t: 'claude.plan', conversationId, turnId, run }, userId)
+    },
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

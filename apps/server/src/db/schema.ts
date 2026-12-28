@@ -321,6 +321,25 @@ CREATE TABLE IF NOT EXISTS snapshot_refs (
   FOREIGN KEY (conversation_id, turn_id, attempt) REFERENCES turn_snapshots(conversation_id, turn_id, attempt) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_snapshot_refs_hash ON snapshot_refs(hash);
+CREATE TABLE IF NOT EXISTS plan_changes (
+  operation_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  turn_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  cwd TEXT NOT NULL,
+  base_commit TEXT NOT NULL,
+  head_commit TEXT NOT NULL,
+  status TEXT NOT NULL,
+  files_json TEXT NOT NULL,
+  conflicts_json TEXT,
+  error TEXT,
+  updated_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_plan_changes_conversation ON plan_changes(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_plan_changes_expiry ON plan_changes(expires_at);
+
 CREATE TABLE IF NOT EXISTS plan_runs (
   turn_id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,

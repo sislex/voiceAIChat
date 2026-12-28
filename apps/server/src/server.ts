@@ -168,6 +168,7 @@ import { registerWebMcp, WEB_PATH } from './mcp/webMcp.js'
 import { buildPublicMcpUrl } from './mcp/publicBase.js'
 import { createSession } from './session.js'
 import { recoverPlans } from './roles/journal.js'
+import { registerPlanChanges } from './roles/changes.js'
 import { createTurnManager, type TurnManager } from './turns.js'
 import { MODEL_TOOL_TRANSIT_LIMITS } from '@voicechat/shared'
 import { ToolTransitHub } from './llm/toolTransit.js'
@@ -2418,6 +2419,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     return { sid, ...(billingSession ? { billingSession } : {}) }
   } })
   registerIntegrationIngress(app, db, { kanbanUrl: kanbanRemote ? opts.config.kanbanUrl : undefined, internalToken: opts.config.internalToken })
+  const planChanges = registerPlanChanges(app, { db, turns: turnManager, runtime: agentRegistry, gate: commandGate })
+  await planChanges.maintain()
+  const planSweep = setInterval(() => {
+    void planChanges.maintain().catch(error => app.log.warn(error))
+  }, 60_000)
+  planSweep.unref()
+  app.addHook('onClose', async () => { clearInterval(planSweep) })
   registerProjectGitRoutes(app, gitWorkspaces)
   // Компоненты проекта в Make: тот же сервис рабочих копий плюс Storybook на машине.
   const storybookSessions = new StorybookSessions({
