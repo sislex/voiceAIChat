@@ -11,16 +11,16 @@ function stage(id: string, ...needs: string[]): PlanStage {
 
 const reply = (stages: unknown[]) => ({ kind: 'plan', plan: { version: 1, goal: 'Report', stages } })
 
-it('accepts direct answers and dispatcher referrals inside prose', () => {
+it('accepts direct answers and referrals inside prose', () => {
   const value = { kind: 'answer', text: 'Ready {now}' }
+  const forward = { kind: 'forward', reason: 'Needs research' }
   for (const parse of [parseRoleDispatch, parseRolePlan]) {
     expect(parse('Before ' + JSON.stringify(value) + ' after')).toEqual({ ok: true, value })
     expect(parse('{oops}')).toMatchObject({ ok: false, error: expect.stringContaining('JSON') })
     expect(parse('{"kind":"answer","text":" "}').ok).toBe(false)
+    expect(parse(JSON.stringify(forward))).toEqual({ ok: true, value: forward })
+    expect(parse('{"kind":"forward","reason":" "}').ok).toBe(false)
   }
-  const forward = { kind: 'forward', reason: 'Needs research' }
-  expect(parseRoleDispatch(JSON.stringify(forward))).toEqual({ ok: true, value: forward })
-  expect(parseRolePlan(JSON.stringify(forward)).ok).toBe(false)
 })
 
 it('schedules independent stages together, including forward references', () => {
