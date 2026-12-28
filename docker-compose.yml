@@ -266,7 +266,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:3b1a8b45439959b63d3786c059ead7121737fb93}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:e6d870be313745e3f468a6d4b7753ab1f2ef8a23}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -464,7 +464,7 @@ services:
   # VC_READER_MODE=remote. Машины берёт у процесса машин (VC_MACHINES_URL) или у ядра; relay в панель
   # пользователя, ключи Chromium, список превью и кадры проверок — RPC к ядру. Общий том не нужен.
   reader:
-    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:65a8710a0151cefb08a27f3bc43b55bd36aa9eb9}
+    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:d111f3696939e19d7efe1d2f45217493853b9af5}
     profiles: ["reader"]
     mem_limit: 512m
     depends_on:
