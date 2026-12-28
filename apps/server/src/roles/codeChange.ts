@@ -97,7 +97,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     let previous: TurnMeta['codexThreadUsage']
     return async (prompt: string, label = title) => {
       const stage = options.stages.begin('worker', `worker-change-${name}-${++count}`)
-      Object.assign(stage.row, { provider: target.provider, model: target.model, parentStageId: 'dispatcher', planStageId: 'change-' + name, depth: 1, reason: label,
+      Object.assign(stage.row, { provider: target.provider, model: target.model, parentStageId: 'dispatcher', planStageId: 'change-' + name, depth: 1, title: label,
         inputBytes: Buffer.byteLength(system + prompt) })
       Object.assign(stage.snapshot, { system, input: prompt, composite: true })
       const spent: TurnMeta = {}
