@@ -40,34 +40,34 @@
     },
     {
       "name": "@sislexa/web-reader",
-      "version": "1.3.6",
-      "filename": "sislexa-web-reader-1.3.6.tgz",
-      "asset": "sislexa-web-reader-1.3.6-56da8966af79.tgz",
-      "sha256": "56da8966af794e4b322b78c7d840d2120c27c6235ad57a6a6b7f0fb35ca0f2aa",
-      "integrity": "sha512-WJ4hJWYviF0XI5yPwNJMjjduLHbqRXSvhVU1Rs6Ha4bkcj9OMkyFzziIm7w9lcQDZfhKRJOVF2Qq5bHjXXTgLQ==",
+      "version": "1.3.10",
+      "filename": "sislexa-web-reader-1.3.10.tgz",
+      "asset": "sislexa-web-reader-1.3.10-b29d803359db.tgz",
+      "sha256": "b29d803359db9b896544d2abcbddfd2c9ea497465f4bb2395bd5efc979f94ac9",
+      "integrity": "sha512-YP7+Qd6zShIUHEdu4zB6BI0AQ4x7b7rC/ASrJLk1+I5Os3TgwycNGjfmfqdqaW5wspkzC3gwKFB/9GkhDV8aAw==",
       "repository": "https://github.com/sislex/webreader",
-      "commit": "d3d7be5cf110f4557b322a26cc37c6f26a78982e",
+      "commit": "2d0054139686bf55571e9185956f65d00b030bd1",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/webreader",
-        "version": "1.3.6",
-        "commit": "d3d7be5cf110f4557b322a26cc37c6f26a78982e"
+        "version": "1.3.10",
+        "commit": "2d0054139686bf55571e9185956f65d00b030bd1"
       }
     },
     {
       "name": "@voicechat/web-reader-contracts",
-      "version": "1.3.0",
-      "filename": "voicechat-web-reader-contracts-1.3.0.tgz",
-      "asset": "voicechat-web-reader-contracts-1.3.0-35c57a4fd913.tgz",
-      "sha256": "35c57a4fd913011feed55f5de8f0191f554f0e94c387d9de314f21e13bb0c1c4",
-      "integrity": "sha512-0sSwrVh8LzidEBkWpxFv3Kx79prNUsQdd8F6xcD+n9ZpPajd+ggftvy1WxzgJBXwe6omrrhl4a9grJIw3FP/+w==",
+      "version": "1.3.10",
+      "filename": "voicechat-web-reader-contracts-1.3.10.tgz",
+      "asset": "voicechat-web-reader-contracts-1.3.10-7e5ce88f0c36.tgz",
+      "sha256": "7e5ce88f0c369cfa8e29d1202fa24f5a59d368963a9cdf938d7c31bfa791920c",
+      "integrity": "sha512-7l6zHsv6mX6xXmbKAWOhCZ924xaypa2efO5px32P0hZnDyDHPVV2O94EMfqW4BFMo+BoPsKMlqicNNQ2IrQ8Mg==",
       "repository": "https://github.com/sislex/webreader",
-      "commit": "d3d7be5cf110f4557b322a26cc37c6f26a78982e",
+      "commit": "2d0054139686bf55571e9185956f65d00b030bd1",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/webreader",
-        "version": "1.3.0",
-        "commit": "d3d7be5cf110f4557b322a26cc37c6f26a78982e"
+        "version": "1.3.10",
+        "commit": "2d0054139686bf55571e9185956f65d00b030bd1"
       }
     },
     {
