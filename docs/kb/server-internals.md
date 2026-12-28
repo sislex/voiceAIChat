@@ -3959,8 +3959,20 @@ conversation is used and is written into the stage task.
 `VC_ROLES_READ_MODEL` (`provider:model`, empty by default) runs read-only stages, including the
 clean page check, on that model when `readTarget` finds it cheaper than the chosen one and the
 user and the deployment allow it. Stages with images and stages that write stay on the chosen
-model. A failed stage is repeated once on the chosen model and both attempts are counted. On a
-ten-point page check GPT-6 Luna matched GPT-6.3 Astra (10/10) for 0.013 $ instead of 0.28 $.
+model. A failed stage is repeated once on the chosen model and both attempts are counted. On the
+ten-point page check GPT-6.1 Terra was right in all six runs for 0.05-0.08 $ against 0.28 $ on
+GPT-6.3 Astra; GPT-6 Luna cost 0.01 $ but was wrong in two runs of six, so production uses Terra.
+
+`page_check` (KB MCP, `roles/pageCheck.ts`) exists only in a roles turn with a browser. The main
+model edits the page and calls it with a task; a clean browser stage on the read model checks the page
+and returns only its conclusion. A check longer than 45 seconds answers `running` with an id, because
+Codex drops a tool call after 60 seconds. One check runs at a time, its cost joins the turn, and it
+stops with the turn.
+
+A roles turn has no saved thread, so every model step reads the whole prompt again. It therefore
+carries only the latest `VC_ROLES_HISTORY_CHARS` characters of history (40,000 by default) plus the
+summary, with a hint to use the history tools, and the short catalog of mode skills. Without the
+history tools the full budget applies.
 
 Laboratory runs skip plan approval. The same condition (`planApproval` in `turns.ts`)
 decides whether the request material is prepared, otherwise stages stop with missing input.

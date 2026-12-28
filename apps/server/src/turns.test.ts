@@ -1,7 +1,8 @@
 import { setCapabilityDraft } from './prompt/capabilitySource.js'
 import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import type { PageCheck } from './roles/pageCheck.js'
+import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
@@ -2055,6 +2056,31 @@ describe('turns: conversation history MCP', () => {
     await turns.idle(); await db.close()
   })
 
+  it('gives a roles turn the latest messages and the way to the older ones', async () => {
+    vi.stubEnv('VC_ROLES_HISTORY_CHARS', '300')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const db = await freshDb(); const conversation = await db.chat.createConversation(U, 'Roles')
+    for (let index = 1; index <= 40; index++) await db.chat.addMessage(U, conversation.id, index % 2 ? 'u1' : 'ai', `message ${index}.`, '10:00')
+    const ask = await db.chat.addMessage(U, conversation.id, 'u1', 'continue', '10:01')
+    const prompt = async (roles: boolean, history = true) => {
+      await db.chat.setConversationProcessing(U, conversation.id, roles ? 'roles' : 'normal')
+      const rec = recorder()
+      const turns = createTurnManager({ db, claude: rec.client, rolesMode: true, ...(history ? { historyMcpBaseUrl: HISTORY_MCP, historyTool: broker() } : {}) })
+      await turns.start({ userId: U, conversationId: conversation.id, messageId: ask.id, segments: [{ speakerId: 1, text: 'continue' }] })
+      await turns.idle()
+      return rec.last()!.prompt
+    }
+    const short = await prompt(true)
+    expect(short).toContain('message 40.')
+    expect(short).toContain('continue')
+    expect(short).toContain('history_search')
+    expect(short).not.toContain('message 1.')
+    // Without the tool nothing could bring the older messages back.
+    expect(await prompt(true, false)).toContain('message 1.')
+    expect(await prompt(false)).toContain('message 1.')
+    await db.close()
+  })
+
   it('adds a discovery hint only for long conversations', async () => {
     const db = await freshDb(); const conversation = await db.chat.createConversation(U, 'Long'); const rec = recorder(); const tool = broker()
     for (let index = 0; index < 201; index++) await db.chat.addMessage(U, conversation.id, 'u1', `message ${index}`, '10:00')
@@ -2176,6 +2202,45 @@ describe('turns: MCP-инструменты базы знаний и режим�
     const live = new Set<string>()
     return { register: (t) => live.add(t), unregister: (t) => live.delete(t), live: () => [...live] }
   }
+
+  it('lets the main model hand a page check to a clean stage and adds its cost to the turn', async () => {
+    const db = await freshDb()
+    const conv = await db.chat.createConversation(U, 'Check', 'web-recorder')
+    await db.chat.setConversationProcessing(U, conv.id, 'roles')
+    await db.chat.setConversationKbContextMode(U, conv.id, 'manual')
+    const sent: LlmRequest[] = []
+    let entry: { pageCheck?: () => PageCheck | undefined } | undefined
+    let checked: unknown
+    const client: LlmClient = { send(req, h) {
+      if (req.textOnly) { void h.onDone('{"kind":"forward","reason":"Правка"}'); return { cancel() {} } }
+      sent.push(req)
+      const cost = { inputTokens: 1, outputTokens: 1, costUsd: 0.25 }
+      if (req.toolOnly) void h.onDone(JSON.stringify({ kind: 'result', summary: 'ok', output: '1 — да' }), cost)
+      else void (async () => {
+        checked = await entry!.pageCheck!()!({ task: 'Открой http://localhost:1/ и проверь кнопку' })
+        await h.onDone('Исправил', cost)
+      })()
+      return { cancel() {} }
+    } }
+    const turns = createTurnManager({ db, claude: client, rolesMode: true, rolesExecute: true, kb, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true,
+      kbTool: { register: (_token, value) => { entry = value }, unregister() {} },
+      previewMcpBaseUrl: 'http://localhost/preview?k=test', previewTurns: { issue: () => 'browser' } })
+    const done = new Promise<void>(resolve => { turns.subscribe(m => { if (m.t === 'claude.done') resolve() }) })
+    await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Исправь кнопку и проверь' }] })
+    await done
+    await turns.idle()
+    expect(checked).toEqual({ status: 'done', text: '1 — да' })
+    expect(sent).toHaveLength(2)
+    expect(sent[0]!.prompt).toContain('page_check')
+    expect(sent[1]).toMatchObject({ sessionId: null, toolOnly: true })
+    expect(sent[1]!.prompt).not.toContain('Исправь кнопку')
+    const answer = (await db.chat.listMessages(U, conv.id)).at(-1)!
+    expect(answer.text).toContain('Исправил')
+    expect(answer.meta?.costUsd).toBe(0.5)
+    expect(entry!.pageCheck!()).toBeDefined()
+    expect(await entry!.pageCheck!()!({ task: 'Ещё' })).toMatchObject({ status: 'error' })
+    await db.close()
+  })
 
   it.each(['preparation', 'silent runner', 'long answer', 'cancel'])('bounds Codex startup: %s', async mode => {
     const db = await freshDb()

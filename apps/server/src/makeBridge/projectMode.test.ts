@@ -141,7 +141,10 @@ describe('MakeCore project mode', () => {
     const usageReport = vi.fn(async () => ({ total: { tokens: 42, costUsd: 0.12 } }))
     const db = {
       projects: {
-        getProject: vi.fn(async () => ({ id: 'p1', name: 'Product', role: 'owner', ciExecAuthRef: 'secret-ref' })),
+        getProject: vi.fn(async () => ({ id: 'p1', name: 'Product', role: 'owner', ciExecAuthRef: 'secret-ref', machines: [
+          { agentId: 'm1', name: 'Mac', online: true, canUse: true, path: '/old', reposRoot: '/r', availableStorages: [{ id: 's' }],
+            directories: { projectWorkdir: { path: '/work' } } }
+        ] })),
       },
       chat: {
         getConversation: vi.fn(async () => ({ id: 'c1', title: 'Make Product', projectId: 'p1' })),
@@ -161,6 +164,8 @@ describe('MakeCore project mode', () => {
       capabilities: expect.objectContaining({ projectUsage: true, attachments: true, uiActions: true }),
     }))
     expect(context.project).not.toHaveProperty('ciExecAuthRef')
+    // A model reads this answer: storages and directory plans of the machines stay out.
+    expect(context.project!.machines).toEqual([{ agentId: 'm1', name: 'Mac', online: true, canUse: true, path: '/work' }])
 
     expect(await core.projectUsage('ann', 'c1', 'day')).toEqual({
       projectId: 'p1', unit: 'day', report: { total: { tokens: 42, costUsd: 0.12 } },
