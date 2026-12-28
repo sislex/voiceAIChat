@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { hasProjectPermission } from '@sislexa/identity/server/users/auth'
-import type { UserStandGitRequest, UserStandGitOperation, UserStandGitResult } from '@voicechat/shared'
+import type { UserStandCheckRequest, UserStandCheckResult, UserStandGitRequest, UserStandGitOperation, UserStandGitResult } from '@voicechat/shared'
 export type { UserStandGitOperation, UserStandGitResult } from '@voicechat/shared'
 import type { GithubService } from '../github/service.js'
 import { maskGithubSecrets } from '../github/security.js'
@@ -14,6 +14,7 @@ import { externalStandUrl, resolveExternalStand, type ExternalStandTarget, type 
 import type { CommandGate } from '../agents/commandGate.js'
 import { buildShellCommand } from '../util/shell.js'
 import { checkoutScript, commitScript, createBranchScript, gitBaseEnv, type GitScript } from '../git/scripts.js'
+import { parseStandCheck, standCheckResultSchema, standCheckScript, STAND_CHECK_EXEC_MS } from './standCheck.js'
 import { standResearchOperationSchema, standResearchResultSchema, type StandResearch, type StandResearchOperation, type StandResearchResult } from './standResearch.js'
 
 // Make "stands library": user-scoped stands (no project) with a folder, a start command and a
@@ -80,6 +81,8 @@ export const userStandOperationSchema = z.union([
   z.object({ op: z.literal('files'), machineId, folder, action: z.literal('write'), path: filePath,
     content: z.string().max(Math.ceil(USER_STAND_MAX_FILE_BYTES / 3) * 4 + 4), encoding: z.enum(['utf8', 'base64']) }).strict(),
   z.object({ op: z.literal('git'), machineId, folder, operation: gitOperation }).strict(),
+  z.object({ op: z.literal('check'), machineId, folder, checks: z.array(z.enum(['types', 'tests'])).min(1).max(2).optional(),
+    files: z.array(filePath).min(1).max(60).optional() }).strict(),
   // Free the StandProxy lease of a stand Make no longer shows (deleted, moved or off screen).
   z.object({ op: z.literal('release'), machineId, port }).strict(),
   z.object({ op: z.literal('release'), url: z.string().min(1).max(4000) }).strict(),
@@ -103,6 +106,7 @@ export const userStandResultSchema = z.union([
     commit: z.string().optional(), diff: z.string().optional(), truncated: z.boolean().optional(), output: z.string().optional(),
     matches: z.array(z.object({ path: z.string(), line: z.number().int(), text: z.string() }).strict()).optional()
   }).strict() }).strict(),
+  z.object({ check: standCheckResultSchema }).strict(),
   standResearchResultSchema
 ])
 
@@ -116,10 +120,12 @@ export type UserStandOperation =
   | { op: 'files'; machineId: string; folder: string; action: 'read'; path: string }
   | { op: 'files'; machineId: string; folder: string; action: 'write'; path: string; content: string; encoding: 'utf8' | 'base64' }
   | UserStandGitRequest
+  | UserStandCheckRequest
   | { op: 'release'; machineId: string; port: number }
   | { op: 'release'; url: string }
   | StandResearchOperation
 export type UserStandResult =
+  | { check: UserStandCheckResult }
   | { machines: Array<{ agentId: string; name: string; online: boolean }> }
   | ProjectPreviewRunResult
   | { url: string; interactive: boolean }
@@ -271,6 +277,7 @@ export class UserStands {
     }
     if (op.op === 'files') return this.files(user, op)
     if (op.op === 'git') return { git: await this.git(user, op) }
+    if (op.op === 'check') return { check: await this.check(user, op) }
     if (op.op === 'release') {
       let standId: string
       if ('url' in op) {
@@ -380,6 +387,19 @@ export class UserStands {
     }
     if (git.op === 'commit') return { op: 'commit', ok: true, branch: current, commit: /[0-9a-f]{7,40}/.exec(sections.sha ?? '')?.[0] }
     return { op: git.op, ok: true, branch: current ?? ('name' in git ? git.name : null) }
+  }
+
+  /** Runs code of the project, like the start of a stand: needs write access to the machine and the command gate. */
+  private async check(user: string, op: Extract<UserStandOperation, { op: 'check' }>): Promise<UserStandCheckResult> {
+    await this.machine(user, op.machineId, true)
+    const root = (await this.deps.previews.check(user, op.machineId, op.folder, '.').catch(translate)).root
+    const { script, env } = standCheckScript({ checks: op.checks, files: op.files })
+    const command = buildShellCommand(script, root, env)
+    const verdict = await this.deps.gate?.({ command, userId: user, projectId: null, source: 'console' })
+    if (verdict && !verdict.allowed) userStandError('stand_command_forbidden')
+    const result = await this.deps.machines.exec(op.machineId, command, STAND_CHECK_EXEC_MS, undefined, { source: 'console', userId: user }).catch(() => userStandError('machine_unavailable'))
+    if (result.exitCode === 78) return { ok: false, error: 'node_unavailable' }
+    return parseStandCheck(result.output) ?? { ok: false, error: result.timedOut ? 'timeout' : 'check_failed' }
   }
 
   /** A search changes nothing, so it takes no Git lock and never waits for a gate or a push. */

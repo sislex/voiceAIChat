@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import type { UserStandCheckResult } from '@voicechat/shared'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -48,6 +49,36 @@ describe('UserStands', () => {
     for (const op of ['sync_dev', 'push', 'merge_dev'] as const) {
       await expect(s.userStand('alice', { op: 'git', machineId: 'm1', folder, operation: { op } })).rejects.toThrow('machine_forbidden')
     }
+  })
+
+  it('checks types and related tests of the changed files on the stand machine', async () => {
+    const { folder, stands: s } = stands()
+    const sh = (command: string) => execFileSync('sh', ['-ec', command], { cwd: folder, encoding: 'utf8' })
+    const pkg = path.join(folder, 'packages/a')
+    mkdirSync(path.join(pkg, 'src'), { recursive: true })
+    symlinkSync(path.join(import.meta.dirname, '../../../../node_modules'), path.join(folder, 'node_modules'))
+    writeFileSync(path.join(folder, '.gitignore'), 'node_modules\n')
+    writeFileSync(path.join(pkg, 'package.json'), '{"name":"a","type":"module"}')
+    writeFileSync(path.join(pkg, 'tsconfig.json'), '{"compilerOptions":{"strict":true,"module":"esnext","moduleResolution":"bundler","types":[],"skipLibCheck":true},"files":["src/sum.ts"]}')
+    writeFileSync(path.join(pkg, 'src/sum.ts'), 'export const sum = (a: number, b: number): number => a + b\n')
+    writeFileSync(path.join(pkg, 'src/sum.test.ts'), "import { expect, it } from 'vitest'\nimport { sum } from './sum'\nit('adds', () => {\n  expect(sum(1, 2)).toBe(3)\n})\n")
+    sh('git init -q && git add -A && git -c user.name=a -c user.email=a@b commit -qm one')
+    const check = async (extra: object = {}) => (userStandResultSchema.parse(await s.userStand('alice', { op: 'check', machineId: 'm1', folder, ...extra })) as { check: UserStandCheckResult }).check
+    expect(await check()).toMatchObject({ ok: false, files: [], runs: [] })
+    writeFileSync(path.join(pkg, 'src/sum.ts'), "export const sum = (a: number, b: number): number => a - b\nexport const bad: number = 'x'\n")
+    const broken = await check()
+    expect(broken).toMatchObject({ ok: false, files: ['packages/a/src/sum.ts'],
+      errors: [{ path: 'packages/a/src/sum.ts', line: 2, code: 'TS2322', changed: true }],
+      failures: [{ path: 'packages/a/src/sum.test.ts', line: 4, test: 'adds', message: expect.stringContaining('expected -1 to be 3') }] })
+    writeFileSync(path.join(pkg, 'src/sum.ts'), 'export const sum = (a: number, b: number): number => b + a\n')
+    expect(await check()).toMatchObject({ ok: true, errors: [], failures: [], runs: expect.arrayContaining([expect.objectContaining({ check: 'tests', status: 'ok', total: 1 })]) })
+    expect(await check({ checks: ['types'], files: ['packages/a/src/sum.ts'] })).toMatchObject({ ok: true, runs: [{ check: 'types', status: 'ok' }] })
+    await expect(check({ files: ['../x.ts'] })).rejects.toThrow()
+  }, 60_000)
+
+  it('refuses the check on a machine shared for reading', async () => {
+    const { folder, stands: s } = stands([{ agentId: 'm1', name: 'Mac', access: 'read' }])
+    await expect(s.userStand('alice', { op: 'check', machineId: 'm1', folder })).rejects.toThrow('machine_forbidden')
   })
 
   it('searches tracked and new files of the stand and skips ignored ones', async () => {
