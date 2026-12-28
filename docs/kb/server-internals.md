@@ -2546,9 +2546,6 @@ runner then also needs `VC_BROWSER_ALLOW_LOOPBACK=1`). Calls of one session are
 serialized. Without a runner the op answers `stand_proxy_unavailable`. The Make
 core RPC route accepts 4 MiB bodies so 2 MiB stand files fit base64.
 
-Measured on 2026-12-28 (GPT-6.3 Astra, two runs each): for a narrow code question a direct stand search costs
-$0.255 and 42 s, `research` $0.284 and 108 s. The hint therefore offers `research` for wide searches only.
-
 ## Stand delivery to dev
 
 Core owns the concrete routes registered by `routes/standDeliveries.ts`:
@@ -3979,6 +3976,9 @@ Two KB MCP tools of a roles turn hand work to a separate read-only stage on the 
 - `page_check`, when the turn has a browser: a clean browser stage checks a page after an edit.
 - `research`, when the turn has Make or a machine: a stage searches and reads files, logs, Git and the
   knowledge base, and returns paths, lines and exact fragments ready for an edit.
+
+Measured on 2026-12-28 (GPT-6.3 Astra, two runs each): for a narrow code question a direct stand search costs
+$0.255 and 42 s, `research` $0.284 and 108 s. The hint therefore offers `research` for wide searches only.
 
 A call longer than 45 seconds answers `running` with an id, because Codex drops a tool call after 60
 seconds. Each tool runs one task at a time, its cost joins the turn, and it stops with the turn.
