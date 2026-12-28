@@ -8,6 +8,7 @@ import type { AuthenticateFn } from '@sislexa/identity/server/users/auth'
 import { STT_RUNNER } from '@voicechat/voice-contracts/stt'
 import { TTS_RUNNER, ttsRunPath, ttsRunAudioPath } from '@voicechat/voice-contracts/tts'
 import type { ModelToken } from '../auth/modelTokens.js'
+import { RemoteTtsClient } from '../tts/client/remoteTtsClient.js'
 
 interface Runner { url?: string; token?: string }
 interface Options {
@@ -20,6 +21,9 @@ interface Options {
   bodyBytes?: number
 }
 const kinds: SpeechProxyKind[] = ['stt', 'tts', 'translate']
+const SPEECH_TEXT_LIMIT = 2000
+/** One phrase sounds while the next ones are prepared. */
+const SPEECH_CONCURRENCY = 3
 const TRANSLATE_RUNNER = { health: '/v1/health', voices: '/v1/voices', translate: '/v1/translate' } as const
 const requiredCapabilities = {
   stt: ['voice.stt'], tts: ['voice.tts'], translate: ['voice.stt', 'voice.tts']
@@ -150,6 +154,8 @@ function registerTranslate(app: FastifyInstance, opts: Options, sockets: Set<Web
   const base = speechRunnerBase(runner)
   const active = new Map<string, number>()
   const contexts: Contexts = new WeakMap()
+  const { url, token } = opts.runners.tts
+  const speech = speechRunnerBase({ url, token }) && new RemoteTtsClient({ baseUrl: url!, token: token! })
   const allowed = (req: FastifyRequest) => tariffAllows('translate', req.user?.account?.capabilities ?? [])
 
   const authenticate = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -162,12 +168,43 @@ function registerTranslate(app: FastifyInstance, opts: Options, sockets: Set<Web
     const offline = { configured: !!base, ok: false, pairs: [] }
     if (!base) return { ...offline, reason: 'not_configured' }
     if (!allowed(req)) return { ...offline, reason: 'tariff_denied' }
-    const health = await runnerHealth(base, runner)
+    // Voices are optional: without the speech runner translations are still shown as text.
+    const [health, voices] = await Promise.all([runnerHealth(base, runner), speech?.listVoices().catch(() => []) ?? []])
     if (!health) return { ...offline, reason: 'unavailable' }
     const pairs = Array.isArray(health.pairs) ? health.pairs.flatMap(pair =>
       typeof pair?.source === 'string' && typeof pair?.target === 'string'
         ? [{ source: pair.source, target: pair.target }] : []) : []
-    return { configured: true, ok: true, pairs }
+    return { configured: true, ok: true, pairs, voices: voices.map(({ id, label }) => ({ id, label })) }
+  })
+
+  const speaking = new Map<string, number>()
+  /** Reads a finished translation aloud. Nothing is stored: the audio goes straight to the browser. */
+  app.post('/api/translate/v1/speech', { onRequest: authenticate, bodyLimit: 16_384 }, async (req, reply) => {
+    if (!allowed(req)) return reply.code(403).send({ error: 'tariff_denied' })
+    if (!speech) return reply.code(503).send({ error: 'not_configured' })
+    const { text, voice, language } = (req.body ?? {}) as Record<string, unknown>
+    if (typeof text !== 'string' || !text.trim() || text.length > SPEECH_TEXT_LIMIT || typeof voice !== 'string' || !voice || voice.length > 160 ||
+        typeof language !== 'string' || !/^[a-z]{2}$/.test(language)) return reply.code(400).send({ error: 'invalid_request' })
+    const key = req.user!.name
+    const count = speaking.get(key) ?? 0
+    if (count >= SPEECH_CONCURRENCY) return reply.code(429).send({ error: 'limit_exceeded' })
+    speaking.set(key, count + 1)
+    let runId: string | undefined
+    let left = false
+    const cancel = () => { if (!reply.raw.writableEnded) { left = true; if (runId) void speech.cancel(runId) } }
+    reply.raw.once('close', cancel)
+    try {
+      runId = (await speech.create({ version: 1, text: text.trim(), voice, language, format: 'wav' })).runId
+      if (left) { cancel(); return }
+      const audio = Buffer.from(await speech.audio(runId, { compressed: true }))
+      return await reply.header('cache-control', 'no-store')
+        .type(audio.subarray(0, 4).toString('latin1') === 'RIFF' ? 'audio/wav' : 'audio/mp4').send(audio)
+    } catch {
+      if (!left) return reply.code(503).send({ error: 'speech_unavailable' })
+    } finally {
+      const rest = speaking.get(key)! - 1
+      if (rest) speaking.set(key, rest); else speaking.delete(key)
+    }
   })
 
   app.route({

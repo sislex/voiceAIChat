@@ -111,7 +111,7 @@ describe('session translation through another Core', () => {
     for (available of [false, true]) {
       const response = await h.app.inject({ url: health, headers: cookie() })
       expect(response.statusCode).toBe(200)
-      expect(response.json()).toEqual(available ? { configured: true, ok: true, pairs }
+      expect(response.json()).toEqual(available ? { configured: true, ok: true, pairs, voices: [] }
         : { configured: true, ok: false, pairs: [], reason: 'unavailable' })
     }
     expect(calls).toEqual(Array(2).fill(prefix + '/v1/health|Bearer private|'))
