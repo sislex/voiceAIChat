@@ -23,6 +23,11 @@ describe('conversation context usage', () => {
     }, 1)?.usedTokens).toBe(39_000)
   })
 
+  it('does not infer context from multi-call Claude totals or empty usage', () => {
+    expect(conversationContextUsage('claude', 'claude-haiku-5-5', { numTurns: 100, inputTokens: 2_000_000 }, 1)).toBeUndefined()
+    expect(conversationContextUsage('claude', 'claude-haiku-5-5', {}, 1)).toBeUndefined()
+  })
+
   it('uses Codex last_token_usage instead of cumulative totals', () => {
     expect(conversationContextUsage('codex', 'gpt-5.4', {
       inputTokens: 900_000, contextInputTokens: 42_000

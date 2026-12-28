@@ -17,6 +17,7 @@ export type CodexStreamEvent =
   | { kind: 'message'; text: string } // завершённое сообщение агента (полный текст)
   | { kind: 'result'; meta: TurnMeta; isError: boolean }
   | { kind: 'error'; message: string }
+  | { kind: 'context'; inputTokens: number }
   | { kind: 'ignore' }
 
 /**
@@ -27,17 +28,22 @@ export type CodexStreamEvent =
  * TurnManager turns them into the turn's own spend via `codexTurnUsage`.
  * `input_tokens` includes `cached_input_tokens` — Codex semantics.
  */
-function usageMeta(usage: unknown): TurnMeta {
+function lastInput(usage: unknown): number | undefined {
+  const tokens = (usage as { last_token_usage?: { input_tokens?: number } } | undefined)?.last_token_usage?.input_tokens
+  return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : undefined
+}
+
+function usageMeta(usage: unknown, fallback?: number): TurnMeta {
   const meta: TurnMeta = {}
   const u = (usage ?? {}) as Record<string, unknown>
   const total = ((u.total_token_usage ?? u) as Record<string, unknown>)
-  const last = (u.last_token_usage as Record<string, unknown> | undefined)
+  const context = lastInput(u) ?? fallback
   if (typeof total.input_tokens === 'number') meta.inputTokens = total.input_tokens
   if (typeof total.output_tokens === 'number') meta.outputTokens = total.output_tokens
   if (typeof total.cached_input_tokens === 'number') meta.cacheReadTokens = total.cached_input_tokens
   if (typeof total.cache_write_input_tokens === 'number') meta.cacheCreationTokens = total.cache_write_input_tokens
-  if (typeof last?.input_tokens === 'number') meta.contextInputTokens = last.input_tokens
   if (Object.keys(meta).length > 0) meta.codexThreadUsage = codexThreadUsageOf(meta)
+  if (context !== undefined) meta.contextInputTokens = context
   return meta
 }
 
@@ -72,8 +78,16 @@ export function parseCodexLine(line: string): CodexStreamEvent | null {
       }
       return { kind: 'ignore' }
     }
+    case 'event_msg':
+    case 'token_count': {
+      const payload = (obj.type === 'event_msg' ? obj.payload : obj) as { type?: string; info?: unknown } | undefined
+      const inputTokens = lastInput(payload?.info)
+      return payload?.type === 'token_count' && inputTokens !== undefined
+        ? { kind: 'context', inputTokens } : { kind: 'ignore' }
+    }
     case 'turn.completed': {
-      const meta = usageMeta(obj.usage)
+      const meta = usageMeta(obj.usage, lastInput(obj))
+      if (typeof obj.num_turns === 'number') meta.numTurns = obj.num_turns
       // Codex иногда сообщает модель хода — заберём, если есть.
       if (typeof obj.model === 'string' && obj.model) meta.model = obj.model
       return { kind: 'result', meta, isError: false }

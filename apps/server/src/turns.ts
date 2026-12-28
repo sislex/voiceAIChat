@@ -2420,7 +2420,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               requestedTarget,
               chatOutput.files.length ? chatOutput.files : undefined,
               turn.journal?.messageId,
-              conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now())
+              conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now()) ?? null
             )
             if (direct && !disabledContext.has('personalization')) {
               await rememberPreferences(deps.db, userId, conversationId, req.messageId,

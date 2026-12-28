@@ -31,9 +31,19 @@ describe('thread cost', () => {
     expect(calculateThreadCost('claude', true, [turn(200), turn(100)], estimate).extra?.tokensPerTurn).toBe(-50)
   })
   it.each([[299999, 'ok'], [300000, 'consider'], [999999, 'consider'], [1000000, 'reset']] as const)(
-    'recommends %s => %s using absolute input per turn', (tokens, recommendation) => {
-      expect(calculateThreadCost('codex', true, [turn(tokens)], estimate).recommendation).toBe(recommendation)
+    'recommends %s => %s using last call context', (tokens, recommendation) => {
+      expect(calculateThreadCost('codex', true, [turn(13_500_000)], estimate, undefined, tokens).recommendation).toBe(recommendation)
     })
+  it('separates current context from all calls and never resets on spend alone', () => {
+    const rows = [{ ...turn(13_500_000), modelCalls: 101 }]
+    const cost = calculateThreadCost('codex', true, rows, estimate, undefined, 190_000)
+    expect(cost).toMatchObject({ contextTokens: 190_000, recommendation: 'ok' })
+    expect(cost.captions.context.replace(/\s/g, ' ')).toBe('Размер треда сейчас: 190 000 токенов')
+    expect(cost.captions.spend.replace(/\s/g, ' ')).toBe('Израсходовано за последний ход (все обращения): 13 500 000 токенов · Обращений: 101')
+    expect(calculateThreadCost('codex', true, [turn(13_500_000)], estimate)).toMatchObject({
+      contextTokens: null, recommendation: 'ok', captions: { context: 'Размер треда сейчас: неизвестен' }
+    })
+  })
   it('handles missing usage, inactive sessions, zero denominators and configured thresholds', () => {
     expect(calculateThreadCost('claude', true, [], estimate)).toMatchObject({
       baseline: { ...estimate, source: 'estimate' }, last: null, extra: null, recommendation: 'ok'
@@ -44,7 +54,7 @@ describe('thread cost', () => {
     expect(calculateThreadCost('claude', true, [turn(0, 0)], estimate).extra).toEqual({
       tokensPerTurn: 0, msPerTurn: 0, percentTokens: 0, percentTime: 0
     })
-    expect(calculateThreadCost('claude', true, [turn(10)], estimate, { considerTokens: 5, resetTokens: 10 }).recommendation).toBe('reset')
+    expect(calculateThreadCost('claude', true, [turn(10)], estimate, { considerTokens: 5, resetTokens: 10 }, 10).recommendation).toBe('reset')
   })
   it('defaults settings to hint and validates all modes', () => {
     const current = createChatSettingsSnapshot({ version: 1, revision: 0, account: {}, conversation: {}, device: {} })

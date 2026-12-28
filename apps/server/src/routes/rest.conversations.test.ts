@@ -125,7 +125,7 @@ describe('REST: conversations/messages/settings', () => {
     const after = (await inj({ method: 'GET', url: `/api/conversations/${created.id}` })).json()
     expect(after.conversation.claudeSessionId).toBeNull()
     expect(after.conversation.contextUsage).toBeUndefined()
-    expect(after.messages.at(-1)).toMatchObject({ role: 'ai', text: 'Тред сброшен: было 0 токенов на ход' })
+    expect(after.messages.at(-1)).toMatchObject({ role: 'ai', text: 'Тред сброшен: в контексте было 100 токенов' })
     expect(coldStartPrompt(after.messages)).toContain('Сохранённый контекст')
   })
 

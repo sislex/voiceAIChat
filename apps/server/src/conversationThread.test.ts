@@ -29,13 +29,16 @@ async function fixture(provider: LlmProvider = 'codex') {
   const add = (sessionId: string, tokens: number, engine = provider) => db.chat.addMessage(U, conv.id, 'ai', 'answer', '', engine, {
     sessionId, inputTokens: 100, cacheReadTokens: tokens - 100, outputTokens: 50, durationMs: tokens / 10
   })
+  const context = (usedTokens: number) => db.chat.setConversationContextUsage(U, conv.id, {
+    usedTokens, provider, model: 'test', measuredAt: Date.now(), windowTokens: 2_000_000
+  })
   const mode = async (threadReset: string) => {
     const settings = (await db.settings.getChatSettings(U, conv.id))!
     return app.inject({ method: 'PATCH', url: REST.conversationSettings(conv.id), payload: {
       version: 1, expectedRevision: settings.revision, owner: 'conversation', values: { threadReset }
     } })
   }
-  return { db, conv, app, turns, summary, requests, add, mode, handlers: () => handlers,
+  return { db, conv, app, turns, summary, requests, add, mode, context, handlers: () => handlers,
     close: async () => { await turns.flushInterrupted(); await turns.idle(); await app.close(); await db.close() } }
 }
 
@@ -65,6 +68,7 @@ describe('conversation threads', () => {
       await f.add('current', 2000)
       await f.add('current', 3000)
       await f.add('current', 1.2e6)
+      await f.context(1_000_000)
       await f.add('current', 8e6, 'claude')
       vi.spyOn(f.db.chat, 'listMessages').mockRejectedValue(Error('full history forbidden'))
       const response = await f.app.inject({ url: REST.conversationThreadCost(f.conv.id) })
@@ -81,11 +85,12 @@ describe('conversation threads', () => {
     const f = await fixture(provider)
     try {
       await f.add('current', 1200000)
+      await f.context(190_000)
       const result = await f.app.inject({ method: 'POST', url: REST.conversationThreadReset(f.conv.id) })
       expect(result.statusCode).toBe(200)
       expect(result.json()).toMatchObject({ ok: true, summary: { text: 'Decisions and open tasks' } })
       expect((await f.db.chat.getConversation(U, f.conv.id))?.claudeSessionId).toBeNull()
-      expect((await f.db.chat.listMessages(U, f.conv.id)).at(-1)?.text).toBe('Тред сброшен: было 1200000 токенов на ход')
+      expect((await f.db.chat.listMessages(U, f.conv.id)).at(-1)?.text).toBe('Тред сброшен: в контексте было 190000 токенов')
       await f.turns.start({ userId: U, conversationId: f.conv.id, segments: [{ speakerId: 1, text: 'Continue' }] })
       expect(f.requests[0]?.sessionId).toBeNull()
       expect(f.requests[0]?.prompt).toContain('Decisions and open tasks')
@@ -152,10 +157,36 @@ describe('conversation threads', () => {
       await f.turns.idle()
     } finally { await f.close() }
   })
+  it('resumes Codex after a costly turn and clears stale context when the next measurement is missing', async () => {
+    const f = await fixture()
+    try {
+      await f.db.settings.saveSettings(U, { ...await f.db.settings.getSettings(U), llmProvider: 'codex' })
+      await f.mode('auto')
+      const start = () => f.turns.start({ userId: U, conversationId: f.conv.id, segments: [{ speakerId: 1, text: 'Next' }] })
+      await start()
+      await f.handlers()!.onSession('current')
+      await f.handlers()!.onDone('Answer', { contextInputTokens: 190_000, inputTokens: 130_000, cacheReadTokens: 13_370_000 })
+      await f.turns.idle()
+      const current = () => f.db.chat.getConversation(U, f.conv.id)
+      expect((await current())?.contextUsage).toMatchObject({ provider: 'codex', usedTokens: 190_000 })
+      expect(await conversationThreadCost(f.db, U, (await current())!)).toMatchObject({
+        contextTokens: 190_000, recommendation: 'ok', last: { cacheReadTokens: 13_370_000 }
+      })
+      await start()
+      expect(f.requests[1]?.sessionId).toBe('current')
+      await f.handlers()!.onDone('No snapshot', { inputTokens: 13_500_000 })
+      await f.turns.idle()
+      expect((await current())?.contextUsage).toBeUndefined()
+      await start()
+      expect(f.requests[2]?.sessionId).toBe('current')
+    } finally { await f.close() }
+  })
+
   it.each(['off', 'hint', 'auto'])('%s setting persists and only auto resets before model execution', async mode => {
     const f = await fixture('claude')
     try {
       await f.add('current', 1100000)
+      await f.context(1_100_000)
       expect((await f.mode(mode)).statusCode).toBe(200)
       expect((await f.db.settings.getChatSettings(U, f.conv.id))?.conversation.threadReset).toBe(mode)
       await f.turns.start({ userId: U, conversationId: f.conv.id, segments: [{ speakerId: 1, text: 'Next' }] })
@@ -181,6 +212,7 @@ describe('conversation threads', () => {
     const f = await fixture('claude')
     try {
       await f.add('current', 1100000)
+      await f.context(1_100_000)
       await f.mode('auto')
       const message = await f.db.chat.addMessage(U, f.conv.id, 'u0', 'Pending request', '')
       vi.spyOn(f.summary, 'refresh').mockImplementation(() => f.db.chat.getConversation(U, f.conv.id))
@@ -204,7 +236,7 @@ describe('conversation threads', () => {
       expect((await cost()).json()).toMatchObject({ turnsInThread: 0, last: null, baseline: { source: 'estimate' } })
       await f.add('current', 1200000)
       await f.db.chat.addMessage(U, f.conv.id, 'ai', 'No usage again', '', 'claude', { sessionId: 'current' })
-      expect((await cost()).json()).toMatchObject({ turnsInThread: 1, recommendation: 'reset',
+      expect((await cost()).json()).toMatchObject({ turnsInThread: 1, contextTokens: null, recommendation: 'ok',
         baseline: { inputTokens: 1200000, source: 'thread-start' } })
       await f.db.chat.addMessage(U, f.conv.id, 'ai', 'Measured zero', '', 'claude', { sessionId: 'current', inputTokens: 0 })
       expect((await cost()).json()).toMatchObject({ turnsInThread: 2, recommendation: 'ok', last: { inputTokens: 0 } })

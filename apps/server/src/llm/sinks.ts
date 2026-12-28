@@ -158,6 +158,7 @@ export function createCodexSink(handlers: LlmStreamHandlers): LlmStreamSink {
   const core = sinkCore(handlers)
   let acc = '' // накопленный текст ответа (agent_message)
   let lastMeta: TurnMeta | undefined
+  let contextInputTokens: number | undefined
   return {
     line: async (line) => {
       if (handlers.onActivity) {
@@ -176,7 +177,11 @@ export function createCodexSink(handlers: LlmStreamHandlers): LlmStreamSink {
           acc += ev.text
           if (!core.finished()) await handlers.onDelta(ev.text)
           break
+        case 'context':
+          contextInputTokens = ev.inputTokens
+          break
         case 'result':
+          if (contextInputTokens !== undefined) ev.meta.contextInputTokens ??= contextInputTokens
           lastMeta = ev.meta
           // `codex exec --json` сообщает точный usage в turn.completed. Он не
           // даёт промежуточных token-событий, но итог всё равно проводим через

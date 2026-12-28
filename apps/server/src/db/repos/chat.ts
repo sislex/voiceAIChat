@@ -2394,7 +2394,11 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Clears the provider thread and leaves a visible, non-provider-authored audit note. */
-  async resetConversationThread(userId: string, id: string, tokensPerTurn?: number, note?: string): Promise<Conversation | null> {
+  async resetConversationThread(userId: string, id: string, contextTokens?: number | null, note?: string): Promise<Conversation | null> {
+    const resetNote = note ?? (contextTokens === undefined
+      ? 'Системная заметка: контекст потока сброшен. Следующий ход начнётся с ограниченной истории и резюме разговора.'
+      : contextTokens === null ? 'Тред сброшен: размер контекста неизвестен'
+        : `Тред сброшен: в контексте было ${contextTokens} токенов`)
     const resetAt = this.now()
     const noteId = this.newId()
     await this.sql.transaction(async () => {
@@ -2404,7 +2408,7 @@ export class ChatRepo extends BaseRepo {
       await this.sql.run(`UPDATE conversations SET claude_session_id = NULL, context_usage_json = NULL, updated_at = ? WHERE id = ? AND user_id = ?`, [resetAt, id, userId])
       const parentId = await this.activeLeafId(id)
       await this.sql.run(`INSERT INTO messages (id, conversation_id, role, text, time, created_at, state, history_position, parent_message_id)
-        VALUES (?, ?, 'ai', ?, ?, ?, 'published', ?, ?)`, [noteId, id, note !== undefined ? note : tokensPerTurn === undefined ? 'Системная заметка: контекст потока сброшен. Следующий ход начнётся с ограниченной истории и резюме разговора.' : `Тред сброшен: было ${Math.round(tokensPerTurn)} токенов на ход`, new Date(resetAt).toISOString().slice(11, 16), resetAt, position, parentId])
+        VALUES (?, ?, 'ai', ?, ?, ?, 'published', ?, ?)`, [noteId, id, resetNote, new Date(resetAt).toISOString().slice(11, 16), resetAt, position, parentId])
     })
     return await this.getConversation(userId, id)
   }
@@ -2962,7 +2966,7 @@ export class ChatRepo extends BaseRepo {
     execTarget?: string | null,
     attachments?: MessageAttachment[],
     requestedId?: string,
-    contextUsage?: ConversationContextUsage
+    contextUsage?: ConversationContextUsage | null
   ): Promise<Message> {
     if (!(await this.ownsConversation(userId, conversationId))) {
       throw new Error(`Разговор ${conversationId} не принадлежит пользователю`)
@@ -2990,7 +2994,7 @@ export class ChatRepo extends BaseRepo {
       `INSERT INTO messages (id, conversation_id, role, text, time, created_at, engine, meta, exec_target, attachments, state, history_position, parent_message_id, branch_selected)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', ?, ?, 1)`
     )
-    const touch = this.sql.prepare(`UPDATE conversations SET updated_at = ?, context_usage_json = COALESCE(?, context_usage_json) WHERE id = ?`)
+    const touch = this.sql.prepare(`UPDATE conversations SET updated_at = ?, context_usage_json = CASE WHEN ? = 1 THEN ? ELSE context_usage_json END WHERE id = ?`)
     const metaJson = meta && Object.keys(meta).length > 0 ? JSON.stringify(stripServiceData(meta)) : null
     await this.sql.transaction(async () => {
       if (role === 'ai' && meta?.planRun && meta.turnId) {
@@ -3031,7 +3035,7 @@ export class ChatRepo extends BaseRepo {
         await this.sql.run('UPDATE messages SET meta = ? WHERE id = ?', [JSON.stringify(meta), id])
       }
       if (publishedSibling) await this.recomputeActiveBranch(conversationId)
-      await touch.run(createdAt, contextUsage ? JSON.stringify(contextUsage) : null, conversationId)
+      await touch.run(createdAt, contextUsage === undefined ? 0 : 1, contextUsage ? JSON.stringify(contextUsage) : null, conversationId)
     })
     const created: Message = {
       id,
@@ -3066,6 +3070,7 @@ export class ChatRepo extends BaseRepo {
       COALESCE(${this.j.num(meta, 'inputTokens')}, 0) AS "inputTokens",
       COALESCE(${this.j.num(meta, 'cacheReadTokens')}, 0) AS "cacheReadTokens",
       COALESCE(${this.j.num(meta, 'outputTokens')}, 0) AS "outputTokens",
+      ${this.j.num(meta, 'numTurns')} AS "modelCalls",
       COALESCE(${this.j.num(meta, 'durationMs')}, 0) AS "durationMs"
       FROM messages WHERE conversation_id = ? AND engine = ? AND role = 'ai' AND state = 'published'
       AND COALESCE(${session}, ${codexSession}) = ?

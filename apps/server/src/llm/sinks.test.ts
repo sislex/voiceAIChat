@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import type { TurnMeta } from '@voicechat/shared'
-import { createClaudeSink } from './sinks.js'
+import { createClaudeSink, createCodexSink } from './sinks.js'
 
 const assistant = (id: string, input: number, cacheRead: number, cacheCreation: number) => JSON.stringify({
   type: 'assistant',
   message: { id, content: [], usage: { input_tokens: input, output_tokens: 5, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheCreation } }
+})
+
+it('carries only the final Codex model input across a cumulative turn.completed frame', async () => {
+  let meta: TurnMeta | undefined
+  const sink = createCodexSink({
+    onSession: async () => {}, onDelta: async () => {}, onError: async () => {},
+    onDone: async (_text, value) => { meta = value }
+  })
+  for (const input_tokens of [160_000, 190_000]) {
+    await sink.line(JSON.stringify({ type: 'event_msg', payload: {
+      type: 'token_count', info: { last_token_usage: { input_tokens, cached_input_tokens: 110_000 } }
+    } }))
+  }
+  await sink.line(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 13_500_000, cached_input_tokens: 13_370_000 } }))
+  expect(meta).toMatchObject({ contextInputTokens: 190_000, inputTokens: 13_500_000 })
 })
 
 describe('createClaudeSink', () => {

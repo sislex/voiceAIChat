@@ -53,7 +53,8 @@ export async function conversationThreadCost(db: VoiceChatDb, userId: string, co
   const instructionChars = chatInstructionHints(effectiveChatInstructions(settings.chatInstructions, conv.disabledContext ?? [])).join('\n').length
   const inputTokens = Math.ceil((instructionChars + (conv.summary?.text.length ?? 0) +
     await db.chat.latestUserMessageChars(userId, conv.id)) / 4)
-  return calculateThreadCost(provider, !!sessionId, turns, { inputTokens, durationMs: 0 }, threadCostThresholds())
+  return calculateThreadCost(provider, !!sessionId, turns, { inputTokens, durationMs: 0 }, threadCostThresholds(),
+    conv.contextUsage?.provider === provider ? conv.contextUsage.usedTokens : undefined)
 }
 
 /** Caller holds the turn admission lock across summary generation and session clearing. */
@@ -83,5 +84,5 @@ export async function resetConversationThread(
     }
   }
   return db.chat.resetConversationThread(userId, conversationId,
-    cost.last ? cost.last.inputTokens + cost.last.cacheReadTokens : 0, note)
+    cost.contextTokens, note)
 }

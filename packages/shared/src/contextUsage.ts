@@ -27,10 +27,11 @@ export function conversationContextUsage(
 ): ConversationContextUsage | undefined {
   // A Claude turn with tools makes several model calls and its result usage is their sum; the
   // context fill is the input of the last call, reported separately when the stream had it.
-  const usedTokens = provider === 'codex'
-    ? meta.contextInputTokens
-    : meta.contextInputTokens
-      ?? (meta.inputTokens ?? 0) + (meta.cacheReadTokens ?? 0) + (meta.cacheCreationTokens ?? 0)
+  const singleInput = provider === 'claude' && (meta.numTurns ?? 1) === 1 &&
+    (meta.inputTokens != null || meta.cacheReadTokens != null || meta.cacheCreationTokens != null)
+  const usedTokens = meta.contextInputTokens ?? (singleInput
+    ? (meta.inputTokens ?? 0) + (meta.cacheReadTokens ?? 0) + (meta.cacheCreationTokens ?? 0)
+    : undefined)
   if (typeof usedTokens !== 'number' || !Number.isFinite(usedTokens) || usedTokens < 0) return undefined
   return { usedTokens, windowTokens: modelWindowTokens(model), provider, model, measuredAt }
 }
