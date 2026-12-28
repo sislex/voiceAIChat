@@ -8,7 +8,7 @@ import { searchBase } from './roles/worker.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
 import { pageCheckHint, researchHint } from './roles/stageToolText.js'
 import { makeLineReader, withSource } from './roles/codeRefs.js'
-import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -1112,7 +1112,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     void historyAtStart().catch(() => {})
     const useRoles = !!saved || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
       !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
-    const dispatchStage = useRoles || req.answerWithModel ? undefined : stages.main('dispatcher')
+    // A roles request that goes past the role dispatcher still gets only the skills and instructions it needs.
+    const pastRoles = useRoles && !saved && dispatcherApplies(dispatchCapabilitiesOf, dispatchText) && goesPastDispatcher(req, dispatchText)
+    const dispatchStage = (useRoles && !pastRoles) || req.answerWithModel ? undefined : stages.main('dispatcher')
     const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
     const usable = (value: string) => {
       const { pairProvider, pairModel } = pairOf(value)
@@ -1325,7 +1327,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // The latest messages are enough: older ones stay within reach of the history tools.
     const shortHistory = useRoles && isWorkspaceAssistantMode(conv?.assistantMode) && deps.historyMcpBaseUrl && deps.historyTool &&
       !effectiveDisabledContext(conv?.disabledContext ?? [], new Set(settings.requiredContextItems ?? [])).has('mcp-history')
-      ? Number(process.env.VC_ROLES_HISTORY_CHARS) || ROLES_HISTORY_CHARS : undefined
+      // A summary already carries the older part, so half of the messages is enough next to it.
+      ? Number(process.env.VC_ROLES_HISTORY_CHARS) || ROLES_HISTORY_CHARS / (conv?.summary?.text?.trim() ? 2 : 1) : undefined
     const coldHistory = replay || command || (sessionId && !chatFilesEnabled) ? null
       : await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
           conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths, shortHistory))
@@ -1491,7 +1494,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const instructions = turnChatInstructions(
       effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
         // Without a dispatcher choice the roles turn still gets the short catalog: full texts load by id.
-        capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text), disabledContext),
+        capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text, pastRoles && !!capabilitySelection), disabledContext),
       conv,
       kanbanTurn
     )
@@ -2694,7 +2697,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       const openPage = (makeBrowser?.available ? makeBrowser.session : conv?.assistantKind === 'make' ? null : conv)?.previewUrl ?? undefined
-      if (!saved) routing = await routeRoles({ ...common, skip, planner, dispatcher, page: openPage && variables.mask(openPage),
+      if (!saved) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage, planner, dispatcher, page: openPage && variables.mask(openPage),
         browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval: planApproval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false

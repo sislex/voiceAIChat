@@ -31,6 +31,8 @@ type Options = {
   text: string
   history: string
   skip?: string
+  /** The dispatcher of the mode already chose the skills of this turn: see goesPastDispatcher. */
+  dispatched?: boolean
   dispatcher?: Target
   planner: Target
   builtin: (id: string) => string
@@ -79,6 +81,13 @@ const PLAN_REQUEST = /(?<!\p{L})(?:план(?!шет|к|ет)\p{L}*|этап\p{L
 /** A shorter request the dispatcher cannot answer goes to the main model without any extra call. */
 const DIRECT_LIMIT = 1_500
 const DISPATCH_LIMIT = 6_000
+
+/** Known before the prompt is built: the role dispatcher will not run and the main model answers or plans. */
+export function goesPastDispatcher(request: StartTurnRequest, text: string) {
+  return !!skipDispatcher(request, text, false) && (PLAN_REQUEST.test(text) || text.length <= DIRECT_LIMIT)
+    // Any address makes the candidate wider than the real one, so a clean check keeps its dispatcher.
+    && !cleanCandidate(request, text, 'https://page')
+}
 
 /** The planner judges the size of the work from the request and the latest messages, not from the whole conversation. */
 export const PLANNER_HISTORY_LIMIT = 24_000
@@ -273,6 +282,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
   let planner = planAsked
   for (const role of ['dispatcher', 'planner'] as const) {
     if (options.budget.stopped || options.budget.limit()) break
+    if (role === 'dispatcher' && options.dispatched) continue
     const stage = options.stages.main(role)
     const { row, snapshot } = stage
     const target = options[role]
