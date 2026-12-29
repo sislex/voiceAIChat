@@ -70,10 +70,14 @@ function dependents(repo, dir) {
   })
 }
 
+// A check has its own process group, so it outlives this program when the agent stops it or the machine sleeps:
+// five forgotten test workers once took 22 GB. Every process of a check therefore watches its parent and leaves with it.
+const GUARD = '--import=data:text/javascript,' + encodeURIComponent("const p=process.ppid;setInterval(()=>{if(process.ppid!==p)process.kill(process.pid,'SIGKILL')},1000).unref()").replaceAll("'", '%27')
+
 function run(script, args, cwd, limitMs, more = {}) {
   return new Promise(resolve => {
     const at = Date.now(), win = process.platform === 'win32'
-    const child = spawn(process.execPath, [script, ...args], { cwd, env: { ...env, ...more }, detached: !win, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(process.execPath, [script, ...args], { cwd, env: { ...env, ...more, NODE_OPTIONS: [env.NODE_OPTIONS, GUARD].filter(Boolean).join(' ') }, detached: !win, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     try { os.setPriority(child.pid, 10) } catch { /* The check then runs with the ordinary priority. */ }
     let output = '', timedOut = false
     const add = chunk => { if (output.length < 4e6) output += chunk }
