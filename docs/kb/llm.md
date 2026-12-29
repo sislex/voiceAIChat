@@ -1663,6 +1663,11 @@ This version of the endpoint exposes no separate `write`, `glob` or `list` tools
 отклоняются до обращения к машине, `..` внутри абсолютного пути запрещён,
 Windows-путь сходится без учёта регистра и направления слэшей.
 
+`grep` runs `grep -E` and accepts both spellings of an alternative (`A|B`, `A\|B`). When that finds nothing or the
+expression is invalid, the same text is searched literally, so code such as `useState(null)` is found as written.
+`edit` with an empty `oldString` creates a missing or empty file. When the old text is not found, the error shows the
+lines around the place whose first line matches (`mcp/textSearch.ts`).
+
 В режиме `plan` с выбранной машиной CLI не получает нативный plan-режим: он блокирует MCP-инструменты. Вместо него сервер запускает CLI в `default`, подключает remote MCP с `ro=1` и передаёт `readOnlyRemote`; для Codex это также позволяет нужный remote bypass. Гейт `remoteBashMcp` при `ro=1` отклоняет изменяющие shell-команды и `edit`, поэтому модели остаются `read`, `grep` и команды исследования (`ls`, `git log/diff/status`). MCP базы знаний подключается отдельно и остаётся доступным: он read-only. Без выбранной машины ход остаётся нативным `plan` с локальным read-only sandbox. Исключение — ход канбан-ассистента (`kanbanMcpUrl`): для Claude он идёт в `default` с `MAKE_ONLY_DISALLOWED_TOOLS` (как Make без машины), для Codex — в `plan`, а `ro=1` доска получает только при явном `permissionMode: 'plan'` самого разговора (`kanbanExplicitPlan` в `turns.ts`). Иначе принудительный plan хода без машины делал доску read-only, и ассистент отвечал «Kanban API требует подтверждения доступа, но подтверждения запрещены» (инцидент 2026-09-02).
 
 ## AI-помощник формулировки
