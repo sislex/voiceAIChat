@@ -4637,6 +4637,28 @@ describe('Studio routing on saved requests', () => {
   })
 })
 
+it('puts the outline of a long request after its full text in hybrid mode 2', async () => {
+  const db = await freshDb()
+  const { id } = await db.chat.createConversation(U, 'Outline')
+  setCapabilityDraft(id, { dispatcher: { enabled: true, model: 'claude:haiku', outline: true }, scenarios: [], instructions: [],
+    skills: [{ id: 'extra', title: 'Extra', when: 'extra', text: 'extra body', tools: [] }] })
+  const sent: LlmRequest[] = []
+  const claude: LlmClient = { send(request, handlers) {
+    sent.push(request)
+    void handlers.onDone(sent.length === 1 ? '{"skills":[],"request":{"goal":"Отчёт","limits":["Не меняй цены","Удали старое"],"unclear":[]}}' : 'Готово')
+    return { cancel() {} }
+  } }
+  try {
+    const turns = createTurnManager({ db, claude }), text = 'Сделай отчёт. Не меняй цены. ' + 'Подробности отчёта. '.repeat(25)
+    await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text }] })
+    await turns.idle()
+    const prompt = sent[1]!.prompt + (sent[1]!.systemPrompt ?? '')
+    expect(prompt).toContain(text.trim())
+    expect(prompt).toContain('Цель: Отчёт\nСоблюсти:\n- Не меняй цены')
+    expect(prompt).not.toContain('Удали старое')
+  } finally { setCapabilityDraft(id, null) }
+})
+
 describe('existing turn stage recording', () => {
   it.each(['dispatch', 'skip', 'error', 'cancel'] as const)('records %s without extra sends', async mode => {
     const db = await freshDb()

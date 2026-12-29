@@ -24,6 +24,8 @@ export interface StageRequest {
   userMessage?: boolean
   /** The instructions demanded a fixed answer format. */
   answerFormat?: boolean
+  /** The dispatcher of hybrid mode 2: whether it laid out the request. */
+  outline?: boolean
   /** The call continued its own thread, so earlier parts were not sent again by the caller. */
   continued?: boolean
 }
