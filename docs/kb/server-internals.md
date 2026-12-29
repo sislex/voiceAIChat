@@ -4028,6 +4028,9 @@ Comparing on real work:
   take one for this turn only: an available mode of the same conversation kind, never an operator one. Its texts, skills and
   context switches apply; the model, the confirmations and the stored conversation mode do not change. A mode under a studio
   incident is left out. `meta.dispatch.modeName` names the mode that was used.
+- The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
+  `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
+  everything in one growing context. A `report` skips the short answer from code: its few fragments never suffice.
 - A `plan` choice always reaches the planner (`needsPlan` in `roles/route.ts`). `roles/forecast.ts` decides whether the
   plan waits for the user: it does when a stage writes, or when the median price of the user's finished stages on the same
   model, times the stages, exceeds `Settings.planApprovalUsd` (default 0.3). Fewer than five earlier stages give no price,

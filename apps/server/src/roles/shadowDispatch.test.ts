@@ -50,6 +50,14 @@ describe('dispatcher in the shadow', () => {
     expect(parseShadowChoice('{"path":"worker"}', input)).toMatchObject({ history: 'recent', data: [] })
   })
 
+  it('sends three separate areas with data to the planner, but not a text or two areas', () => {
+    const path = (parts: unknown, data = ['project_code']) => parseShadowChoice(JSON.stringify({ path: 'worker', parts, data }), { modes: [] })?.path
+    expect(path(['menu', 'settings', 'input'])).toBe('plan')
+    expect(path(['menu', 'settings'])).toBe('worker')
+    expect(path(['formal', 'warm', 'short'], [])).toBe('worker')
+    expect(path('menu, settings, input')).toBe('worker')
+  })
+
   it('records one tool-free call as its own stage', async () => {
     const run = setup(ANSWER)
     expect(await run.run()).toMatchObject({ path: 'worker' })
