@@ -4025,6 +4025,14 @@ Comparing on real work:
   added by the server word for word whatever was chosen. A failed or unsure choice takes the ordinary route or the chosen
   model. The reply keeps the choice in `meta.dispatch`; such replies count as made outside the provider thread, so the next
   ordinary turn is told about them. The dispatcher names a better mode but the mode of the turn is not switched yet.
+- In this mode a question about the code of a stand (`data` is only `project_code` and `stand`, no attachments, not a
+  change) needs no tool loop: `roles/codeAnswer.ts` lets the cheap reading model name the places in two calls and the chosen
+  model answer from them in one, with one request for more code allowed. No single stand, no place found or too little code
+  returns the turn to the ordinary worker. A question about what a page shows (`open_page`) goes the same way: the page
+  check stage looks, with the login the user named earlier for that stand, and the chosen model answers from its report.
+  A choice without any data or skills (an agreement from the talk, a text to write) is one call of the chosen model without tools.
+  Other workers of this mode get the cheap page check and search tools of the roles mode. `VC_CODE_ANSWER=0` turns all
+  three short answers off.
 - `VC_SHADOW_DISPATCHER=1` records the same choice beside turns of the other modes (stage `shadow-dispatcher`). It is
   never waited for, never changes the turn and is left out of the turn's price, time and usage statistics.
 - A pair is one Make request run in the ordinary and the roles mode at once, each on its own stand. Core keeps the
