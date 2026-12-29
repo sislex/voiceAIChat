@@ -124,8 +124,11 @@ export function pageNames(text: string): string[] {
 export const worthOneCall = (text: string) => text.trim().length >= 12 && !/\?\s*$/.test(text)
   && !/(?<!\p{L})(?:код\p{L}{0,2}|ничего|файлы)\s+(?:пока\s+)?не\s+(?:меня|трога|прав)\p{L}*|без\s+правок|do(?: not|n't)\s+(?:change|edit|touch)\s+(?:the\s+|any\s+)?(?:code|files|anything)/iu.test(text)
 
-/** Small local models were not measured as the author of a whole edit. */
-export const writesWholeEdits = (model: string) => /^(?:gpt-|claude-|haiku|sonnet|opus|fable)/.test(model) && !model.endsWith('-direct')
+/**
+ * The edit, its second look and the fixes are one thread, and the runner keeps no Claude session for a run without tools.
+ * Small local models were not measured as the author of a whole edit.
+ */
+export const writesWholeEdits = (model: string) => /^gpt-/.test(model)
 
 /** Tells the thread of the conversation what happened in it without this thread. */
 export function missedMessages(messages: Array<{ role: string; text: string }>) {
