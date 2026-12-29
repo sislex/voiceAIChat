@@ -159,7 +159,7 @@ it.skipIf(process.platform === 'win32')('confines plan tools to the copy and all
     const output = command.startsWith('node -e ') ? execSync(command, { encoding: 'utf8', stdio: 'pipe' }) : ''
     return { exitCode: 0, timedOut: false, output }
   })
-  const app = await makeApp({ exec, fsRead, fsWrite, platformOf: () => 'darwin' } as unknown as AgentRegistry)
+  const app = await makeApp({ exec, fsRead, fsWrite, platformOf: () => 'darwin', nameOf: (id: string) => id === 'a1' ? 'MacBook' : undefined } as unknown as AgentRegistry)
   const query = '?k=' + SECRET + '&agent=a1&plan=1&cwd=' + encodeURIComponent(cwd) + '&root=' + encodeURIComponent(cwd)
   async function call(name: string, args: object, extra = '') {
     const res = await rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, query + extra)
@@ -185,7 +185,7 @@ it.skipIf(process.platform === 'win32')('confines plan tools to the copy and all
       expect((await call('bash', { command })).isError, command).toBe(true)
     expect((await call('bash', { command: 'pwd', machine: 'other' })).isError).toBe(true)
     expect(exec).not.toHaveBeenCalled()
-    expect((await call('bash', { command: 'npm run check > /tmp/check.log' })).isError).toBeFalsy()
+    expect((await call('bash', { command: 'npm run check > /tmp/check.log', machine: 'MacBook' })).isError).toBeFalsy()
     expect(exec.mock.calls[0][1]).toContain("cd -- '" + cwd + "' || exit 1\nnpm run check")
     // A checking stage may build and test in the copy, yet Git and paths outside stay closed.
     expect((await call('bash', { command: 'npm test' }, '&ro=1')).isError).toBeFalsy()

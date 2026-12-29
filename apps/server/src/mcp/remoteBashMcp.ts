@@ -343,9 +343,10 @@ export function registerRemoteBashMcp(
          */
         const resolveMachine = (machine?: string): { agentId: string; cwd?: string } => {
           const wanted = machine?.trim()
-          if (planCopy && wanted && wanted !== agentId &&
+          // The name also comes from the machine itself: a conversation without a project has no `machines` list.
+          if (planCopy && wanted && wanted !== agentId && wanted !== registry.nameOf(agentId) &&
               !machines.some(m => m.agentId === agentId && m.name === wanted))
-            throw Error('Для этапа доступна только машина рабочей копии плана')
+            throw Error('Для этапа доступна только машина рабочей копии плана: повтори вызов без параметра machine')
           if (planCopy || !wanted) return { agentId, cwd: req.query.cwd }
           const found = machines.filter((m) => m.agentId === wanted || m.name === wanted)
           if (!found.length) {
