@@ -181,6 +181,7 @@ export class ChatAccounting {
             onInit: info => { if (!cancelled) handlers.onInit?.(info) },
             onActivity: entry => { if (!cancelled) handlers.onActivity?.(entry) },
             onUsage: usage => { if (!cancelled) handlers.onUsage?.(usage) },
+            onCalls: calls => { if (!cancelled) handlers.onCalls?.(calls) },
             onDone: (text, meta) => { void complete(() => handlers.onDone(text, meta)) },
             onError: message => { void complete(() => handlers.onError(message)) } }
           turn.onDispatch?.(job.id)

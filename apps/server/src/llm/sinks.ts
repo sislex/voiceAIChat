@@ -10,6 +10,7 @@ import {
   parseCodexLine,
   parseStreamJsonActivity,
   parseStreamJsonLine,
+  type ModelCall,
   type TurnMeta
 } from '@voicechat/shared'
 import type { LlmStreamHandlers } from '../claude/types.js'
@@ -98,6 +99,9 @@ export function createClaudeSink(handlers: LlmStreamHandlers): LlmStreamSink {
   // Input of the latest model call: the result line only carries the sum over all calls of the
   // turn, which overstates the context fill of a turn with tools several times over.
   let lastCallInput: number | undefined
+  // One entry per message of the model; the next one starts when the tools before it have answered.
+  const calls = new Map<string, ModelCall>()
+  let waitingSince = Date.now()
   return {
     line: async (line) => {
       // Параллельно: активность для режима консоли (только если запрошена).
@@ -105,6 +109,7 @@ export function createClaudeSink(handlers: LlmStreamHandlers): LlmStreamSink {
         const entry = parseStreamJsonActivity(line)
         if (entry) handlers.onActivity(entry)
       }
+      if (line.includes('"tool_result"')) waitingSince = Date.now()
       const ev = parseStreamJsonLine(line)
       if (!ev) return
       switch (ev.kind) {
@@ -119,6 +124,11 @@ export function createClaudeSink(handlers: LlmStreamHandlers): LlmStreamSink {
           {
             const call = (ev.usage.inputTokens ?? 0) + (ev.usage.cacheReadTokens ?? 0) + (ev.usage.cacheCreationTokens ?? 0)
             if (call > 0) lastCallInput = call
+            const id = ev.messageId ?? [...calls.keys()].at(-1) ?? ''
+            const known = calls.get(id), startedAt = known?.startedAt ?? waitingSince
+            calls.set(id, { startedAt, durationMs: Math.max(0, Date.now() - startedAt),
+              inputTokens: ev.usage.inputTokens ?? known?.inputTokens ?? 0, cacheReadTokens: ev.usage.cacheReadTokens ?? known?.cacheReadTokens ?? 0,
+              cacheCreationTokens: ev.usage.cacheCreationTokens ?? known?.cacheCreationTokens ?? 0, outputTokens: ev.usage.outputTokens ?? known?.outputTokens ?? 0 })
           }
           if (core.finished() || !handlers.onUsage) break
           const total = usageAcc.add(ev)
@@ -134,6 +144,7 @@ export function createClaudeSink(handlers: LlmStreamHandlers): LlmStreamSink {
           if (ev.isError) core.fail(ev.text || 'Claude вернул ошибку')
           else {
             if (ev.meta.costUsd != null) ev.meta.claudeSessionCostUsd = ev.meta.costUsd
+            if (calls.size) handlers.onCalls?.([...calls.values()])
             core.done(ev.text, lastCallInput !== undefined ? { ...ev.meta, contextInputTokens: lastCallInput } : ev.meta)
           }
           break
@@ -189,6 +200,7 @@ export function createCodexSink(handlers: LlmStreamHandlers): LlmStreamSink {
           if (!ev.isError && handlers.onUsage && Object.keys(ev.meta).length > 0) {
             handlers.onUsage(ev.meta)
           }
+          if (ev.calls?.length) handlers.onCalls?.(ev.calls)
           if (ev.isError) core.fail('Codex вернул ошибку')
           else core.done(acc, lastMeta)
           break

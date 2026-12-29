@@ -18,6 +18,8 @@ export const LAB_MODELS = {
 export function labModelMatches(provider: LabVariant['provider'], input: string, catalog = LAB_MODELS[provider]): string[] {
   const name = input.trim().toLowerCase()
   if (catalog.includes(name)) return [name]
+  // A finished turn reports its model without the size of the context window.
+  if (catalog.includes(name + '[1m]')) return [name + '[1m]']
   if (provider === 'claude') {
     const alias = CLAUDE_MODELS.find(m => m.id === name || 'claude-' + m.id === name)
     if (alias) return [claudeIds[alias.id]]
@@ -114,6 +116,8 @@ export interface LabQueue {
 export type LabStartRequest = LabExperimentSpec & { confirmedBudgetUsd?: number }
 
 export interface LabExperimentSpec {
+  /** The answer whose request is repeated; set by the server. */
+  answer?: { conversationId: string; turnId: string }
   budgetUsd?: number
   localFirst?: boolean
   name: string
