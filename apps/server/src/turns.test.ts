@@ -2304,6 +2304,8 @@ describe('turns: MCP-инструменты базы знаний и режим�
       const answer = await run.ask('Сделай кнопку синей на стенде 2')
       expect(run.main).toHaveLength(1)
       expect(answer.text).toContain('Кнопка синяя.')
+      const ops = run.code.mock.calls.map(call => call[2].op)
+      expect(ops.lastIndexOf('keep')).toBeLessThan(ops.indexOf('apply'))
       expect(answer.meta?.answeredBy).toMatchObject({ role: 'worker', model: 'gpt-6.3-astra' })
       expect(answer.meta?.costUsd).toBe(0.25 * run.stages.length)
       expect(run.stages[0]!.prompt).toContain('Обычный ответ 1')
@@ -2324,7 +2326,8 @@ describe('turns: MCP-инструменты базы знаний и режим�
       expect(answer.text).toContain('Обычный ответ 1')
       expect(run.stages).toHaveLength(1)
       expect(answer.meta?.costUsd).toBe(0.5)
-      expect(run.code).not.toHaveBeenCalled()
+      // The ordinary answer may write too, so the files are remembered; nothing else is asked for.
+      expect(run.code.mock.calls.map(call => call[2].op)).toEqual(['keep'])
       await run.db.close()
     })
 

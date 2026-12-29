@@ -25,6 +25,8 @@ interface Options extends RoleCallOptions {
   page?: StageTool
   /** With it the next request about the same place continues the thread that already holds the code. */
   conversationId?: string
+  /** Settles when the files were remembered for a repeat of this request; nothing is written before that. */
+  kept?: Promise<unknown>
   mask: <T>(value: T) => T
   progress?: (text: string) => void
 }
@@ -295,6 +297,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       const edits = parseEdits(text)
       if (!edits.length) return 0
       if (options.budget.stopped) throw Error('cancelled')
+      await options.kept
       const result = await access.code(userId, stand, { op: 'apply', edits })
       if (result.error) throw Error('Правка не записана: ' + result.error)
       bad = result.bad ?? []

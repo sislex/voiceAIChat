@@ -2283,6 +2283,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (resumedClaude && previousCost === null && usage.costUsd == null) budget.unknownCost('model')
       else budget.record('model', usage, modelStage.row.model)
     }
+    // Before anything is written: the laboratory can later repeat this request on the same files. A failure costs only that repeat.
+    const editable = conv?.assistantKind === 'make' && deps.standCode && outbound.makeMcpUrl && permissionMode !== 'plan' && !outbound.readOnlyRemote && !isolation && !replay
+      ? editableStands(outbound.makeMcpUrl).catch(() => []) : undefined
+    const kept = editable?.then(stands => Promise.all(stands.map(stand => deps.standCode!.code(userId, stand, { op: 'keep', turn: turnId })))).catch(() => undefined)
     let routing: RoleRoute | undefined
     const handlers: LlmStreamHandlers = {
         onSession: async (sid) => {
@@ -2831,9 +2835,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // The ordinary route follows whenever it declines or fails.
         if (process.env.VC_ROLES_CODE_CHANGE !== '0' && writesWholeEdits(planner.model) && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
           && outbound.permissionMode !== 'plan' && !req.labRun && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
-          const stands = await editableStands(outbound.makeMcpUrl).catch(() => [])
+          const stands = await (editable ?? editableStands(outbound.makeMcpUrl).catch(() => []))
           if (stands.length && !turn.done) {
-            const change = await changeCode({ ...common, conversationId, stands, access: deps.standCode, dispatcher, reader, editor: planner, page: pageTool?.run,
+            const change = await changeCode({ ...common, conversationId, stands, kept, access: deps.standCode, dispatcher, reader, editor: planner, page: pageTool?.run,
               // A resumed thread sends only the new message, while the change is judged by the latest messages.
               history: variables.mask(directChange && !coldHistory ? (await conversationHistory(deps.db.chat, userId, conversationId, conv, req.messageId, [], ROLES_HISTORY_CHARS)).text : plannerHistory), mask: value => variables.mask(value),
               progress: summary => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),

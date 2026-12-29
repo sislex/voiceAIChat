@@ -71,6 +71,28 @@ describe('code of a stand', () => {
     } finally { for (const name of ['web-ui/src/other.test.ts', 'api/src/quota.test.ts']) rmSync(join(root, 'src', name)) }
   })
 
+  it('remembers the files before a turn without touching the index or the files', () => {
+    const repo = join(root, 'src/kept-repo')
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.t', ...args], { cwd: repo, encoding: 'utf8' })
+    put('src/kept-repo/a.ts', 'one\n'); put('src/kept-repo/gone.ts', 'x\n'); put('src/kept-repo/.gitignore', 'secret.txt\n')
+    try {
+      git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'first')
+      const head = git('rev-parse', 'HEAD')
+      put('src/kept-repo/a.ts', 'two\n'); put('src/kept-repo/new file.ts', 'new\n'); put('src/kept-repo/secret.txt', 'key'); put('src/kept-repo/big.bin', 'x'.repeat(2_000_001))
+      rmSync(join(repo, 'gone.ts'))
+      const status = git('status', '--porcelain')
+      const { done, bad } = run({ op: 'keep', turn: 'turn-0001' })
+      expect(done).toContain('src/kept-repo')
+      // A repository without a commit has nothing to return to.
+      expect(bad!.map(item => item.path)).toContain('src/api')
+      expect(git('ls-tree', '-r', '--name-only', 'refs/sislexa/turns/turn-0001').trim().split('\n')).toEqual(['.gitignore', 'a.ts', 'new file.ts'])
+      expect(git('show', 'refs/sislexa/turns/turn-0001:a.ts')).toBe('two\n')
+      expect(git('status', '--porcelain')).toBe(status)
+      expect(git('rev-parse', 'HEAD')).toBe(head)
+      expect(run({ op: 'keep', turn: '../../heads/main' }).error).toBe('invalid_turn')
+    } finally { rmSync(repo, { recursive: true, force: true }) }
+  })
+
   it('shows what changed in the files of a change after it', () => {
     const name = 'src/web-ui/src/kept.ts'
     put(name, 'const one = 1\n')
