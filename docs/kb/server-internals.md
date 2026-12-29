@@ -4022,8 +4022,8 @@ Comparing on real work:
   ready text is stored as the reply without another model; `worker` starts the chosen model without a provider thread, with
   the chosen skills in full and only the chosen messages (`prompt/chosenHistory.ts`: none, the last six, or the last four
   plus four found by word stems); `plan` goes to the planner of the roles mode. Prohibitions and permissions of the user are
-  added by the server word for word whatever was chosen. A failed or unsure choice takes the ordinary route or the chosen
-  model. The reply keeps the choice in `meta.dispatch`; such replies count as made outside the provider thread, so the next
+  added by the server word for word whatever was chosen. An unreadable choice is asked for once
+  more; a failed or unsure one takes the ordinary route or the chosen model. The reply keeps the choice in `meta.dispatch`; such replies count as made outside the provider thread, so the next
   ordinary turn is told about them. The dispatcher names a better mode but the mode of the turn is not switched yet.
 - In this mode a question about the code of a stand (`data` is only `project_code` and `stand`, no attachments, not a
   change) needs no tool loop: `roles/codeAnswer.ts` lets the cheap reading model name the places in two calls and the chosen
