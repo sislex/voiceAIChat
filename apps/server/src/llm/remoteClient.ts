@@ -91,10 +91,14 @@ function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+const BROKEN = 'оборвалось до конца ответа'
+/** The answer was lost on the way: a call without side effects can be repeated. */
+export const brokenConnection = (message: string) => message.includes(BROKEN)
+
 /** Обрыв потока в середине хода — самая частая беда и самая непонятная без текста. */
 function describeBrokenStream(kind: RunnerKind, detail = ''): string {
   return (
-    `Соединение с исполнителем ${label(kind)} оборвалось до конца ответа` +
+    `Соединение с исполнителем ${label(kind)} ${BROKEN}` +
     `${detail ? ` (${detail})` : ''} — ход остановлен. Повторите запрос.`
   )
 }
