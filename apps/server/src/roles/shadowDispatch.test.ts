@@ -34,8 +34,17 @@ describe('dispatcher in the shadow', () => {
     expect(shadowPrompt({ ...input, request: 'а'.repeat(9_000) }).length).toBeLessThan(5_000)
   })
 
+  it('offers the skills of another mode and takes them only together with that mode', () => {
+    const skill = { id: 'letter', title: 'Письма', when: '', content: '' }
+    const modes = [{ id: 'm2', name: 'Тексты', description: 'Письма и посты', capabilities: { instructions: [], scenarios: [], dispatcher: { enabled: false, model: '' }, skills: [skill] } }]
+    const wide = { ...input, modes } as unknown as ShadowInput
+    expect(shadowPrompt(wide)).toContain('- m2: Тексты — Письма и посты\n  - skill letter: Письма')
+    expect(parseShadowChoice('{"path":"worker","mode":"m2","skills":["letter","page"]}', wide)).toMatchObject({ mode: 'm2', skills: ['letter'] })
+    expect(parseShadowChoice('{"path":"worker","mode":"","skills":["letter","page"]}', wide)).toMatchObject({ mode: '', skills: ['page'] })
+  })
+
   it('drops unknown ids and refuses an answer without a route', () => {
-    expect(parseShadowChoice(ANSWER, input)).toMatchObject({ path: 'worker', mode: 'm2', skills: ['page'], data: ['open_page'], history: 'recent' })
+    expect(parseShadowChoice(ANSWER, input)).toMatchObject({ path: 'worker', mode: 'm2', skills: [], data: ['open_page'], history: 'recent' })
     expect(parseShadowChoice('{"path":"guess","history":"none"}', input)).toBeNull()
     expect(parseShadowChoice('worker', input)).toBeNull()
     expect(parseShadowChoice('{"path":"worker"}', input)).toMatchObject({ history: 'recent', data: [] })

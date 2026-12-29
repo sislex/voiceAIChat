@@ -26,7 +26,7 @@ export interface ShadowChoice {
   /** The ready answer; only the live dispatcher writes it. */
   answer?: string
 }
-export interface ShadowMode { id: string; name: string; description: string }
+export interface ShadowMode { id: string; name: string; description: string; capabilities?: ModeCapabilities | null }
 export interface ShadowInput {
   request: string
   /** The latest messages before the request, oldest first. */
@@ -50,11 +50,11 @@ const RECENT = 4, MESSAGE_CHARS = 500, REQUEST_CHARS = 4_000, MODES = 30, SKILLS
 export const shadowText = `You are the dispatcher of Sislexa, a workspace where a model reads and changes code, opens pages and works with files, stands and boards. A user request comes to you first. Decide who does it and with what context. You do not do the work.
 
 path:
-- answer: the request can be answered in full from general knowledge and the messages shown. No files, pages, current state or actions are needed. A question about this project, a stand or earlier work is not an answer. A text written for someone (a letter, a congratulation, a post, a description) and a translation are work for a worker: the user chose the model that writes.
+- answer: the request can be answered in full from general knowledge and the messages shown. No files, pages, current state or actions are needed. A question about this project, a stand, earlier work or the user's own rules, documents and agreements is not an answer. Never answer that something is unknown, is missing or must be sent by the user: a worker can look it up. A text written for someone (a letter, a congratulation, a post, a description) and a translation are work for a worker: the user chose the model that writes.
 - worker: one worker with tools. This is the usual case. When in doubt, choose worker.
 - plan: several large parts, each of which can be done without knowing about the others.
-mode: id of a listed mode only if it fits clearly better than the current one, otherwise "".
-skills: ids of the listed skills the work needs, otherwise [].
+mode: id of a listed other mode only if the work is exactly what it describes and the current mode fits clearly worse, otherwise "". It applies to this request only.
+skills: ids of the skills the work needs, from the chosen mode or, without one, from the current mode, otherwise [].
 data: every source the work needs and no other: project_code — source files; open_page — what a page shows or how it behaves, also a page of a stand; stand — processes, logs, settings or versions of a stand; chat_files — files of this conversation; attachments; web; board — tasks. The stand where the code or the page is needs no separate mention.
 history: none only when the request is complete on its own; recent when the messages shown are enough; search when an older decision or agreement is needed, then name it in find.
 format: ${SHADOW_FORMATS.join(', ')}.
@@ -78,7 +78,7 @@ export function shadowPrompt(input: ShadowInput): string {
   const shown = input.recent.slice(-RECENT)
   return [
     `Current mode: ${input.mode?.name ?? 'none'}${input.modePinned ? ' (chosen by the user)' : ''}`,
-    `Other modes:\n${input.modes.slice(0, MODES).map(item => `- ${item.id}: ${item.name}${item.description ? ' — ' + item.description.slice(0, 160) : ''}`).join('\n') || '[none]'}`,
+    `Other modes:\n${input.modes.slice(0, MODES).map(item => `- ${item.id}: ${item.name}${item.description ? ' — ' + item.description.slice(0, 160) : ''}${(item.capabilities?.skills ?? []).slice(0, SKILLS).map(skill => `\n  - skill ${skill.id}: ${skill.title}`).join('')}`).join('\n') || '[none]'}`,
     `Skills of the current mode:\n${skills.map(item => `- ${item.id}: ${item.title}${item.when ? ' — ' + item.when.slice(0, 160) : ''}`).join('\n') || '[none]'}`,
     `Attachments: ${input.attachments}`,
     `Latest messages (${shown.length} of ${input.messages}):\n${shown.map(item => `${item.role === 'ai' ? 'Assistant' : 'User'}: ${cut(item.text, MESSAGE_CHARS)}`).join('\n') || '[none]'}`,
@@ -98,10 +98,10 @@ export function parseShadowChoice(text: string, input: Pick<ShadowInput, 'mode' 
   // The latest messages are the safe choice when the model forgot to name the history.
   const path = one(raw.path, SHADOW_PATHS), history = one(raw.history, SHADOW_HISTORY) ?? 'recent'
   if (!path) return null
-  const skills = new Set((input.mode?.capabilities?.skills ?? []).map(item => item.id))
+  const other = input.modes.find(item => item.id === raw.mode)
+  const skills = new Set(((other ?? input.mode)?.capabilities?.skills ?? []).map(item => item.id))
   return {
-    path, history,
-    mode: input.modes.some(item => item.id === raw.mode) ? raw.mode as string : '',
+    path, history, mode: other?.id ?? '',
     skills: many(raw.skills).filter(item => skills.has(item)),
     data: many(raw.data).flatMap(item => one(item, SHADOW_DATA) ?? []),
     find: line(raw.find, 200), format: one(raw.format, SHADOW_FORMATS) ?? 'short', unsure: raw.unsure === true, reason: line(raw.reason, 200),

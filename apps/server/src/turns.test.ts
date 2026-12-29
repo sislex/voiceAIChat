@@ -2320,10 +2320,10 @@ describe('turns: MCP-инструменты базы знаний и режим�
       const answer = await run.ask('Сделай кнопку со снимка синей', { attachments: ['up'] })
       expect(answer.text).toContain('Кнопка синяя.')
       expect(run.main).toHaveLength(0)
-      expect(run.stages.map(item => item.attachments?.length ?? 0)).toEqual([1, 0, 0, 0, 0, 0].slice(0, run.stages.length))
-      const sent = await sharp(Buffer.from(run.stages[0]!.attachments![0]!.dataBase64, 'base64')).metadata()
+      expect(run.stages.map(item => item.attachments?.length ?? 0)).toEqual([0, 1, 0, 0, 0, 0].slice(0, run.stages.length))
+      const sent = await sharp(Buffer.from(run.stages[1]!.attachments![0]!.dataBase64, 'base64')).metadata()
       expect(sent).toMatchObject({ width: 1600, format: 'jpeg' })
-      expect(run.stages[1]!.prompt).toContain('Кнопка «Новый чат»')
+      expect(run.stages[2]!.prompt).toContain('Кнопка «Новый чат»')
     })
 
     it('makes the change apart from the thread and tells the thread about it with the next message', async () => {
@@ -4711,6 +4711,30 @@ describe('Studio routing on saved requests', () => {
       try {
         expect((await ask('Какое было слово?')).meta?.dispatch).toMatchObject({ history: 'recent', messages: 2 })
         expect(sent[1]!.prompt).toContain('янтарь')
+      } finally { await db.close() }
+    })
+
+    it('takes another mode for one request, but never over the mode the user chose', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"worker","mode":"shared:letters","history":"none","data":[],"reason":"письмо"}')
+      const mode = (key: string, extra: Partial<import('@voicechat/shared').SharedMode> = {}): import('@voicechat/shared').SharedMode => ({ id: 'shared:' + key, name: key, description: 'about ' + key, assistantMode: 'workspace', disabled: [],
+        model: 'codex:gpt-6-luna', instructions: `Rules of ${key}.`, options: { confirmations: true, requireMachine: false }, grants: [], version: 1, createdBy: U, createdAt: 1, updatedAt: 1, ...extra })
+      try {
+        for (const item of [mode('letters'), mode('own'), mode('foreign', { createdBy: 'someone' }), mode('rights', { assistantMode: 'operator' })]) await db.settings.saveSharedMode(item, null)
+        const answer = await ask('Напиши письмо')
+        expect(sent[0]!.prompt).toContain('shared:letters: letters — about letters')
+        expect(sent[0]!.prompt).not.toMatch(/foreign|rights/)
+        expect(sent[1]!.prompt + sent[1]!.systemPrompt).toContain('Rules of letters.')
+        // The mode suggests a model, the user already chose one.
+        expect(sent[1]!.model).toBe('gpt-6.2-astra')
+        expect(answer.meta?.dispatch?.modeName).toBe('letters')
+        expect((await db.chat.getConversation(U, id))!.sharedModeId ?? null).toBeNull()
+
+        await db.chat.setConversationAssistantMode(U, id, 'workspace', 'shared:own')
+        sent.length = 0
+        const pinned = await ask('Напиши письмо')
+        expect(sent[0]!.prompt).not.toContain('shared:letters')
+        expect(sent[1]!.prompt + sent[1]!.systemPrompt).not.toContain('Rules of letters.')
+        expect(pinned.meta?.dispatch?.modeName).toBe('own')
       } finally { await db.close() }
     })
 

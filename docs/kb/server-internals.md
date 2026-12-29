@@ -4024,7 +4024,10 @@ Comparing on real work:
   plus four found by word stems); `plan` goes to the planner of the roles mode. Prohibitions and permissions of the user are
   added by the server word for word whatever was chosen. An unreadable choice is asked for once
   more; a failed or unsure one takes the ordinary route or the chosen model. The reply keeps the choice in `meta.dispatch`; such replies count as made outside the provider thread, so the next
-  ordinary turn is told about them. The dispatcher names a better mode but the mode of the turn is not switched yet.
+  ordinary turn is told about them. When the user picked no mode, the dispatcher may
+  take one for this turn only: an available mode of the same conversation kind, never an operator one. Its texts, skills and
+  context switches apply; the model, the confirmations and the stored conversation mode do not change. A mode under a studio
+  incident is left out. `meta.dispatch.modeName` names the mode that was used.
 - In this mode a question about the code of a stand (`data` is only `project_code` and `stand`, no attachments, not a
   change) needs no tool loop: `roles/codeAnswer.ts` lets the cheap reading model name the places in two calls and the chosen
   model answer from them in one, with one request for more code allowed. No single stand, no place found or too little code
@@ -4071,11 +4074,12 @@ stages and cost 4-6 times more; see the comparison in the hybrid mode plan.
 
 ### Screenshots in the one-call code change (2026-12-29)
 
-A request with one to four pictures no longer leaves the one-call edit (`roles/codeChange.ts`). Before the gate the reading
+A request with one to four pictures no longer leaves the one-call edit (`roles/codeChange.ts`). The reading
 model gets the pictures once (`screenshotText`, stage `worker-change-image`) and returns the section, the marked place and the
-visible labels as text. The gate, the search and the editor work with that text; the picture itself is not sent again.
+visible labels as text. The search and the editor work with that text; the picture itself is not sent again.
 The ordinary route follows when the picture itself is needed (`clear: false`: a design to repeat, colours to match), when an
 attachment is not a picture or was not loaded, or when the runner does not accept input images. `chatInputImages` with
+The gate of the change runs beside this call and is only told that a picture is attached.
 `SCREENSHOT_SIDES` tries 1600, 1280, 1024 and 768 pixels and takes the largest that fits 128 KiB, the limit of the model API.
 Paths and sign-in details are taken only from the words of the user, never from the description of a picture.
 
