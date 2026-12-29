@@ -171,6 +171,8 @@ Reader conversation route. Core supplies the saved window URL to the authorized
 Reader model target so the paired Reader can recover after a runner restart;
 see [window recovery](features/make-browser.md#stand-window-recovery).
 The `mcp-browser-preview` configuration still gates both routes.
+A stand window opened by the model later in the same turn is picked up as well: `modelTarget` in
+`playwrightReaderBridge/localCore.ts` checks before every action whether the bound window of the Make conversation is open.
 
 ## Local stand consumer mode
 
