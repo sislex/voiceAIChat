@@ -196,6 +196,26 @@ describe('REST: conversations/messages/settings', () => {
   // @testCase TC-UI-06
   // This Core-side consumer regression verifies the filtered payload used by both responsive layouts;
   // detailed desktop/mobile DOM coverage belongs to the external Core UI owner repository.
+  it('merges device imports without resurrecting unpinned chats', async () => {
+    const create = async (title: string) => (await inj({ method: 'POST', url: '/api/conversations', payload: { title } })).json().id
+    const a = await create('A')
+    const b = await create('B')
+    const url = '/api/conversation-pins'
+    const change = (action: string, ids: string[]) => inj({ method: 'PATCH', url, payload: { action, ids } })
+    expect((await change('pin', [a])).statusCode).toBe(200)
+    expect((await change('import', [b])).statusCode).toBe(200)
+    expect((await inj({ method: 'GET', url })).json().ids).toEqual([a, b].sort())
+    const tenant = (await db.identity.getAccountAccess(U))!.tenant.id
+    await db.chat.changeConversationPins('another-user', tenant, [a], 'unpin')
+    await db.chat.changeConversationPins(U, 'another-tenant', [b], 'unpin')
+    expect(await db.chat.conversationPins(U, tenant)).toEqual([a, b].sort())
+    expect(await db.chat.conversationPins('another-user', tenant)).toEqual([])
+    await change('unpin', [a])
+    await change('import', [a, b])
+    expect((await inj({ method: 'GET', url })).json()).toMatchObject({ ids: [b], conversations: [{ id: b }] })
+    expect((await change('invalid', [b])).statusCode).toBe(400)
+  })
+
   it('поддерживает множественное членство и вычисляемые системные выборки', async () => {
     const first = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Первая' } })).json()
     const second = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Вторая' } })).json()
