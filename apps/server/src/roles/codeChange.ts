@@ -69,6 +69,14 @@ export const editorText = `Ты вносишь правку в код. Инст�
 ИТОГ: одно-два предложения для пользователя, что изменилось. О тестах и проверках не пиши: их выполнит и опишет сервер.
 СТРАНИЦА: как проверить в браузере — что открыть, что нажать и что должно быть видно, до пяти пунктов в одной строке; «нет», если на странице ничего не видно.`
 
+/** Passing tests only prove what the edit itself thought of. The thread still holds the code, so this look costs little. */
+export const reviewText = `Типы и тесты прошли. Перед сдачей сверь правку с просьбой как строгий рецензент:
+1. Каждый пункт просьбы выполнен, включая её пример: пройди его по шагам и посмотри, что именно получит пользователь.
+2. Данные не теряются и поведение не обрывается раньше или позже изменённого места: проследи весь путь от источника до пользователя. Если кода какого-то звена ты не видел, не предполагай, а попроси его через НУЖНО.
+3. Если меняется интерфейс: изменение доступно с клавиатуры, а то, что должно быть произнесено, объявляется программе чтения с экрана, а не только меняет название элемента.
+4. Тест проходит через вход, которым пользуются (страница, маршрут, инструмент), и без правки не прошёл бы.
+Не улучшай то, о чём не просили. Если всё выполнено, ответь одной строкой: ГОТОВО. Иначе дай только недостающие блоки в том же формате, а ИТОГ и СТРАНИЦА — для всей правки целиком.`
+
 export function parseEdits(text: string): CodeEdit[] {
   const out: CodeEdit[] = []
   let path = ''
@@ -202,7 +210,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       return editor(`Добавлено по запросу, на этом шаге больше просить нельзя. Теперь правка целиком в том же формате.\n\n${more.text || '[ничего не найдено]'}`, title + ' после дозапроса')
     }
     const answer = await edit(`Задача:\n${task}\n\nКак устроено (вывод поиска, может ошибаться):\n${found.summary}\n\nКод:\n${found.text}`)
-    const summary = tail(answer, 'ИТОГ'), steps = tail(answer, 'СТРАНИЦА')
+    let summary = tail(answer, 'ИТОГ'), steps = tail(answer, 'СТРАНИЦА')
     const files = new Set<string>()
     let bad: NonNullable<StandCodeResult['bad']> = []
     const write = async (text: string) => {
@@ -252,6 +260,18 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       : [...(result?.errors ?? []), ...(result?.failures ?? [])].slice(0, 8).map(item => `${item.path}:${item.line ?? ''} ${item.message.slice(0, 200)}`).join('\n')
     const nothing = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !result.runs?.some(item => ['failed', 'timeout'].includes(item.status))
     if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
+
+    const reviewed = await edit(reviewText, 'Сверка с просьбой').catch(error => {
+      // The checked edit stays: a second look that did not happen is no reason to do the work again.
+      if (options.budget.stopped) throw error
+      return ''
+    })
+    if (await write(reviewed) || bad.length) {
+      await verify()
+      if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
+      summary = tail(reviewed, 'ИТОГ') || summary
+      steps = tail(reviewed, 'СТРАНИЦА') || steps
+    }
 
     let seen = ''
     if (gate.check !== false && options.page && steps && !/^нет\.?$/i.test(steps)) {

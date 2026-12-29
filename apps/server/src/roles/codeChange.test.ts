@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, pageNames, parseEdits, pinnedPlaces, type StandCodeAccess } from './codeChange.js'
+import { changeCode, pageNames, parseEdits, pinnedPlaces, reviewText, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
@@ -11,11 +11,13 @@ const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"t
 
 function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two') {
   const requests: LlmRequest[] = [], rows: Array<{ title?: string }> = []
+  // Most cases are about other steps: there the second look finds nothing.
   const target = (model: string) => {
     let calls = 0
     const client: LlmClient = { send(request, handlers) {
-      requests.push(request)
-      const text = answers[model]?.shift()
+      const review = request.prompt === reviewText && !answers[model]?.[0]?.startsWith('СВЕРКА:')
+      if (!review) requests.push(request)
+      const text = review ? 'ГОТОВО' : answers[model]?.shift()?.replace(/^СВЕРКА:/, '')
       if (text === undefined) { handlers.onError('no answer'); return { cancel() {} } }
       calls++
       handlers.onSession?.('session-' + model)
@@ -49,8 +51,17 @@ describe('one-call code change', () => {
     expect(result.done && result.text).toContain('пройдено тестов: 3')
     expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra'])
     expect(run.requests[3]!.prompt).toContain('не трогай b')
-    expect(run.rows.map(row => row.title)).toEqual(['Разбор просьбы', 'Поиск: какие файлы смотреть', 'Поиск: точные места', 'Правка'])
+    expect(run.rows.map(row => row.title)).toEqual(['Разбор просьбы', 'Поиск: какие файлы смотреть', 'Поиск: точные места', 'Правка', 'Сверка с просьбой'])
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
+  })
+
+  it('completes the edit when the second look finds a missed part and checks it again', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'СВЕРКА:НУЖНО: src/b.ts', EDIT.replace('ИТОГ: ', 'ИТОГ: Полностью. ')] }, {}, ['ПРОШЛО'])
+    const result = await run.result
+    expect(result.done && result.text).toContain('Полностью.')
+    expect(run.requests.at(-2)!.prompt).toBe(reviewText)
+    expect(run.check).toHaveBeenCalledTimes(2)
+    expect(run.look).toHaveBeenCalledTimes(1)
   })
 
   it('leaves unclear requests to the ordinary route before reading any code', async () => {
@@ -93,7 +104,7 @@ describe('one-call code change', () => {
     expect(run.requests.slice(3).map(item => item.sessionId)).toEqual([null, 'session-astra', 'session-astra'])
     expect(run.requests[5]!.prompt).toContain('expected two')
     // astra: 300 total, 100 of them cached; luna 100; two separate terra threads: 100 and 200 with 50 cached.
-    expect(result.usage).toMatchObject({ inputTokens: 550, cacheReadTokens: 150, outputTokens: 70 })
+    expect(result.usage).toMatchObject({ inputTokens: 600, cacheReadTokens: 200, outputTokens: 80 })
   })
 
   it('runs the changed tests when the related ones do not fit the limit', async () => {
