@@ -84,7 +84,7 @@ export const editorText = `Ты вносишь правку в код. Инст�
 /** Passing tests only prove what the edit itself thought of. The thread still holds the code, so this look costs little. */
 export const reviewText = `Типы и тесты запустятся после сверки. Сверь правку с просьбой как строгий рецензент:
 1. Каждый пункт просьбы выполнен, включая её пример.
-2. Данные не теряются и поведение не обрывается раньше или позже изменённого места: проследи весь путь от источника до пользователя. Если кода какого-то звена ты не видел, не предполагай, а попроси его через НУЖНО.
+2. Данные не теряются и поведение не обрывается раньше или позже изменённого места: проследи весь путь от источника до пользователя. Если кода какого-то звена ты не видел, не предполагай, а попроси его через НУЖНО. Проси один раз и только то, от чего зависит ответ по пункту просьбы: до 6 мест, каждое до 60 строк. Весь файл, стили и готовые компоненты, которые правка лишь использует, не проси.
 3. Если меняется интерфейс: изменение доступно с клавиатуры, а то, что должно быть произнесено, объявляется программе чтения с экрана, а не только меняет название элемента.
 4. Тест проходит через вход, которым пользуются (страница, маршрут, инструмент), и без правки не прошёл бы.
 Не улучшай то, о чём не просили.
@@ -346,7 +346,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const unfinished = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout') && !result.runs.some(item => item.status === 'failed')
     const accepted = () => passed() || !bad.length && (nothing() || unfinished())
 
-    const reviewed = await edit(reviewText, 'Сверка с просьбой', 2).catch(error => {
+    const reviewed = await edit(reviewText, 'Сверка с просьбой').catch(error => {
       // The checked edit stays: a second look that did not happen is no reason to do the work again.
       if (options.budget.stopped) throw error
       return ''
