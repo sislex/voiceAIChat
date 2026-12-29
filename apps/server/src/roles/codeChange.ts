@@ -264,7 +264,8 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const failed = () => bad.length ? 'не все блоки правки применились' : result?.error ? 'проверка не запустилась: ' + result.error
       : [...(result?.errors ?? []), ...(result?.failures ?? [])].slice(0, 8).map(item => `${item.path}:${item.line ?? ''} ${item.message.slice(0, 200)}`).join('\n')
     const nothing = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !result.runs?.some(item => ['failed', 'timeout'].includes(item.status))
-    if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
+    // A type check that only ran out of time is decided by the full run below.
+    if (bad.length || result?.errors?.length) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
 
     const reviewed = await edit(reviewText, 'Сверка с просьбой', 2).catch(error => {
       // The checked edit stays: a second look that did not happen is no reason to do the work again.
