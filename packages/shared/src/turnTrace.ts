@@ -55,6 +55,8 @@ export interface TurnTrace {
   model: string | null
   outcome: TurnStage['status']
   conversationId: string
+  /** Name of the conversation; absent when only its stages were read. */
+  title?: string
   turnId: string
   mode: TraceMode
   startedAt: number
