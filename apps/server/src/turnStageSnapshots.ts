@@ -63,6 +63,19 @@ export function requestBlocks(system: string, prompt: string, compiled: {
   return result
 }
 
+/** A role gets plain text without compiled blocks: every paragraph of its rules becomes a block named by its first words. */
+export function textBlocks(system: string, prompt: string): SnapshotBlock[] {
+  const blocks: SnapshotBlock[] = []
+  let offset = 0
+  for (const part of system.match(/[\s\S]+?(?:\n{2,}|$)/g) ?? []) {
+    const bytes = Buffer.byteLength(part), line = part.trim().split('\n')[0]!
+    blocks.push({ field: 'system', offset, bytes, itemIds: [], title: line.length > 80 ? line.slice(0, 80).replace(/\s+\S*$/, '') + '…' : line || 'Инструкции' })
+    offset += bytes
+  }
+  if (prompt) blocks.push({ field: 'prompt', offset: 0, bytes: Buffer.byteLength(prompt), itemIds: [], title: 'Задание этапа' })
+  return blocks
+}
+
 export function toolPayload(entry: ClaudeLogEntry): string | undefined {
   try {
     const content = JSON.parse(entry.raw)?.message?.content
@@ -78,6 +91,7 @@ export function toolPayload(entry: ClaudeLogEntry): string | undefined {
 
 export function buildStageSnapshot(row: TurnStage, draft: SnapshotDraft,
   limits = stageSnapshotLimits(), createdAt = Date.now()): TurnStageSnapshot | null {
+  if ((row.kind === 'worker' || row.kind === 'checker') && draft.input === undefined) return null
   let redacted = false
   let truncated = false
   const max = limits.fieldBytes
@@ -109,11 +123,14 @@ export function buildStageSnapshot(row: TurnStage, draft: SnapshotDraft,
   const input = field(draft.input ?? '')
   const output = field(draft.output ?? '')
   switch (row.kind) {
+    // A step of a role is one request too. It is shown like the main one, but cannot be replayed alone.
+    case 'worker':
+    case 'checker':
     case 'model':
-      content = { kind: row.kind, system: field(draft.system ?? ''), prompt: input,
+      content = { kind: 'model', system: field(draft.system ?? ''), prompt: input,
         ...(draft.orderRevision ? { orderRevision: draft.orderRevision } : {}),
         ...(draft.blockOrder ? { blockOrder: draft.blockOrder } : {}),
-        blocks: field(draft.blocks ?? []), tools: field(draft.tools ?? null), response: output }
+        blocks: field(draft.blocks ?? (row.kind === 'model' ? [] : textBlocks(draft.system ?? '', draft.input ?? ''))), tools: field(draft.tools ?? null), response: output }
       break
     case 'tool':
       content = { kind: row.kind, arguments: input, result: output }
@@ -126,6 +143,6 @@ export function buildStageSnapshot(row: TurnStage, draft: SnapshotDraft,
   }
   return { ...content, conversationId: row.conversationId, turnId: row.turnId,
     stageId: row.stageId, attempt: row.attempt, createdAt, expiresAt: createdAt + limits.ttlMs,
-    redacted, truncated, replayable: !redacted && !truncated && !draft.composite &&
+    redacted, truncated, replayable: row.kind !== 'worker' && row.kind !== 'checker' && !redacted && !truncated && !draft.composite &&
       row.status === 'completed' && draft.input !== undefined && draft.output !== undefined }
 }

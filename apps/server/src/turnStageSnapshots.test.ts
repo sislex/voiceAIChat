@@ -45,3 +45,14 @@ it('uses compiler positions even when a user repeats the scenario text', () => {
   expect(result.map(b => b.bytes)).toEqual([14, 12, 1])
   expect(result[1]).toMatchObject({ offset: 14, itemBytes: [8, 4], itemIds: [scenario, instructionContextId('mode-skill-lookup')] })
 })
+
+it('keeps the whole request and answer of a role, split into its rules and the task', () => {
+  const system = 'Ты вносишь правку в код.\nФормат ответа.\n\nПроверка страницы. Работай через браузер.\n\nНавык'
+  const snapshot = buildStageSnapshot(stages.begin('worker').row, { system, input: 'Задача', output: 'Готово' })
+  expect(snapshot).toMatchObject({ kind: 'model', system: { value: system }, prompt: { value: 'Задача' }, response: { value: 'Готово' }, replayable: false })
+  const blocks = snapshot?.kind === 'model' ? snapshot.blocks.value : []
+  expect(blocks.map(block => block.title)).toEqual(['Ты вносишь правку в код.', 'Проверка страницы. Работай через браузер.', 'Навык', 'Задание этапа'])
+  expect(blocks.filter(block => block.field === 'system').reduce((sum, block) => sum + block.bytes, 0)).toBe(Buffer.byteLength(system))
+  // Nothing was sent, so there is nothing to show.
+  expect(buildStageSnapshot(stages.begin('worker').row, {})).toBeNull()
+})
