@@ -72,34 +72,34 @@
     },
     {
       "name": "@sislexa/playwright-reader",
-      "version": "1.2.8",
-      "filename": "sislexa-playwright-reader-1.2.8.tgz",
-      "asset": "sislexa-playwright-reader-1.2.8-39e57fc825af.tgz",
-      "sha256": "39e57fc825af69732afea090301960ef351f28ba9d4d2cc5c02b4049f4356b9e",
-      "integrity": "sha512-nYLhITAgSJXlU4vt8SbMuKWtgSacf4yCklRV5ztqGHEL/+o+bevwy44OCEKUctLFTyyKtFSdL3Qpd8H5R1Q6Lw==",
+      "version": "1.2.15",
+      "filename": "sislexa-playwright-reader-1.2.15.tgz",
+      "asset": "sislexa-playwright-reader-1.2.15-40537651f667.tgz",
+      "sha256": "40537651f667b9f0275b171eb287f333ac8aaaf37afebf4d33a859cb809369e9",
+      "integrity": "sha512-rEJHJJJTBzTBScE52iCzyXms+3+WN5MUT0CmBn2bdUcpU5PlFsVPurn03IuU7qHSGzoE8EYk+0wbAXid4QOCZg==",
       "repository": "https://github.com/sislex/playwrightreader",
-      "commit": "f70c70d5294bd09882867dcace00a756a85e405f",
+      "commit": "cdb8cf4a04bd4b72673fba139dfe5c9008b9d3af",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/playwrightreader",
-        "version": "1.2.8",
-        "commit": "f70c70d5294bd09882867dcace00a756a85e405f"
+        "version": "1.2.15",
+        "commit": "cdb8cf4a04bd4b72673fba139dfe5c9008b9d3af"
       }
     },
     {
       "name": "@voicechat/playwright-reader-contracts",
-      "version": "1.2.0",
-      "filename": "voicechat-playwright-reader-contracts-1.2.0.tgz",
-      "asset": "voicechat-playwright-reader-contracts-1.2.0-4e80d5909968.tgz",
-      "sha256": "4e80d59099687be15a4c7f1b76b0dc6bf71ab9ca57c4f7ae73a07265acd35afe",
-      "integrity": "sha512-FIN32SwvD4oeTKnAwDy0jUTEMjBqc/DMErMS0nRNwbGqP2c15fb6JV3USJnKvIWpcE73H+NK8qaOIyYqkicrLg==",
+      "version": "1.2.15",
+      "filename": "voicechat-playwright-reader-contracts-1.2.15.tgz",
+      "asset": "voicechat-playwright-reader-contracts-1.2.15-b9b5c82ffbfd.tgz",
+      "sha256": "b9b5c82ffbfd080c6f3ed00fce12fff0f559e18f5e371b345ffd9a42fd06de0b",
+      "integrity": "sha512-cYVqDzwyouhNvcmOt+c/52SvqqJ7maWaWoNh/5iLmbq3Mfzdpphxn01RvI1M+Yu57jp70Rp9dBmguSc6FkET/w==",
       "repository": "https://github.com/sislex/playwrightreader",
-      "commit": "f70c70d5294bd09882867dcace00a756a85e405f",
+      "commit": "cdb8cf4a04bd4b72673fba139dfe5c9008b9d3af",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/playwrightreader",
-        "version": "1.2.0",
-        "commit": "f70c70d5294bd09882867dcace00a756a85e405f"
+        "version": "1.2.15",
+        "commit": "cdb8cf4a04bd4b72673fba139dfe5c9008b9d3af"
       }
     },
     {

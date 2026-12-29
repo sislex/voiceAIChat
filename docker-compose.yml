@@ -290,7 +290,7 @@ services:
   # разговоры и авторизация приходят от ядра, профили Chromium остаются в browser-runner.
   playwright-reader:
     profiles: ["playwright-reader"]
-    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:c070351f4c821eacc299f1d794e5683a0e8f87a4}
+    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:cdb8cf4a04bd4b72673fba139dfe5c9008b9d3af}
     mem_limit: 256m
     depends_on:
       browser-runner: {condition: service_started, required: false}
@@ -516,7 +516,7 @@ services:
   # публикуется — ходит к нему только сервер по внутренней сети compose.
   browser-runner:
     profiles: ["browser-runner"]
-    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:c070351f4c821eacc299f1d794e5683a0e8f87a4}
+    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:cdb8cf4a04bd4b72673fba139dfe5c9008b9d3af}
     environment:
       HOST: 0.0.0.0
       PORT: "8792"

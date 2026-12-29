@@ -12,8 +12,8 @@
       "package": "@sislexa/playwright-reader",
       "workspace": "apps/playwright-reader",
       "repository": "https://github.com/sislex/playwrightreader",
-      "version": "1.2.14",
-      "commit": "c070351f4c821eacc299f1d794e5683a0e8f87a4"
+      "version": "1.2.15",
+      "commit": "cdb8cf4a04bd4b72673fba139dfe5c9008b9d3af"
     },
     "web-reader": {
       "package": "@sislexa/web-reader",
