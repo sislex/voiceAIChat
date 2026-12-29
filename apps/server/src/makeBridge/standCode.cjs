@@ -7,6 +7,7 @@ const SOURCE = /\.([cm]?[jt]sx?|css|scss|html|vue|svelte|py|go|java|rb|php|sql)$
 const NOISE = /(^|\/)(node_modules|dist|build|vendor|coverage|artifacts|\.git)\/|\.min\.|\.d\.ts$|\.snap$/
 const TEST = /\.(test|spec|stories)\.|(^|\/)(tests?|__tests__)\/|fixtures?\./
 const MAX_FILE = 600_000, BLOCK = 160
+const KEEP_REFS = 'refs/sislexa/turns/', KEEP_TURNS = 30, KEEP_FILE = 2_000_000, KEEP_FILES = 2_000
 const slash = value => value.split(path.sep).join('/')
 const root = fs.realpathSync(process.cwd())
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|VC_)/.test(key)))
@@ -311,6 +312,40 @@ function apply() {
   return { done: [...done], created: [...created], bad }
 }
 
+/**
+ * Commits the present files of every repository under a hidden ref. The index, HEAD and the files stay as they are:
+ * the tree is written through a temporary index. Pushes and branch lists do not include such refs.
+ */
+function keep() {
+  if (!/^[\w-]{8,64}$/.test(input.turn)) return { error: 'invalid_turn' }
+  const done = [], bad = []
+  for (const repo of repositories()) {
+    const name = slash(path.relative(root, repo)) || '.'
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sislexa-keep-'))
+    try {
+      const head = git(repo, 'rev-parse', '--verify', 'HEAD').trim(), index = path.join(dir, 'index')
+      const own = path.resolve(repo, git(repo, 'rev-parse', '--git-path', 'index').trim())
+      if (fs.existsSync(own)) fs.copyFileSync(own, index)
+      const kept = (stdin, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false', '-c', 'gc.auto=0',
+        '-c', 'user.name=Sislexa', '-c', 'user.email=turn@sislexa.invalid', ...args],
+      { cwd: repo, encoding: 'utf8', input: stdin, maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, GIT_INDEX_FILE: index } })
+      kept('', 'add', '-u', '--', '.')
+      // A forgotten recording or database must not end up in the history of the repository.
+      const added = git(repo, 'ls-files', '-z', '-o', '--exclude-standard').split('\0').filter(file => {
+        if (!file || /(^|\/)node_modules(\/|$)/.test(file)) return false
+        try { return fs.lstatSync(path.join(repo, file)).size <= KEEP_FILE } catch { return false }
+      }).slice(0, KEEP_FILES)
+      if (added.length) kept(added.join('\0'), 'add', '--pathspec-from-file=-', '--pathspec-file-nul')
+      const commit = kept('', 'commit-tree', kept('', 'write-tree').trim(), '-p', head, '-m', 'Files before turn ' + input.turn).trim()
+      git(repo, 'update-ref', KEEP_REFS + input.turn, commit)
+      for (const old of git(repo, 'for-each-ref', '--sort=-committerdate', '--format=%(refname)', KEEP_REFS).split('\n').filter(Boolean).slice(KEEP_TURNS)) git(repo, 'update-ref', '-d', old)
+      done.push(name)
+    } catch (error) { bad.push({ path: name, find: '', put: '', why: String(error && error.message || error).slice(0, 200) }) }
+    finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+  return { done, bad }
+}
+
 const markFile = () => path.join(require('node:os').tmpdir(), 'sislexa-stand-code', require('node:crypto').createHash('sha256').update(root + '\0' + input.key).digest('hex').slice(0, 24))
 const textOf = name => {
   const file = path.resolve(root, name)
@@ -351,6 +386,7 @@ function errorCode(by) {
 
 try {
   if (input.op === 'apply') finish(apply())
+  else if (input.op === 'keep') finish(keep())
   else if (input.op === 'mark') finish(mark())
   else if (input.op === 'since') finish(since())
   else {

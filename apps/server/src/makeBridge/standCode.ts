@@ -13,6 +13,8 @@ export type StandCodeInput =
   /** Remembers the files of a change under a key; `since` returns what others changed in them after that. */
   | { op: 'mark'; key: string; files: string[] }
   | { op: 'since'; key: string }
+  /** Remembers the files of every repository as they are now, so the request of this turn can be repeated on them. */
+  | { op: 'keep'; turn: string }
   | { op: 'errors'; task: string; errors: Array<{ path: string; line?: number }> }
   | { op: 'apply'; edits: CodeEdit[] }
 export interface CodeEdit { path: string; find: string; put: string }
