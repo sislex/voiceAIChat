@@ -74,6 +74,8 @@ export interface LlmRequest {
   executionDisabled?: boolean
   /** Enforced tool-free CLI invocation for untrusted preview generation. */
   textOnly?: boolean
+  /** Keep the session of a `textOnly` Claude run, so that the next step can resume it. Codex always keeps its thread. */
+  keepSession?: boolean
   /** only MCP tools; no shell, file or web tools */
   toolOnly?: boolean
   /**
