@@ -56,7 +56,7 @@ describe('one-call code change', () => {
   })
 
   it('completes the edit when the second look finds a missed part and checks it again', async () => {
-    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'СВЕРКА:НУЖНО: src/b.ts', EDIT.replace('ИТОГ: ', 'ИТОГ: Полностью. ')] }, {}, ['ПРОШЛО'])
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'СВЕРКА:ПУТЬ:\nсервер: steps → summary\nНУЖНО: src/b.ts', EDIT.replace('ИТОГ: ', 'ИТОГ: Полностью. ')] }, {}, ['ПРОШЛО'])
     const result = await run.result
     expect(result.done && result.text).toContain('Полностью.')
     expect(run.requests.at(-2)!.prompt).toBe(reviewText)
