@@ -4028,6 +4028,8 @@ Comparing on real work:
   take one for this turn only: an available mode of the same conversation kind, never an operator one. Its texts, skills and
   context switches apply; the model, the confirmations and the stored conversation mode do not change. A mode under a studio
   incident is left out. `meta.dispatch.modeName` names the mode that was used.
+- It names at most three skills (`MAX_SKILLS`): the full text of a skill is about 7 KB and is paid for at every step.
+  The others stay in the catalog, and the worker takes one with `capability_load` when the work needs it.
 - After the dispatcher chose a change of code, `changeCode` (`sure`) starts the first file search together with its gate when
   the stand is clear from the request; a refused gate then costs that one cheap search, counted in the turn.
 - A request that asks to wait for a confirmation («до моего подтверждения ничего не выполняй», `asksToWait`) always gets its

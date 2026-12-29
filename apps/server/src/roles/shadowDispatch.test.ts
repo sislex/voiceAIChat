@@ -43,6 +43,12 @@ describe('dispatcher in the shadow', () => {
     expect(parseShadowChoice('{"path":"worker","mode":"","skills":["letter","page"]}', wide)).toMatchObject({ mode: '', skills: ['page'] })
   })
 
+  it('keeps the first three known skills', () => {
+    const skills = ['a', 'b', 'c', 'd'].map(id => ({ id, title: id, when: '', text: '', tools: [] }))
+    const wide = { ...input, mode: { ...input.mode!, capabilities: { ...input.mode!.capabilities!, skills } } } as ShadowInput
+    expect(parseShadowChoice('{"path":"worker","skills":["ghost","d","a","c","b"]}', wide)).toMatchObject({ skills: ['d', 'a', 'c'] })
+  })
+
   it('drops unknown ids and refuses an answer without a route', () => {
     expect(parseShadowChoice(ANSWER, input)).toMatchObject({ path: 'worker', mode: 'm2', skills: [], data: ['open_page'], history: 'recent' })
     expect(parseShadowChoice('{"path":"guess","history":"none"}', input)).toBeNull()
