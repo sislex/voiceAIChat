@@ -205,7 +205,7 @@ function fetchCode(files, by, asks, limit = 40_000) {
 }
 
 /** The named ranges widened to whole blocks and merged; styles, imports and the nearest tests are added here. */
-function cut(files, by, budget = 90_000, testCount = 2) {
+function cut(files, by, budget = 90_000, testCount = 3) {
   const want = new Map(), places = input.places.filter(place => by.has(place.path)).slice(0, 40), texts = [...new Set([...(input.texts ?? []), ...(String(input.task ?? '').match(/\b[A-Za-z]+_\w+\b/g) ?? [])])].filter(text => text.length > 3).slice(0, 20)
   const add = (name, from, to) => { if (!want.has(name)) want.set(name, []); want.get(name).push([from, to]) }
   for (const place of places) {
@@ -222,10 +222,11 @@ function cut(files, by, budget = 90_000, testCount = 2) {
   for (const file of files.filter(file => /\.s?css$/.test(file.path) && !want.has(file.path) && file.text.length < 5000 && classes.some(name => file.text.includes('.' + name))).slice(0, 3)) add(file.path, 1, file.lines.length)
   const base = name => name.split('/').at(-1), touched = [...want.keys()].map(name => base(name).replace(/\.\w+$/, ''))
   const rare = new Map(texts.map(text => [text, 1 / Math.sqrt(1 + files.filter(file => file.test && file.text.includes(text)).length)]))
+  // One test from each file: a helper and the tool above it are usually tested in different places.
   const tests = files.filter(file => /\.(test|spec)\./.test(file.path)).flatMap(file => outline(file).filter(block => /^(it|test)\b/.test(block.name)).flatMap(block => {
     const body = file.lines.slice(block.from - 1, block.to).join('\n'), score = texts.reduce((sum, text) => sum + (body.includes(text) ? rare.get(text) : 0), 0)
     return score ? [{ ...block, file, score: score + (touched.some(name => base(file.path).startsWith(name + '.')) ? .3 : 0) }] : []
-  })).sort((a, b) => b.score - a.score).slice(0, testCount)
+  })).sort((a, b) => b.score - a.score).filter((item, i, all) => all.findIndex(other => other.file === item.file) === i).slice(0, testCount)
   for (const { file, from, to } of tests) {
     if (!want.has(file.path)) add(file.path, 1, Math.max(1, file.lines.findIndex(line => /^(describe|it|test)\b/.test(line))))
     add(file.path, from, to)
