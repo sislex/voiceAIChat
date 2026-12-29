@@ -1752,6 +1752,8 @@ export interface Settings {
   reasoningEffort: ReasoningEffort
   /** Независимый режим глубокого мышления по умолчанию. */
   deepThinking: boolean
+  /** Ordinary Make conversations: a direct request to change the code of a stand runs as search → edit → check, without a tool loop. Absent means on. */
+  directCodeChange?: boolean
   /** Модель Codex (`codex exec -m`); '' — модель по умолчанию из конфига codex. */
   codexModel: string
   /** id машины-агента по умолчанию для новых разговоров; null — сервер. */
@@ -2156,6 +2158,7 @@ export const DEFAULT_CODEX_MODEL = CODEX_MODELS[0].id
 export const DEFAULT_SETTINGS: Settings = {
   // Chat files go to the storage service when it is configured; a machine is an explicit choice.
   chatFilesBackend: 'storage',
+  directCodeChange: true,
   // Empty until the user picks a model; a turn without a choice is refused.
   model: '',
   whisperModel: 'large-v3-turbo',
@@ -2305,6 +2308,7 @@ export function sanitizeSettingsPatch(raw: unknown): Partial<Settings> {
   oneOf('llmProvider', ['claude', 'codex'] as const)
   oneOf('reasoningEffort', REASONING_EFFORTS)
   bool('deepThinking')
+  bool('directCodeChange')
   oneOf('aiAssistProvider', ['claude', 'codex'] as const)
   for (const key of ['diarization', 'autoSpeak', 'showConsole', 'onboarded', 'bargeIn', 'handsFree', 'loginNewDeviceEmails', 'machineCommandSystemNotifications'] as const) bool(key)
   for (const key of ['voice', 'codexModel', 'aiAssistModel'] as const) text(key)

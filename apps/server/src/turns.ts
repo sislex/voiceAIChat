@@ -8,7 +8,7 @@ import { searchBase } from './roles/worker.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
 import { pageCheckHint, researchHint } from './roles/stageToolText.js'
 import { editableStands, makeLineReader, withSource } from './roles/codeRefs.js'
-import { changeCode, type StandCodeAccess } from './roles/codeChange.js'
+import { changeCode, missedMessages, worthOneCall, type StandCodeAccess } from './roles/codeChange.js'
 import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -462,6 +462,8 @@ export interface TurnManager {
    */
   idle(): Promise<void>
 }
+
+type StageToolHandle = ReturnType<typeof createStageTool>
 
 // Разбор сохранённого resume-id живёт в `@voicechat/shared` (`resumeSessionIdFor`):
 // снимок контекста показывает по нему, пересобирается ли история.
@@ -1258,6 +1260,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const makeAutoPlan = !testOnly && conv?.assistantKind === 'make' && permissionMode !== 'plan'
       && shouldAutoPlanMake(req.segments.map((s) => s.text).join(' '), sharedMode)
     if (makeAutoPlan) permissionMode = 'plan'
+    // A direct request to change code needs no tool loop; everything else, and any failure, takes the ordinary route below.
+    const directChange = !useRoles && conv?.assistantKind === 'make' && settings.directCodeChange !== false && process.env.VC_DIRECT_CODE_CHANGE !== '0'
+      && !!deps.rolesMode && !!deps.rolesExecute && !!deps.standCode && permissionMode !== 'plan' && !flow && !command && !isolation && !replay && !resume
+      && !answeredQuestion && !req.answerQuestionId && !req.answerWithModel && !req.delegation && !req.labRun
+      && worthOneCall(req.segments.map(segment => segment.text).join(' '))
     const staged = flow && !makeAutoPlan && (testOnly || (!modelApiNoTools && !deps.chatTextOnly)) ? flow : undefined
     // Рабочий каталог разговора (`conv.workdir`) выбирается через проводник
     // МАШИНЫ — это путь на её хосте, и в контейнере сервера его нет. Он уходит
@@ -1342,6 +1349,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const useSegments = !req.messageId && !coldHistory?.count && !conv?.summary?.text?.trim()
     let conversationPrompt = coldHistory && !useSegments ? coldHistory.text
       : buildPrompt(req.segments, conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
+    if (sessionId && !coldHistory) {
+      const missed = await prepare('пропущенные сообщения', deps.db.chat.messagesOutsideThread(userId, conversationId, req.messageId))
+      if (missed.length) conversationPrompt = missedMessages(missed) + '\n\n' + conversationPrompt
+    }
     if (temporary && answeredQuestion) {
       const exchange = await prepare('история мода', deps.db.chat.historyText(userId, conversationId, req.messageId,
         { fromMessageId: temporary.startId ?? answeredQuestion.id }))
@@ -1689,8 +1700,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     const loadedSkills = new Map<string, string>()
     let kbMcpUrl: string | undefined
-    let pageCheck: ReturnType<typeof createStageTool> | undefined
-    let research: ReturnType<typeof createStageTool> | undefined
+    let pageCheck: StageToolHandle | undefined
+    let research: StageToolHandle | undefined
     if (!req.delegation && await prepare('статус базы знаний', kbToolAvailable())) {
       if (!makeChat && !staged) {
         prompt += '\n\n' + MACHINE_STAND_HINT
@@ -1935,7 +1946,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const canReuse = layout && !textOnlyTurn && !isolation && !staged && !flow && !command && !useRoles && !chatFilesEnabled
     const threadKey = (sid: string) => sourceRevision([provider, sid, conv?.assistantMode, conv?.sharedModeId, turnSharedMode?.orderRevision])
     const last = canReuse && requestSessionId
-      ? (await prepare('контекст треда', deps.db.chat.lastMessageRequest(userId, conversationId)))?.request : undefined
+      ? (await prepare('контекст треда', deps.db.chat.lastMessageRequest(userId, conversationId, true)))?.request : undefined
     const previous = requestSessionId && last?.threadContext?.key === threadKey(requestSessionId) ? last : undefined
     const thread = canReuse && layout ? threadPrompt({
       prompt, parts: layout.parts, previous, required: requiredContext, capabilities: dispatchCapabilitiesOf, files: makeToolFiles
@@ -2034,7 +2045,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // turn starts: the live counter and the saved meta then share it.
     const previousThreadUsage = provider === 'codex' && requestSessionId
       ? await prepare('статистика Codex', deps.db.chat.lastCodexThreadUsage(conversationId)) : null
-    const codexPrices = provider === 'codex' || (useRoles && deps.codex) ? await prepare('тарифы Codex', deps.db.llm.listModelPrices()) : []
+    const codexPrices = provider === 'codex' || ((useRoles || directChange) && deps.codex) ? await prepare('тарифы Codex', deps.db.llm.listModelPrices()) : []
     const resumedClaude = provider === 'claude' && !chatFilesEnabled ? sessionId : null
     const previousCost = resumedClaude
       ? await prepare('Claude session cost', deps.db.chat.lastClaudeSessionCost(conversationId, resumedClaude))
@@ -2474,7 +2485,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               requestedTarget,
               chatOutput.files.length ? chatOutput.files : undefined,
               turn.journal?.messageId,
-              conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now()) ?? null
+              // The thread of the conversation did not take part in such a turn and keeps its size.
+              roleAnswer && directChange ? undefined : conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now()) ?? null
             )
             if (direct && !disabledContext.has('personalization')) {
               await rememberPreferences(deps.db, userId, conversationId, req.messageId,
@@ -2679,7 +2691,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         }
       }
     let requestBytes = Buffer.byteLength(outbound.prompt) + (bytes(outbound.systemPrompt) ?? 0)
-    if (useRoles) {
+    if (useRoles || directChange) {
       const raw = originalRequest.segments.map(segment => segment.text).join(' ')
       const planner = { provider, model, client } as const
       const accounted = (runner: LlmClient) =>
@@ -2694,7 +2706,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           broadcast({ t: 'claude.usage', conversationId, usage }, userId)
         }
       }
-      const skip = saved ? undefined : skipDispatcher(req, raw, !!stand || !!await deps.db.chat.machineStand(userId, conversationId))
+      const skip = saved || directChange ? undefined : skipDispatcher(req, raw, !!stand || !!await deps.db.chat.machineStand(userId, conversationId))
       if (blockedCall()) return
       assemblyStage.finish('completed')
       // Only these conversations have a browser panel; elsewhere the tool could never connect.
@@ -2702,7 +2714,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       const openPage = (makeBrowser?.available ? makeBrowser.session : conv?.assistantKind === 'make' ? null : conv)?.previewUrl ?? undefined
-      if (!saved) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage, planner, dispatcher, page: openPage && variables.mask(openPage),
+      if (!saved && !directChange) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage, planner, dispatcher, page: openPage && variables.mask(openPage),
         browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval: planApproval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false
@@ -2785,30 +2797,35 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined, ...more })
         const hints: string[] = []
+        let pageTool: StageToolHandle | undefined
         if (planBrowser) {
-          pageCheck = tool('check', pageCheckStage(openPage && variables.mask(openPage)),
+          pageTool = tool('check', pageCheckStage(openPage && variables.mask(openPage)),
             // Without the panel a check only finds that out, after half a minute and a model call.
             conv?.assistantKind === 'make' && !makeBrowser?.available && deps.previewState
               ? { prepare: () => deps.previewState!(userId, conversationId) } : {})
-          hints.push(pageCheckHint)
+          if (!directChange) {
+            pageCheck = pageTool
+            hints.push(pageCheckHint)
+          }
         }
         // Off by default until measured (docs/kb/server-internals.md): the first version, which described the places
         // in words, cost the same as a search by the main model and took twice as long.
-        if (process.env.VC_ROLES_RESEARCH === '1' && (outbound.makeMcpUrl || outbound.remote)) {
+        if (!directChange && process.env.VC_ROLES_RESEARCH === '1' && (outbound.makeMcpUrl || outbound.remote)) {
           const makeUrl = outbound.makeMcpUrl
           // A search needs no skills of the mode: choosing them took five seconds of every call.
           research = tool('research', researchStage, { mode: undefined, base: searchBase({ ...outbound, userId, model: reader.model }), trials: stageTrials(deps, usable, accounted), waitForTrials: process.env.VC_STAGE_TRIALS_WAIT === '1',
             ...(makeUrl ? { finish: text => withSource(text, makeLineReader(makeUrl)) } : {}) })
           hints.push(researchHint)
         }
-        turn.closeStageTools = () => { pageCheck?.close(); research?.close() }
+        turn.closeStageTools = () => { pageTool?.close(); research?.close() }
         // The ordinary route follows whenever it declines or fails.
         if (process.env.VC_ROLES_CODE_CHANGE !== '0' && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
           && outbound.permissionMode !== 'plan' && !req.labRun && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await editableStands(outbound.makeMcpUrl).catch(() => [])
           if (stands.length && !turn.done) {
-            const change = await changeCode({ ...common, conversationId, stands, access: deps.standCode, dispatcher, reader, editor: planner, page: pageCheck?.run,
-              history: variables.mask(plannerHistory), mask: value => variables.mask(value),
+            const change = await changeCode({ ...common, conversationId, stands, access: deps.standCode, dispatcher, reader, editor: planner, page: pageTool?.run,
+              // A resumed thread sends only the new message, while the change is judged by the latest messages.
+              history: variables.mask(directChange && !coldHistory ? (await conversationHistory(deps.db.chat, userId, conversationId, conv, req.messageId, [], ROLES_HISTORY_CHARS)).text : plannerHistory), mask: value => variables.mask(value),
               progress: summary => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
               onSpend: spent => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } })
             addSpend(usage, change.usage)
