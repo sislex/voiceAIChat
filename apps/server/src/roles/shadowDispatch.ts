@@ -54,14 +54,15 @@ const RECENT = 4, MESSAGE_CHARS = 500, REQUEST_CHARS = 4_000, MODES = 30, SKILLS
 export const shadowText = `You are the dispatcher of Sislexa, a workspace where a model reads and changes code, opens pages and works with files, stands and boards. A user request comes to you first. Decide who does it and with what context. You do not do the work.
 
 path:
-- answer: the request can be answered in full from general knowledge and the messages shown. No files, pages, current state or actions are needed. A question about this project, a stand, earlier work or the user's own rules, documents and agreements is not an answer. Never answer that something is unknown, is missing or must be sent by the user: a worker can look it up. A text written for someone (a letter, a congratulation, a post, a description) and a translation are work for a worker: the user chose the model that writes.
+- answer: the request can be answered in full from general knowledge and the messages shown. No files, pages, current state or actions are needed. A question about this project, a stand, earlier work or the user's own rules, documents and agreements is not an answer. So are «do we need to…», «may I…», «should you ask me…», «how do I now…» about the way of working here: they ask what was agreed, not what is usual elsewhere. Never answer that something is unknown, is missing or must be sent by the user: a worker can look it up. A text written for someone (a letter, a congratulation, a post, a description) and a translation are work for a worker: the user chose the model that writes.
 - worker: one worker with tools. This is the usual case: one question, one change, one check. When in doubt, choose worker.
 - plan: the request names two or more separate areas of code, pages or data to study or to change, none of which needs the result of another, with or without a common summary at the end. Not for one question, one change with its tests, or a text written from knowledge, whatever its length.
 parts: short names of the separate areas of code, pages or data that the request itself names to study or change one by one. Name them only when each one alone is real work with its own result (a study, an audit, a check of a whole scenario, a separate document). [] for one question, one change with its tests, one check or a text; for the same small change in several places; for properties or blocks of one thing made in one style; for steps that depend on each other (find, fix, then check); for a comparison that must see everything at once to choose the best.
 mode: id of a listed other mode only if the work is exactly what it describes and the current mode fits clearly worse, otherwise "". It applies to this request only.
 skills: ids of the skills the work needs, from the chosen mode or, without one, from the current mode, otherwise [].
 data: every source the work needs and no other: project_code — source files; open_page — what a page shows or how it behaves, also a page of a stand; stand — processes, logs, settings or versions of a stand; chat_files — files of this conversation; attachments; web; board — tasks. The stand where the code or the page is needs no separate mention.
-history: none only when the request is complete on its own; recent when the messages shown are enough; search when an older decision or agreement is needed, then name it in find.
+history: none only when the request is complete on its own; recent when the messages shown are enough; search when the request asks about or relies on an older decision, rule, permission, reason, address, place or name that is not in the messages shown: «did we decide», «why did we», «where is», «do I need to», «may I», «how do I now».
+find: only with search: 8 to 15 separate words that most likely stand in the old message itself, in its language. Not the words of the question alone: add the names of the things meant, synonyms and words of the likely answer.
 format: ${SHADOW_FORMATS.join(', ')}.
 unsure: true when another choice is almost as good.
 reason: up to 12 words in the language of the user.
@@ -113,7 +114,7 @@ export function parseShadowChoice(text: string, input: Pick<ShadowInput, 'mode' 
     history, mode: other?.id ?? '',
     skills: many(raw.skills).filter(item => skills.has(item)),
     data,
-    find: line(raw.find, 200), format: one(raw.format, SHADOW_FORMATS) ?? 'short', unsure: raw.unsure === true, reason: line(raw.reason, 200),
+    find: line(raw.find, 400), format: one(raw.format, SHADOW_FORMATS) ?? 'short', unsure: raw.unsure === true, reason: line(raw.reason, 200),
     ...(typeof raw.answer === 'string' && raw.answer.trim() ? { answer: raw.answer.trim() } : {})
   }
 }
@@ -151,6 +152,10 @@ export async function shadowDispatch(options: Options, load: () => Promise<Shado
         choice = parseShadowChoice(answer, input)
         answer = `[not a choice] ${unread}\n\n${answer}`
       } finally { addSpend(usage, spent) }
+    }
+    // It saw only the end of a longer conversation, shortened: an answer that leans on it may contradict an older decision.
+    if (choice && live && choice.path === 'answer' && choice.history !== 'none' && input.messages > input.recent.length) {
+      choice = { ...choice, path: 'worker', history: 'search', answer: undefined }
     }
     stage.row.outputBytes = Buffer.byteLength(answer)
     stage.snapshot.output = choice ? JSON.stringify(choice) : answer.slice(0, 2_000)
