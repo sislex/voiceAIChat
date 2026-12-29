@@ -8,98 +8,98 @@
   "packages": [
     {
       "name": "@sislexa/make",
-      "version": "1.8.66",
-      "filename": "sislexa-make-1.8.66.tgz",
-      "asset": "sislexa-make-1.8.66-d50cc2183090.tgz",
-      "sha256": "d50cc2183090ac505241c86ec79c7d19db94b65d384ae82951231e3da89634b3",
-      "integrity": "sha512-8rqGM03Xrw5PMHfpoxhn5r+r1U5GgN7ptF5GWreI0ZXcu0ZkJputxC7G5q2S49go9OTq1Vp1X9mwKvmngj26Bg==",
+      "version": "1.8.67",
+      "filename": "sislexa-make-1.8.67.tgz",
+      "asset": "sislexa-make-1.8.67-3013a84d200c.tgz",
+      "sha256": "3013a84d200c41aa06855f84d6b9642136c6f1030012d5e9342515b084739d15",
+      "integrity": "sha512-pSHOIMVH00NKx5kaEdvrERXNw1+wDliuSB/yFjHA9Oc+qPiJ2zNgf9vzJNOfAyb6oQdfhHuLFWIgmDgxub5JvA==",
       "repository": "https://github.com/sislex/make",
-      "commit": "bfefed7e5926d059ac7e0aadf7e36f6fe9b841e2",
+      "commit": "da02f1beb62bbc630c4afec9b93d371971f3ce08",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "version": "1.8.66",
-        "commit": "bfefed7e5926d059ac7e0aadf7e36f6fe9b841e2"
+        "version": "1.8.67",
+        "commit": "da02f1beb62bbc630c4afec9b93d371971f3ce08"
       }
     },
     {
       "name": "@voicechat/make-contracts",
-      "version": "1.8.66",
-      "filename": "voicechat-make-contracts-1.8.66.tgz",
-      "asset": "voicechat-make-contracts-1.8.66-65ac33729d9c.tgz",
-      "sha256": "65ac33729d9ccb6373a5c10ad8238ae803d82086e53880bda29f5ff5c2eb57a6",
-      "integrity": "sha512-kO4k5N5aKqyLby+AXkCFk+1gE617H7He93eI4PoXO5JNvGbFvbpV/AVvVTEPw9xs4jHyqIlBOdpT4DjR9B0aLg==",
+      "version": "1.8.67",
+      "filename": "voicechat-make-contracts-1.8.67.tgz",
+      "asset": "voicechat-make-contracts-1.8.67-dc7896af2136.tgz",
+      "sha256": "dc7896af2136016c4d8785e2c45cdf560baec730113f9b3411336488d8e063f3",
+      "integrity": "sha512-yF65rdR0hnWto4LDN2lSF49R9l0lbFHtbwQe3Xha0T/VY+BGatiEg+nq74xkwu3oWGpnbLEcML6IR/X0lHWgXg==",
       "repository": "https://github.com/sislex/make",
-      "commit": "bfefed7e5926d059ac7e0aadf7e36f6fe9b841e2",
+      "commit": "da02f1beb62bbc630c4afec9b93d371971f3ce08",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/make",
-        "version": "1.8.66",
-        "commit": "bfefed7e5926d059ac7e0aadf7e36f6fe9b841e2"
+        "version": "1.8.67",
+        "commit": "da02f1beb62bbc630c4afec9b93d371971f3ce08"
       }
     },
     {
       "name": "@sislexa/web-reader",
-      "version": "1.3.18",
-      "filename": "sislexa-web-reader-1.3.18.tgz",
-      "asset": "sislexa-web-reader-1.3.18-7f1ddc6e11ab.tgz",
-      "sha256": "7f1ddc6e11ab555865ee9ae05ac5b461bd3c662c99b22bef56f95b9110ec83ba",
-      "integrity": "sha512-Hrkd77jceNi/uwiUhFuDh5QgdqQWpyoEHumPkx7MGK+9b6L8CHfCKyoIJJFGlJEfeqV0EMpFS8cE31i9SlZMuQ==",
+      "version": "1.3.19",
+      "filename": "sislexa-web-reader-1.3.19.tgz",
+      "asset": "sislexa-web-reader-1.3.19-3fb878be6ff8.tgz",
+      "sha256": "3fb878be6ff884bb086a81edfff5536bbe20c485a447e22f81a31df0604a3c87",
+      "integrity": "sha512-qpG/CxPHIrbjniWXyy+Olzr47W6oydglKhHrhUtO8Tao+jRA0o6hwEO8nZvGDPOn/KpQtLLcyVev29t8AXBYMQ==",
       "repository": "https://github.com/sislex/webreader",
-      "commit": "836122420af9b6ccb1c9876f001a1b5220d9aab8",
+      "commit": "bf8eb0fd9e7b866779a38099bfa7dc5b8c630a00",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/webreader",
-        "version": "1.3.18",
-        "commit": "836122420af9b6ccb1c9876f001a1b5220d9aab8"
+        "version": "1.3.19",
+        "commit": "bf8eb0fd9e7b866779a38099bfa7dc5b8c630a00"
       }
     },
     {
       "name": "@voicechat/web-reader-contracts",
-      "version": "1.3.18",
-      "filename": "voicechat-web-reader-contracts-1.3.18.tgz",
-      "asset": "voicechat-web-reader-contracts-1.3.18-e663944af36c.tgz",
-      "sha256": "e663944af36c4dcc89d58088c0912f72a1521468fac16923e8a593234c4463db",
-      "integrity": "sha512-lOm6K5RVXwYoRndIYffl2y6sVSNxaWIajLYRc7eY59CaRPQXgkh1HXuIFxrpiCLghXxsm/nAL4Z7fKTuDWGFlw==",
+      "version": "1.3.19",
+      "filename": "voicechat-web-reader-contracts-1.3.19.tgz",
+      "asset": "voicechat-web-reader-contracts-1.3.19-3885625cebd3.tgz",
+      "sha256": "3885625cebd34ac05a82f1f56c760aadfc2f5bbed4a09837ded68ae8243f8d96",
+      "integrity": "sha512-sXmvprP15aCS4maQh18fAWStONCBDP/D1y5nBS6CkbhE9ga6yaaag6ygmf9Y91tLgzWJDGJ+ofC0eZ/EVMqDwA==",
       "repository": "https://github.com/sislex/webreader",
-      "commit": "836122420af9b6ccb1c9876f001a1b5220d9aab8",
+      "commit": "bf8eb0fd9e7b866779a38099bfa7dc5b8c630a00",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/webreader",
-        "version": "1.3.18",
-        "commit": "836122420af9b6ccb1c9876f001a1b5220d9aab8"
+        "version": "1.3.19",
+        "commit": "bf8eb0fd9e7b866779a38099bfa7dc5b8c630a00"
       }
     },
     {
       "name": "@sislexa/playwright-reader",
-      "version": "1.2.20",
-      "filename": "sislexa-playwright-reader-1.2.20.tgz",
-      "asset": "sislexa-playwright-reader-1.2.20-28267d701197.tgz",
-      "sha256": "28267d7011977f5dd8f9f168a57d4ab9993b4ee8f51cf1ce3d09df54e0308a4b",
-      "integrity": "sha512-BBWrutnzHrouq+d6OuCKIRPgy5qPv/moECS019t60TWDo8PFK5Lp9+iyqtHZrEk3fplwoYV7gWXwHBVYeWlXoQ==",
+      "version": "1.2.21",
+      "filename": "sislexa-playwright-reader-1.2.21.tgz",
+      "asset": "sislexa-playwright-reader-1.2.21-5b07855e32a7.tgz",
+      "sha256": "5b07855e32a7928647630272afd8e82e89ece0c87e9ecae9011363b8094b5dae",
+      "integrity": "sha512-ZQQ2d3ft7i386OjZ0ZLVfu85gzQKR+qEfbjQDnVjfaGO5C20cCBTK2x7hh/9gpq6xtdKMb5FrjlTMHBAgcH5Qw==",
       "repository": "https://github.com/sislex/playwrightreader",
-      "commit": "a8f5a909f85bc5d68559803dec16ecce7d2c6d42",
+      "commit": "c8c8270ddd63d30c63d4f8499ee27de2e79e8086",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/playwrightreader",
-        "version": "1.2.20",
-        "commit": "a8f5a909f85bc5d68559803dec16ecce7d2c6d42"
+        "version": "1.2.21",
+        "commit": "c8c8270ddd63d30c63d4f8499ee27de2e79e8086"
       }
     },
     {
       "name": "@voicechat/playwright-reader-contracts",
-      "version": "1.2.20",
-      "filename": "voicechat-playwright-reader-contracts-1.2.20.tgz",
-      "asset": "voicechat-playwright-reader-contracts-1.2.20-a858ab33983b.tgz",
-      "sha256": "a858ab33983baa4e0ad93e74adb77f92cd7ae73edd9532f57944d87fc09bc11e",
-      "integrity": "sha512-KfWCgqdrT7g6lDAmf05CuUEQsTU+lpJNqNdnazBnfBv/pyOyJuRfkWIzirAYIXPLzjsekSK/xkAeTSdtwtHJhQ==",
+      "version": "1.2.21",
+      "filename": "voicechat-playwright-reader-contracts-1.2.21.tgz",
+      "asset": "voicechat-playwright-reader-contracts-1.2.21-7b421742d28a.tgz",
+      "sha256": "7b421742d28a2bda7e7193d0f4d717be1f5711ddc91763cda7e0fdb54056cdd6",
+      "integrity": "sha512-esVw2gao0GQIWm2kwvonyFURZ26S4a7oSEgVS36YjwP557O6zWvXbHJ87EyLrEnMWdRYlcfS4a9CI0xZ4OaYzA==",
       "repository": "https://github.com/sislex/playwrightreader",
-      "commit": "a8f5a909f85bc5d68559803dec16ecce7d2c6d42",
+      "commit": "c8c8270ddd63d30c63d4f8499ee27de2e79e8086",
       "provenance": {
         "schemaVersion": 1,
         "repository": "https://github.com/sislex/playwrightreader",
-        "version": "1.2.20",
-        "commit": "a8f5a909f85bc5d68559803dec16ecce7d2c6d42"
+        "version": "1.2.21",
+        "commit": "c8c8270ddd63d30c63d4f8499ee27de2e79e8086"
       }
     },
     {
