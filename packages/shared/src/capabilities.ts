@@ -206,20 +206,34 @@ export function skillText(skill: ModeSkill): string {
     ...(skill.tools.length ? [`Инструменты: ${skill.tools.join(', ')}.`] : [])].join('\n')
 }
 
+/** A larger scenario carries only the skills its steps name: its text is sent again with every model call of the turn. */
+export const SCENARIO_INLINE_LIMIT = 8_000
+
+/** Skills of a large scenario that its steps do not name: the scenario lists them and the model loads one when it needs it. */
+function deferredSkills(scenario: ModeScenario, capabilities: ModeCapabilities): ModeSkill[] {
+  const skills = capabilities.skills.filter(skill => scenario.skills.includes(skill.id))
+  if (skills.reduce((size, skill) => size + skill.text.length, 0) <= SCENARIO_INLINE_LIMIT) return []
+  const named = new Set(scenario.steps.join('\n').split(/[^\w-]+/))
+  return skills.filter(skill => !named.has(skill.id))
+}
+
 function scenarioText(scenario: ModeScenario, capabilities: ModeCapabilities, renderSkill = skillText): string {
   const inputs = scenario.inputs.map(input => `- ${input.name}${input.required ? ' (обязательно)' : ''}: ${input.description}`)
-  const skills = capabilities.skills.filter(skill => scenario.skills.includes(skill.id)).map(renderSkill)
+  const deferred = deferredSkills(scenario, capabilities)
+  const skills = capabilities.skills.filter(skill => scenario.skills.includes(skill.id) && !deferred.includes(skill)).map(renderSkill)
   return [
     `Сценарий «${scenario.title}» (${scenario.id}). Когда применять: ${scenario.when}`,
     ...(inputs.length ? ['Входы (возьми из просьбы; обязательного не хватает — спроси один раз):', ...inputs] : []),
     'Шаги по порядку:', ...scenario.steps.map((step, index) => `${index + 1}. ${step}`),
     `Готово, когда: ${scenario.done}`,
     ...(scenario.tools.length ? [`Инструменты: ${scenario.tools.join(', ')}.`] : []),
+    ...(deferred.length ? [`Ещё навыки сценария. Загружай через ${CAPABILITY_LOAD_TOOL} по id, только когда дошёл до такого случая:`,
+      ...deferred.map(skill => `- ${skill.id} — ${skill.title}. ${skill.when}`)] : []),
     ...skills
   ].join('\n')
 }
 
-/** Full text of a skill or a scenario (with the skills it relies on); null for an unknown id. */
+/** Full text of a skill or a scenario (with its skills, see `deferredSkills`); null for an unknown id. */
 export function capabilityText(capabilities: ModeCapabilities, id: string, renderSkill = skillText): string | null {
   const skill = capabilities.skills.find(item => item.id === id)
   if (skill) return renderSkill(skill)
@@ -268,7 +282,8 @@ export function capabilityInstructions(capabilities: ModeCapabilities, modeName:
   const scenario = selection?.scenarioId ? capabilities.scenarios.find(item => item.id === selection.scenarioId) : undefined
   if (scenario) {
     loaded.add(scenario.id)
-    for (const id of scenario.skills) loaded.add(id)
+    const deferred = deferredSkills(scenario, capabilities).map(skill => skill.id)
+    for (const id of scenario.skills) if (!deferred.includes(id)) loaded.add(id)
     out.push({ id: `mode-scenario-${scenario.id}`, title: `Сценарий «${scenario.title}»`, enabled: true,
       description: `Сценарий мода «${modeName}», выбран для этого хода.`, text: scenarioText(scenario, capabilities) })
   }
