@@ -85,7 +85,8 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
       if (!id) {
         const text = task?.trim()
         if (!text) return { status: 'error', text: 'Нужен task: самостоятельное задание.' }
-        if (text.length > STAGE_TOOL_LIMIT) return { status: 'error', text: `Сократи task до ${STAGE_TOOL_LIMIT} знаков.` }
+        // A task built by the server is bounded there; the limit teaches a model to keep its own short.
+        if (!plain && text.length > STAGE_TOOL_LIMIT) return { status: 'error', text: `Сократи task до ${STAGE_TOOL_LIMIT} знаков.` }
         running = { id: randomUUID().slice(0, 8), result: start(text, plain) }
       }
       const current = running!
