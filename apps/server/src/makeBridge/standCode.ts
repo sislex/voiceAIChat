@@ -22,9 +22,11 @@ export type StandCodeInput =
   | { op: 'changes'; turn: string; until?: string }
   | { op: 'errors'; task: string; errors: Array<{ path: string; line?: number }> }
   | { op: 'apply'; edits: CodeEdit[] }
-export interface CodeEdit { path: string; find: string; put: string }
+export interface CodeEdit { path: string; find: string; put: string
+  /** Replaces every occurrence; without it a fragment found twice is refused. */
+  all?: boolean }
 
-const editSchema = z.object({ path: z.string(), find: z.string(), put: z.string() })
+const editSchema = z.object({ path: z.string(), find: z.string(), put: z.string(), all: z.boolean().optional() })
 const resultSchema = z.object({
   error: z.string().optional(), hits: z.string().optional(), tree: z.string().optional(), text: z.string().optional(),
   files: z.array(z.string()).optional(), dropped: z.array(z.string()).optional(),

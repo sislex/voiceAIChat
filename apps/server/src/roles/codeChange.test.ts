@@ -52,6 +52,7 @@ describe('one-call code change', () => {
   it('reads edits, also for a new file', () => {
     expect(parseEdits('@@@ a.ts\n<<<<<<< НАЙТИ\nx\n=======\n>>>>>>>\n@@@ b.ts\n<<<<<<< НАЙТИ\n=======\ny\n>>>>>>>')).toEqual([
       { path: 'a.ts', find: 'x\n', put: '' }, { path: 'b.ts', find: '', put: 'y\n' }])
+    expect(parseEdits('@@@ a.ts\n<<<<<<< НАЙТИ ВСЕ\nx\n=======\ny\n>>>>>>>')).toEqual([{ path: 'a.ts', find: 'x\n', put: 'y\n', all: true }])
   })
 
   it('tells the page check how to sign in, wherever the request says it', async () => {
