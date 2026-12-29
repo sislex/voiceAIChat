@@ -1677,6 +1677,28 @@ export class ChatRepo extends BaseRepo {
        ORDER BY updated_at DESC LIMIT 50`, Array(2).fill('%' + query.replace(/[!%_]/g, '!  async listConversations(userId: string, opts?: {') + '%'))
   }
 
+  async sidebarProjectCounts(userId: string, tenantId: string, includeCompleted: boolean, excluded: string[]) {
+    const pg = this.sql.engine === 'postgres'
+    const excludedIds = pg
+      ? 'SELECT jsonb_array_elements_text(CAST(@excluded AS jsonb))'
+      : 'SELECT value FROM json_each(@excluded)'
+    const studio = pg
+      ? "c.title ~ '^studio[a-f0-9]{32}$'"
+      : "(length(c.title) = 38 AND substr(c.title, 1, 6) = 'studio' AND substr(c.title, 7) NOT GLOB '*[^a-f0-9]*')"
+    const rows = await this.sql.all(`SELECT c.project_id, COUNT(*) AS total
+      FROM conversations c
+      WHERE c.user_id = @userId AND c.tenant_id = @tenantId AND c.scope = 'chat'
+        AND c.archived_at IS NULL AND COALESCE(c.preview_url, '') = ''
+        AND COALESCE(c.assistant_kind, '') NOT IN ('console-reader', 'make', 'web-recorder')
+        AND NOT (${studio})
+        AND ${NOT_CANCELLED_TASK_CHAT}
+        AND (@includeCompleted = 1 OR ${NOT_DONE_TASK_CHAT})
+        AND NOT EXISTS (SELECT 1 FROM conversation_group_memberships gm WHERE gm.conversation_id = c.id)
+        AND c.id NOT IN (${excludedIds})
+      GROUP BY c.project_id`, [{ userId, tenantId, includeCompleted: includeCompleted ? 1 : 0, excluded: JSON.stringify(excluded) }]) as Array<{ project_id: string | null; total: number }>
+    return Object.fromEntries(rows.map(row => [row.project_id ?? '', Number(row.total)]))
+  }
+
   async listConversations(userId: string, opts?: {
     scope?: ConversationScope
     projectId?: string
