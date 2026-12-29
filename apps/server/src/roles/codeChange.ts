@@ -385,7 +385,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
           errors.length && 'Ошибки:\n' + errors.slice(0, 14).map(item => `${item.path}:${item.line ?? ''} ${item.name}\n${item.message.slice(0, 700)}`).join('\n\n'),
           bad.length && again() + '\n\nКод этих мест сейчас:\n' + await place(),
           near.text && 'Код вокруг ошибок сейчас:\n' + near.text
-        ].filter(Boolean).join('\n\n'), 'Исправление ' + round)
+        ].filter(Boolean).join('\n\n'), 'Исправление ' + round, 2)
         if (!await write(fix)) return
       }
     }
@@ -430,7 +430,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       seen = await looking
       if (revision !== at && !/^\W*ПРОШЛО/i.test(seen)) seen = await look()
       if (/^\W*НЕ ПРОШЛО/i.test(seen)) {
-        const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если не хватает кода, попроси его через НУЖНО. Если дело не в этой правке, а в настройках, правах или данных стенда, ответь без блоков одной строкой «ИТОГ: причина».\n\n${seen.slice(0, 4000)}`, 'Исправление по странице')
+        const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если не хватает кода, попроси его через НУЖНО. Если дело не в этой правке, а в настройках, правах или данных стенда, ответь без блоков одной строкой «ИТОГ: причина».\n\n${seen.slice(0, 4000)}`, 'Исправление по странице', 2)
         if (await write(fix)) {
           await verify()
           if (!accepted()) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)

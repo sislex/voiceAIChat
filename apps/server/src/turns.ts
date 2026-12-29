@@ -23,7 +23,7 @@ import { ContextCalls } from './contextCalls.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
-import { answerFromCode } from './roles/codeAnswer.js'
+import { answerFromCode, answerFromPage } from './roles/codeAnswer.js'
 import { shadowDispatch } from './roles/shadowDispatch.js'
 import { chooseHistory, userLimits } from './prompt/chosenHistory.js'
 import { operatorUnavailableReason } from './operator/operatorMcp.js'
@@ -2765,30 +2765,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await handlers.onDone(directAnswer)
       return
     }
-    // A question about the code of a stand: a cheap model finds the places, the chosen one answers from them in one call.
-    if (choice?.path === 'worker' && !useRoles && choice.format !== 'code_change' && choice.data.includes('project_code') && choice.data.every(item => item === 'project_code' || item === 'stand')
-      && editable && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
-      if (blockedCall()) return
-      assemblyStage.finish('completed')
-      const accounted = (runner: LlmClient) => countRun(accountedTurn ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(conv!) }) : runner)
-      const editor = { provider, model, client } as const
-      const said = [...(limits.length ? ['Ограничения и разрешения пользователя, более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n')] : []),
-        ...(chosen?.length ? ['Из переписки:\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
-      const answer = await answerFromCode({ userId, budget, stages, builtin: builtins.text, prices: codexPrices, reasoningEffort, text: variables.mask(dispatchText), history: variables.mask(said), style: variables.mask(ownWishes),
-        stands: await editable.catch(() => []), access: deps.standCode!, reader: readTarget(deps, editor, usable, accounted) ?? editor, editor, mask: value => variables.mask(value),
-        progress: summary => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
-        onSpend: spent => { if (!turn.done) { const total = { ...dispatchUsage }; addSpend(total, spent); turn.roleUsage = total; broadcast({ t: 'claude.usage', conversationId, usage: total }, userId) } } })
-      if (turn.done) return
-      addSpend(dispatchUsage, answer.usage)
-      if (answer.done) {
-        const text = redact(answer.text)
-        routing!.answer = { text, role: 'worker', request: { provider, model, prompt: dispatchText, promptChars: dispatchText.length, resumed: false } }
-        await handlers.onDone(text)
-        return
-      }
-      console.info('[turns] code answer declined', JSON.stringify({ conversationId, turnId, reason: answer.reason }))
-    }
-    if (useRoles || directChange) {
+    // A worker of the dispatcher reads with the cheap model as the roles do, only without their planner.
+    const dispatched = choice?.path === 'worker' && !useRoles
+    if (useRoles || directChange || dispatched) {
       const raw = originalRequest.segments.map(segment => segment.text).join(' ')
       const planner = { provider, model, client } as const
       const accounted = (runner: LlmClient) =>
@@ -2811,7 +2790,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       const openPage = (makeBrowser?.available ? makeBrowser.session : conv?.assistantKind === 'make' ? null : conv)?.previewUrl ?? undefined
-      if (!saved && !directChange) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage || !!choice, planner, dispatcher, page: openPage && variables.mask(openPage),
+      if (!saved && !directChange && !dispatched) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage || !!choice, planner, dispatcher, page: openPage && variables.mask(openPage),
         browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval: planApproval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false
@@ -2915,8 +2894,29 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           hints.push(researchHint)
         }
         turn.closeStageTools = () => { pageTool?.close(); research?.close() }
+        // One question with one kind of source needs no tool loop: a cheap model looks, the chosen one answers in one call.
+        const only = (...sources: string[]) => choice!.data.length > 0 && choice!.data.every(item => sources.includes(item))
+        if (dispatched && !directChange && choice!.format !== 'code_change' && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
+          const said = [...(limits.length ? ['Ограничения и разрешения пользователя, более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n')] : []),
+            ...(chosen?.length ? ['Из переписки:\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
+          const shared = { ...common, history: variables.mask(said), style: variables.mask(ownWishes), stands: outbound.makeMcpUrl ? await (editable || editableStands(outbound.makeMcpUrl)).catch(() => []) : [], editor: planner,
+            mask: <T>(value: T) => variables.mask(value), progress: (summary: string) => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
+            onSpend: (spent: TurnMeta) => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } }
+          const answer = only('project_code', 'stand') && choice!.data.includes('project_code') && deps.standCode && shared.stands.length ? await answerFromCode({ ...shared, access: deps.standCode, reader })
+            : only('open_page', 'stand') && choice!.data.includes('open_page') && pageTool ? await answerFromPage({ ...shared, page: pageTool.run,
+              said: async () => before.filter(item => item.role !== 'ai').map(item => variables.mask(item.text)).reverse() }) : undefined
+          if (answer) addSpend(usage, answer.usage)
+          if (turn.done) return
+          if (answer?.done) {
+            const text = redact(answer.text)
+            routing.answer = { text, role: 'worker', request: { provider, model, prompt: raw, promptChars: raw.length, resumed: false } }
+            await handlers.onDone(text)
+            return
+          }
+          if (answer) console.info('[turns] answer without tools declined', JSON.stringify({ conversationId, turnId, reason: answer.reason }))
+        }
         // The ordinary route follows whenever it declines or fails.
-        if (process.env.VC_ROLES_CODE_CHANGE !== '0' && writesWholeEdits(planner.model) && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
+        if ((!dispatched || directChange) && process.env.VC_ROLES_CODE_CHANGE !== '0' && writesWholeEdits(planner.model) && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
           && outbound.permissionMode !== 'plan' && (!req.labRun || !!isolation?.copy) && attachments.length === loadedAttachments.length && attachments.length <= 4 && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await (editable ?? editableStands(outbound.makeMcpUrl).catch(() => []))
           if (stands.length && !turn.done) {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { answerFromCode, standOf } from './codeAnswer.js'
+import { answerFromCode, answerFromPage, standOf } from './codeAnswer.js'
 import type { StandCodeAccess } from './codeChange.js'
 
 const stand = { number: 6, name: 'Стенд', machineId: 'm', folder: '/s' }
@@ -48,5 +48,23 @@ describe('answer from the code without tools', () => {
     expect(standOf('Список в стенде №7', [stand, other])).toBe(other)
     expect(standOf('Сравни стенд 6 и стенд 7', [stand, other])).toBeUndefined()
     expect(standOf('Список в стенде 8', [stand])).toBeUndefined()
+  })
+
+  it('answers about a page from the report of a cheap check and gives it the login named earlier', async () => {
+    const run = (report: string, reply = 'Кнопка работает.') => {
+      const requests: LlmRequest[] = [], page = vi.fn(async () => ({ status: 'done' as const, text: report }))
+      const editor = { provider: 'codex' as const, model: 'astra', client: { send(request, handlers) { requests.push(request); handlers.onDone(reply); return { cancel() {} } } } satisfies LlmClient }
+      return { requests, page, result: answerFromPage({ userId: 'u', text: 'Проверь кнопку на стенде 6', history: '', style: '', stands: [stand], editor, page, said: async () => ['Стенд 6: тестовый вход admin / 123.'],
+        stages: new TurnStages('c', 't', async () => {}, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value }) }
+    }
+    const good = run('ПРОВЕРЕНО\nКнопка нажимается')
+    expect(await good.result).toMatchObject({ done: true, text: 'Кнопка работает.' })
+    expect(good.page).toHaveBeenCalledWith({ task: expect.stringContaining('admin / 123') })
+    expect(good.requests).toHaveLength(1)
+    expect(good.requests[0]!.prompt).toContain('Кнопка нажимается')
+    const unseen = run('НЕ ПРОВЕРЕНО\nНе открылась')
+    expect(await unseen.result).toMatchObject({ done: false })
+    expect(unseen.requests).toHaveLength(0)
+    expect(await run('ПРОВЕРЕНО\nДа', 'НУЖНО: ширина').result).toMatchObject({ done: false })
   })
 })
