@@ -8,6 +8,8 @@ import { addSpend, finishRole, sendRole, type RoleCallOptions, type Target } fro
  */
 export const SHADOW_PATHS = ['answer', 'worker', 'plan'] as const
 export const SHADOW_DATA = ['project_code', 'open_page', 'stand', 'chat_files', 'attachments', 'web', 'board'] as const
+/** Not a short reply such as «why so?»: its own words are enough to search with. */
+export const wholeQuestion = (text: string) => /\?\s*$/.test(text) && (text.match(/[\p{L}\d]+/gu)?.length ?? 0) >= 5
 export const SHADOW_HISTORY = ['none', 'recent', 'search'] as const
 export const SHADOW_FORMATS = ['short', 'explanation', 'report', 'code_change', 'data'] as const
 
@@ -156,6 +158,10 @@ export async function shadowDispatch(options: Options, load: () => Promise<Shado
     // It saw only the end of a longer conversation, shortened: an answer that leans on it may contradict an older decision.
     if (choice && live && choice.path === 'answer' && choice.history !== 'none' && input.messages > input.recent.length) {
       choice = { ...choice, path: 'worker', history: 'search', answer: undefined }
+    }
+    // A whole question is searched for even when the last messages look enough: the model cannot see that an older one decides it.
+    if (choice && live && choice.path === 'worker' && choice.history === 'recent' && input.messages > input.recent.length && wholeQuestion(input.request)) {
+      choice = { ...choice, history: 'search' }
     }
     stage.row.outputBytes = Buffer.byteLength(answer)
     stage.snapshot.output = choice ? JSON.stringify(choice) : answer.slice(0, 2_000)
