@@ -1289,9 +1289,14 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
-  async lastMessageRequest(userId: string, conversationId: string): Promise<{ time: string; request?: TurnRequestInfo; callInput?: number; turnInput?: number } | null> {
+  private get answeredByStage() {
+    return this.sql.engine === 'postgres' ? "(meta::jsonb->'answeredBy') IS NOT NULL" : "json_extract(meta, '$.answeredBy') IS NOT NULL"
+  }
+
+  /** `ownThread` skips the replies written by separate stages: the provider thread of the conversation never saw them. */
+  async lastMessageRequest(userId: string, conversationId: string, ownThread = false): Promise<{ time: string; request?: TurnRequestInfo; callInput?: number; turnInput?: number } | null> {
     if (!await this.ownsConversation(userId, conversationId)) return null
-    const row = await this.sql.get<{ id: string; time: string }>("SELECT id, time FROM messages WHERE conversation_id = ? AND role = 'ai' AND state = 'published' ORDER BY history_position DESC, id DESC LIMIT 1", [conversationId])
+    const row = await this.sql.get<{ id: string; time: string }>(`SELECT id, time FROM messages WHERE conversation_id = ? AND role = 'ai' AND state = 'published'${ownThread ? ` AND (meta IS NULL OR NOT (${this.answeredByStage}))` : ''} ORDER BY history_position DESC, id DESC LIMIT 1`, [conversationId])
     if (!row) return null
     const legacyRequest = this.sql.engine === 'postgres'
       ? "(m.meta::jsonb->'request')::text"
@@ -1309,6 +1314,19 @@ export class ChatRepo extends BaseRepo {
     const sum = valid(input) && valid(read ?? 0) && valid(write ?? 0) ? input + (read ?? 0) + (write ?? 0) : undefined
     return { time: row.time, request: data?.request ? compactRequest(JSON.parse(data.request)) : undefined,
       ...(valid(call) ? { callInput: call } : {}), ...(valid(sum) ? { turnInput: sum } : {}) }
+  }
+
+  /** Messages the provider thread of the conversation has not seen: its last reply is followed by replies of separate stages. */
+  async messagesOutsideThread(userId: string, conversationId: string, untilMessageId?: string): Promise<Array<{ role: MessageRole; text: string }>> {
+    if (!await this.ownsConversation(userId, conversationId)) return []
+    const rows = await this.sql.all<{ id: string; role: MessageRole; text: string; answered: unknown }>(
+      `SELECT id, role, text, CASE WHEN role = 'ai' AND meta IS NOT NULL AND ${this.answeredByStage} THEN 1 ELSE 0 END AS answered FROM messages
+       WHERE conversation_id = ? AND state = 'published' ORDER BY history_position DESC, id DESC LIMIT 60`, [conversationId])
+    const end = untilMessageId ? rows.findIndex(row => row.id === untilMessageId) : -1
+    const before = rows.slice(end + 1)
+    const own = before.findIndex(row => row.role === 'ai' && !Number(row.answered))
+    const missed = own < 0 ? before : before.slice(0, own)
+    return missed.some(row => Number(row.answered)) ? missed.reverse().map(({ role, text }) => ({ role, text })) : []
   }
 
   /** Lock the legacy row as well as the canonical revision during mixed-client writes. */

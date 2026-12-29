@@ -2242,6 +2242,93 @@ describe('turns: MCP-инструменты базы знаний и режим�
     await db.close()
   })
 
+  describe('a direct code change in an ordinary Make conversation', () => {
+    async function make(answers: { gate: string }, patch: Record<string, unknown> = {}) {
+      const db = await freshDb()
+      const conv = await db.chat.createConversation(U, 'Make', 'make')
+      await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.3-astra')
+      await db.chat.setConversationKbContextMode(U, conv.id, 'manual')
+      if (Object.keys(patch).length) await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), ...patch })
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ result: { content: [{ text: JSON.stringify({
+        stands: [{ id: 's', number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }], markers: { develop: ['s'] } }) }] } }))))
+      const main: LlmRequest[] = [], stages: LlmRequest[] = []
+      const codex: LlmClient = { send(req, h) {
+        void (async () => {
+          const usage = { inputTokens: 1, outputTokens: 1, costUsd: 0.25 }
+          if (!req.textOnly) {
+            main.push(req)
+            await h.onSession?.('main')
+            return h.onDone('Обычный ответ ' + main.length, usage)
+          }
+          stages.push(req)
+          const system = req.systemPrompt ?? ''
+          await h.onDone(system.includes('можно ли выполнить просьбу') ? answers.gate
+            : req.prompt.includes('Выбери, что нужно посмотреть') ? '{"files":["src/a.ts"],"patterns":["a"]}'
+            : req.prompt.includes('Назови все места') ? '{"summary":"a","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[]}'
+            : req.prompt.includes('строгий рецензент') ? 'ГОТОВО'
+            : '@@@ src/a.ts\n<<<<<<< НАЙТИ\nx\n=======\ny\n>>>>>>>\nИТОГ: Кнопка синяя.\nСТРАНИЦА: нет', usage)
+        })()
+        return { cancel() {} }
+      } }
+      const code = vi.fn(async (_user: string, _stand: unknown, input: { op: string }) => input.op === 'apply' ? { done: ['src/a.ts'], bad: [] } : { text: 'код', hits: '', tree: '' })
+      const turns = createTurnManager({ db, claude: recorder().client, codex, rolesMode: true, rolesExecute: true, kb, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: broker(),
+        makeMcpBaseUrl: 'http://stand/mcp/make?k=test',
+        standCode: { code: code as never, check: async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }) } })
+      const ask = async (text: string) => {
+        const done = new Promise<void>((resolve, reject) => { const off = turns.subscribe(m => {
+          if (m.t === 'claude.done') { off(); resolve() }
+          if (m.t === 'claude.error') { off(); reject(Error(m.message)) }
+        }) })
+        const message = await db.chat.addMessage(U, conv.id, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: conv.id, messageId: message.id, segments: [{ speakerId: 1, text }] })
+        await done
+        await turns.idle()
+        return (await db.chat.listMessages(U, conv.id)).at(-1)!
+      }
+      return { db, conv, main, stages, code, ask }
+    }
+    const change = '{"kind":"change","stand":2,"context":"","check":false,"same":false}'
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('makes the change apart from the thread and tells the thread about it with the next message', async () => {
+      const run = await make({ gate: change })
+      await run.ask('Что здесь за стенд?')
+      expect(run.stages).toHaveLength(0)
+      const answer = await run.ask('Сделай кнопку синей на стенде 2')
+      expect(run.main).toHaveLength(1)
+      expect(answer.text).toContain('Кнопка синяя.')
+      expect(answer.meta?.answeredBy).toMatchObject({ role: 'worker', model: 'gpt-6.3-astra' })
+      expect(answer.meta?.costUsd).toBe(0.25 * run.stages.length)
+      expect(run.stages[0]!.prompt).toContain('Обычный ответ 1')
+      expect((await run.db.chat.getConversation(U, run.conv.id))?.claudeSessionId).toBe('codex:main')
+      await run.ask('Почему она синяя?')
+      expect(run.main[1]).toMatchObject({ sessionId: 'main' })
+      expect(run.main[1]!.prompt).toContain('Сделай кнопку синей')
+      expect(run.main[1]!.prompt).toContain('Кнопка синяя.')
+      expect(run.main[1]!.prompt.match(/Почему она синяя/g)).toHaveLength(1)
+      await run.ask('А почему не красная?')
+      expect(run.main[2]!.prompt).not.toContain('Сделай кнопку синей')
+      await run.db.close()
+    })
+
+    it('leaves other requests to the ordinary answer and adds the cost of the gate', async () => {
+      const run = await make({ gate: '{"kind":"forward","reason":"Вопрос"}' })
+      const answer = await run.ask('Объясни, как устроена эта кнопка')
+      expect(answer.text).toContain('Обычный ответ 1')
+      expect(run.stages).toHaveLength(1)
+      expect(answer.meta?.costUsd).toBe(0.5)
+      expect(run.code).not.toHaveBeenCalled()
+      await run.db.close()
+    })
+
+    it('can be switched off in the settings', async () => {
+      const run = await make({ gate: change }, { directCodeChange: false })
+      expect((await run.ask('Сделай кнопку синей на стенде 2')).text).toContain('Обычный ответ 1')
+      expect(run.stages).toHaveLength(0)
+      await run.db.close()
+    })
+  })
+
   it.each(['preparation', 'silent runner', 'long answer', 'cancel'])('bounds Codex startup: %s', async mode => {
     const db = await freshDb()
     const conv = await db.chat.createConversation(U, 'Оператор')

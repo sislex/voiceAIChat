@@ -120,6 +120,15 @@ export function pageNames(text: string): string[] {
   return [...new Set([...(component ? [component] : []), ...classes.reverse()])].slice(0, 8)
 }
 
+/** Only a filter before the gate model: a question or a short reply is not worth the seconds of its call. */
+export const worthOneCall = (text: string) => text.trim().length >= 12 && !/\?\s*$/.test(text)
+
+/** Tells the thread of the conversation what happened in it without this thread. */
+export function missedMessages(messages: Array<{ role: string; text: string }>) {
+  const lines = messages.map(item => (item.role === 'ai' ? 'Ответ: ' : 'Пользователь: ') + (item.text.length > 4_000 ? item.text.slice(0, 4_000) + '…' : item.text))
+  return `Пока ты не участвовал, в беседе прошли эти сообщения. Работу по ним выполнил отдельный исполнитель: названные файлы уже изменены, повторять её не нужно. Перед правкой этих файлов прочитай их заново.\n\n${lines.join('\n\n').slice(-40_000)}\n\nНовое сообщение пользователя:`
+}
+
 export async function changeCode(options: Options): Promise<ChangeOutcome> {
   const { access, userId, mask } = options
   const usage: TurnMeta = {}
