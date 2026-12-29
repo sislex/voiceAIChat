@@ -105,7 +105,11 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
   }
 }
 
-export function pageCheckStage(page?: string) { return (task: string): PlanStage => cleanPlan(task, page).stages[0] }
+/** The check presses and fills things without seeing the conversation, so the earlier prohibitions of the user go with every task. */
+export function pageCheckStage(page?: string, limits: readonly string[] = []) {
+  const constraints = limits.length ? ['Пользователь раньше в беседе назвал эти запреты и разрешения, более поздние отменяют ранние. Часть относилась к другим просьбам: соблюдай те, что касаются действий на странице и данных. Прямая просьба в задании важнее.', ...limits.map(item => '- ' + item)] : []
+  return (task: string): PlanStage => ({ ...cleanPlan(task, page).stages[0]!, constraints })
+}
 
 /** Finds the places a change needs; every service the stage gets is read-only. The server adds the source of the places it names. */
 export function researchStage(task: string): PlanStage {

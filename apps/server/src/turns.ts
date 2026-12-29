@@ -2910,7 +2910,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         const hints: string[] = []
         let pageTool: StageToolHandle | undefined
         if (planBrowser) {
-          pageTool = tool('check', pageCheckStage(openPage && variables.mask(openPage)),
+          pageTool = tool('check', pageCheckStage(openPage && variables.mask(openPage), variables.mask(limits)),
             // Without the panel a check only finds that out, after half a minute and a model call.
             conv?.assistantKind === 'make' && !makeBrowser?.available && deps.previewState
               ? { prepare: () => deps.previewState!(userId, conversationId) } : {})

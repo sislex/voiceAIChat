@@ -47,6 +47,15 @@ describe('page check', () => {
     expect(t.spent).toMatchObject([{ costUsd: 0.05 }])
   })
 
+  it('gives the check the earlier prohibitions of the user', async () => {
+    const t = setup(undefined, false, undefined, { plan: pageCheckStage(undefined, ['Платных запросов не отправляй.']) })
+    const result = t.run({ task: 'Проверь форму' })
+    await t.reply('да')
+    await result
+    expect(t.requests[0]!.prompt).toMatch(/Запреты:[\s\S]*Прямая просьба в задании важнее[\s\S]*- Платных запросов не отправляй\./)
+    expect(pageCheckStage()('Проверь форму').constraints).toEqual([])
+  })
+
   it('tells Codex to run known steps in one script', async () => {
     const claude = setup(), codex = setup(undefined, false, undefined, { provider: 'codex' })
     for (const t of [claude, codex]) { const result = t.run({ task: 'Проверь счётчик' }); await t.reply('да'); await result }
