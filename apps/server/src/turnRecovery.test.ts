@@ -47,6 +47,11 @@ it('distinguishes Claude session counters from per-run costs and preserves web c
   expect(claudeTurnCost(raw, 'a', 'b', 0.037).costUsd).toBe(0.086)
   expect(claudeTurnCost({ costUsd: 0.086 }, 'a', 'a', 0.037).costUsd).toBe(0.086)
   expect(claudeTurnCost({ ...raw, costUsd: 0.096 }, 'a', 'a', 0.037).costUsd).toBe(0.059)
+  // Sonnet 5.6 on a stand: 0.478 after the first turn, then a counter of the second turn alone.
+  const turn = { model: 'claude-sonnet-5-6', inputTokens: 6, outputTokens: 1270, cacheReadTokens: 163301, cacheCreationTokens: 8145 }
+  for (const previous of [0.4782, 0.03, null]) expect(claudeTurnCost({ ...turn, claudeSessionCostUsd: 0.0616 }, 'a', 'a', previous).costUsd).toBe(0.0616)
+  expect(claudeTurnCost({ ...turn, claudeSessionCostUsd: 0.5398 }, 'a', 'a', 0.4782).costUsd).toBe(0.0616)
+  expect(claudeTurnCost({ ...turn, claudeSessionCostUsd: 0.5398 }, 'a', 'a', null).costUsd).toBeUndefined()
   for (const previous of [null, 0.1]) {
     const budget = new TurnBudget()
     budget.record('model', { costUsd: 0.02 })
