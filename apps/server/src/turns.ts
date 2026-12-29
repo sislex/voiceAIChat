@@ -2819,7 +2819,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         }
         turn.closeStageTools = () => { pageTool?.close(); research?.close() }
         // The ordinary route follows whenever it declines or fails.
-        if (process.env.VC_ROLES_CODE_CHANGE !== '0' && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
+        if (process.env.VC_ROLES_CODE_CHANGE !== '0' && writesWholeEdits(planner.model) && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
           && outbound.permissionMode !== 'plan' && !req.labRun && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await editableStands(outbound.makeMcpUrl).catch(() => [])
           if (stands.length && !turn.done) {

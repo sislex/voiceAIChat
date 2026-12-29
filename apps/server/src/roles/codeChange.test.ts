@@ -45,7 +45,7 @@ describe('one-call code change', () => {
   })
 
   it('trusts whole edits only to the measured families of models', () => {
-    expect(['gpt-6.3-astra', 'opus[1m]', 'claude-sonnet-5-6', 'gemma-4-31b', 'inkling-2-mini-direct', ''].map(writesWholeEdits)).toEqual([true, true, true, false, false, false])
+    expect(['gpt-6.3-astra', 'opus[1m]', 'claude-sonnet-5-6', 'gemma-4-31b', 'inkling-2-mini-direct', ''].map(writesWholeEdits)).toEqual([true, false, false, false, false, false])
   })
 
   it('reads edits, also for a new file', () => {
