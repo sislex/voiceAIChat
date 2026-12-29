@@ -204,21 +204,26 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
         })
       }
       const modeCapabilities = entry?.conversationId && opts.db ? await conversationCapabilities(opts.db, entry.userId, entry.conversationId, builtins).catch(() => null) : null
-      if (modeCapabilities) {
+      if (modeCapabilities && entry) {
         server.registerTool(CAPABILITY_LOAD_TOOL, {
           description: descriptionFor(server, 'builtin.tool.kb.capability_load', 'Полный текст сценария или навыка мода этой беседы по id из каталога «Сценарии и навыки мода». Вызывай перед выполнением подходящей просьбы; сценарий возвращается вместе со своими навыками.'),
           inputSchema: { id: z.string().trim().min(1).max(48) },
           annotations: { readOnlyHint: true }
         }, async ({ id }) => {
-          const text = variables.template(capabilityText(modeCapabilities, id))
-          if (text && entry?.onSkillLoaded) {
-            const scenario = modeCapabilities.scenarios.find(item => item.id === id)
-            for (const skill of modeCapabilities.skills) {
-              if (skill.id === id || scenario?.skills.includes(skill.id)) {
-                entry.onSkillLoaded(skill.id, variables.template(skillText(skill)))
-              }
-            }
+          const loaded = entry.loadedCapabilityIds ??= new Set<string>()
+          const scenario = modeCapabilities.scenarios.find(item => item.id === id)
+          if (scenario && loaded.has(id)) {
+            const text = variables.template(`Сценарий «${scenario.title}» (${id}) уже загружен в этом ходе.`)
+            return { content: [{ type: 'text' as const, text }] }
           }
+          const text = variables.template(capabilityText(modeCapabilities, id, skill => {
+            if (loaded.has(skill.id)) return `Навык «${skill.title}» (${skill.id}) уже загружен в этом ходе.`
+            const full = skillText(skill)
+            entry.onSkillLoaded?.(skill.id, variables.template(full))
+            loaded.add(skill.id)
+            return full
+          }))
+          if (text && scenario) loaded.add(id)
           return text
             ? { content: [{ type: 'text' as const, text }] }
             : { content: [{ type: 'text' as const, text: JSON.stringify({ error: 'capability_not_found', available: [...modeCapabilities.scenarios, ...modeCapabilities.skills].map(item => item.id) }) }], isError: true }

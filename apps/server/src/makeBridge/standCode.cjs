@@ -206,7 +206,7 @@ function fetchCode(files, by, asks, limit = 40_000) {
 
 /** The named ranges widened to whole blocks and merged; styles, imports and the nearest tests are added here. */
 function cut(files, by, budget = 90_000, testCount = 2) {
-  const want = new Map(), places = input.places.filter(place => by.has(place.path)).slice(0, 40), texts = (input.texts ?? []).filter(text => text.length > 3).slice(0, 20)
+  const want = new Map(), places = input.places.filter(place => by.has(place.path)).slice(0, 40), texts = [...new Set([...(input.texts ?? []), ...(String(input.task ?? '').match(/\b[A-Za-z]+_\w+\b/g) ?? [])])].filter(text => text.length > 3).slice(0, 20)
   const add = (name, from, to) => { if (!want.has(name)) want.set(name, []); want.get(name).push([from, to]) }
   for (const place of places) {
     const file = by.get(place.path)

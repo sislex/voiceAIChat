@@ -120,3 +120,53 @@ it('executes bash only for a scoped turn and exposes a safe catalog and expanded
     expect(await call('kb?turn=live', 'capability_load', { id: 'login' })).toContain('Visit stand.local ' + token)
   } finally { kbToolBroker.unregister('live'); await app.close() }
 })
+
+it.each(['login', 'audit'])('delivers each skill once per turn starting with %s', async first => {
+  const app = Fastify()
+  registerKbMcp(app, { db, kb: {} as Parameters<typeof registerKbMcp>[1]['kb'], secret: 'key' })
+  const scenario = { title: 'Audit', when: 'Always', inputs: [], steps: ['Inspect page'], done: 'OK',
+    skills: ['login', 'check'], tools: [], models: [] }
+  setCapabilityDraft(conversationId, { ...EMPTY_CAPABILITIES,
+    scenarios: [{ ...scenario, id: 'audit' }, { ...scenario, id: 'review', title: 'Review' }],
+    skills: [
+      { id: 'login', title: 'Login', when: 'Always', text: 'Visit {{var:HOST}}', tools: [] },
+      { id: 'check', title: 'Check', when: 'Always', text: 'Check status', tools: [] }
+    ]
+  })
+  const onSkillLoaded = vi.fn()
+  const load = async (id: string, turn = 'one'): Promise<string> => (await app.inject({
+    method: 'POST', url: '/mcp/kb?turn=' + turn + '&k=key', headers: { accept: 'application/json, text/event-stream' },
+    payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'capability_load', arguments: { id } } }
+  })).json().result.content[0].text
+  kbToolBroker.register('one', { userId, conversationId, projectId: null, turnId: 'one', onSkillLoaded })
+  kbToolBroker.register('two', { userId, conversationId, projectId: null, turnId: 'two' })
+  try {
+    const short = 'Навык «Login» (login) уже загружен в этом ходе.'
+    if (first === 'login') expect(await load('login')).toContain('Visit stand.local')
+    const audit = await load('audit')
+    expect(audit).toContain('Inspect page')
+    expect(audit).toContain('Check status')
+    if (first === 'login') {
+      expect(audit).toContain(short)
+      expect(audit).not.toContain('Visit stand.local')
+    } else expect(audit).toContain('Visit stand.local')
+    expect(await load('login')).toBe(short)
+    expect(await load('audit')).toBe('Сценарий «Audit» (audit) уже загружен в этом ходе.')
+    const review = await load('review')
+    expect(review).toContain('Inspect page')
+    expect(review).toContain(short)
+    expect(review).not.toContain('Check status')
+    expect(onSkillLoaded.mock.calls).toEqual([
+      ['login', 'Навык «Login» (login). Когда применять: Always\nVisit stand.local'],
+      ['check', 'Навык «Check» (check). Когда применять: Always\nCheck status']
+    ])
+    const next = await load('audit', 'two')
+    expect(next).toContain('Visit stand.local')
+    expect(next).toContain('Check status')
+    expect(await load('login', 'two')).toBe(short)
+  } finally {
+    kbToolBroker.unregister('one')
+    kbToolBroker.unregister('two')
+    await app.close()
+  }
+})
