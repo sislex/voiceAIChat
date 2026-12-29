@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmAttachment, LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
+import { THREAD_BUSY_MESSAGE } from '../llm/sinks.js'
 import { changeCode, pageNames, earlierLogin, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
@@ -19,6 +20,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
       if (!review) requests.push(request)
       const text = review ? 'ГОТОВО' : answers[model]?.shift()?.replace(/^СВЕРКА:/, '')
       if (text === 'ОБРЫВ') { handlers.onSession?.('lost'); handlers.onError('Соединение с исполнителем Codex оборвалось до конца ответа — ход остановлен.'); return { cancel() {} } }
+      if (text === 'ЗАНЯТ') { handlers.onError(THREAD_BUSY_MESSAGE); return { cancel() {} } }
       if (text === '429') { handlers.onError('Reconnecting... 1/5 (exceeded retry limit, last status: 429 Too Many Requests)'); return { cancel() {} } }
       if (text === undefined || text === 'ОШИБКА') { handlers.onError('no answer'); return { cancel() {} } }
       calls++
@@ -143,6 +145,15 @@ describe('one-call code change', () => {
     const next = setup({ luna: [GATE.replace('}', ',"same":true}')], terra: [FIRST, PLACES], astra: ['ОШИБКА', EDIT] }, { code }, undefined, undefined, 'lost')
     expect(await next.result).toMatchObject({ done: true })
     expect(next.requests.map(item => [item.model, item.sessionId])).toEqual([['luna', null], ['astra', 'session-astra'], ['terra', null], ['terra', null], ['astra', null]])
+  })
+
+  it('waits for the thread of the last change instead of searching again', async () => {
+    const code = vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: input.edits.map(item => item.path), bad: [] }
+      : input.op === 'since' ? { files: [], text: '' } : { text: 'код', hits: '', tree: '' })
+    await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, { code }, undefined, undefined, 'ending').result
+    const next = setup({ luna: [GATE.replace('}', ',"same":true}')], astra: ['ЗАНЯТ', EDIT] }, { code }, undefined, undefined, 'ending')
+    expect(await next.result).toMatchObject({ done: true })
+    expect(next.requests.map(item => [item.model, item.sessionId])).toEqual([['luna', null], ['astra', 'session-astra'], ['astra', 'session-astra']])
   })
 
   it('repeats a step once when the connection lost its answer', async () => {

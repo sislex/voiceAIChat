@@ -1,6 +1,7 @@
 import { codexTurnUsage, type LlmAttachment, type LlmClient, type TurnMeta, type UserStandCheckResult } from '@voicechat/shared'
 import type { CodeEdit, StandCodeInput, StandCodeResult } from '../makeBridge/standCode.js'
-import { brokenConnection } from '../llm/remoteClient.js'
+import { brokenConnection, CODEX_THREAD_IN_USE_MESSAGE } from '../llm/remoteClient.js'
+import { THREAD_BUSY_MESSAGE } from '../llm/sinks.js'
 import { BUSY_PAUSE_MS, finishRole, providerBusy, sendRole, withRoleSpend, type RoleCallOptions, type Target } from './route.js'
 import type { StageTool } from './stageTool.js'
 
@@ -41,6 +42,7 @@ export type ChangeOutcome = { usage: TurnMeta } & ({ done: true; text: string } 
 
 const CALL_MS = 5 * 60_000
 const SEARCH_MS = 90_000
+const THREAD_PAUSE_MS = 4_000
 const FIX_ROUNDS = 3
 /** One line of a page took two minutes of single browser calls; a longer check is reported as not finished. */
 const PAGE_MS = 3 * 60_000
@@ -196,7 +198,7 @@ export function createSpeaker(options: SpeakerOptions, usage: TurnMeta, request:
         onSession(id) { sessionId = id; handlers.onSession?.(id) },
         onUsage: data => handlers.onUsage?.(own(data)), onDone: (text, meta) => handlers.onDone(text, own(meta)) }) }
       options.progress?.(label)
-      let busy = false
+      let busy = false, ending = false
       try {
         const output = await sendRole(options, client, { userId: options.userId, model: target.model, sessionId, prompt, systemPrompt: system, systemPromptMode: 'replace',
           executionDisabled: true, textOnly: true, ...(attachments?.length && { attachments }), ...(thread && { keepSession: true }), permissionMode: 'plan', reasoningEffort: effort }, stage, spent, usage, timeoutMs)
@@ -208,7 +210,9 @@ export function createSpeaker(options: SpeakerOptions, usage: TurnMeta, request:
         stage.row.errorReason = 'unknown'
         stage.row.errorMessage = String(error instanceof Error ? error.message : error).slice(0, 500)
         busy = providerBusy(stage.row.errorMessage)
-        if (!again || !busy && !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
+        // The last answer of this thread is still being closed: the thread is alive and holds the code already paid for.
+        ending = [CODEX_THREAD_IN_USE_MESSAGE, THREAD_BUSY_MESSAGE].some(text => stage.row.errorMessage!.includes(text))
+        if (!again || !busy && !ending && !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
         // The step only reads its prompt, so a lost answer costs one repeat instead of the whole change.
         sessionId = before
         if (!before) latest = undefined
@@ -219,7 +223,7 @@ export function createSpeaker(options: SpeakerOptions, usage: TurnMeta, request:
         options.onSpend?.(withRoleSpend({}, usage))
       }
       // A provider that refused for the number of requests refuses an immediate repeat too.
-      if (busy) await new Promise(resolve => setTimeout(resolve, options.busyPauseMs ?? BUSY_PAUSE_MS))
+      if (busy || ending) await new Promise(resolve => setTimeout(resolve, options.busyPauseMs ?? (busy ? BUSY_PAUSE_MS : THREAD_PAUSE_MS)))
       if (options.budget.stopped) throw new Error('cancelled')
       return say(prompt, label, false, attachments)
     }
