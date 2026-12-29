@@ -20,6 +20,9 @@ const reads: Partial<Record<Slot, string[]>> = {
   remote: ['machines', 'historical_evidence_verify', 'read', 'grep']
 }
 
+/** Tools that reach only the stands of the conversation; an attempt with files has one stand, its own copy. */
+const copyTools = ['stands_list', 'stand_files', 'stand_check', 'stand_git']
+
 export function labEffect(slot: Slot, name: string): LabToolEffect {
   if (slot === 'kbMcpUrl' && operatorToolLevel(name) === 'read') return 'read'
   if (slot === 'remote' && (name === 'write' || name === 'edit')) return 'sandbox'
@@ -35,6 +38,8 @@ export class LabEffects {
   readonly abort = new AbortController()
   get blocked() { return this.isolation.blockedEffects.length > 0 }
   get preventsRetry() { return this.blocked || !!this.isolation.allowedEffects?.length }
+  /** The only stand of the conversation is a disposable copy: its files may be changed. */
+  copy = false
   private pending = new Set<Promise<unknown>>()
   private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string, readonly demo = false, readonly machineName?: string) {}
 
@@ -114,6 +119,7 @@ export class LabEffects {
       else delete pinned.machine
       return dispatch(pinned)
     }
+    if (this.copy && slot === 'makeMcpUrl' && copyTools.includes(name)) return dispatch()
     let effect = labEffect(slot, name)
     const file = slot === 'remote' && ['read', 'grep', 'write', 'edit'].includes(name)
     if (!this.replay && file) {

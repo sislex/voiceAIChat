@@ -15,6 +15,11 @@ export type StandCodeInput =
   | { op: 'since'; key: string }
   /** Remembers the files of every repository as they are now, so the request of this turn can be repeated on them. */
   | { op: 'keep'; turn: string }
+  /** A separate folder with the files of a turn, named by `id`; `drop` removes it. */
+  | { op: 'copy'; turn: string; id: string }
+  | { op: 'drop'; id: string }
+  /** What changed since the files of `turn`, up to those of `until` or up to now. */
+  | { op: 'changes'; turn: string; until?: string }
   | { op: 'errors'; task: string; errors: Array<{ path: string; line?: number }> }
   | { op: 'apply'; edits: CodeEdit[] }
 export interface CodeEdit { path: string; find: string; put: string }
@@ -23,6 +28,8 @@ const editSchema = z.object({ path: z.string(), find: z.string(), put: z.string(
 const resultSchema = z.object({
   error: z.string().optional(), hits: z.string().optional(), tree: z.string().optional(), text: z.string().optional(),
   files: z.array(z.string()).optional(), dropped: z.array(z.string()).optional(),
+  folder: z.string().optional(), cut: z.boolean().optional(),
+  changes: z.array(z.object({ path: z.string(), status: z.string(), added: z.number(), removed: z.number() })).optional(),
   done: z.array(z.string()).optional(), created: z.array(z.string()).optional(), bad: z.array(editSchema.extend({ why: z.string() })).optional()
 }).strict()
 export type StandCodeResult = z.infer<typeof resultSchema>

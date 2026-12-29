@@ -34,7 +34,7 @@ it('takes an answer apart and repeats its request in a separate conversation', a
     const trace = await app.inject({ url: url + '/trace' })
     expect(trace.json()).toMatchObject({ title: 'Source', request: 'What changed?', mode: 'normal', model: 'claude-opus-5-6', calls: 1, stages: [{ calls: [{ inputTokens: 10, merged: false }] }] })
     expect((await app.inject({ url: url + '/attempts' })).json()).toMatchObject({ attempts: [], filesAvailable: true,
-      modes: [{ mode: 'normal', reason: null }, { mode: 'roles', reason: expect.any(String) }, { mode: 'hybrid1', reason: expect.any(String) }] })
+      modes: [{ mode: 'normal', reason: null }, { mode: 'direct', reason: expect.any(String) }, { mode: 'roles', reason: expect.any(String) }, { mode: 'hybrid1', reason: expect.any(String) }] })
 
     const post = (payload: object) => app.inject({ method: 'POST', url: url + '/attempts', payload })
     expect((await post({ variants: [{ mode: 'hybrid1' }] })).statusCode).toBe(422)
@@ -56,5 +56,42 @@ it('takes an answer apart and repeats its request in a separate conversation', a
 
     const foreign = await db.chat.createConversation('bob', 'Private')
     for (const part of ['trace', 'attempts']) expect((await app.inject({ url: `/api/conversations/${foreign.id}/turns/turn-1/${part}` })).statusCode).toBe(404)
+  } finally { await app.close(); await db.close() }
+})
+
+it('gives every attempt of a Make answer its own copy of the project files', async () => {
+  const db = new VoiceChatDb(':memory:')
+  const app = Fastify()
+  const start = vi.fn(async (_request: { labDirect?: boolean; conversationId: string }) => { throw Error('test model') })
+  const stand = { machineId: 'm1', folder: '/work/app', number: 2, name: 'App' }
+  const diff = (path: string) => ({ changes: [{ path, status: 'M', added: 1, removed: 1 }], diff: '+x', cut: false })
+  const closed = vi.fn(async () => diff('attempt.ts'))
+  const files = { source: vi.fn(async (_user: string, _id: string, turnId: string) => turnId === 'turn-1' ? { stand, files: diff('answer.ts') } : null), open: vi.fn(async () => ({ close: closed })) }
+  const lab = createLab({ db, turns: { start, async cancel() {} }, files: files as never })
+  registerLabRoutes(app, db, lab)
+  try {
+    await db.identity.createUser('ann', '', 'developer')
+    const { id } = await db.chat.createConversation('ann', 'Source', 'make')
+    for (const turn of ['turn-1', 'turn-2']) {
+      await db.chat.addMessage('ann', id, 'u0', 'Change the button', '12:01')
+      await db.chat.addMessage('ann', id, 'ai', 'Done', '12:01', undefined, { turnId: turn, answeredBy: { role: 'worker', provider: 'codex', model: 'gpt-6.1-terra' } })
+    }
+    const url = (turn: string) => `/api/conversations/${id}/turns/${turn}`
+    expect((await app.inject({ url: url('turn-1') + '/files' })).json()).toEqual({ files: diff('answer.ts') })
+    expect((await app.inject({ url: url('turn-2') + '/files' })).json()).toEqual({ files: null })
+    const post = (turn: string, payload: object) => app.inject({ method: 'POST', url: url(turn) + '/attempts', payload })
+    const variants = [{ mode: 'direct' }]
+    // Without the files from before the answer there is nothing to change.
+    expect((await post('turn-2', { variants })).statusCode).toBe(422)
+    const asked = await post('turn-1', { variants })
+    const price = asked.json().estimate.maxCostUsd
+    expect((await post('turn-1', { variants, confirmedBudgetUsd: price })).statusCode).toBe(201)
+    await lab.idle()
+    expect(start.mock.calls[0]![0]).toMatchObject({ labRun: true, labDirect: true })
+    expect(files.open).toHaveBeenCalledWith('ann', start.mock.calls[0]![0].conversationId, stand, 'turn-1')
+    expect((await db.chat.getConversation('ann', start.mock.calls[0]![0].conversationId))?.assistantKind).toBe('make')
+    // The copy goes away even after a failed start, and what it changed stays with the attempt.
+    expect(closed).toHaveBeenCalledTimes(files.open.mock.calls.length)
+    expect((await app.inject({ url: url('turn-1') + '/attempts' })).json()).toMatchObject({ filesAvailable: false, attempts: [{ mode: 'direct', files: diff('attempt.ts') }] })
   } finally { await app.close(); await db.close() }
 })

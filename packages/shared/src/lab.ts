@@ -117,7 +117,9 @@ export type LabStartRequest = LabExperimentSpec & { confirmedBudgetUsd?: number 
 
 export interface LabExperimentSpec {
   /** The answer whose request is repeated; set by the server. */
-  answer?: { conversationId: string; turnId: string }
+  answer?: { conversationId: string; turnId: string
+    /** The attempts work in copies of this stand folder with the files from before the answer. */
+    files?: { machineId: string; folder: string; number: number; name: string } }
   budgetUsd?: number
   localFirst?: boolean
   name: string
@@ -159,6 +161,13 @@ export interface LabIsolation {
   cleaned: boolean
 }
 
+export interface FileChanges {
+  changes: Array<{ path: string; status: string; added: number; removed: number }>
+  diff: string
+  /** The diff or the list is longer than what is kept. */
+  cut: boolean
+}
+
 export interface LabRunResult {
   /** Breakdown only. The turn total already includes these costs. */
   roles?: {
@@ -189,6 +198,8 @@ export interface LabRunResult {
   model?: string
   answer?: string
   toolCalls?: LabToolCall[]
+  /** What an attempt changed in its copy of the project. */
+  files?: FileChanges
   checks?: import('./labCoverage').LabCheckOutcome[]
   /** Context items the turn actually had. */
   contextItems?: string[]

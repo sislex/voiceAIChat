@@ -7,7 +7,8 @@ const SOURCE = /\.([cm]?[jt]sx?|css|scss|html|vue|svelte|py|go|java|rb|php|sql)$
 const NOISE = /(^|\/)(node_modules|dist|build|vendor|coverage|artifacts|\.git)\/|\.min\.|\.d\.ts$|\.snap$/
 const TEST = /\.(test|spec|stories)\.|(^|\/)(tests?|__tests__)\/|fixtures?\./
 const MAX_FILE = 600_000, BLOCK = 160
-const KEEP_REFS = 'refs/sislexa/turns/', KEEP_TURNS = 30, KEEP_FILE = 2_000_000, KEEP_FILES = 2_000
+const KEEP_REFS = 'refs/sislexa/turns/', KEEP_TURNS = 60, KEEP_FILE = 2_000_000, KEEP_FILES = 2_000, DIFF_CHARS = 200_000
+const TURN = /^[\w-]{8,64}$/
 const slash = value => value.split(path.sep).join('/')
 const root = fs.realpathSync(process.cwd())
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|VC_)/.test(key)))
@@ -312,38 +313,136 @@ function apply() {
   return { done: [...done], created: [...created], bad }
 }
 
+/** Runs `use` with git over a temporary index that holds the present files; the own index of the repository stays as it is. */
+function present(repo, use) {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sislexa-keep-'))
+  try {
+    const index = path.join(dir, 'index'), own = path.resolve(repo, git(repo, 'rev-parse', '--git-path', 'index').trim())
+    if (fs.existsSync(own)) fs.copyFileSync(own, index)
+    const run = (stdin, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false', '-c', 'gc.auto=0', '-c', 'core.quotepath=false',
+      '-c', 'user.name=Sislexa', '-c', 'user.email=turn@sislexa.invalid', ...args],
+    { cwd: repo, encoding: 'utf8', input: stdin, maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, GIT_INDEX_FILE: index } })
+    run('', 'add', '-u', '--', '.')
+    // A forgotten recording or database must not end up in the history of the repository.
+    const added = git(repo, 'ls-files', '-z', '-o', '--exclude-standard').split('\0').filter(file => {
+      if (!file || /(^|\/)node_modules(\/|$)/.test(file)) return false
+      try { return fs.lstatSync(path.join(repo, file)).size <= KEEP_FILE } catch { return false }
+    }).slice(0, KEEP_FILES)
+    if (added.length) run(added.join('\0'), 'add', '--pathspec-from-file=-', '--pathspec-file-nul')
+    return use(run)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+const reason = error => String(error && error.message || error).slice(0, 200)
+const refOf = (repo, turn) => { try { return git(repo, 'rev-parse', '--verify', '--quiet', KEEP_REFS + turn + '^{commit}').trim() } catch { return '' } }
+const repoName = repo => slash(path.relative(root, repo)) || '.'
+
 /**
  * Commits the present files of every repository under a hidden ref. The index, HEAD and the files stay as they are:
  * the tree is written through a temporary index. Pushes and branch lists do not include such refs.
  */
 function keep() {
-  if (!/^[\w-]{8,64}$/.test(input.turn)) return { error: 'invalid_turn' }
+  if (!TURN.test(input.turn)) return { error: 'invalid_turn' }
   const done = [], bad = []
   for (const repo of repositories()) {
-    const name = slash(path.relative(root, repo)) || '.'
-    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'sislexa-keep-'))
     try {
-      const head = git(repo, 'rev-parse', '--verify', 'HEAD').trim(), index = path.join(dir, 'index')
-      const own = path.resolve(repo, git(repo, 'rev-parse', '--git-path', 'index').trim())
-      if (fs.existsSync(own)) fs.copyFileSync(own, index)
-      const kept = (stdin, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false', '-c', 'gc.auto=0',
-        '-c', 'user.name=Sislexa', '-c', 'user.email=turn@sislexa.invalid', ...args],
-      { cwd: repo, encoding: 'utf8', input: stdin, maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'ignore'], env: { ...env, GIT_INDEX_FILE: index } })
-      kept('', 'add', '-u', '--', '.')
-      // A forgotten recording or database must not end up in the history of the repository.
-      const added = git(repo, 'ls-files', '-z', '-o', '--exclude-standard').split('\0').filter(file => {
-        if (!file || /(^|\/)node_modules(\/|$)/.test(file)) return false
-        try { return fs.lstatSync(path.join(repo, file)).size <= KEEP_FILE } catch { return false }
-      }).slice(0, KEEP_FILES)
-      if (added.length) kept(added.join('\0'), 'add', '--pathspec-from-file=-', '--pathspec-file-nul')
-      const commit = kept('', 'commit-tree', kept('', 'write-tree').trim(), '-p', head, '-m', 'Files before turn ' + input.turn).trim()
+      const head = git(repo, 'rev-parse', '--verify', 'HEAD').trim()
+      const commit = present(repo, run => run('', 'commit-tree', run('', 'write-tree').trim(), '-p', head, '-m', 'Files of turn ' + input.turn).trim())
       git(repo, 'update-ref', KEEP_REFS + input.turn, commit)
       for (const old of git(repo, 'for-each-ref', '--sort=-committerdate', '--format=%(refname)', KEEP_REFS).split('\n').filter(Boolean).slice(KEEP_TURNS)) git(repo, 'update-ref', '-d', old)
-      done.push(name)
-    } catch (error) { bad.push({ path: name, find: '', put: '', why: String(error && error.message || error).slice(0, 200) }) }
-    finally { fs.rmSync(dir, { recursive: true, force: true }) }
+      done.push(repoName(repo))
+    } catch (error) { bad.push({ path: repoName(repo), find: '', put: '', why: reason(error) }) }
   }
   return { done, bad }
+}
+
+const copyRoot = id => {
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) throw Error('invalid_copy')
+  return path.join(fs.realpathSync(require('node:os').homedir()), '.sislexa', 'stands', 'attempts', id)
+}
+/**
+ * Packages are linked one by one: links between the packages of the repository must lead to the copy,
+ * so they are repeated as they are, and only installed packages point to the original.
+ */
+function linkModules(from, to) {
+  fs.mkdirSync(to, { recursive: true })
+  for (const item of fs.readdirSync(from, { withFileTypes: true })) {
+    if (item.name.startsWith('.') && item.name !== '.bin') continue
+    const source = path.join(from, item.name), target = path.join(to, item.name)
+    if (item.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(source), target)
+    else if (item.isDirectory() && (item.name === '.bin' || item.name.startsWith('@'))) linkModules(source, target)
+    else fs.symlinkSync(source, target)
+  }
+}
+function modulesOf(repo) {
+  const found = []
+  const walk = (dir, depth) => {
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!item.isDirectory() || item.name === '.git') continue
+      if (item.name === 'node_modules') found.push(path.join(dir, item.name))
+      else if (depth < 3) walk(path.join(dir, item.name), depth + 1)
+    }
+  }
+  walk(repo, 0)
+  return found
+}
+/** The files of a turn in a separate folder with its own Git history and no address to push to. */
+function copy() {
+  if (!TURN.test(input.turn)) return { error: 'invalid_turn' }
+  const repos = repositories().filter(repo => refOf(repo, input.turn))
+  if (!repos.length) return { error: 'no_files' }
+  const folder = copyRoot(input.id)
+  if (fs.existsSync(folder)) return { error: 'copy_exists' }
+  // A server that was restarted in the middle of an attempt leaves its copy behind.
+  try { for (const name of fs.readdirSync(path.dirname(folder))) { const old = copyRoot(name); if (Date.now() - fs.statSync(old).mtimeMs > 86_400_000) fs.rmSync(old, { recursive: true, force: true }) } } catch { /* The first copy, or a foreign folder. */ }
+  try {
+    for (const repo of repos) {
+      const target = path.join(folder, path.relative(root, repo)), commit = refOf(repo, input.turn)
+      fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 })
+      git(root, 'clone', '-q', '--shared', '--no-checkout', '--no-tags', '-c', 'core.hooksPath=/dev/null', repo, target)
+      git(target, 'remote', 'set-url', 'origin', 'file:///dev/null')
+      git(target, 'checkout', '-q', '--detach', commit)
+      git(target, 'update-ref', KEEP_REFS + input.turn, commit)
+      // As before the turn: changes that were not committed are again not committed.
+      git(target, 'reset', '-q', '--mixed', commit + '^')
+      for (const modules of modulesOf(repo)) {
+        const place = path.join(target, path.relative(repo, modules))
+        if (fs.existsSync(path.dirname(place)) && !fs.existsSync(place)) linkModules(modules, place)
+      }
+    }
+  } catch (error) { fs.rmSync(folder, { recursive: true, force: true }); throw error }
+  return { folder, done: repos.map(repoName) }
+}
+/** What changed since the files of a turn: up to the files of another one, or up to now. */
+function changes() {
+  if (!TURN.test(input.turn) || input.until !== undefined && !TURN.test(input.until)) return { error: 'invalid_turn' }
+  const found = [], diffs = []
+  let known = false
+  for (const repo of repositories()) {
+    const from = refOf(repo, input.turn), until = input.until === undefined ? '' : refOf(repo, input.until)
+    if (!from || input.until !== undefined && !until) continue
+    known = true
+    const name = repoName(repo), prefix = name === '.' ? '' : name + '/'
+    const compare = run => {
+      const range = until ? [from, until] : ['--cached', from]
+      const status = run('', 'diff', '--no-ext-diff', '--no-renames', '--name-status', '-z', ...range).split('\0')
+      const counts = new Map(run('', 'diff', '--no-ext-diff', '--no-renames', '--numstat', '-z', ...range).split('\0').filter(Boolean).map(line => { const [added, removed, ...file] = line.split('\t'); return [file.join('\t'), [added, removed]] }))
+      for (let i = 0; i + 1 < status.length; i += 2) {
+        const [added, removed] = counts.get(status[i + 1]) ?? ['0', '0']
+        found.push({ path: prefix + status[i + 1], status: status[i], added: Number(added) || 0, removed: Number(removed) || 0 })
+      }
+      if (status.length > 1) diffs.push(run('', 'diff', '--no-ext-diff', '--no-renames', '--no-color', '--src-prefix=a/' + prefix, '--dst-prefix=b/' + prefix, ...range))
+    }
+    if (until) compare((_stdin, ...args) => git(repo, ...args)); else present(repo, compare)
+  }
+  if (!known) return { error: 'no_files' }
+  const text = diffs.join('')
+  return { changes: found.slice(0, 300), text: text.slice(0, DIFF_CHARS), cut: text.length > DIFF_CHARS || found.length > 300 }
+}
+function drop() {
+  const folder = copyRoot(input.id)
+  // Links to installed packages are removed as links; the packages stay.
+  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 })
+  return { done: [] }
 }
 
 const markFile = () => path.join(require('node:os').tmpdir(), 'sislexa-stand-code', require('node:crypto').createHash('sha256').update(root + '\0' + input.key).digest('hex').slice(0, 24))
@@ -387,6 +486,9 @@ function errorCode(by) {
 try {
   if (input.op === 'apply') finish(apply())
   else if (input.op === 'keep') finish(keep())
+  else if (input.op === 'copy') finish(copy())
+  else if (input.op === 'changes') finish(changes())
+  else if (input.op === 'drop') finish(drop())
   else if (input.op === 'mark') finish(mark())
   else if (input.op === 'since') finish(since())
   else {
