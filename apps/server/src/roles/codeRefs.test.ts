@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { makeLineReader, parseCodeRefs, withSource } from './codeRefs.js'
+import { makeLineReader, parseCodeRefs, withSource, openStandWindow } from './codeRefs.js'
 
 it('reads places in the forms models write them', () => {
   expect(parseCodeRefs([
@@ -35,4 +35,23 @@ it('asks Make for the lines through its read-only address', async () => {
   const [url, init] = fetchImpl.mock.calls[0]!
   expect(url.searchParams.get('ro')).toBe('1')
   expect(JSON.parse(String(init.body)).params.arguments).toEqual({ stand: 2, action: 'read', path: 'a.ts', offset: 3, limit: 3 })
+})
+
+it('opens a stand window for a check and closes only the one it opened', async () => {
+  const setup = (live: boolean, opens = true) => {
+    const actions: string[] = []
+    const fetchImpl = async (_url: URL, init: RequestInit) => {
+      const { action } = JSON.parse(String(init.body)).params.arguments as { action: string }
+      actions.push(action)
+      return new Response(JSON.stringify({ result: { content: [{ text: JSON.stringify({ ready: action === 'status' ? live : action === 'open' && opens }) }] } }))
+    }
+    return { actions, window: openStandWindow('http://make.test/mcp/make?k=s', 6, fetchImpl as never) }
+  }
+  const fresh = setup(false)
+  await (await fresh.window)!()
+  expect(fresh.actions).toEqual(['status', 'open', 'close'])
+  const own = setup(true)
+  await (await own.window)!()
+  expect(own.actions).toEqual(['status'])
+  expect(await setup(false, false).window).toBeUndefined()
 })

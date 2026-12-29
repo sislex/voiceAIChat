@@ -42,6 +42,14 @@ export function makeLineReader(address: string, fetchImpl: typeof fetch = fetch)
     action: 'read', path: ref.path, offset: ref.from, limit: ref.to - ref.from + 1 }, fetchImpl) as { content: string }).content
 }
 
+/** A Chromium window with the stand for one check. A window that was already open stays: the user or the assistant works in it. */
+export async function openStandWindow(address: string, stand: number, fetchImpl: typeof fetch = fetch): Promise<(() => Promise<void>) | undefined> {
+  const call = (action: string) => makeTool(address, 'make_stand_window', { action, standId: stand }, fetchImpl, true) as Promise<{ ready?: boolean }>
+  if ((await call('status')).ready) return async () => {}
+  if (!(await call('open')).ready) return
+  return async () => { await call('close') }
+}
+
 /** Library stands with a folder that the user marked for development: the only ones an assistant may write to. */
 export async function editableStands(address: string, fetchImpl: typeof fetch = fetch): Promise<ChangeStand[]> {
   const { stands, markers } = await makeTool(address, 'stands_list', {}, fetchImpl) as {
