@@ -27,9 +27,12 @@ export function exhausted({ configured: c, used: u }: TurnLimits): Exhaustion | 
 }
 
 export function recoveryDecision(reason: TurnErrorReason, attempt: number, limits: TurnLimits): RecoveryDecision {
-  if (exhausted(limits) || attempt >= limits.configured.maxAttempts || limits.used.toolCalls > 0) return 'stop'
+  if (exhausted(limits) || limits.used.toolCalls > 0) return 'stop'
+  // Nothing was done yet, so one repeat after a pause is safe; a second refusal needs another model, not a higher limit.
+  if (reason === 'provider_busy') return attempt === 1 && limits.configured.maxAttempts > 1 ? 'retry' : 'switch_model'
+  if (attempt >= limits.configured.maxAttempts) return 'stop'
   if (reason === 'runner_unavailable' || reason === 'timeout') return 'retry'
-  if (reason === 'unknown' || reason === 'provider_busy') return 'switch_model'
+  if (reason === 'unknown') return 'switch_model'
   // An interrupted stream may already have executed operations at the provider.
   return 'stop'
 }

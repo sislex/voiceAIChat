@@ -2879,6 +2879,26 @@ describe('turns: управляемая персистентная очеред�
     } finally { vi.unstubAllEnvs(); await db.close() }
   })
 
+  it('waits and repeats a turn the provider refused for too many requests, once', async () => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Busy')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled(), errors: string[] = []
+      const turns = createTurnManager({ db, claude: llm.client, busyPauseMs: 1, onTurnError: (_user, _id, message) => { errors.push(message) } })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      await llm.handlers[0]!.onError('exceeded retry limit, last status: 429 Too Many Requests')
+      await vi.waitFor(() => expect(llm.requests).toHaveLength(2))
+      expect(errors).toEqual([])
+      await llm.handlers[1]!.onError('exceeded retry limit, last status: 429 Too Many Requests')
+      await turns.idle()
+      expect(llm.requests).toHaveLength(2)
+      expect(errors).toHaveLength(1)
+      expect((await db.chat.turnStages(U, id))?.stages.filter(row => row.kind === 'model')).toMatchObject([
+        { attempt: 1, errorReason: 'provider_busy', recovery: 'retry' }, { attempt: 2, errorReason: 'provider_busy', recovery: 'switch_model' }])
+    } finally { await db.close() }
+  })
+
   it.each(['pending', 'completed', 'cancel', 'limit'])('never repeats a tool-bearing attempt (%s)', async mode => {
     const db = await freshDb()
     if (mode === 'limit') vi.stubEnv('TURN_MAX_TOOL_CALLS', '1')
