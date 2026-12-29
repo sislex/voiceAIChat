@@ -122,6 +122,16 @@ it('asks once more when the answer lost its JSON frame', async () => {
   expect(options.usage.costUsd).toBe(0.5)
 })
 
+it('waits and asks once more when the provider refuses for too many requests', async () => {
+  const { options, send } = setup()
+  send.mockImplementationOnce((_, handlers) => {
+    handlers.onError('exceeded retry limit, last status: 429 Too Many Requests')
+    return { cancel: vi.fn() }
+  })
+  expect(await assemble({ ...options, busyPauseMs: 1 })).toEqual(full)
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
 it('falls back without starting a call beyond the run limit', async () => {
   const { options, send } = setup()
   options.run.runs = ROLE_LIMITS.maxRuns

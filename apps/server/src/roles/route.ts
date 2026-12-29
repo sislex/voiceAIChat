@@ -50,6 +50,8 @@ type Options = {
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
   timeoutMs?: number
+  /** The wait before the one repeat of a step refused for too many requests. */
+  busyPauseMs?: number
   reasoningEffort?: ReasoningEffort
 }
 
@@ -183,16 +185,32 @@ export function addSpend(total: TurnMeta, data: TurnMeta) {
   }
 }
 
-export type RoleCallOptions = Pick<Options, 'userId' | 'budget' | 'stages' | 'builtin' | 'prices' | 'onSpend' | 'timeoutMs' | 'reasoningEffort'>
+export type RoleCallOptions = Pick<Options, 'userId' | 'budget' | 'stages' | 'builtin' | 'prices' | 'onSpend' | 'timeoutMs' | 'reasoningEffort' | 'busyPauseMs'>
 
-export function callRole(options: RoleCallOptions, role: keyof typeof ROLE_TIMEOUT_MS,
+/** A provider that refused for the number of requests refuses an immediate repeat too. */
+export const BUSY_PAUSE_MS = 15_000
+export const providerBusy = (message: string) => /\b429\b|too many requests/i.test(message)
+
+export async function callRole(options: RoleCallOptions, role: keyof typeof ROLE_TIMEOUT_MS,
   target: Target, prompt: string, systemPrompt: string,
   stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
-  return sendRole(options, target.client, {
+  const ask = () => sendRole(options, target.client, {
     userId: options.userId, model: target.model, sessionId: null, prompt, systemPrompt,
     systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan',
     reasoningEffort: role === 'dispatcher' ? 'low' : options.reasoningEffort
   }, stage, usage, prior, options.timeoutMs ?? ROLE_TIMEOUT_MS[role])
+  try { return await ask() } catch (error) {
+    // The dispatcher has a cheaper way out: the turn goes on without its choice.
+    if (role === 'dispatcher' || !providerBusy(String(error)) || options.budget.stopped || options.budget.limit()) throw error
+    await new Promise<void>(resolve => {
+      const { signal } = options.budget.cancellation
+      const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
+      const timer = setTimeout(done, options.busyPauseMs ?? BUSY_PAUSE_MS)
+      signal.addEventListener('abort', done, { once: true })
+    })
+    if (options.budget.stopped) throw Error('cancelled')
+    return ask()
+  }
 }
 
 export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>, client: LlmClient,

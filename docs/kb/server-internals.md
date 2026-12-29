@@ -4032,6 +4032,10 @@ Comparing on real work:
   the stand is clear from the request; a refused gate then costs that one cheap search, counted in the turn.
 - A request that asks to wait for a confirmation («до моего подтверждения ничего не выполняй», `asksToWait`) always gets its
   plan shown first, even a cheap one that only reads.
+- `callRole` repeats a planner or checker call once after 15 s when the provider answered 429; the dispatcher call is not
+  repeated, because the turn goes on without its choice.
+- A provider refusal with 429 has its own reason `provider_busy` with the advice to take another model; clients that do not
+  know the reason show it as unknown.
 - The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
   everything in one growing context. A part counts only when it is real work with its own result: the same small change in

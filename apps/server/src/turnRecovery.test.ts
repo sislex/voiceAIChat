@@ -11,7 +11,7 @@ const limits: TurnLimits = {
 
 it('normalizes only the eight contracted reasons', () => {
   expect(TURN_ERROR_REASONS).toEqual(['timeout', 'runner_unavailable', 'connection_lost',
-    'budget_exhausted', 'limit_reached', 'cancelled', 'tool_failed', 'unknown'])
+    'budget_exhausted', 'limit_reached', 'cancelled', 'tool_failed', 'provider_busy', 'unknown'])
   for (const reason of TURN_ERROR_REASONS) expect(errorReason(reason)).toBe(reason)
   expect(errorReason('missing_result')).toBe('tool_failed')
   expect(errorReason('runner_error')).toBe('runner_unavailable')
@@ -19,6 +19,7 @@ it('normalizes only the eight contracted reasons', () => {
   expect(errorReason('Соединение с исполнителем Codex оборвалось до конца ответа')).toBe('connection_lost')
   expect(errorReason('Не удалось связаться с исполнителем Claude')).toBe('runner_unavailable')
   expect(errorReason('unexpected detail')).toBe('unknown')
+  expect(errorReason('exceeded retry limit, last status: 429 Too Many Requests')).toBe('provider_busy')
 })
 
 it('counts the first invocation and never replays a tool', () => {
@@ -29,6 +30,7 @@ it('counts the first invocation and never replays a tool', () => {
     expect(recoveryDecision(reason, 1, { ...limits, used: { ...limits.used, toolCalls: 1 } })).toBe('stop')
   }
   expect(recoveryDecision('unknown', 1, limits)).toBe('switch_model')
+  expect(recoveryDecision('provider_busy', 1, limits)).toBe('switch_model')
   for (const reason of ['cancelled', 'budget_exhausted', 'tool_failed', 'limit_reached', 'connection_lost'] as const)
     expect(recoveryDecision(reason, 1, limits)).toBe('stop')
 })

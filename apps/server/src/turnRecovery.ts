@@ -14,6 +14,8 @@ export function errorReason(message: string): TurnErrorReason {
   if (/runner_error|runner.*(unavailable|offline|not available|not connected)|no available runner|econnrefused|исполнитель.*(?:недоступен|не настроен|вернул ошибку 50[234])|нет доступного исполнителя|адрес исполнителя.*не разрешается|не удалось связаться с исполнителем|канал инструментов.*недоступен/.test(value)) return 'runner_unavailable'
   if (/disconnect|connection.*(lost|closed|reset)|econnreset|socket hang up|соединение.*(потеряно|разорвано|оборвалось)/.test(value)) return 'connection_lost'
   if (/tool_error|missing_result|tool.failed/.test(value)) return 'tool_failed'
+  // The provider refused before any work: too many requests at the moment, not a spent limit of the account.
+  if (/\b429\b|too many requests/.test(value)) return 'provider_busy'
   return 'unknown'
 }
 
@@ -27,7 +29,7 @@ export function exhausted({ configured: c, used: u }: TurnLimits): Exhaustion | 
 export function recoveryDecision(reason: TurnErrorReason, attempt: number, limits: TurnLimits): RecoveryDecision {
   if (exhausted(limits) || attempt >= limits.configured.maxAttempts || limits.used.toolCalls > 0) return 'stop'
   if (reason === 'runner_unavailable' || reason === 'timeout') return 'retry'
-  if (reason === 'unknown') return 'switch_model'
+  if (reason === 'unknown' || reason === 'provider_busy') return 'switch_model'
   // An interrupted stream may already have executed operations at the provider.
   return 'stop'
 }
