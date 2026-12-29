@@ -4062,6 +4062,8 @@ Paths and sign-in details are taken only from the words of the user, never from 
 
 A step of the one-call edit that the provider refused with 429 is repeated once after 15 seconds; a lost connection is repeated at
 once. If the second look at the edit still fails, the edit stays and the report says that the comparison with the request did not happen.
+The page check takes the login of the stand from the request, and otherwise from the latest message of the user in this
+conversation that names the same stand by number or address (`earlierLogin`).
 
 ## Role plans with file changes
 

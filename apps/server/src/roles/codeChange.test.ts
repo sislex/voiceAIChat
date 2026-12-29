@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmAttachment, LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, pageNames, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
+import { changeCode, pageNames, earlierLogin, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
@@ -62,6 +62,13 @@ describe('one-call code change', () => {
     expect(await run.result).toMatchObject({ done: true })
     expect(run.look).toHaveBeenCalledWith(expect.objectContaining({ task: expect.stringContaining('тестовый вход admin / 123') }))
     expect(loginOf('Сделай кнопку синей. Добавь тест.')).toBe('')
+  })
+
+  it('takes the login given earlier only for the same stand', () => {
+    const said = ['Покажи список', 'На проде пароль другой: secret-1.', 'Стенд 12. Тестовый вход other / 9.', 'Объясни список бесед в стенде №2.\nТестовый вход admin / 123; перезапуск не нужен.']
+    expect(earlierLogin(said, { number: 2 })).toBe('Тестовый вход admin / 123;')
+    expect(earlierLogin(said, { number: 1 })).toBe('')
+    expect(earlierLogin(['http://localhost:31273 — пароль 123'], { number: 7, url: 'http://localhost:31273/#/chat' })).toContain('123')
   })
 
   it('finds, edits and checks in four calls without the conversation', async () => {
