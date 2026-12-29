@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, pageNames, parseEdits, pinnedPlaces, reviewText, type StandCodeAccess } from './codeChange.js'
+import { changeCode, pageNames, parseEdits, pinnedPlaces, reviewText, worthOneCall, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
@@ -39,6 +39,11 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
 }
 
 describe('one-call code change', () => {
+  it.each([['Сделай кнопку синей, остальное не меняй', true], ['Поправь отступ в шапке', true], ['Объясни, как это устроено. Код не меняй.', false],
+    ['Почему кнопка серая?', false], ['да', false], ["Explain it, don't change the code", false]])('asks the gate about «%s»: %s', (text, worth) => {
+    expect(worthOneCall(text)).toBe(worth)
+  })
+
   it('reads edits, also for a new file', () => {
     expect(parseEdits('@@@ a.ts\n<<<<<<< НАЙТИ\nx\n=======\n>>>>>>>\n@@@ b.ts\n<<<<<<< НАЙТИ\n=======\ny\n>>>>>>>')).toEqual([
       { path: 'a.ts', find: 'x\n', put: '' }, { path: 'b.ts', find: '', put: 'y\n' }])

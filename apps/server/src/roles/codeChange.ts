@@ -122,6 +122,7 @@ export function pageNames(text: string): string[] {
 
 /** Only a filter before the gate model: a question or a short reply is not worth the seconds of its call. */
 export const worthOneCall = (text: string) => text.trim().length >= 12 && !/\?\s*$/.test(text)
+  && !/(?<!\p{L})(?:код\p{L}{0,2}|ничего|файлы)\s+(?:пока\s+)?не\s+(?:меня|трога|прав)\p{L}*|без\s+правок|do(?: not|n't)\s+(?:change|edit|touch)\s+(?:the\s+|any\s+)?(?:code|files|anything)/iu.test(text)
 
 /** Tells the thread of the conversation what happened in it without this thread. */
 export function missedMessages(messages: Array<{ role: string; text: string }>) {
