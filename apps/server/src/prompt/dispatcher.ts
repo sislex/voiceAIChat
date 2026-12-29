@@ -78,12 +78,16 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
     signal?.addEventListener('abort', abort, { once: true })
     try {
       const prompt = dispatcherPrompt(capabilities, request, builtin?.('builtin.dispatch.rules'))
+      // The catalog and the answer format are instructions; only the request belongs to the user.
+      const question = 'Просьба пользователя:\n' + request.trim().slice(0, 4000)
+      const system = prompt.slice(0, -question.length).trimEnd()
       if (observation) {
-        observation.snapshot.input = prompt
+        Object.assign(observation.snapshot, { system, input: question })
+        observation.row.request = { history: false, userMessage: true, answerFormat: true }
         observation.row.inputBytes = Buffer.byteLength(prompt)
       }
       handle = client.send(
-        { prompt, sessionId: null, model, reasoningEffort: 'low', permissionMode: 'plan', executionDisabled: true, userId },
+        { prompt: question, systemPrompt: system, systemPromptMode: 'replace', textOnly: true, sessionId: null, model, reasoningEffort: 'low', permissionMode: 'plan', executionDisabled: true, userId },
         {
           onSession: async () => {},
           onDelta: async (delta) => { text += delta },

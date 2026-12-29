@@ -19,7 +19,7 @@ const dispatchHeader = dispatcherPrompt(EMPTY_CAPABILITIES, task).split('\n')[0]
 const claude: LlmClient = {
   send(req, handlers) {
     calls.push(req)
-    const dispatch = req.prompt.startsWith(dispatchHeader)
+    const dispatch = req.systemPrompt?.startsWith(dispatchHeader)
     queueMicrotask(() => {
       if (dispatch) {
         void handlers.onDone(JSON.stringify({ scenario: 'review', skills: ['invoice'] }), { inputTokens: 6, outputTokens: 2, costUsd: 0 })
@@ -155,7 +155,7 @@ it('follows selected blocks through chat, replay, comparison, skill verification
   const trialCalls = calls.slice(beforeTrial)
   expect(trialCalls).toHaveLength(2)
   const [dispatch, solution] = trialCalls
-  expect(dispatch!.prompt).toContain(`- invoice — Invoice: ${task}`)
+  expect(dispatch!.systemPrompt).toContain(`- invoice — Invoice: ${task}`)
   expect(body(dispatch!)).not.toContain(skillBody)
   expect(solution!.model).toBe('claude-haiku-5-5')
   expect(body(solution!)).toContain(skillBody)

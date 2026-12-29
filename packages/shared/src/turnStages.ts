@@ -13,7 +13,23 @@ export interface ActionClaim {
 
 /** One terminal observation. Times are milliseconds, sizes are UTF-8 bytes.
  * Ordinals follow start order. Unknown measurements stay null. */
+/** What one model call was given. Missing on stages recorded before 2026-12-29. */
+export interface StageRequest {
+  /** Short hash of the instructions: calls with the same value had the same set. */
+  instructions?: string
+  instructionBytes?: number
+  /** Earlier messages of the conversation were in the request. */
+  history?: boolean
+  /** The current message of the user was in the request. */
+  userMessage?: boolean
+  /** The instructions demanded a fixed answer format. */
+  answerFormat?: boolean
+  /** The call continued its own thread, so earlier parts were not sent again by the caller. */
+  continued?: boolean
+}
+
 export interface TurnStage {
+  request?: StageRequest
   parentStageId?: string
   planStageId?: string
   /** What a stage called as a tool answered; kept to compare models on the same task. */

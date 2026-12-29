@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { TurnBudget } from './turnRecovery.js'
 import { estimateCostUsd, type TurnErrorReason, type RecoveryDecision } from '@voicechat/shared'
 import { checkActionClaims, type ClaimTool } from './actionClaims.js'
@@ -75,6 +76,8 @@ export class TurnStages {
       row.status = status
       row.errorReason = status === 'cancelled' ? 'cancelled' : reason ?? (status === 'error' ? 'unknown' : null)
       row.recovery ??= row.errorReason ? 'stop' : null
+      if (kind !== 'tool' && kind !== 'assembly' && snapshot.system) row.request = { ...row.request,
+        instructions: createHash('sha256').update(snapshot.system).digest('hex').slice(0, 8), instructionBytes: Buffer.byteLength(snapshot.system) }
       row.durationMs = timed ? Math.max(0, this.now() - row.startedAt) : null
       let toolSnapshot: ReturnType<typeof buildStageSnapshot> | undefined
       if (kind === 'tool') {

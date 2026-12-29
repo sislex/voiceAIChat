@@ -203,7 +203,8 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
   for (let attempt = 1; ; attempt++) {
     const observation = stages.begin('worker', id, attempt + (options.priorAttempts ?? 0))
     const { row, snapshot } = observation
-    Object.assign(row, { parentStageId, planStageId, depth, title: stage.title, model: base.model, provider })
+    Object.assign(row, { parentStageId, planStageId, depth, title: stage.title, model: base.model, provider,
+      request: { history: false, userMessage: !!options.material && stage.material === 'request', answerFormat: true } })
     const spend: TurnMeta = {}
     try {
       if (depth > ROLE_LIMITS.maxDepth) throw Error('limit_reached')

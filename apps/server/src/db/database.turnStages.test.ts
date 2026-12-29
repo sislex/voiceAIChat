@@ -46,7 +46,8 @@ it('deduplicates delivery, retains retries and orders turns by their own start',
     expect((await db.chat.turnStages('alice', id))?.turnId).toBe('new')
     expect(await db.chat.turnStages('bob', id)).toBeNull()
     const worker: TurnStage = { ...retry, turnId: 'roles', kind: 'worker', stageId: 'work',
-      parentStageId: 'plan', depth: 1, title: 'Review', modeName: 'Read', outcome: 'done' }
+      parentStageId: 'plan', depth: 1, title: 'Review', modeName: 'Read', outcome: 'done',
+      request: { instructions: 'a1b2c3d4', instructionBytes: 1500, history: false, userMessage: true, answerFormat: true } }
     await db.chat.recordTurnStage(worker, 50)
     expect((await db.chat.turnStages('alice', id, 'roles'))?.stages).toEqual([{ ...worker, recovery: null }])
     const model: TurnStage = {
