@@ -4030,7 +4030,8 @@ Comparing on real work:
   incident is left out. `meta.dispatch.modeName` names the mode that was used.
 - The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
-  everything in one growing context. A `report` skips the short answer from code: its few fragments never suffice.
+  everything in one growing context. A part counts only when it is real work with its own result: the same small change in
+  several places, properties of one object, dependent steps and a choice between variants name no parts. A `report` skips the short answer from code: its few fragments never suffice.
 - The checker of a plan is asked once more when its answer is not the promised JSON (`roles/assemble.ts`); before, one
   slip of the format replaced the summary with the raw outputs of the stages.
 - A `plan` choice always reaches the planner (`needsPlan` in `roles/route.ts`). `roles/forecast.ts` decides whether the
