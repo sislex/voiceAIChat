@@ -1084,6 +1084,15 @@ export async function registerRest(
     return res.file
   })
 
+  app.post<{ Body: { excluded?: unknown; includeCompleted?: boolean } }>('/api/conversations/project-counts', async (req, reply) => {
+    const excluded = req.body?.excluded ?? []
+    if (!Array.isArray(excluded) || !excluded.every(id => typeof id === 'string')) {
+      return reply.code(400).send({ error: 'invalid excluded ids' })
+    }
+    const counts = await db.chat.sidebarProjectCounts(uid(req), req.user!.account!.tenantId, req.body?.includeCompleted === true, excluded)
+    return { counts }
+  })
+
   app.get(REST.conversationGroups, async (req) => ({
     groups: await db.chat.listConversationGroups(uid(req), req.user!.account!.tenantId)
   }))
