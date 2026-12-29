@@ -152,7 +152,9 @@ describe('one-call code change', () => {
   it('turns a screenshot into words once and never sends it to the editor', async () => {
     const run = setup({ luna: [GATE], terra: ['{"clear":true,"text":"Раздел «Чаты», кнопка «Новый чат»"}', FIRST, PLACES], astra: [EDIT] }, {}, undefined, 'Поправь отступ, как на снимке', undefined, async () => [shot])
     expect(await run.result).toMatchObject({ done: true })
-    expect(run.requests.map(item => item.attachments?.length ?? 0)).toEqual([1, 0, 0, 0, 0])
+    // The gate starts beside the picture and knows there is one; only the reader receives it.
+    expect(run.requests.map(item => [item.model, item.attachments?.length ?? 0])).toEqual([['luna', 0], ['terra', 1], ['terra', 0], ['terra', 0], ['astra', 0]])
+    expect(run.requests[0]!.prompt).toContain('приложен снимок')
     expect(run.code.mock.calls[0]![2]).toMatchObject({ op: 'map', task: expect.stringContaining('кнопка «Новый чат»') })
   })
   it.each([['the picture itself is needed', async () => [shot], ['{"clear":false}']], ['the attachment is not a picture', async () => undefined, []]])('goes the ordinary way when %s', async (_name, images, terra) => {

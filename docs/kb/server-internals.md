@@ -4079,6 +4079,7 @@ model gets the pictures once (`screenshotText`, stage `worker-change-image`) and
 visible labels as text. The gate, the search and the editor work with that text; the picture itself is not sent again.
 The ordinary route follows when the picture itself is needed (`clear: false`: a design to repeat, colours to match), when an
 attachment is not a picture or was not loaded, or when the runner does not accept input images. `chatInputImages` with
+The gate of the change runs beside this call and is only told that a picture is attached.
 `SCREENSHOT_SIDES` tries 1600, 1280, 1024 and 768 pixels and takes the largest that fits 128 KiB, the limit of the model API.
 Paths and sign-in details are taken only from the words of the user, never from the description of a picture.
 
