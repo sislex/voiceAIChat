@@ -23,7 +23,7 @@ import { ContextCalls } from './contextCalls.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
-import { answerFromCode, answerFromPage } from './roles/codeAnswer.js'
+import { answerFromCode, answerFromPage, answerFromTalk } from './roles/codeAnswer.js'
 import { shadowDispatch } from './roles/shadowDispatch.js'
 import { chooseHistory, userLimits } from './prompt/chosenHistory.js'
 import { operatorUnavailableReason } from './operator/operatorMcp.js'
@@ -2902,7 +2902,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const shared = { ...common, history: variables.mask(said), style: variables.mask(ownWishes), stands: outbound.makeMcpUrl ? await (editable || editableStands(outbound.makeMcpUrl)).catch(() => []) : [], editor: planner,
             mask: <T>(value: T) => variables.mask(value), progress: (summary: string) => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
             onSpend: (spent: TurnMeta) => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } }
-          const answer = only('project_code', 'stand') && choice!.data.includes('project_code') && deps.standCode && shared.stands.length ? await answerFromCode({ ...shared, access: deps.standCode, reader })
+          const answer = !choice!.data.length && !choice!.skills.length ? await answerFromTalk(shared) : only('project_code', 'stand') && choice!.data.includes('project_code') && deps.standCode && shared.stands.length ? await answerFromCode({ ...shared, access: deps.standCode, reader })
             : only('open_page', 'stand') && choice!.data.includes('open_page') && pageTool ? await answerFromPage({ ...shared, page: pageTool.run,
               said: async () => before.filter(item => item.role !== 'ai').map(item => variables.mask(item.text)).reverse() }) : undefined
           if (answer) addSpend(usage, answer.usage)

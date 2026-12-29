@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { answerFromCode, answerFromPage, standOf } from './codeAnswer.js'
+import { answerFromCode, answerFromPage, answerFromTalk, standOf } from './codeAnswer.js'
 import type { StandCodeAccess } from './codeChange.js'
 
 const stand = { number: 6, name: 'Стенд', machineId: 'm', folder: '/s' }
@@ -66,5 +66,20 @@ describe('answer from the code without tools', () => {
     expect(await unseen.result).toMatchObject({ done: false })
     expect(unseen.requests).toHaveLength(0)
     expect(await run('ПРОВЕРЕНО\nДа', 'НУЖНО: ширина').result).toMatchObject({ done: false })
+  })
+
+  it('writes from the conversation alone and hands over what needs more', async () => {
+    const run = (reply: string) => {
+      const requests: LlmRequest[] = []
+      const editor = { provider: 'codex' as const, model: 'astra', client: { send(request, handlers) { requests.push(request); handlers.onDone(reply); return { cancel() {} } } } satisfies LlmClient }
+      return { requests, result: answerFromTalk({ userId: 'u', text: 'Напиши тост', history: 'Из переписки:\nПользователь: коллегу зовут Анна', style: 'Коротко', editor,
+        stages: new TurnStages('c', 't', async () => {}, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value }) }
+    }
+    const good = run('За Анну!')
+    expect(await good.result).toMatchObject({ done: true, text: 'За Анну!' })
+    expect(good.requests).toHaveLength(1)
+    expect(good.requests[0]!.prompt).toContain('Анна')
+    expect(good.requests[0]!).toMatchObject({ executionDisabled: true, model: 'astra' })
+    expect(await run('НУЖНО: файл с именами').result).toMatchObject({ done: false })
   })
 })
