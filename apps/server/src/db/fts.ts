@@ -12,6 +12,15 @@ const MAX_TOKEN_LEN = 64
 /** Со слова короче двух символов префиксный поиск даёт полбазы — не включаем. */
 const MIN_PREFIX_LEN = 2
 
+export function ftsTerms(raw: string) {
+  const tokens = (raw.match(TOKEN_RE) ?? []).slice(0, MAX_TOKENS).map((t) => t.slice(0, MAX_TOKEN_LEN))
+  const openTail = OPEN_TAIL_RE.test(raw)
+  return tokens.map((token, i) => ({
+    token,
+    prefix: i === tokens.length - 1 && openTail && token.length >= MIN_PREFIX_LEN
+  }))
+}
+
 /**
  * Собирает безопасное выражение MATCH: каждое слово уходит в кавычках, поэтому
  * синтаксис FTS5 из пользовательского ввода (`"`, `*`, `NEAR`, `-`, `^`, `:`,
@@ -26,15 +35,8 @@ const MIN_PREFIX_LEN = 2
  * вернуть пустой результат, а не выполнять MATCH ''.
  */
 export function toFtsMatchQuery(raw: string): string {
-  const tokens = (raw.match(TOKEN_RE) ?? []).slice(0, MAX_TOKENS).map((t) => t.slice(0, MAX_TOKEN_LEN))
-  if (tokens.length === 0) return ''
-  const openTail = OPEN_TAIL_RE.test(raw)
-  return tokens
-    .map((token, i) => {
-      const phrase = `"${token}"`
-      const isLast = i === tokens.length - 1
-      return isLast && openTail && token.length >= MIN_PREFIX_LEN ? `${phrase}*` : phrase
-    })
+  return ftsTerms(raw)
+    .map(({ token, prefix }) => `"${token}"${prefix ? '*' : ''}`)
     .join(' AND ')
 }
 
@@ -44,14 +46,7 @@ export function toFtsMatchQuery(raw: string): string {
  * не проходит (кавычки внутри токенов невозможны — их не пропускает TOKEN_RE).
  */
 export function toPgTsQuery(raw: string): string {
-  const tokens = (raw.match(TOKEN_RE) ?? []).slice(0, MAX_TOKENS).map((t) => t.slice(0, MAX_TOKEN_LEN))
-  if (tokens.length === 0) return ''
-  const openTail = OPEN_TAIL_RE.test(raw)
-  return tokens
-    .map((token, i) => {
-      const lexeme = `'${token.toLowerCase()}'`
-      const isLast = i === tokens.length - 1
-      return isLast && openTail && token.length >= MIN_PREFIX_LEN ? `${lexeme}:*` : lexeme
-    })
+  return ftsTerms(raw)
+    .map(({ token, prefix }) => `'${token.toLowerCase()}'${prefix ? ':*' : ''}`)
     .join(' & ')
 }

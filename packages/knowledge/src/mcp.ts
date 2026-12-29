@@ -258,18 +258,50 @@ export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, vie
 
       server.registerTool(
         'topics',
-        { description: describe('builtin.tool.kb.topics', 'Оглавление базы знаний: все документы с типом, тегами и путём к источнику.'), inputSchema: { module: z.string().optional() } },
-        async ({ module }) => {
+        {
+          description: describe('builtin.tool.kb.topics', 'Без module — список модулей базы знаний и число документов в каждом. С module — до 100 документов модуля. Для продолжения передай module и offset из ответа.'),
+          inputSchema: {
+            module: z.string().optional().describe('Имя модуля из списка topics'),
+            offset: z.number().int().nonnegative().optional().describe('Сколько документов модуля пропустить')
+          }
+        },
+        async ({ module, offset = 0 }) => {
           if (!entry) return noContext
           if (entry.disabledTools?.includes('topics')) return disabledKbTool('topics')
           const handle = await open('tool_topics', 'оглавление')
           try {
-            const topics = await kb.topics({ ...view, module })
+            const topics = await kb.topics(view)
             if (!topics.length) {
               handle?.empty('no-match')
+              if (module) return { content: [{ type: 'text', text: `Модуль «${module}» не найден. Доступных модулей нет.` }], isError: true }
               return { content: [{ type: 'text', text: 'База знаний пуста.' }] }
             }
-            const text = topics.map((item) => `- ${item.id} · ${item.title} (${item.kind}) — ${item.sourcePath}`).join('\n')
+            const modules = new Map<string, typeof topics>()
+            for (const item of topics) {
+              const name = item.module || 'без модуля'
+              const documents = modules.get(name)
+              if (documents) documents.push(item)
+              else modules.set(name, [item])
+            }
+            const documents = module ? modules.get(module) : undefined
+            let text: string
+            if (!documents) {
+              const list = Array.from(modules, ([name, items]) => `- ${name}: ${items.length}`).join('\n')
+              const hint = `Для оглавления модуля вызови topics с ${JSON.stringify({ module: modules.keys().next().value })}.`
+              text = `Модули базы знаний (число документов):\n${list}\n${hint}`
+              if (module) {
+                handle?.empty('no-match')
+                return { content: [{ type: 'text', text: `Модуль «${module}» не найден.\n${text}` }], isError: true }
+              }
+            } else {
+              const page = documents.slice(offset, offset + 100)
+              const next = offset + page.length
+              text = page.map((item) => `- ${item.id} · ${item.title} (${item.kind}) — ${item.sourcePath}`.replace(/[\r\n]+/g, ' ')).join('\n')
+              if (!page.length) text = `В модуле «${module}» больше нет документов. Всего документов: ${documents.length}.`
+              if (next < documents.length) {
+                text += ` · Осталось документов: ${documents.length - next}. Для продолжения вызови topics с ${JSON.stringify({ module, offset: next })}.`
+              }
+            }
             handle?.complete({ deliveredChars: text.length, injected: true })
             return { content: [{ type: 'text', text }] }
           } catch (err) {

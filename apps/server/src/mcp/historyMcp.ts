@@ -7,9 +7,10 @@ import type { FastifyInstance } from 'fastify'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { VoiceChatDb } from '../db/database.js'
+import { ftsTerms } from '../db/fts.js'
 
 export const HISTORY_MCP_PATH = '/mcp/history'
-export const HISTORY_SEARCH_SNIPPET_CHARS = 400
+export const HISTORY_SEARCH_SNIPPET_CHARS = 300
 export const HISTORY_GET_MESSAGE_CHARS = 4_000
 
 export interface HistoryTurnEntry extends ChatFileContext { studioProbe?: boolean; filesOnly?: boolean; output?: ChatOutput }
@@ -58,10 +59,23 @@ function truncate(text: string, cap: number): string {
   return text.length <= cap ? text : `${text.slice(0, cap - 1)}…`
 }
 
+function searchSnippet(text: string, pattern: RegExp): string {
+  const cap = HISTORY_SEARCH_SNIPPET_CHARS
+  if (text.length <= cap) return text
+  const match = pattern.exec(text)
+  const center = match ? match.index + Math.floor(match[0].length / 2) : 0
+  const start = center - Math.floor((cap - 2) / 2)
+  if (start <= 0) return truncate(text, cap)
+  if (start + cap - 2 >= text.length) return `…${text.slice(1 - cap)}`
+  return `…${text.slice(start, start + cap - 2)}…`
+}
+
 export async function historySearch(db: VoiceChatDb, entry: HistoryTurnEntry, query: string, limit: number) {
   const messages = await db.chat.searchConversationHistory(entry.userId, entry.conversationId, query, limit)
   observe(entry, 'history_search', query, messages.map(m => m.id))
-  return messages.map(({ id: messageId, role, time, text }) => ({ messageId, role, time, snippet: truncate(text, HISTORY_SEARCH_SNIPPET_CHARS) }))
+  const terms = ftsTerms(query).map(({ token, prefix }) => prefix ? token : `${token}(?![\\p{L}\\p{N}])`)
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.join('|')})`, 'iu')
+  return messages.map(({ id: messageId, role, time, text }) => ({ messageId, role, time, snippet: searchSnippet(text, pattern) }))
 }
 
 export async function historyGet(db: VoiceChatDb, entry: HistoryTurnEntry, messageId: string, around: number) {
