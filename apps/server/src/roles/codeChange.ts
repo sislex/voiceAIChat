@@ -1,5 +1,6 @@
 import { codexTurnUsage, type LlmClient, type TurnMeta, type UserStandCheckResult } from '@voicechat/shared'
 import type { CodeEdit, StandCodeInput, StandCodeResult } from '../makeBridge/standCode.js'
+import { brokenConnection } from '../llm/remoteClient.js'
 import { finishRole, sendRole, withRoleSpend, type RoleCallOptions, type Target } from './route.js'
 import type { StageTool } from './stageTool.js'
 
@@ -143,13 +144,14 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
   function speaker(target: Target, name: string, title: string, system: string, effort = options.reasoningEffort, timeoutMs = CALL_MS, thread?: Thread) {
     let sessionId = thread?.sessionId || null
     let previous = thread?.previous
-    return async (prompt: string, label = title) => {
+    const say = async (prompt: string, label = title, again = true): Promise<string> => {
       const stage = options.stages.begin('worker', `worker-change-${name}-${++count}`)
       Object.assign(stage.row, { provider: target.provider, model: target.model, parentStageId: 'dispatcher', planStageId: 'change-' + name, depth: 1, title: label,
         inputBytes: Buffer.byteLength(system + prompt) })
       Object.assign(stage.snapshot, { system, input: prompt, composite: true })
       const spent: TurnMeta = {}
       let latest = previous
+      const before = sessionId
       // A continued Codex thread reports the totals of the whole thread.
       const own = <T extends TurnMeta | undefined>(data: T): T => {
         if (!data?.codexThreadUsage) return data
@@ -170,14 +172,19 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       } catch (error) {
         stage.row.errorReason = 'unknown'
         stage.row.errorMessage = String(error instanceof Error ? error.message : error).slice(0, 500)
-        throw error
+        if (!again || !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
+        // The step only reads its prompt, so a lost answer costs one repeat instead of the whole change.
+        sessionId = before
+        if (!before) latest = undefined
       } finally {
         previous = latest
         if (thread) Object.assign(thread, { sessionId: sessionId ?? '', previous })
         finishRole({ ...options, onSpend: undefined }, target, stage, spent, usage)
         options.onSpend?.(withRoleSpend({}, usage))
       }
+      return say(prompt, label, false)
     }
+    return (prompt: string, label = title) => say(prompt, label)
   }
 
   let note: string | undefined

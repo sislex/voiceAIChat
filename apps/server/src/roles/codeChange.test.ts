@@ -18,6 +18,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
       const review = request.prompt === reviewText && !answers[model]?.[0]?.startsWith('СВЕРКА:')
       if (!review) requests.push(request)
       const text = review ? 'ГОТОВО' : answers[model]?.shift()?.replace(/^СВЕРКА:/, '')
+      if (text === 'ОБРЫВ') { handlers.onSession?.('lost'); handlers.onError('Соединение с исполнителем Codex оборвалось до конца ответа — ход остановлен.'); return { cancel() {} } }
       if (text === undefined || text === 'ОШИБКА') { handlers.onError('no answer'); return { cancel() {} } }
       calls++
       handlers.onSession?.('session-' + model)
@@ -100,6 +101,15 @@ describe('one-call code change', () => {
     const next = setup({ luna: [GATE.replace('}', ',"same":true}')], terra: [FIRST, PLACES], astra: ['ОШИБКА', EDIT] }, { code }, undefined, undefined, 'lost')
     expect(await next.result).toMatchObject({ done: true })
     expect(next.requests.map(item => [item.model, item.sessionId])).toEqual([['luna', null], ['astra', 'session-astra'], ['terra', null], ['terra', null], ['astra', null]])
+  })
+
+  it('repeats a step once when the connection lost its answer', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, 'ОБРЫВ', PLACES], astra: ['ОБРЫВ', EDIT] })
+    expect(await run.result).toMatchObject({ done: true })
+    expect(run.requests.map(item => [item.model, item.sessionId])).toEqual([['luna', null], ['terra', null], ['terra', null], ['terra', null], ['astra', null], ['astra', null]])
+    const down = setup({ luna: [GATE], terra: [FIRST, 'ОБРЫВ', 'ОБРЫВ', 'ОБРЫВ'], astra: ['ОБРЫВ', 'ОБРЫВ', PLACES, EDIT] })
+    expect(await down.result).toMatchObject({ done: false })
+    expect(down.code).not.toHaveBeenCalledWith('u', expect.anything(), expect.objectContaining({ op: 'apply' }))
   })
 
   it('leaves unclear requests to the ordinary route before reading any code', async () => {
