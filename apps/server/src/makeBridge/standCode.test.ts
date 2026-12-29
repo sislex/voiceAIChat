@@ -62,6 +62,15 @@ describe('code of a stand', () => {
     expect(run({ op: 'fetch', task, asks: ['Quota.tsx:2-3 — разметка'] }).text).toBe('=== src/web-ui/src/Quota.tsx:2-3\nexport function Quota() {\n  return <p className="quota-line">Остаток лимита</p>')
   })
 
+  it('names the tests that mention the replaced code', () => {
+    expect(run({ op: 'tests', task, files: ['src/web-ui/src/Quota.tsx'], code: 'function screen() {}' }).files).toEqual([])
+    put('src/web-ui/src/other.test.ts', "it('other', () => {})\n")
+    put('src/api/src/quota.test.ts', "screen('Остаток')\n")
+    try {
+      expect(run({ op: 'tests', task: 'лимит', files: ['src/web-ui/src/Quota.tsx'], code: 'function screen() {}' }).files).toEqual(['src/web-ui/src/Quota.test.tsx'])
+    } finally { for (const name of ['web-ui/src/other.test.ts', 'api/src/quota.test.ts']) rmSync(join(root, 'src', name)) }
+  })
+
   it('finds the names inside a phrase', () => {
     expect(run({ op: 'fetch', task, asks: ["разметка с классом 'quota-line' в клиенте"] }).text).toContain('src/web-ui/src/Quota.tsx')
   })

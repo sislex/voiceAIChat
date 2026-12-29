@@ -56,6 +56,33 @@ describe('history MCP data adapter', () => {
     expect(hits.every((hit) => !hit.snippet.includes('foreign'))).toBe(true)
   })
 
+  it('returns short snippets around distant matches through history_search', async () => {
+    const db = await database()
+    const conv = await db.chat.createConversation('alice', 'snippets')
+    const middle = await db.chat.addMessage('alice', conv.id, 'u1', `маркерный ${'а'.repeat(2_000)} слева МАРКЕР справа ${'б'.repeat(2_000)}`, '10:00')
+    const end = await db.chat.addMessage('alice', conv.id, 'ai', `${'в'.repeat(2_000)} маркер`, '10:01')
+    const short = await db.chat.addMessage('alice', conv.id, 'u1', 'короткий маркер', '10:02')
+    const app = Fastify()
+    registerHistoryMcp(app, { db, secret: 'secret' })
+    const url = await app.listen({ port: 0, host: '127.0.0.1' })
+    historyTurnBroker.register('snippets-test', { userId: 'alice', conversationId: conv.id })
+    try {
+      const response = await fetch(url + '/mcp/history?k=secret&turn=snippets-test', { method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+          params: { name: 'history_search', arguments: { query: 'маркер.' } } }) })
+      const { result } = await response.json() as { result: { content: Array<{ text: string }> } }
+      const hits = JSON.parse(result.content[0].text)
+      expect(hits).toEqual([
+        { messageId: short.id, role: short.role, time: short.time, snippet: short.text },
+        { messageId: end.id, role: end.role, time: end.time, snippet: expect.stringMatching(/^…в+ маркер$/) },
+        { messageId: middle.id, role: middle.role, time: middle.time, snippet: expect.stringMatching(/^…а{130,150} слева МАРКЕР справа б{130,150}…$/) }
+      ])
+      expect(hits[1].snippet).toHaveLength(300)
+      expect(hits[2].snippet).toHaveLength(300)
+    } finally { historyTurnBroker.unregister('snippets-test'); await app.close() }
+  })
+
   it('caps search snippets and full messages and returns at most requested neighbours', async () => {
     const db = await database()
     const conversation = await db.chat.createConversation('alice', 'long')
@@ -66,6 +93,7 @@ describe('history MCP data adapter', () => {
 
     const [hit] = await historySearch(db, { userId: 'alice', conversationId: conversation.id }, 'needle', 1)
     expect(hit.snippet).toHaveLength(HISTORY_SEARCH_SNIPPET_CHARS)
+    expect(hit.snippet).toMatch(/^needle x+…$/)
     const around = await historyGet(db, { userId: 'alice', conversationId: conversation.id }, center.id, 1)
     expect(around.map((message) => message.text)).toEqual(['before', expect.stringMatching(/^needle /), 'after'])
     expect(around[1].text).toHaveLength(HISTORY_GET_MESSAGE_CHARS)

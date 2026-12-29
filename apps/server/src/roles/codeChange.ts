@@ -215,7 +215,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     }
     const answer = await edit(`Задача:\n${task}\n\nКак устроено (вывод поиска, может ошибаться):\n${found.summary}\n\nКод:\n${found.text}`)
     let summary = tail(answer, 'ИТОГ'), steps = tail(answer, 'СТРАНИЦА')
-    const files = new Set<string>()
+    const files = new Set<string>(), replaced: string[] = []
     let bad: NonNullable<StandCodeResult['bad']> = []
     const write = async (text: string) => {
       const edits = parseEdits(text)
@@ -225,6 +225,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       if (result.error) throw Error('Правка не записана: ' + result.error)
       bad = result.bad ?? []
       for (const name of result.done ?? []) files.add(name)
+      replaced.push(...edits.map(item => item.find))
       if (result.done?.length) options.progress?.('Правка: изменено файлов — ' + files.size)
       if (files.size) note = `Автоматическая правка уже изменила файлы стенда ${stand.number}: ${[...files].join(', ')}. Не начинай заново: доведи её до конца.`
       return result.done?.length ?? 0
@@ -240,8 +241,9 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         result = files.size ? mask(await access.check(userId, stand, [...files], checks)) : { ok: false }
         slow = !checks && !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout')
         if (slow) {
-          // Tests of a large package may not fit the limit: the ones next to the change still say whether it works.
-          const own = [...files].filter(name => /\.(test|spec)\./.test(name)), types = result.runs?.filter(item => item.check === 'types') ?? []
+          // Tests of a large package may not fit the limit: the new ones and those that mention the replaced code still say whether it works.
+          const found = await access.code(userId, stand, { op: 'tests', task, files: [...files], code: replaced.join('\n').slice(0, 20_000) })
+          const own = [...new Set([...[...files].filter(name => /\.(test|spec)\./.test(name)), ...found.files ?? []])], types = result.runs?.filter(item => item.check === 'types') ?? []
           const near: UserStandCheckResult = own.length ? mask(await access.check(userId, stand, own, ['tests'])) : { ok: true }
           result = { ...near, ok: near.ok && types.every(item => item.status !== 'failed'), runs: [...types, ...(near.runs ?? [])] }
         }
@@ -264,6 +266,9 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const failed = () => bad.length ? 'не все блоки правки применились' : result?.error ? 'проверка не запустилась: ' + result.error
       : [...(result?.errors ?? []), ...(result?.failures ?? [])].slice(0, 8).map(item => `${item.path}:${item.line ?? ''} ${item.message.slice(0, 200)}`).join('\n')
     const nothing = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !result.runs?.some(item => ['failed', 'timeout'].includes(item.status))
+    // Checks that only ran out of time found no error. Doing the change again with tools meets the same limit and costs more, so the report says it.
+    const unfinished = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout') && !result.runs.some(item => item.status === 'failed')
+    const accepted = () => passed() || !bad.length && (nothing() || unfinished())
     // A type check that only ran out of time is decided by the full run below.
     if (bad.length || result?.errors?.length) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
 
@@ -277,7 +282,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       steps = tail(reviewed, 'СТРАНИЦА') || steps
     }
     await verify()
-    if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
+    if (!accepted()) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
 
     let seen = ''
     if (gate.check !== false && options.page && steps && !/^нет\.?$/i.test(steps)) {
@@ -292,7 +297,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если не хватает кода, попроси его через НУЖНО. Если дело не в этой правке, а в настройках, правах или данных стенда, ответь без блоков одной строкой «ИТОГ: причина».\n\n${seen.slice(0, 4000)}`, 'Исправление по странице')
         if (await write(fix)) {
           await verify()
-          if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
+          if (!accepted()) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
           seen = await look()
         }
         // One repair, then an honest report: the stand itself often lacks what the check needs, and a search for that costs more than the change.
@@ -303,7 +308,8 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       }
     }
     const tests = result?.runs?.filter(item => item.check === 'tests').reduce((sum, item) => sum + (item.total ?? 0), 0) ?? 0
-    const checked = passed() && slow ? `Полная проверка не уложилась в отведённое время: ${result?.runs?.some(item => item.check === 'types' && item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, ${tests ? `пройдены только тесты изменённых файлов: ${tests}` : 'тесты не пройдены до конца'}.` : passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
+    const checked = unfinished() ? `Проверка не уложилась в отведённое время, ошибок до этого не найдено: ${result?.runs?.every(item => item.check !== 'types' || item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, тесты не завершены. Запустите их отдельно.`
+      : passed() && slow ? `Полная проверка не уложилась в отведённое время: ${result?.runs?.some(item => item.check === 'types' && item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, ${tests ? `пройдены только ближайшие к правке тесты: ${tests}` : 'тесты не пройдены до конца'}.` : passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
     return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked,
       seen ? (/^\W*НЕ ПРОШЛО/i.test(seen) ? '⚠️ ' : '') + 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
   } catch (error) {

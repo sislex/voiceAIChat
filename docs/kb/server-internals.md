@@ -1423,7 +1423,10 @@ The read-only history MCP endpoint (`/mcp/history`, tools
 `mcp__history__history_search` and `mcp__history__history_get`) is attached to a
 normal assistant turn with an in-memory, conversation-scoped token. Search uses
 the messages full-text index but can only return published messages from that
-turn's conversation, newest first; snippets are capped at 400 characters.
+turn's conversation, newest first; snippets are up to 300
+characters around the found word, parsed by the same rules as the search. The
+knowledge tool `topics` lists modules with counts; with `module` it returns pages
+of 100 documents by `offset`.
 Direct reads return the selected message and at most five neighbours on either
 side, with every message capped at 4,000 characters. The `mcp-history` context
 toggle removes the whole server. Delegated/text-only turns never receive it,
