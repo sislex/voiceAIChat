@@ -153,6 +153,10 @@ export async function shadowDispatch(options: Options, load: () => Promise<Shado
         answer = `[not a choice] ${unread}\n\n${answer}`
       } finally { addSpend(usage, spent) }
     }
+    // It saw only the end of a longer conversation, shortened: an answer that leans on it may contradict an older decision.
+    if (choice && live && choice.path === 'answer' && choice.history !== 'none' && input.messages > input.recent.length) {
+      choice = { ...choice, path: 'worker', history: 'search', answer: undefined }
+    }
     stage.row.outputBytes = Buffer.byteLength(answer)
     stage.snapshot.output = choice ? JSON.stringify(choice) : answer.slice(0, 2_000)
     if (choice) stage.row.reason = choice.reason

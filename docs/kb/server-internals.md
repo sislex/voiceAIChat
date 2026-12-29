@@ -4041,7 +4041,8 @@ Comparing on real work:
 - `history: search` ranks passages of about 600 characters by BM25 (`prompt/chosenHistory.ts`), with the words of the user
   weighted higher, and hands over only the passages that matched. On ten questions about old agreements of an 1893-message
   conversation the counting of common words found 3 of 10, the passages 6 of 10 by the question alone.
-  The dispatcher model then picks up to 10 of the 40 best passages (`roles/pickHistory.ts`); without its answer the 14 best
+  An answer of the dispatcher that leans on a conversation longer than the four messages it saw goes to a worker with this
+  search instead. The dispatcher model then picks up to 10 of the 40 best passages (`roles/pickHistory.ts`); without its answer the 14 best
   by the server order are used.
 - The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads

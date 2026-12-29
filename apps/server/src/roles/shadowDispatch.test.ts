@@ -91,6 +91,19 @@ describe('dispatcher in the shadow', () => {
     expect(await run(['нет', 'опять нет']).result).toBeNull()
   })
 
+  it('does not answer from the end of a longer conversation', async () => {
+    const say = async (history: string, messages: number) => {
+      const { stages, budget, requests } = setup(''), usage = {}
+      const client: LlmClient = { send(request, handlers) {
+        requests.push(request); handlers.onDone(JSON.stringify({ path: 'answer', history, answer: 'Оставили план' }), {}); return { cancel() {} }
+      } }
+      return shadowDispatch({ userId: 'u', budget, stages, target: { provider: 'codex', model: 'luna', client }, live: { stage: stages.main('dispatcher'), usage } }, async () => ({ ...input, messages }))
+    }
+    expect(await say('recent', 12)).toMatchObject({ path: 'worker', history: 'search', answer: undefined })
+    expect(await say('recent', 2)).toMatchObject({ path: 'answer', answer: 'Оставили план' })
+    expect(await say('none', 12)).toMatchObject({ path: 'answer', answer: 'Оставили план' })
+  })
+
   it('records nothing when its input could not be read', async () => {
     const run = setup(ANSWER, async () => { throw new Error('db') })
     expect(await run.run()).toBeNull()
