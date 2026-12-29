@@ -5,6 +5,13 @@ export interface PastStage { model: string | null; costUsd: number | null; durat
 /** Fewer earlier stages than this say nothing about the next one. */
 const MIN_SAMPLES = 5
 
+const CONFIRM = '(?:подтвержд|согласов|одобр)\\p{L}*'
+const WAIT = [`(?<!\\p{L})(?:до|после|на|жди|ждать|дожд\\p{L}*)\\s+(?:\\p{L}+\\s+){0,2}${CONFIRM}`, `(?<!\\p{L})не\\s[^.!?\\n]{0,60}(?<!\\p{L})без\\s+(?:\\p{L}+\\s+)?${CONFIRM}`,
+  '(?<!\\p{L})согласуй', '(?<!\\p{L})сначала\\s+(?:\\p{L}+\\s+){0,2}план', '\\b(?:before|until|after|wait for)\\s+(?:\\w+\\s+){0,3}(?:confirm|approv)', '\\bplan first\\b'].map(item => new RegExp(item, 'iu'))
+
+/** The user's own words «only after I confirm» come before any price or access of the stages. */
+export const asksToWait = (text: string) => WAIT.some(pattern => pattern.test(text))
+
 const median = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.floor(sorted.length / 2)]!

@@ -722,6 +722,15 @@ describe('roles turn', () => {
     const stage = (await read.stages())!.stages.find(item => item.kind === 'worker')!
     await h.db.chat.recordTurnStage({ ...stage, turnId: 'ordinary', costUsd: 0.001 }, stage.startedAt)
     expect(await h.db.chat.pastPlanStages(h.U)).toMatchObject([{ costUsd: 0.125 }])
+    // The same harmless plan waits when the request itself asks for a confirmation.
+    const asked = await setup('Сначала предложи план, до моего подтверждения ничего не выполняй', [choice, planned('Read', 1), 'Done'], true, false, true, false, true)
+    await h.db.chat.setConversationProcessing(h.U, asked.conversationId, 'dispatcher')
+    await asked.start()
+    await asked.manager.idle()
+    expect(asked.calls).toHaveLength(2)
+    const shown = (await asked.messages()).at(-1)!
+    expect(shown.meta?.plan).toBeDefined()
+    expect(shown.meta?.planRun).toBeUndefined()
     const edit = await writingPlan([], 'Edit', undefined, false, choice)
     expect(edit.calls).toHaveLength(2)
     expect(edit.original.meta).toMatchObject({ planForecast: { reason: 'writes' }, dispatch: { path: 'plan' }, plan: { goal: 'Edit' } })
