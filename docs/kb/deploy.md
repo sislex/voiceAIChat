@@ -5296,3 +5296,8 @@ When the key is missing or invalid, secret creation and update return HTTP 503 w
 - sislex/make: 1.8.65
 - sislex/playwrightreader: 1.2.19
 - sislex/webreader: 1.3.17
+
+<!-- release-train:5bc66abf-5760-4d5a-8481-057f007dc362 -->
+- sislex/make: 1.8.66
+- sislex/playwrightreader: 1.2.20
+- sislex/webreader: 1.3.18
