@@ -11,7 +11,7 @@ const base = {
   previewMcpUrl: url, historyMcpUrl: 'SECRET', kanbanMcpUrl: 'SECRET'
 }
 
-function setup(waitMs?: number, research = false, prepare?: () => Promise<{ problem?: string; fact?: string } | undefined>) {
+function setup(waitMs?: number, research = false, prepare?: () => Promise<{ problem?: string; fact?: string } | undefined>, more: Partial<Parameters<typeof createStageTool>[0]> = {}) {
   const requests: LlmRequest[] = []
   const handlers: LlmStreamHandlers[] = []
   const rows: TurnStage[] = []
@@ -21,7 +21,7 @@ function setup(waitMs?: number, research = false, prepare?: () => Promise<{ prob
   const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {}, Date.now, undefined, undefined, budget)
   const client: LlmClient = { send(request, h) { requests.push(request); handlers.push(h); return { cancel } } }
   const page = createStageTool({ kind: research ? 'research' : 'check', plan: research ? researchStage : pageCheckStage('http://localhost:1/open'), base, client, provider: 'claude', wrap: value => value, stages, budget, waitMs,
-    prepare, builtin: id => id, mask: value => value, onSpend: usage => { spent.push(usage) } })
+    prepare, builtin: id => id, mask: value => value, onSpend: usage => { spent.push(usage) }, ...more })
   const reply = async (text: string) => {
     await vi.waitFor(() => expect(handlers.length).toBeGreaterThan(0))
     handlers.shift()!.onDone(JSON.stringify({ kind: 'result', summary: 'Готово', output: text }), { inputTokens: 10, outputTokens: 3, costUsd: 0.05 })
@@ -45,6 +45,22 @@ describe('page check', () => {
     expect(request.previewMcpUrl).toContain('https://example.org')
     for (const key of ['remote', 'kbMcpUrl', 'makeMcpUrl', 'webMcpUrl', 'imageStudioMcpUrl'] as const) expect(request[key]).toBeUndefined()
     expect(t.spent).toMatchObject([{ costUsd: 0.05 }])
+  })
+
+  it('tells Codex to run known steps in one script', async () => {
+    const claude = setup(), codex = setup(undefined, false, undefined, { provider: 'codex' })
+    for (const t of [claude, codex]) { const result = t.run({ task: 'Проверь счётчик' }); await t.reply('да'); await result }
+    expect(codex.requests[0]!.systemPrompt).toContain('tools.mcp__browser__')
+    expect(claude.requests[0]!.systemPrompt).not.toContain('tools.mcp__browser__')
+  })
+
+  it('takes a complete task without choosing skills and stops it at its own limit', async () => {
+    const send = vi.fn(() => ({ cancel: vi.fn() }))
+    const t = setup(undefined, false, undefined, { mode: { capabilities: { skills: [{ id: 's', name: 'Осмотр' }], scenarios: [], instructions: [] },
+      dispatcher: { provider: 'codex', model: 'luna', client: { send } }, allowed: [] } as never })
+    expect(await t.run({ task: 'Проверь счётчик', plain: { timeoutMs: 30 } })).toMatchObject({ status: 'error' })
+    expect(send).not.toHaveBeenCalled()
+    expect(t.requests).toHaveLength(1)
   })
 
   it('calls no model while the browser is not connected', async () => {

@@ -31,6 +31,8 @@ export type ChangeOutcome = { usage: TurnMeta } & ({ done: true; text: string } 
 const CALL_MS = 5 * 60_000
 const SEARCH_MS = 90_000
 const FIX_ROUNDS = 3
+/** One line of a page took two minutes of single browser calls; a longer check is reported as not finished. */
+const PAGE_MS = 3 * 60_000
 const HISTORY_CHARS = 12_000
 
 export const changeGateText = `Ты решаешь, можно ли выполнить просьбу как одну правку кода без беседы. Верни один JSON-объект без пояснений.
@@ -255,7 +257,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     if (gate.check !== false && options.page && steps && !/^нет\.?$/i.test(steps)) {
       const look = async () => {
         options.progress?.('Проверка страницы')
-        let answer = await options.page!({ task: `Проверь изменение на стенде ${stand.number}${stand.url ? ': ' + stand.url : ''}. Просьба пользователя: ${options.text.slice(0, 1500)}\nЧто сделано: ${summary}\nПроверка: ${steps}\nПервой строкой ответа напиши «ПРОШЛО», «НЕ ПРОШЛО» или «НЕ ПРОВЕРЕНО», затем коротко, что видно. «ПРОШЛО» — если главное из просьбы работает и ошибок нет; мелочи, которые проверить не удалось, перечисли отдельно. Типы и тесты уже проверил сервер: о них не пиши. Если нужной части нет из-за выключенного приложения, прав или данных стенда, это «НЕ ПРОВЕРЕНО»: назови причину. Тестовые записи не удаляй и разрешения на это не спрашивай, только назови их.` })
+        let answer = await options.page!({ task: `Проверь изменение на стенде ${stand.number}${stand.url ? ': ' + stand.url : ''}. Просьба пользователя: ${options.text.slice(0, 1500)}\nЧто сделано: ${summary}\nПроверка: ${steps}\nПервой строкой ответа напиши «ПРОШЛО», «НЕ ПРОШЛО» или «НЕ ПРОВЕРЕНО», затем коротко, что видно. «ПРОШЛО» — если главное из просьбы работает и ошибок нет; мелочи, которые проверить не удалось, перечисли отдельно. Типы и тесты уже проверил сервер: о них не пиши. Если нужной части нет из-за выключенного приложения, прав или данных стенда, это «НЕ ПРОВЕРЕНО»: назови причину. Тестовые записи не удаляй и разрешения на это не спрашивай, только назови их.`, plain: { timeoutMs: PAGE_MS } })
         while (answer.status === 'running' && !options.budget.stopped) answer = await options.page!({ id: answer.id })
         return answer.status === 'done' ? answer.text ?? '' : 'НЕ ПРОВЕРЕНО\n' + (answer.text ?? '')
       }

@@ -8,7 +8,7 @@ import { uiTestingInstructions } from '../prompt/chatInstructionFilter.js'
 import { dispatcherApplies, dispatchCapabilities } from '../prompt/dispatcher.js'
 import { errorReason, type TurnBudget } from '../turnRecovery.js'
 import type { TurnStages } from '../turnStages.js'
-import { cleanCheckText } from './prompts.js'
+import { cleanCheckText, codexBrowserText } from './prompts.js'
 import { addSpend, sendRole } from './route.js'
 
 /** A clean check works from its request; more skills than this only lengthen every call. */
@@ -157,7 +157,7 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
   const system = builtin(stage.access === 'write' ? 'builtin.roles.writer' : 'builtin.roles.worker') +
     (options.workspace && stage.access === 'read'
       ? '\n\nТекущий каталог — отдельная копия с правками предыдущих этапов. В ней можно запускать сборку, тесты и другие проверки. Исходные файлы не исправляй: изменения этого этапа не сохраняются, о проблемах сообщи в output.' : '') +
-    (stage.clean ? '\n\n' + cleanCheckText : stage.browser ? '\n\n' + [
+    (stage.clean ? '\n\n' + cleanCheckText + (options.provider === 'codex' ? '\n\n' + codexBrowserText : '') : stage.browser ? '\n\n' + [
       'Тестирование UI. Используй браузер и тестовые данные: доступ только для чтения относится к файлам, а формы на странице заполнять можно. Не меняй реальные данные. Если проверка недоступна, сообщи об этом.',
       ...(options.preview ? ['Открой приложение из рабочей копии ' + options.preview.url + ' (коммит ' + options.preview.commit + ').'] : []),
       ...uiTestingInstructions(builtin)
