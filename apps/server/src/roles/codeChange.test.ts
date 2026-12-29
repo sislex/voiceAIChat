@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, pageNames, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
+import { changeCode, pageNames, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
@@ -52,6 +52,14 @@ describe('one-call code change', () => {
   it('reads edits, also for a new file', () => {
     expect(parseEdits('@@@ a.ts\n<<<<<<< НАЙТИ\nx\n=======\n>>>>>>>\n@@@ b.ts\n<<<<<<< НАЙТИ\n=======\ny\n>>>>>>>')).toEqual([
       { path: 'a.ts', find: 'x\n', put: '' }, { path: 'b.ts', find: '', put: 'y\n' }])
+  })
+
+  it('tells the page check how to sign in, wherever the request says it', async () => {
+    const text = 'Сделай кнопку синей. ' + 'Подробности просьбы. '.repeat(90) + 'Работай только в стенде 2. Приложение уже запущено, тестовый вход admin / 123; других нет.'
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, {}, ['ПРОШЛО: видно'], text)
+    expect(await run.result).toMatchObject({ done: true })
+    expect(run.look).toHaveBeenCalledWith(expect.objectContaining({ task: expect.stringContaining('тестовый вход admin / 123') }))
+    expect(loginOf('Сделай кнопку синей. Добавь тест.')).toBe('')
   })
 
   it('finds, edits and checks in four calls without the conversation', async () => {
