@@ -7,7 +7,7 @@ import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial 
 import { searchBase } from './roles/worker.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
 import { PAGE_CHECK_POINTS, pageCheckHint, researchHint } from './roles/stageToolText.js'
-import { editableStands, makeLineReader, withSource } from './roles/codeRefs.js'
+import { editableStands, makeLineReader, withSource, openStandWindow } from './roles/codeRefs.js'
 import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandCodeAccess } from './roles/codeChange.js'
 import { BUSY_PAUSE_MS, addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
@@ -2941,6 +2941,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             // A report over several places never fits the few fragments of the short answer.
             : choice!.format !== 'report' && only('project_code', 'stand') && choice!.data.includes('project_code') && deps.standCode && shared.stands.length ? await answerFromCode({ ...shared, access: deps.standCode, reader })
             : only('open_page', 'stand') && choice!.data.includes('open_page') && pageTool ? await answerFromPage({ ...shared, page: pageTool.run, skills: capabilitySelection?.skillIds,
+              ...(outbound.makeMcpUrl && !outbound.readOnlyRemote && outbound.permissionMode !== 'plan' && { chromium: stand => openStandWindow(outbound.makeMcpUrl!, stand.number) }),
               said: async () => before.filter(item => item.role !== 'ai').map(item => variables.mask(item.text)).reverse() }) : undefined
           if (answer) addSpend(usage, answer.usage)
           if (turn.done) return

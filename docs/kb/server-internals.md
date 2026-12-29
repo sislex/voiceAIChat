@@ -4123,7 +4123,9 @@ conversation that names the same stand by number or address (`earlierLogin`).
 The report says «ПРОВЕРЕНО», «ПРОВЕРЕНО ЧАСТИЧНО» (some points had nothing to look at) or «НЕ ПРОВЕРЕНО»; only the last one, or an answer
 that asks for more, returns the turn to the ordinary route, and the report goes with it so the work is not repeated. The check
 takes the skills the dispatcher chose instead of choosing again. Up to five places on pages (`PAGE_CHECK_POINTS`) are one check
-and not a plan: stages with the browser run one after another anyway.
+and not a plan: stages with the browser run one after another anyway. When the request speaks of a window height, of
+accessibility or of a screen reader (`needsChromium`), the server opens the stand in a Chromium window before the check
+(`openStandWindow`, the Make tool `make_stand_window`) and closes it afterwards; a window that was already open stays.
 
 ## Role plans with file changes
 
