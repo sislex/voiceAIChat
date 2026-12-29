@@ -12,15 +12,15 @@
       "package": "@sislexa/playwright-reader",
       "workspace": "apps/playwright-reader",
       "repository": "https://github.com/sislex/playwrightreader",
-      "version": "1.2.16",
-      "commit": "f8f22b2e7d219fd59679c251c3774688f18c42be"
+      "version": "1.2.17",
+      "commit": "35826c16e6461815e68426079db180cf826cd9d9"
     },
     "web-reader": {
       "package": "@sislexa/web-reader",
       "workspace": "apps/web-reader",
       "repository": "https://github.com/sislex/webreader",
-      "version": "1.3.14",
-      "commit": "3c889844045558bdde4084e681a6edb4ecfed154"
+      "version": "1.3.15",
+      "commit": "a50e9c3437f24f349515211a081991f4d82b8d27"
     },
     "image-studio": {
       "package": "@sislexa/image-studio",
