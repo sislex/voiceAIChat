@@ -4036,6 +4036,8 @@ Comparing on real work:
   repeated, because the turn goes on without its choice.
 - A provider refusal with 429 has its own reason `provider_busy` with the advice to take another model; clients that do not
   know the reason show it as unknown.
+- A step of `changeCode` refused because the last answer of its thread is still closing waits 4 s and repeats in the same
+  thread; starting the search anew cost a second full read of the code.
 - The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
   everything in one growing context. A part counts only when it is real work with its own result: the same small change in
