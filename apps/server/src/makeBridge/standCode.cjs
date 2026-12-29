@@ -182,6 +182,14 @@ function look(files, by) {
   return { text: `Найденные строки:\n${found.join('\n')}\n\nФайлы:\n${maps.join('\n\n')}`.slice(0, 120_000), files: picked.map(file => file.path) }
 }
 
+/** A phrase such as «handler of 'preview.action'» is not in the code, the names inside it are. */
+function asked(files, ask) {
+  const { rows } = grep(files, ask, { limit: 4 })
+  if (rows.length) return rows
+  const names = [...ask.matchAll(/['"`«]([^'"`»]{3,60})['"`»]/g)].map(match => match[1])
+  return [...new Set([...names, ...codeNames(ask), ...(ask.match(/\b[A-Za-z]\w*(?:\.\w+)+\b/g) ?? [])])].slice(0, 4).flatMap(name => grep(files, name, { limit: 3 }).rows)
+}
+
 /** What an editor asked for: `path:from-to`, a path, or words to search for. */
 function fetchCode(files, by, asks, limit = 40_000) {
   const out = []
@@ -199,7 +207,7 @@ function fetchCode(files, by, asks, limit = 40_000) {
     if (file) {
       const from = Math.min(file.lines.length, Math.max(1, Number(place[2] ?? 1))), to = Number(place[3] ?? (place[2] ? from + 60 : 260))
       add(file, from, Math.max(from, Math.min(file.lines.length, to, from + 260)))
-    } else for (const row of grep(files, ask, { limit: 4 }).rows) add(by.get(row.path), ...around(by.get(row.path), row.line, 8, 110))
+    } else for (const row of asked(files, ask)) add(by.get(row.path), ...around(by.get(row.path), row.line, 8, 110))
   }
   return out
 }

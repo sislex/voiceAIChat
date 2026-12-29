@@ -62,6 +62,10 @@ describe('code of a stand', () => {
     expect(run({ op: 'fetch', task, asks: ['Quota.tsx:2-3 — разметка'] }).text).toBe('=== src/web-ui/src/Quota.tsx:2-3\nexport function Quota() {\n  return <p className="quota-line">Остаток лимита</p>')
   })
 
+  it('finds the names inside a phrase', () => {
+    expect(run({ op: 'fetch', task, asks: ["разметка с классом 'quota-line' в клиенте"] }).text).toContain('src/web-ui/src/Quota.tsx')
+  })
+
   it('applies exact blocks and reports the rest', () => {
     symlinkSync(tmpdir(), join(root, 'out'))
     const result = run({ op: 'apply', edits: [
