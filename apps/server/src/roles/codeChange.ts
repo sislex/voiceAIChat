@@ -18,6 +18,8 @@ interface Options extends RoleCallOptions {
   history: string
   /** Screenshots of the request, ready for a model; undefined when some attachment is not a picture. */
   images?: () => Promise<LlmAttachment[] | undefined>
+  /** The wait before the one repeat of a step refused for too many requests. */
+  busyPauseMs?: number
   stands: ChangeStand[]
   access: StandCodeAccess
   dispatcher: Target
@@ -37,6 +39,7 @@ export type ChangeOutcome = { usage: TurnMeta } & ({ done: true; text: string } 
 
 const CALL_MS = 5 * 60_000
 const SEARCH_MS = 90_000
+const BUSY_PAUSE_MS = 15_000
 const FIX_ROUNDS = 3
 /** One line of a page took two minutes of single browser calls; a longer check is reported as not finished. */
 const PAGE_MS = 3 * 60_000
@@ -184,6 +187,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         onSession(id) { sessionId = id; handlers.onSession?.(id) },
         onUsage: data => handlers.onUsage?.(own(data)), onDone: (text, meta) => handlers.onDone(text, own(meta)) }) }
       options.progress?.(label)
+      let busy = false
       try {
         const output = await sendRole(options, client, { userId, model: target.model, sessionId, prompt, systemPrompt: system, systemPromptMode: 'replace',
           executionDisabled: true, textOnly: true, ...(attachments?.length && { attachments }), ...(thread && { keepSession: true }), permissionMode: 'plan', reasoningEffort: effort }, stage, spent, usage, timeoutMs)
@@ -194,7 +198,8 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       } catch (error) {
         stage.row.errorReason = 'unknown'
         stage.row.errorMessage = String(error instanceof Error ? error.message : error).slice(0, 500)
-        if (!again || !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
+        busy = /\b429\b|too many requests/i.test(stage.row.errorMessage)
+        if (!again || !busy && !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
         // The step only reads its prompt, so a lost answer costs one repeat instead of the whole change.
         sessionId = before
         if (!before) latest = undefined
@@ -204,6 +209,9 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         finishRole({ ...options, onSpend: undefined }, target, stage, spent, usage)
         options.onSpend?.(withRoleSpend({}, usage))
       }
+      // A provider that refused for the number of requests refuses an immediate repeat too.
+      if (busy) await new Promise(resolve => setTimeout(resolve, options.busyPauseMs ?? BUSY_PAUSE_MS))
+      if (options.budget.stopped) throw new Error('cancelled')
       return say(prompt, label, false, attachments)
     }
     return (prompt: string, label = title, attachments?: LlmAttachment[]) => say(prompt, label, true, attachments)
@@ -375,9 +383,11 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const unfinished = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout') && !result.runs.some(item => item.status === 'failed')
     const accepted = () => passed() || !bad.length && (nothing() || unfinished())
 
+    let unreviewed = false
     const reviewed = await edit(reviewText, 'Сверка с просьбой').catch(error => {
       // The checked edit stays: a second look that did not happen is no reason to do the work again.
       if (options.budget.stopped) throw error
+      unreviewed = true
       return ''
     })
     if (await write(reviewed) || bad.length) {
@@ -425,7 +435,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const tests = result?.runs?.filter(item => item.check === 'tests').reduce((sum, item) => sum + (item.total ?? 0), 0) ?? 0
     const checked = unfinished() ? `Проверка не уложилась в отведённое время, ошибок до этого не найдено: ${result?.runs?.every(item => item.check !== 'types' || item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, тесты не завершены. Запустите их отдельно.`
       : passed() && slow ? `Полная проверка не уложилась в отведённое время: ${result?.runs?.some(item => item.check === 'types' && item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, ${tests ? `пройдены только ближайшие к правке тесты: ${tests}` : 'тесты не пройдены до конца'}.` : passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
-    return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked,
+    return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked, ...(unreviewed ? ['Сверка правки с просьбой не выполнена: модель не ответила.'] : []),
       seen ? (/^\W*НЕ ПРОШЛО/i.test(seen) ? '⚠️ ' : '') + 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
   } catch (error) {
     return back((error instanceof Error ? error.message : String(error)).slice(0, 500), note)
