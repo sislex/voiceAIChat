@@ -222,7 +222,7 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
         ...(web ? { webMcpUrl: web.webMcpUrl, nativeWebSearch: web.nativeWebSearch } : {}),
         ...(inputImages?.length ? { attachments: inputImages } : {}),
         ...(typeof body.systemPrompt === 'string' ? { systemPrompt: body.systemPrompt } : {}),
-        ...(body.kind === 'claude' && body.systemPromptMode === 'replace' ? { systemPromptMode: 'replace' } : {}),
+        ...(body.systemPromptMode === 'replace' ? { systemPromptMode: 'replace' } : {}),
         // Only a run without tools drops its session, and only Claude does.
         ...(body.kind === 'claude' && body.keepSession === true && !transit && !web ? { keepSession: true } : {}),
         ...(typeof body.deepThinking === 'boolean' ? { deepThinking: body.deepThinking } : {}),

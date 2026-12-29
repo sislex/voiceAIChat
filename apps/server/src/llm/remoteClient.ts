@@ -325,7 +325,7 @@ export class RemoteLlmClient implements LlmClient {
         })
         if (response.ok) {
           const health = await response.json() as import('@voicechat/shared').LlmRunnerHealth
-          if (systemPromptMode === 'replace' && body.kind === 'claude' && body.textOnly === true
+          if (systemPromptMode === 'replace' && body.textOnly === true
             && req.systemPrompt.trim() && health.capabilities?.systemPromptReplace === true) {
             body.systemPromptMode = 'replace'
           }
