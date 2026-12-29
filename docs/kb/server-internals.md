@@ -4034,7 +4034,7 @@ Comparing on real work:
 - The checker of a plan is asked once more when its answer is not the promised JSON (`roles/assemble.ts`); before, one
   slip of the format replaced the summary with the raw outputs of the stages.
 - A `plan` choice always reaches the planner (`needsPlan` in `roles/route.ts`). `roles/forecast.ts` decides whether the
-  plan waits for the user: it does when a stage writes, or when the median price of the user's finished stages on the same
+  plan waits for the user: it does when a stage writes, or when the median price of the user's finished stages of earlier plans on the same
   model, times the stages, exceeds `Settings.planApprovalUsd` (default 0.3). Fewer than five earlier stages give no price,
   and only a writing plan waits. The numbers and the reason go to `TurnMeta.planForecast`. Prices of plan stages live in
   `turn_stages.role_data_json`, not in `cost_usd`. `VC_ROLES_REQUIRE_APPROVAL=0` still never waits.

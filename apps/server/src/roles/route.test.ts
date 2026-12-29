@@ -718,6 +718,9 @@ describe('roles turn', () => {
     await read.start()
     await read.manager.idle()
     expect((await read.messages()).at(-1)).toMatchObject({ text: 'Done', meta: { planForecast: { reason: 'unknown' }, planRun: { status: 'done' } } })
+    // A cheap search of an ordinary turn is a worker as well, but says nothing about a plan.
+    const stage = (await read.stages())!.stages.find(item => item.kind === 'worker')!
+    await h.db.chat.recordTurnStage({ ...stage, turnId: 'ordinary', costUsd: 0.001 }, stage.startedAt)
     expect(await h.db.chat.pastPlanStages(h.U)).toMatchObject([{ costUsd: 0.125 }])
     const edit = await writingPlan([], 'Edit', undefined, false, choice)
     expect(edit.calls).toHaveLength(2)
