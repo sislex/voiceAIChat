@@ -23,6 +23,7 @@ import { ContextCalls } from './contextCalls.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
+import { answerFromCode } from './roles/codeAnswer.js'
 import { shadowDispatch } from './roles/shadowDispatch.js'
 import { chooseHistory, userLimits } from './prompt/chosenHistory.js'
 import { operatorUnavailableReason } from './operator/operatorMcp.js'
@@ -1136,13 +1137,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const dispatchable = !!conv && !!dispatchText.trim() && !replay && !req.delegation && !resume && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
     const dispatching = dispatchable && !!deps.rolesMode && conv?.processing === 'dispatcher' && (!isolation || !!req.labRun)
     let before: Awaited<ReturnType<typeof deps.db.chat.historyText>> = []
+    const ownWishes = personalInstructions.filter(item => item.enabled && !item.kind && item.text?.trim()).map(item => item.text!.trim()).join('\n')
     const dispatchInput = async () => {
       const [history, viewer, modes] = await Promise.all([deps.db.chat.historyText(userId, conversationId, req.messageId), sharedModeViewer(deps.db, userId), deps.db.settings.listSharedModes()])
       // The history ends with the request itself.
       before = history.at(-1)?.role === 'ai' ? history : history.slice(0, -1)
       return variables.mask({
         request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
-        style: personalInstructions.filter(item => item.enabled && !item.kind && item.text?.trim()).map(item => item.text!.trim()).join('\n'),
+        style: ownWishes,
         mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!conv?.sharedModeId,
         modes: modes.filter(mode => !mode.archived && mode.id !== conv?.sharedModeId && sharedModeAvailable(mode, viewer)).map(({ id, name, description }) => ({ id, name, description }))
       })
@@ -2762,6 +2764,29 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       assemblyStage.finish('completed')
       await handlers.onDone(directAnswer)
       return
+    }
+    // A question about the code of a stand: a cheap model finds the places, the chosen one answers from them in one call.
+    if (choice?.path === 'worker' && !useRoles && choice.format !== 'code_change' && choice.data.includes('project_code') && choice.data.every(item => item === 'project_code' || item === 'stand')
+      && editable && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
+      if (blockedCall()) return
+      assemblyStage.finish('completed')
+      const accounted = (runner: LlmClient) => countRun(accountedTurn ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(conv!) }) : runner)
+      const editor = { provider, model, client } as const
+      const said = [...(limits.length ? ['Ограничения и разрешения пользователя, более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n')] : []),
+        ...(chosen?.length ? ['Из переписки:\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
+      const answer = await answerFromCode({ userId, budget, stages, builtin: builtins.text, prices: codexPrices, reasoningEffort, text: variables.mask(dispatchText), history: variables.mask(said), style: variables.mask(ownWishes),
+        stands: await editable.catch(() => []), access: deps.standCode!, reader: readTarget(deps, editor, usable, accounted) ?? editor, editor, mask: value => variables.mask(value),
+        progress: summary => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
+        onSpend: spent => { if (!turn.done) { const total = { ...dispatchUsage }; addSpend(total, spent); turn.roleUsage = total; broadcast({ t: 'claude.usage', conversationId, usage: total }, userId) } } })
+      if (turn.done) return
+      addSpend(dispatchUsage, answer.usage)
+      if (answer.done) {
+        const text = redact(answer.text)
+        routing!.answer = { text, role: 'worker', request: { provider, model, prompt: dispatchText, promptChars: dispatchText.length, resumed: false } }
+        await handlers.onDone(text)
+        return
+      }
+      console.info('[turns] code answer declined', JSON.stringify({ conversationId, turnId, reason: answer.reason }))
     }
     if (useRoles || directChange) {
       const raw = originalRequest.segments.map(segment => segment.text).join(' ')
