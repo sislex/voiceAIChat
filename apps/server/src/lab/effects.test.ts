@@ -33,7 +33,7 @@ describe('laboratory grants', () => {
     const run = await LabEffects.create('copy', false, false), relay = vi.fn(async () => 'done')
     try {
       expect(await run.call('makeMcpUrl', 'stand_files', { action: 'edit' }, relay)).toMatchObject({ error: true })
-      run.copy = true
+      run.copy = { number: 6 }
       expect(await run.call('makeMcpUrl', 'stand_files', { action: 'edit' }, relay)).toBe('done')
       // Another stand, the board and the machine stay out of reach.
       for (const [slot, name] of [['makeMcpUrl', 'stand_create'], ['makeMcpUrl', 'stand_start'], ['kanbanMcpUrl', 'kanban_task_create'], ['remote', 'bash'], ['kbMcpUrl', 'stand_files']] as const)

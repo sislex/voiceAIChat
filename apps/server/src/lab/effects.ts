@@ -39,7 +39,7 @@ export class LabEffects {
   get blocked() { return this.isolation.blockedEffects.length > 0 }
   get preventsRetry() { return this.blocked || !!this.isolation.allowedEffects?.length }
   /** The only stand of the conversation is a disposable copy: its files may be changed. */
-  copy = false
+  copy: { number: number } | null = null
   private pending = new Set<Promise<unknown>>()
   private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string, readonly demo = false, readonly machineName?: string) {}
 

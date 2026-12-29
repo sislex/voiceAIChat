@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { StageTool } from './roles/stageTool.js'
 import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
+import { LabEffects } from './lab/effects.js'
 import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
@@ -2281,13 +2282,13 @@ describe('turns: MCP-инструменты базы знаний и режим�
         makeMcpBaseUrl: 'http://stand/mcp/make?k=test',
         standCode: { code: code as never, check: async () => lost ? { ok: false, failures: [{ path: 'src/a.test.ts', test: 'a', message: 'expected y' }] }
           : { ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] } } as never, ...(lost ? { chatModelApi: true, modelApiTools: () => lost.up } : {}) })
-      const ask = async (text: string) => {
+      const ask = async (text: string, lab = {}) => {
         const done = new Promise<void>((resolve, reject) => { const off = turns.subscribe(m => {
           if (m.t === 'claude.done') { off(); resolve() }
           if (m.t === 'claude.error') { off(); reject(Error(m.message)) }
         }) })
         const message = await db.chat.addMessage(U, conv.id, 'u1', text, '10:00')
-        await turns.start({ userId: U, conversationId: conv.id, messageId: message.id, segments: [{ speakerId: 1, text }] })
+        await turns.start({ ...lab, userId: U, conversationId: conv.id, messageId: message.id, segments: [{ speakerId: 1, text }] })
         await done
         await turns.idle()
         return (await db.chat.listMessages(U, conv.id)).at(-1)!
@@ -2296,6 +2297,19 @@ describe('turns: MCP-инструменты базы знаний и режим�
     }
     const change = '{"kind":"change","stand":2,"context":"","check":false,"same":false}'
     afterEach(() => { vi.unstubAllGlobals() })
+
+    it('repeats the change in a laboratory copy under the number of the original stand', async () => {
+      const run = await make({ gate: change.replace('"stand":2', '"stand":6') }, { directCodeChange: false })
+      const sandbox = await LabEffects.create(run.conv.id, false, false)
+      sandbox.copy = { number: 6 }
+      try {
+        const answer = await run.ask('Сделай кнопку синей на стенде 6', { labRun: true, labDirect: true })
+        expect(run.main).toHaveLength(0)
+        expect(answer.meta?.answeredBy).toMatchObject({ role: 'worker' })
+        // The copy already holds the kept files and is removed with the attempt.
+        expect(run.code.mock.calls.map(call => call[2].op)).not.toContain('keep')
+      } finally { await sandbox.close(0, async () => {}) }
+    })
 
     it('makes the change apart from the thread and tells the thread about it with the next message', async () => {
       const run = await make({ gate: change })
