@@ -4714,7 +4714,7 @@ describe('existing turn stage recording', () => {
         expect(model.system.value).toBe(sent.systemPrompt ?? '')
         expect(model.prompt.value).toBe(sent.prompt)
         const content = model.system.value + model.prompt.value
-        expect(content).toContain('extra — Extra')
+        expect(content).toContain('Остальные сценарии и навыки загружай через capability_load, только если без них не обойтись: extra.')
         expect(content).not.toContain('extra condition')
         expect(content).not.toContain('extra body')
         expect(model.tools.value).toEqual(['read'])
