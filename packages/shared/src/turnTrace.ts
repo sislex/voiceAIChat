@@ -28,8 +28,32 @@ export interface TraceCall {
   detail: TraceDetail
 }
 export interface TraceStage { id: string; title: string; role: TurnStage['kind']; durationMs: number; costUsd: number | null; calls: TraceCall[] }
-export type TraceMode = 'normal' | 'direct_change' | 'roles'
+export type TraceMode = 'normal' | 'hybrid1' | 'direct_change' | 'roles'
+/** Modes in which the request of an answer can be repeated. */
+export type AnswerAttemptMode = 'normal' | 'roles' | 'hybrid1'
+export interface AnswerAttempt {
+  id: string
+  experimentId: string
+  mode: AnswerAttemptMode
+  provider: string
+  model: string
+  status: import('./lab').LabRunStatus
+  error: string | null
+  trace: TurnTrace | null
+}
+export interface AnswerAttempts {
+  attempts: AnswerAttempt[]
+  /** `reason` says why the mode cannot be used; null when it can. */
+  modes: Array<{ mode: AnswerAttemptMode; reason: string | null }>
+  /** False when the answer worked with project files, which an attempt cannot see. */
+  filesAvailable: boolean
+}
+
 export interface TurnTrace {
+  /** Text of the request; null when its message was not found. */
+  request: string | null
+  model: string | null
+  outcome: TurnStage['status']
   conversationId: string
   turnId: string
   mode: TraceMode
@@ -94,7 +118,8 @@ export function buildTurnTrace(conversationId: string, turnId: string, rows: Tur
   }
   const list = [...stages.values()]
   const startedAt = ordered[0]?.startedAt ?? 0
-  return { conversationId, turnId, startedAt, durationMs: Math.max(0, ...ordered.map(row => row.startedAt + (row.durationMs ?? 0) - startedAt)), costUsd: sum(list.map(stage => stage.costUsd)),
-    mode: models.some(row => row.planStageId?.startsWith('change-')) ? 'direct_change' : models.some(row => ['planner', 'worker', 'checker'].includes(row.kind)) ? 'roles' : 'normal',
+  const answered = models.filter(row => row.kind === 'model').at(-1) ?? models.at(-1)
+  return { request: null, model: answered?.model ?? null, outcome: models.at(-1)?.status ?? 'completed', conversationId, turnId, startedAt, durationMs: Math.max(0, ...ordered.map(row => row.startedAt + (row.durationMs ?? 0) - startedAt)), costUsd: sum(list.map(stage => stage.costUsd)),
+    mode: models.some(row => row.planStageId?.startsWith('change-')) ? 'direct_change' : models.some(row => ['planner', 'worker', 'checker'].includes(row.kind)) ? 'roles' : models.some(row => row.kind === 'dispatcher') ? 'hybrid1' : 'normal',
     calls: number, stages: list }
 }
