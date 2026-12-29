@@ -11,6 +11,8 @@ export interface SnapshotDraft {
   tools?: string[]
   blocks?: SnapshotBlock[]
   composite?: boolean
+  /** Rules that travel inside the message; used only to tell sets of instructions apart, never stored. */
+  rules?: string
   answer?: string
   orderRevision?: string
   blockOrder?: import('@voicechat/shared').BlockOrder

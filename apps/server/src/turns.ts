@@ -2917,6 +2917,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // These are the same strings used for requestInfo.prompt, split at the transport boundary.
     modelStage.snapshot.system = outbound.systemPrompt ?? ''
     modelStage.snapshot.input = outbound.prompt
+    if (!replay && !outbound.systemPrompt && outbound.prompt.includes(compiled.text)) modelStage.snapshot.rules = compiled.text
     modelStage.row.request = { history: !replay && (!!outbound.sessionId || !!coldHistory?.history), userMessage: true, answerFormat: false, continued: !!outbound.sessionId }
     modelStage.snapshot.composite = Boolean(staged)
     modelStage.snapshot.blockOrder = replay?.blockOrder ?? turnSharedMode?.blockOrder
