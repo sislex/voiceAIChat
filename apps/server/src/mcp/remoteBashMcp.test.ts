@@ -667,7 +667,7 @@ describe('remoteBashMcp', () => {
     expect(text).toContain('Показаны первые 2 из 3 совпадений.')
     expect(text).not.toContain('a.ts:3:third')
     expect(text.split('\n')[1].length).toBe(2_000)
-    expect(command).toContain("grep -rn --binary-files=without-match --include='*.ts'")
+    expect(command).toContain("grep -rnE --binary-files=without-match --include='*.ts'")
     expect(command).toContain("'/repos/task/src'")
   })
 

@@ -29,6 +29,7 @@ import { processCommand, processTaskRoot } from './runProcesses.js'
 export const REMOTE_BASH_MCP_PATH = '/mcp/remote-bash'
 
 import { commandGateMessage, type CommandGate } from '../agents/commandGate.js'
+import { extendedPattern, nearText } from './textSearch.js'
 const DEFAULT_TIMEOUT_MS = 120_000
 const MAX_TIMEOUT_MS = 300_000
 const DEFAULT_READ_LIMIT = 400
@@ -700,7 +701,7 @@ export function registerRemoteBashMcp(
             description:
               descriptionFor(server, 'builtin.tool.remote.grep', `Поиск grep в рабочей директории; до (${toolLimits.grepMatches}) совпадений и ${toolLimits.grepChars} символов. При обрезке сузь шаблон или путь.`, { grepMatches: toolLimits.grepMatches, grepChars: toolLimits.grepChars }),
             inputSchema: {
-              pattern: z.string().min(1).describe('Шаблон grep'),
+              pattern: z.string().min(1).describe('Регулярное выражение (grep -E: A|B, скобки, +); без совпадений ищется и как обычный текст'),
               path: z.string().optional().describe('Файл или каталог относительно cwd или абсолютный внутри него (по умолчанию cwd)'),
               glob: z.string().optional().describe('Необязательная маска файлов для --include'),
               maxMatches: z.number().int().min(1).max(toolLimits.grepMatches).optional()
@@ -721,8 +722,15 @@ export function registerRemoteBashMcp(
                 return { content: [{ type: 'text' as const, text: trimToolOutput(matches.slice(0, maxMatches ?? toolLimits.grepMatches).join('\n'), toolLimits.grepChars).text }] }
               }
               const include = glob ? ` --include=${quoteShell(glob)}` : ''
-              const command = `grep -rn --binary-files=without-match${include} -- ${quoteShell(pattern)} ${quoteShell(target)}`
-              const res = await registry.exec(machineTarget.agentId, command, DEFAULT_TIMEOUT_MS, abort.signal, { source: 'chat', conversationId: req.query.conv ?? null, ...(variables.sensitive ? { sensitive: true } : {}) })
+              const search = (mode: 'E' | 'F', text: string) => registry.exec(machineTarget.agentId,
+                `grep -rn${mode} --binary-files=without-match${include} -- ${quoteShell(text)} ${quoteShell(target)}`,
+                DEFAULT_TIMEOUT_MS, abort.signal, { source: 'chat', conversationId: req.query.conv ?? null, ...(variables.sensitive ? { sensitive: true } : {}) })
+              let res = await search('E', extendedPattern(pattern))
+              // Code is often searched as it is written: `useState(null)` is a valid expression that matches nothing.
+              if ((res.exitCode === 1 || res.exitCode === 2) && /[\\^$.|?*+()[\]{}]/.test(pattern)) {
+                const literal = await search('F', pattern)
+                if (literal.exitCode === 0 || res.exitCode === 2) res = literal
+              }
               if (res.exitCode !== 0 && res.exitCode !== 1) {
                 throw new Error(res.output.trim() || `grep завершился с кодом ${res.exitCode ?? '?'}`)
               }
@@ -761,7 +769,7 @@ export function registerRemoteBashMcp(
             description: descriptionFor(server, 'builtin.tool.remote.edit', 'Точно заменяет строку в текстовом файле внутри рабочей директории рана.'),
             inputSchema: {
               path: z.string().describe('Путь относительно cwd рана или абсолютный внутри него'),
-              oldString: z.string().min(1).describe('Точный старый текст'),
+              oldString: z.string().describe('Точный старый текст; пустая строка создаёт новый файл'),
               newString: z.string().describe('Новый текст'),
               replaceAll: z.boolean().optional().describe('Заменить все совпадения (по умолчанию false)'),
               ...machineParam
@@ -774,9 +782,18 @@ export function registerRemoteBashMcp(
               if (readOnly) throw new Error('Отклонено: режим «План» — правки файлов запрещены')
               const target = resolveMachine(machine)
               const absolutePath = await safePath(target, path)
+              if (!oldString) {
+                const present = await registry.fsRead(target.agentId, absolutePath).then(file => fileText(file.dataBase64), error => {
+                  if (/ENOENT|no such file/i.test(error instanceof Error ? error.message : String(error))) return ''
+                  throw error
+                })
+                if (present) throw new Error(`Файл ${path} уже есть и не пустой: укажи в oldString точный текст, который нужно заменить`)
+                await registry.fsWrite(target.agentId, absolutePath, Buffer.from(newString, 'utf8').toString('base64'))
+                return { content: [{ type: 'text' as const, text: `Файл ${path} создан.` }] }
+              }
               const current = fileText((await registry.fsRead(target.agentId, absolutePath)).dataBase64)
               const count = current.split(oldString).length - 1
-              if (count === 0) throw new Error('Текст oldString не найден')
+              if (count === 0) throw new Error('Текст oldString не найден' + variables.mask(nearText(current, oldString)))
               if (count > 1 && !replaceAll) {
                 throw new Error(`Найдено ${count} вхождений oldString; уточните фрагмент или включите replaceAll`)
               }
