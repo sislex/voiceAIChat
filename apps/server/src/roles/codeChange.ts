@@ -1,7 +1,7 @@
 import { codexTurnUsage, type LlmAttachment, type LlmClient, type TurnMeta, type UserStandCheckResult } from '@voicechat/shared'
 import type { CodeEdit, StandCodeInput, StandCodeResult } from '../makeBridge/standCode.js'
 import { brokenConnection } from '../llm/remoteClient.js'
-import { finishRole, sendRole, withRoleSpend, type RoleCallOptions, type Target } from './route.js'
+import { BUSY_PAUSE_MS, finishRole, providerBusy, sendRole, withRoleSpend, type RoleCallOptions, type Target } from './route.js'
 import type { StageTool } from './stageTool.js'
 
 /**
@@ -20,8 +20,6 @@ interface Options extends RoleCallOptions {
   images?: () => Promise<LlmAttachment[] | undefined>
   /** Earlier messages of the user in this conversation, the latest first; the login of a stand is usually given once. */
   said?: () => Promise<string[]>
-  /** The wait before the one repeat of a step refused for too many requests. */
-  busyPauseMs?: number
   stands: ChangeStand[]
   /** The dispatcher already chose a change of code, so the first search may start before the gate has answered. */
   sure?: boolean
@@ -43,7 +41,6 @@ export type ChangeOutcome = { usage: TurnMeta } & ({ done: true; text: string } 
 
 const CALL_MS = 5 * 60_000
 const SEARCH_MS = 90_000
-const BUSY_PAUSE_MS = 15_000
 const FIX_ROUNDS = 3
 /** One line of a page took two minutes of single browser calls; a longer check is reported as not finished. */
 const PAGE_MS = 3 * 60_000
@@ -172,7 +169,7 @@ export function missedMessages(messages: Array<{ role: string; text: string }>) 
   return `Пока ты не участвовал, в беседе прошли эти сообщения. Работу по ним выполнил отдельный исполнитель: названные файлы уже изменены, повторять её не нужно. Перед правкой этих файлов прочитай их заново.\n\n${lines.join('\n\n').slice(-40_000)}\n\nНовое сообщение пользователя:`
 }
 
-type SpeakerOptions = RoleCallOptions & Pick<Options, 'busyPauseMs' | 'progress'>
+type SpeakerOptions = RoleCallOptions & Pick<Options, 'progress'>
 
 /** Each session keeps its thread, so code that was already sent is read from the cache. */
 export function createSpeaker(options: SpeakerOptions, usage: TurnMeta, request: () => string, kind = 'change') {
@@ -210,7 +207,7 @@ export function createSpeaker(options: SpeakerOptions, usage: TurnMeta, request:
       } catch (error) {
         stage.row.errorReason = 'unknown'
         stage.row.errorMessage = String(error instanceof Error ? error.message : error).slice(0, 500)
-        busy = /\b429\b|too many requests/i.test(stage.row.errorMessage)
+        busy = providerBusy(stage.row.errorMessage)
         if (!again || !busy && !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
         // The step only reads its prompt, so a lost answer costs one repeat instead of the whole change.
         sessionId = before
