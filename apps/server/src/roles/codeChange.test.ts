@@ -45,7 +45,7 @@ describe('one-call code change', () => {
   })
 
   it('trusts whole edits only to the measured families of models', () => {
-    expect(['gpt-6.3-astra', 'opus[1m]', 'claude-sonnet-5-6', 'gemma-4-31b', 'inkling-2-mini-direct', ''].map(writesWholeEdits)).toEqual([true, false, false, false, false, false])
+    expect(['gpt-6.3-astra', 'opus[1m]', 'claude-sonnet-5-6', 'gemma-4-31b', 'inkling-2-mini-direct', ''].map(writesWholeEdits)).toEqual([true, true, true, false, false, false])
   })
 
   it('reads edits, also for a new file', () => {
@@ -64,6 +64,7 @@ describe('one-call code change', () => {
     expect(run.look).toHaveBeenCalledWith(expect.objectContaining({ task: expect.stringContaining('не трогай b') }))
     expect(run.rows.map(row => row.title)).toEqual(['Разбор просьбы', 'Поиск: какие файлы смотреть', 'Поиск: точные места', 'Правка', 'Сверка с просьбой'])
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
+    expect(run.requests.map(item => !!item.keepSession)).toEqual([false, false, false, true])
   })
 
   it('completes the edit when the second look finds a missed part and checks it again', async () => {

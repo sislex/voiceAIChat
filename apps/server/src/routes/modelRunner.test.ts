@@ -320,6 +320,14 @@ it.each([true, false])('relays a 300 KiB Cyrillic Claude system prompt through a
   expect(f.bodies[0]?.prompt).toBe('hello')
 })
 
+it.each(['claude', 'codex'] as const)('relays the request to keep the session only for Claude (%s)', async kind => {
+  const f = await fixture()
+  const caller = new RemoteLlmClient({ kind, baseUrl: f.url + '/api/model-runner', token: f.token })
+  await new Promise<void>((resolve, reject) => caller.send({ prompt: 'next step', model: kind === 'claude' ? 'haiku' : 'gpt-6-luna', sessionId: null, textOnly: true, keepSession: true },
+    { onDelta() {}, onSession() {}, onDone: () => resolve(), onError: reject }))
+  expect(f.bodies[0]?.keepSession).toBe(kind === 'claude' ? true : undefined)
+})
+
 it('a second Core uses the first as its runner, with token profile and settled sid usage', async () => {
   const f = await fixture()
   const caller = new RemoteLlmClient({ kind: 'codex', baseUrl: f.url + '/api/model-runner', token: f.token })
