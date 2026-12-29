@@ -230,7 +230,8 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       })
     }
 
-    const say = speaker(options.editor, 'edit', 'Правка', editorText, options.reasoningEffort, CALL_MS, thread)
+    const speak = () => speaker(options.editor, 'edit', 'Правка', editorText, options.reasoningEffort, CALL_MS, thread)
+    let say = speak()
     const editor = (prompt: string, title: string) => { for (const name of shownFiles(prompt)) shownPaths.add(name); return say(prompt, title) }
     // Every step may ask for more code once: a page check often leads to a place the search had no reason to show.
     const edit = async (prompt: string, title = 'Правка', more = 1): Promise<string> => {
@@ -243,10 +244,18 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       return edit(`Добавлено по запросу${more > 1 ? '. Попросить можно ещё один раз' : ', на этом шаге больше просить нельзя'}. Теперь ответ целиком в том же формате.\n\n${added.text || '[ничего не найдено]'}`, title.replace(/ после дозапроса$/, '') + ' после дозапроса', more - 1)
     }
     const start = async () => {
-      if (goOn) return edit([`Новая просьба к той же работе. Твоя прошлая правка внесена и проверена. Новая задача:\n${task}`,
+      const continued = goOn && await edit([`Новая просьба к той же работе. Твоя прошлая правка внесена и проверена. Новая задача:\n${task}`,
         since!.files?.length ? `После неё эти файлы изменил пользователь или другой ход. Это их решения: сохрани их, даже если они отличаются от твоей правки. Разница:\n${since!.text}` : 'С тех пор показанные файлы никто не менял.',
         'Весь показанный раньше код действует с учётом твоих правок и этой разницы: блоки НАЙТИ бери из его нынешнего вида.',
-        shown && `Место, на которое указал пользователь:\n${shown.text}`, 'Если нужен код, которого ты не видел, попроси его через НУЖНО.'].filter(Boolean).join('\n\n'), 'Правка: продолжение', 2)
+        shown && `Место, на которое указал пользователь:\n${shown.text}`, 'Если нужен код, которого ты не видел, попроси его через НУЖНО.'].filter(Boolean).join('\n\n'), 'Правка: продолжение', 2).catch(error => {
+        if (options.budget.stopped || options.budget.limit()) throw error
+        // The runner may have lost the thread (a new container, a cleaned folder): the change then starts like the first one.
+        Object.assign(thread, { sessionId: '', previous: undefined, chars: 0 })
+        shownPaths.clear()
+        say = speak()
+        return ''
+      })
+      if (continued) return continued
       const found = await search()
       return edit(`Задача:\n${task}\n\nКак устроено (вывод поиска, может ошибаться):\n${found.summary}\n\nКод:\n${found.text}`)
     }

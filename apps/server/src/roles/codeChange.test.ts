@@ -18,7 +18,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
       const review = request.prompt === reviewText && !answers[model]?.[0]?.startsWith('СВЕРКА:')
       if (!review) requests.push(request)
       const text = review ? 'ГОТОВО' : answers[model]?.shift()?.replace(/^СВЕРКА:/, '')
-      if (text === undefined) { handlers.onError('no answer'); return { cancel() {} } }
+      if (text === undefined || text === 'ОШИБКА') { handlers.onError('no answer'); return { cancel() {} } }
       calls++
       handlers.onSession?.('session-' + model)
       const thread = { inputTokens: 100 * calls, cacheReadTokens: 50 * (calls - 1), outputTokens: 10 * calls, cacheCreationTokens: 0 }
@@ -79,6 +79,15 @@ describe('one-call code change', () => {
     const elsewhere = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, { code }, undefined, undefined, 'same')
     await elsewhere.result
     expect(elsewhere.requests.at(-1)!.sessionId).toBeNull()
+  })
+
+  it('searches again when the thread of the last change is lost', async () => {
+    const code = vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: input.edits.map(item => item.path), bad: [] }
+      : input.op === 'since' ? { files: [], text: '' } : { text: 'код', hits: '', tree: '' })
+    await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, { code }, undefined, undefined, 'lost').result
+    const next = setup({ luna: [GATE.replace('}', ',"same":true}')], terra: [FIRST, PLACES], astra: ['ОШИБКА', EDIT] }, { code }, undefined, undefined, 'lost')
+    expect(await next.result).toMatchObject({ done: true })
+    expect(next.requests.map(item => [item.model, item.sessionId])).toEqual([['luna', null], ['astra', 'session-astra'], ['terra', null], ['terra', null], ['astra', null]])
   })
 
   it('leaves unclear requests to the ordinary route before reading any code', async () => {
