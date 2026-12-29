@@ -1518,7 +1518,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const instructions = turnChatInstructions(
       effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
         // Without a dispatcher choice the roles turn still gets the short catalog: full texts load by id.
-        capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text, pastRoles && !!capabilitySelection), disabledContext),
+        capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text,
+        // The dispatcher has already read every description: the model needs only the ids to reach the rest.
+        !!capabilitySelection), disabledContext),
       conv,
       kanbanTurn
     )
