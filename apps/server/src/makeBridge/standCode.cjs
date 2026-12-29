@@ -311,6 +311,32 @@ function apply() {
   return { done: [...done], created: [...created], bad }
 }
 
+const markFile = () => path.join(require('node:os').tmpdir(), 'sislexa-stand-code', require('node:crypto').createHash('sha256').update(root + '\0' + input.key).digest('hex').slice(0, 24))
+const textOf = name => {
+  const file = path.resolve(root, name)
+  try { return inside(fs.realpathSync(file)) && fs.statSync(file).size <= MAX_FILE ? fs.readFileSync(file, 'utf8') : null } catch { return null }
+}
+function mark() {
+  const saved = Object.fromEntries(input.files.slice(0, 60).map(name => [name, textOf(name)]))
+  fs.mkdirSync(path.dirname(markFile()), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(markFile(), zlib.gzipSync(JSON.stringify(saved)), { mode: 0o600 })
+  return { files: Object.keys(saved) }
+}
+function since() {
+  let saved
+  try { saved = JSON.parse(zlib.gunzipSync(fs.readFileSync(markFile())).toString()) } catch { return { error: 'no_mark' } }
+  const changed = Object.keys(saved).filter(name => textOf(name) !== saved[name]), dir = fs.mkdtempSync(markFile() + '-')
+  try {
+    const text = changed.map(name => {
+      fs.writeFileSync(path.join(dir, 'before'), saved[name] ?? ''); fs.writeFileSync(path.join(dir, 'after'), textOf(name) ?? '')
+      let diff = ''
+      try { git(dir, 'diff', '--no-index', '--no-color', '-U4', 'before', 'after') } catch (error) { diff = String(error.stdout ?? '') }
+      return `=== ${name}${textOf(name) === null ? ' удалён' : ''}\n${diff.slice(Math.max(0, diff.indexOf('@@')))}`
+    }).join('\n')
+    return { files: changed, text }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
 function errorCode(by) {
   const shown = new Map()
   for (const { path: name, line } of input.errors) {
@@ -325,6 +351,8 @@ function errorCode(by) {
 
 try {
   if (input.op === 'apply') finish(apply())
+  else if (input.op === 'mark') finish(mark())
+  else if (input.op === 'since') finish(since())
   else {
     const files = index(), by = new Map(files.map(file => [file.path, file]))
     if (!files.length) finish({ error: 'no_code' })
