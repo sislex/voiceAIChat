@@ -2845,7 +2845,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           && outbound.permissionMode !== 'plan' && (!req.labRun || !!isolation?.copy) && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await (editable ?? editableStands(outbound.makeMcpUrl).catch(() => []))
           if (stands.length && !turn.done) {
-            const change = await changeCode({ ...common, conversationId, stands, kept, access: deps.standCode, dispatcher, reader, editor: planner, page: pageTool?.run,
+            const change = await changeCode({ ...common, conversationId, stands, kept, access: deps.standCode, dispatcher, reader, editor: planner,
+              // The application of a laboratory copy does not run.
+              page: isolation?.copy ? undefined : pageTool?.run,
               // A resumed thread sends only the new message, while the change is judged by the latest messages.
               history: variables.mask(directChange && !coldHistory ? (await conversationHistory(deps.db.chat, userId, conversationId, conv, req.messageId, [], ROLES_HISTORY_CHARS)).text : plannerHistory), mask: value => variables.mask(value),
               progress: summary => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),

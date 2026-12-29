@@ -153,6 +153,15 @@ describe('code of a stand', () => {
     expect(run({ op: 'fetch', task, asks: ["разметка с классом 'quota-line' в клиенте"] }).text).toContain('src/web-ui/src/Quota.tsx')
   })
 
+  it('replaces every occurrence only when the block asks for it', () => {
+    put('src/web-ui/src/names.ts', 'old\nkeep\nold\n')
+    expect(run({ op: 'apply', edits: [{ path: 'src/web-ui/src/names.ts', find: 'old\n', put: '$&new\n' }] }).bad?.[0]?.why).toBe('найдено раз: 2')
+    expect(run({ op: 'apply', edits: [{ path: 'src/web-ui/src/names.ts', find: 'old\n', put: '$&new\n', all: true }, { path: 'src/web-ui/src/names.ts', find: 'absent', put: '', all: true }] })).toMatchObject({
+      done: ['src/web-ui/src/names.ts'], bad: [{ why: 'найдено раз: 0' }] })
+    expect(readFileSync(join(root, 'src/web-ui/src/names.ts'), 'utf8')).toBe('$&new\nkeep\n$&new\n')
+    rmSync(join(root, 'src/web-ui/src/names.ts'))
+  })
+
   it('applies exact blocks and reports the rest', () => {
     symlinkSync(tmpdir(), join(root, 'out'))
     const result = run({ op: 'apply', edits: [

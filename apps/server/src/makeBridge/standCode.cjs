@@ -287,7 +287,7 @@ const repositoryOf = name => (repos ??= repositories().map(repo => slash(path.re
 /** Every block must match once; what does not is returned to the model and nothing is guessed. */
 function apply() {
   const bad = [], done = new Set(), created = new Set()
-  for (const { path: name, find, put } of input.edits) {
+  for (const { path: name, find, put, all } of input.edits) {
     const fail = why => bad.push({ path: name, find, put, why })
     const file = path.resolve(root, name)
     let parent = path.dirname(file)
@@ -304,8 +304,8 @@ function apply() {
       if (!exists) { fail('файла нет'); continue }
       const raw = fs.readFileSync(file, 'utf8'), crlf = raw.includes('\r\n'), text = crlf ? raw.replaceAll('\r\n', '\n') : raw
       const count = text.split(find).length - 1
-      if (count !== 1) { fail('найдено раз: ' + count); continue }
-      const next = text.replace(find, () => put)
+      if (all ? !count : count !== 1) { fail('найдено раз: ' + count); continue }
+      const next = text.split(find).join(put)
       fs.writeFileSync(file, crlf ? next.replaceAll('\n', '\r\n') : next)
     }
     done.add(name)
