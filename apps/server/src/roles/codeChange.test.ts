@@ -56,6 +56,8 @@ describe('one-call code change', () => {
     expect(result.done && result.text).toContain('пройдено тестов: 3')
     expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra'])
     expect(run.requests[3]!.prompt).toContain('не трогай b')
+    // The login and the address may have been given in an earlier message.
+    expect(run.look).toHaveBeenCalledWith(expect.objectContaining({ task: expect.stringContaining('не трогай b') }))
     expect(run.rows.map(row => row.title)).toEqual(['Разбор просьбы', 'Поиск: какие файлы смотреть', 'Поиск: точные места', 'Правка', 'Сверка с просьбой'])
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
   })
