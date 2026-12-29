@@ -2320,10 +2320,10 @@ describe('turns: MCP-инструменты базы знаний и режим�
       const answer = await run.ask('Сделай кнопку со снимка синей', { attachments: ['up'] })
       expect(answer.text).toContain('Кнопка синяя.')
       expect(run.main).toHaveLength(0)
-      expect(run.stages.map(item => item.attachments?.length ?? 0)).toEqual([1, 0, 0, 0, 0, 0].slice(0, run.stages.length))
-      const sent = await sharp(Buffer.from(run.stages[0]!.attachments![0]!.dataBase64, 'base64')).metadata()
+      expect(run.stages.map(item => item.attachments?.length ?? 0)).toEqual([0, 1, 0, 0, 0, 0].slice(0, run.stages.length))
+      const sent = await sharp(Buffer.from(run.stages[1]!.attachments![0]!.dataBase64, 'base64')).metadata()
       expect(sent).toMatchObject({ width: 1600, format: 'jpeg' })
-      expect(run.stages[1]!.prompt).toContain('Кнопка «Новый чат»')
+      expect(run.stages[2]!.prompt).toContain('Кнопка «Новый чат»')
     })
 
     it('makes the change apart from the thread and tells the thread about it with the next message', async () => {
