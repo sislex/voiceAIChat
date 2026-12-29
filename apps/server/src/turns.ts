@@ -66,7 +66,7 @@ import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type TurnDispatch, type TurnPlan } from '@voicechat/shared'
-import { asksToWait, forecastPlan } from './roles/forecast.js'
+import { asksToWait, forecastPlan, namesPlan } from './roles/forecast.js'
 import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -1162,7 +1162,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const dispatchUsage: TurnMeta = {}
     const liveStage = dispatching && dispatchTarget ? stages.main('dispatcher') : undefined
     // Without a choice the turn goes the ordinary way with everything it has.
-    const choice = liveStage ? await prepare('диспетчер', shadowDispatch({ userId, budget, stages, target: dispatchTarget!, live: { stage: liveStage, usage: dispatchUsage } }, dispatchInput)) : null
+    const chose = liveStage ? await prepare('диспетчер', shadowDispatch({ userId, budget, stages, target: dispatchTarget!, live: { stage: liveStage, usage: dispatchUsage } }, dispatchInput)) : null
+    // One change of code in several places is one work: the planner only answered that no plan is needed.
+    const directCode = conv?.assistantKind === 'make' && (settings.directCodeChange !== false || !!req.labDirect) && process.env.VC_DIRECT_CODE_CHANGE !== '0'
+    const choice = chose?.path === 'plan' && chose.format === 'code_change' && directCode && !namesPlan(dispatchText) ? { ...chose, path: 'worker' as const } : chose
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
     // Records the same choice for the other modes. The turn does not wait for it and does not use it.
     if (dispatchTarget && !dispatching) void shadowDispatch({ userId, budget, stages, target: dispatchTarget }, dispatchInput)
@@ -1323,7 +1326,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (makeAutoPlan) permissionMode = 'plan'
     // A direct request to change code needs no tool loop; everything else, and any failure, takes the ordinary route below.
     let changeNote = resume?.note
-    const directChange = !useRoles && !directAnswer && (!choice || choice.format === 'code_change') && conv?.assistantKind === 'make' && (settings.directCodeChange !== false || !!req.labDirect) && process.env.VC_DIRECT_CODE_CHANGE !== '0'
+    const directChange = !useRoles && !directAnswer && (!choice || choice.format === 'code_change') && directCode
       && !!deps.rolesMode && !!deps.rolesExecute && !!deps.standCode && permissionMode !== 'plan' && !flow && !command && (!isolation || isolation.copy && req.labDirect) && !replay && !resume
       && !answeredQuestion && !req.answerQuestionId && !req.answerWithModel && !req.delegation
       && writesWholeEdits(model) && worthOneCall(req.segments.map(segment => segment.text).join(' '))

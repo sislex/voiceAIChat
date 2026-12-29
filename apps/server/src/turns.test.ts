@@ -2245,7 +2245,7 @@ describe('turns: MCP-инструменты базы знаний и режим�
   })
 
   describe('a direct code change in an ordinary Make conversation', () => {
-    async function make(answers: { gate: string }, patch: Record<string, unknown> = {}, lost?: { up: boolean }, shot?: string) {
+    async function make(answers: { gate: string; dispatch?: string }, patch: Record<string, unknown> = {}, lost?: { up: boolean }, shot?: string) {
       const db = await freshDb()
       const conv = await db.chat.createConversation(U, 'Make', 'make')
       await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.3-astra')
@@ -2269,7 +2269,8 @@ describe('turns: MCP-инструменты базы знаний и режим�
           }
           stages.push(req)
           const system = req.systemPrompt ?? ''
-          await h.onDone(system.includes('описываешь снимки экрана') ? '{"clear":true,"text":"Кнопка «Новый чат»"}'
+          await h.onDone(answers.dispatch && system.startsWith('You are the dispatcher of Sislexa') ? answers.dispatch
+            : system.includes('описываешь снимки экрана') ? '{"clear":true,"text":"Кнопка «Новый чат»"}'
             : system.includes('можно ли выполнить просьбу') ? answers.gate
             : req.prompt.includes('Выбери, что нужно посмотреть') ? '{"files":["src/a.ts"],"patterns":["a"]}'
             : req.prompt.includes('Назови все места') ? '{"summary":"a","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[]}'
@@ -2324,6 +2325,18 @@ describe('turns: MCP-инструменты базы знаний и режим�
       const sent = await sharp(Buffer.from(run.stages[1]!.attachments![0]!.dataBase64, 'base64')).metadata()
       expect(sent).toMatchObject({ width: 1600, format: 'jpeg' })
       expect(run.stages[2]!.prompt).toContain('Кнопка «Новый чат»')
+    })
+
+    it('changes several places without asking the planner, unless the user speaks of a plan', async () => {
+      const run = await make({ gate: change, dispatch: '{"path":"plan","parts":["menu","settings","input"],"history":"none","data":["project_code"],"format":"code_change","reason":"правка"}' })
+      await run.db.chat.setConversationProcessing(U, run.conv.id, 'dispatcher')
+      const answer = await run.ask('Исправь кнопки в меню, настройках и поле ввода')
+      expect(answer.text).toContain('Кнопка синяя.')
+      expect(answer.meta?.dispatch?.path).toBe('worker')
+      expect(run.stages.some(item => /план/i.test(item.systemPrompt?.slice(0, 200) ?? ''))).toBe(false)
+      run.stages.length = 0
+      await run.ask('Составь план и исправь кнопки в меню, настройках и поле ввода').catch(() => {})
+      expect(run.stages[1]!.systemPrompt).toMatch(/план/i)
     })
 
     it('makes the change apart from the thread and tells the thread about it with the next message', async () => {

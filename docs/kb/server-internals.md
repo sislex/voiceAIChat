@@ -4050,6 +4050,8 @@ Comparing on real work:
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
   everything in one growing context. A part counts only when it is real work with its own result: the same small change in
   several places, properties of one object, dependent steps and a choice between variants name no parts. A `report` skips the short answer from code: its few fragments never suffice.
+  A change of code in a Make conversation is the exception: it goes straight to the direct change, several places at once,
+  unless the user speaks of a plan or a confirmation (`namesPlan`). The planner used to answer that no plan was needed.
 - The checker of a plan is asked once more when its answer is not the promised JSON (`roles/assemble.ts`); before, one
   slip of the format replaced the summary with the raw outputs of the stages.
 - A `plan` choice always reaches the planner (`needsPlan` in `roles/route.ts`). `roles/forecast.ts` decides whether the
