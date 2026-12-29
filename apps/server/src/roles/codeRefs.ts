@@ -22,10 +22,10 @@ export function parseCodeRefs(text: string): CodeRef[] {
 
 export type ReadLines = (ref: CodeRef) => Promise<string>
 
-/** A read-only tool of Make for this turn, so the stand rules and access checks stay in Make. */
-export async function makeTool(address: string, name: string, args: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<unknown> {
+/** A tool of Make for this turn, read-only unless `write` is set, so the stand rules and access checks stay in Make. */
+export async function makeTool(address: string, name: string, args: Record<string, unknown>, fetchImpl: typeof fetch = fetch, write = false): Promise<unknown> {
   const url = new URL(address)
-  url.searchParams.set('ro', '1')
+  if (!write) url.searchParams.set('ro', '1')
   const response = await fetchImpl(url, { method: 'POST', signal: AbortSignal.timeout(15_000),
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })

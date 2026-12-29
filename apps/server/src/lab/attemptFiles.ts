@@ -41,8 +41,8 @@ export class AttemptFiles {
       const url = makeUrl(userId, conversationId)
       if (!url) throw Error('Make недоступен')
       // The application of a copy does not run, so its address leads nowhere on purpose.
-      const created = await makeTool(url, 'stand_create', { name: `Стенд ${stand.number} «${stand.name}», копия`.slice(0, 120), url: 'http://127.0.0.1:9/', folder: copy.folder, machineId: copy.machineId, proxy: false }) as { id: string }
-      await makeTool(url, 'stand_roles', { stand: created.id, develop: true })
+      const created = await makeTool(url, 'stand_create', { name: `Стенд ${stand.number} «${stand.name}», копия`.slice(0, 120), url: 'http://127.0.0.1:9/', folder: copy.folder, machineId: copy.machineId, proxy: false }, fetch, true) as { id: string }
+      await makeTool(url, 'stand_roles', { stand: created.id, develop: true }, fetch, true)
     } catch (error) { await drop(); throw error }
     return {
       /** What the attempt changed; the copy is removed even when this cannot be read. */
