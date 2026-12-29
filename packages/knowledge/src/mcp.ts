@@ -14,6 +14,8 @@ export const KB_DOCUMENT_CHAR_CAP = 8000
  * модели в CI-ране — ci/modelHooks.ts).
  */
 export interface KbToolEntry {
+  /** IDs delivered by capability_load across MCP requests in this turn. */
+  loadedCapabilityIds?: Set<string>
   onSkillLoaded?: (id: string, text: string) => void
   /** Present while the turn may hand a page check to a separate clean stage. */
   pageCheck?: () => ((input: { task?: string; id?: string }) => Promise<{ status: string; id?: string; text?: string }>) | undefined

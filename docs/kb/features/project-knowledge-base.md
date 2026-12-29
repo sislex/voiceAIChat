@@ -61,7 +61,13 @@ when a recent ready record exists for the same version.
 
 `kb/kbMcp.ts` can expose `capability_load` when the resolved conversation
 mode offers skills or scenarios. It resolves IDs against that mode's
-capabilities. Studio knowledge has its own versioned storage and access
+capabilities. The turn's broker entry keeps `loadedCapabilityIds` across
+MCP requests. Direct and embedded skills share this set. Only the first
+delivery calls `onSkillLoaded` with the expanded full skill for the turn log.
+Repeated skills and scenarios return a one-line acknowledgement. A new
+turn starts with a fresh entry.
+
+Studio knowledge has its own versioned storage and access
 checks outside the document index. Project rules require an explicit
 project context and active membership on each lookup. Publishing a personal
 revision creates a new entry without copying private history.

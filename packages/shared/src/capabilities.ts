@@ -192,9 +192,9 @@ export function skillText(skill: ModeSkill): string {
     ...(skill.tools.length ? [`Инструменты: ${skill.tools.join(', ')}.`] : [])].join('\n')
 }
 
-function scenarioText(scenario: ModeScenario, capabilities: ModeCapabilities, withSkills: boolean): string {
+function scenarioText(scenario: ModeScenario, capabilities: ModeCapabilities, renderSkill = skillText): string {
   const inputs = scenario.inputs.map(input => `- ${input.name}${input.required ? ' (обязательно)' : ''}: ${input.description}`)
-  const skills = withSkills ? capabilities.skills.filter(skill => scenario.skills.includes(skill.id)).map(skillText) : []
+  const skills = capabilities.skills.filter(skill => scenario.skills.includes(skill.id)).map(renderSkill)
   return [
     `Сценарий «${scenario.title}» (${scenario.id}). Когда применять: ${scenario.when}`,
     ...(inputs.length ? ['Входы (возьми из просьбы; обязательного не хватает — спроси один раз):', ...inputs] : []),
@@ -206,11 +206,11 @@ function scenarioText(scenario: ModeScenario, capabilities: ModeCapabilities, wi
 }
 
 /** Full text of a skill or a scenario (with the skills it relies on); null for an unknown id. */
-export function capabilityText(capabilities: ModeCapabilities, id: string): string | null {
+export function capabilityText(capabilities: ModeCapabilities, id: string, renderSkill = skillText): string | null {
   const skill = capabilities.skills.find(item => item.id === id)
-  if (skill) return skillText(skill)
+  if (skill) return renderSkill(skill)
   const scenario = capabilities.scenarios.find(item => item.id === id)
-  return scenario ? scenarioText(scenario, capabilities, true) : null
+  return scenario ? scenarioText(scenario, capabilities, renderSkill) : null
 }
 
 /** `ids` is for a turn whose skills the dispatcher already chose: the rest only has to stay reachable. */
@@ -256,7 +256,7 @@ export function capabilityInstructions(capabilities: ModeCapabilities, modeName:
     loaded.add(scenario.id)
     for (const id of scenario.skills) loaded.add(id)
     out.push({ id: `mode-scenario-${scenario.id}`, title: `Сценарий «${scenario.title}»`, enabled: true,
-      description: `Сценарий мода «${modeName}», выбран для этого хода.`, text: scenarioText(scenario, capabilities, true) })
+      description: `Сценарий мода «${modeName}», выбран для этого хода.`, text: scenarioText(scenario, capabilities) })
   }
   for (const id of selection?.skillIds ?? []) {
     const skill = capabilities.skills.find(item => item.id === id)
