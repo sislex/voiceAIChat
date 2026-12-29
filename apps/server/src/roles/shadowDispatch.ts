@@ -1,6 +1,6 @@
 import { SHADOW_DISPATCHER_ID, type ModeCapabilities, type TurnMeta } from '@voicechat/shared'
 import type { TurnStages } from '../turnStages.js'
-import { finishRole, sendRole, type RoleCallOptions, type Target } from './route.js'
+import { addSpend, finishRole, sendRole, type RoleCallOptions, type Target } from './route.js'
 
 /**
  * The dispatcher in the shadow: one cheap call beside the turn that records which route, mode and context it would
@@ -95,8 +95,9 @@ export function parseShadowChoice(text: string, input: Pick<ShadowInput, 'mode' 
   const one = <T extends string>(value: unknown, list: readonly T[]) => list.find(item => item === value)
   const many = (value: unknown) => Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string'))] : []
   const line = (value: unknown, limit: number) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : ''
-  const path = one(raw.path, SHADOW_PATHS), history = one(raw.history, SHADOW_HISTORY)
-  if (!path || !history) return null
+  // The latest messages are the safe choice when the model forgot to name the history.
+  const path = one(raw.path, SHADOW_PATHS), history = one(raw.history, SHADOW_HISTORY) ?? 'recent'
+  if (!path) return null
   const skills = new Set((input.mode?.capabilities?.skills ?? []).map(item => item.id))
   return {
     path, history,
@@ -127,11 +128,22 @@ export async function shadowDispatch(options: Options, load: () => Promise<Shado
   Object.assign(stage.snapshot, { system, input: prompt })
   let choice: ShadowChoice | null = null
   try {
-    const answer = await sendRole({ budget: options.budget, stages: options.stages }, target.client, { userId: options.userId, model: target.model, sessionId: null,
-      prompt, systemPrompt: system, systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan', reasoningEffort: 'low' },
-    stage, usage, {}, options.timeoutMs ?? TIMEOUT_MS)
-    stage.row.outputBytes = Buffer.byteLength(answer)
+    const ask = (text: string, spent: TurnMeta) => sendRole({ budget: options.budget, stages: options.stages }, target.client, { userId: options.userId, model: target.model, sessionId: null,
+      prompt: text, systemPrompt: system, systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan', reasoningEffort: 'low' },
+    stage, spent, {}, options.timeoutMs ?? TIMEOUT_MS)
+    let answer = await ask(prompt, usage)
     choice = parseShadowChoice(answer, input)
+    // A cheap model sometimes answers the request instead of choosing. One more call costs far less than a turn without a choice.
+    if (!choice && live && !options.budget.stopped) {
+      const spent: TurnMeta = {}
+      const unread = answer.slice(0, 1_000)
+      try {
+        answer = await ask(prompt + '\n\nReturn only the JSON object with the choice. Do not answer the request outside of it.', spent)
+        choice = parseShadowChoice(answer, input)
+        answer = `[not a choice] ${unread}\n\n${answer}`
+      } finally { addSpend(usage, spent) }
+    }
+    stage.row.outputBytes = Buffer.byteLength(answer)
     stage.snapshot.output = choice ? JSON.stringify(choice) : answer.slice(0, 2_000)
     if (choice) stage.row.reason = choice.reason
     else { stage.row.errorReason = 'unknown'; stage.row.errorMessage = 'unreadable_answer' }

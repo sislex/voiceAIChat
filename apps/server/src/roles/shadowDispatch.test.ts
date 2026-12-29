@@ -38,6 +38,7 @@ describe('dispatcher in the shadow', () => {
     expect(parseShadowChoice(ANSWER, input)).toMatchObject({ path: 'worker', mode: 'm2', skills: ['page'], data: ['open_page'], history: 'recent' })
     expect(parseShadowChoice('{"path":"guess","history":"none"}', input)).toBeNull()
     expect(parseShadowChoice('worker', input)).toBeNull()
+    expect(parseShadowChoice('{"path":"worker"}', input)).toMatchObject({ history: 'recent', data: [] })
   })
 
   it('records one tool-free call as its own stage', async () => {
@@ -58,6 +59,19 @@ describe('dispatcher in the shadow', () => {
     expect(await run.run()).toBeNull()
     expect(run.rows).toEqual([expect.objectContaining({ status: 'error' })])
     expect(run.budget.stopped).toBe(false)
+  })
+
+  it('asks a live dispatcher once more when it answered without a choice', async () => {
+    const run = (answers: string[]) => {
+      const rows: TurnStage[] = [], budget = new TurnBudget(), stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {}), usage = {}
+      const client: LlmClient = { send(_request, handlers) { handlers.onDone(answers.shift()!, { inputTokens: 100, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0 }); return { cancel() {} } } }
+      return { rows, usage, result: shadowDispatch({ userId: 'u', budget, stages, target: { provider: 'codex', model: 'luna', client }, live: { stage: stages.main('dispatcher'), usage } }, async () => input) }
+    }
+    const again = run(['Слева и справа', ANSWER])
+    expect(await again.result).toMatchObject({ path: 'worker' })
+    expect(again.usage).toMatchObject({ inputTokens: 200, outputTokens: 20 })
+    expect(again.rows.at(-1)).toMatchObject({ status: 'completed' })
+    expect(await run(['нет', 'опять нет']).result).toBeNull()
   })
 
   it('records nothing when its input could not be read', async () => {
