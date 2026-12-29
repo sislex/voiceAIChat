@@ -2290,7 +2290,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // Before anything is written: the laboratory can later repeat this request on the same files. A failure costs only that repeat.
     const editable = conv?.assistantKind === 'make' && deps.standCode && outbound.makeMcpUrl && permissionMode !== 'plan' && !outbound.readOnlyRemote && (!isolation || isolation.copy) && !replay
-      ? editableStands(outbound.makeMcpUrl).catch(() => []) : undefined
+      // The request names the stand by its number, while the library of an attempt numbers its only stand, the copy, anew.
+      ? editableStands(outbound.makeMcpUrl).then(stands => isolation?.copy ? stands.map(stand => ({ ...stand, number: isolation.copy!.number })) : stands).catch(() => []) : undefined
     const keep = (key: string) => editable!.then(stands => Promise.all(stands.map(stand => deps.standCode!.code(userId, stand, { op: 'keep', turn: key })))).catch(() => undefined)
     const kept = editable && !isolation ? keep(turnId) : undefined
     if (kept) turn.keepFiles = () => { void kept.then(() => keep(afterTurn(turnId))) }

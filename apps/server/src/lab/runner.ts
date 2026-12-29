@@ -338,7 +338,7 @@ export function createLab(deps: LabDeps): Lab {
     if (source) {
       try { copies.set(run.id, await deps.files!.open(userId, conversation.id, source, spec.answer!.turnId)) }
       catch (error) { return finish(run, 'error', { error: error instanceof Error ? error.message : String(error) }) }
-      sandbox.copy = true
+      sandbox.copy = { number: source.number }
     }
     if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
