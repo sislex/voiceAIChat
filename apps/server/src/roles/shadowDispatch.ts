@@ -51,6 +51,8 @@ export interface ShadowInput {
 const TIMEOUT_MS = 25_000
 /** So many separate areas with data to read are worth a plan. */
 const PLAN_PARTS = 3
+/** The full text of a skill is about 7 KB; the worker loads a missing one itself. */
+const MAX_SKILLS = 3
 const RECENT = 4, MESSAGE_CHARS = 500, REQUEST_CHARS = 4_000, MODES = 30, SKILLS = 40
 
 export const shadowText = `You are the dispatcher of Sislexa, a workspace where a model reads and changes code, opens pages and works with files, stands and boards. A user request comes to you first. Decide who does it and with what context. You do not do the work.
@@ -61,7 +63,7 @@ path:
 - plan: the request names two or more separate areas of code, pages or data to study or to change, none of which needs the result of another, with or without a common summary at the end. Not for one question, one change with its tests, or a text written from knowledge, whatever its length.
 parts: short names of the separate areas of code, pages or data that the request itself names to study or change one by one. Name them only when each one alone is real work with its own result (a study, an audit, a check of a whole scenario, a separate document). [] for one question, one change with its tests, one check or a text; for the same small change in several places; for properties or blocks of one thing made in one style; for steps that depend on each other (find, fix, then check); for a comparison that must see everything at once to choose the best.
 mode: id of a listed other mode only if the work is exactly what it describes and the current mode fits clearly worse, otherwise "". It applies to this request only.
-skills: ids of the skills the work needs, from the chosen mode or, without one, from the current mode, otherwise [].
+skills: ids from the chosen mode or, without one, from the current mode, otherwise []. At most ${MAX_SKILLS}, the most necessary first: every skill is long and is paid for at every step, and the worker can load another one later. Name a skill without which the work would go wrong, not one that is merely related. For a change of code name only skills about writing code, and [] when the mode has none.
 data: every source the work needs and no other: project_code — source files; open_page — what a page shows or how it behaves, also a page of a stand; stand — processes, logs, settings or versions of a stand; chat_files — files of this conversation; attachments; web; board — tasks. The stand where the code or the page is needs no separate mention.
 history: none only when the request is complete on its own; recent when the request continues, corrects or points at the messages shown («look now», «shorter», «do it»); search for any other question about this product, this work or our agreements, even when a message shown looks related, because an older one may hold the actual decision; also search when the request asks about or relies on an older decision, rule, permission, reason, address, place or name that is not in the messages shown: «did we decide», «why did we», «where is», «do I need to», «may I», «how do I now».
 find: only with search: 8 to 15 separate words that most likely stand in the old message itself, in its language. Not the words of the question alone: add the names of the things meant, synonyms and words of the likely answer.
@@ -114,7 +116,7 @@ export function parseShadowChoice(text: string, input: Pick<ShadowInput, 'mode' 
     // The model names the parts reliably but often still sends all of them to one worker, which costs far more.
     path: path === 'worker' && parts.length >= PLAN_PARTS && data.length ? 'plan' : path, ...(parts.length ? { parts } : {}),
     history, mode: other?.id ?? '',
-    skills: many(raw.skills).filter(item => skills.has(item)),
+    skills: many(raw.skills).filter(item => skills.has(item)).slice(0, MAX_SKILLS),
     data,
     find: line(raw.find, 400), format: one(raw.format, SHADOW_FORMATS) ?? 'short', unsure: raw.unsure === true, reason: line(raw.reason, 200),
     ...(typeof raw.answer === 'string' && raw.answer.trim() ? { answer: raw.answer.trim() } : {})
