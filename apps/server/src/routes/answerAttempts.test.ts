@@ -23,7 +23,7 @@ it('takes an answer apart and repeats its request in a separate conversation', a
     await db.chat.addMessage('ann', id, 'u0', 'Earlier', '12:00')
     await db.chat.addMessage('ann', id, 'ai', 'Earlier answer', '12:00', undefined, { turnId: 'turn-0' })
     await db.chat.addMessage('ann', id, 'u0', 'What changed?', '12:01')
-    await db.chat.addMessage('ann', id, 'ai', 'Nothing', '12:01', undefined, { turnId: 'turn-1' })
+    await db.chat.addMessage('ann', id, 'ai', 'Nothing', '12:01', undefined, { turnId: 'turn-1', answeredBy: { role: 'worker', provider: 'claude', model: 'claude-opus-5-6' } })
     await db.chat.addMessage('ann', id, 'u0', 'Later request', '12:02')
     const stage: TurnStage = { conversationId: id, turnId: 'turn-1', stageId: 'model', attempt: 1, ordinal: 1, kind: 'model', startedAt: 1_000, durationMs: 500,
       provider: 'claude', model: 'claude-sonnet-5-6', status: 'completed', errorReason: null, inputTokens: 10, outputTokens: 2, inputBytes: null, outputBytes: null, toolName: null,
@@ -32,7 +32,7 @@ it('takes an answer apart and repeats its request in a separate conversation', a
     const url = `/api/conversations/${id}/turns/turn-1`
 
     const trace = await app.inject({ url: url + '/trace' })
-    expect(trace.json()).toMatchObject({ request: 'What changed?', mode: 'normal', model: 'claude-sonnet-5-6', calls: 1, stages: [{ calls: [{ inputTokens: 10, merged: false }] }] })
+    expect(trace.json()).toMatchObject({ request: 'What changed?', mode: 'normal', model: 'claude-opus-5-6', calls: 1, stages: [{ calls: [{ inputTokens: 10, merged: false }] }] })
     expect((await app.inject({ url: url + '/attempts' })).json()).toMatchObject({ attempts: [], filesAvailable: true,
       modes: [{ mode: 'normal', reason: null }, { mode: 'roles', reason: expect.any(String) }, { mode: 'hybrid1', reason: expect.any(String) }] })
 
@@ -47,7 +47,7 @@ it('takes an answer apart and repeats its request in a separate conversation', a
     await lab.idle()
     const { attempts } = (await app.inject({ url: url + '/attempts' })).json()
     expect(attempts).toHaveLength(1)
-    expect(attempts).toMatchObject([{ experimentId: created.json().experimentId, mode: 'normal', provider: 'claude', model: 'claude-sonnet-5-6' }])
+    expect(attempts).toMatchObject([{ experimentId: created.json().experimentId, mode: 'normal', provider: 'claude', model: 'claude-opus-5-6[1m]' }])
     // The attempt starts from the same place: earlier messages are there, the answer and later ones are not.
     const [run] = await db.chat.listLabRuns(created.json().experimentId)
     expect(run!.conversationId).not.toBe(id)

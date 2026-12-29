@@ -38,7 +38,8 @@ export function registerAnswerAttempts(app: FastifyInstance, db: VoiceChatDb, la
     const found = await db.chat.turnStages(userId, conversationId, turnId)
     if (!found?.turnId || !found.stages.length) return null
     const pair = requestOf(await db.chat.listMessages(userId, conversationId), found.turnId)
-    return { ...buildTurnTrace(conversationId, found.turnId, found.stages), request: pair ? redact(pair.request.text) : null }
+    const built = buildTurnTrace(conversationId, found.turnId, found.stages)
+    return { ...built, request: pair ? redact(pair.request.text) : null, model: pair?.answer.meta?.answeredBy?.model ?? pair?.answer.meta?.model ?? built.model }
   }
 
   async function source(userId: string, conversationId: string, turnId: string) {
@@ -91,11 +92,13 @@ export function registerAnswerAttempts(app: FastifyInstance, db: VoiceChatDb, la
     if (typeof task === 'string') return reply.code(400).send({ error: task })
     const original = (await db.chat.turnStages(userId, id, turnId))?.stages.find(stage => stage.kind === 'model' && stage.model)
     const { conversation, capabilities } = from
+    // An answer of a change has no ordinary model stage; the message knows who answered.
+    const answered = from.pair.answer.meta?.answeredBy ?? original
     const variants: LabVariant[] = []
     for (const [index, wanted] of parsed.data.variants.entries()) {
       const reason = reasonAgainst(wanted.mode, capabilities)
       if (reason) return reply.code(422).send({ error: 'mode_unavailable', mode: wanted.mode, message: reason })
-      const provider = wanted.provider ?? original?.provider ?? conversation.llmProvider, model = wanted.model ?? original?.model ?? conversation.llmModel
+      const provider = wanted.provider ?? answered?.provider ?? conversation.llmProvider, model = wanted.model ?? answered?.model ?? conversation.llmModel
       if ((provider !== 'claude' && provider !== 'codex') || !model) return reply.code(422).send({ error: 'unknown_model' })
       const own = capabilities && parseModeCapabilities({ ...capabilities, dispatcher: { ...capabilities.dispatcher, enabled: wanted.mode === 'hybrid1' } })
       variants.push({ id: `${wanted.mode}.${index + 1}`, title: `${TITLES[wanted.mode]} · ${model}`.slice(0, 80), provider, model,
