@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
+import type { LlmAttachment, LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
 import { changeCode, pageNames, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
@@ -9,7 +9,7 @@ const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check"
 const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
 const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
 
-function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string) {
+function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string, images?: () => Promise<LlmAttachment[] | undefined>) {
   const requests: LlmRequest[] = [], rows: Array<{ title?: string; request?: StageRequest }> = []
   // Most cases are about other steps: there the second look finds nothing.
   const target = (model: string) => {
@@ -32,7 +32,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
   const check = vi.fn<StandCodeAccess['check']>(async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }))
   const look = page && vi.fn(async () => ({ status: 'done' as const, text: page.shift()! }))
   const result = changeCode({
-    userId: 'u', text, conversationId, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
+    userId: 'u', text, conversationId, images, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
     access: { code, check, ...access }, dispatcher: target('luna'), reader: target('terra'), editor: target('astra'), page: look,
     stages: new TurnStages('c', 't', async stage => { rows.push(stage) }, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value
   })
@@ -127,6 +127,19 @@ describe('one-call code change', () => {
     const down = setup({ luna: [GATE], terra: [FIRST, 'ОБРЫВ', 'ОБРЫВ', 'ОБРЫВ'], astra: ['ОБРЫВ', 'ОБРЫВ', PLACES, EDIT] })
     expect(await down.result).toMatchObject({ done: false })
     expect(down.code).not.toHaveBeenCalledWith('u', expect.anything(), expect.objectContaining({ op: 'apply' }))
+  })
+
+  const shot: LlmAttachment = { serverPath: 'storage:a.png', runnerName: 'input-0.jpg', dataBase64: '/9j/' }
+  it('turns a screenshot into words once and never sends it to the editor', async () => {
+    const run = setup({ luna: [GATE], terra: ['{"clear":true,"text":"Раздел «Чаты», кнопка «Новый чат»"}', FIRST, PLACES], astra: [EDIT] }, {}, undefined, 'Поправь отступ, как на снимке', undefined, async () => [shot])
+    expect(await run.result).toMatchObject({ done: true })
+    expect(run.requests.map(item => item.attachments?.length ?? 0)).toEqual([1, 0, 0, 0, 0])
+    expect(run.code.mock.calls[0]![2]).toMatchObject({ op: 'map', task: expect.stringContaining('кнопка «Новый чат»') })
+  })
+  it.each([['the picture itself is needed', async () => [shot], ['{"clear":false}']], ['the attachment is not a picture', async () => undefined, []]])('goes the ordinary way when %s', async (_name, images, terra) => {
+    const run = setup({ luna: [GATE], terra: [...terra] }, {}, undefined, 'Сделай как на снимке', undefined, images)
+    expect(await run.result).toMatchObject({ done: false })
+    expect(run.code).not.toHaveBeenCalled()
   })
 
   it('leaves unclear requests to the ordinary route before reading any code', async () => {

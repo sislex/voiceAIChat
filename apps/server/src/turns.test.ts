@@ -2245,7 +2245,7 @@ describe('turns: MCP-инструменты базы знаний и режим�
   })
 
   describe('a direct code change in an ordinary Make conversation', () => {
-    async function make(answers: { gate: string }, patch: Record<string, unknown> = {}, lost?: { up: boolean }) {
+    async function make(answers: { gate: string }, patch: Record<string, unknown> = {}, lost?: { up: boolean }, shot?: string) {
       const db = await freshDb()
       const conv = await db.chat.createConversation(U, 'Make', 'make')
       await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.3-astra')
@@ -2269,17 +2269,18 @@ describe('turns: MCP-инструменты базы знаний и режим�
           }
           stages.push(req)
           const system = req.systemPrompt ?? ''
-          await h.onDone(system.includes('можно ли выполнить просьбу') ? answers.gate
+          await h.onDone(system.includes('описываешь снимки экрана') ? '{"clear":true,"text":"Кнопка «Новый чат»"}'
+            : system.includes('можно ли выполнить просьбу') ? answers.gate
             : req.prompt.includes('Выбери, что нужно посмотреть') ? '{"files":["src/a.ts"],"patterns":["a"]}'
             : req.prompt.includes('Назови все места') ? '{"summary":"a","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[]}'
             : req.prompt.includes('строгий рецензент') ? 'ГОТОВО'
             : '@@@ src/a.ts\n<<<<<<< НАЙТИ\nx\n=======\ny\n>>>>>>>\nИТОГ: Кнопка синяя.\nСТРАНИЦА: нет', usage)
         })()
         return { cancel() {} }
-      } }
+      }, supportsInputImages: async () => true }
       const code = vi.fn(async (_user: string, _stand: unknown, input: { op: string }) => input.op === 'apply' ? { done: ['src/a.ts'], bad: [] } : { text: 'код', hits: '', tree: '' })
       const turns = createTurnManager({ db, claude: recorder().client, codex, rolesMode: true, rolesExecute: true, kb, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: broker(),
-        makeMcpBaseUrl: 'http://stand/mcp/make?k=test',
+        makeMcpBaseUrl: 'http://stand/mcp/make?k=test', ...(shot ? { resolveUpload: () => shot } : {}),
         standCode: { code: code as never, check: async () => lost ? { ok: false, failures: [{ path: 'src/a.test.ts', test: 'a', message: 'expected y' }] }
           : { ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] } } as never, ...(lost ? { chatModelApi: true, modelApiTools: () => lost.up } : {}) })
       const ask = async (text: string, lab = {}) => {
@@ -2309,6 +2310,20 @@ describe('turns: MCP-инструменты базы знаний и режим�
         // The copy already holds the kept files and is removed with the attempt.
         expect(run.code.mock.calls.map(call => call[2].op)).not.toContain('keep')
       } finally { await sandbox.close(0, async () => {}) }
+    })
+
+    it('reads a screenshot of the request once and changes the code from its words', async () => {
+      const { default: sharp } = await import('sharp')
+      const shot = join(mkdtempSync(join(tmpdir(), 'shot-')), 'screen.png')
+      await sharp({ create: { width: 2000, height: 1000, channels: 3, background: 'red' } }).png().toFile(shot)
+      const run = await make({ gate: change }, {}, undefined, shot)
+      const answer = await run.ask('Сделай кнопку со снимка синей', { attachments: ['up'] })
+      expect(answer.text).toContain('Кнопка синяя.')
+      expect(run.main).toHaveLength(0)
+      expect(run.stages.map(item => item.attachments?.length ?? 0)).toEqual([1, 0, 0, 0, 0, 0].slice(0, run.stages.length))
+      const sent = await sharp(Buffer.from(run.stages[0]!.attachments![0]!.dataBase64, 'base64')).metadata()
+      expect(sent).toMatchObject({ width: 1600, format: 'jpeg' })
+      expect(run.stages[1]!.prompt).toContain('Кнопка «Новый чат»')
     })
 
     it('makes the change apart from the thread and tells the thread about it with the next message', async () => {
