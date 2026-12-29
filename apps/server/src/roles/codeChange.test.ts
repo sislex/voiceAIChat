@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmAttachment, LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, pageNames, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
+import { changeCode, pageNames, earlierLogin, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
@@ -19,6 +19,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
       if (!review) requests.push(request)
       const text = review ? 'ГОТОВО' : answers[model]?.shift()?.replace(/^СВЕРКА:/, '')
       if (text === 'ОБРЫВ') { handlers.onSession?.('lost'); handlers.onError('Соединение с исполнителем Codex оборвалось до конца ответа — ход остановлен.'); return { cancel() {} } }
+      if (text === '429') { handlers.onError('Reconnecting... 1/5 (exceeded retry limit, last status: 429 Too Many Requests)'); return { cancel() {} } }
       if (text === undefined || text === 'ОШИБКА') { handlers.onError('no answer'); return { cancel() {} } }
       calls++
       handlers.onSession?.('session-' + model)
@@ -32,7 +33,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
   const check = vi.fn<StandCodeAccess['check']>(async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }))
   const look = page && vi.fn(async () => ({ status: 'done' as const, text: page.shift()! }))
   const result = changeCode({
-    userId: 'u', text, conversationId, images, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
+    userId: 'u', text, conversationId, images, busyPauseMs: 1, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
     access: { code, check, ...access }, dispatcher: target('luna'), reader: target('terra'), editor: target('astra'), page: look,
     stages: new TurnStages('c', 't', async stage => { rows.push(stage) }, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value
   })
@@ -61,6 +62,13 @@ describe('one-call code change', () => {
     expect(await run.result).toMatchObject({ done: true })
     expect(run.look).toHaveBeenCalledWith(expect.objectContaining({ task: expect.stringContaining('тестовый вход admin / 123') }))
     expect(loginOf('Сделай кнопку синей. Добавь тест.')).toBe('')
+  })
+
+  it('takes the login given earlier only for the same stand', () => {
+    const said = ['Покажи список', 'На проде пароль другой: secret-1.', 'Стенд 12. Тестовый вход other / 9.', 'Объясни список бесед в стенде №2.\nТестовый вход admin / 123; перезапуск не нужен.']
+    expect(earlierLogin(said, { number: 2 })).toBe('Тестовый вход admin / 123;')
+    expect(earlierLogin(said, { number: 1 })).toBe('')
+    expect(earlierLogin(['http://localhost:31273 — пароль 123'], { number: 7, url: 'http://localhost:31273/#/chat' })).toContain('123')
   })
 
   it('finds, edits and checks in four calls without the conversation', async () => {
@@ -127,6 +135,17 @@ describe('one-call code change', () => {
     const down = setup({ luna: [GATE], terra: [FIRST, 'ОБРЫВ', 'ОБРЫВ', 'ОБРЫВ'], astra: ['ОБРЫВ', 'ОБРЫВ', PLACES, EDIT] })
     expect(await down.result).toMatchObject({ done: false })
     expect(down.code).not.toHaveBeenCalledWith('u', expect.anything(), expect.objectContaining({ op: 'apply' }))
+  })
+
+  it('repeats a refused second look and says when it did not happen', async () => {
+    const again = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'СВЕРКА:429', 'СВЕРКА:' + EDIT.replace('ИТОГ: ', 'ИТОГ: Полностью. ')] })
+    const done = await again.result
+    expect(done.done && done.text).toContain('Полностью.')
+    expect(done.done && done.text).not.toContain('не выполнена')
+    expect(again.requests.filter(item => item.prompt === reviewText)).toHaveLength(2)
+    const refused = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'СВЕРКА:429', 'СВЕРКА:429'] })
+    const result = await refused.result
+    expect(result.done && result.text).toContain('Сверка правки с просьбой не выполнена')
   })
 
   const shot: LlmAttachment = { serverPath: 'storage:a.png', runnerName: 'input-0.jpg', dataBase64: '/9j/' }

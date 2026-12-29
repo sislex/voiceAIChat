@@ -4060,6 +4060,11 @@ attachment is not a picture or was not loaded, or when the runner does not accep
 `SCREENSHOT_SIDES` tries 1600, 1280, 1024 and 768 pixels and takes the largest that fits 128 KiB, the limit of the model API.
 Paths and sign-in details are taken only from the words of the user, never from the description of a picture.
 
+A step of the one-call edit that the provider refused with 429 is repeated once after 15 seconds; a lost connection is repeated at
+once. If the second look at the edit still fails, the edit stays and the report says that the comparison with the request did not happen.
+The page check takes the login of the stand from the request, and otherwise from the latest message of the user in this
+conversation that names the same stand by number or address (`earlierLogin`).
+
 ## Role plans with file changes
 
 File-changing stages are opt-in: Core accepts and advertises them only when role

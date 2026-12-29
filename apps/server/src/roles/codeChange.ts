@@ -18,6 +18,10 @@ interface Options extends RoleCallOptions {
   history: string
   /** Screenshots of the request, ready for a model; undefined when some attachment is not a picture. */
   images?: () => Promise<LlmAttachment[] | undefined>
+  /** Earlier messages of the user in this conversation, the latest first; the login of a stand is usually given once. */
+  said?: () => Promise<string[]>
+  /** The wait before the one repeat of a step refused for too many requests. */
+  busyPauseMs?: number
   stands: ChangeStand[]
   access: StandCodeAccess
   dispatcher: Target
@@ -37,6 +41,7 @@ export type ChangeOutcome = { usage: TurnMeta } & ({ done: true; text: string } 
 
 const CALL_MS = 5 * 60_000
 const SEARCH_MS = 90_000
+const BUSY_PAUSE_MS = 15_000
 const FIX_ROUNDS = 3
 /** One line of a page took two minutes of single browser calls; a longer check is reported as not finished. */
 const PAGE_MS = 3 * 60_000
@@ -109,6 +114,17 @@ export const reviewText = `Типы и тесты запустятся посл�
 /** Sentences of the request that say how to sign in. The checker sees only the start of a long request, and an account in its last line was missed. */
 export function loginOf(request: string): string {
   return request.split(/(?<=[.!?;])\s+|\n/).filter(part => /логин|парол|тестов\S* (?:вход|уч[её]тн|пользовател)|\blogin\b|password/i.test(part)).join(' ').slice(0, 400)
+}
+
+/** The login the user gave earlier for this very stand; words about another place never reach it. */
+export function earlierLogin(messages: readonly string[], stand: Pick<ChangeStand, 'number' | 'url'>): string {
+  const host = stand.url ? stand.url.replace(/^https?:\/\//, '').split(/[/#?]/)[0]! : ''
+  const named = new RegExp(`стенд\\p{L}*\\s*(?:№\\s*)?${stand.number}(?!\\d)`, 'iu')
+  for (const text of messages) {
+    const login = named.test(text) || host && text.includes(host) ? loginOf(text) : ''
+    if (login) return login
+  }
+  return ''
 }
 
 export function parseEdits(text: string): CodeEdit[] {
@@ -184,6 +200,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         onSession(id) { sessionId = id; handlers.onSession?.(id) },
         onUsage: data => handlers.onUsage?.(own(data)), onDone: (text, meta) => handlers.onDone(text, own(meta)) }) }
       options.progress?.(label)
+      let busy = false
       try {
         const output = await sendRole(options, client, { userId, model: target.model, sessionId, prompt, systemPrompt: system, systemPromptMode: 'replace',
           executionDisabled: true, textOnly: true, ...(attachments?.length && { attachments }), ...(thread && { keepSession: true }), permissionMode: 'plan', reasoningEffort: effort }, stage, spent, usage, timeoutMs)
@@ -194,7 +211,8 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       } catch (error) {
         stage.row.errorReason = 'unknown'
         stage.row.errorMessage = String(error instanceof Error ? error.message : error).slice(0, 500)
-        if (!again || !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
+        busy = /\b429\b|too many requests/i.test(stage.row.errorMessage)
+        if (!again || !busy && !brokenConnection(stage.row.errorMessage) || options.budget.stopped || options.budget.limit()) throw error
         // The step only reads its prompt, so a lost answer costs one repeat instead of the whole change.
         sessionId = before
         if (!before) latest = undefined
@@ -204,6 +222,9 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         finishRole({ ...options, onSpend: undefined }, target, stage, spent, usage)
         options.onSpend?.(withRoleSpend({}, usage))
       }
+      // A provider that refused for the number of requests refuses an immediate repeat too.
+      if (busy) await new Promise(resolve => setTimeout(resolve, options.busyPauseMs ?? BUSY_PAUSE_MS))
+      if (options.budget.stopped) throw new Error('cancelled')
       return say(prompt, label, false, attachments)
     }
     return (prompt: string, label = title, attachments?: LlmAttachment[]) => say(prompt, label, true, attachments)
@@ -375,9 +396,11 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const unfinished = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout') && !result.runs.some(item => item.status === 'failed')
     const accepted = () => passed() || !bad.length && (nothing() || unfinished())
 
+    let unreviewed = false
     const reviewed = await edit(reviewText, 'Сверка с просьбой').catch(error => {
       // The checked edit stays: a second look that did not happen is no reason to do the work again.
       if (options.budget.stopped) throw error
+      unreviewed = true
       return ''
     })
     if (await write(reviewed) || bad.length) {
@@ -388,7 +411,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const onPage = gate.check !== false && !!options.page && !!steps && !/^нет\.?$/i.test(steps)
     const look = async () => {
       options.progress?.('Проверка страницы')
-      const login = loginOf(options.text)
+      const login = loginOf(options.text) || earlierLogin(await options.said?.().catch(() => []) ?? [], stand)
       let answer = await options.page!({ task: `Проверь изменение на стенде ${stand.number}${stand.url ? ': ' + stand.url : ''}. Просьба пользователя: ${request.slice(0, 1500)}${context}\nЧто сделано: ${summary}\nПроверка: ${steps}\n${login ? `Вход на стенд дал сам пользователь: ${login} Если открылся экран входа или сессия истекла, войди этими данными и продолжай.\n` : ''}Если нужного места не видно, сначала раскрой панель, в которой оно находится, или наведи на неё указатель. После восьми шагов без нового результата остановись и напиши, что успел увидеть.\nПервой строкой ответа напиши «ПРОШЛО», «НЕ ПРОШЛО» или «НЕ ПРОВЕРЕНО», затем коротко, что видно. «ПРОШЛО» — если главное из просьбы работает; «НЕ ПРОШЛО» — только если не работает то, о чём просили, или его сломала проверяемая часть. Ошибки в журнале страницы считай, только если их вызвало проверяемое действие: запросы 401 до входа и отменённые при переходе запросы не ошибка, упомяни их одной фразой; мелочи, которые проверить не удалось, перечисли отдельно. Типы и тесты уже проверил сервер: о них не пиши. Твои собственные инструменты (браузер, база знаний, история) работают из основной сборки, а не из кода стенда: их ответ не показывает эту правку. Если нужной части нет из-за выключенного приложения, прав или данных стенда, это «НЕ ПРОВЕРЕНО»: назови причину. Тестовые записи не удаляй и разрешения на это не спрашивай, только назови их.`, plain: { timeoutMs: PAGE_MS } })
       while (answer.status === 'running' && !options.budget.stopped) answer = await options.page!({ id: answer.id })
       return answer.status === 'done' ? answer.text ?? '' : 'НЕ ПРОВЕРЕНО\n' + (answer.text ?? '')
@@ -425,7 +448,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const tests = result?.runs?.filter(item => item.check === 'tests').reduce((sum, item) => sum + (item.total ?? 0), 0) ?? 0
     const checked = unfinished() ? `Проверка не уложилась в отведённое время, ошибок до этого не найдено: ${result?.runs?.every(item => item.check !== 'types' || item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, тесты не завершены. Запустите их отдельно.`
       : passed() && slow ? `Полная проверка не уложилась в отведённое время: ${result?.runs?.some(item => item.check === 'types' && item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, ${tests ? `пройдены только ближайшие к правке тесты: ${tests}` : 'тесты не пройдены до конца'}.` : passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
-    return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked,
+    return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked, ...(unreviewed ? ['Сверка правки с просьбой не выполнена: модель не ответила.'] : []),
       seen ? (/^\W*НЕ ПРОШЛО/i.test(seen) ? '⚠️ ' : '') + 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
   } catch (error) {
     return back((error instanceof Error ? error.message : String(error)).slice(0, 500), note)

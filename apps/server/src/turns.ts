@@ -2860,6 +2860,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               page: isolation?.copy ? undefined : pageTool?.run,
               // A resumed thread sends only the new message, while the change is judged by the latest messages.
               history: variables.mask(directChange && !coldHistory ? (await conversationHistory(deps.db.chat, userId, conversationId, conv, req.messageId, [], ROLES_HISTORY_CHARS)).text : plannerHistory), mask: value => variables.mask(value),
+              said: async () => (await deps.db.chat.historyText(userId, conversationId, req.messageId)).filter(item => item.role !== 'ai').map(item => variables.mask(item.text)).reverse(),
               progress: summary => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
               onSpend: spent => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } })
             addSpend(usage, change.usage)
