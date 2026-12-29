@@ -37,9 +37,10 @@ export function registerAnswerAttempts(app: FastifyInstance, db: VoiceChatDb, la
   async function trace(userId: string, conversationId: string, turnId?: string): Promise<TurnTrace | null> {
     const found = await db.chat.turnStages(userId, conversationId, turnId)
     if (!found?.turnId || !found.stages.length) return null
-    const pair = requestOf(await db.chat.listMessages(userId, conversationId), found.turnId)
+    const [messages, conversation] = await Promise.all([db.chat.listMessages(userId, conversationId), db.chat.getConversation(userId, conversationId)])
+    const pair = requestOf(messages, found.turnId)
     const built = buildTurnTrace(conversationId, found.turnId, found.stages)
-    return { ...built, request: pair ? redact(pair.request.text) : null, model: pair?.answer.meta?.answeredBy?.model ?? pair?.answer.meta?.model ?? built.model }
+    return { ...built, ...(conversation && { title: conversation.title }), request: pair ? redact(pair.request.text) : null, model: pair?.answer.meta?.answeredBy?.model ?? pair?.answer.meta?.model ?? built.model }
   }
 
   async function source(userId: string, conversationId: string, turnId: string) {
