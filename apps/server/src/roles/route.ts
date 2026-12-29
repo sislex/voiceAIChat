@@ -34,10 +34,13 @@ type Options = {
   skip?: string
   /** The dispatcher of the mode already chose the skills of this turn: see goesPastDispatcher. */
   dispatched?: boolean
+  /** The dispatcher of the conversation decided that the request needs a plan. */
+  needsPlan?: boolean
   dispatcher?: Target
   planner: Target
   builtin: (id: string) => string
-  approval?: boolean
+  /** Whether a plan waits for the user; a function decides by the plan itself. */
+  approval?: boolean | ((plan: TurnPlan) => Promise<boolean>)
   browser?: boolean
   /** A self-contained page check may run without the conversation. */
   clean?: boolean
@@ -282,7 +285,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
   const planAsked = asksPlan(options.text)
   // A dispatcher that cannot answer is still worth its price when a long request may need a plan.
   const dispatchSkipped = !!options.skip && !options.clean && (planAsked || options.text.length <= DIRECT_LIMIT)
-  let planner = planAsked
+  let planner = planAsked || !!options.needsPlan
   for (const role of ['dispatcher', 'planner'] as const) {
     if (options.budget.stopped || options.budget.limit()) break
     if (role === 'dispatcher' && options.dispatched) continue
@@ -352,7 +355,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
         row.outcome = 'planned'
         row.planStageCount = value.plan.stages.length
         row.planDepth = planWaves(value.plan).length
-        if (options.approval === false) break
+        if (typeof options.approval === 'function' ? !await options.approval(value.plan) : options.approval === false) break
       } else row.outcome = 'answered'
       let text = value.kind === 'answer' ? value.text : [value.plan.goal,
         ...value.plan.stages.map((s, i) => (i + 1) + '. ' + s.title)].join('\n')

@@ -4028,6 +4028,11 @@ Comparing on real work:
   take one for this turn only: an available mode of the same conversation kind, never an operator one. Its texts, skills and
   context switches apply; the model, the confirmations and the stored conversation mode do not change. A mode under a studio
   incident is left out. `meta.dispatch.modeName` names the mode that was used.
+- A `plan` choice always reaches the planner (`needsPlan` in `roles/route.ts`). `roles/forecast.ts` decides whether the
+  plan waits for the user: it does when a stage writes, or when the median price of the user's finished stages on the same
+  model, times the stages, exceeds `Settings.planApprovalUsd` (default 0.3). Fewer than five earlier stages give no price,
+  and only a writing plan waits. The numbers and the reason go to `TurnMeta.planForecast`. Prices of plan stages live in
+  `turn_stages.role_data_json`, not in `cost_usd`. `VC_ROLES_REQUIRE_APPROVAL=0` still never waits.
 - In this mode a question about the code of a stand (`data` is only `project_code` and `stand`, no attachments, not a
   change) needs no tool loop: `roles/codeAnswer.ts` lets the cheap reading model name the places in two calls and the chosen
   model answer from them in one, with one request for more code allowed. No single stand, no place found or too little code

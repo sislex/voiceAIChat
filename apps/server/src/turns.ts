@@ -65,7 +65,8 @@ import { StudioVariables } from './studio/variables.js'
 import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
-import type { CapabilitySelection, TurnDispatch } from '@voicechat/shared'
+import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type TurnDispatch, type TurnPlan } from '@voicechat/shared'
+import { forecastPlan } from './roles/forecast.js'
 import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -1332,7 +1333,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Approved runs already use repeatRequest. Immediate runs must also use the published upload list.
     // Laboratory runs never wait for a person.
     const planApproval = req.labRun ? false : deps.rolesRequireApproval
-    const immediate = useRoles && deps.rolesExecute && !saved && planApproval === false && req.messageId
+    const immediate = useRoles && deps.rolesExecute && !saved && (planApproval === false || choice) && req.messageId
       ? await prepare('исходное сообщение', deps.db.chat.getMessage(userId, conversationId, req.messageId)) : undefined
     const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
     const uploadIds = roleSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
@@ -2351,6 +2352,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const kept = editable && !isolation ? keep(turnId) : undefined
     if (kept) turn.keepFiles = () => { void kept.then(() => keep(afterTurn(turnId))) }
     let routing: RoleRoute | undefined
+    let planForecast: PlanForecast | undefined
     const handlers: LlmStreamHandlers = {
         onSession: async (sid) => {
           if (turn.done) return
@@ -2475,6 +2477,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(activity.length ? { activity } : {})
           }
           if (routing) Object.assign(merged, roleMeta(routing, req.messageId))
+          if (planForecast) merged.planForecast = planForecast
           if (dispatch) merged.dispatch = dispatch
           if (req.answerWithModel) merged.sourceMessageId = req.messageId
           merged = variables.mask(merged)
@@ -2803,8 +2806,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       const openPage = (makeBrowser?.available ? makeBrowser.session : conv?.assistantKind === 'make' ? null : conv)?.previewUrl ?? undefined
-      if (!saved && !directChange && !dispatched) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage || !!choice, planner, dispatcher, page: openPage && variables.mask(openPage),
-        browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval: planApproval,
+      // The dispatcher shows a plan only when it changes something or similar work used to be expensive.
+      const approval = choice && planApproval !== false ? async (plan: TurnPlan) => {
+        const { ask, forecast } = forecastPlan(plan, await deps.db.chat.pastPlanStages(userId).catch(() => []),
+          { read: (readTarget(deps, planner, usable, accounted) ?? planner).model, write: planner.model }, settings.planApprovalUsd ?? DEFAULT_SETTINGS.planApprovalUsd!)
+        planForecast = forecast
+        return ask
+      } : planApproval
+      if (!saved && !directChange && !dispatched) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage || !!choice, needsPlan: choice?.path === 'plan', planner, dispatcher, page: openPage && variables.mask(openPage),
+        browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false
           const access = await resolveWrite()
