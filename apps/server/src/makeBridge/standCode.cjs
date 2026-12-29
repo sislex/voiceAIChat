@@ -266,6 +266,22 @@ function cut(files, by, budget = 90_000, testCount = 3) {
   return { text: [...parts, ...more].map(part => part.text).join('\n\n'), files: [...want.keys()], dropped }
 }
 
+/** Tests that mention what the edit replaced, rare names first: they run when all related tests do not fit the limit. */
+function nearTests(files, limit = 6) {
+  const names = [...new Set((input.code + ' ' + input.files.map(name => path.posix.basename(name).replace(/\.\w+$/, '')).join(' ')).match(/[A-Za-z_][\w-]{3,}/g) ?? [])].slice(0, 400)
+  const repos = new Set(input.files.map(name => repositoryOf(name)))
+  const tests = files.filter(file => /\.(test|spec)\./.test(file.path) && !/e2e|system-tests/.test(file.path) && !input.files.includes(file.path) && repos.has(repositoryOf(file.path)))
+    .map(file => ({ path: file.path, words: new Set(file.text.match(/[A-Za-z_][\w-]{3,}/g) ?? []), score: 0 }))
+  for (const name of names) {
+    const own = tests.filter(file => file.words.has(name))
+    for (const file of own) file.score += Math.log(tests.length / own.length)
+  }
+  // A huge file mentions everything and runs for minutes.
+  return tests.filter(file => file.score > 0).sort((a, b) => b.score / b.words.size ** .25 - a.score / a.words.size ** .25).slice(0, limit).map(file => file.path)
+}
+let repos
+const repositoryOf = name => (repos ??= repositories().map(repo => slash(path.relative(root, repo)))).filter(repo => !repo || name.startsWith(repo + '/')).sort((a, b) => b.length - a.length)[0]
+
 /** Every block must match once; what does not is returned to the model and nothing is guessed. */
 function apply() {
   const bad = [], done = new Set(), created = new Set()
@@ -315,6 +331,7 @@ try {
     else if (input.op === 'map') { const found = hits(files, terms(input.task, files)); finish({ hits: show(found), tree: tree(files, found) }) }
     else if (input.op === 'look') finish(look(files, by))
     else if (input.op === 'cut') finish(cut(files, by))
+    else if (input.op === 'tests') finish({ files: nearTests(files) })
     else if (input.op === 'fetch') finish({ text: fetchCode(files, by, input.asks.slice(0, 16)).map(part => part.text).join('\n\n') })
     else finish(errorCode(by))
   }

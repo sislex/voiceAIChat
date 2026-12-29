@@ -112,10 +112,12 @@ describe('one-call code change', () => {
       .mockResolvedValueOnce({ ok: true, runs: [{ check: 'types', dir: '.', status: 'ok' }] })
       .mockResolvedValueOnce({ ok: false, runs: [{ check: 'types', dir: '.', status: 'ok' }, { check: 'tests', dir: '.', status: 'timeout' }] })
       .mockResolvedValue({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 2 }] })
-    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT.replace('src/a.ts', 'src/a.test.ts')] }, { check })
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT.replace('src/a.ts', 'src/a.test.ts')] }, {
+      check, code: vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: ['src/a.test.ts'], bad: [] } : input.op === 'tests' ? { files: ['src/old.test.ts'] } : { text: 'код', hits: '', tree: '' })
+    })
     const result = await run.result
-    expect(result.done && result.text).toContain('типы проверены, пройдены только тесты изменённых файлов: 2')
-    expect(check).toHaveBeenLastCalledWith('u', expect.anything(), ['src/a.test.ts'], ['tests'])
+    expect(result.done && result.text).toContain('типы проверены, пройдены только ближайшие к правке тесты: 2')
+    expect(check).toHaveBeenLastCalledWith('u', expect.anything(), ['src/a.test.ts', 'src/old.test.ts'], ['tests'])
   })
 
   it('reports unfinished tests instead of doing the change again', async () => {

@@ -8,6 +8,8 @@ export type StandCodeInput =
   | { op: 'look'; task: string; files: string[]; patterns: string[] }
   | { op: 'cut'; task: string; places: Array<{ path: string; from: number; to: number }>; texts: string[]; missing: string[] }
   | { op: 'fetch'; task: string; asks: string[] }
+  /** `code` is the text the edit replaced. */
+  | { op: 'tests'; task: string; files: string[]; code: string }
   | { op: 'errors'; task: string; errors: Array<{ path: string; line?: number }> }
   | { op: 'apply'; edits: CodeEdit[] }
 export interface CodeEdit { path: string; find: string; put: string }
