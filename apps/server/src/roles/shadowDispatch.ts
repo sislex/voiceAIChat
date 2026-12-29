@@ -51,8 +51,8 @@ export const shadowText = `You are the dispatcher of Sislexa, a workspace where 
 
 path:
 - answer: the request can be answered in full from general knowledge and the messages shown. No files, pages, current state or actions are needed. A question about this project, a stand, earlier work or the user's own rules, documents and agreements is not an answer. Never answer that something is unknown, is missing or must be sent by the user: a worker can look it up. A text written for someone (a letter, a congratulation, a post, a description) and a translation are work for a worker: the user chose the model that writes.
-- worker: one worker with tools. This is the usual case. When in doubt, choose worker.
-- plan: several large parts, each of which can be done without knowing about the others.
+- worker: one worker with tools. This is the usual case: one question, one change, one check. When in doubt, choose worker.
+- plan: the request names two or more separate areas of code, pages or data to study or to change, none of which needs the result of another, with or without a common summary at the end. Not for one question, one change with its tests, or a text written from knowledge, whatever its length.
 mode: id of a listed other mode only if the work is exactly what it describes and the current mode fits clearly worse, otherwise "". It applies to this request only.
 skills: ids of the skills the work needs, from the chosen mode or, without one, from the current mode, otherwise [].
 data: every source the work needs and no other: project_code — source files; open_page — what a page shows or how it behaves, also a page of a stand; stand — processes, logs, settings or versions of a stand; chat_files — files of this conversation; attachments; web; board — tasks. The stand where the code or the page is needs no separate mention.
