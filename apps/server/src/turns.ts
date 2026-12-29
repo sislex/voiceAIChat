@@ -30,7 +30,7 @@ import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
 import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
 import { renameChatSpaces } from './fileStorage/chatSpace.js'
-import { type ChatOutput, chatFilesPrompt, chatInputImages, listChatFiles, readChatFile } from './fileStorage/chatRead.js'
+import { type ChatOutput, chatFilesPrompt, chatInputImages, SCREENSHOT_SIDES, listChatFiles, readChatFile } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
 import { coldStartPrompt, conversationHistory } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
@@ -2845,10 +2845,17 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.closeStageTools = () => { pageTool?.close(); research?.close() }
         // The ordinary route follows whenever it declines or fails.
         if (process.env.VC_ROLES_CODE_CHANGE !== '0' && writesWholeEdits(planner.model) && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
-          && outbound.permissionMode !== 'plan' && (!req.labRun || !!isolation?.copy) && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
+          && outbound.permissionMode !== 'plan' && (!req.labRun || !!isolation?.copy) && attachments.length === loadedAttachments.length && attachments.length <= 4 && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await (editable ?? editableStands(outbound.makeMcpUrl).catch(() => []))
           if (stands.length && !turn.done) {
-            const change = await changeCode({ ...common, conversationId, stands, kept, access: deps.standCode, dispatcher, reader, editor: planner,
+            const change = await changeCode({ ...common, conversationId, stands,
+              images: attachments.length ? async () => {
+                // The accounting wrapper of `reader.client` only sends.
+                if (!await (reader.provider === 'codex' ? deps.codex : deps.claude)?.supportsInputImages?.(userId).catch(() => false)) return undefined
+                const images = await chatInputImages(attachments, SCREENSHOT_SIDES)
+                return images.length === attachments.length ? images : undefined
+              } : undefined,
+              kept, access: deps.standCode, dispatcher, reader, editor: planner,
               // The application of a laboratory copy does not run.
               page: isolation?.copy ? undefined : pageTool?.run,
               // A resumed thread sends only the new message, while the change is judged by the latest messages.

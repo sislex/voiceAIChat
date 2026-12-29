@@ -4050,6 +4050,16 @@ decides whether the request material is prepared, otherwise stages stop with mis
 Measured on production with gpt-6.1-terra: short self-contained tasks gain no quality from
 stages and cost 4-6 times more; see the comparison in the hybrid mode plan.
 
+### Screenshots in the one-call code change (2026-12-29)
+
+A request with one to four pictures no longer leaves the one-call edit (`roles/codeChange.ts`). Before the gate the reading
+model gets the pictures once (`screenshotText`, stage `worker-change-image`) and returns the section, the marked place and the
+visible labels as text. The gate, the search and the editor work with that text; the picture itself is not sent again.
+The ordinary route follows when the picture itself is needed (`clear: false`: a design to repeat, colours to match), when an
+attachment is not a picture or was not loaded, or when the runner does not accept input images. `chatInputImages` with
+`SCREENSHOT_SIDES` tries 1600, 1280, 1024 and 768 pixels and takes the largest that fits 128 KiB, the limit of the model API.
+Paths and sign-in details are taken only from the words of the user, never from the description of a picture.
+
 ## Role plans with file changes
 
 File-changing stages are opt-in: Core accepts and advertises them only when role
