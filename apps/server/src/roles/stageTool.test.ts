@@ -63,6 +63,19 @@ describe('page check', () => {
     expect(t.requests).toHaveLength(1)
   })
 
+  it('takes the skills the caller chose and does not choose again', async () => {
+    const send = vi.fn(() => ({ cancel: vi.fn() }))
+    const skills = ['focus', 'width', 'table'].map(id => ({ id, title: id, when: '', text: 'Правило ' + id, tools: [] }))
+    const t = setup(undefined, false, undefined, { mode: { capabilities: { skills, scenarios: [], instructions: [], dispatcher: { enabled: true, model: '' } },
+      dispatcher: { provider: 'codex', model: 'luna', client: { send } }, allowed: () => true } as never })
+    const result = t.run({ task: 'Проверь фокус', skills: ['focus', 'width'] })
+    await t.reply('да')
+    await result
+    expect(send).not.toHaveBeenCalled()
+    expect(t.requests[0]!.systemPrompt).toContain('Правило focus')
+    expect(t.requests[0]!.systemPrompt).not.toContain('Правило table')
+  })
+
   it('calls no model while the browser is not connected', async () => {
     let state: { problem?: string; fact?: string } = { problem: 'Превью не открыто' }
     const t = setup(undefined, false, async () => state)

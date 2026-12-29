@@ -54,18 +54,20 @@ describe('answer from the code without tools', () => {
     const run = (report: string, reply = 'Кнопка работает.') => {
       const requests: LlmRequest[] = [], page = vi.fn(async () => ({ status: 'done' as const, text: report }))
       const editor = { provider: 'codex' as const, model: 'astra', client: { send(request, handlers) { requests.push(request); handlers.onDone(reply); return { cancel() {} } } } satisfies LlmClient }
-      return { requests, page, result: answerFromPage({ userId: 'u', text: 'Проверь кнопку на стенде 6', history: '', style: '', stands: [stand], editor, page, said: async () => ['Стенд 6: тестовый вход admin / 123.'],
+      return { requests, page, result: answerFromPage({ userId: 'u', text: 'Проверь кнопку на стенде 6', history: '', style: '', stands: [stand], editor, page, skills: ['keyboard-focus'], said: async () => ['Стенд 6: тестовый вход admin / 123.'],
         stages: new TurnStages('c', 't', async () => {}, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value }) }
     }
     const good = run('ПРОВЕРЕНО\nКнопка нажимается')
     expect(await good.result).toMatchObject({ done: true, text: 'Кнопка работает.' })
-    expect(good.page).toHaveBeenCalledWith({ task: expect.stringContaining('admin / 123') })
+    expect(good.page).toHaveBeenCalledWith({ task: expect.stringContaining('admin / 123'), skills: ['keyboard-focus'] })
     expect(good.requests).toHaveLength(1)
     expect(good.requests[0]!.prompt).toContain('Кнопка нажимается')
     const unseen = run('НЕ ПРОВЕРЕНО\nНе открылась')
-    expect(await unseen.result).toMatchObject({ done: false })
+    expect(await unseen.result).toMatchObject({ done: false, note: expect.stringContaining('Не открылась') })
     expect(unseen.requests).toHaveLength(0)
-    expect(await run('ПРОВЕРЕНО\nДа', 'НУЖНО: ширина').result).toMatchObject({ done: false })
+    expect(await run('ПРОВЕРЕНО\nДа', 'НУЖНО: ширина').result).toMatchObject({ done: false, note: expect.stringContaining('ПРОВЕРЕНО\nДа') })
+    // Two of five points had nothing to look at: the three defects found are still an answer.
+    expect(await run('ПРОВЕРЕНО ЧАСТИЧНО\nФокус теряется; бесед нет').result).toMatchObject({ done: true })
   })
 
   it('writes from the conversation alone and hands over what needs more', async () => {
