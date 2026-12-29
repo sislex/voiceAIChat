@@ -19,6 +19,13 @@ export function createLocalPlaywrightReaderCore(deps: {
       if (!await userHasCapability(deps.db, userId, 'playwright-reader.use')) return null
       const conversation = await deps.db.chat.getConversation(userId, conversationId)
       if (!conversation) return null
+      // The browser address of a Make turn is fixed when the turn starts, while the model may open
+      // the stand window later in the same turn: from then on its actions belong to that window.
+      if (conversation.assistantKind === 'make') {
+        const sessionId = conversation.makeBrowserSessionId
+        const window = sessionId ? await deps.standWindow?.(userId, sessionId).catch(() => null) : null
+        return sessionId && window ? { sessionId, conversationKey: sessionId, profileMode: 'persistent', window } : null
+      }
       const target = browserCheckTarget({
         conversationId, taskId: conversation.taskId,
         playwrightReader: isChromiumReaderConversation(conversation),

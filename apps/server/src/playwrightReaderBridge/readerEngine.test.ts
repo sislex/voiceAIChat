@@ -12,6 +12,16 @@ describe('выбор исполнителя модели по разговору
     expect(await make(null, window).modelTarget('alice', 'foreign')).toBeNull()
     expect(calls).toBe(1)
   })
+  it('sends a Make conversation to its open stand window and leaves the panel alone without one', async () => {
+    const asked: string[] = []
+    const window = (open: boolean) => async (_user: string, session: string) => { asked.push(session); return open ? { url: 'https://stand.test/' } : null }
+    const conversation = { assistantKind: 'make', makeBrowserSessionId: 'reader' }
+    expect(await make(conversation, window(true)).modelTarget('alice', 'make')).toEqual({
+      sessionId: 'reader', conversationKey: 'reader', profileMode: 'persistent', window: { url: 'https://stand.test/' } })
+    expect(await make(conversation, window(false)).modelTarget('alice', 'make')).toBeNull()
+    expect(await make({ assistantKind: 'make' }, window(true)).modelTarget('alice', 'make')).toBeNull()
+    expect(asked).toEqual(['reader', 'reader'])
+  })
   it('полный браузер маршрутизируется в сессию этого же разговора', async () => {
     const core = make({ assistantKind:'web-recorder',previewEngine:'chromium' });expect(await core.modelTarget('alice','c')).toMatchObject({sessionId:'c',conversationKey:'c'});expect(await core.conversation('alice','c')).toEqual({assistantKind:'web-recorder',previewEngine:'chromium'})
   })
