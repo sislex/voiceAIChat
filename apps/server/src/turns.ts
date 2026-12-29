@@ -2321,6 +2321,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         },
         // Живой счётчик токенов: рассылается всем клиентам всегда (в отличие от
         // claude.log, который зависит от verbose) и попадает в снапшот active().
+        onCalls: calls => { if (!turn.done && !staged) modelStage.row.calls = calls },
         onUsage: (rawUsage) => {
           if (turn.done) return
           started()

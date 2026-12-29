@@ -4,6 +4,7 @@ import { registerStudioKnowledge } from './studioKnowledge.js'
 import { registerStudioVariables } from './studioVariables.js'
 import { studioDispatch } from '../studio/routing.js'
 import { modelAttemptMetrics } from '../lab/stageReplay.js'
+import { buildTurnTrace } from '@voicechat/shared'
 import { labEffects } from '../lab/effects.js'
 import { applyRequiredOnly, compileModeContext, fixedSources, previewAssembly, routeSelection, studioDefaults } from '../prompt/modeAssembly.js'
 import { registerStudioModePreview } from './studioModePreview.js'
@@ -1499,6 +1500,14 @@ export async function registerRest(
       result.metrics = modelAttemptMetrics(models, replays)
     }
     return result
+  })
+
+  app.get<{ Params: { id: string; turnId: string } }>('/api/conversations/:id/turns/:turnId/trace', async (req, reply) => {
+    const { id, turnId } = req.params
+    const result = await db.chat.turnStages(uid(req), id, turnId === 'latest' ? undefined : turnId)
+    if (!result?.turnId || !result.stages.length) return reply.code(404).send({ error: 'Not found' })
+    reply.header('Cache-Control', 'private, no-store')
+    return buildTurnTrace(id, result.turnId, result.stages)
   })
 
   registerStudioModePreview(app, db, opts.chatModels, async (user, conversation, mode, editorModel, editorText) => {

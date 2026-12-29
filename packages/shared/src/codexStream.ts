@@ -10,12 +10,13 @@
 
 import type { ClaudeLogEntry, TurnMeta } from './types'
 import { codexThreadUsageOf } from './codexUsage'
+import type { ModelCall } from './turnStages'
 
 export type CodexStreamEvent =
   | { kind: 'session'; sessionId: string }
   | { kind: 'delta'; text: string } // потоковые токены, если codex их шлёт
   | { kind: 'message'; text: string } // завершённое сообщение агента (полный текст)
-  | { kind: 'result'; meta: TurnMeta; isError: boolean }
+  | { kind: 'result'; meta: TurnMeta; isError: boolean; calls?: ModelCall[] }
   | { kind: 'error'; message: string }
   | { kind: 'context'; inputTokens: number }
   | { kind: 'ignore' }
@@ -31,6 +32,15 @@ export type CodexStreamEvent =
 function lastInput(usage: unknown): number | undefined {
   const tokens = (usage as { last_token_usage?: { input_tokens?: number } } | undefined)?.last_token_usage?.input_tokens
   return typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : undefined
+}
+
+/** Calls of the latest turn, added by the runner from the journal of Codex. `input` includes the cached part. */
+function modelCalls(usage: unknown): ModelCall[] | undefined {
+  const list = (usage as { calls?: unknown } | undefined)?.calls
+  if (!Array.isArray(list)) return undefined
+  const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+  return list.slice(0, 300).map(item => ({ startedAt: count(item?.startedAt), durationMs: count(item?.durationMs),
+    inputTokens: Math.max(0, count(item?.input) - count(item?.cached)), cacheReadTokens: count(item?.cached), outputTokens: count(item?.output) }))
 }
 
 function usageMeta(usage: unknown, fallback?: number): TurnMeta {
@@ -90,7 +100,8 @@ export function parseCodexLine(line: string): CodexStreamEvent | null {
       if (typeof obj.num_turns === 'number') meta.numTurns = obj.num_turns
       // Codex иногда сообщает модель хода — заберём, если есть.
       if (typeof obj.model === 'string' && obj.model) meta.model = obj.model
-      return { kind: 'result', meta, isError: false }
+      const calls = modelCalls(obj.usage)
+      return { kind: 'result', meta, isError: false, ...(calls && { calls }) }
     }
     case 'turn.failed':
     case 'error': {

@@ -28,7 +28,20 @@ export interface StageRequest {
   continued?: boolean
 }
 
+/** One request to the model inside a stage: a stage with tools asks the model once before every tool and once after the last. */
+export interface ModelCall {
+  startedAt: number
+  durationMs: number
+  /** Input that was not read from the cache. */
+  inputTokens: number
+  cacheReadTokens: number
+  cacheCreationTokens?: number
+  outputTokens: number
+}
+
 export interface TurnStage {
+  /** Calls inside the stage; missing when the runner did not report them. */
+  calls?: ModelCall[]
   request?: StageRequest
   parentStageId?: string
   planStageId?: string

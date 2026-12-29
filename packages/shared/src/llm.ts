@@ -181,6 +181,8 @@ export interface LlmStreamHandlers {
   onActivity?(entry: ClaudeLogEntry): void
   /** Накопленные счётчики токенов хода (кумулятивные, растут по мере ответа). */
   onUsage?(usage: TurnUsage): void
+  /** Every request of the run to the model, reported once before the end. */
+  onCalls?(calls: import('./turnStages').ModelCall[]): void
 }
 
 export interface LlmHandle {
