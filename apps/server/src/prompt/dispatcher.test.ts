@@ -37,7 +37,11 @@ describe('capability dispatcher', () => {
       handlers.onDone('{"scenario":"ship","skills":["prod"],"instructionsOff":["numbers"]}')
     }), 'haiku', capabilities, 'выложи dev на прод', 'u1', model => model === 'codex:sol')
     expect(selection).toEqual({ scenarioId: 'ship', skillIds: ['prod'], instructionsOff: ['numbers'] })
-    expect(seen[0]).toMatchObject({ model: 'haiku', sessionId: null, executionDisabled: true, permissionMode: 'plan', userId: 'u1', reasoningEffort: 'low' })
+    expect(seen[0]).toMatchObject({ model: 'haiku', sessionId: null, executionDisabled: true, permissionMode: 'plan', userId: 'u1', reasoningEffort: 'low',
+      textOnly: true, systemPromptMode: 'replace', prompt: 'Просьба пользователя:\nвыложи dev на прод' })
+    // The catalog and the answer format travel as instructions, not as a message of the user.
+    expect(seen[0].systemPrompt).toContain('- prod — Прод: состояние прода')
+    expect(seen[0].systemPrompt).toMatch(/^Ты диспетчер[\s\S]+Верни только JSON[^\n]+$/)
     expect(dispatcherNotice(capabilities, selection!)).toBe('🧭 Диспетчер: сценарий «Выпуск»; навыки: Прод; отключено инструкций: 1.')
   })
 

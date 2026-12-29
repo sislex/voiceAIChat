@@ -451,8 +451,8 @@ export class ChatRepo extends BaseRepo {
       stage.errorMessage ?? null, stage.recovery ?? null, limits ? JSON.stringify(limits) : null,
       stage.kind === 'dispatcher' && stage.decision ? JSON.stringify(stage.decision) : null,
       stage.parentStageId ?? null, stage.depth ?? null, stage.title ?? null, stage.modeName ?? null, stage.outcome ?? null,
-      stage.outcome || stage.reason || stage.planStageId ? JSON.stringify({
-        planStageId: stage.planStageId, answer: stage.answer, reason: stage.reason, planStageCount: stage.planStageCount,
+      stage.outcome || stage.reason || stage.planStageId || stage.request ? JSON.stringify({
+        request: stage.request,        planStageId: stage.planStageId, answer: stage.answer, reason: stage.reason, planStageCount: stage.planStageCount,
         planDepth: stage.planDepth, costUsd: stage.costUsd
       }) : null
     ])

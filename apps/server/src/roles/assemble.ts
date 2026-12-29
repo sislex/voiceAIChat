@@ -71,7 +71,8 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
 
   const stage = options.stages.begin('checker', parent ? parent.id + '/checker' : 'checker', run.runs + 1)
   const { row, snapshot } = stage
-  Object.assign(row, { provider: target.provider, model: target.model, depth, parentStageId: parent?.id })
+  Object.assign(row, { provider: target.provider, model: target.model, depth, parentStageId: parent?.id,
+    request: { history: false, userMessage: !parent, answerFormat: true } })
   const usage: TurnMeta = {}
   try {
     const system = options.builtin('builtin.roles.checker') + (run.changes

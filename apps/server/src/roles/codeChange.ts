@@ -149,6 +149,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
       Object.assign(stage.row, { provider: target.provider, model: target.model, parentStageId: 'dispatcher', planStageId: 'change-' + name, depth: 1, title: label,
         inputBytes: Buffer.byteLength(system + prompt) })
       Object.assign(stage.snapshot, { system, input: prompt, composite: true })
+      stage.row.request = { history: name === 'gate', userMessage: !sessionId || prompt.includes(options.text), answerFormat: true, continued: !!sessionId }
       const spent: TurnMeta = {}
       let latest = previous
       const before = sessionId

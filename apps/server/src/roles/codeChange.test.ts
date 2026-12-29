@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { LlmClient, LlmRequest } from '@voicechat/shared'
+import type { LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
 import { changeCode, pageNames, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
@@ -10,7 +10,7 @@ const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
 const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
 
 function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string) {
-  const requests: LlmRequest[] = [], rows: Array<{ title?: string }> = []
+  const requests: LlmRequest[] = [], rows: Array<{ title?: string; request?: StageRequest }> = []
   // Most cases are about other steps: there the second look finds nothing.
   const target = (model: string) => {
     let calls = 0
@@ -64,6 +64,14 @@ describe('one-call code change', () => {
     // The login and the address may have been given in an earlier message.
     expect(run.look).toHaveBeenCalledWith(expect.objectContaining({ task: expect.stringContaining('не трогай b') }))
     expect(run.rows.map(row => row.title)).toEqual(['Разбор просьбы', 'Поиск: какие файлы смотреть', 'Поиск: точные места', 'Правка', 'Сверка с просьбой'])
+    const given = run.rows.map(row => row.request!)
+    expect(given.map(item => item.history)).toEqual([true, false, false, false, false])
+    // The check continues the thread of the edit: the request and the instructions are already there.
+    expect(given.map(item => item.userMessage)).toEqual([true, true, true, true, false])
+    expect(given.map(item => item.continued)).toEqual([false, false, false, false, true])
+    expect(given[1].instructions).toBe(given[2].instructions)
+    expect(given[3].instructions).toBe(given[4].instructions)
+    expect(new Set(given.map(item => item.instructions)).size).toBe(3)
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
     expect(run.requests.map(item => !!item.keepSession)).toEqual([false, false, false, true])
   })
