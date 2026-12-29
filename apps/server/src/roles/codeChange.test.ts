@@ -118,6 +118,15 @@ describe('one-call code change', () => {
     expect(check).toHaveBeenLastCalledWith('u', expect.anything(), ['src/a.test.ts'], ['tests'])
   })
 
+  it('reports unfinished tests instead of doing the change again', async () => {
+    const check = vi.fn<StandCodeAccess['check']>()
+      .mockResolvedValueOnce({ ok: true, runs: [{ check: 'types', dir: '.', status: 'ok' }] })
+      .mockResolvedValue({ ok: false, runs: [{ check: 'types', dir: '.', status: 'ok' }, { check: 'tests', dir: '.', status: 'timeout' }] })
+    const result = await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT.replace('src/a.ts', 'src/a.test.ts')] }, { check }).result
+    expect(result.done && result.text).toContain('типы проверены, тесты не завершены')
+    expect(result.done && result.text).not.toContain('пройдено тестов')
+  })
+
   it('tells the ordinary route what is already written when checks keep failing', async () => {
     const check = vi.fn(async () => ({ ok: false, errors: [{ path: 'src/a.ts', line: 1, column: 1, code: 'TS1', message: 'bad', changed: true }] }))
     const result = await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, EDIT, EDIT, EDIT] }, { check }).result
