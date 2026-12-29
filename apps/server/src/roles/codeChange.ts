@@ -70,7 +70,7 @@ export const editorText = `Ты вносишь правку в код. Инст�
 СТРАНИЦА: как проверить в браузере — что открыть, что нажать и что должно быть видно, до пяти пунктов в одной строке; «нет», если на странице ничего не видно.`
 
 /** Passing tests only prove what the edit itself thought of. The thread still holds the code, so this look costs little. */
-export const reviewText = `Типы и тесты прошли. Перед сдачей сверь правку с просьбой как строгий рецензент:
+export const reviewText = `Типы прошли, тесты запустятся после сверки. Сверь правку с просьбой как строгий рецензент:
 1. Каждый пункт просьбы выполнен, включая её пример.
 2. Данные не теряются и поведение не обрывается раньше или позже изменённого места: проследи весь путь от источника до пользователя. Если кода какого-то звена ты не видел, не предполагай, а попроси его через НУЖНО.
 3. Если меняется интерфейс: изменение доступно с клавиатуры, а то, что должно быть произнесено, объявляется программе чтения с экрана, а не только меняет название элемента.
@@ -204,13 +204,14 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
 
     const editor = speaker(options.editor, 'edit', 'Правка', editorText)
     // Every step may ask for more code once: a page check often leads to a place the search had no reason to show.
-    const edit = async (prompt: string, title = 'Правка') => {
+    const edit = async (prompt: string, title = 'Правка', more = 1): Promise<string> => {
       const text = await editor(prompt, title)
       const need = !parseEdits(text).length && /(?:^|\n)\s*НУЖНО:([\s\S]*)$/.exec(text)
       if (!need) return text
       const asks = need[1]!.split(/;;|\n/).map(item => item.trim()).filter(Boolean).slice(0, 16)
-      const more = await code({ op: 'fetch', task, asks })
-      return editor(`Добавлено по запросу, на этом шаге больше просить нельзя. Теперь правка целиком в том же формате.\n\n${more.text || '[ничего не найдено]'}`, title + ' после дозапроса')
+      if (!more) return ''
+      const added = await code({ op: 'fetch', task, asks })
+      return edit(`Добавлено по запросу${more > 1 ? '. Попросить можно ещё один раз' : ', на этом шаге больше просить нельзя'}. Теперь ответ целиком в том же формате.\n\n${added.text || '[ничего не найдено]'}`, title.replace(/ после дозапроса$/, '') + ' после дозапроса', more - 1)
     }
     const answer = await edit(`Задача:\n${task}\n\nКак устроено (вывод поиска, может ошибаться):\n${found.summary}\n\nКод:\n${found.text}`)
     let summary = tail(answer, 'ИТОГ'), steps = tail(answer, 'СТРАНИЦА')
@@ -232,11 +233,12 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
 
     let result: UserStandCheckResult | undefined
     let slow = false
-    const verify = async () => {
+    // Related tests of a server take minutes, so they run once, after the second look; types are quick.
+    const verify = async (checks?: Array<'types' | 'tests'>) => {
       for (let round = 1; ; round++) {
-        options.progress?.('Проверка: типы и тесты')
-        result = files.size ? mask(await access.check(userId, stand, [...files])) : { ok: false }
-        slow = !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout')
+        options.progress?.(checks ? 'Проверка: типы' : 'Проверка: типы и тесты')
+        result = files.size ? mask(await access.check(userId, stand, [...files], checks)) : { ok: false }
+        slow = !checks && !result.errors?.length && !result.failures?.length && !!result.runs?.some(item => item.status === 'timeout')
         if (slow) {
           // Tests of a large package may not fit the limit: the ones next to the change still say whether it works.
           const own = [...files].filter(name => /\.(test|spec)\./.test(name)), types = result.runs?.filter(item => item.check === 'types') ?? []
@@ -244,7 +246,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
           result = { ...near, ok: near.ok && types.every(item => item.status !== 'failed'), runs: [...types, ...(near.runs ?? [])] }
         }
         const errors = [...(result.errors ?? []).map(item => ({ ...item, name: item.code })), ...(result.failures ?? []).map(item => ({ ...item, name: item.test }))]
-        options.progress?.(errors.length ? 'Проверка: ошибок — ' + errors.length : result.ok ? 'Проверка: типы и тесты прошли' : 'Проверка: к этим файлам нет проверок')
+        options.progress?.(errors.length ? 'Проверка: ошибок — ' + errors.length : result.ok ? checks ? 'Проверка: типы прошли' : 'Проверка: типы и тесты прошли' : 'Проверка: к этим файлам нет проверок')
         if (!bad.length && (result.ok || !errors.length)) return
         if (round > FIX_ROUNDS) return
         const near = errors.length ? await code({ op: 'errors', task, errors: errors.map(({ path, line }) => ({ path, line })) }) : { text: '' }
@@ -257,24 +259,25 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
         if (!await write(fix)) return
       }
     }
-    await verify()
+    await verify(['types'])
     const passed = () => !bad.length && !!result?.ok
     const failed = () => bad.length ? 'не все блоки правки применились' : result?.error ? 'проверка не запустилась: ' + result.error
       : [...(result?.errors ?? []), ...(result?.failures ?? [])].slice(0, 8).map(item => `${item.path}:${item.line ?? ''} ${item.message.slice(0, 200)}`).join('\n')
     const nothing = () => !!result && !result.ok && !result.error && !result.errors?.length && !result.failures?.length && !result.runs?.some(item => ['failed', 'timeout'].includes(item.status))
-    if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
+    // A type check that only ran out of time is decided by the full run below.
+    if (bad.length || result?.errors?.length) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
 
-    const reviewed = await edit(reviewText, 'Сверка с просьбой').catch(error => {
+    const reviewed = await edit(reviewText, 'Сверка с просьбой', 2).catch(error => {
       // The checked edit stays: a second look that did not happen is no reason to do the work again.
       if (options.budget.stopped) throw error
       return ''
     })
     if (await write(reviewed) || bad.length) {
-      await verify()
-      if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
       summary = tail(reviewed, 'ИТОГ') || summary
       steps = tail(reviewed, 'СТРАНИЦА') || steps
     }
+    await verify()
+    if (!passed() && !(nothing() && !bad.length)) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
 
     let seen = ''
     if (gate.check !== false && options.page && steps && !/^нет\.?$/i.test(steps)) {

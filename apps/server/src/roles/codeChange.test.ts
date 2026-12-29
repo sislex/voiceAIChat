@@ -109,6 +109,7 @@ describe('one-call code change', () => {
 
   it('runs the changed tests when the related ones do not fit the limit', async () => {
     const check = vi.fn<StandCodeAccess['check']>()
+      .mockResolvedValueOnce({ ok: true, runs: [{ check: 'types', dir: '.', status: 'ok' }] })
       .mockResolvedValueOnce({ ok: false, runs: [{ check: 'types', dir: '.', status: 'ok' }, { check: 'tests', dir: '.', status: 'timeout' }] })
       .mockResolvedValue({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 2 }] })
     const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT.replace('src/a.ts', 'src/a.test.ts')] }, { check })
