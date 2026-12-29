@@ -65,8 +65,9 @@ import { StudioVariables } from './studio/variables.js'
 import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
-import type { CapabilitySelection, TurnDispatch } from '@voicechat/shared'
-import { outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
+import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type TurnDispatch, type TurnPlan } from '@voicechat/shared'
+import { asksToWait, forecastPlan } from './roles/forecast.js'
+import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -1117,14 +1118,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const maskDelta = variables.stream()
     const sharedMode = replay || req.delegation || !conv ? null : await prepare('мод беседы', activeSharedMode(deps.db, userId, conv))
     const rawMode = replay || req.delegation || !conv ? null : turnMode(conv, sharedMode, builtins)
-    const turnSharedMode = variables.template(rawMode)
+    let turnSharedMode = variables.template(rawMode)
     const personalInstructions = variables.template(settings.chatInstructions)
     let capabilitySelection: CapabilitySelection | null = resume?.selection ?? null
     const dispatchText = variables.mask(req.segments.map((segment) => segment.text).join(' '))
     const checkSafety = () => guardStudioTurn(deps.db, conv?.sharedModeId, turnSharedMode?.sharedModeVersion,
       builtins.applied, !!isolation, replay ? { user: userId, source: replay.source } : undefined)
     if (enforceSafety) await checkSafety()
-    const dispatchCapabilitiesOf = turnSharedMode?.capabilities
+    let dispatchCapabilitiesOf = turnSharedMode?.capabilities
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
     const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
@@ -1137,16 +1138,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const dispatchable = !!conv && !!dispatchText.trim() && !replay && !req.delegation && !resume && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
     const dispatching = dispatchable && !!deps.rolesMode && conv?.processing === 'dispatcher' && (!isolation || !!req.labRun)
     let before: Awaited<ReturnType<typeof deps.db.chat.historyText>> = []
+    // Modes the dispatcher may take for one turn: never over the user's own pick, never a wider kind of conversation or operator rights.
+    let otherModes: NonNullable<typeof sharedMode>[] = []
     const ownWishes = personalInstructions.filter(item => item.enabled && !item.kind && item.text?.trim()).map(item => item.text!.trim()).join('\n')
     const dispatchInput = async () => {
       const [history, viewer, modes] = await Promise.all([deps.db.chat.historyText(userId, conversationId, req.messageId), sharedModeViewer(deps.db, userId), deps.db.settings.listSharedModes()])
       // The history ends with the request itself.
       before = history.at(-1)?.role === 'ai' ? history : history.slice(0, -1)
+      otherModes = conv?.sharedModeId ? [] : modes.filter(mode => !mode.archived && mode.id !== SISLEXA_OPERATOR_MODE_ID && mode.assistantMode !== 'operator'
+        && mode.assistantMode === (conv?.assistantMode ?? 'workspace') && sharedModeAvailable(mode, viewer))
       return variables.mask({
         request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
         style: ownWishes,
         mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!conv?.sharedModeId,
-        modes: modes.filter(mode => !mode.archived && mode.id !== conv?.sharedModeId && sharedModeAvailable(mode, viewer)).map(({ id, name, description }) => ({ id, name, description }))
+        modes: otherModes.map(({ id, name, description, capabilities }) => ({ id, name, description, capabilities }))
       })
     }
     const dispatchTarget = dispatching || dispatchable && !isolation && !req.labRun && process.env.VC_SHADOW_DISPATCHER === '1'
@@ -1159,13 +1164,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
     // Records the same choice for the other modes. The turn does not wait for it and does not use it.
     if (dispatchTarget && !dispatching) void shadowDispatch({ userId, budget, stages, target: dispatchTarget }, dispatchInput)
+    const picked = choice?.mode && choice.path !== 'answer' ? otherModes.find(mode => mode.id === choice.mode) : undefined
+    // A mode stopped by the studio's safety check is left out; the turn goes on with the current one.
+    const allowed = !!picked && (!enforceSafety || await guardStudioTurn(deps.db, picked.id, picked.version, builtins.applied, !!isolation).then(() => true, () => false))
+    if (picked && conv && allowed) {
+      // Only this turn sees it: the conversation keeps its mode, the model and the confirmations stay the user's own.
+      conv = { ...conv, sharedModeId: picked.id, disabledContext: [...new Set([...(conv.disabledContext ?? []), ...picked.disabled])] }
+      turnSharedMode = variables.template(turnMode(conv, picked, builtins))
+      dispatchCapabilitiesOf = turnSharedMode?.capabilities
+    }
     const directAnswer = choice?.path === 'answer' && !choice.unsure ? choice.answer : undefined
     const chosen = choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, choice) : undefined
     const limits = choice ? userLimits(before) : []
     const dispatch: TurnDispatch | undefined = choice ? { path: directAnswer ? 'answer' : choice.path === 'plan' ? 'plan' : 'worker', ...(turnSharedMode ? { modeName: turnSharedMode.name } : {}),
-      skills: choice.skills.map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
+      skills: (picked && !allowed ? [] : choice.skills).map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
       data: choice.data, reason: choice.reason, durationMs: liveStage?.row.durationMs ?? 0, costUsd: liveStage?.row.costUsd ?? null } : undefined
-    if (choice) capabilitySelection = { skillIds: choice.skills, instructionsOff: [], reason: choice.reason }
+    if (choice) capabilitySelection = { skillIds: picked && !allowed ? [] : choice.skills, instructionsOff: [], reason: choice.reason }
     const useRoles = !!saved || choice?.path === 'plan' && !!deps.rolesExecute || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
       !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
     // A roles request that goes past the role dispatcher still gets only the skills and instructions it needs.
@@ -1319,7 +1333,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Approved runs already use repeatRequest. Immediate runs must also use the published upload list.
     // Laboratory runs never wait for a person.
     const planApproval = req.labRun ? false : deps.rolesRequireApproval
-    const immediate = useRoles && deps.rolesExecute && !saved && planApproval === false && req.messageId
+    const immediate = useRoles && deps.rolesExecute && !saved && (planApproval === false || choice) && req.messageId
       ? await prepare('исходное сообщение', deps.db.chat.getMessage(userId, conversationId, req.messageId)) : undefined
     const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
     const uploadIds = roleSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
@@ -2338,6 +2352,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const kept = editable && !isolation ? keep(turnId) : undefined
     if (kept) turn.keepFiles = () => { void kept.then(() => keep(afterTurn(turnId))) }
     let routing: RoleRoute | undefined
+    let planForecast: PlanForecast | undefined
     const handlers: LlmStreamHandlers = {
         onSession: async (sid) => {
           if (turn.done) return
@@ -2462,6 +2477,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(activity.length ? { activity } : {})
           }
           if (routing) Object.assign(merged, roleMeta(routing, req.messageId))
+          if (planForecast) merged.planForecast = planForecast
           if (dispatch) merged.dispatch = dispatch
           if (req.answerWithModel) merged.sourceMessageId = req.messageId
           merged = variables.mask(merged)
@@ -2790,8 +2806,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       const openPage = (makeBrowser?.available ? makeBrowser.session : conv?.assistantKind === 'make' ? null : conv)?.previewUrl ?? undefined
-      if (!saved && !directChange && !dispatched) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage || !!choice, planner, dispatcher, page: openPage && variables.mask(openPage),
-        browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval: planApproval,
+      // The dispatcher shows a plan only when it changes something or similar work used to be expensive.
+      const waitAsked = !req.labRun && asksToWait(raw)
+      const approval = choice && planApproval !== false ? async (plan: TurnPlan) => {
+        const { ask, forecast } = forecastPlan(plan, await deps.db.chat.pastPlanStages(userId).catch(() => []),
+          { read: (readTarget(deps, planner, usable, accounted) ?? planner).model, write: planner.model }, settings.planApprovalUsd ?? DEFAULT_SETTINGS.planApprovalUsd!)
+        planForecast = forecast
+        return ask || waitAsked
+      } : waitAsked || planApproval
+      if (!saved && !directChange && !dispatched) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage || !!choice, needsPlan: choice?.path === 'plan', planner, dispatcher, page: openPage && variables.mask(openPage),
+        browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false
           const access = await resolveWrite()
@@ -2902,7 +2926,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const shared = { ...common, history: variables.mask(said), style: variables.mask(ownWishes), stands: outbound.makeMcpUrl ? await (editable || editableStands(outbound.makeMcpUrl)).catch(() => []) : [], editor: planner,
             mask: <T>(value: T) => variables.mask(value), progress: (summary: string) => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
             onSpend: (spent: TurnMeta) => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } }
-          const answer = !choice!.data.length && !choice!.skills.length ? await answerFromTalk(shared) : only('project_code', 'stand') && choice!.data.includes('project_code') && deps.standCode && shared.stands.length ? await answerFromCode({ ...shared, access: deps.standCode, reader })
+          const answer = !choice!.data.length && !choice!.skills.length ? await answerFromTalk(shared)
+            // A report over several places never fits the few fragments of the short answer.
+            : choice!.format !== 'report' && only('project_code', 'stand') && choice!.data.includes('project_code') && deps.standCode && shared.stands.length ? await answerFromCode({ ...shared, access: deps.standCode, reader })
             : only('open_page', 'stand') && choice!.data.includes('open_page') && pageTool ? await answerFromPage({ ...shared, page: pageTool.run,
               said: async () => before.filter(item => item.role !== 'ai').map(item => variables.mask(item.text)).reverse() }) : undefined
           if (answer) addSpend(usage, answer.usage)
@@ -2920,7 +2946,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           && outbound.permissionMode !== 'plan' && (!req.labRun || !!isolation?.copy) && attachments.length === loadedAttachments.length && attachments.length <= 4 && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await (editable ?? editableStands(outbound.makeMcpUrl).catch(() => []))
           if (stands.length && !turn.done) {
-            const change = await changeCode({ ...common, conversationId, stands,
+            const change = await changeCode({ ...common, conversationId, stands, sure: !!choice && !!directChange,
               images: attachments.length ? async () => {
                 // The accounting wrapper of `reader.client` only sends.
                 if (!await (reader.provider === 'codex' ? deps.codex : deps.claude)?.supportsInputImages?.(userId).catch(() => false)) return undefined

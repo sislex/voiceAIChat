@@ -5,22 +5,22 @@
       "package": "@sislexa/make",
       "workspace": "apps/make",
       "repository": "https://github.com/sislex/make",
-      "version": "1.8.64",
-      "commit": "8a01d757a16b2e6d3a01e58364438473c608be27"
+      "version": "1.8.67",
+      "commit": "da02f1beb62bbc630c4afec9b93d371971f3ce08"
     },
     "playwright-reader": {
       "package": "@sislexa/playwright-reader",
       "workspace": "apps/playwright-reader",
       "repository": "https://github.com/sislex/playwrightreader",
-      "version": "1.2.18",
-      "commit": "056e282ba7ab18aa9e2f86487f71d05069737e20"
+      "version": "1.2.21",
+      "commit": "c8c8270ddd63d30c63d4f8499ee27de2e79e8086"
     },
     "web-reader": {
       "package": "@sislexa/web-reader",
       "workspace": "apps/web-reader",
       "repository": "https://github.com/sislex/webreader",
-      "version": "1.3.16",
-      "commit": "f8b608bc9e85f2b3c76f5b0d094de10d20b7e01a"
+      "version": "1.3.19",
+      "commit": "bf8eb0fd9e7b866779a38099bfa7dc5b8c630a00"
     },
     "image-studio": {
       "package": "@sislexa/image-studio",

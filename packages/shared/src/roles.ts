@@ -37,6 +37,17 @@ export interface TurnPlan {
   stages: PlanStage[]
 }
 
+/** Why a plan waits for the user, or why it did not, and what stages like these used to cost. */
+export interface PlanForecast {
+  reason: 'writes' | 'cost' | 'cheap' | 'unknown'
+  /** Above this price a plan that changes nothing is shown as well. */
+  limitUsd: number
+  costUsd?: number
+  durationMs?: number
+  /** How many earlier stages the numbers come from. */
+  samples?: number
+}
+
 export type PlanStageStatus = 'waiting' | 'queued' | 'running' | 'done' | 'needs_input' | 'error' | 'skipped' | 'cancelled'
 
 export interface PlanStageState {

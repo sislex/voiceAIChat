@@ -131,7 +131,7 @@ describe('roles turn', () => {
 
   const checked = JSON.stringify({ answer: 'Together', complete: true, missing: [] })
 
-  async function writingPlan(replies: string[], text = 'Edit', response?: string, browser: 'panel' | 'tool' | false = false) {
+  async function writingPlan(replies: string[], text = 'Edit', response?: string, browser: 'panel' | 'tool' | false = false, choice?: string) {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'role-run-')))
     onTestFinished(() => rmSync(home, { recursive: true, force: true }))
     const cwd = join(home, 'repo')
@@ -152,8 +152,9 @@ describe('roles turn', () => {
     const graph = plan('Edit')
     graph.stages[0].access = graph.stages[1].access = 'write'
     const output = response ?? JSON.stringify({ kind: 'plan', plan: graph })
-    replies.unshift(forward, output)
+    replies.unshift(choice ?? forward, output)
     const t = await setup(text, replies, true, true, true, false, true, false, runtime, browser)
+    if (choice) await h.db.chat.setConversationProcessing(h.U, t.conversationId, 'dispatcher')
     const machine = await h.db.machines.createAgent(h.U, 'Laptop')
     await h.db.chat.setConversationExecTarget(h.U, t.conversationId, machine.id, cwd, undefined, 'claude', 'sonnet')
     await t.start()
@@ -708,6 +709,32 @@ describe('roles turn', () => {
     await t.run(id)
     expect(t.calls).toHaveLength(3)
     expect(other.calls).toHaveLength(2)
+  })
+
+  it('lets the dispatcher run a plan that changes nothing and shows one that writes', async () => {
+    const choice = JSON.stringify({ path: 'plan', history: 'none', data: [], reason: 'two parts' })
+    const read = await setup('Private', [choice, planned('Read', 1), 'Done'], true, false, true, false, true)
+    await h.db.chat.setConversationProcessing(h.U, read.conversationId, 'dispatcher')
+    await read.start()
+    await read.manager.idle()
+    expect((await read.messages()).at(-1)).toMatchObject({ text: 'Done', meta: { planForecast: { reason: 'unknown' }, planRun: { status: 'done' } } })
+    // A cheap search of an ordinary turn is a worker as well, but says nothing about a plan.
+    const stage = (await read.stages())!.stages.find(item => item.kind === 'worker')!
+    await h.db.chat.recordTurnStage({ ...stage, turnId: 'ordinary', costUsd: 0.001 }, stage.startedAt)
+    expect(await h.db.chat.pastPlanStages(h.U)).toMatchObject([{ costUsd: 0.125 }])
+    // The same harmless plan waits when the request itself asks for a confirmation.
+    const asked = await setup('Сначала предложи план, до моего подтверждения ничего не выполняй', [choice, planned('Read', 1), 'Done'], true, false, true, false, true)
+    await h.db.chat.setConversationProcessing(h.U, asked.conversationId, 'dispatcher')
+    await asked.start()
+    await asked.manager.idle()
+    expect(asked.calls).toHaveLength(2)
+    const shown = (await asked.messages()).at(-1)!
+    expect(shown.meta?.plan).toBeDefined()
+    expect(shown.meta?.planRun).toBeUndefined()
+    const edit = await writingPlan([], 'Edit', undefined, false, choice)
+    expect(edit.calls).toHaveLength(2)
+    expect(edit.original.meta).toMatchObject({ planForecast: { reason: 'writes' }, dispatch: { path: 'plan' }, plan: { goal: 'Edit' } })
+    expect(edit.original.meta?.planRun).toBeUndefined()
   })
 
   it.each([...dispatcherAnswers, ...plannerAnswers])('%s saves one answer and bills each call once', async (id, text, expected) => {
