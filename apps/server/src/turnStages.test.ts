@@ -130,3 +130,23 @@ it('stores a normalized failure separately from the redacted runner detail', () 
   expect(rows).toMatchObject([{ errorReason: 'runner_unavailable', recovery: 'retry',
     errorMessage: 'runner unavailable <hidden>' }])
 })
+
+it('tells sets of instructions apart, also when the rules travel inside the message', () => {
+  const saved: TurnStage[] = []
+  const stages = new TurnStages('c', 't', async stage => { saved.push(stage) }, () => {})
+  const call = (draft: { system?: string; rules?: string }) => {
+    const stage = stages.begin('worker', 'call-' + saved.length)
+    stage.row.request = { history: false }
+    Object.assign(stage.snapshot, draft)
+    stage.finish('completed')
+  }
+  call({ system: 'Rules' })
+  call({ system: '', rules: 'Rules' })
+  call({ system: 'Other' })
+  call({})
+  const [separate, inside, other, none] = saved.map(stage => stage.request)
+  expect(separate).toEqual({ history: false, instructions: expect.stringMatching(/^[0-9a-f]{8}$/), instructionBytes: 5 })
+  expect(inside).toEqual(separate)
+  expect(other?.instructions).not.toBe(separate?.instructions)
+  expect(none).toEqual({ history: false })
+})

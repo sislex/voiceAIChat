@@ -76,8 +76,9 @@ export class TurnStages {
       row.status = status
       row.errorReason = status === 'cancelled' ? 'cancelled' : reason ?? (status === 'error' ? 'unknown' : null)
       row.recovery ??= row.errorReason ? 'stop' : null
-      if (kind !== 'tool' && kind !== 'assembly' && snapshot.system) row.request = { ...row.request,
-        instructions: createHash('sha256').update(snapshot.system).digest('hex').slice(0, 8), instructionBytes: Buffer.byteLength(snapshot.system) }
+      const rules = snapshot.system || snapshot.rules
+      if (kind !== 'tool' && kind !== 'assembly' && rules) row.request = { ...row.request,
+        instructions: createHash('sha256').update(rules).digest('hex').slice(0, 8), instructionBytes: Buffer.byteLength(rules) }
       row.durationMs = timed ? Math.max(0, this.now() - row.startedAt) : null
       let toolSnapshot: ReturnType<typeof buildStageSnapshot> | undefined
       if (kind === 'tool') {
