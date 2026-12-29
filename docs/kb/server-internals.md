@@ -4045,6 +4045,7 @@ Comparing on real work:
   An answer of the dispatcher that leans on a conversation longer than the four messages it saw goes to a worker with this
   search instead, and so does every whole question the dispatcher wanted to answer from the latest messages. The 40 best passages go to the chosen model at once: a separate pick by the cheap model saved 0.04 USD but
   added 7 s and dropped needed passages.
+  The worker is told they are excerpts: a decision missing from them is asked for, not declared absent.
 - The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
   everything in one growing context. A part counts only when it is real work with its own result: the same small change in

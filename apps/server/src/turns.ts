@@ -2928,7 +2928,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         const only = (...sources: string[]) => choice!.data.length > 0 && choice!.data.every(item => sources.includes(item))
         if (dispatched && !directChange && choice!.format !== 'code_change' && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
           const said = [...(limits.length ? ['Ограничения и разрешения пользователя, более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n')] : []),
-            ...(chosen?.length ? ['Из переписки:\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
+            ...(chosen?.length ? [(choice!.history === 'search' ? 'Отрывки переписки, найденные поиском (это не вся переписка: если решения, причины или правила из просьбы в них нет, не утверждай, что его не было, — нужны данные), и последние сообщения:' : 'Из переписки:') + '\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
           const shared = { ...common, history: variables.mask(said), style: variables.mask(ownWishes), stands: outbound.makeMcpUrl ? await (editable || editableStands(outbound.makeMcpUrl)).catch(() => []) : [], editor: planner,
             mask: <T>(value: T) => variables.mask(value), progress: (summary: string) => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
             onSpend: (spent: TurnMeta) => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } }
