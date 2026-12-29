@@ -504,7 +504,10 @@ export class ChatRepo extends BaseRepo {
     const rows = await this.sql.all<{ model: string | null; durationMs: number | null; roleData: string | null }>(`
       SELECT t.model, t.duration_ms AS "durationMs", t.role_data_json AS "roleData" FROM turn_stages t
       JOIN conversations c ON c.id = t.conversation_id
-      WHERE c.user_id = ? AND t.kind = 'worker' AND t.status = 'completed' ORDER BY t.started_at DESC LIMIT ?`, [userId, limit])
+      WHERE c.user_id = ? AND t.kind = 'worker' AND t.status = 'completed'
+        -- Searches and page checks of ordinary turns are workers too, but many times cheaper than a stage of a plan.
+        AND EXISTS (SELECT 1 FROM turn_stages p WHERE p.turn_id = t.turn_id AND p.kind IN ('planner', 'checker') AND p.status <> 'skipped')
+      ORDER BY t.started_at DESC LIMIT ?`, [userId, limit])
     return rows.map(row => ({ model: row.model, durationMs: row.durationMs,
       costUsd: (row.roleData ? JSON.parse(row.roleData) as { costUsd?: number } : {}).costUsd ?? null }))
   }
