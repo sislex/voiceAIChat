@@ -351,7 +351,7 @@ export function createLab(deps: LabDeps): Lab {
         error: stage ? `Истекло время ожидания этапа ${stage}` : 'Истекло время ожидания модели' })
     }
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
-    if (variant.processing === 'roles') await deps.db.chat.setConversationProcessing(userId, conversation.id, 'roles')
+    if (variant.processing && variant.processing !== 'normal') await deps.db.chat.setConversationProcessing(userId, conversation.id, variant.processing)
     await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, undefined, undefined, variant.provider, variant.model)
     // The mode is read again: it may have been changed or withdrawn since the experiment was created.
     const sharedMode = variant.sharedModeId ? await deps.db.settings.getSharedMode(variant.sharedModeId) : null
@@ -473,7 +473,7 @@ export function createLab(deps: LabDeps): Lab {
     files: deps.files,
     queue,
     async start(userId, spec, billingSession, source, reservation) {
-      if (spec.variants.some(v => v.processing === 'roles') && !deps.turns.labRolesEnabled) throw Error(rolesUnavailable)
+      if (spec.variants.some(v => v.processing && v.processing !== 'normal') && !deps.turns.labRolesEnabled) throw Error(rolesUnavailable)
       if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
         v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
       const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source' | 'result'>> = []

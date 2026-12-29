@@ -24,3 +24,16 @@ export async function conversationHistory(
   const text = coldStartPrompt(messages, attachmentPaths, summary?.text, count => { retained = count }, value => { history = value }, () => { truncated = true }, budget)
   return { count: messages.length, text, retained, history, truncated }
 }
+
+/** The current request with only the chosen earlier messages; the summary is not added, because nobody asked for it. */
+export async function chosenConversation(
+  repo: Pick<import('../db/repos/chat.js').ChatRepo,'historyText'>, userId: string, conversationId: string, messageId: string | undefined,
+  chosen: PromptMessage[], total: number, attachmentPaths: string[] = []
+) {
+  const current = (await repo.historyText(userId, conversationId, messageId)).at(-1)
+  let retained = 0
+  let history = ''
+  const messages = current && current.role !== 'ai' ? [...chosen, current] : chosen
+  const text = coldStartPrompt(messages, attachmentPaths, undefined, count => { retained = count }, value => { history = value })
+  return { count: messages.length, text, retained, history, truncated: chosen.length < total }
+}

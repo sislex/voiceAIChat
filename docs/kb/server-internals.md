@@ -4016,6 +4016,17 @@ Comparing on real work:
   on the same input. Their answers stay in the journal (`role_data_json.answer`, stage id `research-1-trial1`) and never
   reach the main model; a trial the turn outlived is recorded as cancelled. `VC_STAGE_TRIALS_WAIT=1` waits for them
   (measurements only). Every trial is paid for, so both are for development stands.
+- Processing mode `dispatcher` (`Conversation.processing`, offered while `dispatcherMode` is in the system capabilities, i.e.
+  with `VC_ROLES_MODE`): one cheap call (`roles/shadowDispatch.ts`, the `dispatcher.model` of the mode or the default) reads
+  the request, the last four messages, the names of modes and skills and the user's earlier limits. `answer` with a sure
+  ready text is stored as the reply without another model; `worker` starts the chosen model without a provider thread, with
+  the chosen skills in full and only the chosen messages (`prompt/chosenHistory.ts`: none, the last six, or the last four
+  plus four found by word stems); `plan` goes to the planner of the roles mode. Prohibitions and permissions of the user are
+  added by the server word for word whatever was chosen. A failed or unsure choice takes the ordinary route or the chosen
+  model. The reply keeps the choice in `meta.dispatch`; such replies count as made outside the provider thread, so the next
+  ordinary turn is told about them. The dispatcher names a better mode but the mode of the turn is not switched yet.
+- `VC_SHADOW_DISPATCHER=1` records the same choice beside turns of the other modes (stage `shadow-dispatcher`). It is
+  never waited for, never changes the turn and is left out of the turn's price, time and usage statistics.
 - A pair is one Make request run in the ordinary and the roles mode at once, each on its own stand. Core keeps the
   statistics: `GET/POST /api/lab/pairs`, `POST /api/lab/pairs/:id/choice` (`routes/modePairs.ts`, table `mode_pairs`,
   contract and rules in `packages/shared/src/modePairs.ts`). The rule drops a variant with new errors, then takes the

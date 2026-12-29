@@ -41,6 +41,9 @@ export interface ModelCall {
   outputTokens: number
 }
 
+/** The dispatcher that only records its choice: it is not a part of the turn, of its outcome, time or price. */
+export const SHADOW_DISPATCHER_ID = 'shadow-dispatcher'
+
 export interface TurnStage {
   /** Calls inside the stage; missing when the runner did not report them. */
   calls?: ModelCall[]

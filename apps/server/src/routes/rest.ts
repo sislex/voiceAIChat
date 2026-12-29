@@ -1415,7 +1415,7 @@ export async function registerRest(
     if (!turn?.stages.length) return reply.code(404).send({ error: 'Not found' })
     const options = req.body === undefined ? {} : req.body
     if (!validDispatchRequest(options)) return reply.code(422).send({ error: 'invalid_dispatch_options' })
-    const original = turn.stages.find(stage => stage.kind === 'dispatcher')?.decision
+    const original = turn.stages.find(stage => stage.kind === 'dispatcher' && stage.decision)?.decision
     if (!original || original.method === 'skipped') return reply.code(409).send({ error: 'dispatch_unavailable' })
     return { original, recalculated: recheckDispatch(original, options) } satisfies import('@voicechat/shared').DispatchRecheckResponse
   })
@@ -1855,10 +1855,10 @@ export async function registerRest(
       const current = await db.chat.getConversation(userId, req.params.id)
       if (!current) return reply.code(404).send({ error: 'not found' })
       const processing = req.body.processing
-      if (processing !== undefined && processing !== 'normal' && processing !== 'roles') {
+      if (processing !== undefined && processing !== 'normal' && processing !== 'roles' && processing !== 'dispatcher') {
         return reply.code(400).send({ error: 'invalid_processing' })
       }
-      if (processing === 'roles' && !opts.rolesMode) {
+      if (processing !== undefined && processing !== 'normal' && !opts.rolesMode) {
         return reply.code(403).send({ error: 'roles_mode_disabled' })
       }
       if (

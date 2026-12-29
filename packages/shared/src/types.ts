@@ -1315,6 +1315,7 @@ export interface SessionUsage extends TurnUsage {
 /** Метаданные завершённого хода Claude (из result-события stream-json). */
 export interface TurnMeta extends TurnUsage {
   answeredBy?: { role: import('./roles').RoleKind; provider: string; model: string }
+  dispatch?: import('./roles').TurnDispatch
   plan?: import('./roles').TurnPlan
   planRun?: import('./roles').PlanRunState
   sourceMessageId?: string
