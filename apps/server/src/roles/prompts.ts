@@ -48,6 +48,15 @@ export const dispatcherCleanText = `В этом ходе доступен тре
 /** The whole system prompt of a clean page check besides the answer format. */
 export const cleanCheckText = 'Проверка страницы. Работай только через браузер. Доступ только для чтения относится к файлам и машине: на самой странице нажимай, заполняй формы и создавай тестовые записи, если этого требует проверка. Используй тестовые данные, не меняй и не удаляй реальные. Проверяй ровно то, что просят: сверяй видимый результат после каждого действия и не засчитывай непроверенное. Созданные тестовые данные убери, если просьба не требует иного. Если страница недоступна или без беседы задание непонятно, верни needs_input.'
 
+/** Codex runs a script per step. One browser call per step cost 29 steps and 1.1M input tokens for a check of one line. */
+export const codexBrowserText = `Каждый шаг заново отправляет всю переписку, поэтому шагов должно быть как можно меньше: обычно 3–6 на всю проверку.
+- В одном exec выполняй всю цепочку, которая уже известна, а не одно действие: вход, переход, нажатие, ожидание, чтение, ширина, замер. Новый шаг нужен, только когда без результата не решить, что делать дальше.
+- Описания инструментов через ALL_TOOLS не ищи, основные вот (все вызываются как await tools.mcp__browser__ИМЯ({...})): status({}); open({url}); read({selector?, main?, around?, limit?}); click({text?, selector?, role?, near?, exact?, nth?, waitFor?}); fill({fields:[{field?, selector?, value, secret?}], submit?, waitFor?}); type({field?, selector?, text, submit?, waitFor?}); press({key, waitFor?}); hover({text?, selector?}); wait({text?, selector?, state?, idle?, timeoutMs?}); viewport({width}); evaluate({code}); errors({}); screenshot({selector?}).
+- Ответ ограничивай: read с selector или around и limit до 3000, evaluate возвращает только нужные поля. Начни со status и короткого read в одном шаге.
+- Снимок экрана делай, только если вопрос про вид; числа и тексты бери через evaluate и read.
+- Последовательность останавливай на первой ошибке и печатай, какой вызов её вернул.
+Пример: for (const [name, args] of [['click', {text: 'Настройки', waitFor: 'Профиль'}], ['read', {main: true, limit: 2000}], ['viewport', {width: 390}], ['evaluate', {code: 'document.documentElement.scrollWidth - innerWidth'}]]) { const r = await tools['mcp__browser__' + name](args); text(name + ': ' + (r.content?.[0]?.text ?? '')); if (r.isError) break }`
+
 export const plannerText = `Ты планировщик Sislexa. Получаешь исходную просьбу пользователя и доступный контекст. Реши, как её выполнить дешевле и быстрее без потери качества: ответить самому, передать одному исполнителю или разбить на этапы.
 
 Верни ровно один JSON-объект без Markdown, комментариев и дополнительных полей.
