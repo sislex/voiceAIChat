@@ -61,7 +61,8 @@ parts: short names of the separate areas of code, pages or data that the request
 mode: id of a listed other mode only if the work is exactly what it describes and the current mode fits clearly worse, otherwise "". It applies to this request only.
 skills: ids of the skills the work needs, from the chosen mode or, without one, from the current mode, otherwise [].
 data: every source the work needs and no other: project_code — source files; open_page — what a page shows or how it behaves, also a page of a stand; stand — processes, logs, settings or versions of a stand; chat_files — files of this conversation; attachments; web; board — tasks. The stand where the code or the page is needs no separate mention.
-history: none only when the request is complete on its own; recent when the messages shown are enough; search when an older decision or agreement is needed, then name it in find.
+history: none only when the request is complete on its own; recent when the messages shown are enough; search when the request asks about or relies on an older decision, agreement, reason, address or name that is not in the messages shown.
+find: only with search: 8 to 15 separate words that most likely stand in the old message itself, in its language. Not the words of the question alone: add the names of the things meant, synonyms and words of the likely answer.
 format: ${SHADOW_FORMATS.join(', ')}.
 unsure: true when another choice is almost as good.
 reason: up to 12 words in the language of the user.
@@ -113,7 +114,7 @@ export function parseShadowChoice(text: string, input: Pick<ShadowInput, 'mode' 
     history, mode: other?.id ?? '',
     skills: many(raw.skills).filter(item => skills.has(item)),
     data,
-    find: line(raw.find, 200), format: one(raw.format, SHADOW_FORMATS) ?? 'short', unsure: raw.unsure === true, reason: line(raw.reason, 200),
+    find: line(raw.find, 400), format: one(raw.format, SHADOW_FORMATS) ?? 'short', unsure: raw.unsure === true, reason: line(raw.reason, 200),
     ...(typeof raw.answer === 'string' && raw.answer.trim() ? { answer: raw.answer.trim() } : {})
   }
 }

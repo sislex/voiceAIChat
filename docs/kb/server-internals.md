@@ -4038,6 +4038,9 @@ Comparing on real work:
   know the reason show it as unknown.
 - A step of `changeCode` refused because the last answer of its thread is still closing waits 4 s and repeats in the same
   thread; starting the search anew cost a second full read of the code.
+- `history: search` ranks passages of about 600 characters by BM25 (`prompt/chosenHistory.ts`), with the words of the user
+  weighted higher, and hands over only the passages that matched. On ten questions about old agreements of an 1893-message
+  conversation the counting of common words found 3 of 10, the passages 6 of 10 by the question alone.
 - The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
   everything in one growing context. A part counts only when it is real work with its own result: the same small change in

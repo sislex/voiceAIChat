@@ -15,6 +15,13 @@ describe('history chosen by the dispatcher', () => {
     expect(found).toHaveLength(6)
   })
 
+  it('takes only the matching passage of a long message and prefers rare words', () => {
+    const long = ['Отчёт о кнопках. '.repeat(30), 'Локальные правила узнают только 9 % просьб, поэтому диспетчер остаётся.', 'Ещё про кнопки. '.repeat(40)].join('\n')
+    const found = chooseHistory([{ role: 'u1', text: long }, ...talk], { history: 'search', find: 'почему диспетчер остаётся, правила, просьбы' })
+    const passage = found.find(item => item.text.includes('9 %'))!
+    expect(passage.text.length).toBeLessThan(700)
+  })
+
   it('shortens a long message but keeps its end', () => {
     const [item] = chooseHistory([{ role: 'ai', text: 'а'.repeat(9_000) + 'вывод' }], { history: 'recent', find: '' })
     expect(item!.text.length).toBeLessThan(3_100)
