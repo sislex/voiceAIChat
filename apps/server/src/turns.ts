@@ -2945,7 +2945,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           && outbound.permissionMode !== 'plan' && (!req.labRun || !!isolation?.copy) && attachments.length === loadedAttachments.length && attachments.length <= 4 && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await (editable ?? editableStands(outbound.makeMcpUrl).catch(() => []))
           if (stands.length && !turn.done) {
-            const change = await changeCode({ ...common, conversationId, stands,
+            const change = await changeCode({ ...common, conversationId, stands, sure: !!choice && !!directChange,
               images: attachments.length ? async () => {
                 // The accounting wrapper of `reader.client` only sends.
                 if (!await (reader.provider === 'codex' ? deps.codex : deps.claude)?.supportsInputImages?.(userId).catch(() => false)) return undefined

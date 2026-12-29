@@ -9,7 +9,7 @@ const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check"
 const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
 const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
 
-function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string, images?: () => Promise<LlmAttachment[] | undefined>) {
+function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string, images?: () => Promise<LlmAttachment[] | undefined>, sure?: boolean) {
   const requests: LlmRequest[] = [], rows: Array<{ title?: string; request?: StageRequest }> = []
   // Most cases are about other steps: there the second look finds nothing.
   const target = (model: string) => {
@@ -33,7 +33,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
   const check = vi.fn<StandCodeAccess['check']>(async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }))
   const look = page && vi.fn(async () => ({ status: 'done' as const, text: page.shift()! }))
   const result = changeCode({
-    userId: 'u', text, conversationId, images, busyPauseMs: 1, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
+    userId: 'u', text, conversationId, images, sure, busyPauseMs: 1, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
     access: { code, check, ...access }, dispatcher: target('luna'), reader: target('terra'), editor: target('astra'), page: look,
     stages: new TurnStages('c', 't', async stage => { rows.push(stage) }, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value
   })
@@ -91,6 +91,23 @@ describe('one-call code change', () => {
     expect(new Set(given.map(item => item.instructions)).size).toBe(3)
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
     expect(run.requests.map(item => !!item.keepSession)).toEqual([false, false, false, true])
+  })
+
+  it('starts the first search together with the gate once the dispatcher chose a change', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, {}, ['ПРОШЛО: видно'], undefined, undefined, undefined, true)
+    expect(await run.result).toMatchObject({ done: true })
+    // The search did not wait for the context of the gate; the steps after it got it.
+    expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra'])
+    expect(run.requests[1]!.prompt).not.toContain('не трогай b')
+    expect(run.requests[2]!.prompt).toContain('не трогай b')
+    const refused = setup({ luna: ['{"kind":"forward","reason":"вопрос"}'], terra: [FIRST] }, {}, undefined, undefined, undefined, undefined, true)
+    // The search that turned out unneeded is still paid for in the turn.
+    expect(await refused.result).toMatchObject({ done: false, usage: { inputTokens: 200 } })
+    expect(refused.requests).toHaveLength(2)
+    // The number in the request names another stand, so there is nothing to start early.
+    const other = setup({ luna: ['{"kind":"forward"}'], terra: [FIRST] }, {}, undefined, 'Стенд 7. Поменяй one на two', undefined, undefined, true)
+    await other.result
+    expect(other.requests).toHaveLength(1)
   })
 
   it('completes the edit when the second look finds a missed part and checks it again', async () => {
