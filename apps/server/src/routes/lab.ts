@@ -16,6 +16,7 @@ import { registerLabJournal } from '../lab/journal.js'
 import { labQuality } from '@voicechat/shared'
 import { estimateLab } from '../lab/estimate.js'
 import { registerStudioExperiments } from './studioExperiments.js'
+import { registerAnswerAttempts } from './answerAttempts.js'
 import { registerLabAcceptanceRoutes } from './labAcceptance.js'
 import { rolesUnavailable, type Lab } from '../lab/runner.js'
 
@@ -149,6 +150,7 @@ export function registerLabRoutes(app: FastifyInstance, db: VoiceChatDb, lab: La
   const check: typeof checkLabSpec = (database, user, body, purpose) =>
     checkLabSpec(database, user, body, purpose, lab.rolesEnabled)
   registerStudioExperiments(app, db, lab, billingSession, check)
+  registerAnswerAttempts(app, db, lab, check, billingSession)
   const view = (userId: string, experimentId: string) => labExperimentView(db, userId, experimentId)
 
   type Params = { id: string; turnId: string; stageId: string }

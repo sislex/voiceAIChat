@@ -147,6 +147,7 @@ export * from './fileStorage'
 export * from './projectStandPreview'
 
 export * from './turnStages'
+export * from './turnTrace'
 export * from './roles'
 export * from './turnDiagnosis'
 export * from './dispatchDecision'

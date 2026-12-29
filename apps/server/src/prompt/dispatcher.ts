@@ -92,6 +92,7 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
           onSession: async () => {},
           onDelta: async (delta) => { text += delta },
           onUsage: data => observation?.usage(runUsage(data)),
+          onCalls: calls => { if (observation) observation.row.calls = calls },
           onDone: async (final, meta) => {
             if (observation) {
               observation.usage(runUsage(meta))

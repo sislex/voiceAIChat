@@ -236,6 +236,7 @@ export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>
           options.stages.activity(entry, stage)
           if (options.budget.limit()) abort()
         },
+        onCalls(calls) { if (!done) stage.row.calls = calls },
         onSession() { if (!done) idle?.refresh() },
         onDelta(delta) {
           if (done) return

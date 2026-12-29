@@ -114,6 +114,8 @@ export interface LabQueue {
 export type LabStartRequest = LabExperimentSpec & { confirmedBudgetUsd?: number }
 
 export interface LabExperimentSpec {
+  /** The answer whose request is repeated; set by the server. */
+  answer?: { conversationId: string; turnId: string }
   budgetUsd?: number
   localFirst?: boolean
   name: string

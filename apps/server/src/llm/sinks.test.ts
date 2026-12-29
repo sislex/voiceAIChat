@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TurnMeta } from '@voicechat/shared'
+import type { ModelCall, TurnMeta } from '@voicechat/shared'
 import { createClaudeSink, createCodexSink } from './sinks.js'
 
 const assistant = (id: string, input: number, cacheRead: number, cacheCreation: number) => JSON.stringify({
@@ -25,7 +25,9 @@ it('carries only the final Codex model input across a cumulative turn.completed 
 describe('createClaudeSink', () => {
   it('reports the input of the last model call beside the cumulative result usage', async () => {
     let meta: TurnMeta | undefined
+    let calls: ModelCall[] = []
     const sink = createClaudeSink({
+      onCalls: value => { calls = value },
       onSession: async () => {}, onDelta: async () => {}, onError: async () => {},
       onDone: async (_text, value) => { meta = value }
     })
@@ -37,6 +39,10 @@ describe('createClaudeSink', () => {
       usage: { input_tokens: 6, output_tokens: 15, cache_read_input_tokens: 99_000, cache_creation_input_tokens: 8_000 }
     }))
     expect(meta?.contextInputTokens).toBe(39_002)
+    // Every message of the model is one call, whatever number of lines it took.
+    expect(calls).toMatchObject([
+      { inputTokens: 2, cacheReadTokens: 31_000, cacheCreationTokens: 1_000 }, { cacheReadTokens: 32_000 }, { cacheReadTokens: 36_000, cacheCreationTokens: 3_000 }
+    ])
     expect((meta?.inputTokens ?? 0) + (meta?.cacheReadTokens ?? 0) + (meta?.cacheCreationTokens ?? 0)).toBe(107_006)
   })
 })
