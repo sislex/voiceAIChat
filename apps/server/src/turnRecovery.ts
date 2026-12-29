@@ -37,6 +37,8 @@ export interface ResumeTurn {
   turnId: string
   startedAt: number
   limits: TurnLimits
+  /** Files of the stand already changed by the failed attempt. */
+  note?: string
 }
 
 /** Only Claude stream results carry a session counter. Settlements are already per run. */
