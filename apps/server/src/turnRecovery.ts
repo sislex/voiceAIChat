@@ -44,7 +44,13 @@ export function claudeTurnCost(meta: TurnMeta, resumed: string | null, actual: s
   previous: number | null): TurnMeta {
   const total = meta.claudeSessionCostUsd
   if (total == null) return meta
-  const base = !resumed || (actual && actual !== resumed) ? 0 : previous
+  // The counter of a resumed session goes on only while the CLI still has the state of its last run; on a clean
+  // runner it starts again. The tokens belong to this turn alone, so the nearer reading of the counter is the right one.
+  const own = estimateCostUsd(meta.resolvedModel ?? meta.model, meta)
+  const restarted = own != null && own > 0 && (previous === null || total < previous || Math.abs(total - own) < Math.abs(total - previous - own))
+    // An unknown start is accepted only when the counter clearly shows one turn.
+    && (previous !== null || Math.abs(total - own) < own / 2)
+  const base = !resumed || (actual && actual !== resumed) || restarted ? 0 : previous
   const result = { ...meta }
   if (base === null || base < 0 || !Number.isFinite(total) || total < base) {
     delete result.costUsd
