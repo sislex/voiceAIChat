@@ -71,6 +71,21 @@ describe('code of a stand', () => {
     } finally { for (const name of ['web-ui/src/other.test.ts', 'api/src/quota.test.ts']) rmSync(join(root, 'src', name)) }
   })
 
+  it('shows what changed in the files of a change after it', () => {
+    const name = 'src/web-ui/src/kept.ts'
+    put(name, 'const one = 1\n')
+    try {
+      expect(run({ op: 'since', key: 'c1' }).error).toBe('no_mark')
+      expect(run({ op: 'mark', key: 'c1', files: [name, 'src/web-ui/src/Quota.tsx', '../../etc/passwd'] }).error).toBeUndefined()
+      expect(run({ op: 'since', key: 'c1' })).toEqual({ files: [], text: '' })
+      put(name, 'const one = 2\n')
+      const { files, text } = run({ op: 'since', key: 'c1' })
+      expect(files).toEqual([name])
+      expect(text).toMatch(/=== src\/web-ui\/src\/kept\.ts\n@@[^]*-const one = 1\n\+const one = 2/)
+      expect(run({ op: 'since', key: 'c2' }).error).toBe('no_mark')
+    } finally { rmSync(join(root, name)) }
+  })
+
   it('finds the names inside a phrase', () => {
     expect(run({ op: 'fetch', task, asks: ["разметка с классом 'quota-line' в клиенте"] }).text).toContain('src/web-ui/src/Quota.tsx')
   })

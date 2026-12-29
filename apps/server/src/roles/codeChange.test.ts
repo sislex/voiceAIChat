@@ -9,7 +9,7 @@ const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check"
 const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
 const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
 
-function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two') {
+function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string) {
   const requests: LlmRequest[] = [], rows: Array<{ title?: string }> = []
   // Most cases are about other steps: there the second look finds nothing.
   const target = (model: string) => {
@@ -31,7 +31,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
   const check = vi.fn<StandCodeAccess['check']>(async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }))
   const look = page && vi.fn(async () => ({ status: 'done' as const, text: page.shift()! }))
   const result = changeCode({
-    userId: 'u', text, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
+    userId: 'u', text, conversationId, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
     access: { code, check, ...access }, dispatcher: target('luna'), reader: target('terra'), editor: target('astra'), page: look,
     stages: new TurnStages('c', 't', async stage => { rows.push(stage) }, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value
   })
@@ -60,8 +60,25 @@ describe('one-call code change', () => {
     const result = await run.result
     expect(result.done && result.text).toContain('Полностью.')
     expect(run.requests.at(-2)!.prompt).toBe(reviewText)
-    expect(run.check).toHaveBeenCalledTimes(2)
+    expect(run.check).toHaveBeenCalledTimes(1)
     expect(run.look).toHaveBeenCalledTimes(1)
+  })
+
+  it('continues the thread of the last change and shows what others changed since', async () => {
+    const code = vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: input.edits.map(item => item.path), bad: [] }
+      : input.op === 'since' ? { files: ['src/a.ts'], text: '=== src/a.ts\n+мой текст' } : { text: '=== src/b.ts:1-9\nкод', hits: '', tree: '' })
+    expect(await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, { code }, undefined, undefined, 'same').result).toMatchObject({ done: true })
+    expect(code).toHaveBeenLastCalledWith('u', expect.anything(), { op: 'mark', key: 'same', files: ['src/a.ts', 'src/b.ts'] })
+    const next = setup({ luna: [GATE.replace('}', ',"same":true}')], astra: [EDIT] }, { code }, undefined, 'Теперь три', 'same')
+    expect(await next.result).toMatchObject({ done: true })
+    expect(next.requests.map(item => item.model)).toEqual(['luna', 'astra'])
+    expect(next.requests[0]!.prompt).toContain('прошлая правка: Готово. Файлы: src/a.ts')
+    expect(next.requests[1]).toMatchObject({ sessionId: 'session-astra', prompt: expect.stringContaining('+мой текст') })
+    // Another conversation knows nothing about it, and another place is searched anew.
+    expect(setup({ luna: [GATE.replace('}', ',"same":true}')], terra: [FIRST, PLACES], astra: [EDIT] }, { code }, undefined, undefined, 'other').requests[0]!.prompt).not.toContain('прошлая правка')
+    const elsewhere = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, { code }, undefined, undefined, 'same')
+    await elsewhere.result
+    expect(elsewhere.requests.at(-1)!.sessionId).toBeNull()
   })
 
   it('leaves unclear requests to the ordinary route before reading any code', async () => {
@@ -109,7 +126,6 @@ describe('one-call code change', () => {
 
   it('runs the changed tests when the related ones do not fit the limit', async () => {
     const check = vi.fn<StandCodeAccess['check']>()
-      .mockResolvedValueOnce({ ok: true, runs: [{ check: 'types', dir: '.', status: 'ok' }] })
       .mockResolvedValueOnce({ ok: false, runs: [{ check: 'types', dir: '.', status: 'ok' }, { check: 'tests', dir: '.', status: 'timeout' }] })
       .mockResolvedValue({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 2 }] })
     const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT.replace('src/a.ts', 'src/a.test.ts')] }, {
@@ -122,7 +138,6 @@ describe('one-call code change', () => {
 
   it('reports unfinished tests instead of doing the change again', async () => {
     const check = vi.fn<StandCodeAccess['check']>()
-      .mockResolvedValueOnce({ ok: true, runs: [{ check: 'types', dir: '.', status: 'ok' }] })
       .mockResolvedValue({ ok: false, runs: [{ check: 'types', dir: '.', status: 'ok' }, { check: 'tests', dir: '.', status: 'timeout' }] })
     const result = await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT.replace('src/a.ts', 'src/a.test.ts')] }, { check }).result
     expect(result.done && result.text).toContain('типы проверены, тесты не завершены')

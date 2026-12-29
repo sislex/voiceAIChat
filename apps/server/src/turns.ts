@@ -2807,7 +2807,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           && outbound.permissionMode !== 'plan' && !req.labRun && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await editableStands(outbound.makeMcpUrl).catch(() => [])
           if (stands.length && !turn.done) {
-            const change = await changeCode({ ...common, stands, access: deps.standCode, dispatcher, reader, editor: planner, page: pageCheck?.run,
+            const change = await changeCode({ ...common, conversationId, stands, access: deps.standCode, dispatcher, reader, editor: planner, page: pageCheck?.run,
               history: variables.mask(plannerHistory), mask: value => variables.mask(value),
               progress: summary => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
               onSpend: spent => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } })

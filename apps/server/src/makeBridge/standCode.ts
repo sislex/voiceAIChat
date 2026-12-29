@@ -10,6 +10,9 @@ export type StandCodeInput =
   | { op: 'fetch'; task: string; asks: string[] }
   /** `code` is the text the edit replaced. */
   | { op: 'tests'; task: string; files: string[]; code: string }
+  /** Remembers the files of a change under a key; `since` returns what others changed in them after that. */
+  | { op: 'mark'; key: string; files: string[] }
+  | { op: 'since'; key: string }
   | { op: 'errors'; task: string; errors: Array<{ path: string; line?: number }> }
   | { op: 'apply'; edits: CodeEdit[] }
 export interface CodeEdit { path: string; find: string; put: string }
