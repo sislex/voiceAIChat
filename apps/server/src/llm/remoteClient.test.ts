@@ -61,7 +61,8 @@ it.each([
   { kind: 'claude', textOnly: true, replace: true, expected: 'replace' },
   { kind: 'claude', textOnly: false, replace: true, expected: undefined },
   { kind: 'claude', textOnly: true, replace: false, expected: undefined },
-  { kind: 'codex', textOnly: true, replace: true, expected: undefined }
+  { kind: 'codex', textOnly: true, replace: true, expected: 'replace' },
+  { kind: 'codex', textOnly: false, replace: true, expected: undefined }
 ] as const)('filters replacement for $kind textOnly=$textOnly capability=$replace', async ({ kind, textOnly, replace, expected }) => {
   const posts: RunnerRunBody[] = []
   const client = new RemoteLlmClient({ kind, baseUrl: 'https://runner.test', token: 'token',
