@@ -2,6 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FULL_RELEASE_COMMANDS, main, releaseBase, releaseCommands, verifiedBase, releaseImpact, SYSTEM_PATH_PREFIXES, PERFORMANCE_PATH_PREFIXES } from './release-gate.mjs'
 
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('release CLI propagates a failed stage through both physical and linked script paths', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'release gate '))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const link = join(temp, 'scripts')
+  symlinkSync(import.meta.dirname, link, process.platform === 'win32' ? 'junction' : 'dir')
+  const preload = join(temp, 'stage.cjs')
+  writeFileSync(preload, `
+    require('node:child_process').spawnSync = (command, args) => {
+      console.log([command, ...args].join(' '))
+      return { status: 17 }
+    }
+    require('node:module').syncBuiltinESMExports()
+  `)
+  for (const dir of [import.meta.dirname, link]) {
+    const result = spawnSync(process.execPath, [
+      '--import', 'tsx', '--require', preload, join(dir, 'release-gate.mjs'), '--base', 'invalid'
+    ], { encoding: 'utf8' })
+    assert.equal(result.status, 17, dir + '\n' + result.stderr)
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/).slice(1), ['npm run gate:all -- --release'])
+  }
+})
+
 const sha = 'a'.repeat(40)
 
 test('the production commit comes from the release center and must exist in the checkout', () => {

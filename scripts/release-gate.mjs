@@ -1,7 +1,7 @@
 // Release regression compares the candidate with production or a refreshed full-gate
 // attestation. Core fallback and owner/performance selection are independent.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { executeApplicationPlan, main as planFromDiff } from './application-gate.mjs'
@@ -131,5 +131,5 @@ export async function main(args = process.argv.slice(2), execute = run, plan = p
   return { mode: decision.mode, reason: selected.reasons.join('; ') }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href)
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href))
   main().catch((error) => { console.error(error.message); process.exitCode = error.exitCode || 1 })

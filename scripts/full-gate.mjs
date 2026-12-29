@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isTest, relatedTooling, repositoryFile } from './test-files.mjs'
@@ -262,7 +262,7 @@ export async function main({ root = resolve(import.meta.dirname, '..'), routes =
     throw Object.assign(error, { stage, failedTests: [...new Set([...failedTests, ...(error.failedTests ?? [])])] })
   }
 }
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+if (import.meta.main ?? (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)) {
   try { await main() }
   catch (error) {
     console.error(error.message)
