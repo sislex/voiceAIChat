@@ -19,8 +19,8 @@
       "package": "@sislexa/web-reader",
       "workspace": "apps/web-reader",
       "repository": "https://github.com/sislex/webreader",
-      "version": "1.3.12",
-      "commit": "d111f3696939e19d7efe1d2f45217493853b9af5"
+      "version": "1.3.13",
+      "commit": "987ad6b7086023b181c1e9c2bf23b3768744ca6a"
     },
     "image-studio": {
       "package": "@sislexa/image-studio",

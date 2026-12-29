@@ -464,7 +464,7 @@ services:
   # VC_READER_MODE=remote. Машины берёт у процесса машин (VC_MACHINES_URL) или у ядра; relay в панель
   # пользователя, ключи Chromium, список превью и кадры проверок — RPC к ядру. Общий том не нужен.
   reader:
-    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:d111f3696939e19d7efe1d2f45217493853b9af5}
+    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:987ad6b7086023b181c1e9c2bf23b3768744ca6a}
     profiles: ["reader"]
     mem_limit: 512m
     depends_on:
