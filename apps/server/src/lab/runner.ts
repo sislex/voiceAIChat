@@ -15,6 +15,7 @@ import { confirmLabSources } from '../studio/labFreshness.js'
 import { modeSnapshot } from '../studio/modeCompatibility.js'
 import { modeEnvironment } from '../studio/modeEnvironment.js'
 import { sharedModeViewer } from '../sharedModes/access.js'
+import type { AttemptFiles } from './attemptFiles.js'
 import { setCapabilityDraft } from '../prompt/capabilitySource.js'
 import { bindReplay, clearReplay, replayInput } from './stageReplay.js'
 import { errorReason } from '../turnRecovery.js'
@@ -28,6 +29,8 @@ export interface LabDeps {
   turns: Pick<TurnManager, 'start' | 'cancel' | 'labRolesEnabled'>
   /** Machine of operator variants that name none (`VC_OPERATOR_PROD_AGENT_ID`). */
   prodAgentId?: string
+  /** Copies of project files for the attempts of an answer. */
+  files?: AttemptFiles
   isOnline?: (agentId: string) => boolean
   cooldownMs?: number
   sandboxRetentionMs?: number
@@ -46,6 +49,7 @@ export const rolesUnavailable = 'Для режима «С ролями» вкл�
 
 export interface Lab {
   readonly rolesEnabled?: boolean
+  readonly files?: AttemptFiles
   /** `billingSession` is the starter's sign-in session; accounted deployments charge the runs to it. */
   start(userId: string, spec: LabExperimentSpec, billingSession?: LlmBillingSession, source?: StageReplaySource, reservation?: TrialReservation): Promise<LabExperiment>
   queue(userId: string): LabQueue
@@ -241,6 +245,8 @@ export function createLab(deps: LabDeps): Lab {
     pause(lane)
   }
 
+  /** Run id → its copy of the project files. */
+  const copies = new Map<string, Awaited<ReturnType<AttemptFiles['open']>>>()
   /** Run id → conversation that holds a capabilities draft. */
   const drafts = new Map<string, string>()
   async function finish(run: LabRun, status: LabRun['status'], result: LabRunResult): Promise<void> {
@@ -289,6 +295,10 @@ export function createLab(deps: LabDeps): Lab {
       const calls = finishLabCalls(run.conversationId, [])
       if (calls.length) result.toolCalls = calls
     }
+    const copy = copies.get(run.id)
+    copies.delete(run.id)
+    const files = await copy?.close()
+    if (files) result.files = files
     // The draft of the variant lived for this run only.
     const drafted = drafts.get(run.id)
     if (drafted) { setCapabilityDraft(drafted, null); drafts.delete(run.id) }
@@ -318,12 +328,18 @@ export function createLab(deps: LabDeps): Lab {
     const replay = run.source ? replayInput(await deps.db.chat.replaySnapshot(userId, run.source), variant.capabilities) : undefined
     if (typeof replay === 'string') return finish(run, 'error', { error: replay })
     if (state.cancelled) return finish(run, 'cancelled', {})
+    const source = spec.answer?.files
     const title = `Лаборатория · ${spec.name} · ${task.title} · ${variant.title ?? variant.id}`.slice(0, 120)
-    const conversation = await deps.db.chat.createConversation(userId, title, null, spec.projectId, undefined, state.billingSession?.tenantId)
+    const conversation = await deps.db.chat.createConversation(userId, title, source ? 'make' : null, spec.projectId, undefined, state.billingSession?.tenantId)
     run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
     const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget, state.demoSource,
       machine === 'none' ? undefined : await deps.db.machines.agentName(machine) ?? undefined)
+    if (source) {
+      try { copies.set(run.id, await deps.files!.open(userId, conversation.id, source, spec.answer!.turnId)) }
+      catch (error) { return finish(run, 'error', { error: error instanceof Error ? error.message : String(error) }) }
+      sandbox.copy = true
+    }
     if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
     const taskSeconds = task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS
@@ -363,7 +379,7 @@ export function createLab(deps: LabDeps): Lab {
     let claimCheck: LabRunResult['claimCheck']
     const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
       ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
-    const startTurn = deps.turns.start({ labRun: true,
+    const startTurn = deps.turns.start({ labRun: true, ...(source && variant.id.startsWith('direct.') ? { labDirect: true } : {}),
       onLabRoles(roles, costUsd) { Object.assign(run.result, { roles, costUsd }) },
       skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
@@ -454,6 +470,7 @@ export function createLab(deps: LabDeps): Lab {
 
   return {
     rolesEnabled: deps.turns.labRolesEnabled,
+    files: deps.files,
     queue,
     async start(userId, spec, billingSession, source, reservation) {
       if (spec.variants.some(v => v.processing === 'roles') && !deps.turns.labRolesEnabled) throw Error(rolesUnavailable)

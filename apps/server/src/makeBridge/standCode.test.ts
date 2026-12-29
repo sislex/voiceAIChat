@@ -93,6 +93,47 @@ describe('code of a stand', () => {
     } finally { rmSync(repo, { recursive: true, force: true }) }
   })
 
+  it('repeats a turn in a separate copy and tells what each side changed', () => {
+    const repo = join(root, 'src/copy-repo'), id = '11111111-2222-4333-8444-555555555555'
+    const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.t', ...args], { cwd, encoding: 'utf8' })
+    put('src/copy-repo/a.ts', 'one\n'); put('src/copy-repo/.gitignore', 'node_modules\n'); put('src/copy-repo/packages/lib/index.js', 'lib\n')
+    put('src/copy-repo/node_modules/dep/index.js', 'dep\n'); mkdirSync(join(repo, 'node_modules/@own')); symlinkSync('../../packages/lib', join(repo, 'node_modules/@own/lib'))
+    const home = process.env.HOME
+    process.env.HOME = join(root, 'home'); mkdirSync(process.env.HOME, { recursive: true })
+    try {
+      git(repo, 'init', '-q'); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'first')
+      put('src/copy-repo/a.ts', 'dirty\n')
+      run({ op: 'keep', turn: 'turn-0002' })
+      put('src/copy-repo/a.ts', 'answer\n'); put('src/copy-repo/b.ts', 'b\n')
+      run({ op: 'keep', turn: 'turn-0002-after' })
+      put('src/copy-repo/a.ts', 'later\n')
+      const { folder, error } = run({ op: 'copy', turn: 'turn-0002', id })
+      expect(error).toBeUndefined()
+      const copy = join(folder!, 'src/copy-repo')
+      expect(readFileSync(join(copy, 'a.ts'), 'utf8')).toBe('dirty\n')
+      expect(git(copy, 'status', '--porcelain')).toBe(' M a.ts\n')
+      expect(existsSync(join(copy, 'b.ts'))).toBe(false)
+      expect(readFileSync(join(copy, 'node_modules/dep/index.js'), 'utf8')).toBe('dep\n')
+      expect(realpathSync(join(copy, 'node_modules/@own/lib'))).toBe(join(copy, 'packages/lib'))
+      writeFileSync(join(copy, 'a.ts'), 'attempt\n')
+      const inCopy = (input: StandCodeInput) => { const { script, env } = standCodeScript(input); return parseStandCode(execFileSync('/bin/sh', ['-c', script], { cwd: folder, env: { ...process.env, ...env }, encoding: 'utf8' }))! }
+      const attempt = inCopy({ op: 'changes', turn: 'turn-0002' })
+      expect(attempt.changes).toEqual([{ path: 'src/copy-repo/a.ts', status: 'M', added: 1, removed: 1 }])
+      expect(attempt.text).toContain('-dirty\n+attempt')
+      // Later edits of the user are not taken for the work of the answer.
+      const answer = run({ op: 'changes', turn: 'turn-0002', until: 'turn-0002-after' })
+      expect(answer.changes!.map(item => [item.path, item.status])).toEqual([['src/copy-repo/a.ts', 'M'], ['src/copy-repo/b.ts', 'A']])
+      expect(answer.text).toContain('+answer')
+      expect(run({ op: 'changes', turn: 'turn-9999' }).error).toBe('no_files')
+      expect(run({ op: 'copy', turn: 'turn-9999', id: id.replace('1', '2') }).error).toBe('no_files')
+      expect(run({ op: 'drop', id: '../../..' }).error).toBe('invalid_copy')
+      expect(run({ op: 'drop', id }).error).toBeUndefined()
+      expect(existsSync(folder!)).toBe(false)
+      expect(existsSync(join(repo, 'node_modules/dep/index.js'))).toBe(true)
+      expect(readFileSync(join(repo, 'a.ts'), 'utf8')).toBe('later\n')
+    } finally { process.env.HOME = home; rmSync(repo, { recursive: true, force: true }); rmSync(join(root, 'home'), { recursive: true, force: true }) }
+  })
+
   it('shows what changed in the files of a change after it', () => {
     const name = 'src/web-ui/src/kept.ts'
     put(name, 'const one = 1\n')

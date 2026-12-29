@@ -14,6 +14,7 @@ import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
+import { afterTurn } from './lab/attemptFiles.js'
 import { pendingReplay } from './lab/stageReplay.js'
 import { digest, registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileInfo, inventory, prepareAttempt, snapshotItems, workspaceChanges } from './turnSnapshots.js'
 import { stageSnapshotLimits } from './config.js'
@@ -394,6 +395,8 @@ export interface StartTurnRequest {
   dispatch?: import('@voicechat/shared').DispatchRecheckRequest
   /** Internal origin marker for skipped dispatch diagnostics only. */
   labRun?: boolean
+  /** An attempt with files that must take the one-call change. */
+  labDirect?: boolean
   onLabRoles?: (details: NonNullable<import('@voicechat/shared').LabRunResult['roles']>, costUsd?: number) => void
   /** Prior messages in the dispatched cold prompt, excluding the current user request. */
   onHistorySent?: (count: number) => void
@@ -553,6 +556,8 @@ interface TurnState {
   historyToolGrantId: string | null
   closeWeb?: () => void
   closeStageTools?: () => void
+  /** Remembers the files as the turn left them: later edits of the user must not look like its work. */
+  keepFiles?: () => void
   /** Токен бинарного файлового контекста remote:image. */
   remoteFileToken: string | null
   source: StartTurnRequest
@@ -1264,9 +1269,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (makeAutoPlan) permissionMode = 'plan'
     // A direct request to change code needs no tool loop; everything else, and any failure, takes the ordinary route below.
     let changeNote = resume?.note
-    const directChange = !useRoles && conv?.assistantKind === 'make' && settings.directCodeChange !== false && process.env.VC_DIRECT_CODE_CHANGE !== '0'
-      && !!deps.rolesMode && !!deps.rolesExecute && !!deps.standCode && permissionMode !== 'plan' && !flow && !command && !isolation && !replay && !resume
-      && !answeredQuestion && !req.answerQuestionId && !req.answerWithModel && !req.delegation && !req.labRun
+    const directChange = !useRoles && conv?.assistantKind === 'make' && (settings.directCodeChange !== false || !!req.labDirect) && process.env.VC_DIRECT_CODE_CHANGE !== '0'
+      && !!deps.rolesMode && !!deps.rolesExecute && !!deps.standCode && permissionMode !== 'plan' && !flow && !command && (!isolation || isolation.copy && req.labDirect) && !replay && !resume
+      && !answeredQuestion && !req.answerQuestionId && !req.answerWithModel && !req.delegation
       && writesWholeEdits(model) && worthOneCall(req.segments.map(segment => segment.text).join(' '))
     const staged = flow && !makeAutoPlan && (testOnly || (!modelApiNoTools && !deps.chatTextOnly)) ? flow : undefined
     // Рабочий каталог разговора (`conv.workdir`) выбирается через проводник
@@ -2284,9 +2289,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       else budget.record('model', usage, modelStage.row.model)
     }
     // Before anything is written: the laboratory can later repeat this request on the same files. A failure costs only that repeat.
-    const editable = conv?.assistantKind === 'make' && deps.standCode && outbound.makeMcpUrl && permissionMode !== 'plan' && !outbound.readOnlyRemote && !isolation && !replay
+    const editable = conv?.assistantKind === 'make' && deps.standCode && outbound.makeMcpUrl && permissionMode !== 'plan' && !outbound.readOnlyRemote && (!isolation || isolation.copy) && !replay
       ? editableStands(outbound.makeMcpUrl).catch(() => []) : undefined
-    const kept = editable?.then(stands => Promise.all(stands.map(stand => deps.standCode!.code(userId, stand, { op: 'keep', turn: turnId })))).catch(() => undefined)
+    const keep = (key: string) => editable!.then(stands => Promise.all(stands.map(stand => deps.standCode!.code(userId, stand, { op: 'keep', turn: key })))).catch(() => undefined)
+    const kept = editable && !isolation ? keep(turnId) : undefined
+    if (kept) turn.keepFiles = () => { void kept.then(() => keep(afterTurn(turnId))) }
     let routing: RoleRoute | undefined
     const handlers: LlmStreamHandlers = {
         onSession: async (sid) => {
@@ -2834,7 +2841,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.closeStageTools = () => { pageTool?.close(); research?.close() }
         // The ordinary route follows whenever it declines or fails.
         if (process.env.VC_ROLES_CODE_CHANGE !== '0' && writesWholeEdits(planner.model) && deps.standCode && dispatcher && outbound.makeMcpUrl && !outbound.readOnlyRemote
-          && outbound.permissionMode !== 'plan' && !req.labRun && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
+          && outbound.permissionMode !== 'plan' && (!req.labRun || !!isolation?.copy) && !attachments.length && req.assistantContext?.selection == null && raw.length <= 6_000) {
           const stands = await (editable ?? editableStands(outbound.makeMcpUrl).catch(() => []))
           if (stands.length && !turn.done) {
             const change = await changeCode({ ...common, conversationId, stands, kept, access: deps.standCode, dispatcher, reader, editor: planner, page: pageTool?.run,
@@ -3051,7 +3058,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * хода (готово, ошибка, отмена, остановка сервера) — иначе каждый отменённый
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
-  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'closeStageTools' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'closeStageTools' | 'keepFiles' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+    turn.keepFiles?.()
+    turn.keepFiles = undefined
     turn.releaseBuiltins?.()
     turn.releaseBuiltins = undefined
     turn.releaseCatalog?.()

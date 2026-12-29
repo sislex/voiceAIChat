@@ -29,6 +29,19 @@ describe('laboratory grants', () => {
     expect(labEffect('kbMcpUrl', 'stand_attach')).toBe('external')
   })
 
+  it('lets an attempt change only its copy of the project', async () => {
+    const run = await LabEffects.create('copy', false, false), relay = vi.fn(async () => 'done')
+    try {
+      expect(await run.call('makeMcpUrl', 'stand_files', { action: 'edit' }, relay)).toMatchObject({ error: true })
+      run.copy = true
+      expect(await run.call('makeMcpUrl', 'stand_files', { action: 'edit' }, relay)).toBe('done')
+      // Another stand, the board and the machine stay out of reach.
+      for (const [slot, name] of [['makeMcpUrl', 'stand_create'], ['makeMcpUrl', 'stand_start'], ['kanbanMcpUrl', 'kanban_task_create'], ['remote', 'bash'], ['kbMcpUrl', 'stand_files']] as const)
+        expect(await run.call(slot, name, {}, relay)).toMatchObject({ error: true })
+      expect(relay).toHaveBeenCalledTimes(1)
+    } finally { await close(run) }
+  })
+
   it('keeps same-name files private and refuses traversal and symlinks', async () => {
     const runs = await Promise.all(['left', 'right'].map(id => LabEffects.create(id, false, false)))
     const relay = vi.fn(async () => 'machine')

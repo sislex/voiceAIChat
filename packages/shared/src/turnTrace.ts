@@ -30,7 +30,8 @@ export interface TraceCall {
 export interface TraceStage { id: string; title: string; role: TurnStage['kind']; durationMs: number; costUsd: number | null; calls: TraceCall[] }
 export type TraceMode = 'normal' | 'hybrid1' | 'direct_change' | 'roles'
 /** Modes in which the request of an answer can be repeated. */
-export type AnswerAttemptMode = 'normal' | 'roles' | 'hybrid1'
+/** `direct` is the one-call change of project files; it needs the files from before the answer. */
+export type AnswerAttemptMode = 'normal' | 'direct' | 'roles' | 'hybrid1'
 export interface AnswerAttempt {
   id: string
   experimentId: string
@@ -40,12 +41,16 @@ export interface AnswerAttempt {
   status: import('./lab').LabRunStatus
   error: string | null
   trace: TurnTrace | null
+  /** What the attempt changed in its copy of the project; absent when it had no files. */
+  files?: import('./lab').FileChanges
 }
+/** Project files of the original answer; `files` is null when they were not kept around it. */
+export interface AnswerFiles { files: import('./lab').FileChanges | null }
 export interface AnswerAttempts {
   attempts: AnswerAttempt[]
   /** `reason` says why the mode cannot be used; null when it can. */
   modes: Array<{ mode: AnswerAttemptMode; reason: string | null }>
-  /** False when the answer worked with project files, which an attempt cannot see. */
+  /** False when the answer worked with project files: attempts see them only if the server kept them, see AnswerFiles. */
   filesAvailable: boolean
 }
 

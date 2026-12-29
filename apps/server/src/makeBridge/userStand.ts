@@ -405,7 +405,7 @@ export class UserStands {
 
   /** Code for a model and its edits (roles/codeChange.ts). Core calls it directly; Make has no such operation. */
   async code(user: string, stand: { machineId: string; folder: string }, input: StandCodeInput): Promise<StandCodeResult> {
-    const mutates = input.op === 'apply'
+    const mutates = input.op === 'apply' || input.op === 'copy' || input.op === 'drop'
     await this.machine(user, stand.machineId, mutates)
     if (mutates) {
       const role = (await this.deps.db.identity.getUser(user))?.role
