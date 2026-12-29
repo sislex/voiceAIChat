@@ -4030,6 +4030,8 @@ Comparing on real work:
   incident is left out. `meta.dispatch.modeName` names the mode that was used.
 - After the dispatcher chose a change of code, `changeCode` (`sure`) starts the first file search together with its gate when
   the stand is clear from the request; a refused gate then costs that one cheap search, counted in the turn.
+- A request that asks to wait for a confirmation («до моего подтверждения ничего не выполняй», `asksToWait`) always gets its
+  plan shown first, even a cheap one that only reads.
 - The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
   `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
   everything in one growing context. A part counts only when it is real work with its own result: the same small change in
