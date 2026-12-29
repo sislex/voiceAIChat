@@ -3,6 +3,7 @@ import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
 import type { StageTool } from './roles/stageTool.js'
 import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
+import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
@@ -2243,7 +2244,7 @@ describe('turns: MCP-инструменты базы знаний и режим�
   })
 
   describe('a direct code change in an ordinary Make conversation', () => {
-    async function make(answers: { gate: string }, patch: Record<string, unknown> = {}) {
+    async function make(answers: { gate: string }, patch: Record<string, unknown> = {}, lost?: { up: boolean }) {
       const db = await freshDb()
       const conv = await db.chat.createConversation(U, 'Make', 'make')
       await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.3-astra')
@@ -2257,6 +2258,11 @@ describe('turns: MCP-инструменты базы знаний и режим�
           const usage = { inputTokens: 1, outputTokens: 1, costUsd: 0.25 }
           if (!req.textOnly) {
             main.push(req)
+            if (lost && main.length === 1) {
+              lost.up = false
+              setTimeout(() => { lost.up = true }, 900)
+              return h.onError(TOOL_TRANSIT_UNAVAILABLE_MESSAGE)
+            }
             await h.onSession?.('main')
             return h.onDone('Обычный ответ ' + main.length, usage)
           }
@@ -2273,7 +2279,8 @@ describe('turns: MCP-инструменты базы знаний и режим�
       const code = vi.fn(async (_user: string, _stand: unknown, input: { op: string }) => input.op === 'apply' ? { done: ['src/a.ts'], bad: [] } : { text: 'код', hits: '', tree: '' })
       const turns = createTurnManager({ db, claude: recorder().client, codex, rolesMode: true, rolesExecute: true, kb, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: broker(),
         makeMcpBaseUrl: 'http://stand/mcp/make?k=test',
-        standCode: { code: code as never, check: async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }) } })
+        standCode: { code: code as never, check: async () => lost ? { ok: false, failures: [{ path: 'src/a.test.ts', test: 'a', message: 'expected y' }] }
+          : { ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] } } as never, ...(lost ? { chatModelApi: true, modelApiTools: () => lost.up } : {}) })
       const ask = async (text: string) => {
         const done = new Promise<void>((resolve, reject) => { const off = turns.subscribe(m => {
           if (m.t === 'claude.done') { off(); resolve() }
@@ -2318,6 +2325,16 @@ describe('turns: MCP-инструменты базы знаний и режим�
       expect(run.stages).toHaveLength(1)
       expect(answer.meta?.costUsd).toBe(0.5)
       expect(run.code).not.toHaveBeenCalled()
+      await run.db.close()
+    })
+
+    it('retries with tools and says which files the change already touched when the tool channel was lost', async () => {
+      const run = await make({ gate: change }, {}, { up: true })
+      const answer = await run.ask('Сделай кнопку синей на стенде 2')
+      expect(answer.text).toContain('Обычный ответ 2')
+      expect(run.main[1]!.textOnly).toBeUndefined()
+      expect(run.main[1]!.prompt).toContain('уже изменила файлы стенда 2: src/a.ts')
+      expect(run.code.mock.calls.filter(call => call[2].op === 'map')).toHaveLength(1)
       await run.db.close()
     })
 

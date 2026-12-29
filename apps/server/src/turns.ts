@@ -10,6 +10,7 @@ import { pageCheckHint, researchHint } from './roles/stageToolText.js'
 import { editableStands, makeLineReader, withSource } from './roles/codeRefs.js'
 import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandCodeAccess } from './roles/codeChange.js'
 import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -508,6 +509,7 @@ function turnInputTokens(meta: TurnMeta): number | null {
 }
 
 const TURN_START_TIMEOUT_MS = 90_000
+const TOOL_CHANNEL_WAIT_MS = 20_000
 /** The model reads this again at every step of the turn; a paired run of 2026-12-29 sent 50 KB of history to a request that needed none of it. */
 const ROLES_HISTORY_CHARS = 12_000
 const SHORT_HISTORY_HINT = 'Ниже только последние сообщения беседы. Если для ответа нужно сказанное раньше, найди это через history_search и прочитай через history_get, не переспрашивай.'
@@ -1261,6 +1263,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       && shouldAutoPlanMake(req.segments.map((s) => s.text).join(' '), sharedMode)
     if (makeAutoPlan) permissionMode = 'plan'
     // A direct request to change code needs no tool loop; everything else, and any failure, takes the ordinary route below.
+    let changeNote = resume?.note
     const directChange = !useRoles && conv?.assistantKind === 'make' && settings.directCodeChange !== false && process.env.VC_DIRECT_CODE_CHANGE !== '0'
       && !!deps.rolesMode && !!deps.rolesExecute && !!deps.standCode && permissionMode !== 'plan' && !flow && !command && !isolation && !replay && !resume
       && !answeredQuestion && !req.answerQuestionId && !req.answerWithModel && !req.delegation && !req.labRun
@@ -2621,7 +2624,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const recovery = (command && !retryMode) || sizeFailure || replay || isolation?.preventsRetry || budget.hasTools || message === ACCOUNTING_PENDING_MESSAGE
             ? 'stop' : recoveryDecision(reason, budget.attempt, limits)
           const retry = recovery === 'retry'
-          const resumeTurn: ResumeTurn = { turnId, startedAt: budget.startedAt, limits, selection: capabilitySelection }
+          const resumeTurn: ResumeTurn = { turnId, startedAt: budget.startedAt, limits, selection: capabilitySelection, ...(changeNote ? { note: changeNote } : {}) }
           stages.close(reason === 'cancelled' ? 'cancelled' : 'error', turn.partial, turn.usage, reason,
             undefined, recovery, message)
           const delayRetry = retry && !isolation && !!req.messageId && (req.fromQueue || makeChat)
@@ -2662,6 +2665,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (!retry) broadcast({ t: 'claude.error', conversationId, message }, userId)
           if (delayRetry) {
             await new Promise(resolve => setTimeout(resolve, 500))
+            // Without the tool channel the second attempt would start as a turn without tools and could only refuse.
+            for (let left = message === TOOL_TRANSIT_UNAVAILABLE_MESSAGE ? TOOL_CHANNEL_WAIT_MS : 0; left > 0 && deps.modelApiTools?.() === false; left -= 250) await new Promise(resolve => setTimeout(resolve, 250))
             saving.delete(conversationId)
           }
           await dispatchNext(userId, conversationId)
@@ -2691,6 +2696,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         }
       }
     let requestBytes = Buffer.byteLength(outbound.prompt) + (bytes(outbound.systemPrompt) ?? 0)
+    if (changeNote) {
+      outbound.prompt += '\n\n' + changeNote
+      requestBytes += Buffer.byteLength(changeNote) + 2
+    }
     if (useRoles || directChange) {
       const raw = originalRequest.segments.map(segment => segment.text).join(' ')
       const planner = { provider, model, client } as const
@@ -2836,7 +2845,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               await handlers.onDone(text)
               return
             }
-            if (change.note) hints.push(redact(change.note))
+            if (change.note) hints.push(changeNote = redact(change.note))
           }
         }
         const hint = hints.map(text => '\n\n' + text).join('')
