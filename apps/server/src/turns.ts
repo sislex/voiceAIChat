@@ -8,7 +8,7 @@ import { searchBase } from './roles/worker.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
 import { pageCheckHint, researchHint } from './roles/stageToolText.js'
 import { editableStands, makeLineReader, withSource } from './roles/codeRefs.js'
-import { changeCode, missedMessages, worthOneCall, type StandCodeAccess } from './roles/codeChange.js'
+import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandCodeAccess } from './roles/codeChange.js'
 import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -1264,7 +1264,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const directChange = !useRoles && conv?.assistantKind === 'make' && settings.directCodeChange !== false && process.env.VC_DIRECT_CODE_CHANGE !== '0'
       && !!deps.rolesMode && !!deps.rolesExecute && !!deps.standCode && permissionMode !== 'plan' && !flow && !command && !isolation && !replay && !resume
       && !answeredQuestion && !req.answerQuestionId && !req.answerWithModel && !req.delegation && !req.labRun
-      && worthOneCall(req.segments.map(segment => segment.text).join(' '))
+      && writesWholeEdits(model) && worthOneCall(req.segments.map(segment => segment.text).join(' '))
     const staged = flow && !makeAutoPlan && (testOnly || (!modelApiNoTools && !deps.chatTextOnly)) ? flow : undefined
     // Рабочий каталог разговора (`conv.workdir`) выбирается через проводник
     // МАШИНЫ — это путь на её хосте, и в контейнере сервера его нет. Он уходит

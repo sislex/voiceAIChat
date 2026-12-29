@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LlmClient, LlmRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, pageNames, parseEdits, pinnedPlaces, reviewText, type StandCodeAccess } from './codeChange.js'
+import { changeCode, pageNames, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
@@ -39,6 +39,15 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
 }
 
 describe('one-call code change', () => {
+  it.each([['Сделай кнопку синей, остальное не меняй', true], ['Поправь отступ в шапке', true], ['Объясни, как это устроено. Код не меняй.', false],
+    ['Почему кнопка серая?', false], ['да', false], ["Explain it, don't change the code", false]])('asks the gate about «%s»: %s', (text, worth) => {
+    expect(worthOneCall(text)).toBe(worth)
+  })
+
+  it('trusts whole edits only to the measured families of models', () => {
+    expect(['gpt-6.3-astra', 'opus[1m]', 'claude-sonnet-5-6', 'gemma-4-31b', 'inkling-2-mini-direct', ''].map(writesWholeEdits)).toEqual([true, true, true, false, false, false])
+  })
+
   it('reads edits, also for a new file', () => {
     expect(parseEdits('@@@ a.ts\n<<<<<<< НАЙТИ\nx\n=======\n>>>>>>>\n@@@ b.ts\n<<<<<<< НАЙТИ\n=======\ny\n>>>>>>>')).toEqual([
       { path: 'a.ts', find: 'x\n', put: '' }, { path: 'b.ts', find: '', put: 'y\n' }])
@@ -51,6 +60,8 @@ describe('one-call code change', () => {
     expect(result.done && result.text).toContain('пройдено тестов: 3')
     expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra'])
     expect(run.requests[3]!.prompt).toContain('не трогай b')
+    // The login and the address may have been given in an earlier message.
+    expect(run.look).toHaveBeenCalledWith(expect.objectContaining({ task: expect.stringContaining('не трогай b') }))
     expect(run.rows.map(row => row.title)).toEqual(['Разбор просьбы', 'Поиск: какие файлы смотреть', 'Поиск: точные места', 'Правка', 'Сверка с просьбой'])
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
   })
