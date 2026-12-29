@@ -67,7 +67,7 @@ describe('answer from the code without tools', () => {
     expect(unseen.requests).toHaveLength(0)
     expect(await run('ПРОВЕРЕНО\nДа', 'НУЖНО: ширина').result).toMatchObject({ done: false, note: expect.stringContaining('ПРОВЕРЕНО\nДа') })
     // Two of five points had nothing to look at: the three defects found are still an answer.
-    expect(await run('ПРОВЕРЕНО ЧАСТИЧНО\nФокус теряется; бесед нет').result).toMatchObject({ done: true })
+    expect(await run('ПРОВЕРЕНО ЧАСТИЧНО\n\n| Беседа | Не проверено | бесед нет |\n| Фокус | Да | теряется |').result).toMatchObject({ done: true })
   })
 
   it('writes from the conversation alone and hands over what needs more', async () => {

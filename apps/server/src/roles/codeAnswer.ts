@@ -1,5 +1,5 @@
 import type { TurnMeta } from '@voicechat/shared'
-import { createSpeaker, earlierLogin, json, loginOf, namedFiles, strings, type ChangeStand, type StandCodeAccess } from './codeChange.js'
+import { createSpeaker, earlierLogin, json, loginOf, namedFiles, opensWith, strings, type ChangeStand, type StandCodeAccess } from './codeChange.js'
 import type { StandCodeInput } from '../makeBridge/standCode.js'
 import type { RoleCallOptions, Target } from './route.js'
 import type { StageTool } from './stageTool.js'
@@ -118,7 +118,7 @@ export async function answerFromPage(options: Common & {
     while (seen.status === 'running' && !options.budget.stopped && Date.now() < until) seen = await options.page({ id: seen.id })
     if (options.budget.stopped) throw Error('cancelled')
     report = seen.status === 'done' ? options.mask(seen.text ?? '').trim() : ''
-    if (!report || /^\W*НЕ ПРОВЕРЕНО/i.test(report)) return decline('Страница не проверена')
+    if (!report || opensWith(report, 'НЕ ПРОВЕРЕНО')) return decline('Страница не проверена')
     const text = await createSpeaker(options, usage, () => options.text, 'answer')(options.editor, 'write', 'Ответ', pageAnswerText + wishes(options.style), options.reasoningEffort, ANSWER_MS)(
       `${options.history ? options.history + '\n\n' : ''}Просьба:\n${options.text}\n\nОтчёт о проверке страницы:\n${report.slice(0, 12_000)}`)
     return !text.trim() || /^\s*НУЖНО:/.test(text) ? decline('Отчёта не хватило') : { done: true, text: text.trim(), usage }
