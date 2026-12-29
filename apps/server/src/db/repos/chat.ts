@@ -1291,7 +1291,7 @@ export class ChatRepo extends BaseRepo {
   }
 
   private get answeredByStage() {
-    return this.sql.engine === 'postgres' ? "(meta::jsonb->'answeredBy') IS NOT NULL" : "json_extract(meta, '$.answeredBy') IS NOT NULL"
+    return this.sql.engine === 'postgres' ? "COALESCE(meta::jsonb->'answeredBy', meta::jsonb->'dispatch') IS NOT NULL" : "COALESCE(json_extract(meta, '$.answeredBy'), json_extract(meta, '$.dispatch')) IS NOT NULL"
   }
 
   /** `ownThread` skips the replies written by separate stages: the provider thread of the conversation never saw them. */

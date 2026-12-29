@@ -24,6 +24,7 @@ import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
 import { shadowDispatch } from './roles/shadowDispatch.js'
+import { chooseHistory, userLimits } from './prompt/chosenHistory.js'
 import { operatorUnavailableReason } from './operator/operatorMcp.js'
 import { workspaceFor } from './routes/studioWorkspace.js'
 import { effectiveCapabilities } from './deploymentApplications.js'
@@ -33,7 +34,7 @@ import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
 import { renameChatSpaces } from './fileStorage/chatSpace.js'
 import { type ChatOutput, chatFilesPrompt, chatInputImages, SCREENSHOT_SIDES, listChatFiles, readChatFile } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
-import { coldStartPrompt, conversationHistory } from './prompt/coldStart.js'
+import { coldStartPrompt, chosenConversation, conversationHistory } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
 import { CHAT_TITLE_INSTRUCTION, chatTitleStream } from './chatTitle.js'
 import { clientEvent } from './serviceData.js'
@@ -63,7 +64,7 @@ import { StudioVariables } from './studio/variables.js'
 import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
-import type { CapabilitySelection } from '@voicechat/shared'
+import type { CapabilitySelection, TurnDispatch } from '@voicechat/shared'
 import { outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
@@ -1125,33 +1126,49 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const dispatchCapabilitiesOf = turnSharedMode?.capabilities
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
-    const useRoles = !!saved || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
-      !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
-    // A roles request that goes past the role dispatcher still gets only the skills and instructions it needs.
-    const pastRoles = useRoles && !saved && dispatcherApplies(dispatchCapabilitiesOf, dispatchText) && goesPastDispatcher(req, dispatchText)
-    const dispatchStage = (useRoles && !pastRoles) || req.answerWithModel ? undefined : stages.main('dispatcher')
     const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
     const usable = (value: string) => {
       const { pairProvider, pairModel } = pairOf(value)
       return (pairProvider === 'claude' || (pairProvider === 'codex' && !!deps.codex)) && isProviderAllowed(access, pairProvider)
         && deploymentModel(access, pairProvider, pairModel, deps.chatModels) === pairModel
     }
-    // Records what one dispatcher would choose for this request. The turn does not wait for it and does not use it.
-    if (process.env.VC_SHADOW_DISPATCHER === '1' && conv && dispatchText.trim() && !replay && !isolation && !req.labRun && !req.delegation && !resume && !req.answerWithModel) {
-      const shadowOf = conv
-      const target = roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner => accountedTurn
-        ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(shadowOf) }) : runner)
-      if (target) void shadowDispatch({ userId, budget, stages, target }, async () => {
-        const [history, viewer, modes] = await Promise.all([deps.db.chat.historyText(userId, conversationId, req.messageId), sharedModeViewer(deps.db, userId), deps.db.settings.listSharedModes()])
-        // The history ends with the request itself.
-        const before = history.at(-1)?.role === 'ai' ? history : history.slice(0, -1)
-        return variables.mask({
-          request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0,
-          mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!shadowOf.sharedModeId,
-          modes: modes.filter(mode => !mode.archived && mode.id !== shadowOf.sharedModeId && sharedModeAvailable(mode, viewer)).map(({ id, name, description }) => ({ id, name, description }))
-        })
+    // One dispatcher for the whole request: who answers and with which part of the conversation.
+    const dispatchable = !!conv && !!dispatchText.trim() && !replay && !req.delegation && !resume && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
+    const dispatching = dispatchable && !!deps.rolesMode && conv?.processing === 'dispatcher' && (!isolation || !!req.labRun)
+    let before: Awaited<ReturnType<typeof deps.db.chat.historyText>> = []
+    const dispatchInput = async () => {
+      const [history, viewer, modes] = await Promise.all([deps.db.chat.historyText(userId, conversationId, req.messageId), sharedModeViewer(deps.db, userId), deps.db.settings.listSharedModes()])
+      // The history ends with the request itself.
+      before = history.at(-1)?.role === 'ai' ? history : history.slice(0, -1)
+      return variables.mask({
+        request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
+        style: personalInstructions.filter(item => item.enabled && !item.kind && item.text?.trim()).map(item => item.text!.trim()).join('\n'),
+        mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!conv?.sharedModeId,
+        modes: modes.filter(mode => !mode.archived && mode.id !== conv?.sharedModeId && sharedModeAvailable(mode, viewer)).map(({ id, name, description }) => ({ id, name, description }))
       })
     }
+    const dispatchTarget = dispatching || dispatchable && !isolation && !req.labRun && process.env.VC_SHADOW_DISPATCHER === '1'
+      ? roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner => accountedTurn
+        ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(conv!) }) : runner) : undefined
+    const dispatchUsage: TurnMeta = {}
+    const liveStage = dispatching && dispatchTarget ? stages.main('dispatcher') : undefined
+    // Without a choice the turn goes the ordinary way with everything it has.
+    const choice = liveStage ? await prepare('диспетчер', shadowDispatch({ userId, budget, stages, target: dispatchTarget!, live: { stage: liveStage, usage: dispatchUsage } }, dispatchInput)) : null
+    if (budget.stopped) throw new TurnStartTimeout('cancelled')
+    // Records the same choice for the other modes. The turn does not wait for it and does not use it.
+    if (dispatchTarget && !dispatching) void shadowDispatch({ userId, budget, stages, target: dispatchTarget }, dispatchInput)
+    const directAnswer = choice?.path === 'answer' && !choice.unsure ? choice.answer : undefined
+    const chosen = choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, choice) : undefined
+    const limits = choice ? userLimits(before) : []
+    const dispatch: TurnDispatch | undefined = choice ? { path: directAnswer ? 'answer' : choice.path === 'plan' ? 'plan' : 'worker', ...(turnSharedMode ? { modeName: turnSharedMode.name } : {}),
+      skills: choice.skills.map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
+      data: choice.data, reason: choice.reason, durationMs: liveStage?.row.durationMs ?? 0, costUsd: liveStage?.row.costUsd ?? null } : undefined
+    if (choice) capabilitySelection = { skillIds: choice.skills, instructionsOff: [], reason: choice.reason }
+    const useRoles = !!saved || choice?.path === 'plan' && !!deps.rolesExecute || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
+      !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
+    // A roles request that goes past the role dispatcher still gets only the skills and instructions it needs.
+    const pastRoles = useRoles && !saved && dispatcherApplies(dispatchCapabilitiesOf, dispatchText) && goesPastDispatcher(req, dispatchText)
+    const dispatchStage = choice || (useRoles && !pastRoles) || req.answerWithModel ? undefined : stages.main('dispatcher')
     const fastRouting = dispatchCapabilitiesOf?.dispatcher.enabled && dispatchCapabilitiesOf.dispatcher.fastRouting
     if (dispatchStage && conv && turnSharedMode && dispatchCapabilitiesOf && (fastRouting || dispatcherApplies(dispatchCapabilitiesOf, dispatchText))) {
       const dispatcherPair = dispatcherModel(dispatchCapabilitiesOf.dispatcher.model, usable)
@@ -1272,7 +1289,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       : undefined
     // A temporary tool profile cannot reuse an earlier CLI session or leave one behind.
     if (!command && flow && conv?.claudeSessionId) await deps.db.chat.setClaudeSession(userId, conversationId, null)
-    const sessionId = useRoles || req.answerWithModel || resume || replay || textOnlyClaude || flow || command ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
+    const sessionId = useRoles || choice || req.answerWithModel || resume || replay || textOnlyClaude || flow || command ? null : resumeSessionIdFor(conv?.claudeSessionId ?? null, provider)
     // Reasoning settings are snapshotted before the turn starts; later UI changes affect only the next turn.
     const reasoningEffort = conv?.reasoningEffort ?? settings.reasoningEffort ?? 'medium'
     const deepThinking = conv?.deepThinking ?? settings.deepThinking ?? false
@@ -1286,7 +1303,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (makeAutoPlan) permissionMode = 'plan'
     // A direct request to change code needs no tool loop; everything else, and any failure, takes the ordinary route below.
     let changeNote = resume?.note
-    const directChange = !useRoles && conv?.assistantKind === 'make' && (settings.directCodeChange !== false || !!req.labDirect) && process.env.VC_DIRECT_CODE_CHANGE !== '0'
+    const directChange = !useRoles && !directAnswer && (!choice || choice.format === 'code_change') && conv?.assistantKind === 'make' && (settings.directCodeChange !== false || !!req.labDirect) && process.env.VC_DIRECT_CODE_CHANGE !== '0'
       && !!deps.rolesMode && !!deps.rolesExecute && !!deps.standCode && permissionMode !== 'plan' && !flow && !command && (!isolation || isolation.copy && req.labDirect) && !replay && !resume
       && !answeredQuestion && !req.answerQuestionId && !req.answerWithModel && !req.delegation
       && writesWholeEdits(model) && worthOneCall(req.segments.map(segment => segment.text).join(' '))
@@ -1367,6 +1384,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // A summary already carries the older part, so half of the messages is enough next to it.
       ? Number(process.env.VC_ROLES_HISTORY_CHARS) || ROLES_HISTORY_CHARS / (conv?.summary?.text?.trim() ? 2 : 1) : undefined
     const coldHistory = replay || command || (sessionId && !chatFilesEnabled) ? null
+      : chosen ? await prepare('история сообщений', chosenConversation(deps.db.chat, userId, conversationId, req.messageId, chosen, before.length,
+          conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths))
       : await prepare('история сообщений', conversationHistory(deps.db.chat,userId,conversationId,conv,req.messageId,
           conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths, shortHistory))
     // Direct turns can start before the first message is published. Attachment labels
@@ -1384,7 +1403,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (exchange.length) conversationPrompt = coldStartPrompt(exchange,
         conv?.assistantKind === 'make' ? makeAttachmentLabels : promptAttachmentPaths)
     }
-    if (shortHistory && coldHistory?.truncated && !useSegments) conversationPrompt = SHORT_HISTORY_HINT + '\n\n' + conversationPrompt
+    if (limits.length && !useSegments) conversationPrompt = 'Ограничения и разрешения, которые пользователь назвал раньше, его словами. Более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n') + '\n\n' + conversationPrompt
+    if ((shortHistory || chosen) && coldHistory?.truncated && !useSegments) conversationPrompt = SHORT_HISTORY_HINT + '\n\n' + conversationPrompt
     const plannerHistory = conversationPrompt
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
@@ -2320,7 +2340,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         onSession: async (sid) => {
           if (turn.done) return
           started()
-          if (isolation || replay || flow || command) return
+          // A thread with a chosen part of the conversation must not continue as if it held all of it.
+          if (isolation || replay || flow || command || choice) return
           threadId = sid
           if (provider === 'claude') turn.claudeSessionId = sid
           if (conv?.claudeSessionId && conv.claudeSessionId !== `${provider}:${sid}`) {
@@ -2439,6 +2460,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             ...(activity.length ? { activity } : {})
           }
           if (routing) Object.assign(merged, roleMeta(routing, req.messageId))
+          if (dispatch) merged.dispatch = dispatch
           if (req.answerWithModel) merged.sourceMessageId = req.messageId
           merged = variables.mask(merged)
           stages.close(routing?.planRun?.status === 'cancelled' ? 'cancelled' : 'completed', originalText, merged, undefined, text.trim() ? text : turn.partial)
@@ -2733,6 +2755,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       outbound.prompt += '\n\n' + changeNote
       requestBytes += Buffer.byteLength(changeNote) + 2
     }
+    if (choice) routing = { usage: dispatchUsage }
+    if (directAnswer) {
+      const { provider: by, model: own } = dispatchTarget!
+      routing!.answer = { text: directAnswer, role: 'dispatcher', request: { provider: by, model: own, prompt: dispatchText, promptChars: dispatchText.length, resumed: false } }
+      assemblyStage.finish('completed')
+      await handlers.onDone(directAnswer)
+      return
+    }
     if (useRoles || directChange) {
       const raw = originalRequest.segments.map(segment => segment.text).join(' ')
       const planner = { provider, model, client } as const
@@ -2756,7 +2786,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const resolveWrite = () => planWriteAccess(deps, userId, conv, target,
         conv?.workspace?.path ?? snapshotRoot, outbound)
       const openPage = (makeBrowser?.available ? makeBrowser.session : conv?.assistantKind === 'make' ? null : conv)?.previewUrl ?? undefined
-      if (!saved && !directChange) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage, planner, dispatcher, page: openPage && variables.mask(openPage),
+      if (!saved && !directChange) routing = await routeRoles({ ...common, skip, dispatched: !!dispatchStage || !!choice, planner, dispatcher, page: openPage && variables.mask(openPage),
         browser: planBrowser, clean: !!deps.rolesExecute && planBrowser && !outbound.textOnly && cleanCandidate(req, raw, openPage), history: variables.mask(plannerContext(plannerHistory || raw, raw)), approval: planApproval,
         write: async () => {
           if (req.labRun || !deps.rolesWrite || !deps.rolesExecute) return false

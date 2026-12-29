@@ -4640,6 +4640,96 @@ describe('Studio routing on saved requests', () => {
     } finally { delete process.env.VC_SHADOW_DISPATCHER; await db.close() }
   })
 
+  describe('processing by the dispatcher', () => {
+    const isDispatcher = (request: LlmRequest) => !!request.systemPrompt?.startsWith('You are the dispatcher of Sislexa')
+    const talk = async (choice: string | null) => {
+      const db = await freshDb()
+      const { id } = await db.chat.createConversation(U, 'Dispatcher')
+      await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
+      const sent: LlmRequest[] = []
+      const client: LlmClient = { send(request, handlers) {
+        sent.push(request)
+        if (isDispatcher(request)) {
+          if (choice === null) handlers.onError('dispatcher is down')
+          else handlers.onDone(choice)
+        } else {
+          handlers.onSession?.('thread-1')
+          handlers.onDone('Готово')
+        }
+        return { cancel() {} }
+      } }
+      const turns = createTurnManager({ db, claude: client, codex: client, rolesMode: true })
+      const ask = async (text: string) => {
+        const message = await db.chat.addMessage(U, id, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: message.id, segments: [{ speakerId: 1, text }] })
+        await turns.idle()
+        return (await db.chat.listMessages(U, id)).at(-1)!
+      }
+      await ask('Стенд 6 не перезапускай. Кодовое слово янтарь.')
+      sent.length = 0
+      await db.chat.setConversationProcessing(U, id, 'dispatcher')
+      return { db, id, sent, ask }
+    }
+
+    it('answers a simple request itself with one call', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"answer","history":"none","data":[],"reason":"счёт","answer":"4"}')
+      try {
+        const answer = await ask('Сколько будет 2+2?')
+        expect(sent).toHaveLength(1)
+        expect(answer.text).toBe('4')
+        expect(answer.meta?.dispatch).toMatchObject({ path: 'answer', messages: 0, reason: 'счёт' })
+        expect(answer.meta?.answeredBy?.role).toBe('dispatcher')
+        expect((await db.chat.turnStages(U, id))!.stages.map(stage => stage.stageId)).not.toContain('shadow-dispatcher')
+      } finally { await db.close() }
+    })
+
+    it('gives the worker only the chosen messages, the limits of the user and no thread', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"worker","history":"none","data":[],"reason":"текст"}')
+      try {
+        const answer = await ask('Напиши тост')
+        expect(sent).toHaveLength(2)
+        const worker = sent[1]!
+        expect(worker.model).toBe('gpt-6.2-astra')
+        expect(worker.sessionId ?? null).toBeNull()
+        const content = worker.prompt + worker.systemPrompt
+        expect(content).toContain('Стенд 6 не перезапускай.')
+        expect(content).not.toContain('янтарь')
+        expect(content).toContain('Напиши тост')
+        expect(answer.meta?.dispatch).toMatchObject({ path: 'worker', history: 'none', messages: 0 })
+        // The next ordinary turn continues its own thread and is told what happened outside it.
+        await db.chat.setConversationProcessing(U, id, 'normal')
+        sent.length = 0
+        await ask('Ещё один')
+        const next = sent.at(-1)!
+        expect(next.sessionId).toBe('thread-1')
+        expect(next.prompt).toContain('Напиши тост')
+      } finally { await db.close() }
+    })
+
+    it('adds the latest messages when they are asked for', async () => {
+      const { db, sent, ask } = await talk('{"path":"worker","history":"recent","data":[],"reason":"ссылка"}')
+      try {
+        expect((await ask('Какое было слово?')).meta?.dispatch).toMatchObject({ history: 'recent', messages: 2 })
+        expect(sent[1]!.prompt).toContain('янтарь')
+      } finally { await db.close() }
+    })
+
+    it('goes the ordinary way when the dispatcher fails or is not sure', async () => {
+      const failed = await talk(null)
+      try {
+        const answer = await failed.ask('Какое было слово?')
+        expect(answer.text).toBe('Готово')
+        expect(answer.meta?.dispatch).toBeUndefined()
+      } finally { await failed.db.close() }
+      const unsure = await talk('{"path":"answer","history":"recent","data":[],"unsure":true,"reason":"неясно","answer":"наверное"}')
+      try {
+        const answer = await unsure.ask('Какое было слово?')
+        expect(answer.text).toBe('Готово')
+        expect(answer.meta?.dispatch?.path).toBe('worker')
+      } finally { await unsure.db.close() }
+    })
+  })
+
   it('chooses the texts of the mode for a roles request too long for the role dispatcher', async () => {
     const { requests } = await run('Prepare report date: today. ' + 'x'.repeat(400), undefined, true)
     expect(requests).toHaveLength(2)

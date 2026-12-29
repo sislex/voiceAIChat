@@ -1701,7 +1701,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     // Configuration is independent of a service outage, missing model or tariff denial.
     value.stt.configured = Boolean(sttClient || opts.sttEngine)
     value.tts.configured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
-    if (opts.config.rolesMode) value.rolesMode = true
+    if (opts.config.rolesMode) { value.rolesMode = true; value.dispatcherMode = true }
     if (opts.config.rolesMode && opts.config.rolesExecute) {
       value.planExecution = true
       if (opts.config.rolesWrite) value.planWrites = true

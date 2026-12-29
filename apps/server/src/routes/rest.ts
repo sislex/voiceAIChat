@@ -1855,10 +1855,10 @@ export async function registerRest(
       const current = await db.chat.getConversation(userId, req.params.id)
       if (!current) return reply.code(404).send({ error: 'not found' })
       const processing = req.body.processing
-      if (processing !== undefined && processing !== 'normal' && processing !== 'roles') {
+      if (processing !== undefined && processing !== 'normal' && processing !== 'roles' && processing !== 'dispatcher') {
         return reply.code(400).send({ error: 'invalid_processing' })
       }
-      if (processing === 'roles' && !opts.rolesMode) {
+      if (processing !== undefined && processing !== 'normal' && !opts.rolesMode) {
         return reply.code(403).send({ error: 'roles_mode_disabled' })
       }
       if (

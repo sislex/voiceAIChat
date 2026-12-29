@@ -1,4 +1,17 @@
-export type ProcessingMode = 'normal' | 'roles'
+export type ProcessingMode = 'normal' | 'roles' | 'dispatcher'
+/** What the dispatcher chose for a turn: who answers and with which part of the conversation. */
+export interface TurnDispatch {
+  path: 'answer' | 'worker' | 'plan'
+  modeName?: string
+  skills: string[]
+  history: 'none' | 'recent' | 'search'
+  /** Earlier messages given to the worker. */
+  messages: number
+  data: string[]
+  reason: string
+  durationMs: number
+  costUsd: number | null
+}
 export type RoleKind = 'dispatcher' | 'planner' | 'worker' | 'checker'
 export type StageDataType = 'text' | 'files' | 'findings' | 'verdict' | 'table'
 

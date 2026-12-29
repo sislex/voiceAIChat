@@ -80,6 +80,8 @@ export interface CapabilityStatus {
  */
 export interface SystemCapabilities {
   rolesMode?: boolean
+  /** The conversation mode «Диспетчер» is available. */
+  dispatcherMode?: boolean
   planExecution?: boolean
   planWrites?: boolean
   stt: CapabilityStatus
