@@ -22,7 +22,8 @@ import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
 import { ContextCalls } from './contextCalls.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
-import { activeSharedMode, conversationOperatorAllowed } from './sharedModes/access.js'
+import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
+import { shadowDispatch } from './roles/shadowDispatch.js'
 import { operatorUnavailableReason } from './operator/operatorMcp.js'
 import { workspaceFor } from './routes/studioWorkspace.js'
 import { effectiveCapabilities } from './deploymentApplications.js'
@@ -63,7 +64,7 @@ import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection } from '@voicechat/shared'
-import { outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode } from '@voicechat/shared'
+import { outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -1134,6 +1135,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const { pairProvider, pairModel } = pairOf(value)
       return (pairProvider === 'claude' || (pairProvider === 'codex' && !!deps.codex)) && isProviderAllowed(access, pairProvider)
         && deploymentModel(access, pairProvider, pairModel, deps.chatModels) === pairModel
+    }
+    // Records what one dispatcher would choose for this request. The turn does not wait for it and does not use it.
+    if (process.env.VC_SHADOW_DISPATCHER === '1' && conv && dispatchText.trim() && !replay && !isolation && !req.labRun && !req.delegation && !resume && !req.answerWithModel) {
+      const shadowOf = conv
+      const target = roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner => accountedTurn
+        ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(shadowOf) }) : runner)
+      if (target) void shadowDispatch({ userId, budget, stages, target }, async () => {
+        const [history, viewer, modes] = await Promise.all([deps.db.chat.historyText(userId, conversationId, req.messageId), sharedModeViewer(deps.db, userId), deps.db.settings.listSharedModes()])
+        // The history ends with the request itself.
+        const before = history.at(-1)?.role === 'ai' ? history : history.slice(0, -1)
+        return variables.mask({
+          request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0,
+          mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!shadowOf.sharedModeId,
+          modes: modes.filter(mode => !mode.archived && mode.id !== shadowOf.sharedModeId && sharedModeAvailable(mode, viewer)).map(({ id, name, description }) => ({ id, name, description }))
+        })
+      })
     }
     const fastRouting = dispatchCapabilitiesOf?.dispatcher.enabled && dispatchCapabilitiesOf.dispatcher.fastRouting
     if (dispatchStage && conv && turnSharedMode && dispatchCapabilitiesOf && (fastRouting || dispatcherApplies(dispatchCapabilitiesOf, dispatchText))) {

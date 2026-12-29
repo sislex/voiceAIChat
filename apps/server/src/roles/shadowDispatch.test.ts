@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import { SHADOW_DISPATCHER_ID, type LlmClient, type LlmRequest, type TurnStage } from '@voicechat/shared'
+import { TurnBudget } from '../turnRecovery.js'
+import { TurnStages } from '../turnStages.js'
+import { parseShadowChoice, shadowDispatch, shadowPrompt, shadowText, type ShadowInput } from './shadowDispatch.js'
+
+const input: ShadowInput = {
+  request: 'посмотри сейчас', recent: [{ role: 'u0', text: 'Поиск не открывается' }, { role: 'ai', text: 'Исправил, проверьте.' }], messages: 12,
+  mode: { name: 'Разработка', capabilities: { instructions: [], scenarios: [], dispatcher: { enabled: true, model: '' }, skills: [{ id: 'page', title: 'Проверка страницы', when: 'Нужно открыть страницу', text: 'secret body', tools: [] }] } },
+  modePinned: true, modes: [{ id: 'm2', name: 'Чат', description: 'Простые вопросы' }], attachments: 0
+}
+const ANSWER = '{"path":"worker","mode":"m2","skills":["page","ghost"],"data":["open_page","moon"],"history":"recent","find":"","format":"report","unsure":false,"reason":"нужно открыть страницу"}'
+
+function setup(answer: string | Error, load: () => Promise<ShadowInput> = async () => input) {
+  const rows: TurnStage[] = [], requests: LlmRequest[] = [], budget = new TurnBudget()
+  const client: LlmClient = { send(request, handlers) {
+    requests.push(request)
+    if (answer instanceof Error) handlers.onError(answer.message)
+    else handlers.onDone(answer, { inputTokens: 900, outputTokens: 60, cacheReadTokens: 0, cacheCreationTokens: 0 })
+    return { cancel() {} }
+  } }
+  const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {})
+  return { rows, requests, budget, stages, run: () => shadowDispatch({ userId: 'u', budget, stages, target: { provider: 'codex', model: 'luna', client } }, load) }
+}
+
+describe('dispatcher in the shadow', () => {
+  it('shows the latest messages and the catalog without the bodies of the skills', () => {
+    const prompt = shadowPrompt(input)
+    expect(prompt).toContain('User: Поиск не открывается\nAssistant: Исправил, проверьте.')
+    expect(prompt).toContain('Latest messages (2 of 12)')
+    expect(prompt).toContain('Разработка (chosen by the user)')
+    expect(prompt).toContain('- page: Проверка страницы — Нужно открыть страницу')
+    expect(prompt).not.toContain('secret body')
+    expect(shadowPrompt({ ...input, request: 'а'.repeat(9_000) }).length).toBeLessThan(5_000)
+  })
+
+  it('drops unknown ids and refuses an answer without a route', () => {
+    expect(parseShadowChoice(ANSWER, input)).toMatchObject({ path: 'worker', mode: 'm2', skills: ['page'], data: ['open_page'], history: 'recent' })
+    expect(parseShadowChoice('{"path":"guess","history":"none"}', input)).toBeNull()
+    expect(parseShadowChoice('worker', input)).toBeNull()
+  })
+
+  it('records one tool-free call as its own stage', async () => {
+    const run = setup(ANSWER)
+    expect(await run.run()).toMatchObject({ path: 'worker' })
+    expect(run.requests).toEqual([expect.objectContaining({ systemPrompt: shadowText, sessionId: null, textOnly: true, executionDisabled: true })])
+    expect(run.rows).toEqual([expect.objectContaining({ stageId: SHADOW_DISPATCHER_ID, kind: 'dispatcher', status: 'completed', reason: 'нужно открыть страницу', inputTokens: 900 })])
+  })
+
+  it('still saves its row after the turn has closed', async () => {
+    const run = setup(ANSWER, async () => { run.stages.close('completed', 'ok'); return input })
+    await run.run()
+    expect(run.rows.at(-1)).toMatchObject({ stageId: SHADOW_DISPATCHER_ID, status: 'completed' })
+  })
+
+  it.each([['a refused call', new Error('429 Too Many Requests')], ['an unreadable answer', 'не знаю']])('never fails the turn on %s', async (_name, answer) => {
+    const run = setup(answer)
+    expect(await run.run()).toBeNull()
+    expect(run.rows).toEqual([expect.objectContaining({ status: 'error' })])
+    expect(run.budget.stopped).toBe(false)
+  })
+
+  it('records nothing when its input could not be read', async () => {
+    const run = setup(ANSWER, async () => { throw new Error('db') })
+    expect(await run.run()).toBeNull()
+    expect(run.rows).toEqual([])
+  })
+})

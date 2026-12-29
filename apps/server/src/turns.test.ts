@@ -4611,6 +4611,35 @@ describe('Studio routing on saved requests', () => {
   }
 
 
+  it('records the shadow dispatcher beside a turn that neither waits for it nor changes', async () => {
+    const plain = await run('Prepare report date: today')
+    process.env.VC_SHADOW_DISPATCHER = '1'
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Shadow')
+      await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
+      const sent: LlmRequest[] = []
+      let release = () => {}
+      const client: LlmClient = { send(request, handlers) {
+        sent.push(request)
+        if (request.systemPrompt?.startsWith('You are the dispatcher of Sislexa')) release = () => handlers.onDone('{"path":"worker","history":"none","data":[],"reason":"отчёт"}')
+        else handlers.onDone('Готово')
+        return { cancel() {} }
+      } }
+      const turns = createTurnManager({ db, claude: client, codex: client })
+      await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text: 'Prepare report date: today' }] })
+      await vi.waitFor(async () => expect((await db.chat.listMessages(U, id)).at(-1)?.text).toBe('Готово'))
+      release()
+      await turns.idle()
+      await vi.waitFor(async () => {
+        const stages = (await db.chat.turnStages(U, id))!.stages
+        expect(stages.filter(stage => stage.stageId === 'shadow-dispatcher')).toEqual([expect.objectContaining({ kind: 'dispatcher', status: 'completed' })])
+      })
+      expect(sent.filter(request => !request.systemPrompt?.startsWith('You are the dispatcher'))).toHaveLength(1)
+      expect(plain.requests.every(request => !request.systemPrompt?.startsWith('You are the dispatcher of Sislexa'))).toBe(true)
+    } finally { delete process.env.VC_SHADOW_DISPATCHER; await db.close() }
+  })
+
   it('chooses the texts of the mode for a roles request too long for the role dispatcher', async () => {
     const { requests } = await run('Prepare report date: today. ' + 'x'.repeat(400), undefined, true)
     expect(requests).toHaveLength(2)

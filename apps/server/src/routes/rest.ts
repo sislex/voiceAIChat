@@ -1415,7 +1415,7 @@ export async function registerRest(
     if (!turn?.stages.length) return reply.code(404).send({ error: 'Not found' })
     const options = req.body === undefined ? {} : req.body
     if (!validDispatchRequest(options)) return reply.code(422).send({ error: 'invalid_dispatch_options' })
-    const original = turn.stages.find(stage => stage.kind === 'dispatcher')?.decision
+    const original = turn.stages.find(stage => stage.kind === 'dispatcher' && stage.decision)?.decision
     if (!original || original.method === 'skipped') return reply.code(409).send({ error: 'dispatch_unavailable' })
     return { original, recalculated: recheckDispatch(original, options) } satisfies import('@voicechat/shared').DispatchRecheckResponse
   })

@@ -15,7 +15,7 @@ import type { ProcessingMode, StudioUsageQuery, TurnStage, TurnStagesResponse, T
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
-import { type CodexThreadUsage, type Conversation, type ConversationScope, type ContextChangeEvent, type ConversationStatus, DEFAULT_CONVERSATION_STATUS, type DesktopMigrationBundle, type DesktopMigrationResult, type LlmProvider, type Message, type MessageAttachment, type MessageRole, type MessageSearchHit, type MessageSearchResult, type QueuedTurn, type QueueTurnPayload, type PermissionMode, type ReasoningEffort, type TurnMeta, type UsageBucket, type UsageByModel, type UsageByConversation, type UsageReport, type UsageTotals, type UsageUnit, type WorkspaceView, type ConversationGroup, codexThreadUsageOf, codexTurnUsage, isContextToggleable, REQUIRED_ONLY_CONTEXT_ID } from '@voicechat/shared'
+import { type CodexThreadUsage, type Conversation, type ConversationScope, type ContextChangeEvent, type ConversationStatus, DEFAULT_CONVERSATION_STATUS, type DesktopMigrationBundle, type DesktopMigrationResult, type LlmProvider, type Message, type MessageAttachment, type MessageRole, type MessageSearchHit, type MessageSearchResult, type QueuedTurn, type QueueTurnPayload, type PermissionMode, type ReasoningEffort, type TurnMeta, type UsageBucket, type UsageByModel, type UsageByConversation, type UsageReport, type UsageTotals, type UsageUnit, type WorkspaceView, type ConversationGroup, codexThreadUsageOf, codexTurnUsage, isContextToggleable, REQUIRED_ONLY_CONTEXT_ID, SHADOW_DISPATCHER_ID } from '@voicechat/shared'
 import { stripServiceData, type ClaudeLogEntry, type TurnRequestInfo } from '@voicechat/shared'
 import { MAKE_KIND } from '@voicechat/make-contracts/make'
 import { MESSAGES_FTS_SQL } from '../schema.js'
@@ -388,7 +388,7 @@ export class ChatRepo extends BaseRepo {
     if (!await this.experienceAccess(user, conversationId)) return null
     const rows = await this.sql.all<import('../../studio/experience.js').Observation>(
       `SELECT turn_id AS "turnId", stage_id AS "stageId", attempt, kind, status, recovery, claim_check AS "claimCheck"
-       FROM turn_stages WHERE conversation_id = ? AND kind <> 'summary'
+       FROM turn_stages WHERE conversation_id = ? AND kind <> 'summary' AND stage_id <> '${SHADOW_DISPATCHER_ID}'
        ORDER BY turn_started_at DESC, turn_id, attempt, ordinal`, [conversationId])
     const corrections = await this.sql.all<{ turnId: string; attempt: number; messageId: string }>(
       `SELECT turn_id AS "turnId", attempt, message_id AS "messageId" FROM studio_corrections c
@@ -521,6 +521,7 @@ export class ChatRepo extends BaseRepo {
         AND ${query.scope === 'work' ? 'NOT' : ''} EXISTS (
           SELECT 1 FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
           WHERE r.conversation_id = c.id AND e.user_id = c.user_id)
+        AND t.stage_id <> '${SHADOW_DISPATCHER_ID}'
       ORDER BY t.turn_id, t.ordinal, t.attempt`,
       [now, userId, ...(turnId !== undefined ? [turnId] : [query.from, query.to]), ...(query.projectId ? [query.projectId] : [])])
   }
