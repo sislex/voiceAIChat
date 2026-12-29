@@ -4074,9 +4074,9 @@ stages and cost 4-6 times more; see the comparison in the hybrid mode plan.
 
 ### Screenshots in the one-call code change (2026-12-29)
 
-A request with one to four pictures no longer leaves the one-call edit (`roles/codeChange.ts`). Before the gate the reading
+A request with one to four pictures no longer leaves the one-call edit (`roles/codeChange.ts`). The reading
 model gets the pictures once (`screenshotText`, stage `worker-change-image`) and returns the section, the marked place and the
-visible labels as text. The gate, the search and the editor work with that text; the picture itself is not sent again.
+visible labels as text. The search and the editor work with that text; the picture itself is not sent again.
 The ordinary route follows when the picture itself is needed (`clear: false`: a design to repeat, colours to match), when an
 attachment is not a picture or was not loaded, or when the runner does not accept input images. `chatInputImages` with
 The gate of the change runs beside this call and is only told that a picture is attached.
