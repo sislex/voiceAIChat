@@ -19,11 +19,11 @@
     "vitest": "^2.1.8"
   },
   "dependencies": {
-    "@voicechat/make-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-make-contracts-1.8.67-dc7896af2136.tgz",
-    "@voicechat/playwright-reader-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-playwright-reader-contracts-1.2.21-7b421742d28a.tgz",
+    "@voicechat/make-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-make-contracts-1.8.68-728e704e7102.tgz",
+    "@voicechat/playwright-reader-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-playwright-reader-contracts-1.2.22-35c5392ee847.tgz",
     "@voicechat/browser-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-browser-contracts-1.1.0-d802fb7f6827.tgz",
     "@sislexa/sdk": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-sdk-1.2.0-354b8e560bac.tgz",
-    "@voicechat/web-reader-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-web-reader-contracts-1.3.19-3885625cebd3.tgz",
+    "@voicechat/web-reader-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-web-reader-contracts-1.3.20-260193cc2d46.tgz",
     "@voicechat/image-studio-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/voicechat-image-studio-contracts-1.0.0-c7a49a428d85.tgz",
     "@sislexa/identity": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-identity-1.6.4-2888c1bcacfc.tgz",
     "@sislexa/voice": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-voice-1.1.2-9f8925b2fae1.tgz",
