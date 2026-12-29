@@ -112,6 +112,9 @@ export const reviewText = `Типы и тесты запустятся посл�
 Начни с раздела «ПУТЬ:» до 8 коротких строк: возьми пример из просьбы (нет примера — обычный случай) и для каждого звена от источника до пользователя выпиши настоящее значение с именами полей из кода — что пришло и что передано дальше. Поле, которое здесь укорочено, заменено сводкой или отброшено, — ошибка, если оно нужно по просьбе.
 После раздела, если всё выполнено, одна строка: ГОТОВО. Иначе дай только недостающие блоки в том же формате, а ИТОГ и СТРАНИЦА — для всей правки целиком.`
 
+/** The verdict in the first line of a report. `\W` would also skip Cyrillic letters and find the words anywhere below. */
+export const opensWith = (report: string, verdict: string) => new RegExp('^[^\\p{L}]*' + verdict, 'iu').test(report)
+
 /** Sentences of the request that say how to sign in. The checker sees only the start of a long request, and an account in its last line was missed. */
 export function loginOf(request: string): string {
   return request.split(/(?<=[.!?;])\s+|\n/).filter(part => /логин|парол|тестов\S* (?:вход|уч[её]тн|пользовател)|\blogin\b|password/i.test(part)).join(' ').slice(0, 400)
@@ -451,8 +454,8 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     if (!accepted()) return back('Проверка не пройдена', `${note ?? ''}\nОсталось: ${failed()}`)
     if (looking) {
       seen = await looking
-      if (revision !== at && !/^\W*ПРОШЛО/i.test(seen)) seen = await look()
-      if (/^\W*НЕ ПРОШЛО/i.test(seen)) {
+      if (revision !== at && !opensWith(seen, 'ПРОШЛО')) seen = await look()
+      if (opensWith(seen, 'НЕ ПРОШЛО')) {
         const fix = await edit(`Типы и тесты прошли, но проверка страницы нашла ошибку. Исправь её в том же формате. Если не хватает кода, попроси его через НУЖНО. Если дело не в этой правке, а в настройках, правах или данных стенда, ответь без блоков одной строкой «ИТОГ: причина».\n\n${seen.slice(0, 4000)}`, 'Исправление по странице', 2)
         if (await write(fix)) {
           await verify()
@@ -460,7 +463,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
           seen = await look()
         }
         // One repair, then an honest report: the stand itself often lacks what the check needs, and a search for that costs more than the change.
-        if (/^\W*НЕ ПРОШЛО/i.test(seen)) {
+        if (opensWith(seen, 'НЕ ПРОШЛО')) {
           const cause = tail(fix, 'ИТОГ')
           seen += cause && cause !== summary ? '\n\nПосле попытки исправить: ' + cause : ''
         }
@@ -477,7 +480,7 @@ export async function changeCode(options: Options): Promise<ChangeOutcome> {
     const checked = unfinished() ? `Проверка не уложилась в отведённое время, ошибок до этого не найдено: ${result?.runs?.every(item => item.check !== 'types' || item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, тесты не завершены. Запустите их отдельно.`
       : passed() && slow ? `Полная проверка не уложилась в отведённое время: ${result?.runs?.some(item => item.check === 'types' && item.status === 'ok') ? 'типы проверены' : 'типы проверить не удалось'}, ${tests ? `пройдены только ближайшие к правке тесты: ${tests}` : 'тесты не пройдены до конца'}.` : passed() ? `Типы проверены${tests ? `, пройдено тестов: ${tests}` : ', связанных тестов нет'}.` : 'Типы и тесты к этим файлам не относятся.'
     return { done: true, usage, text: [summary || 'Правка внесена.', 'Изменены файлы:\n' + [...files].map(name => '- `' + name + '`').join('\n'), checked, ...(unreviewed ? ['Сверка правки с просьбой не выполнена: модель не ответила.'] : []),
-      seen ? (/^\W*НЕ ПРОШЛО/i.test(seen) ? '⚠️ ' : '') + 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
+      seen ? (opensWith(seen, 'НЕ ПРОШЛО') ? '⚠️ ' : '') + 'Проверка страницы. ' + seen.trim() : 'Страница в браузере не проверялась.'].join('\n\n') }
   } catch (error) {
     return back((error instanceof Error ? error.message : String(error)).slice(0, 500), note)
   }

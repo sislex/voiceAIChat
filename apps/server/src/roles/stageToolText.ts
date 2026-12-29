@@ -2,6 +2,8 @@ export const PAGE_CHECK_TOOL = 'page_check'
 /** Runner 0.3.38 lets a call last ten minutes. An answer «running» costs one more step of the main model with its whole context. */
 export const STAGE_TOOL_WAIT_MS = 4 * 60_000
 export const STAGE_TOOL_LIMIT = 4_000
+/** One check covers so many points at most. */
+export const PAGE_CHECK_POINTS = 5
 export const STAGE_TOOL_TIMEOUT_MS = 6 * 60_000
 
 /** Goes with every request of the turn, so it only names the tool; the rules are in the tool description. */

@@ -2339,6 +2339,17 @@ describe('turns: MCP-инструменты базы знаний и режим�
       expect(run.stages[1]!.systemPrompt).toMatch(/план/i)
     })
 
+    it('checks a few places on pages without the planner', async () => {
+      const ask = async (parts: string[], text: string) => {
+        const run = await make({ gate: change, dispatch: JSON.stringify({ path: 'plan', parts, history: 'none', data: ['open_page'], format: 'report', reason: 'проверка' }) })
+        await run.db.chat.setConversationProcessing(U, run.conv.id, 'dispatcher')
+        await run.ask(text).catch(() => {})
+        return run.stages.some(item => /^Ты планировщик/.test(item.systemPrompt ?? ''))
+      }
+      expect(await ask(['menu', 'settings', 'input'], 'Проверь меню, настройки и поле ввода')).toBe(false)
+      expect(await ask(['a', 'b', 'c', 'd', 'e', 'f'], 'Проверь шесть экранов')).toBe(true)
+    })
+
     it('makes the change apart from the thread and tells the thread about it with the next message', async () => {
       const run = await make({ gate: change })
       await run.ask('Что здесь за стенд?')

@@ -6,7 +6,7 @@ import { requestMaterial } from './roles/worker.js'
 import { writeDenials, planWriteAccess, runPlanTurn, savedPlan, storageMaterial } from './roles/run.js'
 import { searchBase } from './roles/worker.js'
 import { createStageTool, pageCheckStage, researchStage, type StageTool } from './roles/stageTool.js'
-import { pageCheckHint, researchHint } from './roles/stageToolText.js'
+import { PAGE_CHECK_POINTS, pageCheckHint, researchHint } from './roles/stageToolText.js'
 import { editableStands, makeLineReader, withSource } from './roles/codeRefs.js'
 import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandCodeAccess } from './roles/codeChange.js'
 import { BUSY_PAUSE_MS, addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
@@ -1165,7 +1165,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const chose = liveStage ? await prepare('диспетчер', shadowDispatch({ userId, budget, stages, target: dispatchTarget!, live: { stage: liveStage, usage: dispatchUsage } }, dispatchInput)) : null
     // One change of code in several places is one work: the planner only answered that no plan is needed.
     const directCode = conv?.assistantKind === 'make' && (settings.directCodeChange !== false || !!req.labDirect) && process.env.VC_DIRECT_CODE_CHANGE !== '0'
-    const choice = chose?.path === 'plan' && chose.format === 'code_change' && directCode && !namesPlan(dispatchText) ? { ...chose, path: 'worker' as const } : chose
+    // Checks of a few places on pages share one browser and go one after another: one check of all of them is a plan's equal and cheaper.
+    const fewPages = (item: NonNullable<typeof chose>) => item.data.includes('open_page') && item.data.every(kind => kind === 'open_page' || kind === 'stand') && (item.parts?.length ?? 0) <= PAGE_CHECK_POINTS
+    const choice = chose?.path === 'plan' && (chose.format === 'code_change' && directCode || fewPages(chose)) && !namesPlan(dispatchText) ? { ...chose, path: 'worker' as const } : chose
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
     // Records the same choice for the other modes. The turn does not wait for it and does not use it.
     if (dispatchTarget && !dispatching) void shadowDispatch({ userId, budget, stages, target: dispatchTarget }, dispatchInput)
@@ -2938,7 +2940,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const answer = !choice!.data.length && !choice!.skills.length ? await answerFromTalk(shared)
             // A report over several places never fits the few fragments of the short answer.
             : choice!.format !== 'report' && only('project_code', 'stand') && choice!.data.includes('project_code') && deps.standCode && shared.stands.length ? await answerFromCode({ ...shared, access: deps.standCode, reader })
-            : only('open_page', 'stand') && choice!.data.includes('open_page') && pageTool ? await answerFromPage({ ...shared, page: pageTool.run,
+            : only('open_page', 'stand') && choice!.data.includes('open_page') && pageTool ? await answerFromPage({ ...shared, page: pageTool.run, skills: capabilitySelection?.skillIds,
               said: async () => before.filter(item => item.role !== 'ai').map(item => variables.mask(item.text)).reverse() }) : undefined
           if (answer) addSpend(usage, answer.usage)
           if (turn.done) return
@@ -2948,6 +2950,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             await handlers.onDone(text)
             return
           }
+          if (answer && !answer.done && answer.note) hints.push(redact(answer.note))
           if (answer) console.info('[turns] answer without tools declined', JSON.stringify({ conversationId, turnId, reason: answer.reason }))
         }
         // The ordinary route follows whenever it declines or fails.
