@@ -26,7 +26,8 @@ function repositories() {
     }
   }
   walk(root, 1)
-  return found.slice(0, 10)
+  // A stand of the whole product holds a dozen repositories: a limit of ten silently hid the last ones.
+  return found.slice(0, 60)
 }
 
 /** Source files of the stand with paths from its folder. A task that names repositories is searched only there. */
@@ -96,18 +97,22 @@ const stem = word => { word = word.toLowerCase(); return /[а-яё]/.test(word) 
 const STOP = new Set('нужно сделай стенд репозиторий который которая которые когда этого чтобы также сначала сразу всегда виден видно если только более можно должен должна'.split(' ').map(stem))
 function terms(task, files) {
   const names = new Set(files.map(file => file.path.split('/').slice(0, 2)).flat().map(name => name.toLowerCase()))
-  return [...new Set((task.match(/[\p{L}][\p{L}\d]{3,}/gu) ?? []).filter(word => !names.has(word.toLowerCase())).map(stem))].filter(word => !STOP.has(word)).slice(0, 60)
+  const words = (task.match(/[\p{L}][\p{L}\d]{3,}/gu) ?? []).filter(word => !names.has(word.toLowerCase())).map(stem).filter(word => !STOP.has(word))
+  return [...new Set([...codeNames(task), ...words])].slice(0, 60)
 }
+/** Names written as in code (`capability_load`, `turnStages`) point at the place much better than the words of a sentence. */
+const codeNames = task => (task.match(/(?<![\w./-])[A-Za-z][\w-]*(?![\w/-]|\.\w)/g) ?? []).filter(word => /_|-|[a-z][A-Z]/.test(word)).map(word => word.toLowerCase())
 
-/** Lines of the interface and comments that share rare words with the task. */
+/** Lines of the interface and comments that share rare words with the task. A line of prompt text or data matches by its length, so it counts less. */
 function hits(files, words, limit = 60, perFile = 6) {
+  const exact = new Set(codeNames(String(input.task ?? '')))
   const code = files.filter(file => !file.test).map(file => ({ file, lower: file.lines.map(line => line.toLowerCase()) }))
-  const weight = new Map(words.map(word => [word, Math.log(1 + code.length / (1 + code.filter(({ file }) => (file.lowerText ??= file.text.toLowerCase()).includes(word)).length))]))
+  const weight = new Map(words.map(word => [word, Math.log(1 + code.length / (1 + code.filter(({ file }) => (file.lowerText ??= file.text.toLowerCase()).includes(word)).length)) * (exact.has(word) ? 3 : 1)]))
   const rows = []
   for (const { file, lower } of code) lower.forEach((line, i) => {
     let score = 0, count = 0
     for (const word of words) if (line.includes(word)) { score += weight.get(word); count++ }
-    if (count) rows.push({ path: file.path, line: i + 1, score: score * (1 + .5 * (count - 1)), text: file.lines[i].trim().slice(0, 170) })
+    if (count) rows.push({ path: file.path, line: i + 1, score: score * (1 + .5 * (count - 1)) / Math.max(1, line.length / 400), text: file.lines[i].trim().slice(0, 170) })
   })
   rows.sort((a, b) => b.score - a.score)
   const seen = new Map(), out = []

@@ -32,6 +32,19 @@ describe('code of a stand', () => {
     expect(run({ op: 'map', task: 'Покажи подробности лимита' }).tree).toContain('src/api/src/: quota.ts')
   })
 
+  it('sees every repository of a large stand and puts names from code first', () => {
+    const extra = Array.from({ length: 12 }, (_, i) => `r${String(i).padStart(2, '0')}-extra`)
+    try {
+      for (const name of [...extra, 'zcore']) {
+        put(`src/${name}/a.ts`, name === 'zcore' ? "register('quota_load', run)\n" : `// подробности лимита одного повтора ${'и текста '.repeat(200)}\n`)
+        execFileSync('git', ['init', '-q'], { cwd: join(root, 'src', name) })
+      }
+      const { hits, tree } = run({ op: 'map', task: 'Инструмент quota_load повторяет подробности лимита одного текста' })
+      expect(hits!.split('\n')[0]).toContain('src/zcore/a.ts:1')
+      expect(tree).toContain('src/zcore/: a.ts')
+    } finally { for (const name of [...extra, 'zcore']) rmSync(join(root, 'src', name), { recursive: true, force: true }) }
+  })
+
   it('shows the chosen files and the matches of patterns', () => {
     const { text, files } = run({ op: 'look', task, files: ['src/web-ui/src/Quota.tsx', '../../etc/passwd'], patterns: ['quota-line|nothing', '(a+)+$'] })
     expect(files).toEqual(['src/web-ui/src/Quota.tsx'])

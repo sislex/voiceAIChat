@@ -26,7 +26,8 @@ function repositories() {
     }
   }
   walk(root, 1)
-  return found.slice(0, 10)
+  // A stand of the whole product holds a dozen repositories: a limit of ten silently hid the last ones.
+  return found.slice(0, 60)
 }
 
 function changedFiles(repo) {
