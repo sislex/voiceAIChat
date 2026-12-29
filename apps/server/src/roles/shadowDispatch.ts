@@ -8,6 +8,8 @@ import { addSpend, finishRole, sendRole, type RoleCallOptions, type Target } fro
  */
 export const SHADOW_PATHS = ['answer', 'worker', 'plan'] as const
 export const SHADOW_DATA = ['project_code', 'open_page', 'stand', 'chat_files', 'attachments', 'web', 'board'] as const
+/** Not a short reply such as «why so?»: its own words are enough to search with. */
+export const wholeQuestion = (text: string) => /\?\s*$/.test(text) && (text.match(/[\p{L}\d]+/gu)?.length ?? 0) >= 5
 export const SHADOW_HISTORY = ['none', 'recent', 'search'] as const
 export const SHADOW_FORMATS = ['short', 'explanation', 'report', 'code_change', 'data'] as const
 
@@ -61,7 +63,7 @@ parts: short names of the separate areas of code, pages or data that the request
 mode: id of a listed other mode only if the work is exactly what it describes and the current mode fits clearly worse, otherwise "". It applies to this request only.
 skills: ids of the skills the work needs, from the chosen mode or, without one, from the current mode, otherwise [].
 data: every source the work needs and no other: project_code — source files; open_page — what a page shows or how it behaves, also a page of a stand; stand — processes, logs, settings or versions of a stand; chat_files — files of this conversation; attachments; web; board — tasks. The stand where the code or the page is needs no separate mention.
-history: none only when the request is complete on its own; recent when the messages shown are enough; search when the request asks about or relies on an older decision, rule, permission, reason, address, place or name that is not in the messages shown: «did we decide», «why did we», «where is», «do I need to», «may I», «how do I now».
+history: none only when the request is complete on its own; recent when the request continues, corrects or points at the messages shown («look now», «shorter», «do it»); search for any other question about this product, this work or our agreements, even when a message shown looks related, because an older one may hold the actual decision; also search when the request asks about or relies on an older decision, rule, permission, reason, address, place or name that is not in the messages shown: «did we decide», «why did we», «where is», «do I need to», «may I», «how do I now».
 find: only with search: 8 to 15 separate words that most likely stand in the old message itself, in its language. Not the words of the question alone: add the names of the things meant, synonyms and words of the likely answer.
 format: ${SHADOW_FORMATS.join(', ')}.
 unsure: true when another choice is almost as good.
@@ -156,6 +158,10 @@ export async function shadowDispatch(options: Options, load: () => Promise<Shado
     // It saw only the end of a longer conversation, shortened: an answer that leans on it may contradict an older decision.
     if (choice && live && choice.path === 'answer' && choice.history !== 'none' && input.messages > input.recent.length) {
       choice = { ...choice, path: 'worker', history: 'search', answer: undefined }
+    }
+    // A whole question is searched for even when the last messages look enough: the model cannot see that an older one decides it.
+    if (choice && live && choice.path === 'worker' && choice.history === 'recent' && input.messages > input.recent.length && wholeQuestion(input.request)) {
+      choice = { ...choice, history: 'search' }
     }
     stage.row.outputBytes = Buffer.byteLength(answer)
     stage.snapshot.output = choice ? JSON.stringify(choice) : answer.slice(0, 2_000)

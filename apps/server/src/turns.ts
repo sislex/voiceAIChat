@@ -25,7 +25,7 @@ import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voic
 import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
 import { answerFromCode, answerFromPage, answerFromTalk } from './roles/codeAnswer.js'
 import { shadowDispatch } from './roles/shadowDispatch.js'
-import { chooseHistory, historyCandidates, userLimits } from './prompt/chosenHistory.js'
+import { chooseHistory, userLimits } from './prompt/chosenHistory.js'
 import { operatorUnavailableReason } from './operator/operatorMcp.js'
 import { workspaceFor } from './routes/studioWorkspace.js'
 import { effectiveCapabilities } from './deploymentApplications.js'
@@ -66,7 +66,6 @@ import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type TurnDispatch, type TurnPlan } from '@voicechat/shared'
-import { pickHistory } from './roles/pickHistory.js'
 import { asksToWait, forecastPlan } from './roles/forecast.js'
 import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
@@ -1179,9 +1178,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const directAnswer = choice?.path === 'answer' && !choice.unsure ? choice.answer : undefined
     // The words of the question lead the search as well: the dispatcher only adds what the old message may say.
     const finding = choice && !directAnswer && choice.path !== 'plan' && choice.history === 'search' ? { ...choice, find: dispatchText.slice(0, 300) + ' ' + choice.find } : undefined
-    const pickedHistory = finding && dispatchTarget ? await prepare('переписка', pickHistory({ userId, budget, stages, builtin: builtins.text }, dispatchTarget,
-      dispatchText.slice(0, 2_000), historyCandidates(before, finding.find).map(item => ({ ...item, text: variables.mask(item.text) })), dispatchUsage)) : undefined
-    const chosen = choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, finding ?? choice, pickedHistory) : undefined
+    const chosen = choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, finding ?? choice) : undefined
     const limits = choice ? userLimits(before) : []
     const dispatch: TurnDispatch | undefined = choice ? { path: directAnswer ? 'answer' : choice.path === 'plan' ? 'plan' : 'worker', ...(turnSharedMode ? { modeName: turnSharedMode.name } : {}),
       skills: (picked && !allowed ? [] : choice.skills).map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
@@ -2931,7 +2928,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         const only = (...sources: string[]) => choice!.data.length > 0 && choice!.data.every(item => sources.includes(item))
         if (dispatched && !directChange && choice!.format !== 'code_change' && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
           const said = [...(limits.length ? ['Ограничения и разрешения пользователя, более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n')] : []),
-            ...(chosen?.length ? ['Из переписки:\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
+            ...(chosen?.length ? [(choice!.history === 'search' ? 'Отрывки переписки, найденные поиском (это не вся переписка: если решения, причины или правила из просьбы в них нет, не утверждай, что его не было, — нужны данные), и последние сообщения:' : 'Из переписки:') + '\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
           const shared = { ...common, history: variables.mask(said), style: variables.mask(ownWishes), stands: outbound.makeMcpUrl ? await (editable || editableStands(outbound.makeMcpUrl)).catch(() => []) : [], editor: planner,
             mask: <T>(value: T) => variables.mask(value), progress: (summary: string) => handlers.onActivity?.({ kind: 'system', summary, raw: '' }),
             onSpend: (spent: TurnMeta) => { const total = { ...usage }; addSpend(total, spent); common.onSpend(total) } }
