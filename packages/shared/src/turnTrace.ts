@@ -28,10 +28,10 @@ export interface TraceCall {
   detail: TraceDetail
 }
 export interface TraceStage { id: string; title: string; role: TurnStage['kind']; durationMs: number; costUsd: number | null; calls: TraceCall[] }
-export type TraceMode = 'normal' | 'hybrid1' | 'direct_change' | 'roles'
+export type TraceMode = 'normal' | 'hybrid1' | 'hybrid2' | 'direct_change' | 'roles'
 /** Modes in which the request of an answer can be repeated. */
 /** `direct` is the one-call change of project files; it needs the files from before the answer. */
-export type AnswerAttemptMode = 'normal' | 'direct' | 'roles' | 'hybrid1'
+export type AnswerAttemptMode = 'normal' | 'direct' | 'roles' | 'hybrid1' | 'hybrid2'
 export interface AnswerAttempt {
   id: string
   experimentId: string
@@ -127,6 +127,6 @@ export function buildTurnTrace(conversationId: string, turnId: string, rows: Tur
   const startedAt = ordered[0]?.startedAt ?? 0
   const answered = models.filter(row => row.kind === 'model').at(-1) ?? models.at(-1)
   return { request: null, model: answered?.model ?? null, outcome: models.at(-1)?.status ?? 'completed', conversationId, turnId, startedAt, durationMs: Math.max(0, ...ordered.map(row => row.startedAt + (row.durationMs ?? 0) - startedAt)), costUsd: sum(list.map(stage => stage.costUsd)),
-    mode: models.some(row => row.planStageId?.startsWith('change-')) ? 'direct_change' : models.some(row => ['planner', 'worker', 'checker'].includes(row.kind)) ? 'roles' : models.some(row => row.kind === 'dispatcher') ? 'hybrid1' : 'normal',
+    mode: models.some(row => row.planStageId?.startsWith('change-')) ? 'direct_change' : models.some(row => ['planner', 'worker', 'checker'].includes(row.kind)) ? 'roles' : models.some(row => row.request?.outline !== undefined) ? 'hybrid2' : models.some(row => row.kind === 'dispatcher') ? 'hybrid1' : 'normal',
     calls: number, stages: list }
 }

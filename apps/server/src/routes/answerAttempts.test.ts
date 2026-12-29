@@ -34,7 +34,7 @@ it('takes an answer apart and repeats its request in a separate conversation', a
     const trace = await app.inject({ url: url + '/trace' })
     expect(trace.json()).toMatchObject({ title: 'Source', request: 'What changed?', mode: 'normal', model: 'claude-opus-5-6', calls: 1, stages: [{ calls: [{ inputTokens: 10, merged: false }] }] })
     expect((await app.inject({ url: url + '/attempts' })).json()).toMatchObject({ attempts: [], filesAvailable: true,
-      modes: [{ mode: 'normal', reason: null }, { mode: 'direct', reason: expect.any(String) }, { mode: 'roles', reason: expect.any(String) }, { mode: 'hybrid1', reason: expect.any(String) }] })
+      modes: [{ mode: 'normal', reason: null }, { mode: 'direct', reason: expect.any(String) }, { mode: 'roles', reason: expect.any(String) }, { mode: 'hybrid1', reason: expect.any(String) }, { mode: 'hybrid2', reason: expect.any(String) }] })
 
     const post = (payload: object) => app.inject({ method: 'POST', url: url + '/attempts', payload })
     expect((await post({ variants: [{ mode: 'hybrid1' }] })).statusCode).toBe(422)

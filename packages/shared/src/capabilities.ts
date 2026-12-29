@@ -72,6 +72,8 @@ export interface ModeScenario {
 export interface ModeDispatcher {
   /** Opt in to local routing instead of the model dispatcher when enabled. */
   fastRouting?: boolean
+  /** Also lay out a long request: goal, limits, result and open questions (hybrid mode 2). */
+  outline?: boolean
   enabled: boolean
   /** `provider:model` of the dispatcher call; empty uses the deployment default. */
   model: string
@@ -86,6 +88,15 @@ export interface ModeCapabilities {
   dispatcher: ModeDispatcher
 }
 
+/** How the dispatcher understood a long request. It goes next to the request, which stays the only source of truth. */
+export interface RequestOutline {
+  goal: string
+  /** Quotes of the request, word for word: what must be observed or left alone. */
+  limits: string[]
+  done?: string
+  unclear: string[]
+}
+
 /** What the dispatcher (or nothing) chose for one turn. */
 export interface CapabilitySelection {
   scenarioId?: string
@@ -96,6 +107,7 @@ export interface CapabilitySelection {
   model?: string
   /** Why this was chosen, one line for the turn journal. */
   reason?: string
+  outline?: RequestOutline
 }
 
 export const CAPABILITY_LIMITS = { instructions: 60, skills: 60, scenarios: 60, text: 8000, line: 400, list: 30 } as const
@@ -174,11 +186,13 @@ export function parseModeCapabilities(raw: unknown): { ok: true; value: ModeCapa
   const dispatcher = value.dispatcher && typeof value.dispatcher === 'object' ? value.dispatcher as Record<string, unknown> : {}
   const model = line(dispatcher.model, 120)
   if (model && !MODEL.test(model)) return { ok: false, error: 'Модель диспетчера указывается как provider:model' }
+  if (dispatcher.outline !== undefined && typeof dispatcher.outline !== 'boolean') return { ok: false, error: 'Invalid outline flag' }
   if (dispatcher.fastRouting !== undefined && typeof dispatcher.fastRouting !== 'boolean') {
     return { ok: false, error: 'Invalid fastRouting flag' }
   }
   out.dispatcher = { enabled: dispatcher.enabled === true, model,
-    ...(dispatcher.fastRouting === undefined ? {} : { fastRouting: dispatcher.fastRouting }) }
+    ...(dispatcher.fastRouting === undefined ? {} : { fastRouting: dispatcher.fastRouting }),
+    ...(dispatcher.outline === undefined ? {} : { outline: dispatcher.outline as boolean }) }
   if (value.blockOrder !== undefined) {
     const issues = blockOrderIssues(value.blockOrder)
     if (issues.length) return { ok: false, error: issues.join(', ') }
@@ -274,6 +288,36 @@ export function capabilityInstructions(capabilities: ModeCapabilities, modeName:
 }
 
 /** The text sent to the dispatcher model. It sees descriptions only, never full texts. */
+/** A shorter request is clear as it is: laying it out costs more than it gives. */
+export const OUTLINE_MIN_REQUEST = 400
+const DISPATCH_REQUEST = 4000, OUTLINE_REQUEST = 12_000
+export const outlineApplies = (capabilities: ModeCapabilities, request: string) => {
+  const size = request.trim().length
+  return !!capabilities.dispatcher.outline && size >= OUTLINE_MIN_REQUEST && size <= OUTLINE_REQUEST
+}
+/** The part of the request that the dispatcher sees. */
+export const dispatchRequest = (capabilities: ModeCapabilities, request: string) =>
+  request.trim().slice(0, outlineApplies(capabilities, request) ? OUTLINE_REQUEST : DISPATCH_REQUEST)
+
+const plain = (text: string) => text.toLowerCase().replace(/ё/g, 'е').replace(/[«»"“”„'`*]/g, '').replace(/\s+/g, ' ').trim()
+/** Drops everything the request does not say: a limit must be its quote, and a number or a name in code must occur in it. */
+export function parseOutline(raw: unknown, request: string): RequestOutline | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const value = raw as Record<string, unknown>, source = plain(request)
+  const grounded = (text: string) => (text.match(/\d+(?:[.,]\d+)*|[\w-]*[A-Za-z][\w./-]*/g) ?? []).every(token => source.includes(plain(token.replace(/[./-]+$/, ''))))
+  const goal = line(value.goal), done = line(value.done)
+  if (!goal || !grounded(goal)) return undefined
+  const limits = lines(value.limits).filter(item => plain(item).length > 3 && source.includes(plain(item).replace(/[.;,]+$/, ''))).slice(0, 12)
+  return { goal, limits: [...new Set(limits)], ...(done && grounded(done) ? { done } : {}), unclear: lines(value.unclear).slice(0, 5) }
+}
+/** Goes after the message of the user. */
+export function outlineText(outline: RequestOutline): string {
+  return ['Разбор просьбы выше, сделанный автоматически. Если он расходится с просьбой, верна просьба.', `Цель: ${outline.goal}`,
+    ...(outline.limits.length ? ['Соблюсти:', ...outline.limits.map(item => `- ${item}`)] : []),
+    ...(outline.done ? [`Готово, когда: ${outline.done}`] : []),
+    ...(outline.unclear.length ? ['Неясно (решай сам по смыслу; спрашивай, только если от ответа зависит результат):', ...outline.unclear.map(item => `- ${item}`)] : [])].join('\n')
+}
+
 export function dispatcherPrompt(capabilities: ModeCapabilities, request: string, rules?: string): string {
   const optional = capabilities.instructions.filter(item => !item.required)
   return [
@@ -285,8 +329,9 @@ export function dispatcherPrompt(capabilities: ModeCapabilities, request: string
     'Необязательные инструкции (id — название):',
     ...(optional.length ? optional.map(item => `- ${item.id} — ${item.title}`) : ['- нет']),
     rules ?? 'Правила: scenario — не больше одного id и только когда просят выполнить именно эту задачу целиком; простой вопрос («какая версия», «сколько», «что с …») — это не сценарий, ставь null. Просьба исправить, добавить или изменить что-либо — не сценарий проверки, аудита или приёмки, даже если после правки просят проверить: ставь null. skills — id навыков, нужных сверх сценария. instructionsOff — id необязательных инструкций, которые к просьбе явно не относятся; инструкции об оформлении, стиле и формате ответа не отключай; при сомнении не отключай.',
-    'Верни только JSON без пояснений: {"scenario":"id или null","skills":["id"],"instructionsOff":["id"],"reason":"одна короткая фраза"}',
-    `Просьба пользователя:\n${request.trim().slice(0, 4000)}`
+    ...(outlineApplies(capabilities, request) ? ['Разбери просьбу в поле request: goal — что нужно получить, одно предложение; limits — все ограничения, запреты, исключения, числа и условия из просьбы, каждое дословной цитатой; done — по чему видно, что готово; unclear — что в просьбе допускает разные решения, обычно пусто. Ничего не добавляй от себя.'] : []),
+    `Верни только JSON без пояснений: {"scenario":"id или null","skills":["id"],"instructionsOff":["id"],"reason":"одна короткая фраза"${outlineApplies(capabilities, request) ? ',"request":{"goal":"…","limits":["цитата"],"done":"…","unclear":[]}' : ''}}`,
+    `Просьба пользователя:\n${dispatchRequest(capabilities, request)}`
   ].join('\n')
 }
 
@@ -301,7 +346,7 @@ function scenarioModel(scenario: ModeScenario | undefined, allowed: (model: stri
  * the turn then runs with the full set.
  */
 export function parseDispatcherAnswer(capabilities: ModeCapabilities, answer: string,
-  allowed: (model: string) => boolean = () => true): CapabilitySelection | null {
+  allowed: (model: string) => boolean = () => true, request = ''): CapabilitySelection | null {
   const start = answer.indexOf('{'), end = answer.lastIndexOf('}')
   if (start < 0 || end <= start) return null
   let value: Record<string, unknown>
@@ -312,11 +357,13 @@ export function parseDispatcherAnswer(capabilities: ModeCapabilities, answer: st
   const skills = new Set(capabilities.skills.map(item => item.id))
   const optional = new Set(capabilities.instructions.filter(item => !item.required).map(item => item.id))
   const model = scenarioModel(scenario, allowed, false)
+  const outline = outlineApplies(capabilities, request) ? parseOutline(value.request, request) : undefined
   return {
     ...(scenario ? { scenarioId: scenario.id } : {}),
     skillIds: ids(value.skills).filter(id => skills.has(id) && !scenario?.skills.includes(id)),
     instructionsOff: ids(value.instructionsOff).filter(id => optional.has(id)),
     ...(model ? { model } : {}),
-    ...(line(value.reason, 200) ? { reason: line(value.reason, 200) } : {})
+    ...(line(value.reason, 200) ? { reason: line(value.reason, 200) } : {}),
+    ...(outline ? { outline } : {})
   }
 }

@@ -11,11 +11,11 @@ import type { checkLabSpec } from './lab.js'
 
 const body = z.object({
   variants: z.array(z.object({
-    mode: z.enum(['normal', 'direct', 'roles', 'hybrid1']), provider: z.enum(['claude', 'codex']).optional(), model: z.string().trim().min(1).max(120).optional()
+    mode: z.enum(['normal', 'direct', 'roles', 'hybrid1', 'hybrid2']), provider: z.enum(['claude', 'codex']).optional(), model: z.string().trim().min(1).max(120).optional()
   }).strict()).min(1).max(6),
   confirmedBudgetUsd: z.number().finite().nonnegative().optional()
 }).strict()
-const TITLES: Record<AnswerAttemptMode, string> = { normal: 'Обычный', direct: 'Быстрая правка', roles: 'С ролями', hybrid1: 'Гибридный 1' }
+const TITLES: Record<AnswerAttemptMode, string> = { normal: 'Обычный', direct: 'Быстрая правка', roles: 'С ролями', hybrid1: 'Гибридный 1', hybrid2: 'Гибридный 2' }
 const TIMEOUT_SECONDS = 900
 
 /** The user message that an answer belongs to; the answer itself carries the id of its turn. */
@@ -55,7 +55,7 @@ export function registerAnswerAttempts(app: FastifyInstance, db: VoiceChatDb, la
   const reasonAgainst = (mode: AnswerAttemptMode, capabilities: ModeCapabilities | undefined, files: boolean) =>
     mode === 'direct' && !files ? 'Быстрой правке нужны файлы проекта'
       : mode === 'roles' && !lab.rolesEnabled ? rolesUnavailable
-      : mode === 'hybrid1' && !capabilities ? 'У мода беседы нет навыков, из которых можно выбирать' : undefined
+      : (mode === 'hybrid1' || mode === 'hybrid2') && !capabilities ? 'У мода беседы нет навыков, из которых можно выбирать' : undefined
 
   app.get<{ Params: Params }>(path + '/trace', async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store')
@@ -80,7 +80,7 @@ export function registerAnswerAttempts(app: FastifyInstance, db: VoiceChatDb, la
     }
     return {
       attempts, filesAvailable: from.conversation.assistantKind !== 'make' && !from.conversation.workspace,
-      modes: (['normal', 'direct', 'roles', 'hybrid1'] as const).map(mode => ({ mode, reason: from.pair ? reasonAgainst(mode, from.capabilities, usesFiles(from.conversation)) ?? null : 'Просьба этого ответа не найдена' }))
+      modes: (['normal', 'direct', 'roles', 'hybrid1', 'hybrid2'] as const).map(mode => ({ mode, reason: from.pair ? reasonAgainst(mode, from.capabilities, usesFiles(from.conversation)) ?? null : 'Просьба этого ответа не найдена' }))
     } satisfies AnswerAttempts
   })
 
@@ -114,7 +114,7 @@ export function registerAnswerAttempts(app: FastifyInstance, db: VoiceChatDb, la
       if (reason) return reply.code(422).send({ error: 'mode_unavailable', mode: wanted.mode, message: reason })
       const provider = wanted.provider ?? answered?.provider ?? conversation.llmProvider, model = wanted.model ?? answered?.model ?? conversation.llmModel
       if ((provider !== 'claude' && provider !== 'codex') || !model) return reply.code(422).send({ error: 'unknown_model' })
-      const own = capabilities && parseModeCapabilities({ ...capabilities, dispatcher: { ...capabilities.dispatcher, enabled: wanted.mode === 'hybrid1' } })
+      const own = capabilities && parseModeCapabilities({ ...capabilities, dispatcher: { ...capabilities.dispatcher, enabled: wanted.mode === 'hybrid1' || wanted.mode === 'hybrid2', outline: wanted.mode === 'hybrid2' } })
       variants.push({ id: `${wanted.mode}.${index + 1}`, title: `${TITLES[wanted.mode]} · ${model}`.slice(0, 80), provider, model,
         processing: wanted.mode === 'roles' ? 'roles' : 'normal', 
         // The laboratory has no staged Make flow; without it such a conversation works as a workspace.

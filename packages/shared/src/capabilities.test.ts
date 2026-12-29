@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  capabilityCatalogText, capabilityInstructions, capabilityText, dispatcherPrompt, modeHasCapabilities,
-  parseDispatcherAnswer, parseModeCapabilities, type ModeCapabilities
-} from './capabilities'
+import { EMPTY_CAPABILITIES, capabilityCatalogText, capabilityInstructions, capabilityText, dispatcherPrompt, modeHasCapabilities, outlineText, parseDispatcherAnswer, parseModeCapabilities, type ModeCapabilities } from './capabilities'
 import { parseSharedModeInput } from './sharedModes'
 
 const raw = {
@@ -115,5 +112,29 @@ describe('mode capabilities', () => {
     expect(parseDispatcherAnswer(capabilities, '{"scenario":null,"skills":[],"instructionsOff":[]}')).toEqual({ skillIds: [], instructionsOff: [] })
     expect(parseDispatcherAnswer(capabilities, 'не знаю')).toBeNull()
     expect(parseDispatcherAnswer(capabilities, '{broken')).toBeNull()
+  })
+})
+
+describe('outline of a long request', () => {
+  const request = 'Сделай в отчёте кнопку «Скачать». Файл должен быть в формате CSV, не больше 5000 строк. Старую ссылку не удаляй. ' + 'Пояснение к отчёту. '.repeat(20)
+  const mode = (outline: boolean) => ({ ...EMPTY_CAPABILITIES, dispatcher: { enabled: true, model: '', outline } })
+
+  it('is asked for only in hybrid mode 2 and only for a long request', () => {
+    expect(dispatcherPrompt(mode(true), request)).toContain('"request":{"goal"')
+    expect(dispatcherPrompt(mode(false), request)).not.toContain('"request":')
+    expect(dispatcherPrompt(mode(true), 'Сделай кнопку «Скачать».')).not.toContain('"request":')
+    expect(parseModeCapabilities(mode(true))).toMatchObject({ ok: true, value: { dispatcher: { outline: true } } })
+  })
+
+  it('keeps only what the request says', () => {
+    const answer = JSON.stringify({ scenario: null, skills: [], instructionsOff: [], request: { goal: 'Кнопка «Скачать» в отчёте',
+      limits: ['не больше 5000 строк.', 'Старую ссылку не удаляй', 'не больше 500 строк', 'добавь тесты'], done: 'Скачивается файл XLSX', unclear: ['Где стоит кнопка'] } })
+    const { outline } = parseDispatcherAnswer(mode(true), answer, () => true, request)!
+    // An invented limit, a changed number and another format must not reach the model.
+    expect(outline).toEqual({ goal: 'Кнопка «Скачать» в отчёте', limits: ['не больше 5000 строк.', 'Старую ссылку не удаляй'], unclear: ['Где стоит кнопка'] })
+    expect(outlineText(outline!)).toContain('верна просьба')
+    expect(parseDispatcherAnswer(mode(false), answer, () => true, request)).not.toHaveProperty('outline')
+    // A broken outline leaves the choice of skills as it was.
+    expect(parseDispatcherAnswer(mode(true), '{"scenario":null,"skills":[],"instructionsOff":[],"request":"…"}', () => true, request)).toEqual({ skillIds: [], instructionsOff: [] })
   })
 })

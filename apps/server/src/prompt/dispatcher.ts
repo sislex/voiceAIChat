@@ -7,7 +7,7 @@ import type { TurnErrorReason } from '@voicechat/shared'
 // scenario, the skills and the optional instructions to leave out.
 // Like the prompt suggester it keeps no session and never touches the conversation history.
 
-import { dispatcherPrompt, parseDispatcherAnswer, type CapabilitySelection, type LlmClient, type ModeCapabilities } from '@voicechat/shared'
+import { dispatchRequest, dispatcherPrompt, parseDispatcherAnswer, type CapabilitySelection, type LlmClient, type ModeCapabilities } from '@voicechat/shared'
 
 export const DISPATCHER_DEFAULT_MODEL = 'codex:gpt-6-luna'
 /** Used when neither the model of the mode nor the default is available to the user. */
@@ -79,11 +79,11 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
     try {
       const prompt = dispatcherPrompt(capabilities, request, builtin?.('builtin.dispatch.rules'))
       // The catalog and the answer format are instructions; only the request belongs to the user.
-      const question = 'Просьба пользователя:\n' + request.trim().slice(0, 4000)
+      const question = 'Просьба пользователя:\n' + dispatchRequest(capabilities, request)
       const system = prompt.slice(0, -question.length).trimEnd()
       if (observation) {
         Object.assign(observation.snapshot, { system, input: question })
-        observation.row.request = { history: false, userMessage: true, answerFormat: true }
+        observation.row.request = { history: false, userMessage: true, answerFormat: true, ...(capabilities.dispatcher.outline && { outline: false }) }
         observation.row.inputBytes = Buffer.byteLength(prompt)
       }
       handle = client.send(
@@ -98,7 +98,9 @@ export function dispatchCapabilities(client: LlmClient, model: string, capabilit
               observation.usage(runUsage(meta))
               observation.row.outputBytes = Buffer.byteLength(final || text)
             }
-            finish(parseDispatcherAnswer(capabilities, final || text, allowed))
+            const selection = parseDispatcherAnswer(capabilities, final || text, allowed, request)
+            if (observation?.row.request && selection?.outline) observation.row.request.outline = true
+            finish(selection)
           },
           onError: async message => {
             if (!settled && observation) observation.row.errorMessage = redact(message).slice(0, 2048)
