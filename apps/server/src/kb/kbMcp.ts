@@ -206,7 +206,7 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       const modeCapabilities = entry?.conversationId && opts.db ? await conversationCapabilities(opts.db, entry.userId, entry.conversationId, builtins).catch(() => null) : null
       if (modeCapabilities && entry) {
         server.registerTool(CAPABILITY_LOAD_TOOL, {
-          description: descriptionFor(server, 'builtin.tool.kb.capability_load', 'Полный текст сценария или навыка мода этой беседы по id из каталога «Сценарии и навыки мода». Вызывай перед выполнением подходящей просьбы; сценарий возвращается вместе со своими навыками.'),
+          description: descriptionFor(server, 'builtin.tool.kb.capability_load', 'Полный текст сценария или навыка мода этой беседы по id из каталога «Сценарии и навыки мода». Вызывай перед выполнением подходящей просьбы; сценарий возвращается вместе с навыками, которые называют его шаги.'),
           inputSchema: { id: z.string().trim().min(1).max(48) },
           annotations: { readOnlyHint: true }
         }, async ({ id }) => {

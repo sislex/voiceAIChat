@@ -3943,6 +3943,11 @@ The authenticated Studio variables API stores names in personal, project, shared
 
 ## Capability catalog after dispatch
 
+A scenario whose skills exceed 8,000 characters together (`SCENARIO_INLINE_LIMIT`) carries only the skills that its steps
+name by id; the others are listed with their `when` and loaded on demand (`deferredSkills` in shared `capabilities.ts`). In the
+interface testing mode `defect-recheck` took 27,700 characters, sent again with every call; now 4,400. To keep a skill inline,
+name its id in a step.
+
 After a successful dispatcher result, including an empty selection, the selected scenario, its linked skills and separately selected skills remain full prompt entries. Other scenarios and skills form a compact catalog: one `id — title` row each plus one instruction to fetch the needed entry with `capability_load`. If dispatch is disabled, skipped or unusable, there is no selection and the original catalog with `when` descriptions remains. `apps/server/src/prompt/chatInstructionFilter.ts` supplies the same rendered entries to turn assembly and the context inspector; model-stage snapshots retain the actual outbound system and prompt strings.
 
 `capability_load` is independent of the dispatcher selection. `apps/server/src/kb/kbMcp.ts` resolves the requested ID against the conversation's complete effective mode, so an unselected scenario or skill can still be loaded in full. Unknown IDs return the complete available-ID list.
