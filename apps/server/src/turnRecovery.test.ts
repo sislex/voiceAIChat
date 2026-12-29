@@ -30,7 +30,8 @@ it('counts the first invocation and never replays a tool', () => {
     expect(recoveryDecision(reason, 1, { ...limits, used: { ...limits.used, toolCalls: 1 } })).toBe('stop')
   }
   expect(recoveryDecision('unknown', 1, limits)).toBe('switch_model')
-  expect(recoveryDecision('provider_busy', 1, limits)).toBe('switch_model')
+  expect(recoveryDecision('provider_busy', 1, limits)).toBe('retry')
+  expect(recoveryDecision('provider_busy', 2, limits)).toBe('switch_model')
   for (const reason of ['cancelled', 'budget_exhausted', 'tool_failed', 'limit_reached', 'connection_lost'] as const)
     expect(recoveryDecision(reason, 1, limits)).toBe('stop')
 })

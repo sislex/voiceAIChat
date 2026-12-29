@@ -4034,7 +4034,8 @@ Comparing on real work:
   plan shown first, even a cheap one that only reads.
 - `callRole` repeats a planner or checker call once after 15 s when the provider answered 429; the dispatcher call is not
   repeated, because the turn goes on without its choice.
-- A provider refusal with 429 has its own reason `provider_busy` with the advice to take another model; clients that do not
+- A provider refusal with 429 has its own reason `provider_busy`. A turn without tool calls waits 15 s and repeats once, the
+  dispatcher choosing again; after the second refusal the advice is to take another model; clients that do not
   know the reason show it as unknown.
 - A step of `changeCode` refused because the last answer of its thread is still closing waits 4 s and repeats in the same
   thread; starting the search anew cost a second full read of the code.

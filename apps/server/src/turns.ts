@@ -9,7 +9,7 @@ import { createStageTool, pageCheckStage, researchStage, type StageTool } from '
 import { pageCheckHint, researchHint } from './roles/stageToolText.js'
 import { editableStands, makeLineReader, withSource } from './roles/codeRefs.js'
 import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandCodeAccess } from './roles/codeChange.js'
-import { addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
+import { BUSY_PAUSE_MS, addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
@@ -173,6 +173,8 @@ export interface TurnManagerDeps {
    * Workspace turns then keep their MCP tools; without it the stand is text-only.
    */
   modelApiTools?: () => boolean
+  /** The wait before the one repeat of a turn the provider refused for too many requests. */
+  busyPauseMs?: number
   deployment?: import('@voicechat/shared').DeploymentManifest
   delegation?: ChatDelegation
   accounting?: ChatAccounting
@@ -1136,7 +1138,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         && deploymentModel(access, pairProvider, pairModel, deps.chatModels) === pairModel
     }
     // One dispatcher for the whole request: who answers and with which part of the conversation.
-    const dispatchable = !!conv && !!dispatchText.trim() && !replay && !req.delegation && !resume && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
+    const dispatchable = !!conv && !!dispatchText.trim() && !replay && !req.delegation && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
     const dispatching = dispatchable && !!deps.rolesMode && conv?.processing === 'dispatcher' && (!isolation || !!req.labRun)
     let before: Awaited<ReturnType<typeof deps.db.chat.historyText>> = []
     // Modes the dispatcher may take for one turn: never over the user's own pick, never a wider kind of conversation or operator rights.
@@ -1155,7 +1157,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         modes: otherModes.map(({ id, name, description, capabilities }) => ({ id, name, description, capabilities }))
       })
     }
-    const dispatchTarget = dispatching || dispatchable && !isolation && !req.labRun && process.env.VC_SHADOW_DISPATCHER === '1'
+    const dispatchTarget = dispatching || dispatchable && !resume && !isolation && !req.labRun && process.env.VC_SHADOW_DISPATCHER === '1'
       ? roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner => accountedTurn
         ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(conv!) }) : runner) : undefined
     const dispatchUsage: TurnMeta = {}
@@ -2705,7 +2707,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const resumeTurn: ResumeTurn = { turnId, startedAt: budget.startedAt, limits, selection: capabilitySelection, ...(changeNote ? { note: changeNote } : {}) }
           stages.close(reason === 'cancelled' ? 'cancelled' : 'error', turn.partial, turn.usage, reason,
             undefined, recovery, message)
-          const delayRetry = retry && !isolation && !!req.messageId && (req.fromQueue || makeChat)
+          const pauseMs = reason === 'provider_busy' ? deps.busyPauseMs ?? BUSY_PAUSE_MS : 500
+          const delayRetry = retry && !isolation && !!req.messageId && (req.fromQueue || makeChat || reason === 'provider_busy')
           finish()
           deps.onAuthError?.(userId, provider, message)
           if (!retry && !isolation) deps.onTurnError?.(userId, conversationId, message)
@@ -2716,6 +2719,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           try {
           if (lostThread || (retry && threadId && !busy)) await deps.db.chat.setClaudeSession(userId, conversationId, null)
           if (retry && (isolation || !req.messageId)) {
+            if (reason === 'provider_busy') await new Promise(resolve => setTimeout(resolve, pauseMs))
             await start({ ...req, fromQueue: true, resumeTurn })
             return
           }
@@ -2742,7 +2746,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           }
           if (!retry) broadcast({ t: 'claude.error', conversationId, message }, userId)
           if (delayRetry) {
-            await new Promise(resolve => setTimeout(resolve, 500))
+            await new Promise(resolve => setTimeout(resolve, pauseMs))
             // Without the tool channel the second attempt would start as a turn without tools and could only refuse.
             for (let left = message === TOOL_TRANSIT_UNAVAILABLE_MESSAGE ? TOOL_CHANNEL_WAIT_MS : 0; left > 0 && deps.modelApiTools?.() === false; left -= 250) await new Promise(resolve => setTimeout(resolve, 250))
             saving.delete(conversationId)
