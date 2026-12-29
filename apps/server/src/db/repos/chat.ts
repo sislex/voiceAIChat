@@ -1548,6 +1548,27 @@ export class ChatRepo extends BaseRepo {
     return await this.getConversation(userId, id)
   }
 
+  async conversationPins(userId: string, tenantId: string): Promise<string[]> {
+    const rows = await this.sql.all<{ id: string }>(
+      'SELECT id FROM conversations WHERE user_id = ? AND tenant_id = ? AND sidebar_pinned = 1 ORDER BY id',
+      [userId, tenantId])
+    return rows.map(row => row.id)
+  }
+
+  async changeConversationPins(userId: string, tenantId: string, ids: string[], action: 'pin' | 'unpin' | 'import') {
+    // NULL means no decision yet. An explicit unpin must survive imports from other browsers.
+    const unique = [...new Set(ids)].sort()
+    await this.sql.transaction(async () => {
+      for (let i = 0; i < unique.length; i += 400) {
+        const batch = unique.slice(i, i + 400)
+        await this.sql.run(`UPDATE conversations SET sidebar_pinned = ?
+          WHERE user_id = ? AND tenant_id = ? AND id IN (${batch.map(() => '?').join(',')})
+          ${action === 'import' ? 'AND sidebar_pinned IS NULL' : ''}`,
+          [action === 'unpin' ? 0 : 1, userId, tenantId, ...batch])
+      }
+    })
+  }
+
   async listConversationGroups(userId: string, tenantId: string): Promise<ConversationGroup[]> {
     const rows = await this.sql.all<{
       id: string; name: string; position: number; created_at: number; updated_at: number; conversation_count: number
@@ -1704,6 +1725,7 @@ export class ChatRepo extends BaseRepo {
     projectId?: string
     includeCompleted?: boolean
     since?: number
+    pinnedOnly?: boolean
     before?: { updatedAt: number; id: string }
     limit?: number
     tenantId?: string
@@ -1730,6 +1752,7 @@ export class ChatRepo extends BaseRepo {
                AND (@groupId = 'all' OR EXISTS (SELECT 1 FROM conversation_group_memberships gm WHERE gm.conversation_id = c.id AND gm.group_id = @groupId))))
            AND ${NOT_CANCELLED_TASK_CHAT}
            AND (@includeCompleted = 1 OR ${NOT_DONE_TASK_CHAT})
+           ${opts?.pinnedOnly ? 'AND c.sidebar_pinned = 1' : ''}
            AND (@since IS NULL OR c.updated_at >= @since)
            AND (@beforeAt IS NULL OR c.updated_at < @beforeAt OR (c.updated_at = @beforeAt AND c.id < @beforeId))
          ORDER BY c.updated_at DESC, c.id DESC

@@ -1093,6 +1093,28 @@ export async function registerRest(
     return { counts }
   })
 
+  app.get<{ Querystring: { includeCompleted?: string } }>('/api/conversation-pins', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store')
+    const user = uid(req)
+    const tenantId = req.user!.account!.tenantId
+    const ids = await db.chat.conversationPins(user, tenantId)
+    const conversations = ids.length ? await db.chat.listConversations(user, {
+      tenantId, pinnedOnly: true, includeCompleted: queryFlag(req.query.includeCompleted)
+    }) : []
+    return { ids, conversations }
+  })
+
+  app.patch<{ Body: { ids?: unknown; action?: unknown } }>('/api/conversation-pins', async (req, reply) => {
+    const { ids, action } = req.body ?? {}
+    if (!Array.isArray(ids) || !ids.length || ids.length > 5000 ||
+        ids.some(id => typeof id !== 'string' || !id || id.length > 256) ||
+        (action !== 'pin' && action !== 'unpin' && action !== 'import')) {
+      return reply.code(400).send({ error: 'invalid conversation pins' })
+    }
+    await db.chat.changeConversationPins(uid(req), req.user!.account!.tenantId, ids, action)
+    return { ok: true }
+  })
+
   app.get(REST.conversationGroups, async (req) => ({
     groups: await db.chat.listConversationGroups(uid(req), req.user!.account!.tenantId)
   }))
