@@ -44,7 +44,7 @@ describe('dispatcher in the shadow', () => {
   })
 
   it('keeps the first three known skills', () => {
-    const skills = ['a', 'b', 'c', 'd'].map(id => ({ id, title: id, when: '', content: '' }))
+    const skills = ['a', 'b', 'c', 'd'].map(id => ({ id, title: id, when: '', text: '', tools: [] }))
     const wide = { ...input, mode: { ...input.mode!, capabilities: { ...input.mode!.capabilities!, skills } } } as ShadowInput
     expect(parseShadowChoice('{"path":"worker","skills":["ghost","d","a","c","b"]}', wide)).toMatchObject({ skills: ['d', 'a', 'c'] })
   })
