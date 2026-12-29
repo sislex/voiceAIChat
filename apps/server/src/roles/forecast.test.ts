@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { PlanStage, TurnPlan } from '@voicechat/shared'
-import { asksToWait, forecastPlan } from './forecast.js'
+import { asksToWait, forecastPlan, namesPlan } from './forecast.js'
 
 const stage = (id: string, needs: string[] = [], access?: 'write') => ({ id, title: id, task: id, needs, constraints: [],
   result: { type: 'text', requirements: [] }, ...(access ? { access } : {}) }) as PlanStage
 const plan = (...stages: PlanStage[]): TurnPlan => ({ version: 1, goal: 'g', stages })
 const past = (model: string, costUsd: number, count = 5) => Array.from({ length: count }, () => ({ model, costUsd, durationMs: 10_000 }))
 const models = { read: 'cheap', write: 'chosen' }
+
+describe('namesPlan', () => {
+  it.each(['Составь план и исправь', 'Исправь всё по этапам', 'Ничего не меняй до моего подтверждения'])('keeps the planner: %s', text => expect(namesPlan(text)).toBe(true))
+  it.each(['Исправь три кнопки', 'Поправь планировщик', 'Сделай планку уже'])('goes without it: %s', text => expect(namesPlan(text)).toBe(false))
+})
 
 describe('asksToWait', () => {
   it.each(['Сначала предложи план из трёх этапов на подтверждение.', 'До моего подтверждения ничего не выполняй', 'Не запускай этапы без моего согласования', 'Жди моего одобрения',

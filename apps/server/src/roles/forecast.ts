@@ -11,6 +11,8 @@ const WAIT = [`(?<!\\p{L})(?:до|после|на|жди|ждать|дожд\\p{
 
 /** The user's own words «only after I confirm» come before any price or access of the stages. */
 export const asksToWait = (text: string) => WAIT.some(pattern => pattern.test(text))
+/** The user speaks of a plan or a confirmation, so the planner has to have its say. */
+export const namesPlan = (text: string) => asksToWait(text) || /(?<!\p{L})план(?:а|у|ом|е|ы|ов)?(?!\p{L})|по этапам|\bplan\b/iu.test(text)
 
 const median = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b)
