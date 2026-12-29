@@ -4714,6 +4714,30 @@ describe('Studio routing on saved requests', () => {
       } finally { await db.close() }
     })
 
+    it('takes another mode for one request, but never over the mode the user chose', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"worker","mode":"shared:letters","history":"none","data":[],"reason":"письмо"}')
+      const mode = (key: string, extra: Partial<import('@voicechat/shared').SharedMode> = {}): import('@voicechat/shared').SharedMode => ({ id: 'shared:' + key, name: key, description: 'about ' + key, assistantMode: 'workspace', disabled: [],
+        model: 'codex:gpt-6-luna', instructions: `Rules of ${key}.`, options: { confirmations: true, requireMachine: false }, grants: [], version: 1, createdBy: U, createdAt: 1, updatedAt: 1, ...extra })
+      try {
+        for (const item of [mode('letters'), mode('own'), mode('foreign', { createdBy: 'someone' }), mode('rights', { assistantMode: 'operator' })]) await db.settings.saveSharedMode(item, null)
+        const answer = await ask('Напиши письмо')
+        expect(sent[0]!.prompt).toContain('shared:letters: letters — about letters')
+        expect(sent[0]!.prompt).not.toMatch(/foreign|rights/)
+        expect(sent[1]!.prompt + sent[1]!.systemPrompt).toContain('Rules of letters.')
+        // The mode suggests a model, the user already chose one.
+        expect(sent[1]!.model).toBe('gpt-6.2-astra')
+        expect(answer.meta?.dispatch?.modeName).toBe('letters')
+        expect((await db.chat.getConversation(U, id))!.sharedModeId ?? null).toBeNull()
+
+        await db.chat.setConversationAssistantMode(U, id, 'workspace', 'shared:own')
+        sent.length = 0
+        const pinned = await ask('Напиши письмо')
+        expect(sent[0]!.prompt).not.toContain('shared:letters')
+        expect(sent[1]!.prompt + sent[1]!.systemPrompt).not.toContain('Rules of letters.')
+        expect(pinned.meta?.dispatch?.modeName).toBe('own')
+      } finally { await db.close() }
+    })
+
     it('goes the ordinary way when the dispatcher fails or is not sure', async () => {
       const failed = await talk(null)
       try {

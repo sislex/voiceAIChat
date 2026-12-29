@@ -4024,7 +4024,10 @@ Comparing on real work:
   plus four found by word stems); `plan` goes to the planner of the roles mode. Prohibitions and permissions of the user are
   added by the server word for word whatever was chosen. An unreadable choice is asked for once
   more; a failed or unsure one takes the ordinary route or the chosen model. The reply keeps the choice in `meta.dispatch`; such replies count as made outside the provider thread, so the next
-  ordinary turn is told about them. The dispatcher names a better mode but the mode of the turn is not switched yet.
+  ordinary turn is told about them. When the user picked no mode, the dispatcher may
+  take one for this turn only: an available mode of the same conversation kind, never an operator one. Its texts, skills and
+  context switches apply; the model, the confirmations and the stored conversation mode do not change. A mode under a studio
+  incident is left out. `meta.dispatch.modeName` names the mode that was used.
 - In this mode a question about the code of a stand (`data` is only `project_code` and `stand`, no attachments, not a
   change) needs no tool loop: `roles/codeAnswer.ts` lets the cheap reading model name the places in two calls and the chosen
   model answer from them in one, with one request for more code allowed. No single stand, no place found or too little code

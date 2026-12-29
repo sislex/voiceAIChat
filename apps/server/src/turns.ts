@@ -66,7 +66,7 @@ import { turnMode } from './prompt/capabilitySource.js'
 import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import type { CapabilitySelection, TurnDispatch } from '@voicechat/shared'
-import { outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
+import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -1117,14 +1117,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const maskDelta = variables.stream()
     const sharedMode = replay || req.delegation || !conv ? null : await prepare('мод беседы', activeSharedMode(deps.db, userId, conv))
     const rawMode = replay || req.delegation || !conv ? null : turnMode(conv, sharedMode, builtins)
-    const turnSharedMode = variables.template(rawMode)
+    let turnSharedMode = variables.template(rawMode)
     const personalInstructions = variables.template(settings.chatInstructions)
     let capabilitySelection: CapabilitySelection | null = resume?.selection ?? null
     const dispatchText = variables.mask(req.segments.map((segment) => segment.text).join(' '))
     const checkSafety = () => guardStudioTurn(deps.db, conv?.sharedModeId, turnSharedMode?.sharedModeVersion,
       builtins.applied, !!isolation, replay ? { user: userId, source: replay.source } : undefined)
     if (enforceSafety) await checkSafety()
-    const dispatchCapabilitiesOf = turnSharedMode?.capabilities
+    let dispatchCapabilitiesOf = turnSharedMode?.capabilities
     // Start the read before dispatch can change any conversation state.
     void historyAtStart().catch(() => {})
     const pairOf = (value: string) => { const [pairProvider, ...rest] = value.split(':'); return { pairProvider, pairModel: rest.join(':') } }
@@ -1137,16 +1137,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const dispatchable = !!conv && !!dispatchText.trim() && !replay && !req.delegation && !resume && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
     const dispatching = dispatchable && !!deps.rolesMode && conv?.processing === 'dispatcher' && (!isolation || !!req.labRun)
     let before: Awaited<ReturnType<typeof deps.db.chat.historyText>> = []
+    // Modes the dispatcher may take for one turn: never over the user's own pick, never a wider kind of conversation or operator rights.
+    let otherModes: NonNullable<typeof sharedMode>[] = []
     const ownWishes = personalInstructions.filter(item => item.enabled && !item.kind && item.text?.trim()).map(item => item.text!.trim()).join('\n')
     const dispatchInput = async () => {
       const [history, viewer, modes] = await Promise.all([deps.db.chat.historyText(userId, conversationId, req.messageId), sharedModeViewer(deps.db, userId), deps.db.settings.listSharedModes()])
       // The history ends with the request itself.
       before = history.at(-1)?.role === 'ai' ? history : history.slice(0, -1)
+      otherModes = conv?.sharedModeId ? [] : modes.filter(mode => !mode.archived && mode.id !== SISLEXA_OPERATOR_MODE_ID && mode.assistantMode !== 'operator'
+        && mode.assistantMode === (conv?.assistantMode ?? 'workspace') && sharedModeAvailable(mode, viewer))
       return variables.mask({
         request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
         style: ownWishes,
         mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!conv?.sharedModeId,
-        modes: modes.filter(mode => !mode.archived && mode.id !== conv?.sharedModeId && sharedModeAvailable(mode, viewer)).map(({ id, name, description }) => ({ id, name, description }))
+        modes: otherModes.map(({ id, name, description, capabilities }) => ({ id, name, description, capabilities }))
       })
     }
     const dispatchTarget = dispatching || dispatchable && !isolation && !req.labRun && process.env.VC_SHADOW_DISPATCHER === '1'
@@ -1159,13 +1163,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
     // Records the same choice for the other modes. The turn does not wait for it and does not use it.
     if (dispatchTarget && !dispatching) void shadowDispatch({ userId, budget, stages, target: dispatchTarget }, dispatchInput)
+    const picked = choice?.mode && choice.path !== 'answer' ? otherModes.find(mode => mode.id === choice.mode) : undefined
+    // A mode stopped by the studio's safety check is left out; the turn goes on with the current one.
+    const allowed = !!picked && (!enforceSafety || await guardStudioTurn(deps.db, picked.id, picked.version, builtins.applied, !!isolation).then(() => true, () => false))
+    if (picked && conv && allowed) {
+      // Only this turn sees it: the conversation keeps its mode, the model and the confirmations stay the user's own.
+      conv = { ...conv, sharedModeId: picked.id, disabledContext: [...new Set([...(conv.disabledContext ?? []), ...picked.disabled])] }
+      turnSharedMode = variables.template(turnMode(conv, picked, builtins))
+      dispatchCapabilitiesOf = turnSharedMode?.capabilities
+    }
     const directAnswer = choice?.path === 'answer' && !choice.unsure ? choice.answer : undefined
     const chosen = choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, choice) : undefined
     const limits = choice ? userLimits(before) : []
     const dispatch: TurnDispatch | undefined = choice ? { path: directAnswer ? 'answer' : choice.path === 'plan' ? 'plan' : 'worker', ...(turnSharedMode ? { modeName: turnSharedMode.name } : {}),
-      skills: choice.skills.map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
+      skills: (picked && !allowed ? [] : choice.skills).map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
       data: choice.data, reason: choice.reason, durationMs: liveStage?.row.durationMs ?? 0, costUsd: liveStage?.row.costUsd ?? null } : undefined
-    if (choice) capabilitySelection = { skillIds: choice.skills, instructionsOff: [], reason: choice.reason }
+    if (choice) capabilitySelection = { skillIds: picked && !allowed ? [] : choice.skills, instructionsOff: [], reason: choice.reason }
     const useRoles = !!saved || choice?.path === 'plan' && !!deps.rolesExecute || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
       !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
     // A roles request that goes past the role dispatcher still gets only the skills and instructions it needs.
