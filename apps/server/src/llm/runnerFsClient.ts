@@ -102,7 +102,10 @@ export class RunnerFsClient {
   }
 
   async listMcpServers(userId: string): Promise<import('@voicechat/shared').McpServer[]> {
-    const servers = await this.getJson<import('@voicechat/shared').McpServer[]>(this.requireClaudeUrl(), '/v1/mcp/servers', { userId })
+    const url = this.requireClaudeUrl()
+    // The model API of another installation lends models only: this installation has no CLI profile with servers.
+    if (/\/api\/model-runner\/?$/.test(new URL(url).pathname)) return []
+    const servers = await this.getJson<import('@voicechat/shared').McpServer[]>(url, '/v1/mcp/servers', { userId })
     return servers.filter(server => this.opts.mcpFilter?.(server.name) ?? true)
   }
 

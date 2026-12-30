@@ -615,6 +615,8 @@ provider credential. Management requests have a ten-second deadline; SSE tails
 keep their reconnect behavior. A Core instance without runner URLs can serve
 other modules, but reports model execution unavailable and history/MCP as 503.
 It never silently spawns a local CLI or seeds a credential profile.
+With `VC_*_RUNNER_URL` ending in `/api/model-runner` (models of another installation) the MCP list is
+empty without a request: that API lends models only.
 
 New Core-owned outputs are stored under `user-files/<base64url-user>`. Existing
 non-hidden profile outputs and `.generated_images`/`.codex/generated_images`
