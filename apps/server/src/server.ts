@@ -215,6 +215,8 @@ import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
 import { registerStudioRuns } from './routes/studioRuns.js'
 import { checkLabSpec, labExperimentView, registerLabRoutes } from './routes/lab.js'
 import { createLab } from './lab/runner.js'
+import { ModeTrials } from './lab/modeTrials.js'
+import { registerModeTrials } from './routes/modeTrials.js'
 import { registerLabMcp } from './lab/effects.js'
 import { registerHistoryMcp, historyTurnBroker, HISTORY_MCP_PATH } from './mcp/historyMcp.js'
 import { PreviewActionRelay } from '@voicechat/web-reader-contracts'
@@ -1701,7 +1703,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     // Configuration is independent of a service outage, missing model or tariff denial.
     value.stt.configured = Boolean(sttClient || opts.sttEngine)
     value.tts.configured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
-    if (opts.config.rolesMode) { value.rolesMode = true; value.dispatcherMode = true }
+    if (opts.config.rolesMode) {
+      value.rolesMode = true; value.dispatcherMode = true
+      const started = (await modeTrials?.settings())?.defaultProcessing
+      if (started && started !== 'normal') value.defaultProcessing = started
+    }
     if (opts.config.rolesMode && opts.config.rolesExecute) {
       value.planExecution = true
       if (opts.config.rolesWrite) value.planWrites = true
@@ -2198,6 +2204,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     concurrency: opts.config.modelApiConcurrency,
     requestsPerMinute: opts.config.modelApiRequestsPerMinute })
   // The laboratory is created after the turn manager it drives; it learns of failed turns through this hook.
+  let modeTrials: ModeTrials | undefined
   let labTurnFailed: ((conversationId: string, message: string) => void) | undefined
   // The laboratory is created after the operator tools are wired; they reach it through this reference.
   let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
@@ -2315,6 +2322,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     },
     remoteFileTool: remoteFileBroker,
     onAuthError: (userId, provider, message) => { authStatus.reportRunError(userId, provider, message) },
+    onAnswerSaved: (userId, conversationId, turnId) => { modeTrials?.consider(userId, conversationId, turnId) },
     onTurnError: (_userId, conversationId, message) => { labTurnFailed?.(conversationId, message) }
   })
 
@@ -2433,7 +2441,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)
     return token && req.user ? billingSessions.register(req.user, verifyToken(token, sessionSecret)?.sid ?? null, token) : undefined
   })
-  void lab.recover().catch(error => app.log.warn({ err: error }, 'lab recovery failed'))
+  // The judge reads two whole answers: the cheap reading model is enough for it.
+  const judgePair = opts.config.rolesReadModel, judgeProvider = judgePair?.startsWith('codex:') ? 'codex' as const : 'claude' as const
+  modeTrials = new ModeTrials({ db, lab, check: checkLabSpec, release: VERSION ?? 'dev',
+    ...(judgePair ? { judge: { provider: judgeProvider, model: judgePair.slice(judgePair.indexOf(':') + 1), client: judgeProvider === 'codex' ? await codex : await claude } } : {}),
+    log: (error, message) => app.log.warn({ err: error }, message) })
+  registerModeTrials(app, db, modeTrials, !!lab.rolesEnabled)
+  void lab.recover().then(() => modeTrials!.recover()).catch(error => app.log.warn({ err: error }, 'lab recovery failed'))
   registerProjectStandPreviewRoutes(app, db, projectPreviews)
   registerApplicationTickets(app, { ...ticketOptions, manifest: deployment, tickets: ticketStore, authenticate, issuer: req => {
     const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)
