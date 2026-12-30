@@ -20,6 +20,8 @@ export const OPERATOR_TOOL_POLICY = {
   release_train_start: 'confirm',
   release_ship: 'confirm',
   release_ship_status: 'read',
+  site_release: 'confirm',
+  site_release_status: 'read',
   release_train_resume: 'confirm',
   pr_status: 'read',
   prod_disk: 'read',

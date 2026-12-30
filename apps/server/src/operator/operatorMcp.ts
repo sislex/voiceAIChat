@@ -175,6 +175,8 @@ const IMAGE = /^ghcr\.io\/sislex\/[a-z0-9._-]+:[A-Za-z0-9._-]{1,128}$/
 
 /** The launcher installed on a build machine (`scripts/operator/release-train-launcher.sh`). */
 export const RELEASE_TRAIN_LAUNCHER = '"$HOME/.sislexa/bin/sislexa-release-train-launcher"'
+/** Installed on the build machine from `scripts/operator/site-update.py`. */
+const SITE_UPDATE = '"$HOME/.sislexa/bin/sislexa-by-update"'
 const TRAIN_APP = /^[a-z][a-z0-9-]{1,30}$/
 const TRAIN_ID = /^\d{8}-\d{6}-\d{1,5}$/
 
@@ -656,7 +658,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const agentId = typeof requested === 'string' && requested ? requested
       // Release records carry the deploy target, so the default is the machine of the last started train.
       : (await deps.db.settings.listOperatorJournal(actor.projectId, 200))
-        .filter(entry => ['release_train_start', 'package_release', 'image_build_push'].includes(entry.tool) && entry.outcome === 'ok')
+        .filter(entry => ['release_train_start', 'package_release', 'image_build_push', 'site_release'].includes(entry.tool) && entry.outcome === 'ok')
         .map(entry => typeof entry.args.agentId === 'string' ? entry.args.agentId : (() => { try { return (JSON.parse(entry.result) as { agentId?: unknown }).agentId } catch { return undefined } })())
         .find((id): id is string => typeof id === 'string')
     if (!agentId || !/^[\w-]{1,128}$/.test(agentId)) return reply({ error: 'build_machine_required', hint: 'Поезда в этом проекте ещё не было: передай agentId машины сборки (машина с установленным sislexa-release-train-launcher).' }, true)
@@ -877,6 +879,43 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     ships.set(actor.projectId, state)
     void shipRun(state, summary)
     return reply({ ...shipView(state), agentId, startedAt: state.startedAt })
+  }))
+  // The public site follows production: the build machine keeps the lock, the log and the way back.
+  const siteUpdate = async (agentId: string, flag: '--start' | '--status'): Promise<Record<string, unknown>> => {
+    const result = await deps.machines!.exec(agentId, `${SITE_UPDATE} ${flag}`, 60_000,
+      { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
+    if (!result || result.timedOut) return { error: 'machine_unavailable' }
+    if (result.exitCode === 126 || result.exitCode === 127) return { error: 'site_update_missing', hint: 'На этой машине нет ~/.sislexa/bin/sislexa-by-update. Передай agentId машины сборки из operator_machines.' }
+    try {
+      const body = JSON.parse(result.output.trim().split('\n').pop() ?? '') as Record<string, unknown>
+      if (typeof body?.state === 'string') return body
+    } catch { /* Reported below. */ }
+    return { error: 'site_update_invalid_response' }
+  }
+  server.registerTool('site_release', {
+    description: descriptionFor(server, 'builtin.tool.kb.site_release', 'Оператор: обновить публичный сайт sislexa.by до версии Core, которая сейчас на проде. Версия берётся с прода, выбирать её не нужно; прод не меняется. Машина сборки сама собирает образ, переключает сайт и при сбое возвращает прежнюю версию. Вызови один раз, дальше только site_release_status.'),
+    inputSchema: { agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
+  }, guarded('site_release', () => 'Обновить sislexa.by до версии прода', async (args) => {
+    const agentId = await buildMachine(args.agentId)
+    if (typeof agentId !== 'string') return agentId
+    const body = await siteUpdate(agentId, '--start')
+    return reply({ ...body, agentId, ...(body.error ? {} : { next: 'Обновление идёт само. Вызывай site_release_status, пока state равен running.' }) }, Boolean(body.error))
+  }))
+  server.registerTool('site_release_status', {
+    description: descriptionFor(server, 'builtin.tool.kb.site_release_status', 'Оператор: ход обновления sislexa.by — state: running, done, failed, none; версии прода (prod) и сайта (site), последние строки журнала. Вызов сам ждёт завершения до waitSeconds секунд (по умолчанию 45, максимум 240), поэтому вызывай его подряд, пока state равен running. Только чтение.'),
+    inputSchema: { waitSeconds: z.number().int().min(0).max(240).optional(), agentId: z.string().max(128).optional() }
+  }, guarded('site_release_status', () => 'site status', async (args) => {
+    if (actor.rehearsal) return reply({ state: 'done', rehearsal: true, next: 'Учебный прогон: обновление считается завершённым. Заканчивай и отвечай.' })
+    const agentId = await buildMachine(args.agentId)
+    if (typeof agentId !== 'string') return agentId
+    const step = deps.shipPollMs ?? 10_000
+    const rounds = Math.ceil((typeof args.waitSeconds === 'number' ? args.waitSeconds : 45) / 10)
+    let body = await siteUpdate(agentId, '--status')
+    for (let round = 0; round < rounds && body.state === 'running'; round++) {
+      await new Promise<void>(resolve => { const timer = setTimeout(resolve, step); timer.unref?.() })
+      body = await siteUpdate(agentId, '--status')
+    }
+    return reply({ ...body, agentId }, Boolean(body.error))
   }))
   server.registerTool('release_ship_status', {
     description: descriptionFor(server, 'builtin.tool.kb.release_ship_status', 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), deploying (выкладка), done (версия на проде), failed (error и detail). Вызов сам ждёт смены этапа до waitSeconds секунд (по умолчанию 45, максимум 240), поэтому вызывай его подряд без пауз, пока stage не done или failed. Только чтение.'),

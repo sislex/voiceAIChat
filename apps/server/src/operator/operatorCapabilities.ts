@@ -198,6 +198,24 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
       "models": []
     },
     {
+      "id": "site-release",
+      "title": "Выпустить sislexa.by",
+      "when": "просят выпустить, обновить или выложить sislexa.by (публичный сайт, минимальная Sislexa); не для прода — для него сценарий ship",
+      "inputs": [],
+      "steps": [
+        "Сразу один вызов site_release: сайт получает версию, которая сейчас на проде. Если просят выпустить на сайт новое из dev, сначала выполни сценарий ship: другой версии сайт не получит.",
+        "Спрашивай только site_release_status, пока state равен running.",
+        "Назови версию сайта (site). При failed назови причину из log: сайт остался на прежней версии."
+      ],
+      "done": "state равен done и версии site и prod совпали, либо названа причина сбоя",
+      "skills": [],
+      "tools": [
+        "site_release",
+        "site_release_status"
+      ],
+      "models": []
+    },
+    {
       "id": "release",
       "title": "Подготовить выпуск без выкладки",
       "when": "просят подготовить выпуск Core или приложений из dev, а выкладывать не просят",
