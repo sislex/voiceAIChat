@@ -5380,3 +5380,5 @@ registered there do not exist for production; production accounts are checked re
 this project. Statistics of shared accounts are shared too: `apps/server/src/siteUsage.ts` sends daily sums per account and
 model (no texts) every five minutes to the same service, `/api/me/usage` adds `sites`, and administrators read people
 of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_URL` and a token are set. Set-up, tokens and limits: `deploy/public/README.md`, section «Shared Identity of the public sites».
+
+<!-- release-train:bc917ce1-90ea-43af-95c3-318fbcd3173e -->
