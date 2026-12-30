@@ -340,6 +340,9 @@ export function createLab(deps: LabDeps): Lab {
       catch (error) { return finish(run, 'error', { error: error instanceof Error ? error.message : String(error) }) }
       sandbox.copy = { number: source.number }
     }
+    sandbox.liveReads = !!spec.trial
+    // The repeat is not a conversation of the user: it never shows up among the open ones.
+    if (spec.trial) await deps.db.chat.archiveLabConversation(userId, conversation.id)
     if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
     const taskSeconds = task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS
@@ -351,8 +354,9 @@ export function createLab(deps: LabDeps): Lab {
         error: stage ? `Истекло время ожидания этапа ${stage}` : 'Истекло время ожидания модели' })
     }
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
-    if (variant.processing && variant.processing !== 'normal') await deps.db.chat.setConversationProcessing(userId, conversation.id, variant.processing)
-    await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, undefined, undefined, variant.provider, variant.model)
+    // New conversations may start in another mode by default; a variant always names its own.
+    if ((conversation.processing ?? 'normal') !== (variant.processing ?? 'normal')) await deps.db.chat.setConversationProcessing(userId, conversation.id, variant.processing ?? 'normal')
+    await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, spec.trial?.workdir ?? undefined, undefined, variant.provider, variant.model)
     // The mode is read again: it may have been changed or withdrawn since the experiment was created.
     const sharedMode = variant.sharedModeId ? await deps.db.settings.getSharedMode(variant.sharedModeId) : null
     if (variant.sharedModeId && (!sharedMode || !sharedModeAvailable(sharedMode, await sharedModeViewer(deps.db, userId))))
@@ -379,7 +383,7 @@ export function createLab(deps: LabDeps): Lab {
     let claimCheck: LabRunResult['claimCheck']
     const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
       ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
-    const startTurn = deps.turns.start({ labRun: true, ...(source && variant.id.startsWith('direct.') ? { labDirect: true } : {}),
+    const startTurn = deps.turns.start({ labRun: true, ...(spec.trial ? { servicePaid: true } : {}), ...(source && variant.id.startsWith('direct.') ? { labDirect: true } : {}),
       onLabRoles(roles, costUsd) { Object.assign(run.result, { roles, costUsd }) },
       skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })

@@ -120,6 +120,8 @@ export interface LabExperimentSpec {
   answer?: { conversationId: string; turnId: string
     /** The attempts work in copies of this stand folder with the files from before the answer. */
     files?: { machineId: string; folder: string; number: number; name: string } }
+  /** A background repeat of a user request (see modeTrials.ts); set by the server and paid by the service. */
+  trial?: { workdir: string | null }
   budgetUsd?: number
   localFirst?: boolean
   name: string

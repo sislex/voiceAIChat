@@ -27,7 +27,7 @@ import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
 import type { ConversationHistory, MachineStandBinding } from '@voicechat/shared'
 import { labPageFilter } from './labPage.js'
-import { labOutcome, type LabRunQuery, type ModePair, type PairWinner } from '@voicechat/shared'
+import { labOutcome, type LabRunQuery, type ModePair, type ModeTrial, type PairWinner } from '@voicechat/shared'
 import type { LabExperiment, LabExperimentSpec, LabExperimentStatus, LabRun, LabRunResult, LabRunStatus } from '@voicechat/shared'
 import type { ConversationContextUsage } from '@voicechat/shared'
 
@@ -1424,6 +1424,11 @@ export class ChatRepo extends BaseRepo {
     return row?.user_id ?? null
   }
 
+  private defaultProcessing: ProcessingMode = 'normal'
+
+  /** Processing of new chat and Make conversations; the administrator sets it with the mode trials. */
+  async setDefaultProcessing(processing: ProcessingMode): Promise<void> { this.defaultProcessing = processing }
+
   async createConversation(userId: string, title = 'Новый разговор', assistantKind: 'web-recorder' | 'playwright-reader' | 'console-reader' | 'make' | 'images' | null = null, projectId: string | null = null, requestedScope?: ConversationScope, requestedTenantId?: string): Promise<Conversation> {
     const scope = requestedScope ?? (assistantKind === 'make' ? 'make' : assistantKind === 'images' ? 'images' : assistantKind === 'console-reader' ? 'console' : assistantKind === 'playwright-reader' ? 'playwright-reader' : assistantKind === 'web-recorder' ? 'web-reader' : 'chat')
     if (scope === 'kanban' && !projectId) throw new Error('projectId is required for kanban')
@@ -1460,8 +1465,9 @@ export class ChatRepo extends BaseRepo {
     const disabledContext = defaultMode === 'mode:required' && !specializedMode
       ? [REQUIRED_ONLY_CONTEXT_ID]
       : source ? source.disabled.filter(id => isContextToggleable(id) && !settings.requiredContextItems?.includes(id)) : []
-    await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, id, userId])
-    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, processing: 'normal', kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
+    const processing = scope === 'make' || scope === 'chat' ? this.defaultProcessing : 'normal'
+    await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ?, processing = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, processing, id, userId])
+    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, processing, kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
   }
 
   /** Allocate a Make repository conversation exactly once, with no synthetic chat message or Core project. */
@@ -2158,6 +2164,44 @@ export class ChatRepo extends BaseRepo {
       'SELECT id, created_at, pair_json, auto_json, person_json FROM mode_pairs WHERE user_id = ? ORDER BY created_at DESC, id LIMIT ?', [userId, limit])
     return rows.map(row => ({ ...JSON.parse(row.pair_json) as Omit<ModePair, 'id' | 'createdAt' | 'auto' | 'person'>, id: row.id, createdAt: Number(row.created_at),
       auto: parseJsonValue<ModePair['auto']>(row.auto_json, null), person: parseJsonValue<ModePair['person']>(row.person_json, null) }))
+  }
+
+  async saveModeTrial(userId: string, trial: ModeTrial): Promise<void> {
+    await this.sql.run(`INSERT INTO mode_trials (id, user_id, created_at, status, service_cost_usd, trial_json) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, service_cost_usd = excluded.service_cost_usd, trial_json = excluded.trial_json`,
+    [trial.id, userId, trial.createdAt, trial.status, trial.serviceCostUsd, JSON.stringify(trial)])
+  }
+
+  /** Trials of every user, newest first; for the administrator. */
+  async listModeTrials(from: number, limit = 5000): Promise<ModeTrial[]> {
+    const rows = await this.sql.all<{ trial_json: string }>('SELECT trial_json FROM mode_trials WHERE created_at >= ? ORDER BY created_at DESC, id LIMIT ?', [from, limit])
+    return rows.map(row => JSON.parse(row.trial_json) as ModeTrial)
+  }
+
+  async modeTrialSpend(from: number): Promise<number> {
+    return Number((await this.sql.get<{ total: number }>('SELECT COALESCE(SUM(service_cost_usd), 0) AS total FROM mode_trials WHERE created_at >= ?', [from]))?.total ?? 0)
+  }
+
+  /** Trials a previous process left running, with their owners. */
+  async openModeTrials(): Promise<Array<{ userId: string; trial: ModeTrial }>> {
+    const rows = await this.sql.all<{ user_id: string; trial_json: string }>("SELECT user_id, trial_json FROM mode_trials WHERE status = 'running'")
+    return rows.map(row => ({ userId: row.user_id, trial: JSON.parse(row.trial_json) as ModeTrial }))
+  }
+
+  /** Repeats a stopped process left behind. */
+  async listTrialExperiments(): Promise<LabExperiment[]> {
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE spec_json LIKE '%"trial":{%'`)
+    return rows.map(row => this.labExperimentOf(row)).filter(experiment => experiment.spec.trial)
+  }
+
+  /** A trial keeps only its numbers: the repeat itself is not left in the laboratory of the user. */
+  async deleteLabExperiment(userId: string, experimentId: string): Promise<void> {
+    const owned = await this.sql.get('SELECT 1 FROM lab_experiments WHERE id = ? AND user_id = ?', [experimentId, userId])
+    if (!owned) return
+    const runs = await this.sql.all<{ conversation_id: string | null }>('SELECT conversation_id FROM lab_runs WHERE experiment_id = ?', [experimentId])
+    for (const { conversation_id: id } of runs) if (id) await this.deleteConversation(userId, id)
+    await this.sql.run('DELETE FROM lab_runs WHERE experiment_id = ?', [experimentId])
+    await this.sql.run('DELETE FROM lab_experiments WHERE id = ?', [experimentId])
   }
 
   /** The automatic verdict stays beside the choice of the person: the difference shows how often it is wrong. */

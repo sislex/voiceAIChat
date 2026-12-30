@@ -711,6 +711,15 @@ CREATE TABLE IF NOT EXISTS mode_pairs (
   person_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_mode_pairs_user ON mode_pairs(user_id, created_at);
+CREATE TABLE IF NOT EXISTS mode_trials (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  service_cost_usd REAL NOT NULL DEFAULT 0,
+  trial_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mode_trials_created ON mode_trials(created_at);
 CREATE TABLE IF NOT EXISTS turn_diagnosis_confirmations (
   turn_id TEXT NOT NULL,
   stage_id TEXT NOT NULL,

@@ -290,6 +290,8 @@ export interface TurnManagerDeps {
   onAuthError?: (userId: string, provider: LlmProvider, message: string) => void
   /** A turn ended with a runner error; server-side callers that wait for its reply stop waiting. */
   onTurnError?: (userId: string, conversationId: string, message: string) => void
+  /** The full answer of a user's own turn is stored. */
+  onAnswerSaved?: (userId: string, conversationId: string, turnId: string) => void
 }
 
 export interface ProjectMainIdentity {
@@ -402,6 +404,8 @@ export interface StartTurnRequest {
   dispatch?: import('@voicechat/shared').DispatchRecheckRequest
   /** Internal origin marker for skipped dispatch diagnostics only. */
   labRun?: boolean
+  /** A background repeat: the service pays for it, and the user gets no events of it. */
+  servicePaid?: boolean
   /** An attempt with files that must take the one-call change. */
   labDirect?: boolean
   onLabRoles?: (details: NonNullable<import('@voicechat/shared').LabRunResult['roles']>, costUsd?: number) => void
@@ -604,6 +608,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Admission failures have no assistant message for Lab to poll.
     if (m.t === 'claude.error' && m.conversationId && labEffects(m.conversationId))
       deps.onTurnError?.(ownerUserId, m.conversationId, m.message)
+    if ('conversationId' in m && m.conversationId && labEffects(m.conversationId)?.liveReads) return
     for (const l of listeners) l(m, ownerUserId)
   }
 
@@ -712,7 +717,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await rejectStart('Режим «Оператор» недоступен: его выдаёт администратор. Выберите другой мод.')
       return
     }
-    const accountedTurn = !!deps.accounting && !!conv
+    const accountedTurn = !!deps.accounting && !!conv && !req.servicePaid
     const backgroundStop = !!deps.chatTextOnly && !!conv &&
       deps.accounting?.stopsInBackground(billingOriginForConversation(conv), !!req.delegation) === true
     const entitlements = await deps.db.identity.getAccountAccess(userId, conv?.tenantId)
@@ -928,7 +933,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     starting.set(conversationId, budget.cancellation)
-    if (deps.checkChatLimits) {
+    if (deps.checkChatLimits && !req.servicePaid) {
       let message = ''
       if (checkingLimits.has(userId) || [...turns.values()].some(active=>active.userId===userId)) {
         message = ACCOUNTING_PENDING_MESSAGE
@@ -2604,6 +2609,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               turnInputTokens: turnInputTokens(merged)
             })
             deps.conversationSummary?.consider(userId, conversationId, stages)
+            if (!isolation && !replay && !req.labRun && !req.delegation) deps.onAnswerSaved?.(userId, conversationId, turnId)
             return message
           }
           // Чат студии картинок: всё нарисованное в ходе попадает в галерею.

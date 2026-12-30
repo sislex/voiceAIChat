@@ -2945,6 +2945,31 @@ and remaining USD limit. The executor must enforce that limit and return result 
 `budget_exhausted`, which leaves work pending. There is no default paid Lab executor.
 The worker serializes drains per database instance. Tests live in `studio/freshness.test.ts`.
 
+## Background mode trials (2026-12-30)
+
+`lab/modeTrials.ts` repeats a user's request in another processing mode after the
+answer is saved (`onAnswerSaved` in `turns.ts`) and compares the two answers. The
+contract and the statistics are in `packages/shared/src/modeTrials.ts`; the table
+`mode_trials` keeps numbers, type, complexity, a neutral topic and the verdict,
+never the texts of the request or the answers.
+
+- Settings live in app config `mode-trials.v1`: on/off, `defaultProcessing` of new
+  chat and Make conversations, `compareWith`, share of requests and a daily
+  budget (UTC day). They are off by default. `GET /api/admin/mode-trials` and
+  `PUT /api/admin/mode-trials/settings` are for the administrator.
+- A repeat is a laboratory run with `spec.trial` and `rehearsal`: writing calls are
+  imitated, files of a Make stand are a copy from before the answer, and
+  `read`/`grep` on the machine are passed through (`LabEffects.liveReads`).
+- `servicePaid` turns skip the billing account and the chat limits and send no events
+  to the user. The conversation is archived at once and deleted after the run
+  together with its experiment, so it never reaches the usage report.
+- One repeat runs at a time, up to 20 wait in memory. Skipped requests are stored
+  with a reason (attachment, command, stopped answer, budget, queue).
+- The judge is the `VC_ROLES_READ_MODEL` model. It sees both answers in random order
+  without mode names. A repeat that needed a real action is `limited`: it gets
+  a type and complexity but no winner and stays out of the averages.
+- `recover()` closes trials left by a stopped process and removes their runs.
+
 ## Instruction laboratory (2026-12-23)
 
 `retryRun` in `lab/admission.ts` copies technical check outcomes from
