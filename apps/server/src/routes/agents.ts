@@ -86,6 +86,14 @@ export function detachedUnixUpdate(command: string): string {
 }
 
 /**
+ * Whether an agent can replace itself on request. Supervised handoff exists since 0.30, but Windows agents
+ * before 0.34.1 download the new version and never switch to it (0.33.1 on a PC, 2026-12-30), so the
+ * installer updates them.
+ */
+export const updatesItself = (os: string | null, version: string): boolean =>
+  compareVersions(version, os === 'windows' ? '0.34.1' : '0.30.0') >= 0
+
+/**
  * Обновление агента на машине: тот же установщик, что при первой установке, запущенный detached,
  * чтобы пережить смерть старого агента. Общий для владельца (`/api/agents/:id/update`) и админки
  * (`/api/admin/machines/:id/update`). Ошибки возвращаются как {status, error} — роут решает, как ответить.
@@ -104,8 +112,7 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
   if (current && compareVersions(current, served.version) >= 0) {
     return { ok: true, os: os ?? 'unknown', alreadyCurrent: true, output: 'Версия актуальна' }
   }
-  // 0.30 added supervised handoff on Windows as well as Unix.
-  if (current && compareVersions(current, '0.30.0') >= 0 && registry.requestUpdate) {
+  if (current && updatesItself(os, current) && registry.requestUpdate) {
     const policy = registry.policyOf(id)
     if (!policy?.allowNetwork || !policy.allowWrite) {
       return { status: 502, error: 'Обновление запрещено политикой. Разрешите машине сеть и запись файлов.' }

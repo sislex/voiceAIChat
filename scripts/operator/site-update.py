@@ -15,8 +15,8 @@ SITE = 'd2c87da8-9def-499d-bc66-f098a3c5e647'
 LOG = os.path.expanduser('~/.sislexa/worktrees/site-update.log')
 LOCK = os.path.expanduser('~/.sislexa/state/site-update.lock')
 IMAGE = 'ghcr.io/sislex/sislexa-core'
-UP = ('docker compose -p sislexa-public -f deploy/docker-compose.yml -f deploy/compose.identity-external.yml '
-      '--env-file state/.env up -d --no-build voicechat billing storage')
+UP = ('docker compose -p sislexa-public -f deploy/docker-compose.yml -f deploy/compose.identity-external.yml -f deploy/compose.storage-external.yml '
+      '--env-file state/.env up -d --no-build voicechat billing')
 API = os.path.expanduser('~/.local/bin/sislexa-api')
 
 def step(text): print('==', time.strftime('%H:%M'), text, flush=True)

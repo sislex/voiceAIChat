@@ -3816,6 +3816,12 @@ the five-tool chain 2 of 6 times, while sol and terra passed 6 of 6.
 `scripts/operator/site-update.py`: it builds the production commit, pushes it to the private registry, switches the
 site through its agent and returns the previous version when the new one is not healthy.
 
+The site keeps its files in the production storage service on machine m6, on the disk `sislexa.by`
+(`deploy/public/compose.storage-external.yml`): people see all their disks in the storage UI and share one quota.
+
+Agent update: `updatesItself` in `routes/agents.ts` sends Windows agents older than 0.34.1 through the installer,
+because they download a new version but never switch to it; newer ones replace themselves on `agent.update`.
+
 
 ## Mode capabilities: instructions, skills, scenarios, dispatcher (2026-12-25)
 
