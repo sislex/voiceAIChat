@@ -269,7 +269,7 @@ services:
   # без ядра. Том данных общий — мастерские лежат в /data/make, ядро в них не пишет.
   make:
     profiles: ["make"]
-    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:350c3483857a1667002a3adb9126352afdc89b2d}
+    image: ${SISLEXA_MAKE_IMAGE:-ghcr.io/sislex/make-api:bf4069492babdb1de631452a0bd4b2b3f76fedd1}
     mem_limit: 512m
     environment:
       HOST: 0.0.0.0
@@ -293,7 +293,7 @@ services:
   # разговоры и авторизация приходят от ядра, профили Chromium остаются в browser-runner.
   playwright-reader:
     profiles: ["playwright-reader"]
-    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:547e764d13fe925e6510acb9c1cd3429e8558527}
+    image: ${SISLEXA_PLAYWRIGHT_READER_IMAGE:-ghcr.io/sislex/playwrightreader-api:e057c7a032aec2f95e2ebcb26e7ac67aaa587dde}
     mem_limit: 256m
     depends_on:
       browser-runner: {condition: service_started, required: false}
@@ -467,7 +467,7 @@ services:
   # VC_READER_MODE=remote. Машины берёт у процесса машин (VC_MACHINES_URL) или у ядра; relay в панель
   # пользователя, ключи Chromium, список превью и кадры проверок — RPC к ядру. Общий том не нужен.
   reader:
-    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:f2cc082f442c31fd9762bdbd3fa07827760cb6f7}
+    image: ${SISLEXA_READER_IMAGE:-ghcr.io/sislex/webreader-api:bd261fc1e4b8138e299f32728a774dde3b7f218e}
     profiles: ["reader"]
     mem_limit: 512m
     depends_on:
@@ -519,7 +519,7 @@ services:
   # публикуется — ходит к нему только сервер по внутренней сети compose.
   browser-runner:
     profiles: ["browser-runner"]
-    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:547e764d13fe925e6510acb9c1cd3429e8558527}
+    image: ${SISLEXA_BROWSER_RUNNER_IMAGE:-ghcr.io/sislex/playwrightreader-browser:e057c7a032aec2f95e2ebcb26e7ac67aaa587dde}
     environment:
       HOST: 0.0.0.0
       PORT: "8792"
