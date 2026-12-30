@@ -974,6 +974,7 @@ export async function registerRest(
   opts: {
     studioRechecks?: import('../studio/freshness.js').RecheckOptions
     studioCart?: import('../studio/cartExecution.js').CartProvider
+    siteUsage?: import('../siteUsage.js').SiteUsage
     modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
     chatModels?: ChatModelPolicy
     webEnabled?: boolean
@@ -2407,7 +2408,11 @@ export async function registerRest(
     const from = number(query.from)
     const to = number(query.to)
     if ((query.from && from === undefined) || (query.to && to === undefined)) return reply.code(400).send({ error: 'from and to must be timestamps' })
-    return { ...await db.chat.usageReport(userId, unit as UsageUnit, from, to, query.conversationId || undefined),
+    const [report, sites] = await Promise.all([
+      db.chat.usageReport(userId, unit as UsageUnit, from, to, query.conversationId || undefined),
+      query.conversationId ? undefined : opts.siteUsage?.forUser(userId, from, to)
+    ])
+    return { ...report, ...(sites ? { sites } : {}),
       tokens: query.conversationId ? [] : opts.modelTokenUsage?.(userId, from, to) ?? [] }
   }
   app.get<{ Querystring: { unit?: string; from?: string; to?: string; conversationId?: string } }>(REST.usage, async (req, reply) => usageForMe(uid(req), req.query, reply))

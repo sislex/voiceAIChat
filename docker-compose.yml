@@ -61,6 +61,9 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "8787"
+      # Statistics shared with the public sites (deploy/identity-public); empty — not shared.
+      VC_SITE_USAGE_URL: ${VC_SITE_USAGE_URL:-}
+      VC_SITE_USAGE_TOKEN: ${VC_SITE_USAGE_TOKEN:-}
       VC_APPLICATIONS: ${VC_APPLICATIONS-chat,make,projects,web-reader,playwright-reader,image-studio,identity}
       VC_CHAT_MODELS: ${VC_CHAT_MODELS:-}
       # Roles mode is offered per conversation; the catalog and snapshot switches are on by default.
