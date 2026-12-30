@@ -406,6 +406,8 @@ export interface StartTurnRequest {
   labRun?: boolean
   /** A background repeat: the service pays for it, and the user gets no events of it. */
   servicePaid?: boolean
+  /** The conversation that owns the attachments of a repeated request. Set only by the laboratory runner. */
+  attachmentSource?: string
   /** An attempt with files that must take the one-call change. */
   labDirect?: boolean
   onLabRoles?: (details: NonNullable<import('@voicechat/shared').LabRunResult['roles']>, costUsd?: number) => void
@@ -1351,7 +1353,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const immediate = useRoles && deps.rolesExecute && !saved && (planApproval === false || choice) && req.messageId
       ? await prepare('исходное сообщение', deps.db.chat.getMessage(userId, conversationId, req.messageId)) : undefined
     const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
-    const uploadIds = roleSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
+    const attachmentSource = req.labRun ? req.attachmentSource : undefined
+    const uploadIds = roleSource && !attachmentSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
     const chatFilesCandidate = !isolation && !replay && conv?.assistantKind !== 'make' && !req.delegation
       && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
       && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
@@ -1360,9 +1363,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       : []
     const chatFilesEnabled = chatFilesCandidate
     const loadedAttachments = await prepare('вложения', Promise.all((uploadIds ?? []).map(async (uploadId) => ({
-      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId, storageTools: chatFilesEnabled }))
+      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId: attachmentSource ?? conversationId, storageTools: chatFilesEnabled }))
     }))))
     const attachments = loadedAttachments.flatMap(({ attachment }) => attachment ? [attachment] : [])
+    // A repeat without a file of the request would be compared with an answer that saw it.
+    if (attachmentSource && attachments.length !== loadedAttachments.length) throw Error('Вложение просьбы недоступно')
     // Only the explicit comparison receives the normalized image. Never pass the upload path.
     let comparisonImage:LlmAttachment | undefined
     let comparisonImageError:string | undefined

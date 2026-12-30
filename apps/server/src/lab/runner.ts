@@ -386,7 +386,8 @@ export function createLab(deps: LabDeps): Lab {
     let claimCheck: LabRunResult['claimCheck']
     const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
       ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
-    const startTurn = deps.turns.start({ labRun: true, ...(spec.trial ? { servicePaid: true } : {}), ...(source && variant.id.startsWith('direct.') ? { labDirect: true } : {}),
+    const startTurn = deps.turns.start({ labRun: true, ...(spec.trial ? { servicePaid: true } : {}),
+      ...(spec.trial?.attachments?.length && spec.answer ? { attachments: spec.trial.attachments, attachmentSource: spec.answer.conversationId } : {}), ...(source && variant.id.startsWith('direct.') ? { labDirect: true } : {}),
       onLabRoles(roles, costUsd) { Object.assign(run.result, { roles, costUsd }) },
       skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })

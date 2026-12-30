@@ -121,7 +121,9 @@ export interface LabExperimentSpec {
     /** The attempts work in copies of this stand folder with the files from before the answer. */
     files?: { machineId: string; folder: string; number: number; name: string } }
   /** A background repeat of a user request (see modeTrials.ts); set by the server and paid by the service. */
-  trial?: { workdir: string | null }
+  trial?: { workdir: string | null
+    /** Files the user attached to the request; the repeat reads them where they are and never copies them. */
+    attachments?: string[] }
   budgetUsd?: number
   localFirst?: boolean
   name: string

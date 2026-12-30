@@ -118,6 +118,15 @@ it('hides which mode wrote an answer and maps the verdict back whatever the orde
   expect(trial).toMatchObject({ winner: 'normal', verdict: '«Обычный» точнее, чем «Диспетчер»' })
 })
 
+it('gives the repeat the files of the request from the conversation that owns them', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  const id = await answered('What is wrong here?', {}, [{ uploadId: 'shot-1', path: '/files/shot.png', name: 'shot.png', mimeType: 'image/png', size: 10 }] as never)
+  expect(await settle(trials, id)).toMatchObject({ status: 'compared' })
+  expect(starts[0]).toMatchObject({ labRun: true, attachments: ['shot-1'], attachmentSource: id })
+  expect(prompts[0]).toContain('Attached files: 1')
+})
+
 it('does not judge a repeat that needed a real action', async () => {
   const { trials } = service()
   await trials.save(ON)

@@ -2964,7 +2964,10 @@ never the texts of the request or the answers.
   to the user. The conversation is archived at once and deleted after the run
   together with its experiment, so it never reaches the usage report.
 - One repeat runs at a time, up to 20 wait in memory. Skipped requests are stored
-  with a reason (attachment, command, stopped answer, budget, queue).
+  with a reason (command, stopped answer, budget, queue).
+- Files attached to the request are read from its own conversation (`attachmentSource`,
+  honoured only with `labRun`); a file that cannot be read fails the repeat. The judge
+  is told how many files there were but does not see them.
 - Time, price and tool calls of both sides come from turn stages (`buildTurnTrace`, without
   the thread summary): `meta.durationMs` of an answer given by the dispatcher is a few
   milliseconds. The repeat uses the model the user chose, not the dispatcher's one.
