@@ -3811,6 +3811,11 @@ last `release_ship` journal entry and the release list: `done` when a release cr
 otherwise `interrupted` with the release to deploy by hand. Reason: in the laboratory the local model qwen-3.6 passed
 the five-tool chain 2 of 6 times, while sol and terra passed 6 of 6.
 
+`site_release` (confirm) updates sislexa.by to the Core version of production; `site_release_status` (read) reports
+`state` with both versions. The build machine runs `~/.sislexa/bin/sislexa-by-update`, installed from
+`scripts/operator/site-update.py`: it builds the production commit, pushes it to the private registry, switches the
+site through its agent and returns the previous version when the new one is not healthy.
+
 
 ## Mode capabilities: instructions, skills, scenarios, dispatcher (2026-12-25)
 

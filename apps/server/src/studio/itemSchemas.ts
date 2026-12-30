@@ -65,6 +65,8 @@ const shapes: Record<string, z.ZodRawShape> = {
   release_train_status: { trainId: z.string().regex(TRAIN_ID).optional(), agentId: z.string().max(128).optional() },
   release_ship: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12).optional(), coreUi: z.boolean().optional(), summary: z.string().min(3).max(500).optional(), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() },
   release_ship_status: { waitSeconds: z.number().int().min(0).max(240).optional() },
+  site_release: { agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() },
+  site_release_status: { waitSeconds: z.number().int().min(0).max(240).optional(), agentId: z.string().max(128).optional() },
   pr_create: { repository: z.string().regex(PR_REPOSITORY), head: z.string().regex(BRANCH), base: z.string().regex(BRANCH).optional(), title: z.string().min(3).max(200), body: z.string().max(20_000).optional() },
   pr_status: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive() },
   pr_merge: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive(), sha: z.string().regex(/^[0-9a-f]{40}$/).optional(), confirmationCode: z.string().max(32).optional() },
