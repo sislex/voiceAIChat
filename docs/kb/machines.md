@@ -117,12 +117,15 @@ or accepts text and an optional voice. The text path requires the conversation
 account's `voice.tts` capability, asks the existing Core `TtsClient` for WAV
 (using the default voice when omitted), then sends that WAV to the agent.
 
-An ordinary chat without a workspace (Chat/Required, the public minimal build) gets only
-`machine_look` (`apps/server/src/mcp/machineLook.ts`) in the conversation file channel: one camera photo
-or one screenshot from a computer the user owns. It has no commands, input or file access and ignores
-the administrator's right to other machines. The agent policy (`remoteMedia.camera`, `remoteScreen`
-`view` or `control`) decides; every look is journaled and the picture is attached to the answer.
-Without a computer, connection or permission the tool returns a reason the model repeats to the user.
+An ordinary chat without a workspace (Chat/Required, the public minimal build) gets
+`machine_look` (`apps/server/src/mcp/machineLook.ts`), `machine_listen` and `machine_say`
+(`machineSound.ts`) in the conversation file channel: one camera photo or screenshot, up to 30 seconds of
+microphone as recognized text, up to 600 characters spoken aloud, on a computer the user owns. They have no commands, input or file access and ignore
+the administrator's right to other machines. The agent policy (each `remoteMedia` grant, `remoteScreen`
+`view` or `control`) decides; every call is journaled and the picture is attached to the answer.
+Sound also needs the account's `voice.stt` or `voice.tts` capability. Listening asks the agent for WAV
+(`media.record` with `format: 'wav'`, agent 0.34 or newer), feeds the STT runner and keeps no recording.
+Without a computer, connection or permission a tool returns a reason the model repeats to the user.
 
 Core stores `remoteScreen` in the machine policy. Missing or invalid values mean
 `off`. Only the owner or an administrator can enable access via

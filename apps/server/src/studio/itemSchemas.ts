@@ -3,6 +3,7 @@ import { STAND_ACTIONS } from '@voicechat/shared'
 import { mediaInputs } from '../agents/remoteMedia.js'
 import { screenInputs } from '../agents/remoteScreen.js'
 import { machineLookInput } from '../mcp/machineLook.js'
+import { machineListenInput, machineSayInput } from '../mcp/machineSound.js'
 
 // Registration defaults for offline inspection. A turn's tools/list takes
 // precedence for conditional parameters and account-specific limits.
@@ -30,6 +31,8 @@ const shapes: Record<string, z.ZodRawShape> = {
   chat_files_write: { name: z.string().min(1).max(200), mimeType: z.string().max(128), text: z.string().optional(), base64: z.string().optional() },
   chat_image_generate: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional(), source: z.string().max(1200).optional() },
   machine_look: machineLookInput,
+  machine_listen: machineListenInput,
+  machine_say: machineSayInput,
   chat_files_list: { offset: z.number().int().min(0).default(0) },
   chat_files_read: { path: z.string().max(1200), offset: z.number().int().min(0).default(0) },
   history_search: { query: z.string().min(1), limit: z.number().int().min(1).max(20).default(10) },
