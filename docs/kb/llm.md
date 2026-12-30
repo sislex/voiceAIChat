@@ -1157,6 +1157,11 @@ stage checks for redaction, truncation and composite requests still apply.
 незакрытых ходов и накопленным частичным текстом — так восстанавливается стрим
 после F5. Модель хода зажимается по роли пользователя (`clampModelForRole`).
 
+The activity of a live turn is bounded as it will be stored (64 KB per entry), and a snapshot carries at most
+about 1 MB of details (`activityBounds.ts`): every action stays listed, the oldest lose `raw` and `detail`.
+Without the budget a turn full of screenshots held 75 MB (2026-12-30): each connection exceeded the 8 MB
+socket limit, was dropped and came back, and the snapshots kept the production Core at 100 % CPU.
+
 ## Web tools in chat turns
 
 Set both `VC_WEB_URL` (service origin) and `VC_WEB_TURN_SECRET` (the Web
