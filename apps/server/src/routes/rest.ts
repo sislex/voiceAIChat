@@ -730,7 +730,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // выключенный пункт исчезает и здесь. История и автоконтекст БЗ в него не
   // входят — им нужен текст ещё не отправленного сообщения.
   const instructions = turnChatInstructions(effectiveChatInstructions(chatInstructions, disabled), conversation,
-    conversation.assistantKind === 'kanban' || conversation.assistantMode === 'operator')
+    conversation.assistantKind === 'kanban' || conversation.assistantMode === 'operator', !!options.chatTextOnly)
   const defaults = message === undefined || labEffects(conversationId) ? ''
     : (await studioDefaults(db, userId, conversation.projectId ?? null, disabled, message, kbMode)) ?? ''
   const compiled = compileModeContext({
@@ -772,7 +772,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   // Инструкция включена, но в чате этого вида не применяется. Раньше человек
   // видел её в списке «уйдёт» и не понимал, почему модель ведёт себя иначе.
   const skippedByKind = effectiveChatInstructions(chatInstructions, disabled)
-    .filter((item) => !turnChatInstructions([item], conversation, conversation.assistantKind === 'kanban').length)
+    .filter((item) => !turnChatInstructions([item], conversation, conversation.assistantKind === 'kanban', !!options.chatTextOnly).length)
   if (skippedByKind.length) {
     warnings.push({
       itemId: null,

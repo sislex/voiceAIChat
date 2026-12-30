@@ -1324,6 +1324,10 @@ describe('turns: инструкции чата', () => {
   })
 })
 
+const createTurnManagerIdle = async (turns: ReturnType<typeof createTurnManager>, conversationId: string) => {
+  await turns.start({ userId: U, conversationId, segments: [{ speakerId: 1, text: 'Привет' }] })
+  await turns.idle()
+}
 describe('turns: персонализация', () => {
   it('updates the saved name between Codex turns and drops it outside advanced mode', async () => {
     const db = await freshDb()
@@ -1344,6 +1348,26 @@ describe('turns: персонализация', () => {
         expect(system.includes('Обращение к пользователю: Оля.')).toBe(contextMode === 'advanced' && preferredName === 'Оля')
         expect(system.includes('На вопрос об имени')).toBe(contextMode === 'advanced')
       }
+    } finally { await db.close() }
+  })
+
+  it('a chat-only installation sends neither tool blocks nor the instructions of a coding CLI', async () => {
+    const db = await freshDb()
+    try {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+      const send = async (chatTextOnly: boolean) => {
+        const rec = recorder()
+        await createTurnManagerIdle(createTurnManager({ db, claude: rec.client, chatTextOnly, chatModelApi: true }), conv.id)
+        return rec.last()!
+      }
+      const small = await send(true), usual = await send(false)
+      expect(small.systemPromptMode).toBe('replace')
+      expect(usual.systemPromptMode).toBeUndefined()
+      expect(small.systemPrompt).toContain('questions')
+      expect(small.systemPrompt).not.toContain('explorer')
+      expect(usual.systemPrompt).toContain('explorer')
+      expect(small.systemPrompt!.length).toBeLessThan(usual.systemPrompt!.length / 1.5)
     } finally { await db.close() }
   })
 
