@@ -137,7 +137,7 @@ export class ModeTrials {
     }
     const skip = async (reason: string) => { await db.chat.saveModeTrial(userId, { ...trial, status: 'skipped', reason }) }
     if ((this.deps.random ?? Math.random)() * 100 >= settings.sharePercent) return skip('Вне выборки')
-    if (request.attachments?.length) return skip('Просьба с вложением')
+    if (request.attachments?.some(file => !file.uploadId)) return skip('Вложение недоступно')
     if (request.text.trim().startsWith('/')) return skip('Команда')
     if (answer.meta?.interrupted || answer.meta?.stopped) return skip('Ответ остановлен')
     if (answer.meta?.plan && answer.meta.planRun?.status !== 'done') return skip('План не выполнен')
@@ -187,7 +187,8 @@ export class ModeTrials {
         assistantMode: conversation.assistantMode === 'operator' || conversation.assistantMode === 'chat' ? conversation.assistantMode : 'workspace',
         ...(!source && conversation.execTarget ? { execTarget: conversation.execTarget } : {}), ...(conversation.disabledContext?.length ? { disabledContext: conversation.disabledContext } : {}) }] }, 'validate', lab.rolesEnabled)
     if ('error' in checked) return failed('Повтор недоступен: ' + String(checked.error.error))
-    const spec: LabExperimentSpec = { ...checked.spec, answer: { conversationId: conversation.id, turnId: trial.turnId, ...(source ? { files: source.stand } : {}) }, trial: { workdir: conversation.workdir ?? null } }
+    const spec: LabExperimentSpec = { ...checked.spec, answer: { conversationId: conversation.id, turnId: trial.turnId, ...(source ? { files: source.stand } : {}) }, trial: { workdir: conversation.workdir ?? null,
+        ...(request.attachments?.length ? { attachments: request.attachments.flatMap(file => file.uploadId ? [file.uploadId] : []) } : {}) } }
     const experiment = await lab.start(userId, spec)
     let run: LabRun, side: TrialSide
     try {
@@ -205,7 +206,7 @@ export class ModeTrials {
     const mainFirst = (this.deps.random ?? Math.random)() < .5
     const own: Answer = { text: answer.text, diff: source?.files.diff ?? '' }, repeated: Answer = { text: result.answer ?? '', diff: result.files?.diff ?? '' }
     const { judged, costUsd } = this.deps.judge
-      ? await askJudge(this.deps.judge, userId, request.text, compare ? mainFirst ? [own, repeated] : [repeated, own] : [own], await db.llm.listModelPrices())
+      ? await askJudge(this.deps.judge, userId, request.text + (request.attachments?.length ? `\n[Attached files: ${request.attachments.length}. Both answers saw them, you do not.]` : ''), compare ? mainFirst ? [own, repeated] : [repeated, own] : [own], await db.llm.listModelPrices())
       : { judged: null, costUsd: 0 }
     trial = { ...trial, serviceCostUsd: trial.serviceCostUsd + costUsd, ...(judged ? { kind: judged.kind, complexity: judged.complexity, ...(judged.topic ? { topic: judged.topic } : {}) } : {}) }
     if (!usable) return { ...trial, status: 'failed', reason: result.error?.slice(0, 200) || 'Пустой ответ' }
