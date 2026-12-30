@@ -1352,7 +1352,7 @@ describe('turns: персонализация', () => {
   })
 
   it('names the answering model, because earlier answers can belong to another one', async () => {
-    expect(modelNameHint('claude', 'qwen-4-35b-a3b-direct')).toContain('модель Qwen 4 35B A3B.')
+    expect(modelNameHint('claude', 'qwen-4-35b-a3b-direct')).toContain('модель Qwen 4 35B A3B, её предоставляет Sislexa.')
     expect(modelNameHint('claude', 'claude-sonnet-5-6')).toContain('модель Claude Sonnet 5.6.')
     expect(modelNameHint('codex', 'gpt-6.1-terra')).toContain('модель gpt-6.1-terra.')
     const db = await freshDb()
@@ -1362,7 +1362,7 @@ describe('turns: персонализация', () => {
       await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'claude', model: 'qwen-4-35b-a3b-direct' })
       const rec = recorder()
       await createTurnManagerIdle(createTurnManager({ db, claude: rec.client, chatTextOnly: true, chatModelApi: true }), conv.id)
-      expect(rec.last()?.systemPrompt).toContain('Сейчас отвечает модель Qwen 4 35B A3B.')
+      expect(rec.last()?.systemPrompt).toContain('Сейчас отвечает модель Qwen 4 35B A3B, её предоставляет Sislexa.')
     } finally { await db.close() }
   })
 

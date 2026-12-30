@@ -85,7 +85,7 @@ describe('меню моделей Claude', () => {
     ])
     expect(CLAUDE_MODELS.map((m) => m.label)).toEqual([
       'Opus 5.6', 'Opus 5.5', 'Fable 5.2', 'Sonnet 5.5', 'Sonnet 5.6', 'Haiku 5.5', 'Fable 5.1', 'Haiku 4.5',
-      'Sonnet 5', 'Opus 5', 'Fable 5', 'Opus 4.8', 'Opus 4.7', 'Opus 4.6', 'Sonnet 4.6', 'Qwen 4 35B A3B — Ollama на m5', 'Inkling 2 mini 26B — Ollama на m5'
+      'Sonnet 5', 'Opus 5', 'Fable 5', 'Opus 4.8', 'Opus 4.7', 'Opus 4.6', 'Sonnet 4.6', 'Qwen 4 35B A3B — Sislexa', 'Inkling 2 mini 26B — Sislexa'
     ])
     // No hidden default: the removed item is never allowed and never replaced by another model.
     expect(isModelAllowedForUser([], 'claude', 'default')).toBe(false)

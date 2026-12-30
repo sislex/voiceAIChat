@@ -133,7 +133,8 @@ export function modelNameHint(provider: LlmProvider, model: string): string {
   const known = provider === 'claude' ? CLAUDE_MODELS.find(item => item.id === model || item.cliId === model) : undefined
   const label = known?.label.split(' — ')[0] ?? model
   const name = /^(Opus|Sonnet|Haiku|Fable) /.test(label) ? 'Claude ' + label : label
-  return `Сейчас отвечает модель ${name}. Прежние ответы в беседе могли дать другие модели: не приписывай себе их имя и разработчика. Говори о модели, только если спросят.`
+  const host = model.endsWith('-direct') || label.startsWith('Gemma ') ? ', её предоставляет Sislexa' : ''
+  return `Сейчас отвечает модель ${name}${host}. Прежние ответы в беседе могли дать другие модели: не приписывай себе их имя и разработчика. Говори о модели, только если спросят.`
 }
 
 /** Встроенные инструменты Claude CLI, запрещённые в «только Make» (roadmap-3 п.2): у пользователя без машины не должно быть shell и файлов сервера. */
