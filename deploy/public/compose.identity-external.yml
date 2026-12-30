@@ -1,0 +1,18 @@
+# Overlay: sign-in through the shared Identity of the public sites (deploy/identity-public) instead of
+# the bundled one. The component configs of Core and Billing name the same address.
+services:
+  voicechat:
+    environment: &ca
+      NODE_EXTRA_CA_CERTS: /run/public/identity-ca.crt
+    volumes: &ca-file
+      - ${PUBLIC_STATE_DIR}/identity-ca.crt:/run/public/identity-ca.crt:ro
+  billing:
+    environment: *ca
+    volumes: *ca-file
+  storage:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/public/identity-ca.crt
+      STORAGE_IDENTITY_URL: ${PUBLIC_IDENTITY_URL:?Set the address of the shared Identity}
+    volumes: *ca-file
+  identity:
+    profiles: ["bundled-identity"]

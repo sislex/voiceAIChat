@@ -1,0 +1,47 @@
+# Identity of the public sites (sislexa.by and later domains), run next to production Core as its own
+# Compose project, so a production release neither rebuilds nor restarts it. Registered people live in
+# the database `identity_public`; production accounts are checked read-only (Identity docs/home-accounts.md).
+# Provisioned by scripts/prod/identity-public-provision.sh; see deploy/public/README.md.
+name: identity-public
+services:
+  identity:
+    image: ${IDENTITY_PUBLIC_IMAGE:?Set the Identity image}
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8798"
+      SISLEXA_COMPONENT_CONFIG: /run/sislexa/config.json
+      IDENTITY_DATABASE_URL: ${IDENTITY_PUBLIC_DB_URL:?}
+      IDENTITY_HOME_DATABASE_URL: ${IDENTITY_HOME_DB_URL:?}
+      IDENTITY_SESSION_SECRET_FILE: /run/sislexa/session.secret
+      IDENTITY_SIGNUP_ENABLED: ${IDENTITY_PUBLIC_SIGNUP:-true}
+      IDENTITY_PUBLIC_URL: ${IDENTITY_PUBLIC_SITE_URL:?}
+      VC_SMTP_URL: ${VC_SMTP_URL:-}
+      VC_MAIL_FROM: ${VC_MAIL_FROM:-}
+    volumes:
+      - ./state/identity:/run/sislexa
+    networks:
+      default:
+      production:
+        # The production project already owns the network name `identity`.
+        aliases: [identity-public]
+    mem_limit: 384m
+    logging: &logging {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      IDENTITY_PUBLIC_HOST: ${IDENTITY_PUBLIC_HOST:?}
+      IDENTITY_PUBLIC_CLIENTS: ${IDENTITY_PUBLIC_CLIENTS:?Addresses of the public sites}
+    ports: ["8444:8444"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    mem_limit: 128m
+    logging: *logging
+networks:
+  production:
+    external: true
+    name: ${VC_COMPOSE_NETWORK:-voiceaichat_default}
+volumes:
+  caddy:
