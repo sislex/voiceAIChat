@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-  codexTurnCostUsd, DEFAULT_TRIAL_SETTINGS, estimateCostUsd, parseTrialSettings, TRIAL_COMPLEXITIES, TRIAL_KINDS,
+  buildTurnTrace, codexTurnCostUsd, DEFAULT_TRIAL_SETTINGS, estimateCostUsd, parseTrialSettings, TRIAL_COMPLEXITIES, TRIAL_KINDS,
   type LabExperimentSpec, type LabRun, type LlmClient, type LlmProvider, type LlmRequest, type Message, type ModeTrial, type ModeTrialSettings,
   type ProcessingMode, type TrialSide, type TurnMeta
 } from '@voicechat/shared'
@@ -155,27 +155,49 @@ export class ModeTrials {
     }).catch(error => this.deps.log?.(error, 'mode trial was not saved')).finally(() => { this.waiting-- })
   }
 
+  /** Both answers are measured by their stages: metadata of an answer misses the time of the dispatcher and the price of inner stages. */
+  private async measured(userId: string, conversationId: string, side: TrialSide, turnId?: string): Promise<TrialSide> {
+    const found = await this.deps.db.chat.turnStages(userId, conversationId, turnId)
+    // The summary of the thread serves later requests, not this one.
+    const rows = found?.stages.filter(row => row.kind !== 'summary') ?? []
+    if (!found?.turnId || !rows.some(row => row.kind !== 'tool' && row.kind !== 'assembly')) return side
+    const trace = buildTurnTrace(conversationId, found.turnId, rows)
+    return { ...side, costUsd: trace.costUsd ?? side.costUsd, durationMs: trace.durationMs || side.durationMs, toolCalls: rows.filter(row => row.kind === 'tool').length }
+  }
+
+  /** The model the user chose for the turn, even when the dispatcher answered instead of it. */
+  private async chosenModel(userId: string, conversation: { id: string; llmProvider?: LlmProvider | null; llmModel?: string | null }, answer: Message, turnId: string) {
+    const request = answer.meta?.request
+    if (request?.model) return { provider: request.provider, model: request.model }
+    const stage = (await this.deps.db.chat.turnStages(userId, conversation.id, turnId))?.stages.find(row => (row.kind === 'assembly' || row.kind === 'model') && row.provider && row.model)
+    return { provider: stage?.provider ?? conversation.llmProvider, model: stage?.model ?? conversation.llmModel }
+  }
+
   private async run(userId: string, trial: ModeTrial, conversation: NonNullable<Awaited<ReturnType<VoiceChatDb['chat']['getConversation']>>>, request: Message, answer: Message, mode: ProcessingMode): Promise<ModeTrial> {
     const { db, lab } = this.deps
     const failed = (reason: string): ModeTrial => ({ ...trial, status: 'failed', reason })
     const task = await taskFromConversation(db, userId, conversation.id, request.id)
     if (typeof task === 'string') return { ...trial, status: 'skipped', reason: task === 'prompt_too_long' ? 'Просьба слишком длинная' : 'Просьба не найдена' }
-    const provider = answer.meta?.request?.provider ?? conversation.llmProvider, model = answer.meta?.request?.model ?? conversation.llmModel
+    const { provider, model } = await this.chosenModel(userId, conversation, answer, trial.turnId)
     if ((provider !== 'claude' && provider !== 'codex') || !model) return failed('Модель неизвестна')
     const source = conversation.assistantKind === 'make' && lab.files ? await lab.files.source(userId, conversation.id, trial.turnId).catch(() => null) : null
     if (source) trial = { ...trial, main: { ...trial.main, files: source.files.changes.length } }
-    const checked = await this.deps.check(db, userId, { name: 'Фоновое сравнение', projectId: conversation.projectId ?? null, tasks: [{ ...task, timeoutSeconds: TIMEOUT_SECONDS }], rehearsal: true, keepConversations: false,
+    const checked = await this.deps.check(db, userId, { name: 'Фоновое сравнение', projectId: conversation.projectId ?? null, tasks: [{ ...task, timeoutSeconds: TIMEOUT_SECONDS }], rehearsal: true,
       variants: [{ id: 'trial', title: 'Фоновое сравнение', provider, model, processing: mode, ...(conversation.sharedModeId ? { sharedModeId: conversation.sharedModeId } : {}),
         assistantMode: conversation.assistantMode === 'operator' || conversation.assistantMode === 'chat' ? conversation.assistantMode : 'workspace',
         ...(!source && conversation.execTarget ? { execTarget: conversation.execTarget } : {}), ...(conversation.disabledContext?.length ? { disabledContext: conversation.disabledContext } : {}) }] }, 'validate', lab.rolesEnabled)
     if ('error' in checked) return failed('Повтор недоступен: ' + String(checked.error.error))
     const spec: LabExperimentSpec = { ...checked.spec, answer: { conversationId: conversation.id, turnId: trial.turnId, ...(source ? { files: source.stand } : {}) }, trial: { workdir: conversation.workdir ?? null } }
     const experiment = await lab.start(userId, spec)
-    let run: LabRun
-    try { run = await this.finished(experiment.id) } finally { await db.chat.deleteLabExperiment(userId, experiment.id).catch(() => undefined) }
+    let run: LabRun, side: TrialSide
+    try {
+      run = await this.finished(experiment.id)
+      side = { mode, model: run.result.model ?? model, costUsd: run.result.costUsd ?? null, durationMs: run.result.durationMs ?? null, toolCalls: run.result.toolCalls?.length ?? 0, files: run.result.files?.changes.length ?? 0 }
+      // The stages go away with the conversation of the repeat.
+      if (run.conversationId) side = await this.measured(userId, run.conversationId, side)
+    } finally { await db.chat.deleteLabExperiment(userId, experiment.id).catch(() => undefined) }
     const { result } = run
-    const other: TrialSide = { mode, model: result.model ?? model, costUsd: result.costUsd ?? null, durationMs: result.durationMs ?? null, toolCalls: result.toolCalls?.length ?? 0, files: result.files?.changes.length ?? 0 }
-    trial = { ...trial, other, serviceCostUsd: other.costUsd ?? 0 }
+    trial = { ...trial, main: await this.measured(userId, conversation.id, trial.main, trial.turnId), other: side, serviceCostUsd: side.costUsd ?? 0 }
     const usable = !result.error && !!result.answer?.trim()
     const blocked = result.isolation?.blockedEffects.find(item => !HARMLESS.test(item.tool))
     const compare = usable && !blocked

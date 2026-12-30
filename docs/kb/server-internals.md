@@ -2965,6 +2965,9 @@ never the texts of the request or the answers.
   together with its experiment, so it never reaches the usage report.
 - One repeat runs at a time, up to 20 wait in memory. Skipped requests are stored
   with a reason (attachment, command, stopped answer, budget, queue).
+- Time, price and tool calls of both sides come from turn stages (`buildTurnTrace`, without
+  the thread summary): `meta.durationMs` of an answer given by the dispatcher is a few
+  milliseconds. The repeat uses the model the user chose, not the dispatcher's one.
 - The judge is the `VC_ROLES_READ_MODEL` model. It sees both answers in random order
   without mode names. A repeat that needed a real action is `limited`: it gets
   a type and complexity but no winner and stays out of the averages.
