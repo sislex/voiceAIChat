@@ -77,7 +77,7 @@ test(`A07 exact composition (${inProcess ? 'in-process transport' : 'loopback tr
   const conversation = await db.chat.createConversation('admin', 'A07 synthetic')
   const outside = await db.chat.createConversation('admin', 'Outside grant')
   const settings = await db.settings.getSettings('admin')
-  await db.settings.saveSettings('admin', { ...settings, llmProvider: 'claude', claudeModel: 'sonnet' })
+  await db.settings.saveSettings('admin', { ...settings, llmProvider: 'claude', model: 'sonnet' })
   const application = await db.identity.createApplication('admin', tenantId, 'A07 synthetic application')
   const issued = await db.identity.issueApplicationGrant('admin', tenantId, application.id, {
     audience: 'core', expiresAt: Date.now() + 120_000,
