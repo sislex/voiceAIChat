@@ -24,7 +24,7 @@ test('public Identity never takes the name of a production service in the shared
   const compose = read('deploy/identity-public/docker-compose.yml')
   const joined = compose.split(/^  (?=[a-z][\w-]*:$)/m).filter(block => /^ {6}production:/m.test(block)).map(block => block.split(':')[0])
   assert.deepEqual(joined, ['identity-public'])
-  const production = names('docker-compose.yml')
+  const production = ['docker-compose.yml', ...['tools', 'voice-image', 'identity', 'components', 'billing', 'analytics', 'storage'].map(name => `deploy/compose.${name}.yml`)].flatMap(names)
   assert.ok(production.includes('identity'))
   assert.deepEqual(joined.filter(name => production.includes(name)), [])
 })
