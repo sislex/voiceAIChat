@@ -1,6 +1,6 @@
 import Fastify from 'fastify'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { LlmClient, ModeTrialSettings, TurnMeta } from '@voicechat/shared'
+import type { LlmClient, ModeTrialSettings, TurnMeta, TurnStage } from '@voicechat/shared'
 import { VoiceChatDb } from '../db/database.js'
 import { checkLabSpec } from '../routes/lab.js'
 import { registerModeTrials } from '../routes/modeTrials.js'
@@ -74,6 +74,23 @@ it('repeats the request in the other mode without cost, traces or events for the
   expect(await db.chat.listLabExperiments('ann')).toEqual([])
   expect(await db.chat.getConversation('ann', starts[0]!.conversationId)).toBeNull()
   expect((await db.chat.usageReport('ann', 'day')).totals.costUsd).toBeCloseTo(.1)
+})
+
+it('measures both answers by their stages and repeats with the chosen model when the dispatcher answered', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  const id = await answered('What changed?', { durationMs: 5, model: 'gpt-6-luna' })
+  await db.chat.setConversationExecTarget('ann', id, null, undefined, undefined, null, null)
+  const stage = (conversationId: string, turnId: string, patch: Partial<TurnStage>): TurnStage => ({ conversationId, turnId, stageId: patch.kind!, attempt: 1, ordinal: 1, kind: 'model', startedAt: 1_000, durationMs: 0,
+    provider: 'claude', model: 'claude-sonnet-5-6', status: 'completed', errorReason: null, inputTokens: 1, outputTokens: 1, inputBytes: null, outputBytes: null, toolName: null, ...patch })
+  await db.chat.recordTurnStage(stage(id, 'turn-1', { kind: 'dispatcher', provider: 'codex', model: 'gpt-6-luna', durationMs: 7_000, costUsd: .002 }), 1_000)
+  await db.chat.recordTurnStage(stage(id, 'turn-1', { kind: 'assembly', ordinal: 2, startedAt: 8_000 }), 1_000)
+  during = async request => {
+    await db.chat.recordTurnStage(stage(request.conversationId, 'repeat', { kind: 'model', durationMs: 9_000, costUsd: .7 }), 1_000)
+    await db.chat.recordTurnStage(stage(request.conversationId, 'repeat', { kind: 'summary', ordinal: 2, startedAt: 11_000, durationMs: 60_000, costUsd: 5 }), 1_000)
+  }
+  const trial = await settle(trials, id)
+  expect(trial).toMatchObject({ status: 'compared', main: { durationMs: 7_000, costUsd: .002 }, other: { model: 'claude-sonnet-5-6', durationMs: 9_000, costUsd: .7 } })
 })
 
 it('hides which mode wrote an answer and maps the verdict back whatever the order', async () => {
